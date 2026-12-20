@@ -1,0 +1,305 @@
+# Etta plugin: build spec, part 2 (full scope)
+
+Part 1 (`SPEC.md`) produced a working engine. This part closes the gaps found by
+(a) the scope audit of both apps (`audits/scope-audit.md`), (b) the build agents' own
+reports, and (c) the comparison of the two apps' curricula. Where this document and
+`SPEC.md` disagree, **this document wins**. Priority order is unchanged:
+1 pedagogical quality, 2 an honest and durable learner record, 3 token efficiency.
+
+The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` skill.
+
+## 0. Layout (final)
+
+```
+/home/user/etta_app_update/
+  .claude-plugin/marketplace.json          marketplace entry, source ./claude-plugin/etta
+  claude-plugin/
+    etta/                                  THE PLUGIN (this folder is zipped)
+      .claude-plugin/plugin.json
+      commands/*.md   agents/*.md   README.md
+      skills/etta-tutor/                   THE SKILL (also shipped alone as etta-tutor.skill)
+        SKILL.md  references/*.md
+        scripts/etta.py  scripts/ettalib/*.py
+        data/curriculum/{index.json,<domain>.json}  data/placement.json  data/import/etta_v1_map.json
+    tests/test_*.py                        python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests
+    tools/build_curriculum.py  tools/additions/*.json  tools/package.py
+    docs/design/...                        specs, research, audits
+```
+That is where everything ends up. **While part 2 is being built the files stay where part 1 put
+them**, and the lead moves them at packaging time:
+`SKILL` = `/home/user/etta_app_update/skill/etta-tutor`, `TESTS` = `/home/user/etta_app_update/skill/tests`,
+`TOOLS` = `/home/user/etta_app_update/skill/tools`, docs in `/home/user/etta_app_update/skill/docs/design`,
+plugin wrapper (commands, agents, README, manifest) already in `/home/user/etta_app_update/claude-plugin/etta`.
+To make the move a one-line change, every test finds the skill through one helper,
+`TESTS/_paths.py` (`SKILL_DIR`, `SCRIPTS_DIR`, `DATA_DIR`, `TOOLS_DIR`, `PLUGIN_DIR`; each overridable by an
+environment variable of the same name prefixed `ETTA_`), and nothing else in the tests or tools spells out
+a repository path.
+
+Rules from part 1 still hold: Python 3.8 syntax, standard library only, no network, never
+write inside the skill folder at runtime, every number in `constants.py` (the lead has
+already added the constants named below - import them, do not re-declare), every actionable
+failure is an `EttaError(code, message, fix)`, learner text never travels in argv, tests never
+use the real clock. Each agent edits only the files it owns plus its own tests; everyone
+keeps the whole suite green for the files they own and reports anything they could not do.
+New state fields are additive and optional: a state written by part 1 code must still load.
+
+## 1. Curriculum: the union of both apps
+
+The older app's 421 hand-authored concepts stay verbatim. Added on top: the concepts in
+`TOOLS/additions/<domain>.json` (written and adversarially reviewed by the curriculum-union
+workflow): topics the newer app lists that the 421 set never taught, the newer app's
+statistics and error-analysis "bridge" strand, and one capstone per subject (astrophysics
+also has a synthesis concept). The additions' objectives and error patterns are newly
+authored in the house style, because the newer app only had templated placeholder text.
+
+`tools/build_curriculum.py --src <older app curriculum dir> --additions TOOLS/additions --out SKILL/data/curriculum`:
+- merges each addition into its subject: into the module named by `module` after the concept
+  named by `after` (end of module when null), or into a new final module when
+  `new_module_title` is set (module id = next free `<prefix>_mNN`).
+- never edits an older-app concept; fails the build if an older-app concept would depend on an addition.
+- concept records gain `"kind"`: omitted for ordinary concepts, `"bridge"` or `"capstone"` otherwise.
+  In `index.json` this is key `"k"` (omitted when ordinary).
+- `index.json` domains gain `"prerequisites": [domain, ...]` carried from the older app's
+  domain files (the subjects each subject builds on), and `"capstone": "<id>"`.
+- canonical order = `DOMAIN_ORDER`, then module order, then position inside the module
+  (so an addition sits where it was placed, not at the end by id).
+- writes `SKILL/data/import/etta_v1_map.json` (copied from `TOOLS/additions/etta_v1_map.json`).
+- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (4).
+- all part 1 validations still apply to the union (ids, duplicates, objectives, tiers, dangling, cycle).
+- with no `--additions` the output must be byte-identical to the part 1 build except for the id/version
+  fields and the new domain keys (test this, so the verbatim claim stays provable).
+
+`curriculum.py` additions: `kind(cid) -> "concept"|"bridge"|"capstone"`, `capstone(domain) -> id|None`,
+`position(cid) -> int` (index in canonical order), `domain_prereqs(domain) -> list[str]`,
+`meta()`/`concept()` include `kind`, `outline()` rows include `kind`. Anything that ordered by id must
+order by `position`.
+
+`data/placement.json`: add `"seed_modules": ["alg_m12"]` to the `precalc_001` side probe so a learner
+who answers all six starts past algebra; re-verify after the merge that every seed list is
+prerequisite-closed and that no seed list names a Capstone module. A test asserts that 6/6 starts
+outside algebra and that 0/6 starts at `alg_001`.
+
+Docs and tests must not hard-code "421": read counts from `index.json`.
+
+## 2. Engine
+
+### 2.1 Mastery (etta2 only; `exact` is untouched)
+The app's "consistency" term is `1 - 4p(1-p)`, a function of accuracy alone; it made a clean
+8/10 score 0.74 and left a passing learner locked out for days. etta2 now uses
+```
+mastery = W_ACCURACY_ETTA2 * accuracy + W_TRANSFER_ETTA2 * transfer_accuracy      (0.75 / 0.25)
+```
+over the last `WINDOW` answers; `transfer_accuracy` falls back to `accuracy` when the window holds
+fewer than `MIN_TRANSFER_ROWS` transfer answers; the result is capped at `MIN_EVIDENCE_CAP` while the
+window holds fewer than `MIN_EVIDENCE_ROWS` answers; round to `MASTERY_DECIMALS` places before any
+comparison with `GATE` (so 9/10 with one transfer miss is exactly 0.8 and clears).
+Reference ladder the tests must assert (first standard quiz, two transfer questions):
+10/10 -> 1.0; 9/10 -> 0.925, or 0.8 if the miss was a transfer question; 8/10 -> 0.85, or 0.725 with one
+transfer miss; 7/10 -> 0.775; then a perfect 4-question retry (with one fresh transfer question when a
+transfer question was missed) lifts 0.725 -> about 0.81 and 0.775 -> about 0.84.
+Sitting-level consistency is still visible to the tutor: each row keeps `recent`, the last
+`RECENT_QUIZZES_KEPT` quizzes as `{"date","kind","percent"}`, newest first.
+
+### 2.2 Scheduling (etta2)
+- `is_due`: attempts > 0 and (due is null or due <= today). `FORCE_REVIEW_DAYS` applies only when
+  `due` is null; it no longer cuts a scheduled interval short, so 105- and 180-day intervals play out.
+- Expert rule (the older app's, made honest): when a quiz on a concept with attempts >= 1 before this
+  quiz is passed and mastery after is >= `EXPERT_MASTERY`, interval = max(interval, `EXPERT_MIN_INTERVAL_DAYS`).
+  The review still happens; it is just pushed out.
+- Same-day guard unchanged. `update_etta2` also returns nothing new; `quizflow` maintains `recent`
+  and `completed_on` (first date the concept is completed with attempts > 0).
+- Retry limit: at most `RETRIES_PER_DAY` retry quizzes per concept per local day (`E_RETRY_LIMIT`,
+  fix: "come back tomorrow for the short review").
+
+### 2.3 Session building (etta2)
+Minutes: review `REVIEW_MINUTES`; review with `refresh` true (last quiz on it was not a pass)
+`REFRESH_MINUTES`; `relearn` (mastery < `BAND_LOW`: re-teach from the recorded mistakes, then quiz)
+`RELEARN_MINUTES`; new concept `NEW_MINUTES`; `continue` with the lesson already done `QUIZ_MINUTES`.
+
+Due items sort by (aged first, blocking first, effective mastery ascending, canonical position),
+where aged = overdue by `AGED_REVIEW_DAYS` or more.
+
+```
+goal = minutes or settings.daily_goal_minutes ; half = goal // 2
+catch_up = n_due > 0 and (days_away >= CATCHUP_AWAY_DAYS or total due minutes > goal + half)
+catch_up:   take due items in order while the running total <= goal (always at least one); no new items
+otherwise:  take due items while the total <= half (always at least one when anything is due),
+            then keep taking AGED items while the total <= goal;
+            new_slots = min(settings.new_concepts_per_session, (goal - review total) // NEW_MINUTES);
+            if new_slots == 0 and review total <= half and a new candidate exists: new_slots = 1
+```
+The engine owner may tune this rule, but these properties are tests, for goals 15/30/45/60, studying
+daily and four days a week, for an always-right learner and for an 80%-right learner, simulated over
+at least 300 days on the real curriculum: (a) no due review waits more than two sittings (three for
+the 80% learner) after first becoming due; (b) a sitting with anything due always serves at least one
+review; (c) the always-right learner finishes the whole curriculum; (d) estimated minutes never exceed
+goal + NEW_MINUTES; (e) nothing the learner has started ever shows as locked.
+
+New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
+Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in
+order, as both apps did), and when `route == "direct"` it is 0 for concepts in `closure(target)` and 1
+for the rest (shortest route to the target first, everything else afterwards).
+
+`build()` result additions: `"goal_minutes"`, `"over_goal_by"` (0 when it fits), items carry
+`"kind": "review"|"relearn"|"continue"|"new"` and reviews `"refresh": bool`;
+`"mixed_option": {"concepts":[ids],"est_minutes":n}` when `MIXED_MIN_DUE` or more plain reviews were
+selected (see 3.4); `"milestone": {"due": true, "last": date|null}` when a monthly milestone review is due.
+Modes: `first_run`, `normal`, `catch_up`, `all_caught_up`, `maintenance` (everything completed, reviews
+due - sized by the rules above), `finished` (everything completed, nothing due).
+`build(..., domain=D)` / `next_up(..., domain=D)`: restrict NEW candidates to subject D (reviews unchanged).
+
+`struggling()`: flag when the window holds `STRUGGLE_MIN_ANSWERS` or more answers, mastery <
+`STRUGGLE_MAX_MASTERY` and streak == 0 (exact profile: `STRUGGLE_MIN_ANSWERS_EXACT`).
+`resume(state, cur, today, profile) -> dict|None`: the thing to pick up, in this order: a pending quiz;
+the most recent lesson started or done with no recorded quiz; the most recently quizzed concept that is
+not completed (reason says whether a retry is still available today). `{"id","title","reason"}`.
+
+Curriculum upgrades: a concept with attempts > 0 is never shown as locked in either profile, whatever
+prerequisites a newer curriculum adds; unknown ids in state are kept and ignored.
+
+## 3. Quiz flow, grading
+
+### 3.1 After every recorded quiz the learner knows where they stand
+`record` result additions:
+```
+"gate": {"cleared": bool, "newly": bool, "mastery": x, "why": "one short sentence when not cleared"},
+"retry": {"available": bool, "needs_transfer": bool, "n": 4}     # available when the concept is not completed and today's retry is unused
+"credited": {"n": 147, "by_domain": {...}}                       # test-out only: what was placed as unverified
+"projects_unlocked": [{"id","title"}], "badges": [...], "removed": ["pending/quiz.json"]
+```
+`say` must be true to the gate: a pass that does not complete the concept offers the short retry now or
+the review tomorrow; it never says "nothing to do".
+Each stored mistake gains `"transfer": bool`. `to_judge` items carry `"misconception"` when the answer
+matched a `common_wrong` entry.
+
+### 3.2 Numeric tolerance
+`fill_in_blank` questions may carry `"tolerance": t` (relative, 0 < t <= `TOLERANCE_MAX`).
+`mathq.compare(answer, accepted, tolerance=None)`: when both sides evaluate, "correct" if
+`abs(a-b) <= max(tolerance*abs(b), tolerance)` (or the part 1 exact rule when tolerance is None).
+quizschema warns when a subject in phase 3 or 4 has a numeric blank with no tolerance.
+
+### 3.3 Figures in questions
+A question may carry `"chart": {etta-chart spec}`. quizschema validates it with `chart.parse_spec`
+(the part 1 ban on fenced `etta-chart` blocks inside prompt text stays). `quiz new` renders each to
+`charts/<quiz_id>-<qid>.svg` and adds `"figure": {"path","table"}` to that question's public view and
+to the report. This is what makes graph-reading questions possible.
+
+### 3.4 Mixed sheets: interleaved review and the monthly milestone
+New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `concept_id`.
+- `quizflow.plan(home, state, cur, kind, now) -> dict`: the engine chooses the concepts.
+  mixed: today's selected plain reviews, at most `MIXED_MAX_CONCEPTS`, needs at least `MIXED_MIN_DUE`
+  (`E_NOT_ENOUGH_DUE` otherwise); `MIXED_QUESTIONS_PER_CONCEPT` questions each.
+  milestone: needs `MILESTONE_MIN_COMPLETED` completed-and-attempted concepts and no milestone in the
+  last `MILESTONE_EVERY_DAYS` days (`E_MILESTONE_NOT_DUE`); picks at most `MILESTONE_MAX_CONCEPTS`:
+  the oldest-reviewed concept of every subject touched, then the oldest-reviewed overall;
+  `MILESTONE_QUESTIONS_PER_CONCEPT` each. Returns per concept `{"id","title","objectives","error_patterns",
+  "mistakes" (newest one)}` plus the question counts. The plan is stored in the pending file so `new`
+  can check the sheet against it.
+- `new` (no CONCEPT argument): every question's `concept_id` must be in the plan, each planned concept
+  must have 2 to 4 questions (milestone: 1 to 3).
+- `record`, per concept in the sheet: push its answers to its window, recompute mastery, save mistakes.
+  mixed: schedule with `update_etta2` on that concept's own n_correct/n_total; review XP rules apply.
+  milestone: all right -> ease + `MILESTONE_EASE_UP` (capped), due unchanged; anything wrong ->
+  ease - `MILESTONE_EASE_DOWN` (floored) and due = tomorrow; `attempts` unchanged; one award of
+  `MILESTONE_XP`; `state["milestones"] = {"last": date, "count": n}`.
+  The stored quiz record keeps every touched concept's before/after row so `amend` works.
+- Under the `exact` profile both kinds are refused (`E_NOT_IN_PROFILE`).
+
+### 3.5 Placement and test-out
+- Placement may be taken later: `quiz new --kind placement` is allowed when placement was skipped or
+  never taken (additive: it only seeds concepts with attempts == 0 that are not already seeded);
+  `E_ALREADY_PLACED` only after a real placement was recorded.
+- Subject test-out: a test-out quiz on a subject's capstone, when passed, places the whole subject and
+  everything beneath it (its ancestors) as unverified - the way in for a learner who starts above algebra.
+  The test-out brief for a capstone lists the subject's module titles and asks for questions that sample
+  across them (use the kind's maximum length).
+- `brief`: `profile.placement = {"rung","correct","total"}` when a placement was recorded; retry plan is
+  `{"targeted":3,"transfer":1}` when the last quiz had a transfer miss, else `{"targeted":4}`; lesson plan
+  for a `relearn` item sets `"relearn": true`; capstone lesson plan sets `"capstone": true` with the
+  module titles; `learner.recent` = the row's `recent`.
+
+## 4. Gamification, projects
+- `xp.by_day`: `{date: amount}` for the last `XP_DAYS_KEPT` days, maintained by `gamify.award`.
+  `summary()` adds `"xp_today"`, `"xp_7day_average"`, `"minutes_today"`, `"break_suggested"` (minutes today
+  >= `BREAK_AFTER_MINUTES`).
+- Review XP: `REVIEW_XP` plus `REVIEW_BONUS_7_XP` when the interval just survived was >= 7 days, or
+  `REVIEW_BONUS_30_XP` when >= 30 days; only on a passed review; still once per concept per day.
+- Badges: `gamify.BADGES` = the older app's fifteen (same ids, names and requirement text; XP thresholds
+  multiplied by `LEVEL_STEP // 100` so they mean the same progress), a subject badge for every subject,
+  `first_project`, `perfect_quiz`, `capstone_1`, `milestone_1`. `gamify.check_badges(state, cur, today,
+  profile, event=None) -> list[dict]` stores first-earned dates in `state["badges"]` and returns the newly
+  earned ones; it is called by quiz record, lesson done, project record and import.
+  `gamify.badges(state) -> list[dict]` lists all with earned date or requirement.
+- Projects: the result accepts optional `"next_steps"` (at most 3 strings) and `"corrections"`
+  (`[{"where","wrong","right"}]`), both written to the feedback file; each project keeps
+  `"submissions": [{"date","score","status","headline"}]` (newest first, `SUBMISSIONS_KEPT`), the
+  headline being the first strength. `projects.unlocked_by(state_before, state_after, ...)` or an
+  equivalent lets quiz record report `projects_unlocked`.
+
+## 5. Dashboard
+`dashboard.html` and `PROGRESS.md` gain: a "pick up where you left off" line (`session.resume`);
+mastery % beside every started concept (also in `outline`); markers for bridge and capstone concepts;
+"builds on: ..." per subject; a twelve-node subject map as inline SVG (dependency arrows from
+`domain_prereqs`, completed/total per node, status by shape/word as well as colour); progress over time
+(weekly series of concepts completed and average mastery of started concepts per subject, rebuilt from
+the history files by the script - Claude never reads them); badges (earned with date, locked with
+requirement); XP today against the 7-day average; the project journal (every submission with date, score,
+pass or revise, headline). Still one self-contained file, no script, no network, light and dark.
+
+## 6. Store, transfer, command line
+- Finding the learner's record: `open` with no `--root`/`--home` looks in `$ETTA_HOME`, then the current
+  directory (itself, `Etta/`, one level of subfolders), then `~/Etta`. With nothing found it returns
+  `{"found":0,"suggest_home": "<~/Etta expanded>", "looked_in":[...]}`. (SKILL.md decides whether the
+  suggestion is safe: in Cowork and chat the sandbox home is not durable, so a connected folder is used.)
+- `store.load` survives a curriculum change: when the state's curriculum id/version differs from
+  `constants`, it sets transient `_curriculum_changed`; the next committing command (or `open`) records a
+  `curriculum_upgrade` event and updates the stored id/version. No row is dropped.
+- History tail scan must not miss events written to an older day's file: scan the newest three day
+  files and any file newer than the snapshot.
+- Every command that deletes a file reports it in `"removed"` (bridged sandboxes copy `dirty` back and
+  delete `removed`).
+- `import-astrolabe PATH`: also accepts the older app's JSON export; attempts = max(1, ceil(count/10))
+  and streak capped at `EASY_STREAK - 1` (the app counted answers, the plugin counts quizzes); carries
+  XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.
+- `import-etta PATH` (new): the newer app's SQLite database or export file, mapped through
+  `data/import/etta_v1_map.json`: per-concept standing goes to every mapped plugin concept that has no
+  attempts yet (several sources for one concept: the lowest mastery wins); XP, streak and pace settings
+  are carried; the dry run reports mapped, unmapped and skipped counts. Read the newer app's
+  `schema.sql` and export command for the real shapes.
+- Command line: `session --domain D`; `quiz plan --kind mixed|milestone`; `quiz new --kind mixed|milestone`;
+  `set route full|direct`; `badges`; `import-etta`; `status` adds `resume`, `milestone`, `badges_new`;
+  `outline` shows mastery %, kind and "builds on"; `doctor` reports the curriculum id/version and counts.
+
+## 7. Charts
+Nested brackets up to a real depth of 32; numeric `categories` become strings instead of vanishing;
+labels and titles get a light LaTeX clean-up (strip `$`, `\(`, `\)`; `^2`/`^3` to superscripts; common
+Greek names to letters) with a warning; a title with no usable characters is saved as
+`chart-<8 hex of the spec hash>.svg`.
+
+## 8. Instructions (SKILL.md, references, commands, agents, README)
+Reconcile every command, flag, payload field and number with the finished code (`engine.md` numbers are
+checked against `constants.py` by a test). Then add, briefly and in the right place:
+1. Finding the record: default order, "have you used Etta before?" before any init, never the sandbox home.
+2. Route choice at onboarding (whole curriculum in order, or the direct route to a target first).
+3. Starting above algebra: subject test-outs through capstones; a locked concept may be previewed on
+   request, unrecorded, and the learner is told so.
+4. After a quiz: act on `gate`/`retry`; a pass that does not complete offers the retry now.
+5. A second worked example at quiz difficulty after a wrong "your turn" and always at tier 3;
+   step-by-step reveal on request or at low band.
+6. `relearn` and `refresh` items: re-teach from the recorded mistakes before testing.
+7. "More practice" / "drill me": ungraded practice with hints and immediate feedback, nothing recorded,
+   and say so.
+8. Mixed review sheets (offered when three or more reviews are due) and the monthly milestone review.
+9. Capstones: a synthesis lesson and a quiz that samples the whole subject; then offer the subject's projects.
+10. Quiz edge cases: "none of these" recorded as written and credited with `key_error` if re-derivation
+    agrees; a photo is an answer, transcribed faithfully; numeric answers, units, significant figures and
+    `tolerance`; figures in questions; offer to go through questions answered correctly; name the report file.
+11. "Teach me X again" (completed concept): teach from the recorded mistakes, no second lesson XP, then a
+    review quiz. "Next in subject X": `session --domain`.
+12. A learner who says a lesson was wrong: re-derive, correct it in chat and in the saved notes, note it.
+13. First lessons after placement are pitched one band up when the rung below was passed.
+14. Stopping: suggest a break when `break_suggested` is true; an occasional short "did you know" tied to
+    the learner's interests.
+15. Projects: feedback names the earlier concepts used, lists corrections and next steps.
+16. Importing from either desktop app (quit the app first; the database may have `-wal`/`-shm` files).
+17. Chart labels are plain text.
