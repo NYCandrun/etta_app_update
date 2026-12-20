@@ -118,7 +118,10 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
                             "Use --kind standard (or review).")
         return title
     info = session.status(state, cur, concept, today, _profile(state))
-    if info["status"] == "locked":
+    # A lock keeps a learner from STARTING a concept. One already quizzed can always be
+    # quizzed again: under the "exact" profile a faded prerequisite re-locks it while the
+    # plan still serves its review, and refusing that review would leave it stuck.
+    if info["status"] == "locked" and attempts == 0:
         needs = ", ".join(cur.meta(pid)["title"] for pid in info["blocked_by"])
         raise EttaError("E_LOCKED",
                         "%s is locked: the learner does not yet hold %s." % (title, needs),

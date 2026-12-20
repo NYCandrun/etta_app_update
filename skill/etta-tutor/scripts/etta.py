@@ -39,6 +39,7 @@ FORECAST_DEFAULT_DAYS = 14
 FORECAST_MAX_DAYS = 90
 LOCKED_PROJECTS_SHOWN = 5
 ROWS_SHOWN = 20                       # differing concept ids listed by `rebuild`
+NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
@@ -118,11 +119,26 @@ def read_text(path):
 def read_json(path):
     text = read_text(path)
     try:
-        return json.loads(text)
-    except ValueError as exc:
+        return saveable(json.loads(text))
+    except (ValueError, RecursionError) as exc:
         raise EttaError("E_BAD_FILE", "%s is not valid JSON: %s." % (path, exc),
                         "Rewrite the file with a file-writing tool (not echo through the shell) "
                         "and run the command again.")
+
+
+def saveable(value):
+    """`value` with every character UTF-8 cannot carry replaced by "?".
+
+    A cut-off \\uXXXX escape in a JSON file (half of an emoji) or an odd byte in an argument
+    arrives as a lone surrogate, and a state holding one could never be written to disk.
+    """
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, list):
+        return [saveable(item) for item in value]
+    if isinstance(value, dict):
+        return {saveable(key): saveable(item) for key, item in value.items()}
+    return value
 
 
 def read_words(path):
@@ -130,8 +146,8 @@ def read_words(path):
     "value", or simply the file's text."""
     text = read_text(path)
     try:
-        data = json.loads(text)
-    except ValueError:
+        data = saveable(json.loads(text))
+    except (ValueError, RecursionError):
         return text.strip()
     if isinstance(data, dict):
         for key in ("text", "note", "value"):
@@ -314,7 +330,7 @@ def cmd_set(call):
     args = call.args
     if (args.value is None) == (args.file is None):
         raise usage_error("set needs KEY and either VALUE or --file (learner-typed text goes in a file)")
-    raw = args.value if args.file is None else read_words(args.file)
+    raw = saveable(args.value) if args.file is None else read_words(args.file)
     value = clean_setting(call.cur, args.key, raw)
     state = call.state
     section = "learner" if args.key in LEARNER_KEYS else "settings"
@@ -521,7 +537,12 @@ def cmd_import_astrolabe(call):
 def cmd_rebuild(call):
     """Work the state out again from the history log and compare it with the snapshot."""
     current = call.state
-    rebuilt = store.rebuild(call.home)
+    try:
+        rebuilt = store.rebuild(call.home)
+    except EttaError as exc:
+        if exc.code != "E_STATE_UNRECOVERABLE":
+            raise
+        rebuilt = {"seq": -1}     # no log here at all: a sandbox copy before its first save
     skip = ("seq", "updated_at", "concepts")
     sections = sorted(key for key in set(current) | set(rebuilt)
                       if not key.startswith("_") and key not in skip
@@ -530,6 +551,23 @@ def cmd_rebuild(call):
     rows = sorted(cid for cid in set(old_rows) | set(new_rows) if old_rows.get(cid) != new_rows.get(cid))
     out = {"identical": not sections and not rows, "sections_that_differ": sections,
            "concepts_that_differ": len(rows), "concept_ids": rows[:ROWS_SHOWN], "applied": False}
+
+    # The log is only the better copy when it holds everything the snapshot does. A sandbox
+    # copy carries one day of it, and a change whose history line was never copied back
+    # leaves it short: replaying such a log would throw the learner's progress away.
+    ahead = max(0, int(current.get("seq") or 0) - int(rebuilt.get("seq") or 0))
+    missing = int(rebuilt.get("_log_missing") or 0)
+    if ahead or missing:
+        out["log_incomplete"] = {"snapshot_ahead_by": ahead, "missing_events": missing}
+        out["note"] = "The history log here holds less than the snapshot, so the snapshot is the copy to trust."
+        if ahead:
+            out["note"] += " The next saved change records the whole state in the log."
+        if call.args.apply and not out["identical"]:
+            raise EttaError("E_LOG_INCOMPLETE",
+                            "The history log here is missing %d change(s) the snapshot holds, so "
+                            "rebuilding from it would lose progress." % (ahead + missing),
+                            "Nothing was changed. Keep the snapshot and carry on. If the snapshot "
+                            "itself is wrong, restore a file from backups/ or an export instead.")
     if call.args.apply and not out["identical"]:
         payload = {"sections": sections, "concepts": len(rows)}
         out["dirty"] = store.commit(call.home, rebuilt, "rebuild", payload, call.now)["dirty"]
@@ -556,6 +594,8 @@ def cmd_doctor(call):
         state = call.state
         recovered = state.get("_recovered_from")
         report["state"] = "recovered from " + recovered if recovered else "ok"
+        if state.get("_log_missing"):
+            report["state"] += " (the log it was rebuilt from has lost %d change(s))" % state["_log_missing"]
         report["seq"] = state["seq"]
         pending = quizflow.status(home, state, call.now)
         pending.pop("questions", None)
@@ -612,7 +652,7 @@ class Parser(argparse.ArgumentParser):
     """An argument parser whose mistakes come out as the same JSON errors as everything else."""
 
     def error(self, message):
-        raise usage_error(message, self.format_usage().strip())
+        raise usage_error(message, " ".join(self.format_usage().split()))
 
 
 def usage_error(message, usage=None):
@@ -630,7 +670,7 @@ def build_parser():
     parser = Parser(prog="etta.py", description="The Etta tutor engine.")
     parser.add_argument("--home", help="the learner's Etta folder")
     parser.add_argument("--now", help="pretend the time is this ISO date-time (tests)")
-    commands = parser.add_subparsers(dest="command", metavar="<command>")
+    commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
     def add(group, name, handler, text):
         sub = group.add_parser(name, parents=[shared], help=text)
@@ -639,7 +679,7 @@ def build_parser():
 
     def group(name, text):
         sub = commands.add_parser(name, parents=[shared], help=text)
-        return sub.add_subparsers(dest="action", metavar="<action>")
+        return sub.add_subparsers(dest="action", metavar="<action>", required=True)
 
     sub = add(commands, "open", cmd_open, "find the learner's home and report its status")
     sub.add_argument("--root", action="append")
@@ -739,15 +779,14 @@ def build_parser():
 def run(argv):
     """Run one command. Returns (exit code, the object to print)."""
     try:
-        parser = build_parser()
-        args = parser.parse_args(argv)
-        if not hasattr(args, "handler"):
-            parser.error("no command given")
+        args = build_parser().parse_args(argv)
         if args.now:
             os.environ["ETTA_NOW"] = args.now
             try:
-                clock.now()
+                year = clock.now().year
             except ValueError:
+                year = None
+            if year is None or not NOW_YEARS[0] <= year <= NOW_YEARS[1]:   # date arithmetic needs room
                 raise usage_error("--now must be an ISO date-time such as 2026-12-20T15:00:00Z")
         return 0, dict({"ok": True}, **args.handler(Call(args)))
     except EttaError as exc:

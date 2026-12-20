@@ -68,6 +68,7 @@ _ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKU
 
 _QUIZ_ID = re.compile(r"^q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+$")
 _BACKUP_NAME = re.compile(r"^state-\d{4}-\d{2}-\d{2}\.json$")
+_DAY_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}\.jsonl$")
 
 
 # --- finding and creating a home ----------------------------------------------
@@ -266,6 +267,14 @@ def load(home):
     if state is None:
         state = rebuild(home)
         source = "history"
+        if state.get("_log_headless"):
+            # Patches folded onto nothing would look like a learner who never started.
+            raise EttaError("E_STATE_UNRECOVERABLE",
+                            "state.json and its backups are missing or damaged, and the history log "
+                            "here does not reach back to a point the record can be rebuilt from.",
+                            "If this is a working copy, copy state.json from the learner's folder "
+                            "again. Otherwise restore the Etta folder from the learner's own backup "
+                            "or an export file.")
     _refuse_newer_schema(state)
     state.pop("checksum", None)
     state["seq"] = int(state.get("seq") or 0)
@@ -282,7 +291,7 @@ def load(home):
         state["_recovered_from"] = "history-tail"
     if tail:
         state["_replayed_events"] = len(tail)
-    if last_logged_seq < state["seq"]:
+    if last_logged_seq < state["seq"] or state.get("_log_missing"):
         # The log has lost events; the next commit records the whole state so
         # the history can rebuild everything again.
         state["_history_behind"] = True
@@ -301,7 +310,32 @@ def rebuild(home):
     state = new_state({}, {}, clock.parse_iso(events[0].get("at")) or clock.now())
     for event in events:
         _apply_event(state, event)
+    # Two working keys, never saved, for a log that cannot tell the whole story.
+    missing, headless = _missing_events(events)
+    if missing:
+        state["_log_missing"] = missing
+    if headless:
+        state["_log_headless"] = True
     return state
+
+
+def _missing_events(events):
+    """(how many events are absent between the log's last whole-state event and its end,
+    whether the log has no starting point at all).
+
+    Earlier holes do not matter: an event marked "full" carries everything before it. A log
+    with no such event and without the first event of the home has nothing to build on.
+    """
+    start = None
+    for index, event in enumerate(events):
+        if event.get("full"):
+            start = index
+    first = 0 if start is None else start
+    missing = max(0, events[0]["seq"]) if start is None else 0
+    headless = start is None and missing > 0
+    for before, after in zip(events[first:], events[first + 1:]):
+        missing += max(0, after["seq"] - before["seq"] - 1)
+    return missing, headless
 
 
 def _refuse_newer_schema(record):
@@ -496,7 +530,7 @@ def _save(home, state, event_type, payload, now):
     line = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
     data = _pretty_json(snapshot)
 
-    history_rel = "%s/%s/%s.jsonl" % (HISTORY_DIR, local_date[:7], local_date)
+    history_rel = _day_file(home, local_date)
     state_path = os.path.join(home, STATE_FILE)
     try:
         _append_line(os.path.join(home, history_rel), line)
@@ -511,6 +545,23 @@ def _save(home, state, event_type, payload, now):
     state["_base"] = snapshot
     state.pop("_history_behind", None)
     return [history_rel, STATE_FILE]
+
+
+def _day_file(home, local_date):
+    """The day file the next event goes in: today's, or the newest one if that is later.
+
+    The learner's date can move back (a new time zone, a corrected clock). Appending to an
+    older file then would leave the files out of seq order, and load() reads only the newest
+    file to find what the snapshot lacks. The event itself still carries its own date.
+    """
+    newest = None
+    for path in reversed(_history_files(home)):
+        name = os.path.basename(path)
+        if _DAY_FILE.match(name):
+            newest = name[:-len(".jsonl")]
+            break
+    day = max(local_date, newest or local_date)
+    return "%s/%s/%s.jsonl" % (HISTORY_DIR, day[:7], day)
 
 
 def _write_failed(detail):

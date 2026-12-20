@@ -82,7 +82,9 @@ beyond what this section states. Read counts from `index.json`.**
   one) and no seed list names a Capstone module. Add `"seed_modules": ["alg_m12"]` to the `precalc_001`
   side probe so a learner who answers all six starts past algebra; tests assert that 6/6 starts outside
   algebra and 0/6 starts at the first concept. The revised content may move concepts between modules;
-  the integrator re-checks this table against the final content.
+  the integrator re-checks this table against the final content. A seed step may also carry
+  `"except": [ids]`: concepts inside its modules that the probe gives no evidence for (for example a
+  topic added to an algebra module later); allowed only when no seeded concept depends on them.
 
 `curriculum.py` additions: `kind(cid) -> "concept"|"bridge"|"capstone"`, `capstone(domain) -> id|None`,
 `position(cid) -> int` (index in canonical order), `domain_prereqs(domain) -> list[str]`,
@@ -270,9 +272,14 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   and streak capped at `EASY_STREAK - 1` (the app counted answers, the plugin counts quizzes); carries
   XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.
 - `import-etta PATH` (new): the newer app's SQLite database or export file, mapped through
-  `data/import/etta_v1_map.json`: per-concept standing goes to every mapped plugin concept that has no
-  attempts yet (several sources for one concept: the lowest mastery wins); XP, streak and pace settings
-  are carried; the dry run reports mapped, unmapped and skipped counts. Read the newer app's
+  `data/import/etta_v1_map.json`. Map rows are `same`, `covered` or `added`. A `same` or `added` row
+  carries the newer concept's standing to its plugin concept(s); a `covered` row carries it only when it
+  names exactly one plugin concept, because "these concepts teach that topic" is not "knowing that topic
+  shows mastery of all of them" (a preview concept would otherwise credit four real ones). Standing is
+  only ever written to a plugin concept with no attempts yet; several sources for one concept: the lowest
+  mastery wins. Rows not carried are listed in the dry run as "partly matched - test out instead". XP,
+  streak and pace settings are carried; the dry run reports mapped, unmapped, partly matched and skipped
+  counts. Map keys are newer-app ids (some look like plugin ids but name different concepts). Read the newer app's
   `schema.sql` and export command for the real shapes.
 - Command line: `session --domain D`; `quiz plan --kind mixed|milestone`; `quiz new --kind mixed|milestone`;
   `set route full|direct`; `badges`; `import-etta`; `status` adds `resume`, `milestone`, `badges_new`;

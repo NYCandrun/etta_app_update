@@ -121,9 +121,11 @@ def _read_bundle(path):
     try:
         with open(path, "rb") as handle:
             bundle = json.loads(handle.read().decode("utf-8"))
+        # Text that could not be saved again (half of a surrogate pair) means a damaged file.
+        json.dumps(bundle, ensure_ascii=False).encode("utf-8")
     except OSError as exc:
         raise EttaError("E_BAD_IMPORT", "Cannot read %s: %s" % (path, exc), fix)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise EttaError("E_BAD_IMPORT", "%s is not a JSON file, or it is damaged." % path, fix)
     if not isinstance(bundle, dict) or bundle.get("app") != "Etta":
         raise EttaError("E_BAD_IMPORT", "%s is not an Etta export." % path, fix)

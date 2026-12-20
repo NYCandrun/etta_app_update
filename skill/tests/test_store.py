@@ -387,6 +387,34 @@ class Recovery(StoreCase):
             store.load(self.home)
         self.assertEqual(caught.exception.code, "E_STATE_UNRECOVERABLE")
 
+    def test_a_log_with_no_beginning_is_not_mistaken_for_a_new_learner(self):
+        # A working copy made without state.json: the marker and the newest day file only.
+        # Folding that day's changes onto nothing would look like a learner who never started.
+        copy = os.path.join(self.tmp, "copy", "Etta")
+        os.makedirs(os.path.join(copy, "history", "2026-12"))
+        shutil.copy(self.path("etta.json"), os.path.join(copy, "etta.json"))
+        shutil.copy(self.path("history", "2026-12", "2026-12-23.jsonl"),
+                    os.path.join(copy, "history", "2026-12", "2026-12-23.jsonl"))
+        with self.assertRaises(EttaError) as caught:
+            store.load(copy)
+        self.assertEqual(caught.exception.code, "E_STATE_UNRECOVERABLE")
+        self.assertIn("working copy", caught.exception.fix)
+        self.assertEqual(sorted(os.listdir(copy)), ["etta.json", "history"], "nothing was written")
+
+    def test_a_record_recovered_from_a_holed_log_is_checkpointed(self):
+        os.remove(self.path("state.json"))
+        os.remove(self.path("state.json.bak"))
+        shutil.rmtree(self.path("backups"))
+        os.remove(self.path("history", "2026-12", "2026-12-22.jsonl"))       # event 2 is gone
+        state = store.load(self.home)
+        self.assertEqual((state["_recovered_from"], state["_log_missing"]), ("history", 1))
+        self.assertEqual(state["concepts"]["alg_001"]["attempts"], 3, "the best the log can tell")
+        store.commit(self.home, state, "test", {}, now=at("2026-12-23T15:01:00Z"))
+        self.assertTrue(read_events(self.home)[-1]["full"])
+        rebuilt = store.rebuild(self.home)
+        self.assertNotIn("_log_missing", rebuilt)
+        self.assertEqual(saved_part(rebuilt), saved_part(store.load(self.home)))
+
     def test_crash_between_history_append_and_state_write_is_healed(self):
         with open(self.path("state.json"), "rb") as handle:
             before = handle.read()
@@ -523,6 +551,74 @@ class History(StoreCase):
         with mock.patch("ettalib.store._read_events", wraps=store._read_events) as read:
             store.load(self.home)
         self.assertEqual(read.call_count, 1)
+
+    def test_a_local_date_that_moves_back_never_writes_into_an_older_day_file(self):
+        # 03:00Z on 22 December is still the 21st at UTC-5. The learner then turns out to be
+        # at UTC+2 (the 22nd), and is corrected back to UTC-5: the local date goes back a day.
+        self.init()
+        self.commit_row("2026-12-22T03:00:00Z", attempts=1)
+        state = store.load(self.home)
+        state["settings"]["utc_offset_minutes"] = 120
+        ahead = store.commit(self.home, state, "setting", {}, now=at("2026-12-22T03:01:00Z"))
+        self.assertEqual(ahead["dirty"][0], "history/2026-12/2026-12-22.jsonl")
+        state = store.load(self.home)
+        state["settings"]["utc_offset_minutes"] = -300
+        back = store.commit(self.home, state, "setting", {}, now=at("2026-12-22T03:02:00Z"))
+        after, last = self.commit_row("2026-12-22T03:03:00Z", attempts=2)
+
+        # The events keep their own date but stay in the newest file, so files in name
+        # order hold seq order and the newest file always ends with the newest event.
+        self.assertEqual(back["dirty"][0], "history/2026-12/2026-12-22.jsonl")
+        self.assertEqual(last["dirty"][0], "history/2026-12/2026-12-22.jsonl")
+        self.assertTrue(os.path.isfile(self.path(last["dirty"][0])))
+        in_file_order = []
+        for folder, _dirs, names in sorted(os.walk(self.path("history"))):
+            for name in sorted(names):
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    in_file_order.extend(json.loads(line) for line in handle if line.strip())
+        self.assertEqual([event["seq"] for event in in_file_order], [0, 1, 2, 3, 4])
+        self.assertEqual([event["date"] for event in in_file_order],
+                         ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-21", "2026-12-21"])
+        # Nothing looked lost, so no event after the first had to carry the whole state.
+        self.assertEqual([event.get("full", False) for event in in_file_order], [True] + [False] * 4)
+        self.assertNotIn("_history_behind", store.load(self.home))
+        self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(after))
+
+        # A save cut short after its history line is still found and finished.
+        with open(self.path("state.json"), "rb") as handle:
+            before = handle.read()
+        newest, _ = self.commit_row("2026-12-22T03:04:00Z", attempts=3)
+        with open(self.path("state.json"), "wb") as handle:
+            handle.write(before)
+        healed = store.load(self.home)
+        self.assertEqual(healed["_recovered_from"], "history-tail")
+        self.assertEqual(saved_part(healed), saved_part(newest))
+
+        # Once the local date passes the newest file, a new day file starts as usual.
+        _state, tomorrow = self.commit_row("2026-12-23T15:00:00Z", attempts=4)
+        self.assertEqual(tomorrow["dirty"][0], "history/2026-12/2026-12-23.jsonl")
+
+    def test_rebuild_says_how_much_of_the_log_is_missing(self):
+        self.init()
+        for minute in range(1, 6):
+            self.commit_row("2026-12-20T15:%02d:00Z" % minute, attempts=minute)
+        self.assertNotIn("_log_missing", store.rebuild(self.home))
+        day_file = self.path("history", "2026-12", "2026-12-20.jsonl")
+        with open(day_file, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        with open(day_file, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines[:2] + lines[4:]) + "\n")        # events 2 and 3 are gone
+        self.assertEqual(store.rebuild(self.home)["_log_missing"], 2)
+        with open(day_file, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines[3:]) + "\n")                    # the log starts at event 3
+        self.assertEqual(store.rebuild(self.home)["_log_missing"], 3)
+        # A whole-state event makes up for everything missing before it.
+        shutil.rmtree(self.path("history"))
+        self.commit_row("2026-12-20T15:06:00Z", attempts=6)
+        self.commit_row("2026-12-20T15:07:00Z", attempts=7)
+        self.assertNotIn("_log_missing", store.rebuild(self.home))
+        with open(self.path("state.json"), encoding="utf-8") as handle:
+            self.assertNotIn("_log_missing", json.load(handle))     # a working key, never saved
 
 
 class Activity(unittest.TestCase):
