@@ -33,18 +33,17 @@ from ettalib.errors import EttaError  # noqa: E402
 QUIZ_STYLES = ("sheet", "one")
 MATH_STYLES = ("latex", "plain")
 UTC_OFFSET_RANGE = (-720, 840)        # minutes east of UTC: UTC-12 to UTC+14
-DAYS_PER_WEEK_RANGE = (1, 7)
 PROFILE_TEXT_MAX_CHARS = 120          # name, goal, one interest
 INTERESTS_KEPT = 8
-FORECAST_DEFAULT_DAYS = 14
-FORECAST_MAX_DAYS = 90
 LOCKED_PROJECTS_SHOWN = 5
 ROWS_SHOWN = 20                       # differing concept ids listed by `rebuild`
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
-                "math_style", "engine_profile", "route", "tz", "utc_offset_minutes")
+                "math_style", "route", "tz", "utc_offset_minutes")
+# Stored by earlier versions and now ignored: kept in the state, never shown or set.
+RETIRED_SETTINGS = ("engine_profile",)
 LEARNER_KEYS = ("name", "goal", "target")
 
 
@@ -172,14 +171,15 @@ def status_payload(call):
     first_run = not (state.get("onboarding") or {}).get("complete")
     pending = quizflow.status(call.home, state, call.now)
     resume = None if first_run else session.resume(state, cur, today, pending=pending)
-    if pending["pending"]:
+    if "questions" in pending:
         pending["n"] = len(pending.pop("questions"))   # `quiz status` returns the questions themselves
     out = {
         "home": call.home,
         "first_run": first_run,
         "learner": {key: learner.get(key) for key in LEARNER_KEYS},
         "today": today.isoformat(),
-        "settings": state.get("settings"),
+        "settings": {key: value for key, value in (state.get("settings") or {}).items()
+                     if key not in RETIRED_SETTINGS},
         "gamification": gamify.summary(state, today),
         "session": session.build(state, cur, today),
         "resume": resume,
@@ -189,8 +189,7 @@ def status_payload(call):
     }
     if not first_run:
         out["standing"] = standing(state, cur, today)
-        if session_profile(state) == "etta2":
-            out["milestone"] = session.milestone(state, cur, today)
+        out["milestone"] = session.milestone(state, cur, today)
     badges_new = recent_badges(state, today)
     if badges_new:
         out["badges_new"] = badges_new
@@ -203,10 +202,6 @@ def status_payload(call):
     if first_run:
         out["placement_probes"] = placement.probes(cur)
     return out
-
-
-def session_profile(state):
-    return (state.get("settings") or {}).get("engine_profile") or C.DEFAULT_PROFILE
 
 
 def standing(state, cur, today):
@@ -353,15 +348,13 @@ def clean_setting(cur, key, value):
     if key == "new_concepts_per_session":
         return in_range(key, whole_number(key, text), C.NEW_PER_SESSION_RANGE)
     if key == "days_per_week":
-        return in_range(key, whole_number(key, text), DAYS_PER_WEEK_RANGE)
+        return in_range(key, whole_number(key, text), C.DAYS_PER_WEEK_RANGE)
     if key == "utc_offset_minutes":
         return in_range(key, whole_number(key, text), UTC_OFFSET_RANGE)
     if key == "quiz_style":
         return one_of(key, text, QUIZ_STYLES)
     if key == "math_style":
         return one_of(key, text, MATH_STYLES)
-    if key == "engine_profile":
-        return one_of(key, text, C.PROFILES)
     if key == "route":
         return one_of(key, text, C.ROUTES)
     if key == "tz":
@@ -509,7 +502,7 @@ def cmd_badges(call):
 
 
 def cmd_forecast(call):
-    days = max(1, min(FORECAST_MAX_DAYS, call.args.days))
+    days = max(1, min(C.FORECAST_MAX_DAYS, call.args.days))
     return {"forecast": session.forecast(call.state, call.cur, call.today, days)}
 
 
@@ -650,18 +643,6 @@ def cmd_import(call):
                                   now=call.now, cur=call.cur)
 
 
-def cmd_import_astrolabe(call):
-    from ettalib import transfer
-    return transfer.import_astrolabe(call.home, call.state, call.cur, call.args.db, call.now,
-                                     apply=call.args.apply)
-
-
-def cmd_import_etta(call):
-    from ettalib import transfer
-    return transfer.import_etta(call.home, call.state, call.cur, call.args.path, call.now,
-                                apply=call.args.apply)
-
-
 def cmd_rebuild(call):
     """Work the state out again from the history log and compare it with the snapshot."""
     current = call.state
@@ -719,7 +700,7 @@ def cmd_doctor(call):
     out = {"python": "%d.%d.%d" % sys.version_info[:3],
            "python_ok": sys.version_info >= (3, 8),
            "skill_version": C.SKILL_VERSION,
-           "modules": {name: can_import(name) for name in ("zoneinfo", "sqlite3", "zlib")},
+           "modules": {name: can_import(name) for name in ("zoneinfo", "zlib")},
            "time_zones_known": zone_offset_minutes("Europe/London", call.now) is not None,
            "curriculum": shipped}
     out["healthy"] = bool(out["python_ok"] and not shipped["problems"] and shipped["matches_engine"])
@@ -894,7 +875,7 @@ def build_parser():
     add(commands, "badges", cmd_badges, "badges earned and still to earn")
     add(commands, "dashboard", cmd_dashboard, "write dashboard.html and PROGRESS.md")
     sub = add(commands, "forecast", cmd_forecast, "reviews coming up")
-    sub.add_argument("--days", type=int, default=FORECAST_DEFAULT_DAYS)
+    sub.add_argument("--days", type=int, default=C.FORECAST_DEFAULT_DAYS)
 
     project = group("project", "project list | brief | record")
     sub = add(project, "list", cmd_project_list, "projects and their status")
@@ -912,14 +893,6 @@ def build_parser():
     add(commands, "export", cmd_export, "write an export file")
     sub = add(commands, "import", cmd_import, "restore an export file into a fresh home")
     sub.add_argument("file")
-    sub.add_argument("--apply", action="store_true")
-    sub = add(commands, "import-astrolabe", cmd_import_astrolabe,
-              "carry progress over from the older desktop app (its database or JSON export)")
-    sub.add_argument("db")
-    sub.add_argument("--apply", action="store_true")
-    sub = add(commands, "import-etta", cmd_import_etta,
-              "carry progress over from the newer desktop app (its database or export file)")
-    sub.add_argument("path")
     sub.add_argument("--apply", action="store_true")
     sub = add(commands, "rebuild", cmd_rebuild, "rebuild the state from the history log")
     sub.add_argument("--apply", action="store_true")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the skill's curriculum data from the plugin's curriculum source.
 
-    python3 -B tools/build_curriculum.py [--src DIR] [--out DIR] [--import-map FILE]
+    python3 -B tools/build_curriculum.py [--src DIR] [--out DIR]
 
 The source of truth is tools/curriculum_src/<domain>.json, one pretty-printed file
 per subject in constants.DOMAIN_ORDER, in the older desktop app's format plus an
@@ -12,14 +12,13 @@ The build writes, under the skill's data folder:
     curriculum/<domain>.json   the authored text, minified, known fields only
     curriculum/index.json      the compact graph index the scripts load first
     placement.json             the placement ladder (PLACEMENT below)
-    import/etta_v1_map.json    the newer app's concepts mapped onto these (copied
-                               from tools/additions when that file exists)
 
 Canonical order is DOMAIN_ORDER, then the modules (listed in increasing "order"),
 then the concepts as written. Ids are kept exactly as authored. Nothing is written
 unless the whole curriculum passes ettalib.curriculum.check (the rules the skill
 applies at run time with `curriculum validate`), the placement table fits it and
-the import map names only concepts that exist. The build is deterministic: the
+every subject's "prerequisites" list reaches every subject its concepts build on
+(so "builds on", the subject map and the hints that name a subject are true). The build is deterministic: the
 same source always gives the same bytes, and a test compares the shipped data
 with a fresh build, so the data is never edited by hand.
 """
@@ -53,7 +52,6 @@ from ettalib import constants, curriculum  # noqa: E402
 
 DEFAULT_SRC = os.path.join(TOOLS_DIR, "curriculum_src")
 DEFAULT_OUT = os.path.join(SKILL_DIR, "data", "curriculum")
-DEFAULT_IMPORT_MAP = os.path.join(TOOLS_DIR, "additions", curriculum.IMPORT_MAP_FILE)
 PLACEMENT_FILE = "placement.json"
 
 DOMAIN_FIELDS = ("domain", "display_name", "phase", "description", "prerequisites")
@@ -75,13 +73,21 @@ PLACEMENT = {
     "ladder": [
         {"probe": "alg_010", "seed_modules": ["alg_m01", "alg_m02"]},
         {"probe": "alg_025", "seed_modules": ["alg_m03", "alg_m04", "alg_m05"]},
-        {"probe": "alg_042", "seed_modules": ["alg_m06", "alg_m07", "alg_m08", "alg_m09"]},
-        {"probe": "alg_051", "seed_modules": ["alg_m10", "alg_m11"]},
+        # Solving quadratics by factoring sits in the Factoring module, but a rational
+        # equation is no evidence for it: it waits for the quadratics probe.
+        {"probe": "alg_042", "seed_modules": ["alg_m06", "alg_m07", "alg_m08", "alg_m09"],
+         "except": ["alg_047"]},
+        # Applications of quadratics vouch for radicals, the quadratic methods and,
+        # through graphing, the parts of Functions it rests on - not for complex numbers.
+        # The Pythagorean theorem module (alg_m15) is tested by no ladder probe.
+        {"probe": "alg_051", "seed_modules": ["alg_m10", "alg_m11"], "except": ["alg_057"]},
     ],
     "side": [
         # Piecewise functions sit on top of algebra's Functions module: a learner who
         # answers this one (and reached rung 3) starts past algebra's functions.
         {"probe": "precalc_001", "min_rung": 3, "seed_modules": ["alg_m12"]},
+        # Special angles come from the 45-45-90 and 30-60-90 triangles, so this probe
+        # also vouches for the Pythagorean theorem (its prerequisites), not distance.
         {"probe": "trig_007", "min_rung": 2},
     ],
 }
@@ -155,17 +161,6 @@ def read_source(src_dir, dropped=None):
             raise BuildError(["%s.json says its domain is %r" % (name, data["domain"])])
         domain_files.append(data)
     return domain_files
-
-
-def read_import_map(path):
-    """The parsed import map, or None when there is no such file."""
-    if not path or not os.path.exists(path):
-        return None
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return json.load(handle)
-    except (OSError, ValueError) as exc:
-        raise BuildError(["cannot read the import map %s (%s)" % (path, exc)])
 
 
 # --- the placement table ----------------------------------------------------------
@@ -361,12 +356,28 @@ def placement_problems(placement, index):
     return problems
 
 
-# --- notes (printed, never fatal) ----------------------------------------------------
+# --- subject links ------------------------------------------------------------------
 
-def subject_notes(index):
-    """Subjects whose concepts build on a subject that their "prerequisites" list
-    does not reach, even through the subjects it names. The subject map on the
-    dashboard draws only the declared links, so these are worth fixing in the source."""
+def _subjects_used(index, name):
+    """The other subjects whose concepts `name`'s concepts list as prerequisites."""
+    used = []
+    for entry in index["concepts"].values():
+        if entry["d"] != name:
+            continue
+        for pre in entry["pre"]:
+            other = index["concepts"].get(pre, {}).get("d")
+            if other and other != name and other not in used:
+                used.append(other)
+    return used
+
+
+def subject_problems(index):
+    """Subjects whose concepts build on an EARLIER subject that their "prerequisites"
+    list does not reach, even through the subjects it names (a transitively reduced
+    list is fine). "Builds on" in outline, the dashboard's subject map and the hint
+    that a subject's next concept needs another subject first all read the declared
+    list, so it must be true. A later subject cannot be listed (subjects come in
+    order); those links are deliberate and reported by subject_notes."""
     declared = {d["domain"]: list(d.get("prerequisites") or []) for d in index["domains"]}
 
     def reach(name):
@@ -378,21 +389,30 @@ def subject_notes(index):
                 todo.extend(declared.get(other, []))
         return found
 
-    notes = []
+    problems = []
+    order = list(constants.DOMAIN_ORDER)
     for name in declared:
-        used = []
-        for cid, entry in index["concepts"].items():
-            if entry["d"] != name:
-                continue
-            for pre in entry["pre"]:
-                other = index["concepts"].get(pre, {}).get("d")
-                if other and other != name and other not in used:
-                    used.append(other)
-        missing = [other for other in constants.DOMAIN_ORDER
+        used = _subjects_used(index, name)
+        missing = [other for other in order[:order.index(name)]
                    if other in used and other not in reach(name)]
         if missing:
-            notes.append("%s concepts build on %s, which its prerequisites (%s) do not reach"
-                         % (name, ", ".join(missing), ", ".join(declared[name]) or "none"))
+            problems.append('%s: its concepts build on %s, which its "prerequisites" (%s) do not '
+                            "reach; add the subject to that list in the source"
+                            % (name, ", ".join(missing), ", ".join(declared[name]) or "none"))
+    return problems
+
+
+def subject_notes(index):
+    """Subjects whose concepts build on a LATER subject: those concepts stay locked
+    until the learner gets there. Allowed (the curriculum author chose it), noted."""
+    order = list(constants.DOMAIN_ORDER)
+    notes = []
+    for name in order:
+        later = [other for other in order[order.index(name) + 1:]
+                 if other in _subjects_used(index, name)]
+        if later:
+            notes.append("%s has concepts that build on %s, a later subject; they stay locked "
+                         "until then" % (name, ", ".join(later)))
     return notes
 
 
@@ -413,25 +433,22 @@ def _write(path, data):
     return len(data)
 
 
-def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, import_map=DEFAULT_IMPORT_MAP, notes=None):
+def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
     """Convert, validate, then write. Returns {path written: size in bytes}.
 
-    `out_dir` is the curriculum folder; placement.json and import/ go beside it.
-    Notes worth reading (fields the format drops, subject links) are appended to
-    `notes` when a list is given.
+    `out_dir` is the curriculum folder; placement.json goes beside it. Notes
+    worth reading (fields the format drops) are appended to `notes` when a list
+    is given.
     """
     out_dir = os.path.abspath(out_dir)
     data_dir = os.path.dirname(out_dir)
     dropped = set()
     domain_files = read_source(src_dir, dropped)
-    mapping = read_import_map(import_map)
     try:
         index = curriculum.build_index(domain_files)
         problems = curriculum.check(index, domain_files)
         if not problems:
-            problems = placement_problems(PLACEMENT, index)
-        if mapping is not None:
-            problems += curriculum.import_map_problems(mapping, lambda cid: cid in index["concepts"])
+            problems = subject_problems(index) + placement_problems(PLACEMENT, index)
     except (KeyError, TypeError, AttributeError) as exc:
         # e.g. a list where an id or a prerequisites list should be
         raise BuildError(["the source has a value of the wrong kind (%r)" % (exc,)])
@@ -446,14 +463,6 @@ def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, import_map=DEFAULT_IMPORT_MA
                for data in domain_files]
     outputs.append((os.path.join(out_dir, curriculum.INDEX_FILE), _dump(index)))
     outputs.append((os.path.join(data_dir, PLACEMENT_FILE), _dump(PLACEMENT, minified=False)))
-    map_out = os.path.join(data_dir, curriculum.IMPORT_DIR, curriculum.IMPORT_MAP_FILE)
-    if mapping is not None:
-        with open(import_map, "rb") as handle:
-            outputs.append((map_out, handle.read()))     # copied byte for byte
-    elif os.path.exists(map_out):
-        os.remove(map_out)      # no source map: a stale copy must not ship
-        if notes is not None:
-            notes.append("no import map at %s; removed the old copy" % import_map)
     written = {}
     for path, data in outputs:
         written[path] = _write(path, data)
@@ -465,15 +474,12 @@ def main(argv=None):
     parser.add_argument("--src", default=DEFAULT_SRC,
                         help="the curriculum source folder (default: %(default)s)")
     parser.add_argument("--out", default=DEFAULT_OUT,
-                        help="where the curriculum files go; placement.json and import/ "
-                             "go beside it (default: %(default)s)")
-    parser.add_argument("--import-map", default=DEFAULT_IMPORT_MAP,
-                        help="the newer app's import map, copied when it exists "
-                             "(default: %(default)s)")
+                        help="where the curriculum files go; placement.json "
+                             "goes beside it (default: %(default)s)")
     args = parser.parse_args(argv)
     notes = []
     try:
-        written = build(args.src, args.out, args.import_map, notes)
+        written = build(args.src, args.out, notes)
     except BuildError as exc:
         print("Build failed; nothing was written:", file=sys.stderr)
         for problem in exc.problems:

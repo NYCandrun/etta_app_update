@@ -50,10 +50,9 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
     meta = cur.meta(cid)
-    profile = (state.get("settings") or {}).get("engine_profile")
     row = store.row(state, cid)
     again = (row["attempts"] > 0
-             and session.status(state, cur, cid, today, profile)["status"] == "completed")
+             and session.status(state, cur, cid, today)["status"] == "completed")
     if not row.get("lesson_started"):
         # Finishing a lesson that was never started is fine, but not on a locked concept.
         _refuse_if_locked(state, cur, meta, today)
@@ -76,7 +75,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
         grant = gamify.award_once_concept(state, cid, "l", C.LESSON_XP, "lesson:" + cid, today)
     earned = [grant] if grant else []
     gamify.touch_streak(state, today)
-    badges = gamify.check_badges(state, cur, today, profile, event={"type": "lesson", "concept": cid})
+    badges = gamify.check_badges(state, cur, today, event={"type": "lesson", "concept": cid})
 
     # The notes file goes first: if the save below fails, a stray notes file is harmless.
     notes_path = None

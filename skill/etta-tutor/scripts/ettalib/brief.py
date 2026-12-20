@@ -53,7 +53,6 @@ DIFFICULTY_BY_BAND = {"low": [1, 2], "mid": [2, 3], "high": [3, 5]}
 DEPTH_BY_BAND = {"low": "fundamentals", "mid": "standard", "high": "advanced"}
 
 MISTAKE_FIELDS = ("date", "q", "a", "correct", "pattern", "note")
-RECURRING_MIN_COUNT = 2     # a pattern seen this often is "recurring"
 RECURRING_SHOWN = 5
 UNLOCKS_SHOWN = 6
 PREREQS_SHOWN = 8           # prerequisites listed with their standing
@@ -63,7 +62,7 @@ STRATEGIES_SHOWN = 3
 PERCENT = 100
 
 
-def build(state, cur, cid, purpose, today, profile=None, home=None, for_concept=None):
+def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     """The brief for one concept and one purpose (see PURPOSES).
 
     `home` is optional: with it, the learner's last quiz on the concept is read
@@ -75,9 +74,8 @@ def build(state, cur, cid, purpose, today, profile=None, home=None, for_concept=
         raise EttaError("E_BAD_PURPOSE", "Unknown brief purpose %r." % (purpose,),
                         "Use one of: %s." % ", ".join(PURPOSES))
     concept = cur.concept(cid)
-    profile = _profile_name(state, profile)
     row = store.row(state, cid)
-    info = session.status(state, cur, cid, today, profile)
+    info = session.status(state, cur, cid, today)
     band = mastery.band(row["mastery"])
     capstone = _kind(cur, cid) == "capstone"
     last = _last_quiz(home, row, cid)
@@ -95,15 +93,15 @@ def build(state, cur, cid, purpose, today, profile=None, home=None, for_concept=
                 for mistake in row["mistakes"][:C.MISTAKES_IN_BRIEF]]
     # A prerequisite never started that keeps this concept locked is already
     # named under learner.blocked_by; it is not listed twice.
-    shaky = [item for item in _shaky_prerequisites(state, cur, cid, today, profile)
+    shaky = [item for item in _shaky_prerequisites(state, cur, cid, today)
              if not (item["reason"] == "not started" and item["id"] in info["blocked_by"])]
-    struggle = session.struggling(state, cur, cid, today, profile)
+    struggle = session.struggling(state, cur, cid, today)
     situation = {"relearn": relearn, "reteach": reteach, "refresh": refresh, "capstone": capstone,
                  "last": last, "for": for_concept, "today": today}
 
     sections = [
         ("purpose", purpose),
-        ("concept", _concept(state, cur, cid, concept, today, profile, capstone)),
+        ("concept", _concept(state, cur, cid, concept, today, capstone)),
         ("learner", _learner(state, cur, row, info, band, today, last)),
         ("mistakes", mistakes),
         ("recurring_patterns", _recurring_patterns(state, cur, cid)),
@@ -112,7 +110,7 @@ def build(state, cur, cid, purpose, today, profile=None, home=None, for_concept=
         ("what_worked", _what_worked(state, cur, cid)),
         ("profile", _profile(state)),
         ("struggle", struggle if struggle["flag"] else None),
-        ("plan", _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, profile, situation)),
+        ("plan", _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)),
     ]
     if lead:
         # A re-teach starts from what went wrong: the mistakes come first.
@@ -123,7 +121,7 @@ def build(state, cur, cid, purpose, today, profile=None, home=None, for_concept=
 
 # --- sections --------------------------------------------------------------------------
 
-def _concept(state, cur, cid, concept, today, profile, capstone):
+def _concept(state, cur, cid, concept, today, capstone):
     out = {"id": cid,
            "title": concept["title"],
            "domain": concept["domain"],
@@ -139,7 +137,7 @@ def _concept(state, cur, cid, concept, today, profile, capstone):
         # A capstone rests on most of its subject: the plan lists the modules instead.
         out["n_prerequisites"] = len(prerequisites)
     else:
-        found = session.statuses(state, cur, today, profile, ids=prerequisites[:PREREQS_SHOWN])
+        found = session.statuses(state, cur, today, ids=prerequisites[:PREREQS_SHOWN])
         out["prerequisites"] = [{"id": pid, "title": cur.meta(pid)["title"],
                                  "status": found[pid]["status"],
                                  "mastery": _two_places(store.row(state, pid)["mastery"])}
@@ -239,12 +237,12 @@ def _recurring_patterns(state, cur, cid):
                 key = pattern.lower()
                 counts[key] = counts.get(key, 0) + 1
                 shown.setdefault(key, pattern)
-    often = [key for key in counts if counts[key] >= RECURRING_MIN_COUNT]
+    often = [key for key in counts if counts[key] >= C.RECURRING_MISTAKE_MIN]
     often.sort(key=lambda key: -counts[key])     # most frequent first; ties keep first-seen order
     return [shown[key] for key in often[:RECURRING_SHOWN]]
 
 
-def _shaky_prerequisites(state, cur, cid, today, profile):
+def _shaky_prerequisites(state, cur, cid, today):
     """Direct prerequisites the tutor should not take for granted, with the reason."""
     out = []
     for pid in cur.prereqs(cid):
@@ -256,9 +254,6 @@ def _shaky_prerequisites(state, cur, cid, today, profile):
             reason = "mastery %.2f" % _two_places(row["mastery"])
         elif overdue > C.OVERDUE_GRACE_DAYS:
             reason = "review overdue %d days" % overdue
-        elif not session.held(state, cur, pid, today, profile):
-            # exact profile only: mastery fades from the last attempt, not from the due date
-            reason = "mastery faded to %.2f" % _two_places(session.effective(state, pid, today, profile))
         else:
             continue
         out.append({"id": pid, "title": cur.meta(pid)["title"], "reason": reason})
@@ -299,7 +294,7 @@ def _profile(state):
 
 # --- the plan --------------------------------------------------------------------------
 
-def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, profile, situation):
+def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation):
     notes = []
     if info["status"] == "locked" and purpose not in ("testout",):
         notes.append("Locked: teach or review the prerequisites under blocked_by first, or offer a test-out.")
@@ -343,7 +338,7 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, profile, s
         target = _check_target(state, cur, cid, situation["for"])
         if target:
             plan["for"] = target
-        notes.extend(_check_notes(row, profile, target))
+        notes.extend(_check_notes(row, target))
     elif purpose in ("review", "retry") and not attempted:
         notes.append("Never quizzed: quiz new refuses kind %s here. Use a standard quiz." % kind)
 
@@ -433,9 +428,7 @@ def _check_target(state, cur, cid, for_concept):
     return None
 
 
-def _check_notes(row, profile, target):
-    if profile == "exact":
-        return ["The exact profile has no check quiz: use a standard quiz."]
+def _check_notes(row, target):
     if row["attempts"] > 0 or not row["seeded"]:
         return ["Not a placed, unquizzed concept: quiz new refuses --kind check here. Use --kind standard."]
     total = C.QUIZ_KINDS["check"][0]
@@ -458,7 +451,7 @@ def _correct_needed(total):
         window = []
         for correct, is_transfer in answers:
             window = mastery.push_window(window, correct, is_transfer)
-        if mastery.at_gate(mastery.composite(window, "etta2")):
+        if mastery.at_gate(mastery.composite(window)):
             return right
     return total
 
@@ -507,10 +500,6 @@ def _kind(cur, cid):
 
 def _position(cur, cid):
     return cur.position(cid)
-
-
-def _profile_name(state, profile):
-    return profile or (state.get("settings") or {}).get("engine_profile") or C.DEFAULT_PROFILE
 
 
 def _two_places(x):

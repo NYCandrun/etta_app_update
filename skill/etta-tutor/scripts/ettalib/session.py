@@ -2,21 +2,15 @@
 
 Everything here only READS the learner state; nothing is written.
 
-Two engine profiles answer the same questions differently:
+Mastery only fades once a review is overdue, a prerequisite keeps its
+dependents open while its review is no more than OVERDUE_GRACE_DAYS late, and
+reviews are served before new material inside an honest time budget (see
+`build`).
 
-"exact" - the desktop app's rules (adaptive/session.rs). Mastery fades from
-          the day of the last attempt, a concept nobody has started is locked
-          whenever any prerequisite's faded mastery is under the gate, and the
-          queue alternates new and review concepts.
-
-"etta2" - the skill's default. Mastery only fades once a review is overdue,
-          a prerequisite keeps its dependents open while its review is no
-          more than OVERDUE_GRACE_DAYS late, and reviews are served before new
-          material inside an honest time budget (see `build`).
-
-In both profiles a concept the learner has quizzed never shows as locked,
-whatever prerequisites a newer curriculum adds; ids in the state that the
-curriculum does not know are kept and ignored.
+A concept the learner has begun (any recorded activity: a lesson opened or
+finished, or a quiz) never shows as locked, whatever prerequisites a newer
+curriculum adds; ids in the state that the curriculum does not know are kept
+and ignored.
 
 `cur` is the curriculum (anything with ids, prereqs, dependents, domain,
 domain_rank, closure and meta; `position` is used when it exists). `today` is
@@ -31,11 +25,6 @@ from . import constants as C
 from . import mastery as mastery_calc
 from .errors import EttaError
 
-# exact profile: the app adds one new concept per 15 minutes of daily goal
-# above a 15-minute floor (literals in session.rs, not in constants.py).
-EXACT_GOAL_FLOOR_MINUTES = 15
-EXACT_GOAL_STEP_MINUTES = 15
-DETOUR_MAX = 3
 FORECAST_IDS_SHOWN = 5
 PERCENT = 100
 DAYS_IN_WEEK = 7
@@ -89,42 +78,42 @@ _UNTOUCHED = _read_only({})   # shared by _View for concepts with no row; never 
 
 # --- public API ----------------------------------------------------------------
 
-def held(state, cur, cid, today, profile=None):
+def held(state, cur, cid, today):
     """True when this concept counts as known for unlocking what depends on it."""
-    return _View(state, cur, today, profile).held(cid)
+    return _View(state, cur, today).held(cid)
 
 
-def effective(state, cid, today, profile=None):
-    """Mastery after forgetting (see the profile notes at the top of the file)."""
-    return _View(state, None, today, profile).effective(cid)
+def effective(state, cid, today):
+    """Mastery after forgetting: it fades only while a review is overdue."""
+    return _View(state, None, today).effective(cid)
 
 
-def is_due(state, cid, today, profile=None):
+def is_due(state, cid, today):
     """True when an attempted concept should be reviewed today."""
-    return _View(state, None, today, profile).is_due(cid)
+    return _View(state, None, today).is_due(cid)
 
 
-def status(state, cur, cid, today, profile=None):
+def status(state, cur, cid, today):
     """{"status": locked|available|in_progress|completed, "review_due", "unverified", "blocked_by"}.
 
     `unverified` marks a concept placed as known but never actually quizzed.
     `blocked_by` lists the prerequisites keeping a locked concept locked.
     """
-    return _View(state, cur, today, profile).status(cid)
+    return _View(state, cur, today).status(cid)
 
 
-def statuses(state, cur, today, profile=None, ids=None):
+def statuses(state, cur, today, ids=None):
     """status() for many concepts at once ({id: status}), sharing one day's view.
 
     Much cheaper than calling status() per concept on the whole curriculum.
     """
-    view = _View(state, cur, today, profile)
+    view = _View(state, cur, today)
     return {cid: view.status(cid) for cid in (cur.ids() if ids is None else ids)}
 
 
-def counts(state, cur, today, profile=None):
+def counts(state, cur, today):
     """How many concepts are in each status, over the whole curriculum."""
-    view = _View(state, cur, today, profile)
+    view = _View(state, cur, today)
     out = {"completed": 0, "in_progress": 0, "available": 0, "locked": 0,
            "total": 0, "held": 0, "unverified": 0}
     for cid in cur.ids():
@@ -136,7 +125,7 @@ def counts(state, cur, today, profile=None):
     return out
 
 
-def build(state, cur, today, profile=None, minutes=None, domain=None):
+def build(state, cur, today, minutes=None, domain=None):
     """Today's study plan. PURE READ.
 
     `minutes` overrides the daily goal for this one plan. `domain` restricts
@@ -149,7 +138,7 @@ def build(state, cur, today, profile=None, minutes=None, domain=None):
     maintenance (everything completed, reviews due) and finished (everything
     completed, nothing due).
     """
-    view = _View(state, cur, today, profile)
+    view = _View(state, cur, today)
     settings = state.get("settings") or {}
     goal = int(minutes or settings.get("daily_goal_minutes") or C.GOAL_DEFAULT)
     plan = {"date": view.today.isoformat(), "mode": "first_run", "queue": [],
@@ -162,10 +151,7 @@ def build(state, cur, today, profile=None, minutes=None, domain=None):
         return plan
 
     new_per_session = int(settings.get("new_concepts_per_session") or C.NEW_PER_SESSION_DEFAULT)
-    if view.profile == "exact":
-        planned = _plan_exact(view, goal, new_per_session, domain)
-    else:
-        planned = _plan_etta2(view, goal, new_per_session, plan["days_away"], domain)
+    planned = _plan(view, goal, new_per_session, plan["days_away"], domain)
     catch_up = planned.pop("catch_up")
     plan.update(planned)
 
@@ -188,15 +174,14 @@ def build(state, cur, today, profile=None, minutes=None, domain=None):
         if next_due is not None:
             plan["next_due"] = next_due.isoformat()
 
-    if view.profile == "etta2":
-        plain = plain_reviews(plan)
-        if len(plain) >= C.MIXED_MIN_DUE:
-            chosen = plain[:C.MIXED_MAX_CONCEPTS]
-            plan["mixed_option"] = {"concepts": chosen,
-                                    "est_minutes": len(chosen) * C.MIXED_MINUTES_PER_CONCEPT}
-        mile = view.milestone()
-        if mile["due"]:
-            plan["milestone"] = {"due": True, "last": mile["last"]}
+    plain = plain_reviews(plan)
+    if len(plain) >= C.MIXED_MIN_DUE:
+        chosen = plain[:C.MIXED_MAX_CONCEPTS]
+        plan["mixed_option"] = {"concepts": chosen,
+                                "est_minutes": len(chosen) * C.MIXED_MINUTES_PER_CONCEPT}
+    mile = view.milestone()
+    if mile["due"]:
+        plan["milestone"] = {"due": True, "last": mile["last"]}
     if domain is not None and not any(item["kind"] in NEW_KINDS for item in queue):
         blocked = view.domain_blocked(domain)
         if blocked is not None:
@@ -204,16 +189,12 @@ def build(state, cur, today, profile=None, minutes=None, domain=None):
     return plan
 
 
-def due_reviews(state, cur, today, profile=None):
-    """Ids of every review due today, in the order a plan would serve them.
-
-    etta2: urgent first, then those holding back unstarted work, then the most
-    faded, then canonical position. exact: canonical position.
+def due_reviews(state, cur, today):
+    """Ids of every review due today, in the order a plan would serve them:
+    urgent first, then those holding back unstarted work, then the most
+    faded, then canonical position.
     """
-    view = _View(state, cur, today, profile)
-    if view.profile == "exact":
-        return sorted((cid for cid in view.touched() if view.is_due(cid)), key=view.position)
-    return view.due_in_order()
+    return _View(state, cur, today).due_in_order()
 
 
 def plain_reviews(plan):
@@ -225,34 +206,65 @@ def plain_reviews(plan):
             if item["kind"] == "review" and not item.get("refresh")]
 
 
-def next_up(state, cur, today, profile=None, exclude=None, domain=None):
-    """The first item of today's queue, skipping the concept id(s) in `exclude`."""
+def next_up(state, cur, today, exclude=None, domain=None):
+    """The first item of today's queue, skipping the concept id(s) in `exclude`.
+
+    Never None while the learner has something to do. When today's plan holds
+    nothing else (say a failed check has just locked again what was waiting on
+    it), it names the open retry ({"kind": "retry"}), else the concept not yet
+    held that comes back soonest ("relearn" or "review", with "on": its date).
+    """
     if exclude is None:
-        skip = set()
+        skip = []
     elif isinstance(exclude, str):
-        skip = {exclude}
+        skip = [exclude]
     else:
-        skip = set(exclude)
-    for item in build(state, cur, today, profile, domain=domain)["queue"]:
+        skip = list(exclude)
+    for item in build(state, cur, today, domain=domain)["queue"]:
         if item["id"] not in skip:
             return item
-    return None
+    return _after_the_plan(state, cur, today, skip)
 
 
-def struggling(state, cur, cid, today=None, profile=None):
+def _after_the_plan(state, cur, today, first):
+    """next_up when today's plan is used up: a retry open today, then the soonest relearn or review."""
+    view = _View(state, cur, today)
+    known = set(cur.ids())
+    started = [cid for cid in first if cid in known]
+    started += [cid for cid in cur.ids() if cid not in started]
+    started = [cid for cid in started if view.row(cid)["attempts"] > 0]
+    unheld = [cid for cid in started if view.status(cid)["status"] != "completed"]
+    for cid in unheld:
+        if view.retries_today(cid) < C.RETRIES_PER_DAY:
+            return _item(cur, cid, "retry", C.REVIEW_MINUTES,
+                         "not complete yet; a short %d-question retry is open today"
+                         % C.QUIZ_KINDS["retry"][0])
+    if not unheld:
+        return None
+    far = clock.add_days(today, C.INTERVAL_MAX).isoformat()
+    cid = min(unheld, key=lambda key: (view.row(key)["due"] or far, cur.position(key)))
+    row = view.row(cid)
+    when = row["due"] or clock.add_days(today, 1).isoformat()
+    if row["mastery"] < C.BAND_LOW:
+        item = _item(cur, cid, "relearn", C.RELEARN_MINUTES, "re-teach from the mistakes first")
+    else:
+        item = _item(cur, cid, "review", C.REFRESH_MINUTES, "not complete yet")
+    item["on"] = when
+    item["why"] += "; it comes back on %s" % when
+    return item
+
+
+def struggling(state, cur, cid, today=None):
     """Is the learner stuck on this concept, and which prerequisites to revisit first.
 
     The flag rests on evidence, not on the number of quizzes: the window holds
-    STRUGGLE_MIN_ANSWERS answers or more (STRUGGLE_MIN_ANSWERS_EXACT under
-    "exact"), mastery is under STRUGGLE_MAX_MASTERY and the last quiz was not
-    a pass (streak 0). So a first quiz that goes badly can raise it at once.
+    STRUGGLE_MIN_ANSWERS answers or more, mastery is under STRUGGLE_MAX_MASTERY
+    and the last quiz was not a pass (streak 0). So a first quiz that goes badly can raise it at once.
     The detour lists direct prerequisites placed but never quizzed first, then
-    those under the gate, at most DETOUR_MAX.
+    those under the gate, at most C.DETOUR_MAX.
     """
-    profile = _profile_of(state, profile)
     row = learner_row(state, cid)
-    needed = C.STRUGGLE_MIN_ANSWERS_EXACT if profile == "exact" else C.STRUGGLE_MIN_ANSWERS
-    flag = (len(row["window"][-C.WINDOW:]) >= needed
+    flag = (len(row["window"][-C.WINDOW:]) >= C.STRUGGLE_MIN_ANSWERS
             and row["mastery"] < C.STRUGGLE_MAX_MASTERY
             and row["streak"] == 0)
     unverified, weak = [], []
@@ -262,10 +274,10 @@ def struggling(state, cur, cid, today=None, profile=None):
             unverified.append({"id": pid, "title": _title(cur, pid), "reason": "unverified"})
         elif not mastery_calc.at_gate(prereq["mastery"]):
             weak.append({"id": pid, "title": _title(cur, pid), "reason": "weak"})
-    return {"flag": flag, "detour": (unverified + weak)[:DETOUR_MAX]}
+    return {"flag": flag, "detour": (unverified + weak)[:C.DETOUR_MAX]}
 
 
-def resume(state, cur, today, profile=None, pending=None):
+def resume(state, cur, today, pending=None):
     """The one thing to pick up where the learner left off, or None.
 
     In this order: the quiz in progress (pass `pending`: the result of
@@ -276,7 +288,7 @@ def resume(state, cur, today, profile=None, pending=None):
     "step"}; step is one of finish_quiz, grade_quiz, finish_lesson, take_quiz,
     retry, review. A pending placement quiz has id None.
     """
-    view = _View(state, cur, today, profile)
+    view = _View(state, cur, today)
     item = _pending_item(pending, cur, view.known)
     if item is not None:
         return item
@@ -320,24 +332,35 @@ def resume(state, cur, today, profile=None, pending=None):
 def retries_today(state, cid, today):
     """How many retry quizzes on this concept were recorded on the learner's local `today`.
 
-    Read from the row's `recent` list (newest RECENT_QUIZZES_KEPT quizzes).
+    Read from the row's `retries` field ({"date", "n"}, kept by the quiz flow).
+    A row written before that field existed is read from `recent` instead; the
+    larger of the two counts, so neither can let a second retry through.
     """
-    return _View(state, None, today, None).retries_today(cid)
+    return _View(state, None, today).retries_today(cid)
 
 
-def retry_available(state, cur, cid, today, profile=None):
+def count_retry(stored, day):
+    """The row's `retries` field after one more retry quiz on `day` ("YYYY-MM-DD")."""
+    if isinstance(stored, dict) and stored.get("date") == day:
+        n = stored.get("n")
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            return {"date": day, "n": n + 1}
+    return {"date": day, "n": 1}
+
+
+def retry_available(state, cur, cid, today):
     """True when a short retry quiz may be taken today: the concept has been
     quizzed, is not completed, and today's RETRIES_PER_DAY are not used up.
 
     quizflow raises E_RETRY_LIMIT when this is false because of the daily limit.
     """
-    view = _View(state, cur, today, profile)
+    view = _View(state, cur, today)
     row = view.row(cid)
     return (row["attempts"] > 0 and view.status(cid)["status"] != "completed"
             and view.retries_today(cid) < C.RETRIES_PER_DAY)
 
 
-def milestone(state, cur, today, profile=None):
+def milestone(state, cur, today):
     """Whether the monthly milestone review is due.
 
     {"due", "last", "completed", "needed", "next_on"}: due when at least
@@ -345,10 +368,10 @@ def milestone(state, cur, today, profile=None):
     milestone was recorded in the last MILESTONE_EVERY_DAYS days.
     `next_on` is the first date it can be due again (None when never taken).
     """
-    return _View(state, cur, today, profile).milestone()
+    return _View(state, cur, today).milestone()
 
 
-def forecast(state, cur, today, days=14, profile=None):
+def forecast(state, cur, today, days=C.FORECAST_DEFAULT_DAYS):
     """Reviews coming up: [{"date", "due", "ids"}] for today and the days after.
 
     Each attempted concept is counted once, on the first day it would be due
@@ -356,7 +379,7 @@ def forecast(state, cur, today, days=14, profile=None):
     day 0.
     """
     start = _as_date(today)
-    views = [_View(state, cur, clock.add_days(start, n), profile) for n in range(days)]
+    views = [_View(state, cur, clock.add_days(start, n)) for n in range(days)]
     buckets = [[] for _ in views]
     for cid in cur.ids():
         for n, view in enumerate(views):
@@ -386,47 +409,19 @@ def _cached_positions(cur):
     return found
 
 
-# --- exact-profile sizing (public so the app's test fixtures can be checked) -----
-
-def exact_session_cap(daily_goal_minutes):
-    """exact: total queue length, about 8 minutes a concept, kept between 3 and 12."""
-    low, high = C.SESSION_CAP_RANGE
-    return max(low, min(high, daily_goal_minutes // C.MINUTES_PER_CONCEPT))
-
-
-def exact_new_budget(new_per_session, daily_goal_minutes):
-    """exact: new concepts per session: the setting, plus one per extra 15 minutes of goal."""
-    low, high = C.NEW_PER_SESSION_RANGE
-    base = max(low, min(high, new_per_session))
-    bonus = max(daily_goal_minutes - EXACT_GOAL_FLOOR_MINUTES, 0) // EXACT_GOAL_STEP_MINUTES
-    return min(max(base + bonus, 1), C.SESSION_CAP_RANGE[1])
-
-
-def interleave(new, review):
-    """exact: alternate new and review ids, then append whatever is left over."""
-    out = []
-    for i in range(max(len(new), len(review))):
-        if i < len(new):
-            out.append(new[i])
-        if i < len(review):
-            out.append(review[i])
-    return out
-
-
 # --- one day's view of the learner -------------------------------------------------
 
 class _View:
-    """A read-only look at the learner on one day under one profile.
+    """A read-only look at the learner on one day.
 
     Answers are remembered per concept, because building a session asks about
     the same prerequisites many times.
     """
 
-    def __init__(self, state, cur, today, profile):
+    def __init__(self, state, cur, today):
         self.state = state
         self.cur = cur
         self.today = _as_date(today)
-        self.profile = _profile_of(state, profile)
         self._stored = state.get("concepts") or {}
         self._rows = {}
         self._effective = {}
@@ -463,16 +458,13 @@ class _View:
         return [cid for cid in self._stored if cid in self.known]
 
     def mastery(self, cid):
-        """Stored mastery; under etta2 rounded as it is before any comparison with GATE."""
-        row = self.row(cid)
-        return row["_mastery"] if self.profile == "etta2" else row["mastery"]
+        """Stored mastery, rounded as it is before any comparison with GATE."""
+        return self.row(cid)["_mastery"]
 
     def completed_quizzed(self, cid):
         """Quizzed and completed (status "completed" with attempts > 0), cheaply."""
         if self.row(cid)["attempts"] <= 0:
             return False
-        if self.profile == "exact":
-            return self.effective(cid) >= C.GATE
         return self.mastery(cid) >= C.GATE
 
     def overdue_days(self, cid):
@@ -485,23 +477,17 @@ class _View:
             row = self.row(cid)
             if row["seeded"] and row["attempts"] == 0:
                 # A placement decision is not a memory: nothing to forget until
-                # the learner really attempts the concept. (Both profiles.)
+                # the learner really attempts the concept.
                 days = None
-            elif self.profile == "exact":
-                # The app's clock runs from the latest activity, right or wrong.
-                seen = [d for d in (row["last_correct"], row["last_attempt"]) if d]
-                days = clock.days_between(max(seen), self.today) if seen else None
             else:
                 days = self.overdue_days(cid)
-            self._effective[cid] = mastery_calc.effective_exact(row["mastery"], days, row["ease"])
+            self._effective[cid] = mastery_calc.decayed(row["mastery"], days, row["ease"])
         return self._effective[cid]
 
     def held(self, cid):
         if cid not in self._held:
             row = self.row(cid)
-            if self.profile == "exact":
-                answer = self.effective(cid) >= C.GATE
-            elif row["attempts"] == 0:
+            if row["attempts"] == 0:
                 answer = bool(row["seeded"])
             else:
                 answer = (self.mastery(cid) >= C.GATE
@@ -517,18 +503,11 @@ class _View:
         if row["attempts"] == 0:
             return False
         due = row["_due"]
-        if due is None or due <= self.today:
-            return True
-        if self.profile != "exact":
-            # etta2 trusts the scheduled date: long intervals play out in full.
-            return False
-        since_correct = clock.days_between(row["last_correct"], self.today)
-        if since_correct is not None and since_correct >= C.FORCE_REVIEW_DAYS:
-            return True
-        return self.effective(cid) < C.REENTRY
+        # The scheduled date is trusted: long intervals play out in full.
+        return due is None or due <= self.today
 
     def unscheduled_too_long(self, cid):
-        """etta2: a quizzed concept with no review date whose last good quiz is FORCE_REVIEW_DAYS old."""
+        """A quizzed concept with no review date whose last good quiz is FORCE_REVIEW_DAYS old."""
         row = self.row(cid)
         if row["_due"] is not None:
             return False
@@ -558,7 +537,7 @@ class _View:
         return self.waited(cid) or self.aged(cid)
 
     def due_in_order(self):
-        """Due reviews in the order a plan serves them (see _plan_etta2)."""
+        """Due reviews in the order a plan serves them (see _plan)."""
         due = [cid for cid in self.touched() if self.is_due(cid)]
         due.sort(key=lambda cid: (not self.urgent(cid), not self.waiting_dependents(cid),
                                   self.effective(cid), self.position(cid)))
@@ -572,7 +551,8 @@ class _View:
         """
         settings = self.state.get("settings") or {}
         per_week = settings.get("days_per_week") or C.DAYS_PER_WEEK_DEFAULT
-        per_week = max(1, min(DAYS_IN_WEEK, int(per_week)))
+        low, high = C.DAYS_PER_WEEK_RANGE
+        per_week = max(low, min(high, int(per_week)))
         per_day = 0.0
         for cid in self.touched():
             row = self.row(cid)
@@ -580,27 +560,29 @@ class _View:
                 per_day += _review_kind(self, cid)[1] / float(max(1, row["interval"]))
         return per_day * DAYS_IN_WEEK / per_week
 
+    def begun(self, cid):
+        """Any recorded activity on the concept: a lesson opened or finished, or a quiz."""
+        row = self.row(cid)
+        return bool(row["attempts"] > 0 or row["lesson_started"] or row["lesson_done"]
+                    or row["window"])
+
     def status(self, cid):
         row = self.row(cid)
         attempted = row["attempts"] > 0
         unverified = bool(row["seeded"]) and not attempted
-        blocked = [] if attempted else self.blocked_by(cid)
+        begun = self.begun(cid)
+        # Begun work never locks, whatever a newer curriculum (or a failed
+        # check of a prerequisite) requires first: abandoning half-taught work
+        # costs the learner more than it protects.
+        blocked = [] if begun else self.blocked_by(cid)
         if attempted:
-            # Started work never locks, whatever a newer curriculum requires first.
             name = "completed" if self.completed_quizzed(cid) else "in_progress"
-        elif self.profile == "exact":
-            if blocked:
-                name = "locked"
-            elif not row["seeded"]:
-                name = "available"
-            else:
-                name = "completed" if self.effective(cid) >= C.GATE else "in_progress"
         elif unverified:
             name = "completed"
+        elif begun:
+            name = "in_progress"
         elif blocked:
             name = "locked"
-        elif row["lesson_started"] or row["lesson_done"]:
-            name = "in_progress"
         else:
             name = "available"
         return {"status": name, "review_due": self.is_due(cid), "unverified": unverified,
@@ -615,8 +597,10 @@ class _View:
         return all(self.status(cid)["status"] == "completed" for cid in self.cur.ids())
 
     def is_new_candidate(self, cid):
+        """Not yet quizzed or placed, and either open or already begun."""
         row = self.row(cid)
-        return row["attempts"] == 0 and not row["seeded"] and not self.blocked_by(cid)
+        return (row["attempts"] == 0 and not row["seeded"]
+                and (self.begun(cid) or not self.blocked_by(cid)))
 
     def unchecked_prerequisites(self, cid):
         """Direct prerequisites placed as known but never quizzed, in canonical order."""
@@ -643,7 +627,7 @@ class _View:
         return min(upcoming) if upcoming else None
 
     def last_quiz_passed(self, cid):
-        """etta2: was the last quiz on this concept a pass? (streak 0 means it was not;
+        """Was the last quiz on this concept a pass? (streak 0 means it was not;
         a newest `recent` entry under PASS_FRACTION cannot have been one either)."""
         row = self.row(cid)
         if row["streak"] == 0:
@@ -656,9 +640,16 @@ class _View:
 
     def retries_today(self, cid):
         day = self.today.isoformat()
-        return sum(1 for quiz in self.row(cid)["recent"]
-                   if isinstance(quiz, dict) and quiz.get("kind") == "retry"
-                   and str(quiz.get("date"))[:10] == day)
+        row = self.row(cid)
+        remembered = sum(1 for quiz in row["recent"]
+                         if isinstance(quiz, dict) and quiz.get("kind") == "retry"
+                         and str(quiz.get("date"))[:10] == day)
+        kept = row.get("retries")
+        counted = 0
+        if isinstance(kept, dict) and kept.get("date") == day:
+            n = kept.get("n")
+            counted = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+        return max(remembered, counted)
 
     def milestone(self):
         record = self.state.get("milestones") or {}
@@ -677,7 +668,7 @@ class _View:
             if self.cur.domain(cid) != domain:
                 continue
             row = self.row(cid)
-            if row["attempts"] > 0 or row["seeded"]:
+            if row["seeded"] or self.begun(cid):
                 continue
             needs = self.blocked_by(cid)
             if not needs:
@@ -687,28 +678,33 @@ class _View:
         return None
 
 
-# --- etta2 plan ----------------------------------------------------------------------
+# --- the plan ----------------------------------------------------------------------
 
-def _plan_etta2(view, goal, new_per_session, days_away, domain):
+def _plan(view, goal, new_per_session, days_away, domain):
     """Reviews first, inside an honest time budget, then new concepts.
 
         half = goal // 2 ; limit = goal + NEW_MINUTES (no plan is ever longer)
+        continue: the first lesson the learner has begun and not yet been
+            quizzed on always keeps its slot, in every mode: its minutes are
+            set aside first and it is priced like a review that has waited
+            (it may run the plan to the limit). Abandoning a half-taught
+            concept for a day costs the learner more than it saves.
         due reviews in order: URGENT first (already due at the learner's last
             sitting, or AGED_REVIEW_DAYS overdue), then those holding back
             unstarted work, then the most faded, then canonical position
         catch_up when anything is due and (away CATCHUP_AWAY_DAYS or more, or
             the due reviews would take more than goal + half):
             due reviews in order while the total stays within the limit
-            (always at least one); nothing new
+            (always at least one); nothing new beyond the begun lesson
         otherwise: in the same order, urgent reviews while the total stays
-            within the limit, the others while it stays within half the goal
-            (within the whole goal when nothing new will be offered; always at
-            least one); then new concepts in the time left
-            (new_concepts_per_session at most), and one anyway while reviews
-            take no more than half
+            within the limit, the others while the reviews stay within half
+            the goal (within the whole goal when nothing new will be offered;
+            always at least one); then new concepts in the time left
+            (new_concepts_per_session at most, the begun lesson included),
+            and one anyway while reviews take no more than half
         consolidate: while the concepts below EXPERT_MASTERY would bring more
-            than half the goal of review to an average sitting, nothing new
-            is started (a lesson already begun may still be finished)
+            than half the goal of review to an average sitting, no NEW concept
+            is started (lessons already begun are still offered)
         check: when the first new concept that has one builds directly on a
             concept placed but never quizzed, a "check" of that concept
             (REVIEW_MINUTES, counted with the reviews) goes just before it;
@@ -734,43 +730,54 @@ def _plan_etta2(view, goal, new_per_session, days_away, domain):
     catch_up = bool(due) and (days_away >= C.CATCHUP_AWAY_DAYS
                               or _review_minutes(due, sizes) > goal + half)
 
-    candidates = [] if catch_up else _new_candidates(view, domain)
+    candidates = _new_candidates(view, domain)
+    begun = [cid for cid in candidates if _lesson_begun(view, cid)]
+    kept = begun[0] if begun else None          # the lesson that always keeps its slot
+    kept_minutes = _new_item(view, kept)["est_minutes"] if kept else 0
+    if catch_up:
+        candidates = []
     consolidate = bool(candidates) and view.shaky_load() > half
     if consolidate:
         candidates = [cid for cid in candidates if _lesson_begun(view, cid)]
+    others = [cid for cid in candidates if cid != kept]
     # Half the goal is kept for new material only when there is some to offer.
-    review_cap = half if candidates else goal
+    review_cap = half if (others or kept) else goal
 
     chosen = []
     for cid in due:
         if chosen:
-            cap = limit if catch_up or view.urgent(cid) else review_cap
-            if _review_minutes(chosen + [cid], sizes) > cap:
+            minutes = _review_minutes(chosen + [cid], sizes)
+            if catch_up or view.urgent(cid):
+                if minutes + kept_minutes > limit:
+                    break
+            elif minutes > review_cap:
                 break
         chosen.append(cid)
     review_total = _review_minutes(chosen, sizes)
 
-    new_slots = _new_slots(candidates, new_per_session, goal, half, review_total)
+    new_ids = _funded_new(view, kept, others, new_per_session, goal, half, review_total)
+
     # A placed prerequisite of today's first new concept is checked just before its
     # lesson (SPEC-2 3.6): a measurement priced as a review, counted with the reviews.
     # A lesson already begun is not interrupted.
     checks = {}
-    for cid in candidates[:new_slots]:
-        if _lesson_begun(view, cid):
-            continue
-        unchecked = view.unchecked_prerequisites(cid)
-        if unchecked and len(checks) < C.CHECKS_PER_SESSION:
-            slots = _new_slots(candidates, new_per_session, goal, half,
-                               review_total + C.REVIEW_MINUTES)
-            if cid in candidates[:slots]:
-                checks[cid] = unchecked[0]
-                new_slots = slots
+    for cid in list(new_ids):
+        if len(checks) >= C.CHECKS_PER_SESSION:
             break
+        unchecked = view.unchecked_prerequisites(cid)
+        if cid not in new_ids or _lesson_begun(view, cid) or not unchecked:
+            continue
+        with_check = _funded_new(view, kept, others, new_per_session, goal, half,
+                                 review_total + C.REVIEW_MINUTES * (len(checks) + 1))
+        if cid not in with_check:
+            break
+        checks[cid] = unchecked[0]
+        new_ids = with_check
 
     queue = [_review_item(view, cid, sizes[cid]) for cid in chosen]
     for cid in _mixed_sheet(chosen, sizes):
         queue[chosen.index(cid)].update(est_minutes=C.MIXED_MINUTES_PER_CONCEPT, in_mixed=True)
-    for cid in candidates[:new_slots]:
+    for cid in new_ids:
         if cid in checks:
             queue.append(_check_item(view, checks[cid], cid))
         queue.append(_new_item(view, cid))
@@ -778,6 +785,19 @@ def _plan_etta2(view, goal, new_per_session, days_away, domain):
     if consolidate:
         out["consolidate"] = True
     return out
+
+
+def _funded_new(view, kept, others, new_per_session, goal, half, review_total):
+    """The new-kind ids that fit after `review_total` minutes of review and checks.
+
+    The begun lesson (`kept`) always has its slot; the others share what is
+    left of the goal, at most new_per_session in all.
+    """
+    if kept:
+        spare = goal - review_total - _new_item(view, kept)["est_minutes"]
+        extra = min(new_per_session - 1, max(0, spare) // C.NEW_MINUTES) if others else 0
+        return [kept] + others[:max(0, extra)]
+    return others[:_new_slots(others, new_per_session, goal, half, review_total)]
 
 
 def _new_slots(candidates, new_per_session, goal, half, review_total):
@@ -876,73 +896,7 @@ def _new_item(view, cid):
     return _item(cur, cid, "new", C.NEW_MINUTES, why)
 
 
-# --- exact plan (port of build_session in session.rs) -----------------------------
-
-def _plan_exact(view, goal, new_per_session, domain):
-    cur = view.cur
-    # The app reads its rows ORDER BY id; its ids follow its curriculum's order,
-    # so here that order is the canonical position.
-    ids = sorted(cur.ids(), key=view.position)
-
-    def domain_key(cid):
-        return (cur.domain_rank(cur.domain(cid)), cur.domain(cid))
-
-    # Frontier: the furthest-along domain showing any sign of progress.
-    progressed = [cid for cid in ids
-                  if view.row(cid)["attempts"] > 0 or view.row(cid)["seeded"]
-                  or view.row(cid)["mastery"] > 0.0]
-    frontier = cur.domain(max(progressed, key=domain_key)) if progressed else None
-
-    def new_order(cid):
-        return (cur.domain(cid) != frontier, cur.domain_rank(cur.domain(cid)), view.position(cid))
-
-    def in_scope(cid):
-        return domain is None or cur.domain(cid) == domain
-
-    total_cap = exact_session_cap(goal)
-    budget = min(exact_new_budget(new_per_session, goal), total_cap)
-    concepts_new = sorted((cid for cid in ids if in_scope(cid) and view.is_new_candidate(cid)),
-                          key=new_order)[:budget]
-
-    # Reviews in the same domain as today's new work first, then the most faded.
-    new_domains = set(cur.domain(cid) for cid in concepts_new)
-    due = [cid for cid in ids if view.is_due(cid)]
-    due.sort(key=lambda cid: (cur.domain(cid) not in new_domains, view.effective(cid)))
-    concepts_review = due[:max(0, total_cap - len(concepts_new))]
-
-    if not concepts_new and not concepts_review:
-        # Never an empty session while unfinished, unlocked work exists - but
-        # never re-present completed work as new either.
-        unfinished = [cid for cid in ids
-                      if in_scope(cid) and not view.row(cid)["seeded"] and not view.blocked_by(cid)
-                      and view.status(cid)["status"] != "completed"]
-        if unfinished:
-            concepts_new = [min(unfinished, key=new_order)]
-
-    interleaved = interleave(concepts_new, concepts_review)
-    queue = []
-    for cid in interleaved:
-        row = view.row(cid)
-        if row["attempts"] > 0:
-            kind = "review"
-            why = _review_reason(view, cid) if view.is_due(cid) else "still in progress"
-        elif row["lesson_started"] or row["lesson_done"]:
-            kind, why = "continue", "lesson already started"
-        else:
-            kind, why = "new", "next in " + _domain_label(cur.domain(cid))
-        queue.append(_item(cur, cid, kind, C.MINUTES_PER_CONCEPT, why))
-    return {"queue": queue, "n_due_total": len(due), "catch_up": False,
-            "concepts_new": concepts_new, "concepts_review": concepts_review,
-            "interleaved_set": interleaved}
-
-
 # --- small helpers ---------------------------------------------------------------------
-
-def _profile_of(state, profile):
-    if profile is None:
-        profile = (state.get("settings") or {}).get("engine_profile") or C.DEFAULT_PROFILE
-    return mastery_calc.check_profile(profile)
-
 
 def _as_date(value):
     if isinstance(value, datetime):
@@ -991,7 +945,7 @@ def _review_reason(view, cid):
     row = view.row(cid)
     due = clock.parse_date(row["due"])
     if due is None:
-        if view.profile != "exact" and view.unscheduled_too_long(cid):
+        if view.unscheduled_too_long(cid):
             since = clock.days_between(row["last_correct"] or row["last_attempt"], view.today)
             return "last correct %d days ago" % since if row["last_correct"] else \
                 "last quizzed %d days ago" % since

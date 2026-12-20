@@ -94,11 +94,11 @@ class RankedCurriculum(FakeCurriculum):
         return self._rank.get(cid, len(self._rank))
 
 
-def make_state(concepts=None, profile="etta2", goal=30, new_per_session=3,
+def make_state(concepts=None, goal=30, new_per_session=3,
                target=None, last_active=None, onboarded=True, **settings):
     """A learner state; extra keyword arguments go into settings (route, days_per_week...)."""
     out = {
-        "settings": {"engine_profile": profile, "daily_goal_minutes": goal,
+        "settings": {"daily_goal_minutes": goal,
                      "new_concepts_per_session": new_per_session},
         "learner": {"target": target},
         "onboarding": {"complete": onboarded},

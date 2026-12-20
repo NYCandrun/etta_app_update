@@ -2,4 +2,4 @@
 description: Do only the Etta reviews that are due, with no new material
 ---
 
-Use the etta-tutor skill for a reviews-only sitting. Find my Etta record, get today's plan from the engine, and take me through the concepts that are due for review, each with a short refresher (re-teaching my recorded mistakes first where the plan says so) and its review quiz. If three or more are due, offer them as one mixed review sheet; if the monthly milestone review is due, offer that too. Do not start any new concept. If nothing is due, tell me when the next review is and stop.
+Use the etta-tutor skill for a reviews-only sitting. Find my Etta record, get today's plan from the engine, and take me through the concepts that are due for review, each with a short refresher (re-teaching my recorded mistakes first where the plan says so) and its review quiz. If three or more are due, offer them as one mixed review sheet (the plan's time estimate assumes it; taken one by one they take longer); if the monthly milestone review is due, offer that too. Do not start any new concept. If nothing is due, tell me when the next review is and stop.

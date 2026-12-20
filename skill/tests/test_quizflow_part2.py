@@ -41,7 +41,7 @@ class SheetCase(QuizCase):
 
 # --- the gate, the retry, recent, completed_on -------------------------------------------
 
-class GateAndRetry(QuizCase):
+class GateAndRetry(SheetCase):
 
     def test_one_retry_a_day(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))           # 0.6: not complete
@@ -96,11 +96,36 @@ class GateAndRetry(QuizCase):
         self.assertIs(reply["retry"]["available"], False)
         self.assertNotIn("credited", reply)
 
-    def test_exact_profile_has_no_retry_limit(self):
+    def test_the_row_counts_todays_retries(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        self.assertNotIn("retries", self.row())
+        reply = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"))
+        self.assertEqual(self.row()["retries"], {"date": TODAY, "n": 1})
+        self.assertEqual(self.saved()["concepts"][FIRST]["retries"], {"date": TODAY, "n": 1})
+        # Amending the retry re-grades the same quiz: it is still one retry.
+        self.amend(reply["quiz_id"], {"q1": KEY_ERROR})
+        self.assertEqual(self.row()["retries"], {"date": TODAY, "n": 1})
+        # The next day starts a new count.
+        self.sit(kind="retry", quiz=choice_quiz("S", 4, 0), wrong=("q1", "q2"), now=later(days=1))
+        self.assertEqual(self.row()["retries"], {"date": day(1), "n": 1})
+
+    def test_the_retry_field_decides_the_limit_even_when_recent_has_moved_on(self):
+        # "recent" keeps only the newest quizzes, so it cannot be the only witness.
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        row = store.row(self.state, FIRST)
+        row["recent"] = []
+        row["retries"] = {"date": TODAY, "n": C.RETRIES_PER_DAY}
+        store.set_row(self.state, FIRST, row)
+        self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("Q", 4, 0))
+        row["retries"] = {"date": day(-1), "n": C.RETRIES_PER_DAY + 3}      # yesterday's count is spent
+        store.set_row(self.state, FIRST, row)
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0))["kind"], "retry")
+
+    def test_a_retired_engine_profile_setting_does_not_lift_the_limit(self):
         self.state["settings"]["engine_profile"] = "exact"
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
         self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",))
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0))["kind"], "retry")
+        self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("Q", 4, 0))
 
 
 class ReviewExperience(QuizCase):
@@ -311,12 +336,23 @@ class Check(QuizCase):
         self.assertEqual(reply["xp"], [], "no review XP for a check that was not passed")
         self.assertEqual(session.status(self.state, CUR, "alg_004", START.date())["status"], "locked")
 
-    def test_checks_are_refused_under_the_exact_profile(self):
-        self.state["settings"]["engine_profile"] = "exact"
-        error = self.assertRaisesCode("E_NOT_IN_PROFILE", self.new, cid="alg_003", kind="check",
-                                      quiz=choice_quiz("C", 6, 1))
-        self.assertIn("exact", error.message)
+    def test_after_a_failed_check_next_up_names_the_retry_then_the_review(self):
+        reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1), wrong=("q1", "q2"))
+        self.assertEqual(session.build(self.state, CUR, START.date())["queue"], [],
+                         "nothing else is open today in this small course")
+        self.assertEqual((reply["next_up"]["kind"], reply["next_up"]["id"]), ("retry", "alg_003"))
+        self.assertIn("retry is open today", reply["next_up"]["why"])
+        retried = self.sit(cid="alg_003", kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"))
+        self.assertIs(retried["retry"]["available"], False)
+        nxt = retried["next_up"]
+        self.assertEqual((nxt["id"], nxt["on"]), ("alg_003", day(1)))
+        self.assertIn(nxt["kind"], ("review", "relearn"))
+        self.assertIn("comes back on %s" % day(1), nxt["why"])
 
+    def test_a_check_that_holds_leaves_what_it_unlocked_next(self):
+        reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
+        self.assertEqual(reply["next_up"]["kind"], "new")
+        self.assertIn("alg_003", CUR.prereqs(reply["next_up"]["id"]))
 
 # --- test-out on a capstone, placement taken later -------------------------------------------
 
@@ -409,13 +445,17 @@ class Mixed(SheetCase):
                                             "min": 4 * quizschema.per_concept_range("mixed")[0],
                                             "max": C.QUIZ_KINDS["mixed"][2]})
         self.assertEqual(out["dirty"], ["pending/quiz.json"])
-        self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False},
-                         "a plan is not a quiz in progress")
+        status = quizflow.status(self.home, self.state, START)
+        self.assertEqual((status["phase"], status["quiz_id"]), ("planned", None),
+                         "a plan is reported, but it is not a quiz in progress")
 
     def test_too_few_reviews_for_a_sheet(self):
         self.set_rows({cid: {"due": day(5)} for cid in self.DUE[1:]})
         error = self.assertRaisesCode("E_NOT_ENOUGH_DUE", self.plan, "mixed")
         self.assertIn("at least %d" % C.MIXED_MIN_DUE, error.message)
+
+    def test_only_sheets_are_planned(self):
+        self.assertRaisesCode("E_BAD_KIND", self.plan, "standard")
 
     def test_a_sheet_needs_todays_plan_and_no_concept(self):
         quiz = sheet("S", self.DUE, 3)
@@ -438,6 +478,41 @@ class Mixed(SheetCase):
     def test_a_plan_is_refused_while_a_quiz_is_pending(self):
         self.new(quiz=standard_quiz("Z"), cid="alg_004")
         self.assertRaisesCode("E_QUIZ_PENDING", self.plan, "mixed")
+
+    def test_quiz_status_reports_a_stored_plan(self):
+        planned = self.planned()
+        status = quizflow.status(self.home, self.state, START)
+        self.assertEqual((status["pending"], status["phase"], status["kind"], status["quiz_id"]),
+                         (True, "planned", "mixed", None))
+        self.assertEqual(status["plan"], {"kind": "mixed", "date": TODAY, "concepts": planned})
+        self.assertIn("quiz new --kind mixed", status["next_step"])
+        self.assertNotIn("stale", status)
+        # the next day it is still reported, as a plan that can no longer be used
+        stale = quizflow.status(self.home, self.state, later(days=1))
+        self.assertIs(stale["stale"], True)
+        self.assertIn("quiz plan --kind mixed", stale["next_step"])
+        # a plan is not a quiz: nothing to resume, nothing to submit
+        self.assertIsNone(session.resume(self.state, CUR, START.date(), pending=status))
+        self.assertRaisesCode("E_NO_PENDING_QUIZ", self.submit, {"q1": "x"})
+
+    def test_a_quiz_that_does_not_use_the_plan_replaces_it_and_says_so(self):
+        planned = self.planned()
+        started = self.new(cid=planned[0], kind="review", quiz=choice_quiz("V", 5))
+        self.assertEqual(started["plan_replaced"], {"kind": "mixed", "date": TODAY, "concepts": planned})
+        self.assertTrue(any("replaced today's stored mixed plan" in w for w in started["warnings"]))
+        self.assertEqual(quizflow.status(self.home, self.state, START)["quiz_id"], started["quiz_id"])
+
+    def test_the_sheet_itself_uses_the_plan_and_replaces_nothing(self):
+        planned = self.planned()
+        started = quizflow.new(self.home, self.state, CUR, None, "mixed", sheet("S", planned, 3), START)
+        self.assertNotIn("plan_replaced", started)
+
+    def test_planning_again_says_what_it_replaced(self):
+        first = self.planned()
+        self.assertNotIn("plan_replaced", self.plan("mixed"), "the same plan again replaces nothing")
+        self.set_rows({first[-1]: {"due": day(5)}})
+        again = self.plan("mixed")
+        self.assertEqual(again["plan_replaced"]["concepts"], first)
 
     def test_starting_the_sheet(self):
         planned = self.planned()
@@ -520,14 +595,6 @@ class Mixed(SheetCase):
         self.assertIn("%s (%s) has been quizzed since" % (CUR.meta(planned[1])["title"], planned[1]),
                       error.message)
 
-    def test_sheets_are_refused_under_the_exact_profile(self):
-        self.state["settings"]["engine_profile"] = "exact"
-        self.assertRaisesCode("E_NOT_IN_PROFILE", self.plan, "mixed")
-        self.assertRaisesCode("E_NOT_IN_PROFILE", quizflow.new, self.home, self.state, CUR, None, "mixed",
-                              sheet("S", self.DUE, 3), START)
-        self.assertRaisesCode("E_BAD_KIND", self.plan, "standard")
-
-
 # --- the milestone --------------------------------------------------------------------------
 
 class Milestone(SheetCase):
@@ -609,10 +676,6 @@ class Milestone(SheetCase):
         self.assertNotIn({"amount": C.MILESTONE_XP, "reason": "milestone"}, amended["xp"])
         self.assertEqual(self.xp(), xp + sum(grant["amount"] for grant in amended["xp"]))
         self.assertEqual(amended["score"]["correct"], amended["score"]["total"])
-
-    def test_refused_under_the_exact_profile(self):
-        self.state["settings"]["engine_profile"] = "exact"
-        self.assertRaisesCode("E_NOT_IN_PROFILE", self.plan, "milestone")
 
 
 if __name__ == "__main__":

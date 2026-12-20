@@ -82,7 +82,7 @@ class InitAndLoad(StoreCase):
         self.assertEqual(state["seq"], 0)
         self.assertEqual(state["created_at"], START)
         self.assertEqual(state["settings"]["daily_goal_minutes"], 45)
-        self.assertEqual(state["settings"]["engine_profile"], constants.DEFAULT_PROFILE)
+        self.assertNotIn("engine_profile", state["settings"])
         self.assertEqual(state["settings"]["new_concepts_per_session"], constants.NEW_PER_SESSION_DEFAULT)
         self.assertEqual(state["learner"]["name"], "Ada")
         self.assertEqual(state["learner"]["interests"], [])

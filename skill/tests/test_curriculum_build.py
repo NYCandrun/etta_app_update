@@ -1,8 +1,8 @@
 """Tests for tools/build_curriculum.py and the data it ships: the conversion and its
 failures on a synthetic source, the placement table rules (closure, capstones,
 "except") on a small graph, and the shipped data (a fresh build gives the same
-bytes, every id of the older desktop app is still there, the import map names
-only real concepts, every placement outcome is closed under prerequisites)."""
+bytes, every id ever shipped is still there with its subject, every placement
+outcome is closed under prerequisites)."""
 
 import contextlib
 import copy
@@ -33,7 +33,6 @@ def load_build_tool():
 
 TOOL = load_build_tool()
 SHIPPED_CURRICULUM = os.path.join(_paths.DATA_DIR, "curriculum")
-SHIPPED_MAP = os.path.join(_paths.DATA_DIR, curriculum.IMPORT_DIR, curriculum.IMPORT_MAP_FILE)
 
 
 @contextlib.contextmanager
@@ -108,19 +107,10 @@ class TempDirCase(unittest.TestCase):
             handle.write("files other than the twelve subjects are ignored")
         return src
 
-    def import_map(self, rows=None, text=None):
-        path = os.path.join(self.tmp, "map.json")
-        rows = rows if rows is not None else {
-            "new_001": {"title": "New", "match": "same", "plugin_ids": ["d00_001"]},
-            "new_002": {"title": "Gone", "match": "dropped", "plugin_ids": []}}
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text if text is not None else json.dumps(rows, indent=1))
-        return path
-
-    def build(self, src, out=None, import_map=None, notes=None):
+    def build(self, src, out=None, notes=None):
         out = out or os.path.join(self.tmp, "data", "curriculum")
         with placement_table(SYNTHETIC_PLACEMENT):
-            return TOOL.build(src, out, import_map, notes)
+            return TOOL.build(src, out, notes)
 
 
 # --- the conversion ----------------------------------------------------------------
@@ -128,13 +118,12 @@ class TempDirCase(unittest.TestCase):
 class Build(TempDirCase):
     def test_build_writes_a_loadable_curriculum(self):
         out = os.path.join(self.tmp, "data", "curriculum")
-        written = self.build(self.source_dir(), out, self.import_map())
+        written = self.build(self.source_dir(), out)
         data_dir = os.path.join(self.tmp, "data")
         self.assertEqual(sorted(all_files(data_dir)), sorted(
             [os.path.join("curriculum", name + ".json") for name in constants.DOMAIN_ORDER]
-            + [os.path.join("curriculum", "index.json"), "placement.json",
-               os.path.join("import", "etta_v1_map.json")]))
-        self.assertEqual(len(written), 15)
+            + [os.path.join("curriculum", "index.json"), "placement.json"]))
+        self.assertEqual(len(written), 14)
         for path, size in written.items():
             self.assertEqual(os.path.getsize(path), size)
 
@@ -177,12 +166,12 @@ class Build(TempDirCase):
             self.assertEqual(json.load(handle), SYNTHETIC_PLACEMENT)
 
     def test_build_is_deterministic(self):
-        src, mapping = self.source_dir(), self.import_map()
+        src = self.source_dir()
         first, second = os.path.join(self.tmp, "a"), os.path.join(self.tmp, "b")
-        self.build(src, os.path.join(first, "curriculum"), mapping)
-        self.build(src, os.path.join(second, "curriculum"), mapping)
+        self.build(src, os.path.join(first, "curriculum"))
+        self.build(src, os.path.join(second, "curriculum"))
         self.assertEqual(all_files(first), all_files(second))
-        self.build(src, os.path.join(first, "curriculum"), mapping)    # over an earlier build
+        self.build(src, os.path.join(first, "curriculum"))    # over an earlier build
         self.assertEqual(all_files(first), all_files(second))
 
     def test_fields_the_format_does_not_carry_are_left_out_and_noted(self):
@@ -205,45 +194,11 @@ class Build(TempDirCase):
         self.assertEqual(cur.kind("d00_001"), "concept")
         self.assertFalse([note for note in notes if "kind" in note])
 
-    def test_import_map_is_copied_byte_for_byte(self):
-        mapping = self.import_map()
-        self.build(self.source_dir(), import_map=mapping)
-        with open(mapping, "rb") as handle:
-            source = handle.read()
-        copied = os.path.join(self.tmp, "data", "import", "etta_v1_map.json")
-        with open(copied, "rb") as handle:
-            self.assertEqual(handle.read(), source)
-
-    def test_without_an_import_map_none_ships(self):
-        src = self.source_dir()
-        copied = os.path.join(self.tmp, "data", "import", "etta_v1_map.json")
-        self.build(src, import_map=os.path.join(self.tmp, "no-such-map.json"))
-        self.assertFalse(os.path.exists(copied))
-        self.build(src, import_map=self.import_map())
-        self.assertTrue(os.path.exists(copied))
-        notes = []
-        self.build(src, import_map=os.path.join(self.tmp, "no-such-map.json"), notes=notes)
-        self.assertFalse(os.path.exists(copied), "a stale map copy was left behind")
-        self.assertTrue(any("removed the old copy" in note for note in notes))
-
-    def test_subject_notes(self):
-        def change(name, data):
-            if name == "precalculus":
-                data["prerequisites"] = []          # but its concept builds on trigonometry
-        notes = []
-        self.build(self.source_dir(change), notes=notes)
-        self.assertIn("precalculus concepts build on trigonometry, which its prerequisites "
-                      "(none) do not reach", notes)
-        notes = []
-        self.build(self.source_dir(), os.path.join(self.tmp, "x", "curriculum"), notes=notes)
-        self.assertFalse([note for note in notes if "build on" in note])
-
-
 class BuildFailures(TempDirCase):
-    def assert_build_fails(self, change, expected, import_map=None):
+    def assert_build_fails(self, change, expected):
         out = os.path.join(self.tmp, "out", "curriculum")
         with self.assertRaises(TOOL.BuildError) as caught:
-            self.build(self.source_dir(change), out, import_map)
+            self.build(self.source_dir(change), out)
         self.assertTrue(any(expected in p for p in caught.exception.problems),
                         caught.exception.problems)
         self.assertFalse(os.path.exists(os.path.dirname(out)), "a failed build wrote files")
@@ -309,19 +264,24 @@ class BuildFailures(TempDirCase):
                 data["modules"][0]["concepts"][0]["prerequisites"].append("d00_002")
         self.assert_build_fails(change, "d01_001: prerequisite d00_002 is a capstone")
 
-    def test_import_map_names_an_unknown_concept(self):
-        mapping = self.import_map({"n_001": {"title": "T", "match": "covered",
-                                             "plugin_ids": ["d00_001", "zz_404"]}})
-        self.assert_build_fails(None, "import map: row n_001 names zz_404, which is not a concept",
-                                mapping)
+    def test_a_subject_whose_concepts_build_on_a_subject_it_does_not_list(self):
+        # The subject map, outline and "needs another subject first" read the declared list.
+        def change(name, data):
+            if name == "precalculus":
+                data["prerequisites"] = []          # but its concept builds on trigonometry
+        self.assert_build_fails(change, 'precalculus: its concepts build on trigonometry, which its '
+                                        '"prerequisites" (none) do not reach')
 
-    def test_unreadable_import_map(self):
-        self.assert_build_fails(None, "cannot read the import map", self.import_map(text="{oops"))
+    def test_a_transitively_reduced_subject_list_is_enough(self):
+        def change(name, data):
+            if name == "single_variable_calculus":   # lists precalculus, which reaches algebra
+                data["modules"][0]["concepts"][0]["prerequisites"].append("d00_001")
+        self.build(self.source_dir(change))
 
     def test_placement_ids_unknown(self):
         out = os.path.join(self.tmp, "out", "curriculum")
         with self.assertRaises(TOOL.BuildError) as caught:
-            TOOL.build(self.source_dir(), out, None)     # the real table, a synthetic source
+            TOOL.build(self.source_dir(), out)     # the real table, a synthetic source
         self.assertIn("placement: probe alg_010 is not a concept", caught.exception.problems)
         self.assertFalse(os.path.exists(os.path.dirname(out)))
 
@@ -345,8 +305,7 @@ class BuildFailures(TempDirCase):
     def test_main_reports_success(self):
         report = io.StringIO()
         with placement_table(SYNTHETIC_PLACEMENT), contextlib.redirect_stdout(report):
-            code = TOOL.main(["--src", self.source_dir(), "--out", os.path.join(self.tmp, "o", "c"),
-                              "--import-map", self.import_map()])
+            code = TOOL.main(["--src", self.source_dir(), "--out", os.path.join(self.tmp, "o", "c")])
         self.assertEqual(code, 0)
         self.assertIn("14 concepts (1 bridges, 1 capstones), 12 projects, 12 domains",
                       report.getvalue())
@@ -590,29 +549,36 @@ class ShippedData(TempDirCase):
                 for field in ("title", "description", "required_concepts", "learning_objectives"):
                     self.assertEqual(ours[field], original[field])
 
-    def test_every_id_of_the_older_app_is_still_there_in_the_same_subject(self):
+    def test_every_id_ever_shipped_is_still_there_in_the_same_subject(self):
         with open(_paths.LEGACY_IDS, encoding="utf-8") as handle:
             legacy = json.load(handle)
         self.assertTrue(legacy["concepts"] and legacy["projects"])
         projects = self.cur.projects()
         for cid, subject in legacy["concepts"].items():
-            self.assertTrue(self.cur.has(cid), "concept %s of the older app is missing" % cid)
+            self.assertTrue(self.cur.has(cid), "concept %s was shipped before and is missing" % cid)
             self.assertEqual(self.cur.domain(cid), subject, cid)
         for pid, subject in legacy["projects"].items():
-            self.assertIn(pid, projects, "project %s of the older app is missing" % pid)
+            self.assertIn(pid, projects, "project %s was shipped before and is missing" % pid)
             self.assertEqual(projects[pid]["d"], subject, pid)
 
-    def test_import_map_names_only_real_concepts(self):
-        self.assertTrue(os.path.exists(SHIPPED_MAP), "data/import/etta_v1_map.json is missing")
-        mapping = self.cur.import_map()
-        self.assertTrue(mapping)
-        for key, row in mapping.items():
-            self.assertIn(row["match"], curriculum.IMPORT_MATCHES, key)
-            for cid in row["plugin_ids"]:
-                self.assertTrue(self.cur.has(cid), "map row %s names unknown concept %s" % (key, cid))
-            if row["match"] != "dropped":
-                self.assertTrue(row["plugin_ids"], key)
-        self.assertEqual(curriculum.import_map_problems(mapping, self.cur.has), [])
+    def test_every_subject_lists_the_subjects_its_concepts_build_on(self):
+        self.assertEqual(TOOL.subject_problems(self.index), [])
+        for name in constants.DOMAIN_ORDER:
+            reach, todo = set(), list(self.cur.domain_prereqs(name))
+            while todo:
+                other = todo.pop()
+                if other not in reach:
+                    reach.add(other)
+                    todo.extend(self.cur.domain_prereqs(other))
+            for cid in self.cur.domain_concepts(name):
+                for pre in self.cur.prereqs(cid):
+                    other = self.cur.domain(pre)
+                    order = constants.DOMAIN_ORDER
+                    if order.index(other) < order.index(name):     # a later subject cannot be listed
+                        self.assertIn(other, reach, "%s builds on %s (%s)" % (cid, pre, other))
+        # Links to a later subject are deliberate and named in the build's notes.
+        for note in TOOL.subject_notes(self.index):
+            self.assertIn("a later subject", note)
 
     def test_shipped_placement_is_the_tools_table_and_fits(self):
         self.assertEqual(self.placement, TOOL.PLACEMENT)
@@ -658,12 +624,42 @@ class ShippedData(TempDirCase):
                                           % (rung, [s["probe"] for s in sides], cid, pre))
 
     def test_except_lists_hold_only_concepts_nothing_placed_depends_on(self):
-        everything = self.seeds(len(self.placement["ladder"]), self.placement["side"])
-        for step in self.placement["ladder"] + self.placement["side"]:
+        # Where a step applies (its rung, or its min_rung for a side probe), an excepted
+        # concept is not placed and nothing placed rests on it; a later step may place it.
+        ladder = self.placement["ladder"]
+        applies = [(n, [], step) for n, step in enumerate(ladder, 1)]
+        applies += [(step["min_rung"], [step], step) for step in self.placement["side"]]
+        for rung, sides, step in applies:
+            seeded = self.seeds(rung, sides)
             for cid in step.get("except") or []:
                 self.assertIn(self.cur.meta(cid)["module"], step["seed_modules"])
+                self.assertNotIn(cid, seeded, step["probe"])
                 for dependent in self.cur.dependents(cid):
-                    self.assertNotIn(dependent, everything, "%s needs excepted %s" % (dependent, cid))
+                    self.assertNotIn(dependent, seeded, "%s needs excepted %s" % (dependent, cid))
+
+    def test_the_probes_are_the_ones_part_one_asked(self):
+        # Their ids never change meaning (fixtures/legacy_ids.json), so the placement quiz
+        # still tests what it did: linear equations, systems, rational equations, quadratics,
+        # then piecewise functions and special angles on the side.
+        ladder = [step["probe"] for step in self.placement["ladder"]]
+        side = [step["probe"] for step in self.placement["side"]]
+        self.assertEqual((ladder, side), (["alg_010", "alg_025", "alg_042", "alg_051"],
+                                          ["precalc_001", "trig_007"]))
+        with open(_paths.LEGACY_IDS, encoding="utf-8") as handle:
+            legacy = json.load(handle)["concepts"]
+        for probe in ladder + side:
+            self.assertIn(probe, legacy)
+
+    def test_concepts_no_probe_tests_are_never_placed(self):
+        everything = self.seeds(len(self.placement["ladder"]), self.placement["side"])
+        tested = set()
+        for step in self.placement["ladder"] + self.placement["side"]:
+            tested |= self.seeds(0, []) | set(self.cur.ancestors(step["probe"])) | {step["probe"]}
+            for module_id in step.get("seed_modules") or []:
+                tested |= set(self.cur.module_concepts(module_id)) - set(step.get("except") or [])
+        self.assertEqual(everything, tested)
+        self.assertTrue(set(self.cur.domain_concepts("algebra")) - everything,
+                        "some algebra is left for the learner to start on")
 
 
 if __name__ == "__main__":

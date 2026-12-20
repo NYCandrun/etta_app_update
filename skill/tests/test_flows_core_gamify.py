@@ -525,16 +525,6 @@ class CompletionTests(HomeCase):
         earned = gamify.check_completions(state, self.cur, last, TODAY)
         self.assertEqual([e["reason"] for e in earned], ["domain:trigonometry"])
 
-    def test_exact_profile_uses_its_own_idea_of_completed(self):
-        state = self.new_state()
-        for cid in self.cur.module_concepts(self.MODULE) + ["alg_001", "alg_002"]:
-            # quizzed 40 days ago: still "completed" for etta2 (mastery 0.9, review not yet
-            # due), but faded under the gate for the exact profile
-            quizzed(state, cid, mastery=0.9, last_days_ago=40, due_in=20)
-        self.assertEqual(gamify.check_completions(state, self.cur, "alg_003", TODAY, "exact"), [])
-        self.assertEqual(len(gamify.check_completions(state, self.cur, "alg_003", TODAY, "etta2")), 1)
-
-
 class BadgeListTests(unittest.TestCase):
     def test_the_older_apps_fifteen_are_all_there_unchanged(self):
         by_id = {badge["id"]: badge for badge in gamify.BADGES}
@@ -584,8 +574,8 @@ class BadgeTests(HomeCase):
         super().setUp()
         self.state = self.new_state()
 
-    def check(self, event=None, profile=None):
-        return [badge["id"] for badge in gamify.check_badges(self.state, self.cur, TODAY, profile, event)]
+    def check(self, event=None):
+        return [badge["id"] for badge in gamify.check_badges(self.state, self.cur, TODAY, event)]
 
     def test_a_new_learner_has_none_and_nothing_is_stored_but_the_empty_book(self):
         self.assertEqual(self.check(), [])
@@ -637,7 +627,7 @@ class BadgeTests(HomeCase):
         for cid in ("alg_001", "alg_002", "alg_003"):
             seeded(self.state, cid)
         quizzed(self.state, "alg_004", mastery=0.9)
-        found = gamify._BadgeFacts(self.state, self.cur, TODAY, None, None)
+        found = gamify._BadgeFacts(self.state, self.cur, TODAY, None)
         self.assertEqual(found.get("modules"), 1, "alg_m02 counts; alg_m01 was only placed")
 
     def test_a_subject_badge_and_the_capstone(self):

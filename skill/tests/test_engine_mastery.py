@@ -1,4 +1,4 @@
-"""mastery.py: the app's mastery fixtures (profile "exact") and the etta2 rules (SPEC-2 2.1)."""
+"""mastery.py: the engine's mastery score and forgetting curve (SPEC-2 2.1)."""
 
 import math
 import unittest
@@ -6,7 +6,6 @@ import unittest
 import test_engine_support  # noqa: F401  (puts the package on sys.path)
 from ettalib import constants as C
 from ettalib import mastery
-from ettalib.errors import EttaError
 
 
 def window(nontransfer_right=0, nontransfer_wrong=0, transfer_right=0, transfer_wrong=0):
@@ -19,68 +18,50 @@ def a(correct, transfer):
     return mastery.entry(correct, transfer)
 
 
-class RustMasteryFixtures(unittest.TestCase):
-    """Every test in adaptive/mastery_calc.rs, under profile "exact"."""
+class Basics(unittest.TestCase):
+    """The shape of the score and of forgetting (carried over from the desktop app's tests)."""
 
     def test_empty_window_is_zero(self):
-        self.assertEqual(mastery.composite([], "exact"), 0.0)
+        self.assertEqual(mastery.composite([]), 0.0)
 
     def test_all_correct_is_full_mastery(self):
-        w = [a(True, False), a(True, False), a(True, True)]
-        self.assertAlmostEqual(mastery.composite(w, "exact"), 1.0, delta=1e-9)
+        w = [a(True, False)] * 4 + [a(True, True)] * 2
+        self.assertEqual(mastery.composite(w), 1.0)
 
     def test_transfer_term_is_live_not_dead(self):
-        strong_transfer = [a(True, True), a(True, True), a(False, False), a(True, False)]
-        weak_transfer = [a(False, True), a(False, True), a(True, False), a(True, False)]
-        self.assertGreater(mastery.composite(strong_transfer, "exact"),
-                           mastery.composite(weak_transfer, "exact"))
+        strong_transfer = [a(True, True), a(True, True), a(False, False), a(True, False)] * 2
+        weak_transfer = [a(False, True), a(False, True), a(True, False), a(True, False)] * 2
+        self.assertGreater(mastery.composite(strong_transfer), mastery.composite(weak_transfer))
 
     def test_decay_reduces_mastery_over_time(self):
-        fresh = mastery.effective_exact(0.9, 0, 2.5)
-        stale = mastery.effective_exact(0.9, 60, 2.5)
+        fresh = mastery.decayed(0.9, 0, 2.5)
+        stale = mastery.decayed(0.9, 60, 2.5)
         self.assertAlmostEqual(fresh, 0.9, delta=1e-9)
         self.assertLess(stale, fresh)
         self.assertGreaterEqual(stale, 0.0)
 
     def test_higher_ease_decays_slower(self):
-        easy = mastery.effective_exact(0.9, 30, 3.0)
-        hard = mastery.effective_exact(0.9, 30, 1.5)
+        easy = mastery.decayed(0.9, 30, 3.0)
+        hard = mastery.decayed(0.9, 30, 1.5)
         self.assertGreater(easy, hard)
 
     def test_never_reviewed_does_not_decay(self):
-        self.assertAlmostEqual(mastery.effective_exact(0.7, None, 2.5), 0.7, delta=1e-9)
-
-
-class ExactFormula(unittest.TestCase):
-    def test_worked_values(self):
-        # 3 of 4 right, both transfer items right: .5*.75 + .25*(1 - .1875/.25) + .25*1
-        self.assertAlmostEqual(mastery.composite(window(1, 1, 2, 0), "exact"), 0.6875)
-        # all wrong is "perfectly consistent" in the app's formula
-        self.assertAlmostEqual(mastery.composite(window(0, 10), "exact"), 0.25)
-
-    def test_exact_is_not_monotonic(self):
-        # The quirk etta2 removes: 1 of 10 right scores below 0 of 10.
-        self.assertLess(mastery.composite(window(1, 9), "exact"),
-                        mastery.composite(window(0, 10), "exact"))
-
-    def test_one_transfer_row_counts_in_exact(self):
-        self.assertAlmostEqual(mastery.composite(window(9, 0, 0, 1), "exact"), 0.61)
+        self.assertAlmostEqual(mastery.decayed(0.7, None, 2.5), 0.7, delta=1e-9)
 
     def test_decay_formula_and_ease_floor(self):
-        import math
-        self.assertAlmostEqual(mastery.effective_exact(0.8, 14, 1.0), 0.8 * math.exp(-1))
+        self.assertAlmostEqual(mastery.decayed(0.8, C.DECAY_TAU_DAYS, 1.0), 0.8 * math.exp(-1))
         # ease under 1 is treated as 1
-        self.assertAlmostEqual(mastery.effective_exact(0.8, 14, 0.5), 0.8 * math.exp(-1))
-        self.assertAlmostEqual(mastery.effective_exact(0.8, -3, 2.5), 0.8)
-        self.assertEqual(mastery.effective_exact(1.7, None, 2.5), 1.0)
+        self.assertAlmostEqual(mastery.decayed(0.8, C.DECAY_TAU_DAYS, 0.5), 0.8 * math.exp(-1))
+        self.assertAlmostEqual(mastery.decayed(0.8, -3, 2.5), 0.8)
+        self.assertEqual(mastery.decayed(1.7, None, 2.5), 1.0)
+
+    def test_monotonic_where_the_apps_consistency_term_was_not(self):
+        # The apps scored 1 of 10 below 0 of 10; the engine never does.
+        self.assertGreater(mastery.composite(window(1, 9)), mastery.composite(window(0, 10)))
+        self.assertEqual(mastery.composite(window(0, 10)), 0.0)
 
 
-class Etta2Formula(unittest.TestCase):
-    def test_default_profile_is_etta2(self):
-        w = window(6, 0)
-        self.assertEqual(mastery.composite(w), mastery.composite(w, "etta2"))
-        self.assertEqual(C.DEFAULT_PROFILE, "etta2")
-
+class Formula(unittest.TestCase):
     def test_formula_is_weighted_accuracy_and_transfer(self):
         # 6 of 8 plain right, 1 of 2 transfer right: .75 * .7 + .25 * .5
         self.assertEqual(mastery.composite(window(6, 2, 1, 1)), 0.65)
@@ -184,8 +165,6 @@ class Etta2Formula(unittest.TestCase):
         self.assertEqual(mastery.composite(window(C.MIN_EVIDENCE_ROWS, 0)), 1.0)
         # the cap only lowers: a weak short window keeps its own score
         self.assertEqual(mastery.composite(window(2, 2)), 0.5)
-        # and the app's formula has no such cap
-        self.assertAlmostEqual(mastery.composite(window(3, 0), "exact"), 1.0)
 
     def test_transfer_rows_rule(self):
         # One transfer answer (wrong) is not enough evidence: the term uses accuracy.
@@ -196,11 +175,9 @@ class Etta2Formula(unittest.TestCase):
         # No transfer answers at all: accuracy again.
         self.assertEqual(mastery.composite(window(9, 1)), 0.9)
 
-    def test_etta2_and_exact_differ_where_consistency_mattered(self):
-        # 8/10 clean: the app scores it under the gate, etta2 over it.
-        w = window(6, 2, 2, 0)
-        self.assertLess(mastery.composite(w, "exact"), C.GATE)
-        self.assertGreaterEqual(mastery.composite(w, "etta2"), C.GATE)
+    def test_a_clean_eight_of_ten_clears_the_gate(self):
+        # The apps' consistency term scored this under the gate and kept a passing learner locked out.
+        self.assertGreaterEqual(mastery.composite(window(6, 2, 2, 0)), C.GATE)
 
 
 class WindowAndBand(unittest.TestCase):
@@ -231,12 +208,6 @@ class WindowAndBand(unittest.TestCase):
         self.assertEqual(mastery.band(0.6), "mid")
         self.assertEqual(mastery.band(0.61), "high")
         self.assertEqual(mastery.band(1.0), "high")
-
-    def test_unknown_profile_is_an_etta_error(self):
-        with self.assertRaises(EttaError) as caught:
-            mastery.composite([1], "sm17")
-        self.assertEqual(caught.exception.code, "E_BAD_PROFILE")
-
 
 if __name__ == "__main__":
     unittest.main()

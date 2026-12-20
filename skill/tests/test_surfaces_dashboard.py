@@ -87,8 +87,8 @@ def svg_with_title(page, title_id):
 
 
 class DashboardMixin(object):
-    def generate(self, profile=None, now=None):
-        out = dashboard.generate(self.home, self.state, self.cur, TODAY, profile, now)
+    def generate(self, now=None):
+        out = dashboard.generate(self.home, self.state, self.cur, TODAY, now)
         return out, self.read("dashboard.html"), self.read("PROGRESS.md")
 
 
@@ -394,12 +394,6 @@ class HtmlTest(SmallCase):
         self.assertEqual(dashboard._submission_result(None, C.PROJECT_PASS_SCORE - 1), "revise")
         self.assertEqual(dashboard._submission_result(None, None), "revise")
 
-    def test_exact_profile_renders(self):
-        self.mixed_learner()
-        _, page, _ = self.generate("exact")
-        self.assertEqual(parse(page).errors, [])
-        self.assertIn("Curriculum", page)
-
     def test_generating_changes_nothing_and_is_repeatable(self):
         self.mixed_learner()
         self.save()
@@ -575,7 +569,7 @@ class SubjectMapTest(SmallCase):
 
     def test_layout_on_the_small_curriculum(self):
         self.mixed_learner()
-        view = dashboard._gather(self.home, self.state, self.cur, TODAY, None, NOW)
+        view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
         place, width, height, layer, prereqs = dashboard._map_layout(view["domains"])
         self.assertEqual([layer[d] for d in ("algebra", "trigonometry", "precalculus", "single_variable_calculus",
                                              "multivariable_calculus", "linear_algebra")], [0, 1, 2, 3, 4, 4])
@@ -883,8 +877,8 @@ class MarkdownTest(SmallCase):
 # =============================================================================
 
 class SummaryTest(SmallCase):
-    def summary(self, profile=None):
-        return dashboard.progress_summary(self.state, self.cur, TODAY, profile)
+    def summary(self):
+        return dashboard.progress_summary(self.state, self.cur, TODAY)
 
     def test_shape_and_counts(self):
         self.mixed_learner()
@@ -1131,7 +1125,7 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.assertEqual(page.count('<span class="tag">Capstone</span>'), kinds.count("capstone"))
 
     def test_the_subject_map_is_sound(self):
-        view = dashboard._gather(self.home, self.state, self.cur, TODAY, None, NOW)
+        view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
         assert_sound_map(self, view["domains"])
 
     def test_all_concepts_touched_stays_small(self):
@@ -1150,14 +1144,13 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.assertLess(len(text.splitlines()), 150)
         self.assertLess(max(len(line) for line in text.splitlines()), 1000)
 
-    def test_progress_md_stays_short_in_every_profile_and_goal(self):
+    def test_progress_md_stays_short_at_every_goal(self):
         self.everything_touched()
         self.long_history(10)
-        for profile in ("etta2", "exact"):
-            for goal in (15, 60):
-                self.state["settings"]["daily_goal_minutes"] = goal
-                _, _, text = self.generate(profile)
-                self.assertLess(len(text.splitlines()), 150, (profile, goal))
+        for goal in (15, 60):
+            self.state["settings"]["daily_goal_minutes"] = goal
+            _, _, text = self.generate()
+            self.assertLess(len(text.splitlines()), 150, goal)
 
     def test_a_fresh_learner_on_the_shipped_curriculum(self):
         _, page, text = self.generate()

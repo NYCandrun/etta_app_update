@@ -4,8 +4,6 @@ A window entry is a small int: bit 0 = answered correctly, bit 1 = it was a
 transfer question (0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer).
 Only the newest WINDOW answers count.
 
-Profile "etta2" (the default):
-
     mastery = 0.75 * accuracy + 0.25 * transfer
 
 accuracy  share of the window answered correctly
@@ -16,35 +14,17 @@ While the window holds fewer than MIN_EVIDENCE_ROWS answers the score is capped
 just under the gate, and the result is rounded to MASTERY_DECIMALS places so
 that a comparison with GATE never turns on a floating-point crumb.
 
-Profile "exact" is the desktop app's formula (adaptive/mastery_calc.rs):
-
-    mastery = 0.50 * accuracy + 0.25 * consistency + 0.25 * transfer
-
-where consistency = 1 - 4p(1-p). That term is a function of accuracy alone
-(it scores 8/10 at 0.36 and 0/10 at 1.0), which is why etta2 drops it.
+(The desktop apps also scored "consistency" as 1 - 4p(1-p). That term is a
+function of accuracy alone - it scored 8/10 at 0.36 and 0/10 at 1.0 - so the
+engine leaves it out.)
 """
 
 import math
 
 from . import constants as C
-from .errors import EttaError
 
 CORRECT_BIT = 1
 TRANSFER_BIT = 2
-
-# Not a tunable, just arithmetic: a right/wrong series with accuracy p has
-# variance p * (1 - p), which is largest (0.25) at p = 0.5.
-MAX_VARIANCE = 0.25
-
-
-def check_profile(profile):
-    if profile not in C.PROFILES:
-        raise EttaError(
-            "E_BAD_PROFILE",
-            "Unknown engine profile %r." % (profile,),
-            "Use one of: %s." % ", ".join(C.PROFILES),
-        )
-    return profile
 
 
 def entry(correct, transfer):
@@ -57,21 +37,14 @@ def push_window(window, correct, transfer):
     return (list(window) + [entry(correct, transfer)])[-C.WINDOW:]
 
 
-def composite(window, profile=C.DEFAULT_PROFILE):
+def composite(window):
     """Mastery in 0..1 for a window of answers; an empty window is 0.0."""
-    check_profile(profile)
     window = list(window)[-C.WINDOW:]
     n = len(window)
     if n == 0:
         return 0.0
     accuracy = sum(1 for a in window if a & CORRECT_BIT) / n
     transfer_rows = [a for a in window if a & TRANSFER_BIT]
-
-    if profile == "exact":
-        consistency = 1.0 - (accuracy * (1.0 - accuracy) / MAX_VARIANCE)
-        transfer = _accuracy(transfer_rows) if transfer_rows else accuracy
-        score = C.W_ACCURACY * accuracy + C.W_CONSISTENCY * consistency + C.W_TRANSFER * transfer
-        return _clamp01(score)
 
     # One transfer answer is too little to swing a quarter of the score.
     if len(transfer_rows) >= C.MIN_TRANSFER_ROWS:
@@ -92,7 +65,7 @@ def round_mastery(value):
 
 
 def at_gate(value):
-    """True when a mastery value clears GATE once rounded (etta2's comparison rule)."""
+    """True when a mastery value clears GATE once rounded (the engine's comparison rule)."""
     return round_mastery(value) >= C.GATE
 
 
@@ -105,11 +78,11 @@ def band(mastery):
     return "high"
 
 
-def effective_exact(mastery, days, ease):
+def decayed(mastery, days, ease):
     """Mastery after `days` of forgetting; a higher ease forgets more slowly.
 
-    `days` of None, zero or less means no decay. (Named for the app's
-    effective_mastery; etta2 uses the same curve but counts days overdue.)
+    `days` of None, zero or less means no decay. The engine counts the days a
+    review is overdue (see session.py), not the days since the last quiz.
     """
     if days is None or days <= 0:
         return _clamp01(mastery)

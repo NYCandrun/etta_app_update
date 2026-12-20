@@ -1,12 +1,10 @@
 """SM-2 spaced-repetition scheduling: when a concept comes back for review.
 
 Each concept carries an ease (how durable it is for this learner, 1.3..3.5)
-and an interval in days (1..180). One update is made per recorded quiz.
-
-Profile "exact" ports the desktop app (adaptive/sm2.rs and the single update
-in commands_m3.rs): only a perfect quiz counts as correct and answer latency
-can mark it "hard". Profile "etta2" grades the quiz by its fraction correct
-and adds the chat-tutor rules documented in `update_etta2`.
+and an interval in days (1..180). One update is made per recorded quiz: the
+quiz is graded by its fraction correct, run through the SM-2 table the
+desktop apps used (`apply`), and then the chat-tutor rules documented in
+`update_etta2` are applied.
 """
 
 import math
@@ -43,37 +41,8 @@ def apply(quality, ease, interval):
     return new_ease, grow(interval, new_ease)
 
 
-def latency_threshold_ms(tier):
-    """exact only: a correct answer slower than this is "hard" (20 s at tier 1, +10 s per tier)."""
-    tier = max(1, min(5, int(tier)))
-    return C.LATENCY_BASE_MS + (tier - 1) * C.LATENCY_PER_TIER_MS
-
-
-def classify_exact(all_correct, new_streak, max_latency_ms, threshold_ms):
-    """exact only: quiz outcome -> quality, in the app's order of checks."""
-    if not all_correct:
-        return "failed"
-    if new_streak >= C.EASY_STREAK:
-        return "easy"
-    if max_latency_ms is not None and max_latency_ms > threshold_ms:
-        return "hard"
-    return "good"
-
-
-def update_exact(row, answers_correct, max_latency_ms, tier, today):
-    """One schedule update for a recorded quiz, as the desktop app does it.
-
-    Returns (fields to write onto the concept row, quality).
-    """
-    all_correct = all(answers_correct)
-    new_streak = row.get("streak", 0) + 1 if all_correct else 0
-    quality = classify_exact(all_correct, new_streak, max_latency_ms, latency_threshold_ms(tier))
-    ease, interval = apply(quality, row.get("ease", C.EASE_DEFAULT), row.get("interval", 1))
-    return _fields(row, ease, interval, new_streak, today, all_correct), quality
-
-
 def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
-    """One schedule update for a recorded quiz under the etta2 profile.
+    """One schedule update for a recorded quiz.
 
     `felt` is the learner's own report ("hard", "ok" or None). `mastery_after`
     is the concept's mastery including this quiz; `row` is the concept as it
@@ -83,7 +52,8 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
     app's SM-2 table, or half the interval for a near miss; back tomorrow while
     mastery is under the gate; the expert rule (a passed quiz on a concept
     quizzed before, leaving mastery at EXPERT_MASTERY or more, waits at least
-    EXPERT_MIN_INTERVAL_DAYS); and last the same-day guard, so a second quiz on
+    EXPERT_MIN_INTERVAL_DAYS - unless the learner said it felt hard, which is
+    a reason to see it again sooner, not later); and last the same-day guard, so a second quiz on
     one day never pushes the next review further out.
     """
     if n_total <= 0:
@@ -115,7 +85,7 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
         # Not yet held, so it returns tomorrow for a short review.
         interval = C.INTERVAL_MIN
 
-    if (passed and row.get("attempts", 0) >= 1
+    if (passed and felt != "hard" and row.get("attempts", 0) >= 1
             and mastery_calc.round_mastery(mastery_after) >= C.EXPERT_MASTERY):
         # The older app's expert rule, made honest: a concept this solid is not
         # skipped, but its next review is pushed out at least this far.

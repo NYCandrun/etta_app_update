@@ -2,8 +2,10 @@
   "domain": "single_variable_calculus",
   "display_name": "Single-Variable Calculus",
   "phase": 2,
-  "description": "The mathematics of change. Covers limits, derivatives, integrals, and their applications — from rates of change and optimization to area, volume, and the Fundamental Theorem of Calculus.",
+  "description": "The mathematics of change. Covers limits, derivatives, integrals, and their applications — from rates of change and optimization to area, volume, and the Fundamental Theorem of Calculus — together with parametric and polar curves, probability densities, infinite series, and Taylor series.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
     "precalculus"
   ],
   "modules": [
@@ -12,6 +14,68 @@
       "title": "Limits and Continuity",
       "order": 1,
       "concepts": [
+        {
+          "id": "calc1_002",
+          "title": "Limit Laws, the Squeeze Theorem and Trigonometric Limits",
+          "prerequisites": [
+            "precalc_023",
+            "precalc_001",
+            "trig_015"
+          ],
+          "learning_objectives": [
+            "Apply the limit laws for sums, products, quotients and powers, and evaluate limits of absolute-value and piecewise functions from their one-sided limits",
+            "Apply the Squeeze Theorem to evaluate limits such as x² sin(1/x) as x → 0",
+            "Evaluate trigonometric limits such as sin(5x)/x and (1 − cos x)/x as x → 0 by reducing them to lim sin θ/θ = 1"
+          ],
+          "error_patterns": [
+            "applies_limit_laws_when_individual_limits_do_not_exist",
+            "answers_1_for_sin_kx_over_x_ignoring_the_factor_k",
+            "forgets_to_check_both_sides_for_piecewise_limits",
+            "misidentifies_bounding_functions_in_squeeze_theorem"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_003",
+          "title": "Continuity and the Intermediate Value Theorem",
+          "prerequisites": [
+            "calc1_002",
+            "precalc_025"
+          ],
+          "learning_objectives": [
+            "Classify discontinuities as removable, jump, or infinite, and redefine a function to remove a removable discontinuity",
+            "Use the continuity of sums, products, quotients and compositions of continuous functions, including lim f(g(x)) = f(lim g(x)), to decide where a function is continuous and to evaluate limits",
+            "Apply the Intermediate Value Theorem to show that an equation such as cos x = x has a solution and narrow it to a given interval by bisection"
+          ],
+          "error_patterns": [
+            "tries_to_remove_a_jump_or_infinite_discontinuity_by_redefining_one_value",
+            "moves_limit_inside_a_function_that_is_discontinuous_at_the_inner_limit",
+            "applies_ivt_without_verifying_continuity_on_the_interval",
+            "assumes_ivt_guarantees_uniqueness_of_root"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_004",
+          "title": "Limits Involving Infinity",
+          "prerequisites": [
+            "calc1_002",
+            "precalc_024",
+            "precalc_011"
+          ],
+          "learning_objectives": [
+            "Evaluate one-sided infinite limits at a vertical asymptote from the signs of the numerator and denominator",
+            "Evaluate limits at infinity of exponential and logarithmic expressions such as e^(−x), ln x and (3eˣ + 1)/(2eˣ − 5)",
+            "Distinguish determinate forms such as 1/0⁺ and ∞ + ∞ from the indeterminate forms 0/0, ∞/∞ and ∞ − ∞, and resolve ∞ − ∞ limits such as √(x² + x) − x algebraically"
+          ],
+          "error_patterns": [
+            "treats_infinity_as_a_number_in_arithmetic",
+            "gives_the_same_infinite_limit_from_both_sides_without_checking_signs",
+            "claims_e_to_the_x_tends_to_minus_infinity_as_x_tends_to_minus_infinity",
+            "assumes_infinity_minus_infinity_equals_zero"
+          ],
+          "difficulty_tier": 2
+        },
         {
           "id": "calc1_001",
           "title": "Formal Definition of a Limit",
@@ -25,69 +89,10 @@
             "Explain why the formal definition is needed beyond intuitive limit evaluation"
           ],
           "error_patterns": [
-            "confuses_limit_value_with_function_value",
+            "chooses_a_delta_that_depends_on_x_instead_of_only_on_epsilon",
             "swaps_epsilon_and_delta_roles",
-            "assumes_limit_requires_function_defined_at_point",
+            "requires_the_inequality_at_x_equals_a_by_dropping_the_zero_less_than_condition",
             "uses_specific_epsilon_instead_of_arbitrary_epsilon"
-          ],
-          "difficulty_tier": 2
-        },
-        {
-          "id": "calc1_002",
-          "title": "Limit Laws and Techniques",
-          "prerequisites": [
-            "calc1_001"
-          ],
-          "learning_objectives": [
-            "Apply limit laws to evaluate limits of combined functions",
-            "Evaluate limits involving absolute value and piecewise functions",
-            "Apply the Squeeze Theorem to evaluate limits"
-          ],
-          "error_patterns": [
-            "applies_limit_laws_when_individual_limits_do_not_exist",
-            "incorrectly_splits_limit_of_product_as_product_of_limits_for_indeterminate_forms",
-            "forgets_to_check_both_sides_for_piecewise_limits",
-            "misidentifies_bounding_functions_in_squeeze_theorem"
-          ],
-          "difficulty_tier": 1
-        },
-        {
-          "id": "calc1_003",
-          "title": "Continuity and the Intermediate Value Theorem",
-          "prerequisites": [
-            "calc1_002",
-            "precalc_025"
-          ],
-          "learning_objectives": [
-            "Classify discontinuities as removable, jump, or infinite",
-            "Determine continuity of composite and piecewise functions",
-            "Apply the Intermediate Value Theorem to guarantee existence of roots"
-          ],
-          "error_patterns": [
-            "confuses_removable_and_jump_discontinuities",
-            "applies_ivt_without_verifying_continuity_on_interval",
-            "assumes_ivt_guarantees_uniqueness_of_root",
-            "forgets_to_check_limit_equals_function_value_for_continuity"
-          ],
-          "difficulty_tier": 2
-        },
-        {
-          "id": "calc1_004",
-          "title": "Limits Involving Infinity",
-          "prerequisites": [
-            "calc1_002",
-            "precalc_024"
-          ],
-          "learning_objectives": [
-            "Evaluate limits as x approaches infinity for rational, exponential, and logarithmic functions",
-            "Identify vertical and horizontal asymptotes using limits",
-            "Evaluate limits of indeterminate forms 0/0 and ∞/∞ (preview of L'Hopital's Rule)"
-          ],
-          "error_patterns": [
-            "treats_infinity_as_a_number_in_arithmetic",
-            "incorrectly_cancels_dominant_terms_in_rational_limits",
-            "confuses_horizontal_and_vertical_asymptotes",
-            "assumes_infinity_minus_infinity_equals_zero"
           ],
           "difficulty_tier": 2
         }
@@ -217,7 +222,7 @@
             "confuses_derivative_of_sin_with_negative_cos",
             "forgets_negative_sign_in_derivative_of_cos",
             "mixes_up_derivatives_of_sec_csc_cot",
-            "assumes_sin_x_over_x_limit_works_for_nonzero_arguments"
+            "uses_degree_measure_where_trig_derivative_formulas_require_radians"
           ],
           "difficulty_tier": 2
         },
@@ -226,7 +231,7 @@
           "title": "The Chain Rule",
           "prerequisites": [
             "calc1_009",
-            "alg_054"
+            "precalc_004"
           ],
           "learning_objectives": [
             "State and apply the chain rule for composite functions",
@@ -250,7 +255,7 @@
           "learning_objectives": [
             "Differentiate implicitly defined relations with respect to x",
             "Find the slope of the tangent line to an implicitly defined curve at a given point",
-            "Apply implicit differentiation to equations involving trigonometric and exponential functions"
+            "Apply implicit differentiation to equations involving trigonometric functions and products of x and y, such as sin(xy) = x + y"
           ],
           "error_patterns": [
             "forgets_dy_dx_factor_when_differentiating_y_terms",
@@ -265,7 +270,8 @@
           "title": "Derivatives of Inverse Functions",
           "prerequisites": [
             "calc1_012",
-            "alg_055"
+            "alg_055",
+            "trig_019"
           ],
           "learning_objectives": [
             "Derive the formula for the derivative of an inverse function",
@@ -274,7 +280,7 @@
           ],
           "error_patterns": [
             "confuses_derivative_of_arcsin_with_arccos_sign",
-            "forgets_absolute_value_in_derivative_of_arcsec",
+            "differentiates_sin_inverse_x_as_the_reciprocal_one_over_sin_x",
             "omits_chain_rule_when_differentiating_arctan_of_expression",
             "inverts_the_derivative_formula_for_inverse_functions"
           ],
@@ -312,7 +318,8 @@
           "title": "Derivatives of Logarithmic Functions",
           "prerequisites": [
             "calc1_014",
-            "precalc_012"
+            "precalc_012",
+            "calc1_012"
           ],
           "learning_objectives": [
             "Differentiate ln x and log_a x",
@@ -324,6 +331,26 @@
             "omits_chain_rule_inner_derivative_for_ln_of_expression",
             "fails_to_take_ln_of_both_sides_for_variable_exponent",
             "confuses_d_dx_ln_x_with_1_over_ln_x"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_054",
+          "title": "Hyperbolic Functions",
+          "prerequisites": [
+            "calc1_015",
+            "calc1_013"
+          ],
+          "learning_objectives": [
+            "Define sinh, cosh and tanh from eˣ and e⁻ˣ and prove identities such as cosh²x − sinh²x = 1",
+            "Differentiate the hyperbolic functions and the inverse hyperbolic functions, using sinh⁻¹x = ln(x + √(x² + 1))",
+            "Recognise hyperbolic functions in the catenary y = a cosh(x/a), and check by differentiation that v = v_T tanh(gt/v_T) satisfies dv/dt = g(1 − v²/v_T²)"
+          ],
+          "error_patterns": [
+            "assumes_cosh_squared_plus_sinh_squared_equals_one",
+            "gives_derivative_of_cosh_as_minus_sinh_by_analogy_with_cos",
+            "treats_sinh_inverse_as_the_reciprocal_one_over_sinh",
+            "assumes_cosh_is_bounded_by_one_like_cos"
           ],
           "difficulty_tier": 2
         }
@@ -362,7 +389,7 @@
           ],
           "learning_objectives": [
             "Compute the linearization of a function at a point",
-            "Use linear approximation to estimate function values near a known point",
+            "Use linear approximation to estimate function values near a known point, including the small-angle approximations sin x ≈ x, tan x ≈ x and cos x ≈ 1 for x in radians",
             "Define differentials dx and dy and use them to estimate error propagation"
           ],
           "error_patterns": [
@@ -370,6 +397,26 @@
             "confuses_dy_with_delta_y",
             "forgets_to_evaluate_derivative_at_base_point",
             "applies_linear_approximation_far_from_base_point"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_055",
+          "title": "Newton's Method",
+          "prerequisites": [
+            "calc1_017",
+            "calc1_010"
+          ],
+          "learning_objectives": [
+            "Derive Newton's iteration xₙ₊₁ = xₙ − f(xₙ)/f′(xₙ) from the tangent-line approximation",
+            "Carry out Newton iterations to approximate a root, such as √5 or the solution of cos x = x, to a required number of decimal places",
+            "Recognise when Newton's method fails or misleads: a zero or near-zero derivative, iterates that cycle, or convergence to an unwanted root from a poor starting guess"
+          ],
+          "error_patterns": [
+            "inverts_ratio_as_f_prime_over_f_in_newton_step",
+            "adds_the_correction_instead_of_subtracting_it",
+            "assumes_newtons_method_always_converges_to_the_nearest_root",
+            "iterates_trig_equations_with_calculator_in_degree_mode"
           ],
           "difficulty_tier": 2
         },
@@ -446,9 +493,9 @@
             "calc1_019"
           ],
           "learning_objectives": [
-            "Apply the first derivative test to classify critical points as local maxima, minima, or neither",
-            "Determine intervals of increase and decrease using the first derivative",
-            "Apply the second derivative test to classify critical points and determine concavity"
+            "Determine intervals of increase and decrease and classify critical points with the first derivative test",
+            "Apply the second derivative test to classify critical points and recognise when it is inconclusive",
+            "Determine intervals of concavity and locate inflection points from the sign of the second derivative"
           ],
           "error_patterns": [
             "confuses_concavity_with_increasing_decreasing",
@@ -508,18 +555,20 @@
           "id": "calc1_024",
           "title": "Antiderivatives",
           "prerequisites": [
-            "calc1_007",
-            "calc1_010"
+            "calc1_010",
+            "calc1_013",
+            "calc1_015",
+            "calc1_054"
           ],
           "learning_objectives": [
-            "Find general antiderivatives of polynomial, trigonometric, and exponential functions",
+            "Find general antiderivatives from the basic table: powers, 1/x (giving ln|x|), exponential, trigonometric and hyperbolic functions, and the inverse-trigonometric forms 1/(1 + x²) and 1/√(1 − x²)",
             "Apply initial conditions to find particular antiderivatives",
             "Relate antiderivatives to indefinite integrals and the +C convention"
           ],
           "error_patterns": [
             "forgets_constant_of_integration",
             "uses_power_rule_exponent_adjustment_in_reverse_incorrectly",
-            "confuses_antiderivative_of_1_over_x_with_ln_abs_x",
+            "applies_power_rule_to_x_to_the_minus_one",
             "applies_derivative_rules_instead_of_antiderivative_rules"
           ],
           "difficulty_tier": 1
@@ -556,10 +605,10 @@
             "Evaluate definite integrals using geometry when the integrand has a simple shape"
           ],
           "error_patterns": [
-            "reverses_order_of_integration_bounds",
+            "treats_integral_over_region_below_axis_as_positive_area",
             "confuses_definite_integral_with_antiderivative",
             "ignores_sign_change_when_swapping_bounds",
-            "misapplies_additivity_property_over_non_adjacent_intervals"
+            "assumes_integral_of_product_is_product_of_integrals"
           ],
           "difficulty_tier": 2
         }
@@ -668,7 +717,7 @@
           ],
           "error_patterns": [
             "chooses_u_and_dv_in_suboptimal_order",
-            "forgets_to_include_integration_constant_in_v",
+            "differentiates_dv_instead_of_integrating_it_to_get_v",
             "fails_to_recognize_cyclic_integration_by_parts",
             "drops_negative_sign_in_repeated_integration_by_parts"
           ],
@@ -679,10 +728,11 @@
           "title": "Trigonometric Integrals",
           "prerequisites": [
             "calc1_030",
-            "trig_018"
+            "trig_030",
+            "trig_031"
           ],
           "learning_objectives": [
-            "Evaluate integrals of products of sine and cosine using reduction strategies",
+            "Evaluate integrals of products of powers of sine and cosine, and of sin mx cos nx using product-to-sum formulas",
             "Evaluate integrals involving powers of tangent and secant",
             "Apply half-angle and power-reducing identities to integration"
           ],
@@ -726,7 +776,8 @@
           "title": "Partial Fraction Decomposition",
           "prerequisites": [
             "calc1_030",
-            "alg_039"
+            "alg_039",
+            "precalc_006"
           ],
           "learning_objectives": [
             "Decompose a proper rational function into partial fractions with linear and irreducible quadratic factors",
@@ -826,6 +877,28 @@
           "difficulty_tier": 1
         },
         {
+          "id": "calc1_056",
+          "title": "Continuous Probability Distributions: Density, Mean and Variance",
+          "prerequisites": [
+            "calc1_052",
+            "calc1_035",
+            "calc1_031",
+            "precalc_030"
+          ],
+          "learning_objectives": [
+            "Check that a function is a probability density, normalise it, and compute probabilities P(a ≤ X ≤ b) and the cumulative distribution function as integrals",
+            "Compute the mean, variance and standard deviation of a continuous random variable from μ = ∫ x f(x) dx and σ² = ∫ (x − μ)² f(x) dx",
+            "Apply the uniform, exponential and Gaussian (normal) distributions, using P(X > t) = e^(−λt) for the exponential and the 68–95–99.7 rule for the Gaussian"
+          ],
+          "error_patterns": [
+            "treats_density_value_as_the_probability_of_that_value",
+            "forgets_to_normalise_density_before_computing_probabilities",
+            "takes_the_peak_of_the_density_as_its_mean",
+            "confuses_cumulative_distribution_function_with_density"
+          ],
+          "difficulty_tier": 2
+        },
+        {
           "id": "calc1_038",
           "title": "Volumes by Disks and Washers",
           "prerequisites": [
@@ -893,13 +966,12 @@
           "id": "calc1_041",
           "title": "Arc Length",
           "prerequisites": [
-            "calc1_028",
-            "calc1_011"
+            "calc1_030"
           ],
           "learning_objectives": [
             "Derive the arc length formula from the distance formula and limits",
             "Compute arc length of a curve y = f(x) over an interval",
-            "Set up arc length integrals for parametrically defined curves"
+            "Write the arc-length function s(x) = ∫[a to x] √(1 + [f′(t)]²) dt and its differential ds = √(1 + (dy/dx)²) dx"
           ],
           "error_patterns": [
             "forgets_the_one_under_the_square_root_in_arc_length",
@@ -908,6 +980,48 @@
             "uses_delta_x_instead_of_ds_element"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_057",
+          "title": "Calculus of Parametric Curves",
+          "prerequisites": [
+            "precalc_028",
+            "calc1_041",
+            "calc1_032"
+          ],
+          "learning_objectives": [
+            "Compute dy/dx = (dy/dt)/(dx/dt) and d²y/dx² for a parametric curve and locate its horizontal and vertical tangents",
+            "Compute the area under a parametric curve as ∫ y(t) x′(t) dt, choosing the t-limits to match the direction of traversal",
+            "Set up and evaluate the arc length L = ∫ √((dx/dt)² + (dy/dt)²) dt, for example for one arch of the cycloid"
+          ],
+          "error_patterns": [
+            "inverts_slope_ratio_as_dx_dt_over_dy_dt",
+            "takes_second_derivative_as_d2y_dt2_over_d2x_dt2",
+            "uses_x_values_as_t_limits_without_converting",
+            "ignores_direction_of_traversal_and_reports_negative_area"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_058",
+          "title": "Calculus in Polar Coordinates: Slope, Area and Arc Length",
+          "prerequisites": [
+            "calc1_057",
+            "trig_033",
+            "calc1_032"
+          ],
+          "learning_objectives": [
+            "Find the slope of a polar curve r = f(θ) by treating x = r cos θ and y = r sin θ as parametric equations in θ",
+            "Compute the area enclosed by a polar curve, and between two polar curves, with A = ½ ∫ r² dθ, taking the θ-limits from the curves' intersections",
+            "Compute the arc length of a polar curve with L = ∫ √(r² + (dr/dθ)²) dθ"
+          ],
+          "error_patterns": [
+            "takes_dr_dtheta_as_the_slope_dy_dx",
+            "forgets_one_half_in_polar_area_formula",
+            "integrates_over_an_interval_that_traces_the_curve_twice",
+            "misses_intersections_at_the_pole_when_finding_theta_limits"
+          ],
+          "difficulty_tier": 3
         },
         {
           "id": "calc1_042",
@@ -978,7 +1092,8 @@
           "title": "Sequences and Their Limits",
           "prerequisites": [
             "calc1_004",
-            "precalc_016"
+            "precalc_016",
+            "calc1_018"
           ],
           "learning_objectives": [
             "Determine convergence or divergence of a sequence from its formula",
@@ -995,21 +1110,59 @@
         },
         {
           "id": "calc1_046",
-          "title": "Infinite Series and Convergence Tests",
+          "title": "Infinite Series and the Divergence Test",
           "prerequisites": [
-            "calc1_045",
-            "calc1_035"
+            "calc1_045"
           ],
           "learning_objectives": [
             "Define partial sums and determine convergence of a series from its partial sum sequence",
-            "Apply the divergence test, integral test, and p-series test",
-            "Apply the comparison test and limit comparison test"
+            "Find the sums of geometric series with any starting index and of telescoping series",
+            "Apply the divergence test, and explain with the harmonic series why aₙ → 0 does not guarantee convergence"
           ],
           "error_patterns": [
             "uses_divergence_test_to_conclude_convergence",
-            "confuses_p_series_convergence_threshold_p_greater_than_1",
-            "applies_integral_test_to_non_positive_decreasing_function",
-            "chooses_wrong_comparison_series_in_limit_comparison_test"
+            "confuses_sequence_of_terms_with_sequence_of_partial_sums",
+            "uses_wrong_first_term_in_geometric_sum_when_index_does_not_start_at_zero",
+            "assumes_every_term_cancels_in_a_telescoping_sum"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_059",
+          "title": "The Integral Test and p-Series",
+          "prerequisites": [
+            "calc1_046",
+            "calc1_035"
+          ],
+          "learning_objectives": [
+            "Apply the integral test to a series whose terms come from a positive, continuous, decreasing function",
+            "Use the p-series rule that Σ 1/nᵖ converges exactly when p > 1",
+            "Bound the remainder after n terms with ∫[n+1 to ∞] f(x) dx ≤ Rₙ ≤ ∫[n to ∞] f(x) dx"
+          ],
+          "error_patterns": [
+            "applies_integral_test_to_terms_that_are_not_positive_and_decreasing",
+            "treats_p_equal_to_1_as_convergent_in_the_p_series_rule",
+            "equates_the_sum_of_the_series_with_the_value_of_the_integral",
+            "swaps_n_and_n_plus_1_in_the_integral_remainder_bounds"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_060",
+          "title": "Comparison Tests for Series",
+          "prerequisites": [
+            "calc1_059"
+          ],
+          "learning_objectives": [
+            "Apply the direct comparison test by bounding the terms of a positive series above or below by those of a geometric series or p-series",
+            "Apply the limit comparison test, choosing the comparison series from the dominant terms of aₙ",
+            "Explain why a direct comparison is inconclusive when the inequality points the wrong way, as when the terms are smaller than those of a divergent series"
+          ],
+          "error_patterns": [
+            "chooses_wrong_comparison_series_in_limit_comparison_test",
+            "concludes_from_a_comparison_inequality_that_points_the_wrong_way",
+            "applies_comparison_tests_to_series_with_negative_terms",
+            "treats_a_limit_ratio_of_zero_or_infinity_as_proving_the_same_behaviour"
           ],
           "difficulty_tier": 2
         },
@@ -1017,18 +1170,38 @@
           "id": "calc1_047",
           "title": "Alternating Series and Absolute Convergence",
           "prerequisites": [
-            "calc1_046"
+            "calc1_060"
           ],
           "learning_objectives": [
             "Apply the alternating series test and estimate the remainder",
             "Distinguish between absolute and conditional convergence",
-            "Apply the ratio test and root test for absolute convergence"
+            "Test series with terms of mixed sign, such as Σ sin n / n², for absolute convergence by applying comparison tests to Σ|aₙ|"
           ],
           "error_patterns": [
             "confuses_absolute_convergence_with_conditional_convergence",
             "forgets_to_check_decreasing_condition_in_alternating_series_test",
-            "misinterprets_ratio_test_result_of_one_as_convergent",
+            "concludes_divergence_because_the_series_of_absolute_values_diverges",
             "applies_alternating_series_test_when_terms_do_not_alternate"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "calc1_061",
+          "title": "The Ratio and Root Tests",
+          "prerequisites": [
+            "calc1_047",
+            "precalc_017"
+          ],
+          "learning_objectives": [
+            "Apply the ratio test to series whose terms involve factorials and exponentials",
+            "Apply the root test to series whose terms are nth powers, and recognise that both tests are inconclusive when the limit is 1",
+            "Choose a suitable convergence test for a given series and justify the choice"
+          ],
+          "error_patterns": [
+            "misinterprets_ratio_test_result_of_one_as_convergent",
+            "simplifies_ratio_of_factorials_incorrectly",
+            "inverts_the_ratio_as_a_n_over_a_n_plus_1",
+            "drops_absolute_values_so_a_negative_ratio_limit_looks_less_than_one"
           ],
           "difficulty_tier": 3
         }
@@ -1043,7 +1216,7 @@
           "id": "calc1_048",
           "title": "Power Series and Radius of Convergence",
           "prerequisites": [
-            "calc1_047"
+            "calc1_061"
           ],
           "learning_objectives": [
             "Define a power series centered at a point",
@@ -1078,13 +1251,33 @@
           "difficulty_tier": 2
         },
         {
+          "id": "calc1_062",
+          "title": "Euler's Formula and Complex Exponentials",
+          "prerequisites": [
+            "calc1_049",
+            "trig_034"
+          ],
+          "learning_objectives": [
+            "Derive e^(iθ) = cos θ + i sin θ by substituting iθ into the Maclaurin series of eˣ and grouping the real and imaginary terms",
+            "Write complex numbers in the form re^(iθ) and express cos θ and sin θ as (e^(iθ) + e^(−iθ))/2 and (e^(iθ) − e^(−iθ))/(2i)",
+            "Represent an oscillation A cos(ωt + φ) as Re[A e^(i(ωt + φ))] and use this form to add oscillations of the same frequency and to differentiate them"
+          ],
+          "error_patterns": [
+            "cycles_powers_of_i_incorrectly_when_splitting_the_series",
+            "forgets_the_factor_2_or_2i_in_complex_forms_of_cos_and_sin",
+            "drops_the_factor_i_when_differentiating_e_to_the_i_omega_t",
+            "adds_amplitudes_of_oscillations_with_different_phases_directly"
+          ],
+          "difficulty_tier": 3
+        },
+        {
           "id": "calc1_050",
           "title": "Taylor Polynomials and Remainder Estimation",
           "prerequisites": [
             "calc1_049"
           ],
           "learning_objectives": [
-            "Approximate a function with its nth-degree Taylor polynomial",
+            "Approximate a function with its nth-degree Taylor polynomial, such as cos x ≈ 1 − x²/2 near 0",
             "Apply Taylor's inequality (Lagrange remainder) to bound the error of approximation",
             "Determine how many terms are needed for a desired accuracy"
           ],
@@ -1104,14 +1297,14 @@
           ],
           "learning_objectives": [
             "Use power series to evaluate integrals that have no closed-form antiderivative",
-            "Use power series to solve limits and differential equations",
-            "Represent special functions (Bessel functions preview) as power series"
+            "Evaluate limits such as (sin x − x)/x³ as x → 0 by substituting Maclaurin series",
+            "Apply the binomial series for (1 + x)ᵏ and the approximation (1 + x)ᵏ ≈ 1 + kx for small x, as in 1/√(1 − v²/c²) ≈ 1 + v²/(2c²)"
           ],
           "error_patterns": [
             "integrates_power_series_term_by_term_outside_convergence_interval",
-            "forgets_to_update_convergence_radius_after_differentiation",
-            "substitutes_series_incorrectly_when_solving_differential_equation",
-            "confuses_series_representation_with_closed_form_solution"
+            "assumes_endpoint_convergence_unchanged_after_term_by_term_integration",
+            "truncates_series_before_the_first_term_that_survives_cancellation",
+            "mishandles_the_sign_of_a_negative_exponent_in_the_binomial_approximation"
           ],
           "difficulty_tier": 3
         }
@@ -1127,25 +1320,31 @@
           "title": "Single-Variable Calculus Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "calc1_004",
+            "calc1_001",
             "calc1_008",
-            "calc1_013",
-            "calc1_015",
-            "calc1_018",
+            "calc1_016",
+            "calc1_055",
+            "calc1_020",
+            "calc1_022",
             "calc1_023",
-            "calc1_026",
             "calc1_029",
             "calc1_033",
+            "calc1_034",
             "calc1_036",
+            "calc1_056",
+            "calc1_039",
             "calc1_040",
+            "calc1_058",
+            "calc1_042",
+            "calc1_043",
             "calc1_044",
-            "calc1_047",
+            "calc1_062",
             "calc1_051"
           ],
           "learning_objectives": [
-            "Formulate an unfamiliar multi-step problem as a related-rates, optimization, net-change, or geometric integral problem and justify the model",
+            "Formulate an unfamiliar multi-step problem as a related-rates, optimization, net-change, geometric or probability integral problem, with curves given as graphs, parametrically or in polar form, and justify the model",
             "Combine differentiation rules with integration techniques (substitution, parts, partial fractions) or a power series when no elementary antiderivative exists",
-            "Check and interpret results using units, limiting cases, and error bounds from Taylor's inequality or Simpson's Rule"
+            "Check and interpret results using units, limiting cases, convergence tests, and error bounds from Taylor's inequality or Simpson's Rule"
           ],
           "error_patterns": [
             "selects_integration_technique_by_habit_without_examining_the_integrand",
@@ -1162,21 +1361,23 @@
     {
       "id": "calc1_proj_01",
       "title": "The Brachistochrone Problem",
-      "description": "Investigate the curve of fastest descent between two points. Set up the time integral using arc length and energy conservation, then compare the cycloid solution to straight-line and circular arc paths numerically.",
+      "description": "Compare the time a bead takes to slide without friction from rest at the origin to the point (π, 2) m, with y measured downward, along three paths: the straight line, the circular arc through both points that starts vertically downward, and the half-arch of the cycloid x = t − sin t, y = 1 − cos t for 0 ≤ t ≤ π. Taking the speed after a drop y as v = √(2gy) (energy conservation), write each time as T = ∫ ds/v, an improper integral because v = 0 at the start. Evaluate T exactly for the line and the cycloid, estimate it for the arc with Simpson's Rule after a substitution that removes the singularity at the start, and present the three times in a table with a short explanation of the trade-off between path length and early speed that makes the cycloid fastest.",
       "required_concepts": [
+        "calc1_057",
         "calc1_041",
-        "calc1_023"
+        "calc1_035",
+        "calc1_036"
       ],
       "learning_objectives": [
-        "Formulate a physical optimization problem as a calculus problem",
-        "Set up and evaluate arc length and time-of-travel integrals",
-        "Compare numerical results from different curve choices"
+        "Formulate the descent time along a curve as the integral T = ∫ ds/v, with ds for curves given as graphs and parametrically",
+        "Evaluate improper time integrals exactly for a line and a cycloid, and numerically for a circular arc after removing the endpoint singularity",
+        "Compare the descent times of different paths and explain the trade-off between path length and early speed"
       ]
     },
     {
       "id": "calc1_proj_02",
       "title": "Building a Numerical Integrator",
-      "description": "Implement the trapezoidal rule, Simpson's rule, and Riemann sums from scratch. Test on functions with known antiderivatives and analyze convergence rates.",
+      "description": "Implement the trapezoidal rule, Simpson's rule, and Riemann sums from scratch in a spreadsheet (a short program is optional). Test on functions with known antiderivatives and analyze convergence rates.",
       "required_concepts": [
         "calc1_025",
         "calc1_036"
@@ -1190,14 +1391,15 @@
     {
       "id": "calc1_proj_03",
       "title": "Computing π with Infinite Series",
-      "description": "Explore three different series representations of π (Leibniz, Nilakantha, Machin's formula). Prove convergence, compute partial sums, and compare convergence rates.",
+      "description": "Explore three series for π: the Leibniz series, the Nilakantha series π = 3 + 4/(2·3·4) − 4/(4·5·6) + 4/(6·7·8) − …, and the series obtained from Machin's formula π/4 = 4 arctan(1/5) − arctan(1/239), taken as given. Prove that each converges, compute partial sums in a spreadsheet, and compare convergence rates.",
       "required_concepts": [
         "calc1_047",
+        "calc1_048",
         "calc1_049",
         "calc1_050"
       ],
       "learning_objectives": [
-        "Derive series representations of π from Taylor series of arctan",
+        "Derive the Leibniz and Machin series for π from the Maclaurin series of arctan, and check that the arctan series converges at the endpoint x = 1",
         "Compare convergence rates of different series for the same value",
         "Apply remainder estimates to determine terms needed for a desired precision"
       ]

@@ -1,4 +1,4 @@
-"""transfer.py: export bundles, restoring them into a fresh home, and the import from Astrolabe."""
+"""transfer.py: export bundles and restoring them into a fresh home."""
 
 import hashlib
 import json
@@ -16,62 +16,10 @@ if _paths.SCRIPTS_DIR not in sys.path:
 from test_surfaces_support import HomeCase, NOW, TODAY, day  # noqa: E402
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import mastery, quizflow, session, store, transfer  # noqa: E402
+from ettalib import quizflow, session, store, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-try:
-    import sqlite3
-except ImportError:
-    sqlite3 = None
-
 LATER = datetime(2026, 12, 20, 18, 30, 0, tzinfo=timezone.utc)
-FACTOR = C.LEVEL_STEP // 100          # an Astrolabe level cost N * 100 XP; here N * LEVEL_STEP
-
-# The older app's schema: concepts in full; settings, where it kept XP and the day streak;
-# lesson_views, a table only that app had.
-ASTROLABE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS concepts (
-    id              TEXT PRIMARY KEY,
-    domain          TEXT NOT NULL,
-    module          TEXT NOT NULL,
-    title           TEXT NOT NULL,
-    prerequisites   TEXT NOT NULL DEFAULT '[]',
-    learning_objectives TEXT NOT NULL DEFAULT '[]',
-    difficulty_tier INTEGER,
-    error_patterns  TEXT NOT NULL DEFAULT '[]',
-    mastery_score   REAL NOT NULL DEFAULT 0.0 CHECK(mastery_score >= 0.0 AND mastery_score <= 1.0),
-    ease_factor     REAL NOT NULL DEFAULT 2.5 CHECK(ease_factor >= 1.3 AND ease_factor <= 3.5),
-    interval_days   INTEGER NOT NULL DEFAULT 1 CHECK(interval_days >= 1 AND interval_days <= 180),
-    next_review     TEXT,
-    last_correct    TEXT,
-    last_latency_ms INTEGER CHECK(last_latency_ms IS NULL OR last_latency_ms >= 0),
-    attempt_count   INTEGER NOT NULL DEFAULT 0 CHECK(attempt_count >= 0),
-    streak_correct  INTEGER NOT NULL DEFAULT 0 CHECK(streak_correct >= 0)
-);
-CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS lesson_views (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    concept_id      TEXT NOT NULL,
-    lesson_id       TEXT NOT NULL DEFAULT '',
-    viewed_at       TEXT NOT NULL
-);
-"""
-
-# id, mastery, ease, interval, next_review, last_correct, answers given, streak of right answers
-ASTROLABE_ROWS = [
-    ("alg_001", 0.90, 2.6, 15, "2026-12-25", "2026-12-10", 25, 3),   # three quizzes' worth
-    ("alg_002", 0.45, 2.1, 1, "2026-12-12", "2026-12-01", 12, 0),
-    ("alg_003", 0.00, 2.5, 1, None, None, 0, 0),              # never attempted
-    ("alg_004", 0.82, 2.5, 6, None, "2026-12-19", 1, 1),      # no review date stored
-    ("zzz_999", 0.70, 2.5, 6, "2026-12-30", "2026-12-10", 3, 1),    # not in this curriculum
-    ("old_concept", 0.70, 2.5, 6, "2026-12-30", "2026-12-10", 3, 1),
-]
-ASTROLABE_SETTINGS = [("total_xp", "57"), ("current_streak_days", "4"), ("longest_streak_days", "9"),
-                      ("last_active_date", "2026-12-19"), ("theme", "dark")]
-
 QUIZ_ID = "q-20261219-101500-alg_001"
 OLD_QUIZ_ID = "q-20261201-090000-alg_001"
 
@@ -79,19 +27,6 @@ OLD_QUIZ_ID = "q-20261201-090000-alg_001"
 def file_hash(path):
     with open(path, "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
-
-
-def astrolabe_export(rows=ASTROLABE_ROWS, settings=ASTROLABE_SETTINGS):
-    """The older app's JSON export (its export command's shape)."""
-    concepts = [{"id": cid, "domain": "algebra", "module": "m", "title": "t", "prerequisites": [],
-                 "learningObjectives": [], "difficultyTier": 1, "errorPatterns": [],
-                 "masteryScore": score, "easeFactor": ease, "intervalDays": interval, "nextReview": due,
-                 "lastCorrect": last, "lastLatencyMs": None, "attemptCount": answers, "streakCorrect": streak}
-                for cid, score, ease, interval, due, last, answers, streak in rows]
-    return {"exportedAt": "2026-12-19T20:00:00+00:00", "version": "1.3", "concepts": concepts,
-            "settings": [{"key": key, "value": value} for key, value in settings],
-            "submissions": [], "contentHistory": [], "xpEvents": [], "masterySnapshots": [],
-            "quizAnswers": [], "lessonViews": []}
 
 
 def quiz_record(quiz_id, date, chart=None):
@@ -385,17 +320,12 @@ class ImportBundleTest(HomeCase):
                 self.assertTrue(caught.exception.fix)
         self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
 
-    def test_a_desktop_app_export_is_pointed_at_its_own_import(self):
+    def test_any_other_file_is_pointed_at_the_export_command(self):
         with self.assertRaises(EttaError) as caught:
             transfer.import_bundle(self.new_home, self.bundle_with(kind=None, exportVersion=1))
-        self.assertIn("desktop app", caught.exception.message)
-        self.assertIn("import-etta", caught.exception.fix)
-        older = os.path.join(self.tmp, "astrolabe-export.json")
-        with open(older, "w", encoding="utf-8") as handle:
-            json.dump(astrolabe_export(), handle)
-        with self.assertRaises(EttaError) as caught:
-            transfer.import_bundle(self.new_home, older)
-        self.assertIn("import-astrolabe", caught.exception.fix)
+        self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+        self.assertIn("not an Etta export", caught.exception.message)
+        self.assertIn("`export`", caught.exception.fix)
 
     def test_a_newer_data_format_is_refused(self):
         state = self.exported()["state"]
@@ -563,307 +493,6 @@ class BundleRecordsTest(HomeCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "outside.md")))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "x.md")))
         self.assertEqual(store.load(self.new_home)["seq"], 1)
-
-
-@unittest.skipIf(sqlite3 is None, "this Python has no sqlite3 module")
-class AstrolabeTest(HomeCase):
-    def setUp(self):
-        super().setUp()
-        self.db_path = os.path.join(self.tmp, "astrolabe.db")
-        self.make_db(self.db_path, ASTROLABE_ROWS).close()
-
-    def make_db(self, path, rows, wal=False, settings=ASTROLABE_SETTINGS):
-        conn = sqlite3.connect(path)
-        if wal:
-            conn.execute("PRAGMA journal_mode=WAL")
-        conn.executescript(ASTROLABE_SCHEMA)
-        conn.executemany(
-            "INSERT INTO concepts (id, domain, module, title, mastery_score, ease_factor, interval_days, "
-            "next_review, last_correct, attempt_count, streak_correct) "
-            "VALUES (?, 'algebra', 'm', 't', ?, ?, ?, ?, ?, ?, ?)", rows)
-        conn.executemany("INSERT INTO settings VALUES (?, ?)", settings)
-        conn.commit()
-        return conn
-
-    def run_import(self, apply=False, path=None):
-        return transfer.import_astrolabe(self.home, self.state, self.cur, path or self.db_path, NOW, apply=apply)
-
-    def test_dry_run_counts_and_writes_nothing(self):
-        before_state = self.saved_state()
-        before_db = file_hash(self.db_path)
-        out = self.run_import()
-        self.assertEqual(out["applied"], False)
-        self.assertEqual(out["source"], "database")
-        self.assertEqual(out["rows_read"], 6)
-        self.assertEqual(out["would_import"], 3)
-        self.assertEqual(out["completed"], 2)          # alg_001 and alg_004 are over the gate
-        self.assertEqual(out["due_for_review"], 2)     # alg_002 is overdue, alg_004 has no date
-        self.assertEqual(out["skipped_untouched"], 1)
-        self.assertEqual(out["kept_existing"], 0)
-        self.assertEqual(out["unknown_ids"], ["old_concept", "zzz_999"])
-        self.assertEqual(out["unknown_count"], 2)
-        self.assertEqual(out["xp"], {"in_app": 57, "carried": 57 * FACTOR, "factor": FACTOR})
-        self.assertEqual(out["streak"], {"current": 4, "longest": 9, "last_active": "2026-12-19"})
-        self.assertTrue(out["summary"].startswith("Would carry progress on 3 concepts (2 completed)"))
-        self.assertIn("%d XP" % (57 * FACTOR), out["summary"])
-        self.assertIn("4 days", out["summary"])
-        self.assertIn(out["not_carried"], out["summary"])
-        self.assertNotIn("dirty", out)
-        self.assertEqual(self.state["concepts"], {})
-        self.assertEqual(self.saved_state(), before_state)
-        self.assertEqual(file_hash(self.db_path), before_db)
-        self.assertEqual(sorted(os.listdir(self.tmp)), ["Etta", "astrolabe.db"])   # no side files left behind
-
-    def test_apply_carries_the_schedule_columns(self):
-        out = self.run_import(apply=True)
-        self.assertTrue(out["applied"])
-        self.assertEqual(out["imported"], 3)
-        self.assertIn("state.json", out["dirty"])
-        self.assertEqual(out["removed"], [])
-        self.assertTrue(out["summary"].startswith("Carried progress on 3 concepts"))
-        self.assertEqual(sorted(self.state["concepts"]), ["alg_001", "alg_002", "alg_004"])
-
-        row = store.row(self.state, "alg_001")
-        self.assertEqual(row["mastery"], 0.90)
-        self.assertEqual(row["ease"], 2.6)
-        self.assertEqual(row["interval"], 15)
-        self.assertEqual(row["due"], "2026-12-25")
-        self.assertEqual(row["last_correct"], "2026-12-10")
-        self.assertEqual(row["attempts"], 3, "25 answers are three quizzes' worth")
-        self.assertEqual(row["streak"], C.EASY_STREAK - 1, "a run of right answers is not a run of easy quizzes")
-        self.assertEqual(row["window"], [0] + [1] * 9)
-        self.assertIsNone(row["last_attempt"])
-        self.assertFalse(row["seeded"])
-
-        weak = store.row(self.state, "alg_002")
-        self.assertEqual(weak["window"], [0] * 5 + [1] * 5)   # 4.5 rounds half up to 5
-        self.assertEqual((weak["mastery"], weak["streak"], weak["attempts"]), (0.45, 0, 2))
-        once = store.row(self.state, "alg_004")
-        self.assertEqual((once["due"], once["attempts"], once["streak"]), (None, 1, 1))
-        # Windows hold plain right/wrong answers only: no transfer evidence is invented.
-        for cid in self.state["concepts"]:
-            self.assertTrue(all(entry in (0, 1) for entry in store.row(self.state, cid)["window"]))
-            self.assertEqual(len(store.row(self.state, cid)["window"]), transfer.SYNTHETIC_WINDOW_ROWS)
-
-    def test_imported_concepts_read_correctly_in_the_engine(self):
-        self.run_import(apply=True)
-        status = {cid: session.status(self.state, self.cur, cid, TODAY) for cid in ("alg_001", "alg_002", "alg_004")}
-        self.assertEqual(status["alg_001"]["status"], "completed")
-        self.assertFalse(status["alg_001"]["review_due"])
-        self.assertEqual(status["alg_002"]["status"], "in_progress")
-        self.assertTrue(status["alg_002"]["review_due"])
-        self.assertTrue(status["alg_004"]["review_due"])
-        # The next quiz starts from the synthetic window: ten more right answers lift mastery.
-        window = store.row(self.state, "alg_002")["window"]
-        for _ in range(10):
-            window = mastery.push_window(window, True, False)
-        self.assertGreater(mastery.composite(window), 0.45)
-
-    def test_apply_is_saved_as_one_import_event(self):
-        self.run_import(apply=True)
-        event = self.events()[-1]
-        self.assertEqual(event["type"], "import")
-        self.assertEqual(event["payload"], {"source": "astrolabe", "file": "astrolabe.db", "concepts": 3,
-                                            "kept_existing": 0, "unknown_concepts": 2, "xp": 57 * FACTOR})
-        self.assertEqual(sorted(event["patch"]["concepts"]), ["alg_001", "alg_002", "alg_004"])
-        self.assertEqual(self.saved_state()["concepts"], self.state["concepts"])
-
-    def test_xp_keeps_the_level_and_the_day_streak_comes_over(self):
-        self.state["xp"]["total"] = 30
-        self.save()
-        out = self.run_import(apply=True)
-        self.assertEqual(out["xp"]["carried"], 57 * FACTOR)
-        self.assertEqual(self.state["xp"]["total"], 30 + 57 * FACTOR)
-        self.assertEqual(self.state["streak"], {"current": 4, "longest": 9, "last_active": "2026-12-19"})
-        self.assertEqual(self.state["imports"][-1]["xp"], 57 * FACTOR)
-        self.assertEqual(self.saved_state()["xp"]["total"], 30 + 57 * FACTOR)
-
-    def test_xp_is_carried_once_however_often_the_import_runs(self):
-        self.run_import(apply=True)
-        again = self.run_import(apply=True)
-        self.assertEqual(again["xp"]["carried"], 0)
-        self.assertTrue(again["xp"]["note"])
-        self.assertEqual(self.state["xp"]["total"], 57 * FACTOR)
-        self.assertEqual(again["imported"], 0, "every concept is now practised here")
-        self.assertEqual(again["kept_existing"], 3)
-
-    def test_a_newer_streak_here_is_kept(self):
-        self.state["streak"] = {"current": 2, "longest": 3, "last_active": day(0)}
-        self.run_import(apply=True)
-        self.assertEqual(self.state["streak"], {"current": 2, "longest": 9, "last_active": day(0)})
-
-    def test_without_xp_or_streak_settings_nothing_is_said_about_them(self):
-        bare = os.path.join(self.tmp, "bare.db")
-        self.make_db(bare, ASTROLABE_ROWS, settings=[]).close()
-        out = self.run_import(path=bare)
-        self.assertEqual(out["xp"], {"in_app": 0, "carried": 0, "factor": FACTOR})
-        self.assertIsNone(out["streak"])
-        self.assertNotIn("XP", out["summary"])
-        self.assertNotIn("streak", out["summary"])
-
-    def test_the_json_export_carries_the_same(self):
-        export = os.path.join(self.tmp, "astrolabe-export.json")
-        with open(export, "w", encoding="utf-8") as handle:
-            json.dump(astrolabe_export(), handle)
-        dry = self.run_import(path=export)
-        from_db = self.run_import()
-        self.assertEqual(dry["source"], "export")
-        for key in ("rows_read", "would_import", "completed", "due_for_review", "skipped_untouched",
-                    "unknown_ids", "xp", "streak"):
-            self.assertEqual(dry[key], from_db[key], key)
-        self.run_import(apply=True, path=export)
-        rows = dict(self.state["concepts"])
-        other = os.path.join(self.tmp, "Other")
-        state = store.init_home(other, self.settings, self.learner, NOW)
-        transfer.import_astrolabe(other, state, self.cur, self.db_path, NOW, apply=True)
-        self.assertEqual(rows, state["concepts"])
-
-    def test_progress_made_here_is_kept(self):
-        self.complete("alg_001", mastery=0.95)
-        self.place("alg_002")
-        self.update_row("alg_002", mistakes=[{"date": day(-1), "q": "q", "a": "a", "correct": "c",
-                                              "pattern": "p", "note": None}])
-        out = self.run_import(apply=True)
-        self.assertEqual((out["imported"], out["kept_existing"]), (2, 1))
-        self.assertIn("1 concept already practised here keeps this record", out["summary"])
-        self.assertEqual(store.row(self.state, "alg_001")["mastery"], 0.95)      # attempted here: untouched
-        placed = store.row(self.state, "alg_002")                                # only placed here: real data wins
-        self.assertEqual((placed["attempts"], placed["mastery"]), (2, 0.45))
-        self.assertEqual(placed["mistakes"][0]["pattern"], "p")                  # other fields survive
-
-    def test_onboarding_is_completed_by_an_import_of_real_progress(self):
-        out = self.run_import(apply=True)
-        self.assertTrue(out["onboarding_completed"])
-        self.assertTrue(self.state["onboarding"]["complete"])
-        self.assertTrue(self.state["onboarding"]["placement"]["skipped"])
-        self.assertEqual(self.state["onboarding"]["placement"]["source"], "astrolabe-import")
-        self.assertNotEqual(session.build(self.state, self.cur, TODAY)["mode"], "first_run")
-
-    def test_existing_onboarding_is_left_alone(self):
-        placement = {"date": day(-5), "correct": 4, "total": 6, "passed": [], "rung": 2, "seeded": 24,
-                     "skipped": False}
-        self.state["onboarding"] = {"complete": True, "placement": dict(placement)}
-        out = self.run_import(apply=True)
-        self.assertFalse(out["onboarding_completed"])
-        self.assertEqual(self.state["onboarding"]["placement"], placement)
-
-    def test_nothing_to_import_leaves_onboarding_open(self):
-        empty = os.path.join(self.tmp, "empty.db")
-        self.make_db(empty, [ASTROLABE_ROWS[2]], settings=[]).close()
-        out = self.run_import(apply=True, path=empty)
-        self.assertEqual(out["imported"], 0)
-        self.assertFalse(self.state["onboarding"]["complete"])
-
-    def test_changes_still_in_the_write_ahead_log_are_read(self):
-        """The old app ran in WAL mode; while it is open, recent rows live in astrolabe.db-wal."""
-        wal_path = os.path.join(self.tmp, "live.db")
-        conn = self.make_db(wal_path, ASTROLABE_ROWS[:1], wal=True)
-        try:
-            conn.execute("INSERT INTO concepts (id, domain, module, title, mastery_score, attempt_count) "
-                         "VALUES ('alg_010', 'algebra', 'm', 't', 0.8, 31)")
-            conn.commit()
-            self.assertTrue(os.path.exists(wal_path + "-wal"))
-            listing = sorted(os.listdir(self.tmp))
-            before = file_hash(wal_path), file_hash(wal_path + "-wal")
-            out = self.run_import(apply=True, path=wal_path)
-            self.assertEqual(out["imported"], 2)
-            self.assertEqual(store.row(self.state, "alg_010")["attempts"], 4)
-            self.assertEqual((file_hash(wal_path), file_hash(wal_path + "-wal")), before)
-            self.assertEqual(sorted(os.listdir(self.tmp)), listing, "nothing written beside the database")
-        finally:
-            conn.close()
-
-    def test_only_a_copy_is_opened_and_only_for_reading(self):
-        with mock.patch("sqlite3.connect", wraps=sqlite3.connect) as connect:
-            self.run_import(apply=True)
-        (target,), options = connect.call_args
-        self.assertTrue(target.startswith("file:"))
-        self.assertTrue(target.endswith("?mode=ro"))
-        self.assertTrue(options["uri"])
-        self.assertNotIn(self.tmp, target)                       # not the learner's own file
-        opened = target[len("file:"):-len("?mode=ro")]
-        self.assertFalse(os.path.exists(os.path.dirname(opened)))   # and the copy is gone afterwards
-
-    def test_values_outside_the_legal_ranges_are_clamped(self):
-        fields = transfer._carried_fields({
-            "id": "alg_001", "mastery_score": 1.7, "ease_factor": 9, "interval_days": 999,
-            "next_review": "2026-12-25T10:00:00+00:00", "last_correct": "garbage",
-            "attempt_count": "30", "streak_correct": -2})
-        self.assertEqual(fields["mastery"], 1.0)
-        self.assertEqual(fields["ease"], C.EASE_MAX)
-        self.assertEqual(fields["interval"], C.INTERVAL_MAX)
-        self.assertEqual(fields["due"], "2026-12-25")
-        self.assertIsNone(fields["last_correct"])
-        self.assertEqual((fields["attempts"], fields["streak"]), (3, 0))
-        self.assertEqual(fields["window"], [1] * 10)
-        low = transfer._carried_fields({
-            "id": "alg_001", "mastery_score": None, "ease_factor": 0.2, "interval_days": 0,
-            "next_review": None, "last_correct": 20261210, "attempt_count": 1, "streak_correct": None})
-        self.assertEqual((low["mastery"], low["ease"], low["interval"]), (0.0, C.EASE_MIN, C.INTERVAL_MIN))
-        self.assertEqual((low["due"], low["last_correct"], low["streak"], low["attempts"]), (None, None, 0, 1))
-        self.assertEqual(low["window"], [0] * 10)
-
-    def test_answers_become_quizzes(self):
-        for answers, quizzes in ((1, 1), (10, 1), (11, 2), (20, 2), (95, 10)):
-            fields = transfer._carried_fields({"id": "alg_001", "mastery_score": 0.5, "attempt_count": answers,
-                                               "streak_correct": 40})
-            self.assertEqual(fields["attempts"], quizzes, answers)
-            self.assertEqual(fields["streak"], C.EASY_STREAK - 1)
-
-    def test_files_that_are_not_an_astrolabe_database(self):
-        text_file = os.path.join(self.tmp, "notes.db")
-        with open(text_file, "w", encoding="utf-8") as handle:
-            handle.write("this is not a database, it only has the right ending\n" * 50)
-        other_db = os.path.join(self.tmp, "other.db")
-        conn = sqlite3.connect(other_db)
-        conn.execute("CREATE TABLE things (id TEXT)")
-        conn.commit()
-        conn.close()
-        before = self.saved_state()
-        for path in (os.path.join(self.tmp, "missing.db"), self.tmp, text_file, other_db):
-            for apply in (False, True):
-                with self.assertRaises(EttaError, msg=path) as caught:
-                    self.run_import(apply=apply, path=path)
-                self.assertEqual(caught.exception.code, "E_BAD_IMPORT", path)
-                self.assertTrue(caught.exception.fix)
-        self.assertEqual(self.saved_state(), before)
-        self.assertEqual(self.state["concepts"], {})
-
-    def test_the_newer_apps_data_is_pointed_at_import_etta(self):
-        newer_db = os.path.join(self.tmp, "etta.db")
-        conn = sqlite3.connect(newer_db)
-        conn.executescript(ASTROLABE_SCHEMA.split("CREATE TABLE IF NOT EXISTS lesson_views")[0]
-                           + "CREATE TABLE session_minutes (date TEXT PRIMARY KEY, minutes INTEGER NOT NULL);")
-        conn.close()
-        newer_export = os.path.join(self.tmp, "etta-export.json")
-        with open(newer_export, "w", encoding="utf-8") as handle:
-            json.dump({"app": "Etta", "exportVersion": 1, "exportedAt": "2026-12-19T10:00:00Z",
-                       "concepts": [], "quizAnswers": []}, handle)
-        for path in (newer_db, newer_export):
-            with self.assertRaises(EttaError) as caught:
-                self.run_import(apply=True, path=path)
-            self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
-            self.assertIn("import-etta", caught.exception.fix)
-        self.assertEqual(self.state["concepts"], {})
-
-    def test_a_database_that_does_not_say_which_app_wrote_it_is_read_as_astrolabe(self):
-        bare = os.path.join(self.tmp, "bare.db")
-        conn = sqlite3.connect(bare)
-        conn.executescript(ASTROLABE_SCHEMA.split("CREATE TABLE IF NOT EXISTS settings")[0])
-        conn.execute("INSERT INTO concepts (id, domain, module, title, mastery_score, attempt_count) "
-                     "VALUES ('alg_001', 'algebra', 'm', 't', 0.9, 3)")
-        conn.commit()
-        conn.close()
-        out = self.run_import(apply=True, path=bare)
-        self.assertEqual((out["imported"], out["xp"]["in_app"], out["streak"]), (1, 0, None))
-
-    def test_python_without_sqlite(self):
-        with mock.patch.dict(sys.modules, {"sqlite3": None}):
-            with self.assertRaises(EttaError) as caught:
-                self.run_import(apply=True)
-        self.assertEqual(caught.exception.code, "E_NO_SQLITE")
-        self.assertTrue(caught.exception.fix)
-        self.assertEqual(self.state["concepts"], {})
 
 
 if __name__ == "__main__":

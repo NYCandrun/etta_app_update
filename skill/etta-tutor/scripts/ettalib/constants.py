@@ -1,43 +1,32 @@
 """Every tunable number in the Etta engine, in one place.
 
-Two engine profiles exist:
-  "exact"  - reproduces the desktop app's Rust backend (used by the tests that
-             carry the Rust fixtures, and available as a setting).
-  "etta2"  - the default for the skill: same mastery/SM-2 core, with the fixes
-             that matter in a chat tutor (see references/engine.md).
-
-references/engine.md documents these values; tests check the two agree.
+The engine keeps the desktop apps' mastery and SM-2 core, with the fixes that
+matter in a chat tutor (see references/engine.md, which documents these
+values; a test checks the two agree).
 """
 
 SKILL_VERSION = "1.0.0"
 SCHEMA_VERSION = 1
 CURRICULUM_ID = "etta-unified"
 CURRICULUM_VERSION = 4
-PROFILES = ("etta2", "exact")
-DEFAULT_PROFILE = "etta2"
 
-# --- mastery (both profiles) -------------------------------------------------
+# --- mastery -------------------------------------------------------------------
 WINDOW = 20                 # answers kept per concept
-W_ACCURACY = 0.50
-W_CONSISTENCY = 0.25
-W_TRANSFER = 0.25
 GATE = 0.8                  # unlock gate and "completed" bar
-REENTRY = 0.6               # exact profile: effective mastery below this is due
 BAND_LOW = 0.3              # mastery < 0.3 -> "low"
 BAND_MID = 0.6              # mastery <= 0.6 -> "mid", else "high"
-DECAY_TAU_DAYS = 14.0       # effective = mastery * exp(-days / (14 * max(ease, 1)))
-
-# --- mastery (etta2 only) ----------------------------------------------------
+DECAY_TAU_DAYS = 14.0       # effective = mastery * exp(-days overdue / (14 * max(ease, 1)))
 MIN_EVIDENCE_ROWS = 6       # fewer answers than this caps mastery ...
 MIN_EVIDENCE_CAP = 0.79     # ... just under the gate
 MIN_TRANSFER_ROWS = 2       # transfer term needs this many transfer answers
-# etta2 drops the app's "consistency" term (1 - 4p(1-p) is a function of accuracy alone):
+# The desktop apps' "consistency" term (1 - 4p(1-p)) is a function of accuracy alone,
+# so it is left out. (The names keep their old suffix; nothing stored depends on them.)
 W_ACCURACY_ETTA2 = 0.75
 W_TRANSFER_ETTA2 = 0.25
 MASTERY_DECIMALS = 4        # round before comparing with GATE
 RECENT_QUIZZES_KEPT = 3     # per concept: {"date","kind","percent"}, newest first
 
-# --- SM-2 (both profiles) ----------------------------------------------------
+# --- SM-2 ----------------------------------------------------------------------
 EASE_DEFAULT = 2.5
 EASE_MIN = 1.3
 EASE_MAX = 3.5
@@ -47,17 +36,13 @@ INTERVAL_MIN = 1
 INTERVAL_MAX = 180
 FIRST_GROWTH_DAYS = 6       # interval 1 -> 6, then interval * ease
 EASY_STREAK = 3
-FORCE_REVIEW_DAYS = 60      # days since last_correct that force a review
-LATENCY_BASE_MS = 20000     # exact profile only
-LATENCY_PER_TIER_MS = 10000
-
-# --- SM-2 (etta2 only) -------------------------------------------------------
+FORCE_REVIEW_DAYS = 60      # a quizzed concept with no review date is served first after this long
 PASS_FRACTION = 0.8         # quiz fraction correct that counts as a pass
 FAIL_FRACTION = 0.6         # below this the quiz is "failed"
 EASY_FRACTION = 0.9
 OVERDUE_GRACE_DAYS = 7      # a completed prerequisite still unlocks this long after its due date
 AGED_REVIEW_DAYS = 2        # a review overdue this long is served before anything else
-EXPERT_MASTERY = 0.95       # passed review at or above this mastery ...
+EXPERT_MASTERY = 0.95       # passed review at or above this mastery (not felt hard) ...
 EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
 RETRIES_PER_DAY = 1         # retry quizzes per concept per local day
 
@@ -102,29 +87,33 @@ GOAL_DEFAULT = 30
 NEW_PER_SESSION_DEFAULT = 3
 NEW_PER_SESSION_RANGE = (1, 10)
 DAYS_PER_WEEK_DEFAULT = 4
-# exact profile
-MINUTES_PER_CONCEPT = 8
-SESSION_CAP_RANGE = (3, 12)
-# etta2 profile: honest chat-time costs
+DAYS_PER_WEEK_RANGE = (1, 7)
+# honest chat-time costs
 REVIEW_MINUTES = 6
 REFRESH_MINUTES = 10        # a review whose last quiz was not a pass: re-teach briefly first
 RELEARN_MINUTES = 15        # mastery below BAND_LOW: re-teach from the recorded mistakes, then quiz
-NEW_MINUTES = 20
+NEW_MINUTES = 20            # a new concept; also the most a plan may run over the goal
 QUIZ_MINUTES = 10           # "continue": the lesson is done, only the quiz remains
 CATCHUP_AWAY_DAYS = 7
 ROUTES = ("full", "direct") # full: the whole curriculum in order; direct: the target's prerequisites first
 ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # suggest a break after this much study in one day
+FORECAST_DEFAULT_DAYS = 14  # `forecast` with no --days
+FORECAST_MAX_DAYS = 90      # the furthest `forecast` looks ahead
+FORECAST_SUMMARY_DAYS = 7   # reviews coming up, in `progress`
+FORECAST_PAGE_DAYS = 14     # reviews coming up, on the dashboard
+PACE_WINDOW_DAYS = 28       # projected finish: pace = concepts completed in this many recent days
+PACE_MIN_HISTORY_DAYS = 14  # no projected finish before this much history exists
 
 # --- placement ---------------------------------------------------------------
 SEED_MASTERY = 0.85
 SEED_REVIEW_DAYS = 60
 
 # --- struggle detection (older app) -------------------------------------------
-STRUGGLE_MIN_ATTEMPTS = 3   # part 1 rule (quizzes); kept until nothing uses it
-STRUGGLE_MIN_ANSWERS = 6    # etta2: answers in the window before a struggle flag can show
-STRUGGLE_MIN_ANSWERS_EXACT = 3
+STRUGGLE_MIN_ANSWERS = 6    # answers in the window before a struggle flag can show
 STRUGGLE_MAX_MASTERY = 0.3
+DETOUR_MAX = 3              # prerequisites a struggle flag suggests revisiting first
+RECURRING_MISTAKE_MIN = 2   # a mistake pattern seen this often in a concept's record is "recurring"
 
 # --- learner memory kept in state --------------------------------------------
 MISTAKES_KEPT = 5
@@ -136,8 +125,11 @@ NOTE_MAX_CHARS = 240
 LESSON_XP = 10
 QUIZ_XP = 20
 REVIEW_XP = 5               # once per concept per day
-REVIEW_BONUS_7_XP = 5       # extra when the interval just survived was 7 days or more
-REVIEW_BONUS_30_XP = 10     # extra when it was 30 days or more (instead of the 7-day bonus)
+REVIEW_BONUS_7_DAYS = 7     # a passed review after at least this many days held ...
+REVIEW_BONUS_7_XP = 5       # ... earns this extra
+REVIEW_BONUS_30_DAYS = 30   # after at least this many days held ...
+REVIEW_BONUS_30_XP = 10     # ... this extra instead
+XP_AVERAGE_DAYS = 7         # "xp_7day_average": the days before today it averages over
 XP_DAYS_KEPT = 60           # days of xp.by_day kept
 MASTERED_XP = 20            # once per concept, first time it is completed
 MODULE_XP = 50
@@ -161,7 +153,7 @@ BACKUPS_KEPT = 7
 HOME_DIR_NAME = "Etta"
 MARKER_FILE = "etta.json"
 PROJECT_PASS_SCORE = 70
-SUBMISSIONS_KEPT = 10       # per project: {"date","score","status","headline"}, newest first
+SUBMISSIONS_KEPT = 10       # per project: {"date","score","status","feedback","headline"}, newest first
 DEFAULT_HOME_ENV = "ETTA_HOME"
 
 DOMAIN_ORDER = (

@@ -8,7 +8,6 @@ Ask this before creating anything. A learner who already has a record would othe
 
 - **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`.
 - **An export file** (`etta-export-<date>.json`): create the home (step 3), then `import <file>` (a dry run) and `import <file> --apply`.
-- **One of the desktop apps** (Astrolabe, or the Etta desktop app): create the home, then follow "Bringing progress from the desktop apps" in `storage.md`.
 
 ## 2. Where the record will live
 
@@ -28,12 +27,14 @@ Introduce Etta in two or three sentences: a course from algebra to astrophysics,
    - calculus
    - physics, up to astrophysics
    - curiosity, no fixed destination
-2. **How much time on a study day**: 15, 30, 45 or 60 minutes. Suggest 30 for foundations, 45 for calculus, 60 for physics, 15 for curiosity; it can be changed any time.
+2. **How much time on a study day**: 15, 30, 45 or 60 minutes, and **how many days a week** they expect to study (4 if they are unsure). Suggest 30 for foundations, 45 for calculus, 60 for physics, 15 for curiosity; both can be changed any time.
 3. **What they do or enjoy** (optional). This is what lets analogies land later.
+
+Be honest about what the time buys, because every concept learned keeps costing a little review time for as long as the course runs, and reviews come first. In the engine's simulations, a learner who gets nearly everything right first time finishes the whole course in about a year at 60 minutes every day, about two years at 30 minutes every day, about four years at 30 minutes four days a week, and seven years or more at 15 minutes four days a week, where most of each sitting goes to keeping earlier work fresh. Real learners take longer. So for someone with a far target (calculus or physics) who studies three or four days a week, suggest at least 30 minutes; 15 suits curiosity, or a learner who would rather go slowly than not at all. Once there are two weeks of history, `progress` gives a projection at their own pace.
 
 If the host offers a multiple-choice widget, questions 1 and 2 suit it. Find out their time zone if it is not evident (a city is enough); due dates and streaks follow their local day.
 
-**The route** (when they named a target): ask whether they want the whole curriculum in order, as the desktop apps taught it (the default, `route full`), or the direct route: what their target needs first, everything else afterwards (`route direct`). The whole curriculum builds broader foundations; the direct route gets to the target sooner. Either can be changed later.
+**The route** (when they named a target): ask whether they want the whole curriculum in order (the default, `route full`), or the direct route: what their target needs first, everything else afterwards (`route direct`). The whole curriculum builds broader foundations; the direct route gets to the target sooner. Either can be changed later.
 
 ## 4. Create the home
 
@@ -44,7 +45,7 @@ ETTA init --home <folder>/Etta --goal-minutes 30 --tz Europe/London --profile-fi
 `profile.json`: `{"name": "Sam", "goal": "physics", "target": "astrophysics", "interests": ["cycling", "works as a nurse"]}`
 
 - `target` is a subject id (`algebra`, `trigonometry`, `precalculus`, `single_variable_calculus`, `multivariable_calculus`, `linear_algebra`, `differential_equations`, `classical_mechanics`, `electromagnetism`, `thermodynamics`, `quantum_mechanics`, `astrophysics`) or `null`. Map the goal: foundations to `precalculus`, calculus to `single_variable_calculus`, physics to `astrophysics`, curiosity to `null`.
-- With no IANA zone name, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300). `--days-per-week N` sets the weekly target (default 4).
+- With no IANA zone name, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300). Pass `--days-per-week N` from question 2 (default 4): the plan uses it to judge how much review load a sitting must carry, and the week streak counts those days.
 - `name` is optional; ask only if it comes up naturally.
 - Then, if they chose the direct route: `ETTA set route direct`.
 
@@ -61,11 +62,11 @@ Three ways in. Offer the first two to most people, and the third to anyone who s
 3. `ETTA quiz new --kind placement --file <quiz.json>`, present, collect, `quiz submit`, verify, `quiz record`, as for any quiz (`quizzes.md`).
 4. The result has `say`, `rung`, `seeded`, `start`, and `check` when a quick check of a placed concept comes first. Tell them the result without making it feel like a grade: what they clearly have, and where the course begins. Placed concepts show as "Placed (unverified)"; they are checked just before anything builds on them.
 
-Placement covers algebra (plus one probe each in functions and trigonometry). Its seeds can leave an algebra topic that no probe tested; if the start is such a concept, say so honestly ("placement doesn't test this one").
+Placement covers algebra (plus one probe each in functions and trigonometry). A topic no probe tests (complex numbers, the distance formula, mathematical induction, for example) is never placed, whatever the score; when the start is such a topic the result carries `start_untested: true` and `say` already tells them ("Placement does not test ..., so we'll start there"). Pass that on plainly: it is not a gap in what they showed.
 
 **Start from the beginning:** `ETTA placement skip`. Someone rusty at algebra usually should. Mention that they can say "I already know this" at any point and take a test-out, and that the placement check can still be taken later (`quiz new --kind placement --file <quiz.json>`; it only adds, never overwrites quiz results).
 
-**Starting above algebra** (a returning student, an engineer brushing up on physics): test out of whole subjects through their capstones. `ETTA brief <subject> Capstone --for testout` (for example `brief "Algebra Capstone" --for testout`) gives a ten-question plan sampling every module of the subject. A pass places the whole subject and everything beneath it as unverified (`credited` says how many); a fail changes nothing. Work upward subject by subject (algebra, trigonometry, precalculus, ...) until one is not passed, then start there. The checks catch anything that was placed too generously.
+**Starting above algebra** (a returning student, an engineer brushing up on physics): test out of whole subjects through their capstones. `ETTA brief "<Subject> Capstone" --for testout` (for example `brief "Algebra Capstone" --for testout`) gives a ten-question plan sampling every module of the subject, and a note saying how many concepts a pass would place; tell the learner that number first. A pass places the whole subject and everything beneath it as unverified (`credited` says how many); a fail changes nothing. Work upward subject by subject (algebra, trigonometry, precalculus, ...) until one is not passed, then start there. Checks catch a placement that was too generous, just before a new lesson builds on it. Thermodynamics is the one subject whose capstone reaches forward into quantum mechanics (see "A capstone test-out" under "Kinds" in `quizzes.md`).
 
 Before the first sheet, give the one-time primer on typing maths answers (below).
 

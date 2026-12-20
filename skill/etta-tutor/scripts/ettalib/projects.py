@@ -47,7 +47,7 @@ PASS, REVISE = "pass", "revise"     # a submission's status in the journal
 
 # --- what is open ------------------------------------------------------------------
 
-def listing(state, cur, today, profile=None):
+def listing(state, cur, today):
     """Every project with its status for this learner, in curriculum order.
 
     status: "passed"    a recorded attempt reached the pass mark (stays passed)
@@ -62,7 +62,7 @@ def listing(state, cur, today, profile=None):
     required = []
     for entry in entries.values():
         required.extend(cid for cid in entry["req"] if cid not in required)
-    found = session.statuses(state, cur, today, profile, ids=required)
+    found = session.statuses(state, cur, today, ids=required)
     out = []
     for pid, entry in entries.items():
         missing = [cid for cid in entry["req"] if found[cid]["status"] != "completed"]
@@ -82,27 +82,27 @@ def listing(state, cur, today, profile=None):
     return out
 
 
-def available(state, cur, today, profile=None):
+def available(state, cur, today):
     """Projects the learner can work on now: all required concepts completed, not yet passed."""
-    return [item for item in listing(state, cur, today, profile)
+    return [item for item in listing(state, cur, today)
             if item["status"] != "passed" and item["n_missing"] == 0]
 
 
-def available_ids(state, cur, today, profile=None):
+def available_ids(state, cur, today):
     """The ids of `available` projects, as a set: take it before a change, give it to unlocked_by."""
-    return set(item["id"] for item in available(state, cur, today, profile))
+    return set(item["id"] for item in available(state, cur, today))
 
 
-def unlocked_by(before, state, cur, today, profile=None):
+def unlocked_by(before, state, cur, today):
     """Projects open now that were not open before a change: [{"id", "title"}] in curriculum order.
 
     `before` is the set (or list) of project ids available before the change
     (available_ids), or the state as it stood then.
     """
     if isinstance(before, dict):
-        before = available_ids(before, cur, today, profile)
+        before = available_ids(before, cur, today)
     before = set(before or ())
-    return [{"id": item["id"], "title": item["title"]} for item in available(state, cur, today, profile)
+    return [{"id": item["id"], "title": item["title"]} for item in available(state, cur, today)
             if item["id"] not in before]
 
 
@@ -201,8 +201,7 @@ def record(home, state, cur, pid, result, now):
             xp.append(given)
     gamify.touch_streak(state, today)
     level_after = gamify.level(xp_state.get("total", 0))
-    profile = (state.get("settings") or {}).get("engine_profile")
-    badges = gamify.check_badges(state, cur, today, profile, event={"type": "project", "project": pid})
+    badges = gamify.check_badges(state, cur, today, event={"type": "project", "project": pid})
 
     payload = {"project": pid, "score": result["score"], "passed": passed_now, "attempt": attempts,
                "patterns": [{"concept_id": p["concept_id"], "pattern": p["pattern"]} for p in result["patterns"]],

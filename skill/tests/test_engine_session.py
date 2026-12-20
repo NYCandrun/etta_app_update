@@ -1,4 +1,4 @@
-"""session.py under the default "etta2" profile: gating, review dates, the plan (SPEC-2 2.2-2.3).
+"""session.py: gating, review dates, decay, the plan (SPEC-2 2.2-2.3).
 
 The slot counts below assume the shipped minutes (REVIEW 6, REFRESH 10,
 RELEARN 15, NEW 20, QUIZ 10, a mixed sheet 4 a concept for 3 to 4 plain
@@ -64,8 +64,8 @@ def review_minutes(n_plain):
 
 class Held(unittest.TestCase):
 
-    def held(self, row, profile=None):
-        return session.held(make_state({"alg_001": row}), CHAIN, "alg_001", TODAY, profile)
+    def held(self, row):
+        return session.held(make_state({"alg_001": row}), CHAIN, "alg_001", TODAY)
 
     def test_untouched_concept_is_not_held(self):
         self.assertFalse(session.held(make_state(), CHAIN, "alg_001", TODAY))
@@ -82,9 +82,6 @@ class Held(unittest.TestCase):
     def test_the_gate_compares_rounded_mastery(self):
         self.assertTrue(self.held(done(mastery=0.79995)))
         self.assertFalse(self.held(done(mastery=0.79994)))
-        # the app compares the raw value
-        self.assertFalse(self.held(done(mastery=0.79995, due_in=0, last_correct=days_ago(0),
-                                        last_attempt=days_ago(0)), "exact"))
 
     def test_a_seed_stops_counting_once_the_concept_is_really_attempted(self):
         self.assertFalse(self.held(done(mastery=0.5, seeded=True)))
@@ -168,9 +165,23 @@ class Status(unittest.TestCase):
         plan = session.build(state, newer, TODAY)
         self.assertIn(("alg_003", "review"), kinds(plan))
 
-    def test_a_lesson_alone_does_not_stop_a_concept_locking(self):
-        state = make_state({"alg_001": done(mastery=0.5), "alg_002": {"lesson_started": days_ago(2)}})
+    def test_a_begun_lesson_never_locks(self):
+        # "Started" is any recorded activity: a lesson opened counts, quizzed or not.
+        for field in ("lesson_started", "lesson_done"):
+            state = make_state({"alg_001": done(mastery=0.5), "alg_002": {field: days_ago(2)}})
+            info = status(state, "alg_002")
+            self.assertEqual((info["status"], info["blocked_by"]), ("in_progress", []), field)
+            plan = session.build(state, CHAIN, TODAY)
+            self.assertIn(("alg_002", "continue"), kinds(plan), field)
+        # ... while a concept nobody has begun still waits for its prerequisite
+        state = make_state({"alg_001": done(mastery=0.5)})
         self.assertEqual(status(state, "alg_002")["status"], "locked")
+
+    def test_a_newer_curriculum_never_locks_a_begun_lesson(self):
+        newer = FakeCurriculum([("alg_009", "algebra", []), ("alg_003", "algebra", ["alg_009"])])
+        state = make_state({"alg_003": {"lesson_started": days_ago(1)}})
+        self.assertEqual(session.status(state, newer, "alg_003", TODAY)["status"], "in_progress")
+        self.assertEqual(session.next_up(state, newer, TODAY)["id"], "alg_003")
 
     def test_every_prerequisite_must_be_held(self):
         cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", []),
@@ -210,8 +221,8 @@ class EffectiveAndDue(unittest.TestCase):
     def effective(self, row):
         return session.effective(make_state({"x": row}), "x", TODAY)
 
-    def due(self, row, profile=None):
-        return session.is_due(make_state({"x": row}), "x", TODAY, profile)
+    def due(self, row):
+        return session.is_due(make_state({"x": row}), "x", TODAY)
 
     def test_no_decay_until_a_review_is_overdue(self):
         row = done(mastery=0.9, due_in=3, last_attempt=days_ago(90), last_correct=days_ago(90))
@@ -244,7 +255,6 @@ class EffectiveAndDue(unittest.TestCase):
             row = done(due_in=due_in, interval=C.INTERVAL_MAX, last_correct=long_ago,
                        last_attempt=long_ago)
             self.assertFalse(self.due(row), due_in)
-            self.assertTrue(self.due(row, "exact"), due_in)   # the app still forces it
 
     def test_force_review_days_only_matters_without_a_date(self):
         state = make_state({
@@ -260,11 +270,10 @@ class EffectiveAndDue(unittest.TestCase):
         self.assertEqual(why, {"old": "last correct %d days ago" % C.FORCE_REVIEW_DAYS,
                                "recent": "due now", "never_right": "last quizzed 70 days ago"})
 
-    def test_fading_alone_is_not_due_under_etta2(self):
-        # Under "exact" a weak concept re-enters the queue; etta2 trusts the date.
+    def test_fading_alone_is_not_due(self):
+        # The scheduled date is trusted: a weak concept comes back on its date.
         row = done(mastery=0.5, due_in=1)
         self.assertFalse(self.due(row))
-        self.assertTrue(self.due(row, "exact"))
 
     def test_today_may_be_a_string(self):
         state = make_state({"x": done(due_in=0)})
@@ -272,9 +281,12 @@ class EffectiveAndDue(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.is_due(state, "x", "tomorrow")
 
-    def test_unknown_profile(self):
-        with self.assertRaises(EttaError):
-            session.is_due(make_state(), "x", TODAY, "sm17")
+    def test_a_retired_engine_profile_setting_is_ignored(self):
+        # States written while a second engine profile existed still carry the setting.
+        row = done(mastery=0.5, due_in=1)
+        for old in ("exact", "etta2", "sm17"):
+            state = make_state({"x": row}, engine_profile=old)
+            self.assertFalse(session.is_due(state, "x", TODAY), old)
 
 
 class BuildSlots(unittest.TestCase):
@@ -608,11 +620,13 @@ class Checks(unittest.TestCase):
                              self.TREE, TODAY)
         self.assertNotIn("check", [kind for _, kind in kinds(plan)])
 
-    def test_no_checks_in_catch_up_or_under_exact(self):
+    def test_no_checks_in_catch_up(self):
         rows = self.placed()
         plan = session.build(make_state(rows, goal=60, last_active=days_ago(30)), self.TREE, TODAY)
         self.assertIn("check", [kind for _, kind in kinds(plan)], "nothing due: no catch-up")
-        plan = session.build(make_state(rows, profile="exact", goal=60), self.TREE, TODAY)
+        rows["alg_005"] = done(due_in=-1)
+        plan = session.build(make_state(rows, goal=60, last_active=days_ago(30)), self.TREE, TODAY)
+        self.assertEqual(plan["mode"], "catch_up")
         self.assertNotIn("check", [kind for _, kind in kinds(plan)])
 
 
@@ -763,6 +777,63 @@ class Consolidate(unittest.TestCase):
         self.assertEqual(plan["n_new"], 1)
 
 
+class ContinueKeepsItsSlot(unittest.TestCase):
+    """The throttles limit NEW concepts only: a lesson already begun always keeps its slot,
+    priced like a review that has waited, so the plan may run to goal + NEW_MINUTES."""
+
+    CUR = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", []),
+                          ("alg_003", "algebra", []), ("trig_001", "trigonometry", []),
+                          ("trig_002", "trigonometry", [])])
+
+    def rows(self, due_in=0):
+        # three reviews after a quiz that was not a pass: REFRESH_MINUTES each, more than half a goal
+        rows = {cid: done(mastery=0.7, due_in=due_in, streak=0, interval=1) for cid in ("alg_001", "alg_002", "alg_003")}
+        rows["trig_001"] = {"lesson_started": days_ago(1)}
+        return rows
+
+    def test_over_half_the_goal_of_reviews(self):
+        plan = session.build(make_state(self.rows(), goal=30), self.CUR, TODAY)
+        self.assertEqual(plan["mode"], "normal")
+        self.assertIn(("trig_001", "continue"), kinds(plan))
+        self.assertNotIn("trig_002", [item["id"] for item in plan["queue"]], "nothing NEW beyond the half")
+        self.assertLessEqual(plan["estimated_minutes"], 30 + C.NEW_MINUTES)
+
+    def test_in_catch_up(self):
+        state = make_state(self.rows(due_in=-3), goal=15)
+        state["activity"] = {"last_event_at": days_ago(C.CATCHUP_AWAY_DAYS) + "T12:00:00Z"}
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertEqual(plan["mode"], "catch_up")
+        self.assertIn(("trig_001", "continue"), kinds(plan))
+        self.assertEqual([kind for _, kind in kinds(plan)].count("new"), 0)
+        self.assertLessEqual(plan["estimated_minutes"], 15 + C.NEW_MINUTES)
+        self.assertTrue([1 for _, kind in kinds(plan) if kind in ("review", "relearn")],
+                        "a sitting with anything due serves at least one review")
+
+    def test_at_the_shortest_goal(self):
+        plan = session.build(make_state(self.rows(), goal=15), self.CUR, TODAY)
+        self.assertIn(("trig_001", "continue"), kinds(plan))
+        self.assertLessEqual(plan["estimated_minutes"], 15 + C.NEW_MINUTES)
+
+
+class NextUpAfterThePlan(unittest.TestCase):
+
+    def test_an_open_retry_is_named_when_nothing_else_is_left(self):
+        state = make_state({"alg_001": done(mastery=0.6, due_in=1, streak=0)})
+        self.assertEqual(session.build(state, CHAIN, TODAY)["queue"], [])
+        item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
+        self.assertEqual((item["id"], item["kind"]), ("alg_001", "retry"))
+
+    def test_then_the_soonest_relearn_or_review_with_its_date(self):
+        state = make_state({"alg_001": done(mastery=0.2, due_in=1, streak=0,
+                                            retries={"date": TODAY.isoformat(), "n": C.RETRIES_PER_DAY})})
+        item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
+        self.assertEqual((item["id"], item["kind"], item["on"]), ("alg_001", "relearn", days_ago(-1)))
+
+    def test_none_only_when_there_is_nothing_to_do(self):
+        state = make_state({cid: done(mastery=0.9, due_in=5) for cid in CHAIN.ids()})
+        self.assertIsNone(session.next_up(state, CHAIN, TODAY))
+
+
 class DomainFilter(unittest.TestCase):
 
     CUR = FakeCurriculum([
@@ -830,11 +901,6 @@ class Milestone(unittest.TestCase):
         self.assertEqual(session.build(state, cur, TODAY)["milestone"],
                          {"due": True, "last": days_ago(C.MILESTONE_EVERY_DAYS)})
 
-    def test_not_offered_under_exact(self):
-        state, cur = self.state(C.MILESTONE_MIN_COMPLETED)
-        self.assertNotIn("milestone", session.build(state, cur, TODAY, "exact"))
-
-
 class CountsNextUpForecast(unittest.TestCase):
 
     def test_counts(self):
@@ -896,9 +962,9 @@ class CountsNextUpForecast(unittest.TestCase):
 
 class Struggling(unittest.TestCase):
 
-    def flag(self, profile=None, **row):
+    def flag(self, **row):
         state = make_state({"alg_002": row})
-        return session.struggling(state, CHAIN, "alg_002", TODAY, profile)["flag"]
+        return session.struggling(state, CHAIN, "alg_002", TODAY)["flag"]
 
     def test_flag_rests_on_evidence_not_on_quiz_count(self):
         enough = [0] * C.STRUGGLE_MIN_ANSWERS
@@ -911,12 +977,6 @@ class Struggling(unittest.TestCase):
     def test_a_first_quiz_that_goes_badly_flags_at_once(self):
         window = [0] * 8 + [3, 2]          # 1 of 10 right
         self.assertTrue(self.flag(attempts=1, window=window, mastery=0.1, streak=0))
-
-    def test_exact_needs_fewer_answers(self):
-        short = [0] * C.STRUGGLE_MIN_ANSWERS_EXACT
-        self.assertTrue(self.flag("exact", attempts=1, window=short, mastery=0.0, streak=0))
-        self.assertFalse(self.flag("exact", attempts=3, window=short[1:], mastery=0.0, streak=0))
-        self.assertFalse(self.flag(attempts=1, window=short, mastery=0.0, streak=0))
 
     def test_detour_lists_unverified_then_weak_prerequisites(self):
         cur = FakeCurriculum([
@@ -990,10 +1050,11 @@ class Resume(unittest.TestCase):
                          {"id": "alg_003", "title": "Title of alg_003", "step": "take_quiz",
                           "reason": "lesson finished yesterday; the quiz is next"})
 
-    def test_a_locked_lesson_is_not_offered(self):
+    def test_a_begun_lesson_is_offered_even_when_its_prerequisite_slipped(self):
+        # A begun lesson never locks (2.3), so the learner can pick it up again.
         state = make_state({"alg_001": done(mastery=0.5), "alg_002": {"lesson_started": days_ago(0)}})
         got = session.resume(state, self.CUR, TODAY)
-        self.assertEqual((got["id"], got["step"]), ("alg_001", "retry"))
+        self.assertEqual((got["id"], got["step"]), ("alg_002", "finish_lesson"))
 
     def test_the_most_recently_quizzed_unfinished_concept(self):
         state = make_state({"alg_001": done(mastery=0.725, last_attempt=days_ago(2)),
@@ -1033,6 +1094,17 @@ class Retries(unittest.TestCase):
         self.assertTrue(session.retry_available(state, CHAIN, "alg_002", days_ago(-1)))
         self.assertFalse(session.retry_available(state, CHAIN, "alg_003", TODAY))   # completed
         self.assertFalse(session.retry_available(make_state(), CHAIN, "alg_001", TODAY))
+
+    def test_the_retries_field_counts_even_when_recent_has_moved_on(self):
+        today = TODAY.isoformat()
+        state = make_state({"alg_001": done(mastery=0.7, recent=[], retries={"date": today, "n": 1})})
+        self.assertEqual(session.retries_today(state, "alg_001", TODAY), 1)
+        self.assertFalse(session.retry_available(state, CHAIN, "alg_001", TODAY))
+        self.assertEqual(session.retries_today(state, "alg_001", days_ago(-1)), 0)
+        self.assertEqual(session.count_retry({"date": today, "n": 1}, today), {"date": today, "n": 2})
+        self.assertEqual(session.count_retry({"date": days_ago(1), "n": 4}, today), {"date": today, "n": 1})
+        self.assertEqual(session.count_retry(None, today), {"date": today, "n": 1})
+        self.assertEqual(session.count_retry("junk", today), {"date": today, "n": 1})
 
     def test_a_row_written_before_recent_existed_still_works(self):
         row = done(mastery=0.7)

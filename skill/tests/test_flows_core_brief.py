@@ -537,10 +537,6 @@ class PlacedLearnerTests(HomeCase):
         self.assertEqual(notes[0], "Not a placed, unquizzed concept: quiz new refuses --kind check here. "
                                    "Use --kind standard.")
 
-    def test_check_under_the_exact_profile(self):
-        notes = brief.build(self.state, self.cur, "alg_006", "check", TODAY, profile="exact")["plan"]["notes"]
-        self.assertEqual(notes[0], "The exact profile has no check quiz: use a standard quiz.")
-
     def test_the_check_pass_mark_agrees_with_the_mastery_rule(self):
         # 6/6 and 5/6 hold the concept, 4/6 does not (SPEC-2 3.6)
         self.assertEqual(brief._correct_needed(C.QUIZ_KINDS["check"][0]), 5)
@@ -639,22 +635,18 @@ class FreshLearnerTests(HomeCase):
             brief.build(state, self.cur, "alg_999", "lesson", TODAY)
         self.assertEqual(caught.exception.code, "E_UNKNOWN_CONCEPT")
 
-    def test_exact_profile_reports_a_faded_prerequisite(self):
+    def test_a_held_prerequisite_whose_review_is_not_due_is_not_shaky(self):
         state = self.new_state()
-        # quizzed 30 days ago, next review not yet due
+        # quizzed 30 days ago, next review not yet due: decay counts only once a review is overdue
         quizzed(state, "alg_001", mastery=0.82, last_days_ago=30, due_in=10)
-        etta2 = brief.build(state, self.cur, "alg_002", "lesson", TODAY, profile="etta2")
-        self.assertNotIn("shaky_prerequisites", etta2)
-        self.assertEqual(etta2["learner"]["status"], "available")
-        exact = brief.build(state, self.cur, "alg_002", "lesson", TODAY, profile="exact")
-        self.assertEqual(exact["shaky_prerequisites"],
-                         [{"id": "alg_001", "title": "Real Numbers", "reason": "mastery faded to 0.35"}])
-        self.assertEqual(exact["learner"]["status"], "locked")
+        got = brief.build(state, self.cur, "alg_002", "lesson", TODAY)
+        self.assertNotIn("shaky_prerequisites", got)
+        self.assertEqual(got["learner"]["status"], "available")
 
-    def test_profile_defaults_to_the_learner_setting(self):
+    def test_a_retired_engine_profile_setting_changes_nothing(self):
         state = self.new_state(settings={"engine_profile": "exact"})
         quizzed(state, "alg_001", mastery=0.82, last_days_ago=30, due_in=10)
-        self.assertEqual(brief.build(state, self.cur, "alg_002", "lesson", TODAY)["learner"]["status"], "locked")
+        self.assertEqual(brief.build(state, self.cur, "alg_002", "lesson", TODAY)["learner"]["status"], "available")
 
     def test_a_state_written_before_part_two_still_builds(self):
         state = self.new_state()

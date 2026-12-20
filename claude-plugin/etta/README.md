@@ -1,6 +1,6 @@
 # Etta
 
-Etta is an adaptive maths and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics, one concept at a time: a placement check, lessons pitched to the learner, quizzes that are graded only once the whole quiz is in, spaced reviews, mastery-gated progress through several hundred concepts in twelve subjects, projects, charts, badges, and a progress dashboard.
+Etta is an adaptive maths and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics, one concept at a time: a placement check, lessons pitched to the learner, quizzes that are graded only once the whole quiz is in, spaced reviews, mastery-gated progress through 550 concepts in twelve subjects, 43 projects, charts, badges, and a progress dashboard.
 
 Claude does the teaching. A bundled engine (plain Python, standard library only, no network) does everything that has to be exact: grading objective answers, mastery, review scheduling, what is unlocked, XP and streaks, and reading and writing the learner's record.
 
@@ -22,9 +22,7 @@ Just say what you want ("teach me calculus", "quiz me", "what should I study tod
 | `/etta:testout <topic or subject>` | Prove you know a topic, or a whole subject, and move past it |
 | `/etta:progress` | Where you stand, what is coming, badges, refresh the dashboard |
 | `/etta:project` | Browse, start or submit a project |
-| `/etta:setup` | First-time setup, placement, settings, importing from the desktop apps, backup and restore |
-
-Already used one of the Etta desktop apps (Astrolabe, or the newer Etta app)? Quit it, then run `/etta:setup` and ask to bring your progress over.
+| `/etta:setup` | First-time setup, placement, settings, moving to another computer, backup and restore |
 
 ## What is inside
 

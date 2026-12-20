@@ -477,57 +477,6 @@ class DataFolder(TempDirCase):
             json.dump(index, handle)
         self.assertEqual(curriculum.Curriculum(self.data_dir).capstone("algebra"), "alg_006")
 
-    def write_map(self, mapping):
-        folder = os.path.join(self.tmp, "data", curriculum.IMPORT_DIR)
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, curriculum.IMPORT_MAP_FILE)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(mapping if isinstance(mapping, str) else json.dumps(mapping))
-        return path
-
-    def test_import_map(self):
-        cur = self.write_small()
-        self.assertEqual(cur.import_map_path(),
-                         os.path.join(self.tmp, "data", "import", "etta_v1_map.json"))
-        with self.assertRaises(EttaError) as caught:
-            cur.import_map()                     # no map in this data folder
-        self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
-        self.assertEqual(cur.validate(), [])     # ... which is not a problem in itself
-
-        good = {"x_001": {"title": "T", "match": "same", "plugin_ids": ["alg_001"]},
-                "x_002": {"title": "U", "match": "covered", "plugin_ids": ["alg_003", "alg_004"]}}
-        self.write_map(good)
-        self.assertEqual(cur.import_map(), good)
-        self.assertEqual(cur.validate(), [])
-
-        self.write_map(dict(good, x_003={"title": "V", "match": "added", "plugin_ids": ["alg_404"]}))
-        self.assertEqual(cur.validate(), ["import map: row x_003 names alg_404, which is not a concept"])
-
-        for text in ("{oops", "[1, 2]"):
-            self.write_map(text)
-            with self.assertRaises(EttaError) as caught:
-                cur.import_map()
-            self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
-            self.assertEqual(len(cur.validate()), 1)
-
-    def test_import_map_problems(self):
-        known = set(SMALL_IDS).__contains__
-        self.assertEqual(curriculum.import_map_problems({}, known), [])
-        self.assertEqual(curriculum.import_map_problems(
-            {"a": {"match": "dropped", "plugin_ids": []}}, known), [])
-        text = " | ".join(curriculum.import_map_problems({
-            "a": {"match": "same", "plugin_ids": []},
-            "b": {"match": "maybe", "plugin_ids": ["alg_001"]},
-            "c": {"match": "same", "plugin_ids": "alg_001"},
-            "d": "row",
-            "e": {"match": "covered", "plugin_ids": ["alg_001", "zz_001"]}}, known))
-        self.assertIn("row a (same) names no concept", text)
-        self.assertIn("row b has match 'maybe'", text)
-        self.assertIn("row c: plugin_ids must be a list", text)
-        self.assertIn("row d is not an object", text)
-        self.assertIn("row e names zz_001, which is not a concept", text)
-        self.assertEqual(len(curriculum.import_map_problems([], known)), 1)
-
 
 # --- the rules check() enforces ------------------------------------------------------
 
@@ -782,12 +731,19 @@ class ShippedCurriculum(unittest.TestCase):
         self.assertEqual([self.cur.position(cid) for cid in self.ids], list(range(len(self.ids))))
         self.assertEqual(self.cur.position("zz_999"), len(self.ids))
 
-    def test_canonical_order_has_no_forward_prerequisite(self):
-        # The whole curriculum taken in order never asks for something not yet met.
+    def test_canonical_order_has_no_forward_prerequisite_inside_a_subject(self):
+        # The whole curriculum taken in order never asks for something not yet met, except
+        # where a concept deliberately builds on a LATER subject (thermodynamics' quantum
+        # statistics on quantum mechanics): it waits, locked, until that subject is reached.
+        order = list(constants.DOMAIN_ORDER)
         seen = set()
         for cid in self.ids:
             for pre in self.cur.prereqs(cid):
-                self.assertIn(pre, seen, "%s lists %s, which comes after it" % (cid, pre))
+                if pre in seen:
+                    continue
+                self.assertGreater(order.index(self.cur.domain(pre)), order.index(self.cur.domain(cid)),
+                                   "%s lists %s, which comes after it in its own or an earlier subject"
+                                   % (cid, pre))
             seen.add(cid)
 
     def test_ancestors_are_transitive_ordered_and_exclude_self(self):

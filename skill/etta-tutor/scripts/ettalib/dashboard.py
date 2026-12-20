@@ -32,12 +32,8 @@ HTML_FILE = "dashboard.html"
 MARKDOWN_FILE = "PROGRESS.md"
 
 # --- the projected finish date ---------------------------------------------------
-PACE_WINDOW_DAYS = 28       # pace = concepts completed in this many recent days
-PACE_MIN_HISTORY_DAYS = 14  # no projection before this much history exists
 
 # --- what is shown -----------------------------------------------------------------
-SUMMARY_FORECAST_DAYS = 7
-PAGE_FORECAST_DAYS = 14
 PATTERNS_SHOWN = 5
 PATTERN_CONCEPTS_SHOWN = 3
 PROGRESS_WEEKS = 52         # weeks of progress over time on the page (older weeks are not drawn)
@@ -219,15 +215,15 @@ body{font-size:11pt}.page{max-width:none;padding:0}
 # Public API
 # =============================================================================
 
-def progress_summary(state, cur, today, profile=None, home=None):
+def progress_summary(state, cur, today, home=None):
     """Compact progress numbers for chat.
 
     With `home`, also "weekly": the last SUMMARY_TREND_WEEKS weeks of progress
     over time ({"week_of", "completed", "average_mastery"}), rebuilt from the history.
     """
     today = _as_date(today)
-    statuses = session.statuses(state, cur, today, profile)
-    out = _summary(state, cur, today, profile, statuses)
+    statuses = session.statuses(state, cur, today)
+    out = _summary(state, cur, today, statuses)
     if home is not None:
         series = progress_series(home, state, cur, today, SUMMARY_TREND_WEEKS)
         out["weekly"] = [{"week_of": week, "completed": done,
@@ -237,13 +233,13 @@ def progress_summary(state, cur, today, profile=None, home=None):
     return out
 
 
-def generate(home, state, cur, today, profile=None, now=None):
+def generate(home, state, cur, today, now=None):
     """Write dashboard.html and PROGRESS.md into the learner's folder.
 
     `now` (default: the clock) is only used to tell whether a quiz in progress
     has expired, for the "pick up where you left off" line.
     """
-    view = _gather(home, state, cur, _as_date(today), profile, now or clock.now())
+    view = _gather(home, state, cur, _as_date(today), now or clock.now())
     paths = [store.write_text(home, HTML_FILE, render_html(view)),
              store.write_text(home, MARKDOWN_FILE, render_markdown(view))]
     return {"paths": paths, "dirty": list(paths)}
@@ -345,7 +341,7 @@ def progress_series(home, state, cur, today, weeks=PROGRESS_WEEKS):
 # Gathering the numbers
 # =============================================================================
 
-def _summary(state, cur, today, profile, statuses):
+def _summary(state, cur, today, statuses):
     from . import gamify   # gamify imports session; imported when first needed
 
     domains = []
@@ -356,16 +352,16 @@ def _summary(state, cur, today, profile, statuses):
                         "total": len(ids)})
     return {
         "date": today.isoformat(),
-        "counts": session.counts(state, cur, today, profile),
+        "counts": session.counts(state, cur, today),
         "domains": domains,
-        "target": _target(state, cur, today, profile, statuses),
+        "target": _target(state, cur, today, statuses),
         "gamification": gamify.summary(state, today),
-        "forecast": session.forecast(state, cur, today, SUMMARY_FORECAST_DAYS, profile),
+        "forecast": session.forecast(state, cur, today, C.FORECAST_SUMMARY_DAYS),
         "patterns_to_watch": _patterns(state, cur),
     }
 
 
-def _target(state, cur, today, profile, statuses):
+def _target(state, cur, today, statuses):
     """Progress along the path to the learner's target domain (or the whole curriculum)."""
     domain = _as_dict(state.get("learner")).get("target")
     names = _domain_names(cur)
@@ -378,7 +374,7 @@ def _target(state, cur, today, profile, statuses):
     completed = _n_completed(ids, statuses)
     finish, note = _projection(state, ids, statuses, completed, today)
     return {"domain": domain, "display_name": name,
-            "held": sum(1 for cid in ids if session.held(state, cur, cid, today, profile)),
+            "held": sum(1 for cid in ids if session.held(state, cur, cid, today)),
             "completed": completed, "total": len(ids),
             "projected_finish": finish, "projection_note": note}
 
@@ -386,7 +382,7 @@ def _target(state, cur, today, profile, statuses):
 def _projection(state, ids, statuses, completed, today):
     """(finish date or None, an honest sentence about it).
 
-    Pace is the number of path concepts completed in the last PACE_WINDOW_DAYS
+    Pace is the number of path concepts completed in the last C.PACE_WINDOW_DAYS
     days: by the row's `completed_on` date when the quiz flow recorded one,
     otherwise only when the concept was also started inside the window (so a
     concept begun earlier and finished recently is not counted, and the
@@ -397,10 +393,10 @@ def _projection(state, ids, statuses, completed, today):
         return None, "Every concept on this path is completed."
     started = clock.parse_iso(state.get("created_at"))
     history_days = clock.days_between(clock.today(state.get("settings"), started), today) if started else 0
-    if history_days is None or history_days < PACE_MIN_HISTORY_DAYS:
+    if history_days is None or history_days < C.PACE_MIN_HISTORY_DAYS:
         return None, ("Not enough data yet: a projected finish date appears after %d days of study history."
-                      % PACE_MIN_HISTORY_DAYS)
-    window = min(PACE_WINDOW_DAYS, history_days)
+                      % C.PACE_MIN_HISTORY_DAYS)
+    window = min(C.PACE_WINDOW_DAYS, history_days)
     recent = 0
     concepts = _as_dict(state.get("concepts"))
     for cid in ids:
@@ -460,9 +456,9 @@ def _patterns(state, cur):
     return out
 
 
-def _gather(home, state, cur, today, profile, now):
+def _gather(home, state, cur, today, now):
     """Everything both pages show, worked out once."""
-    statuses = session.statuses(state, cur, today, profile)
+    statuses = session.statuses(state, cur, today)
     concepts = _as_dict(state.get("concepts"))
     names = _domain_names(cur)
     series = progress_series(home, state, cur, today)
@@ -491,16 +487,16 @@ def _gather(home, state, cur, today, profile, now):
                         "builds_on": [d for d in _domain_prereqs(cur, entry) if d in names],
                         "mastery": trend["mastery"][-1] if trend["mastery"] else None,
                         "trend": trend})
-    summary = _summary(state, cur, today, profile, statuses)
+    summary = _summary(state, cur, today, statuses)
     return {
         "today": today,
         "learner": _as_dict(state.get("learner")),
         "summary": summary,
-        "resume": _resume(home, state, cur, today, profile, now),
+        "resume": _resume(home, state, cur, today, now),
         "onboarded": bool(_as_dict(state.get("onboarding")).get("complete")),
-        "plan": _plan(session.build(state, cur, today, profile), cur),
-        "forecast": session.forecast(state, cur, today, PAGE_FORECAST_DAYS, profile),
-        "projects": projects_mod.listing(state, cur, today, profile),
+        "plan": _plan(session.build(state, cur, today), cur),
+        "forecast": session.forecast(state, cur, today, C.FORECAST_PAGE_DAYS),
+        "projects": projects_mod.listing(state, cur, today),
         "journal": _journal(state, cur),
         "badges": _badges(state),
         "series": series,
@@ -547,9 +543,9 @@ def _subject_status(ids, statuses):
     return "locked"
 
 
-def _resume(home, state, cur, today, profile, now):
+def _resume(home, state, cur, today, now):
     """session.resume(), told about the quiz in progress; with the subject's name added."""
-    item = session.resume(state, cur, today, profile, pending=_pending_quiz(home, state, now))
+    item = session.resume(state, cur, today, pending=_pending_quiz(home, state, now))
     if not isinstance(item, dict):
         return None
     item = dict(item)

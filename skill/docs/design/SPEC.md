@@ -1,5 +1,12 @@
 # Etta tutor skill: requirements and build spec
 
+> **Note (final integration).** The `exact` engine profile (the Rust port of the newer desktop app's
+> rules) and the desktop-app imports (`import-astrolabe`, and part 2's `import-etta`) were removed
+> because the desktop apps were prototypes with no users. The sections that described them are struck
+> through (or, inside code blocks, marked "REMOVED"); `profile` parameters in the signatures below no
+> longer exist, and `settings.engine_profile` is ignored when a record still carries it. `SPEC-2.md`
+> supersedes this document where they differ.
+
 ## Owner requirements (as stated, in order given)
 
 1. "Figure out how to refactor this into a lightweight claude skill that can run in cowork."
@@ -162,27 +169,27 @@ def slug(text) -> str
 ```
 Transient keys in state start with `_` and are stripped before writing. `commit` must work when `home` was freshly initialised and when history dirs do not exist. No file locking in v1.
 
-## 3. Engine (`mastery.py`, `sm2.py`, `session.py`) - two profiles
+## 3. Engine (`mastery.py`, `sm2.py`, `session.py`) - ~~two profiles~~ one engine (final: `exact` removed)
 
-Port the Rust exactly for profile "exact" (all Rust unit-test fixtures for these modules must be carried into tests and pass). "etta2" is the default.
+~~Port the Rust exactly for profile "exact" (all Rust unit-test fixtures for these modules must be carried into tests and pass). "etta2" is the default.~~
 
 ### mastery.py
 ```python
 def composite(window: list[int], profile="etta2") -> float
 def band(mastery) -> str                                  # "low" < BAND_LOW ; "mid" <= BAND_MID ; else "high"
-def effective_exact(mastery, days, ease) -> float         # mastery*exp(-days/(DECAY_TAU_DAYS*max(ease,1))); days None or <=0 -> mastery
+def effective_exact(mastery, days, ease) -> float         # mastery*exp(-days/(DECAY_TAU_DAYS*max(ease,1))); days None or <=0 -> mastery   # REMOVED (final): exact profile
 def push_window(window, correct: bool, transfer: bool) -> list[int]   # append, keep last WINDOW
 ```
-- exact: acc = correct/n; consistency = 1 - acc*(1-acc)/0.25; transfer = accuracy over transfer rows, or acc when there are none; mastery = clamp(.5*acc + .25*consistency + .25*transfer, 0, 1); empty window -> 0.0.
+- ~~exact: acc = correct/n; consistency = 1 - acc*(1-acc)/0.25; transfer = accuracy over transfer rows, or acc when there are none; mastery = clamp(.5*acc + .25*consistency + .25*transfer, 0, 1); empty window -> 0.0.~~
 - etta2 differences: consistency = 0 when acc < 0.5 (keeps mastery monotonic); the transfer term uses transfer accuracy only when the window holds >= MIN_TRANSFER_ROWS transfer rows, otherwise acc; if n < MIN_EVIDENCE_ROWS the result is capped at MIN_EVIDENCE_CAP.
 
 ### sm2.py
 ```python
 def grow(interval, ease) -> int                           # FIRST_GROWTH_DAYS if interval <= 1 else floor(interval*ease + 0.5); clamp to INTERVAL_MIN..INTERVAL_MAX
-def latency_threshold_ms(tier) -> int                     # exact only
-def classify_exact(all_correct, new_streak, max_latency_ms, threshold_ms) -> str   # "failed"|"hard"|"good"|"easy" exactly as Rust
+def latency_threshold_ms(tier) -> int                     # exact only   # REMOVED (final): exact profile
+def classify_exact(all_correct, new_streak, max_latency_ms, threshold_ms) -> str   # "failed"|"hard"|"good"|"easy" exactly as Rust   # REMOVED (final): exact profile
 def apply(quality, ease, interval) -> tuple[float, int]   # Rust table: failed (max(e-.2,1.3), 1); hard (e'=max(e-.2,1.3), grow(i,e')); good (e, grow(i,e)); easy (e'=min(e+.1,3.5), grow(i,e'))
-def update_exact(row, answers_correct: list[bool], max_latency_ms, tier, today) -> tuple[dict, str]   # returns (new schedule fields, quality) - one update per quiz, as commands_m3.rs
+def update_exact(row, answers_correct: list[bool], max_latency_ms, tier, today) -> tuple[dict, str]   # returns (new schedule fields, quality) - one update per quiz, as commands_m3.rs   # REMOVED (final): exact profile
 def update_etta2(row, n_correct, n_total, felt, today, mastery_after) -> tuple[dict, str]
 ```
 `update_etta2` (one update per quiz):
@@ -192,7 +199,7 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after) -> tuple[d
 - if mastery_after < GATE: interval = 1 (the concept is not yet held, so it comes back tomorrow for a short review).
 - same-day guard: if row["last_attempt"] == today (a second quiz on the same local day): interval = min(interval, old interval), ease = min(ease, old ease).
 - returns fields: ease, interval, due = today + interval, streak = new_streak, attempts+1, last_attempt = today, last_correct = today if passed else unchanged.
-`update_exact` returns the same field names: all_correct = all(answers); new_streak; quality = classify_exact; (ease, interval) = apply; due; last_correct = today only if all_correct.
+~~`update_exact` returns the same field names: all_correct = all(answers); new_streak; quality = classify_exact; (ease, interval) = apply; due; last_correct = today only if all_correct.~~
 
 ### session.py
 All functions take `cur` (a Curriculum or any object with prereqs/dependents/domain/domain_rank/ids/closure/meta) and `today` (a date) so tests can inject a tiny fake curriculum.
@@ -207,7 +214,7 @@ def next_up(state, cur, today, profile, exclude=None) -> dict|None   # first que
 def struggling(state, cur, cid, today, profile) -> dict  # {"flag":bool,"detour":[{"id","title","reason":"unverified"|"weak"}]} ; flag = attempts >= STRUGGLE_MIN_ATTEMPTS and mastery < STRUGGLE_MAX_MASTERY and streak == 0 ; detour = direct prerequisites that are seeded-and-unattempted first, then those with mastery < GATE, max 3
 def forecast(state, cur, today, days=14, profile=None) -> list[dict]   # [{"date","due":n,"ids":[first 5]}] for each of the next `days` days; overdue items count on day 0
 ```
-exact profile = the Rust `session.rs` semantics (effective mastery with decay from max(last_correct, last_attempt); seeded-and-unattempted rows do not decay; locked if any prerequisite effective < GATE; cap = clamp(goal//8, 3, 12); budget; frontier-domain-first ordering; review rules incl. REENTRY and FORCE_REVIEW_DAYS; interleave; fallback; est = 8*len). Carry the Rust session tests.
+~~exact profile = the Rust `session.rs` semantics (effective mastery with decay from max(last_correct, last_attempt); seeded-and-unattempted rows do not decay; locked if any prerequisite effective < GATE; cap = clamp(goal//8, 3, 12); budget; frontier-domain-first ordering; review rules incl. REENTRY and FORCE_REVIEW_DAYS; interleave; fallback; est = 8*len). Carry the Rust session tests.~~
 
 etta2 profile:
 - overdue_days(c) = max(0, today - due) (0 when due is null).
@@ -369,7 +376,7 @@ projects.brief(home, state, cur, pid, now) -> dict                  # writes pro
 projects.record(home, state, cur, pid, result, now) -> dict         # result {"score":0-100,"summary","strengths":[...],"improvements":[...],"patterns":[{"concept_id","pattern","note"}],"files":["names only"]}; writes feedback-<date>.md; pass at PROJECT_PASS_SCORE -> PROJECT_XP once (xp.projects); patterns are appended to the named concepts' mistakes (q = "Project: <title>"); NEVER touches mastery, windows or schedules; event "project_record"
 transfer.export_bundle(home, state, now) -> dict                    # writes exports/etta-export-<date>.json = {"app":"Etta","kind":"skill-export","export_version":2,"exported_at","state": full state without transient keys}; returns {"path","dirty"}
 transfer.import_bundle(home, path, apply=False) -> dict             # skill-export only; dry run reports what would change (counts); apply requires a fresh home (seq 0, onboarding incomplete) or raises E_HOME_NOT_EMPTY; event "import"
-transfer.import_astrolabe(home, state, cur, db_path, now, apply=False) -> dict   # older desktop app SQLite (table `concepts`: id, mastery_score, ease_factor, interval_days, next_review, last_correct, attempt_count, streak_correct - inspect OLD src-tauri/src/db/init.rs for the real schema). Open a COPY read-only (sqlite3 file: URI, mode=ro; if the sqlite3 module is missing raise E_NO_SQLITE with a fix). For each row whose id exists in the curriculum and attempt_count > 0: carry mastery (clamped), ease, interval, due, last_correct, attempts, streak; window synthesised as nothing (empty) so mastery is kept as imported until the next quiz... NOTE: because composite() recomputes mastery from the window, store imported mastery by synthesising a window of 10 rows with round(10*mastery) correct, non-transfer. Dry run returns counts + unknown ids.
+transfer.import_astrolabe(home, state, cur, db_path, now, apply=False) -> dict   # older desktop app SQLite (table `concepts`: id, mastery_score, ease_factor, interval_days, next_review, last_correct, attempt_count, streak_correct - inspect OLD src-tauri/src/db/init.rs for the real schema). Open a COPY read-only (sqlite3 file: URI, mode=ro; if the sqlite3 module is missing raise E_NO_SQLITE with a fix). For each row whose id exists in the curriculum and attempt_count > 0: carry mastery (clamped), ease, interval, due, last_correct, attempts, streak; window synthesised as nothing (empty) so mastery is kept as imported until the next quiz... NOTE: because composite() recomputes mastery from the window, store imported mastery by synthesising a window of 10 rows with round(10*mastery) correct, non-transfer. Dry run returns counts + unknown ids.   # REMOVED (final): desktop-app import / exact profile
 ```
 
 ## 11. CLI (`scripts/etta.py`)
@@ -396,8 +403,8 @@ progress                                 dashboard.progress_summary
 dashboard                                dashboard.generate
 forecast [--days N]
 project list | project brief PID | project record PID --file R.json
-set KEY VALUE                            keys: daily_goal_minutes (15|30|45|60), new_concepts_per_session (1..10), days_per_week (1..7), quiz_style (sheet|one), math_style (latex|plain), engine_profile (etta2|exact), tz, utc_offset_minutes, name, goal, target ; event "setting"
-export | import FILE [--apply] | import-astrolabe DB [--apply]
+set KEY VALUE                            keys: daily_goal_minutes (15|30|45|60), new_concepts_per_session (1..10), days_per_week (1..7), quiz_style (sheet|one), math_style (latex|plain), engine_profile (etta2|exact), tz, utc_offset_minutes, name, goal, target ; event "setting"   # REMOVED (final): desktop-app import / exact profile
+export | import FILE [--apply] | import-astrolabe DB [--apply]   # REMOVED (final): desktop-app import / exact profile
 rebuild [--apply]                        rebuild state from history; reports differences vs the current snapshot
 doctor                                   environment + data health: python version, zoneinfo/sqlite3/zlib availability, home writable, state checksum, curriculum validate, history line count, pending quiz age
 curriculum validate

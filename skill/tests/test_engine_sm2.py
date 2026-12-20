@@ -1,4 +1,4 @@
-"""sm2.py: the app's SM-2 fixtures (profile "exact") and every etta2 branch (SPEC-2 2.2)."""
+"""sm2.py: the desktop app's SM-2 table (its fixtures) and every branch of the engine's update (SPEC-2 2.2)."""
 
 import unittest
 from datetime import date
@@ -19,7 +19,7 @@ def row(**fields):
 
 
 class RustSm2Fixtures(unittest.TestCase):
-    """Every test in adaptive/sm2.rs."""
+    """The SM-2 table's tests from the desktop app (adaptive/sm2.rs); the engine uses the same table."""
 
     def test_sm2_failed_resets_and_drops_ease(self):
         ease, interval = sm2.apply("failed", 2.5, 30)
@@ -51,18 +51,6 @@ class RustSm2Fixtures(unittest.TestCase):
         _, second = sm2.apply("good", 2.5, first)
         self.assertEqual(second, 15)
 
-    def test_classify_maps_quality(self):
-        self.assertEqual(sm2.classify_exact(False, 5, 100, 20000), "failed")
-        self.assertEqual(sm2.classify_exact(True, 3, 100, 20000), "easy")
-        self.assertEqual(sm2.classify_exact(True, 1, 99999, 20000), "hard")
-        self.assertEqual(sm2.classify_exact(True, 1, 100, 20000), "good")
-
-    def test_slow_threshold_scales_with_tier(self):
-        self.assertEqual(sm2.latency_threshold_ms(1), 20000)
-        self.assertEqual(sm2.latency_threshold_ms(5), 60000)
-        self.assertEqual(sm2.latency_threshold_ms(0), 20000)
-        self.assertEqual(sm2.latency_threshold_ms(99), 60000)
-
 
 class ApplyAndGrow(unittest.TestCase):
     def test_hard_grows_by_the_lowered_ease(self):
@@ -85,63 +73,12 @@ class ApplyAndGrow(unittest.TestCase):
         self.assertEqual(sm2.grow(1, 1.3), C.FIRST_GROWTH_DAYS)
         self.assertEqual(sm2.grow(179, 3.5), C.INTERVAL_MAX)
 
-    def test_classify_easy_beats_slow_and_missing_latency_is_good(self):
-        self.assertEqual(sm2.classify_exact(True, 3, 99999, 20000), "easy")
-        self.assertEqual(sm2.classify_exact(True, 1, None, 20000), "good")
-        self.assertEqual(sm2.classify_exact(True, 1, 20000, 20000), "good")  # not strictly slower
-
     def test_unknown_quality_is_rejected(self):
         with self.assertRaises(ValueError):
             sm2.apply("perfect", 2.5, 1)
 
 
-class UpdateExact(unittest.TestCase):
-    """One update per quiz, as record_quiz does in commands_m3.rs."""
-
-    def test_perfect_quiz_is_good_and_graduates(self):
-        fields, quality = sm2.update_exact(row(), [True] * 5, None, 1, TODAY)
-        self.assertEqual(quality, "good")
-        self.assertEqual(fields, {"ease": 2.5, "interval": 6, "due": "2026-12-26", "streak": 1,
-                                  "attempts": 1, "last_attempt": "2026-12-20",
-                                  "last_correct": "2026-12-20"})
-
-    def test_one_wrong_answer_fails_the_quiz(self):
-        before = row(ease=2.5, interval=15, streak=2, attempts=3, last_correct="2026-12-01")
-        fields, quality = sm2.update_exact(before, [True, True, False, True], None, 1, TODAY)
-        self.assertEqual(quality, "failed")
-        self.assertAlmostEqual(fields["ease"], 2.3)
-        self.assertEqual(fields["interval"], 1)
-        self.assertEqual(fields["due"], "2026-12-21")
-        self.assertEqual(fields["streak"], 0)
-        self.assertEqual(fields["attempts"], 4)
-        self.assertEqual(fields["last_attempt"], "2026-12-20")
-        self.assertEqual(fields["last_correct"], "2026-12-01")  # unchanged
-
-    def test_third_perfect_quiz_in_a_row_is_easy(self):
-        fields, quality = sm2.update_exact(row(interval=15, streak=2), [True] * 3, None, 1, TODAY)
-        self.assertEqual(quality, "easy")
-        self.assertAlmostEqual(fields["ease"], 2.6)
-        self.assertEqual(fields["interval"], 39)
-        self.assertEqual(fields["streak"], 3)
-
-    def test_slow_answers_are_hard_and_the_threshold_scales_with_tier(self):
-        slow_tier1, quality1 = sm2.update_exact(row(interval=6), [True] * 3, 25000, 1, TODAY)
-        self.assertEqual(quality1, "hard")
-        self.assertAlmostEqual(slow_tier1["ease"], 2.3)
-        self.assertEqual(slow_tier1["interval"], 14)  # 6 * 2.3 = 13.8
-        self.assertEqual(slow_tier1["last_correct"], "2026-12-20")
-        _, quality2 = sm2.update_exact(row(interval=6), [True] * 3, 25000, 2, TODAY)
-        self.assertEqual(quality2, "good")
-
-    def test_does_not_mutate_the_row_and_accepts_a_date_string(self):
-        before = row()
-        snapshot = dict(before)
-        fields, _ = sm2.update_exact(before, [True], None, 1, "2026-12-20")
-        self.assertEqual(before, snapshot)
-        self.assertEqual(fields["due"], "2026-12-26")
-
-
-class UpdateEtta2(unittest.TestCase):
+class UpdateEngine(unittest.TestCase):
     def update(self, before, n_correct, n_total=10, felt=None, mastery_after=0.9, today=TODAY):
         return sm2.update_etta2(before, n_correct, n_total, felt, today, mastery_after)
 
@@ -305,13 +242,19 @@ class UpdateEtta2(unittest.TestCase):
         fields, _ = self.update(before, 8, mastery_after=1.0)
         self.assertEqual(fields["interval"], 100)
 
-    def test_expert_rule_ignores_felt_hard(self):
-        # felt "hard" lowers the ease, but the concept is still pushed out
+    def test_expert_rule_does_not_apply_when_the_quiz_felt_hard(self):
+        # A learner who found it hard should see it again sooner, not wait a month:
+        # the ease drops as before and the interval is the SM-2 "hard" row (6 x 2.3).
         before = row(interval=6, streak=1, attempts=2)
         fields, quality = self.update(before, 10, felt="hard", mastery_after=1.0)
         self.assertEqual(quality, "hard")
         self.assertAlmostEqual(fields["ease"], 2.3)
-        self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
+        self.assertEqual(fields["interval"], 14)
+        self.assertLess(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
+        # felt "ok" (or not said) still gets the push
+        for felt in ("ok", None):
+            fields, _ = self.update(before, 10, felt=felt, mastery_after=1.0)
+            self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS, felt)
 
     def test_same_day_guard_still_wins_over_the_expert_rule(self):
         before = row(interval=6, streak=2, attempts=3, last_attempt="2026-12-20")

@@ -1,4 +1,4 @@
-"""SPEC-2 2.3: the session rule's five promises, simulated on the real curriculum (etta2).
+"""SPEC-2 2.3: the session rule's five promises, simulated on the real curriculum.
 
 For goals of 15, 30, 45 and 60 minutes, studying every day or four days a week,
 two learners do everything in each day's plan for at least MIN_DAYS days:
@@ -37,7 +37,7 @@ from ettalib import curriculum, mastery, session, sm2
 START = date(2027, 1, 4)              # a Monday
 MIN_DAYS = 300
 # The always-right learner must finish well before this many days per concept;
-# the slowest configuration (15 minutes, four days a week) needs a little over 4.
+# the slowest configuration (15 minutes, four days a week) needs about 5.
 MAX_DAYS_PER_CONCEPT = 8
 GOALS = (15, 30, 45, 60)
 EVERY_DAY = (0, 1, 2, 3, 4, 5, 6)
@@ -70,7 +70,7 @@ def record(state, cid, today, kind, given):
     window = row["window"]
     for correct, transfer in given:
         window = mastery.push_window(window, correct, transfer)
-    score = mastery.composite(window, "etta2")
+    score = mastery.composite(window)
     n_correct = sum(1 for correct, _ in given if correct)
     fields, _ = sm2.update_etta2(row, n_correct, len(given), None, today, score)
     row.update(fields)

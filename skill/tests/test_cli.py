@@ -13,7 +13,6 @@ here, never written in. Only ids of the older app's original concepts are named.
 """
 
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -259,8 +258,8 @@ class Init(CliCase):
         settings = reply["settings"]
         self.assertEqual((settings["daily_goal_minutes"], settings["days_per_week"]), (45, 3))
         self.assertEqual((settings["tz"], settings["utc_offset_minutes"]), (None, 60))
-        self.assertEqual((settings["quiz_style"], settings["math_style"], settings["engine_profile"]),
-                         ("sheet", "latex", "etta2"))
+        self.assertEqual((settings["quiz_style"], settings["math_style"]), ("sheet", "latex"))
+        self.assertNotIn("engine_profile", settings)
         self.assertEqual(reply["session"]["mode"], "first_run")
         self.assertEqual(reply["gamification"]["xp"], 0)
         self.assertIsNone(reply["pending_quiz"])
@@ -527,7 +526,7 @@ class Settings(CliCase):
         self.placed()
         good = {"daily_goal_minutes": ("15", 15), "new_concepts_per_session": ("10", 10),
                 "days_per_week": ("7", 7), "quiz_style": ("one", "one"), "math_style": ("plain", "plain"),
-                "engine_profile": ("exact", "exact"), "utc_offset_minutes": ("-300", -300),
+                "utc_offset_minutes": ("-300", -300),
                 "route": ("direct", "direct"),
                 "target": ("Linear Algebra", "linear_algebra"),
                 "goal": ("calculus for work", "calculus for work"), "name": ("none", None)}
@@ -544,7 +543,7 @@ class Settings(CliCase):
         before = self.read("state.json")
         bad = {"daily_goal_minutes": ("20", "soon", "0"), "new_concepts_per_session": ("0", "11", "2.5"),
                "days_per_week": ("0", "8"), "quiz_style": ("oral",), "math_style": ("mathml",),
-               "engine_profile": ("etta3",), "utc_offset_minutes": ("900", "east"), "tz": ("Mars/Olympus",),
+               "engine_profile": ("exact", "etta2"), "utc_offset_minutes": ("900", "east"), "tz": ("Mars/Olympus",),
                "route": ("shortest", ""),
                "streak": ("100",), "xp": ("9999",)}
         for key, values in bad.items():
@@ -768,7 +767,7 @@ class OtherCommands(CliCase):
         self.assertGreaterEqual(len(check["checks"]), 6)
         doctor = self.etta("doctor", home=False)
         self.assertIs(doctor["python_ok"], True)
-        self.assertEqual(sorted(doctor["modules"]), ["sqlite3", "zlib", "zoneinfo"])
+        self.assertEqual(sorted(doctor["modules"]), ["zlib", "zoneinfo"])
         self.assertNotIn("home", doctor)
         shipped = doctor["curriculum"]
         self.assertEqual((shipped["id"], shipped["version"], shipped["matches_engine"], shipped["problems"]),
@@ -871,72 +870,6 @@ class OtherCommands(CliCase):
         self.assertIs(moved["first_run"], False)
         self.assertEqual(moved["gamification"]["xp"], C.QUIZ_XP + C.MASTERED_XP)
         self.assertEqual(self.state(fresh)["concepts"], self.state()["concepts"])
-
-    def test_import_astrolabe(self):
-        try:
-            import sqlite3
-        except ImportError:
-            self.skipTest("this Python has no sqlite3")
-        self.placed()
-        db = os.path.join(self.scratch, "astrolabe.db")
-        conn = sqlite3.connect(db)
-        conn.execute("CREATE TABLE concepts (id TEXT PRIMARY KEY, mastery_score REAL, ease_factor REAL, "
-                     "interval_days INTEGER, next_review TEXT, last_correct TEXT, attempt_count INTEGER, "
-                     "streak_correct INTEGER)")
-        conn.executemany("INSERT INTO concepts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         [("alg_001", 0.9, 2.6, 15, "2027-01-02", "2026-12-18", 3, 2),
-                          ("alg_002", 0.0, 2.5, 1, None, None, 0, 0),
-                          ("old_777", 0.5, 2.5, 1, None, None, 2, 0)])
-        conn.commit()
-        conn.close()
-        dry = self.etta("import-astrolabe", db)
-        self.assertEqual((dry["applied"], dry["would_import"], dry["unknown_ids"]), (False, 1, ["old_777"]))
-        self.assertEqual(self.state()["concepts"], {})
-        applied = self.etta("import-astrolabe", db, "--apply")
-        self.assertEqual((applied["applied"], applied["imported"]), (True, 1))
-        row = self.state()["concepts"]["alg_001"]
-        # SPEC-2 6: the app counted answers, the plugin counts quizzes.
-        self.assertEqual((row["attempts"], row["streak"]), (max(1, math.ceil(3 / 10)), min(2, C.EASY_STREAK - 1)))
-        self.assertIn("summary", applied)
-        self.fails("E_BAD_IMPORT", "import-astrolabe", os.path.join(self.scratch, "missing.db"))
-
-    def test_import_astrolabe_reads_the_apps_json_export(self):
-        self.placed()
-        export = {"concepts": [{"id": "alg_001", "masteryScore": 0.9, "easeFactor": 2.6, "intervalDays": 15,
-                                "nextReview": "2027-01-02", "lastCorrect": "2026-12-18", "attemptCount": 25,
-                                "streakCorrect": 9}],
-                  "settings": [{"key": "daily_goal_minutes", "value": "30"}]}
-        path = self.write("astrolabe-export.json", export)
-        dry = self.etta("import-astrolabe", path)
-        self.assertEqual((dry["applied"], dry["would_import"]), (False, 1))
-        applied = self.etta("import-astrolabe", path, "--apply")
-        row = self.state()["concepts"]["alg_001"]
-        self.assertEqual((applied["applied"], row["attempts"], row["streak"]), (True, 3, C.EASY_STREAK - 1))
-
-    def test_import_etta_carries_standing_through_the_map(self):
-        self.placed()
-        mapping = CUR.import_map()
-        rows = mapping.get("concepts", mapping) if isinstance(mapping, dict) else {}
-        key = next(k for k, row in sorted(rows.items())
-                   if isinstance(row, dict) and row.get("match") == "same" and len(row.get("plugin_ids", [])) == 1
-                   and not CUR.prereqs(row["plugin_ids"][0]))
-        target = rows[key]["plugin_ids"][0]
-        export = {"app": "Etta", "exportVersion": 1, "exportedAt": "2026-12-19T20:00:00Z",
-                  "concepts": [{"id": key, "domain": "algebra", "module": "m", "title": key, "prerequisites": [],
-                                "learningObjectives": [], "difficultyTier": 1, "errorPatterns": [],
-                                "masteryScore": 0.9, "easeFactor": 2.5, "intervalDays": 6,
-                                "nextReview": "2026-12-27", "lastCorrect": "2026-12-19", "lastLatencyMs": None,
-                                "attemptCount": 2, "streakCorrect": 1}],
-                  "quizAnswers": [], "xpEvents": [], "masterySnapshots": [], "sessionMinutes": [],
-                  "settings": {}}
-        path = self.write("etta-export.json", export)
-        dry = self.etta("import-etta", path)
-        self.assertIs(dry["applied"], False)
-        self.assertEqual(self.state()["concepts"], {}, "a dry run changes nothing")
-        applied = self.etta("import-etta", path, "--apply")
-        self.assertIs(applied["applied"], True)
-        self.assertGreater(self.state()["concepts"][target]["attempts"], 0)
-        self.fails("E_BAD_IMPORT", "import-etta", os.path.join(self.scratch, "missing.db"))
 
     def test_rebuild_reports_and_repairs_a_snapshot_that_drifted(self):
         self.placed()
@@ -1172,12 +1105,6 @@ class Part2Commands(CliCase):
         refused = self.fails("E_MILESTONE_NOT_DUE", "quiz", "plan", "--kind", "milestone", now=at(30))
         self.assertTrue(refused["fix"])
         self.assertIs(self.etta("status", now=at(31))["milestone"]["due"], False)
-
-    def test_sheets_and_checks_need_the_etta2_profile(self):
-        self.placed()
-        self.etta("set", "engine_profile", "exact")
-        self.fails("E_NOT_IN_PROFILE", "quiz", "plan", "--kind", "mixed")
-        self.assertNotIn("milestone", self.etta("status"))
 
     def test_a_check_before_what_builds_on_a_placed_concept(self):
         self.placed()

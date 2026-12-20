@@ -1,8 +1,8 @@
 # How the engine works
 
-Read this when a learner asks why something is locked, why a concept came back, why a pass did not complete a topic, or how long a sitting will take, or when you need to interpret a number. You never compute these yourself; this is so you can explain them truthfully. The values below mirror `scripts/ettalib/constants.py`, the single source, and a test checks that they agree. Everything here describes the default `etta2` profile unless it says otherwise.
+Read this when a learner asks why something is locked, why a concept came back, why a pass did not complete a topic, or how long a sitting will take, or when you need to interpret a number. You never compute these yourself; this is so you can explain them truthfully. The values below mirror `scripts/ettalib/constants.py`, the single source, and a test checks that they agree.
 
-Contents: mastery · passing and completing · review schedule · unlocking · placed concepts and checks · the daily plan · mixed sheets and milestones · XP, levels, badges, streaks · study time · engine profiles
+Contents: mastery · passing and completing · review schedule · unlocking · placed concepts and checks · the daily plan · mixed sheets and milestones · XP, levels, badges, streaks · forecasts and pace · study time
 
 ## Mastery
 
@@ -40,16 +40,18 @@ Ease stays between 1.3 and 3.5; intervals between 1 and 180 days, and long inter
 
 - While mastery is below 0.8 the concept comes back the next day whatever the score (it is not yet held, and what depends on it is waiting).
 - A second quiz on the same day can shorten the schedule but never lengthen it, so cramming does not push a review out.
-- **Expert rule:** a concept that had been quizzed before, passed again with mastery 95% or more, waits at least 30 days. The review still happens; it is just pushed out.
-- **One retry a day:** at most 1 retry quiz per concept per local day. After that the engine refuses with `E_RETRY_LIMIT`: "come back tomorrow for the short review".
+- **Expert rule:** a concept that had been quizzed before, passed again with mastery 95% or more, waits at least 30 days. The review still happens; it is just pushed out. Not when the learner said the quiz felt hard: then the ease still drops and the interval grows the ordinary way.
+- **One retry a day:** at most 1 retry quiz per concept per local day, counted in the concept's record (`retries`). After that the engine refuses with `E_RETRY_LIMIT`: "come back tomorrow for the short review".
 
 ## Unlocking
 
 A concept is available when every prerequisite is **held**. A prerequisite is held when it is completed (mastery at least 0.8) and its review is not more than 7 days overdue, or when it was placed (by placement or a test-out) and has not been quizzed yet.
 
-So a new topic can be blocked by an overdue review of something it rests on; the fix is that review, which the daily plan puts first for this reason. **A concept the learner has quizzed never shows as locked again**, even when a newer curriculum adds prerequisites to it.
+So a new topic can be blocked by an overdue review of something it rests on; the fix is that review, which the daily plan puts first for this reason. **A concept the learner has started (quizzed, or its lesson begun) never shows as locked**, even when a newer curriculum adds prerequisites to it.
 
-Statuses: Completed, Placed (unverified), In progress, Available, Locked; a started concept may also show "review due". Some concepts are marked **Bridge** (a short concept that carries a method from one subject into another) or **Capstone** (the one synthesis concept a subject ends with; nothing depends on it).
+Statuses: Completed, Placed (unverified), In progress, Available, Locked; a started concept may also show "review due". Some concepts are marked **Bridge** (a short concept that carries a method from one subject into another, such as error propagation or a covariance matrix) or **Capstone** (the one synthesis concept a subject ends with). A capstone's prerequisites are the subject's final concepts, so it opens only when the whole subject is held, and nothing depends on it.
+
+Subjects come in a fixed order, and a concept's prerequisites almost always sit in its own subject or an earlier one. The one deliberate exception: thermodynamics' quantum-statistics concepts (and so its capstone) rest on quantum mechanics, which comes later. They stay locked while the plan moves on into quantum mechanics, and open once their quantum prerequisites are held.
 
 ## Placed concepts and checks
 
@@ -70,12 +72,14 @@ Built fresh each time from the learner's daily minutes, with honest chat-time co
 | `continue` | 20, or 10 if the lesson is done | A lesson already begun |
 | `new` | 20 | A lesson and its first quiz |
 
-How it is filled: reviews that have already waited a sitting, or are 2 days or more overdue, go first; then the ones holding back new material, then the most faded. Up to half the goal goes to reviews, the rest to new concepts (up to the learner's "new concepts per session", and one anyway while reviews take no more than half). An estimate may run over the goal by at most 20 minutes, to serve reviews that already waited or to give a short-goal learner one new concept; `over_goal_by` says by how much.
+Mixed-sheet pricing: once 3 or more plain reviews are chosen, up to 4 of them are counted at 4 minutes each instead of 6, because they can be taken as one mixed sheet (below). The plan's total therefore assumes the tutor offers that sheet; taken one by one the reviews cost the full 6 minutes each.
 
-- **Catch-up** (after 7 or more days away, or when due reviews would fill one and a half goals): reviews only.
-- **Consolidate** (`consolidate: true`): recent concepts are not yet secure enough to add more, so no new concept today; a lesson already begun may still be finished.
+How it is filled: a lesson the learner has begun and not yet been quizzed on always keeps its slot (`continue`), in every mode, priced like a review that has waited; abandoning a half-taught concept for a day costs more than it saves. Then reviews that have already waited a sitting, or are 2 days or more overdue; then the ones holding back new material, then the most faded. Up to half the goal goes to reviews, the rest to new concepts (up to the learner's "new concepts per session", and one anyway while reviews take no more than half). An estimate may run over the goal by at most 20 minutes, to serve reviews that already waited, to keep a begun lesson or to give a short-goal learner one new concept; `over_goal_by` says by how much.
+
+- **Catch-up** (after 7 or more days away, or when due reviews would fill one and a half goals): reviews only, apart from a lesson already begun.
+- **Consolidate** (`consolidate: true`): recent concepts are not yet secure enough to add more, so no new concept today; a lesson already begun is still finished. The throttles hold back new concepts only.
 - **Maintenance**: everything is completed and these reviews keep it fresh. **Finished**: everything completed, nothing due.
-- **Route.** With `route` "full" (the default) new concepts come in curriculum order, the whole course as the desktop apps did. With "direct" the concepts on the way to the learner's target subject come first and everything else afterwards.
+- **Route.** With `route` "full" (the default) new concepts come in curriculum order, the whole course. With "direct" the concepts on the way to the learner's target subject come first and everything else afterwards.
 - **Subject.** `session --domain D` takes new concepts from subject D only; reviews still come first. `domain_blocked` names the first locked concept there and what it needs.
 
 ## Mixed sheets and milestones
@@ -91,15 +95,17 @@ Deliberately light, and granted by the engine exactly once per event:
 - A passed review earns 5, plus 5 more when the concept had held for 7 days or more, or 10 more after 30 days or more; once per concept per day.
 - 50 for completing a module, 100 for a subject, 50 for a passed project, 30 for a milestone review.
 - Level N to N+1 costs N times 400 XP. Twelve titles, from Curious Novice to Etta Virtuoso.
-- Badges: the older desktop app's set (streaks, mastery counts, XP), a badge for each subject, the first project, a perfect quiz, the first capstone and the first milestone. `badges` lists earned ones with dates and locked ones with what earns them.
+- Badges: the classic set (streaks, mastery counts, XP), a badge for each subject, the first project, a perfect quiz, the first capstone and the first milestone. `badges` lists earned ones with dates and locked ones with what earns them.
 - Day streak: consecutive local days with any study. Week streak: consecutive weeks meeting the learner's chosen study days per week (default 4). There are no streak freezes; do not promise any.
 
 Mention these when they change, briefly. They are seasoning.
 
+## Forecasts and pace
+
+- `forecast` looks 14 days ahead unless asked (`--days`, at most 90); `progress` shows 7 days, the dashboard 14.
+- The projected finish date uses the pace of the last 28 days (concepts completed in that time), and only once there are 14 days of history; before that it says there is not enough data yet.
+- `xp_7day_average` is the daily XP over the 7 days before today.
+
 ## Study time
 
 There is no timer in a chat. Minutes are estimated from the gaps between engine calls on the same day, with long gaps capped (5 minutes normally, 12 after a lesson starts, 20 while a quiz sheet is out). Always say "about N minutes". After about 60 minutes in a day `break_suggested` turns true.
-
-## Engine profiles
-
-`engine_profile` is `etta2` by default: everything described above. `exact` reproduces the newer desktop app's rules instead (mastery 50% accuracy, 25% consistency, 25% transfer; any wrong answer counts as a failed review; unlocking uses mastery that decays from the last attempt; fixed 8-minute concepts). Mixed sheets, milestones and checks do not exist there (`E_NOT_IN_PROFILE`). It exists so the port can be checked against the app; `etta2` is the one to learn with.

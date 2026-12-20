@@ -19,6 +19,8 @@ Contents: kinds · the quiz file · authoring rules · numbers, units and tolera
 
 The brief's `plan` gives the count, the mix and the difficulty range for this learner; follow it. Standard mix for ten: four at the learner's level, two a little below, two a little above, two transfer questions that use the concept in an unfamiliar setting. Transfer questions carry a quarter of mastery, so a standard, review or test-out quiz without one is rejected.
 
+**A capstone test-out** stands for a whole subject: a pass credits every concept of the subject and everything beneath it, in any subject, as placed. Before starting, tell the learner the number the plan's note gives ("a pass places N concepts"), so they decide knowingly; then sample every module listed in `plan.modules`, one question each where you can, with the two transfer questions combining modules. Thermodynamics' capstone also rests, through its quantum-statistics module, on part of quantum mechanics, so its pass places those quantum concepts too: include a quantum-statistics question and say so. A placed concept is checked later only when a new lesson builds directly on it, so the test-out itself has to be a fair test of the subject.
+
 ## The quiz file
 
 A JSON array of question objects (or `{"questions": [...]}`). Three types:
@@ -165,7 +167,7 @@ A perfect four-question retry then lifts 0.725 to about 0.81 and 0.775 to about 
 1. Lead with the score, plainly.
 2. Go through the wrong answers: the question, what they wrote, the right answer, and a short explanation aimed at the diagnosed misconception. For free responses, say what earned credit and what was missing. If one misconception caused several misses, treat them together and name the pattern.
 3. One line on what they did well, if it is specific and true.
-4. What the result means, from `say` and `gate`; then the next step (`retry`, `unlocked`, `next_up`). Be straightforward about a non-pass: it is information, not failure.
+4. What the result means, from `say` and `gate`; then the next step (`retry`, `unlocked`, `next_up`). `next_up` is empty only when there is nothing left to do; after today's plan it may name an open `retry`, or the concept that comes back soonest with its date (`on`). Be straightforward about a non-pass: it is information, not failure.
 5. Offer, once, to go through any question they got right but were unsure of; a lucky guess is worth catching.
 6. Name the written report: the `.md` path under `quizzes/` in `dirty` (for example `quizzes/2026-12/q-20261220-153000-alg_026.md`), which they can reread.
 7. XP, a level or a badge only if present, briefly.
@@ -185,7 +187,7 @@ A check measures whether a placed concept is really known, just before a lesson 
 
 Both cover several concepts in one sheet, and the engine picks the concepts:
 
-1. `quiz plan --kind mixed` (or `milestone`). It returns `concepts` (each with `id`, `title`, `objectives`, `error_patterns` and the newest `mistakes`) and `questions` (`per_concept`, `per_concept_range`, `total`, `min`, `max`). The plan is stored with the pending quiz so the sheet can be checked against it.
+1. `quiz plan --kind mixed` (or `milestone`). It returns `concepts` (each with `id`, `title`, `objectives`, `error_patterns` and the newest `mistakes`) and `questions` (`per_concept`, `per_concept_range`, `total`, `min`, `max`). The plan is stored with the pending quiz so the sheet can be checked against it; `quiz status` shows it (`phase: "planned"`). Starting any other quiz first replaces the plan, and that reply says so (`plan_replaced`): run `quiz plan` again before writing the sheet.
 2. Write questions only for those concepts, `per_concept` each, every question with its `"concept_id"`. Mix the order so neighbouring questions need different ideas; that is the point of interleaving.
 3. `quiz new --kind mixed --file <sheet.json>`, with no concept. Then the usual protocol.
 4. The result has `concepts[]`, one entry per concept with its own score, mastery, gate, retry and schedule, and a `say` naming what held up and what needs another look.

@@ -441,7 +441,8 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(1)})
         self.assertEqual(reply["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:alg_001"}])
         self.assertEqual(reply["unlocked"], [])
-        self.assertIsNone(reply["next_up"])
+        # nothing else is planned today, so next_up names the open retry (never null with work to do)
+        self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_001", "retry"))
         why = ("Mastery is 0.73 and 0.80 completes it: questions that use the idea in a new setting "
                "are where it slips (1 of the last 2 right).")
         self.assertEqual(reply["gate"], {"cleared": False, "newly": False, "mastery": 0.73, "why": why})
@@ -487,11 +488,12 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertNotIn("struggle", reply)
 
     def test_struggle_is_reported_when_flagged(self):
-        for n in range(C.STRUGGLE_MIN_ATTEMPTS):
-            quiz = standard_quiz("S%d" % n)
-            everything = tuple("q%d" % i for i in range(1, 11))
-            reply = self.sit(quiz=quiz, wrong=everything, now=later(days=n))
-        self.assertEqual(self.row()["attempts"], C.STRUGGLE_MIN_ATTEMPTS)
+        # The flag rests on the answers, not on a count of quizzes: one bad first quiz
+        # with at least STRUGGLE_MIN_ANSWERS answers raises it.
+        everything = tuple("q%d" % i for i in range(1, 11))
+        self.assertGreaterEqual(len(everything), C.STRUGGLE_MIN_ANSWERS)
+        reply = self.sit(quiz=standard_quiz("S"), wrong=everything)
+        self.assertEqual(self.row()["attempts"], 1)
         self.assertIs(reply["struggle"]["flag"], True)
         self.assertEqual(reply["struggle"]["detour"], [])      # alg_001 has no prerequisites
 
@@ -505,26 +507,11 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertIn("quizzes/2026-12/q-20261221-150000-alg_001.json", reply["dirty"])
 
 
-class ExactProfile(QuizCase):
-    settings = {"engine_profile": "exact"}
-
-    def test_a_perfect_quiz_is_good_and_any_miss_is_failed(self):
-        with mock.patch.object(sm2, "update_exact", wraps=sm2.update_exact) as update:
-            reply = self.sit(quiz=standard_quiz("A"))
-            self.assertEqual(update.call_count, 1)
-            self.assertEqual(update.call_args[0][1], [True] * 10)
-            self.assertIsNone(update.call_args[0][2], "there is no answer timer in a chat")
-            self.assertEqual(update.call_args[0][3], CUR.meta(FIRST)["tier"])
-        self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 6, "next_review": day(6)})
-        reply = self.sit(quiz=standard_quiz("B"), wrong=("q3",), now=later(days=1))
-        self.assertEqual(reply["schedule"]["quality"], "failed")
-        self.assertEqual(reply["schedule"]["interval_days"], 1)
-        self.assertIs(reply["passed"], True, "passed still means 80% of the questions")
-        self.assertEqual(self.row()["last_correct"], TODAY, "exact: only a perfect quiz moves last_correct")
+class ReviewsOfStartedConcepts(QuizCase):
 
     def test_a_review_the_plan_serves_is_never_refused_as_locked(self):
-        # Under "exact" a faded prerequisite no longer locks a concept the learner has
-        # already been quizzed on (SPEC-2 2.3), and the plan serves its review.
+        # A concept the learner has been quizzed on is never locked (SPEC-2 2.3), even
+        # when its prerequisite's review is overdue, and the plan serves its review.
         self.sit(quiz=standard_quiz("A"))
         self.sit(cid=SECOND, quiz=standard_quiz("B"))
         back = later(days=30)

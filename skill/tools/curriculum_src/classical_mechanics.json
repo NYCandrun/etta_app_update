@@ -2,11 +2,15 @@
   "domain": "classical_mechanics",
   "display_name": "Classical Mechanics",
   "phase": 3,
-  "description": "The physics of motion and forces. Covers Newtonian mechanics, energy, momentum, rotational dynamics, oscillations, gravitation, and the Lagrangian and Hamiltonian formulations.",
+  "description": "The physics of motion and forces. Covers Newtonian mechanics, energy, momentum, rotational dynamics, oscillations, fluids, waves, gravitation, the Lagrangian and Hamiltonian formulations, and special relativity.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
+    "precalculus",
+    "single_variable_calculus",
     "multivariable_calculus",
-    "differential_equations",
-    "linear_algebra"
+    "linear_algebra",
+    "differential_equations"
   ],
   "modules": [
     {
@@ -15,11 +19,33 @@
       "order": 1,
       "concepts": [
         {
+          "id": "mech_045",
+          "title": "Units, Dimensional Analysis, and Order-of-Magnitude Estimation",
+          "prerequisites": [
+            "alg_012",
+            "alg_029"
+          ],
+          "learning_objectives": [
+            "Express physical quantities in SI base units with prefixes and scientific notation, and convert between units using conversion factors",
+            "Check equations for dimensional consistency and use dimensional analysis to find how a quantity depends on the variables it involves",
+            "Make order-of-magnitude (Fermi) estimates and report results to an appropriate number of significant figures"
+          ],
+          "error_patterns": [
+            "inverts_the_conversion_factor_when_changing_units",
+            "converts_area_or_volume_units_with_the_linear_conversion_factor",
+            "assumes_a_dimensionally_consistent_equation_must_be_correct",
+            "reports_more_significant_figures_than_the_data_justify"
+          ],
+          "difficulty_tier": 1
+        },
+        {
           "id": "mech_001",
           "title": "Position, Velocity, and Acceleration",
           "prerequisites": [
-            "calc1_005",
-            "calc1_008"
+            "mech_045",
+            "calc1_008",
+            "calc1_028",
+            "trig_026"
           ],
           "learning_objectives": [
             "Define position, displacement, velocity, and acceleration as derivatives of position with respect to time",
@@ -39,7 +65,8 @@
           "title": "Projectile Motion",
           "prerequisites": [
             "mech_001",
-            "trig_006"
+            "trig_006",
+            "precalc_028"
           ],
           "learning_objectives": [
             "Decompose projectile motion into independent horizontal and vertical components",
@@ -64,12 +91,12 @@
           "learning_objectives": [
             "Apply Galilean velocity addition for objects in different reference frames",
             "Solve problems involving relative velocity in one and two dimensions",
-            "Distinguish between inertial and non-inertial reference frames"
+            "Write the Galilean transformation between frames in uniform relative motion and show that both frames measure the same acceleration"
           ],
           "error_patterns": [
             "adds_velocities_instead_of_subtracting_for_same_direction",
             "confuses_velocity_of_a_relative_to_b_with_b_relative_to_a",
-            "treats_non_inertial_frame_as_inertial",
+            "thinks_frames_in_uniform_relative_motion_measure_different_accelerations",
             "forgets_vector_nature_of_velocity_addition_in_2d"
           ],
           "difficulty_tier": 2
@@ -79,10 +106,11 @@
           "title": "Curvilinear Motion and Polar Coordinates",
           "prerequisites": [
             "mech_002",
-            "mvc_007"
+            "mvc_007",
+            "trig_025"
           ],
           "learning_objectives": [
-            "Express velocity and acceleration in polar coordinates (radial and tangential components)",
+            "Express position and velocity in polar coordinates and compute the time derivatives of the unit vectors r̂ and θ̂",
             "Analyze circular motion using angular velocity and centripetal acceleration",
             "Derive the acceleration vector in polar coordinates: a = (r̈ − rθ̇²)r̂ + (rθ̈ + 2ṙθ̇)θ̂"
           ],
@@ -105,10 +133,11 @@
           "id": "mech_005",
           "title": "Newton's Three Laws",
           "prerequisites": [
-            "mech_001"
+            "mech_001",
+            "trig_026"
           ],
           "learning_objectives": [
-            "State Newton's three laws of motion and identify the physical content of each",
+            "State Newton's three laws of motion, identify the physical content of each, and use the first law to define an inertial reference frame",
             "Distinguish between mass and weight and between contact and field forces",
             "Draw free-body diagrams for systems of interacting objects"
           ],
@@ -151,12 +180,12 @@
           "learning_objectives": [
             "Apply Newton's second law to uniform circular motion problems",
             "Analyze banked curves, vertical loops, and conical pendulums",
-            "Distinguish between centripetal acceleration and centrifugal effects in rotating frames"
+            "Explain why only the net inward force, and no outward centrifugal force, appears in an inertial-frame free-body diagram"
           ],
           "error_patterns": [
             "treats_centripetal_force_as_separate_force_in_free_body_diagram",
             "forgets_centripetal_direction_is_inward",
-            "confuses_centripetal_and_centrifugal_force",
+            "draws_an_outward_centrifugal_force_in_an_inertial_frame_free_body_diagram",
             "uses_mg_for_normal_force_at_top_of_vertical_loop"
           ],
           "difficulty_tier": 2
@@ -166,7 +195,8 @@
           "title": "Drag Forces and Velocity-Dependent Forces",
           "prerequisites": [
             "mech_006",
-            "diffeq_004"
+            "diffeq_004",
+            "calc1_054"
           ],
           "learning_objectives": [
             "Model linear and quadratic drag forces and solve the resulting ODEs",
@@ -197,7 +227,7 @@
             "trig_027"
           ],
           "learning_objectives": [
-            "Define work as a line integral W = ∫F·dr for a variable force",
+            "Define work as W = F·d for a constant force and as W = ∫F(x) dx for a variable force in one dimension",
             "Derive and apply the work-energy theorem: W_net = ΔKE",
             "Calculate work done by gravity, spring forces, and friction"
           ],
@@ -205,7 +235,7 @@
             "forgets_to_use_dot_product_for_work_calculation",
             "confuses_work_done_by_system_with_work_done_on_system",
             "treats_work_as_always_positive",
-            "uses_total_force_instead_of_net_force_in_work_energy_theorem"
+            "uses_the_work_of_one_applied_force_instead_of_the_net_work_in_the_work_energy_theorem"
           ],
           "difficulty_tier": 1
         },
@@ -289,7 +319,7 @@
           "error_patterns": [
             "confuses_impulse_with_momentum",
             "forgets_momentum_is_a_vector_quantity",
-            "uses_f_equals_ma_instead_of_dp_dt_for_variable_mass",
+            "thinks_a_longer_stopping_time_reduces_the_impulse_rather_than_the_average_force",
             "reads_force_time_graph_area_incorrectly"
           ],
           "difficulty_tier": 1
@@ -316,7 +346,7 @@
         },
         {
           "id": "mech_014",
-          "title": "Center of Mass and Rocket Propulsion",
+          "title": "Center of Mass and Systems of Particles",
           "prerequisites": [
             "mech_013",
             "calc1_044"
@@ -324,15 +354,34 @@
           "learning_objectives": [
             "Calculate the center of mass of discrete and continuous mass distributions",
             "Apply Newton's second law to the center of mass of a system",
-            "Derive the Tsiolkovsky rocket equation from conservation of momentum"
+            "Use the fact that internal forces cannot change the motion of the center of mass to solve problems such as an exploding projectile or a person walking on a floating raft"
           ],
           "error_patterns": [
             "confuses_center_of_mass_with_geometric_center",
-            "forgets_to_account_for_changing_mass_in_rocket_equation",
+            "thinks_internal_forces_can_change_the_motion_of_the_center_of_mass",
             "assumes_center_of_mass_must_be_inside_the_object",
-            "applies_f_equals_ma_with_constant_mass_to_rocket"
+            "averages_positions_without_weighting_by_mass"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "mech_047",
+          "title": "Variable-Mass Systems and the Rocket Equation",
+          "prerequisites": [
+            "mech_014"
+          ],
+          "learning_objectives": [
+            "Apply conservation of momentum to a system that ejects or gains mass, including the momentum carried by the ejected mass",
+            "Derive the Tsiolkovsky rocket equation Δv = u ln(m₀/m_f) and the thrust F = u|dm/dt| from conservation of momentum",
+            "Compute the final speed of a multistage rocket and explain why staging increases the achievable Δv"
+          ],
+          "error_patterns": [
+            "ignores_the_momentum_carried_away_by_the_ejected_mass",
+            "applies_f_equals_ma_with_constant_mass_to_rocket",
+            "uses_exhaust_speed_relative_to_the_ground_instead_of_relative_to_the_rocket",
+            "thinks_delta_v_grows_in_proportion_to_the_mass_ratio_rather_than_its_logarithm"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
@@ -345,7 +394,7 @@
           "id": "mech_015",
           "title": "Rotational Kinematics",
           "prerequisites": [
-            "mech_004",
+            "mech_001",
             "trig_002"
           ],
           "learning_objectives": [
@@ -366,7 +415,8 @@
           "title": "Moment of Inertia",
           "prerequisites": [
             "mech_015",
-            "mvc_020"
+            "mvc_022",
+            "mech_014"
           ],
           "learning_objectives": [
             "Calculate moment of inertia for discrete and continuous mass distributions using integration",
@@ -386,18 +436,39 @@
           "title": "Torque and Rotational Dynamics",
           "prerequisites": [
             "mech_016",
-            "mvc_003"
+            "mvc_003",
+            "mech_006"
           ],
           "learning_objectives": [
             "Define torque as τ = r × F and apply Newton's second law for rotation τ = Iα",
-            "Analyze rolling motion (rolling without slipping) combining translation and rotation",
+            "Compute the net torque of several forces from their lever arms, including the torque of gravity acting at the center of mass",
             "Solve problems involving pulleys, wheels, and gears with rotational inertia"
           ],
           "error_patterns": [
             "uses_force_magnitude_instead_of_perpendicular_component_for_torque",
-            "forgets_rolling_constraint_v_equals_r_omega",
+            "mixes_clockwise_and_counterclockwise_sign_conventions_in_a_net_torque_sum",
             "neglects_rotational_inertia_of_pulley_in_atwood_machine",
             "confuses_torque_direction_with_force_direction"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mech_046",
+          "title": "Rolling Motion and Rotational Kinetic Energy",
+          "prerequisites": [
+            "mech_017",
+            "mech_011"
+          ],
+          "learning_objectives": [
+            "Compute the rotational kinetic energy ½Iω² and the total kinetic energy ½Mv_cm² + ½I_cmω² of a rolling body",
+            "Apply the rolling-without-slipping condition v_cm = Rω with energy conservation or τ = Iα to find the speed and acceleration of bodies rolling down an incline",
+            "Explain the role of static friction in rolling without slipping and why it does no work on the rolling body"
+          ],
+          "error_patterns": [
+            "forgets_rolling_constraint_v_equals_r_omega",
+            "uses_only_translational_kinetic_energy_for_a_rolling_body",
+            "thinks_heavier_or_larger_objects_always_roll_down_an_incline_faster",
+            "thinks_static_friction_does_work_on_a_body_rolling_without_slipping"
           ],
           "difficulty_tier": 2
         },
@@ -469,6 +540,27 @@
           "difficulty_tier": 1
         },
         {
+          "id": "mech_048",
+          "title": "Simple and Physical Pendulums",
+          "prerequisites": [
+            "mech_019",
+            "mech_017",
+            "calc1_017"
+          ],
+          "learning_objectives": [
+            "Derive the equation of motion of a simple pendulum from torque and reduce it to simple harmonic motion with the small-angle approximation sin θ ≈ θ",
+            "Compute the periods T = 2π√(L/g) of a simple pendulum and T = 2π√(I/(mgd)) of a physical pendulum",
+            "Explain why the period grows with amplitude and estimate the amplitude at which the small-angle approximation fails"
+          ],
+          "error_patterns": [
+            "thinks_pendulum_period_depends_on_bob_mass",
+            "uses_the_small_angle_period_at_large_amplitudes",
+            "uses_the_length_of_a_physical_pendulum_instead_of_the_pivot_to_center_of_mass_distance",
+            "applies_sin_theta_approximately_theta_with_theta_in_degrees"
+          ],
+          "difficulty_tier": 2
+        },
+        {
           "id": "mech_020",
           "title": "Damped Oscillations",
           "prerequisites": [
@@ -476,15 +568,15 @@
             "diffeq_015"
           ],
           "learning_objectives": [
-            "Derive and solve the damped oscillator equation ẍ + 2γẋ + ω₀²x = 0",
-            "Classify motion as underdamped, critically damped, or overdamped",
+            "Relate a linear drag coefficient b to the damping rate γ = b/(2m) and measure γ from the decay of successive amplitude peaks",
+            "Show that the energy of a lightly damped oscillator decays as E(t) = E₀e^(−2γt) and compute the fraction of energy lost per cycle",
             "Calculate the quality factor Q and relate it to energy dissipation rate"
           ],
           "error_patterns": [
-            "confuses_damping_regimes_based_on_discriminant_sign",
-            "thinks_critically_damped_means_no_motion",
             "forgets_damped_frequency_differs_from_natural_frequency",
-            "assumes_energy_decays_linearly_instead_of_exponentially"
+            "assumes_energy_decays_linearly_instead_of_exponentially",
+            "uses_the_amplitude_decay_rate_for_the_energy_instead_of_twice_it",
+            "thinks_a_higher_q_means_faster_energy_loss"
           ],
           "difficulty_tier": 2
         },
@@ -496,15 +588,15 @@
             "diffeq_016"
           ],
           "learning_objectives": [
-            "Solve the forced oscillator equation with sinusoidal driving",
-            "Derive the steady-state amplitude and phase as functions of driving frequency",
-            "Analyze resonance curves and the effect of damping on resonance peak width"
+            "Interpret the steady-state amplitude and phase lag of a driven damped oscillator as the driving frequency passes from below to above resonance",
+            "Compute the average power absorbed from the driving force as a function of driving frequency",
+            "Relate the full width at half maximum of the power resonance curve to the damping rate and quality factor, Δω = 2γ = ω₀/Q"
           ],
           "error_patterns": [
-            "thinks_resonance_occurs_exactly_at_natural_frequency_with_damping",
-            "forgets_transient_solution_in_forced_oscillator",
             "confuses_amplitude_resonance_with_energy_resonance",
-            "assumes_infinite_amplitude_at_resonance_even_with_damping"
+            "assumes_infinite_amplitude_at_resonance_even_with_damping",
+            "thinks_displacement_is_in_phase_with_the_driving_force_at_resonance",
+            "thinks_heavier_damping_makes_the_resonance_peak_narrower"
           ],
           "difficulty_tier": 3
         },
@@ -534,7 +626,8 @@
           "prerequisites": [
             "diffeq_024",
             "mech_021",
-            "mech_022"
+            "mech_022",
+            "mech_048"
           ],
           "learning_objectives": [
             "Explain why superposition and normal modes fail for the driven damped pendulum and the double pendulum",
@@ -552,9 +645,125 @@
       ]
     },
     {
+      "id": "mech_m14",
+      "title": "Fluids",
+      "order": 7,
+      "concepts": [
+        {
+          "id": "mech_049",
+          "title": "Fluid Statics: Pressure, Hydrostatic Equilibrium, and Buoyancy",
+          "prerequisites": [
+            "mech_006",
+            "calc1_043"
+          ],
+          "learning_objectives": [
+            "Define pressure as force per unit area and derive dP/dz = −ρg and P = P₀ + ρgh for a fluid of uniform density at rest",
+            "Apply Pascal's principle and Archimedes' principle to hydraulic lifts and to floating and submerged bodies",
+            "Integrate the hydrostatic equation when density varies with height, as in an atmosphere whose density falls off exponentially"
+          ],
+          "error_patterns": [
+            "thinks_pressure_at_a_depth_depends_on_the_shape_of_the_container",
+            "thinks_the_buoyant_force_depends_on_the_weight_of_the_object_rather_than_the_displaced_fluid",
+            "uses_the_whole_volume_of_a_floating_body_as_the_displaced_volume",
+            "confuses_gauge_pressure_with_absolute_pressure"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mech_050",
+          "title": "Fluid Dynamics: Continuity, Euler's Equation, and Bernoulli's Equation",
+          "prerequisites": [
+            "mech_049",
+            "mech_011",
+            "mvc_038"
+          ],
+          "learning_objectives": [
+            "Derive the continuity equation from conservation of mass, both as A₁v₁ = A₂v₂ for steady incompressible flow and as ∂ρ/∂t + ∇·(ρv) = 0",
+            "Write Euler's equation ρ(∂v/∂t + (v·∇)v) = −∇P + ρg for an ideal fluid and identify the meaning of each term",
+            "Derive Bernoulli's equation along a streamline and apply it to Venturi meters, draining tanks, and the pressure difference behind lift"
+          ],
+          "error_patterns": [
+            "thinks_faster_flowing_fluid_exerts_higher_pressure",
+            "assumes_flow_speed_is_unchanged_where_a_pipe_narrows",
+            "omits_the_convective_term_v_dot_grad_v_from_the_fluid_acceleration",
+            "applies_bernoulli_to_viscous_or_unsteady_flow_without_correction"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "mech_m15",
+      "title": "Waves",
+      "order": 8,
+      "concepts": [
+        {
+          "id": "mech_051",
+          "title": "Mechanical Waves on a String",
+          "prerequisites": [
+            "mech_019",
+            "diffeq_036",
+            "calc1_017"
+          ],
+          "learning_objectives": [
+            "Derive the wave equation ∂²y/∂t² = (T/μ)∂²y/∂x² for small transverse displacements of a stretched string from Newton's second law",
+            "Describe a traveling sinusoidal wave y = A sin(kx − ωt) by its wavelength, frequency, wavenumber, and speed v = ω/k = √(T/μ)",
+            "Compute the energy carried by a sinusoidal wave on a string and its average power P = ½μω²A²v"
+          ],
+          "error_patterns": [
+            "thinks_wave_speed_on_a_string_depends_on_amplitude_or_frequency",
+            "confuses_the_transverse_velocity_of_the_string_with_the_wave_speed",
+            "writes_kx_plus_omega_t_for_a_wave_traveling_toward_positive_x",
+            "thinks_wave_power_is_proportional_to_amplitude_rather_than_amplitude_squared"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mech_052",
+          "title": "Superposition, Interference, and Standing Waves",
+          "prerequisites": [
+            "mech_051",
+            "trig_030"
+          ],
+          "learning_objectives": [
+            "Superpose two waves and find where they interfere constructively or destructively from their path and phase differences",
+            "Explain beats as the superposition of two nearby frequencies and compute the beat frequency |f₁ − f₂|",
+            "Find the standing-wave patterns and harmonic frequencies of strings fixed at both ends and of pipes open or closed at their ends, using reflection at fixed and free ends"
+          ],
+          "error_patterns": [
+            "swaps_the_path_difference_conditions_for_constructive_and_destructive_interference",
+            "takes_the_average_of_the_two_frequencies_as_the_beat_frequency",
+            "places_an_antinode_at_the_fixed_end_of_a_string",
+            "includes_even_harmonics_for_a_pipe_closed_at_one_end"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mech_053",
+          "title": "Sound Waves and the Doppler Effect",
+          "prerequisites": [
+            "mech_051",
+            "mech_049"
+          ],
+          "learning_objectives": [
+            "Describe sound as a longitudinal pressure wave and compute its speed v = √(B/ρ) from the bulk modulus and density of the medium",
+            "Compute sound intensity from source power and distance, and convert intensities to decibels with β = 10 log₁₀(I/I₀)",
+            "Apply the Doppler formula f′ = f(v + v_o)/(v − v_s) with the correct signs for moving sources and observers"
+          ],
+          "error_patterns": [
+            "thinks_a_denser_medium_alone_makes_sound_travel_faster",
+            "adds_decibel_levels_of_two_sources_arithmetically",
+            "swaps_the_signs_for_an_approaching_and_a_receding_source_in_the_doppler_formula",
+            "assumes_a_moving_source_and_a_moving_observer_at_the_same_speed_give_the_same_doppler_shift"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
       "id": "mech_m07",
       "title": "Gravitation",
-      "order": 7,
+      "order": 9,
       "concepts": [
         {
           "id": "mech_023",
@@ -580,7 +789,8 @@
           "title": "Gravitational Potential Energy and Orbits",
           "prerequisites": [
             "mech_023",
-            "mech_010"
+            "mech_010",
+            "mech_018"
           ],
           "learning_objectives": [
             "Derive gravitational potential energy U = −GMm/r from the force law",
@@ -596,31 +806,12 @@
           "difficulty_tier": 2
         },
         {
-          "id": "mech_025",
-          "title": "Kepler's Laws and Orbital Mechanics",
-          "prerequisites": [
-            "mech_024",
-            "mech_018"
-          ],
-          "learning_objectives": [
-            "Derive Kepler's three laws from Newton's law of gravitation and angular momentum conservation",
-            "Relate orbital parameters (semi-major axis, eccentricity, period) to energy and angular momentum",
-            "Calculate orbital transfers (Hohmann transfer) using energy conservation"
-          ],
-          "error_patterns": [
-            "assumes_planets_orbit_in_circles_instead_of_ellipses",
-            "confuses_period_squared_proportional_to_radius_cubed_exponents",
-            "thinks_equal_areas_in_equal_times_means_constant_speed",
-            "forgets_hohmann_transfer_requires_two_impulse_burns"
-          ],
-          "difficulty_tier": 3
-        },
-        {
           "id": "mech_043",
           "title": "Central-Force Motion and the Effective Potential",
           "prerequisites": [
             "mech_014",
-            "mech_025"
+            "mech_024",
+            "mech_018"
           ],
           "learning_objectives": [
             "Reduce the two-body problem to a one-body problem using the reduced mass μ = m₁m₂/(m₁ + m₂)",
@@ -634,13 +825,74 @@
             "assumes_all_bound_central_force_orbits_are_closed_ellipses"
           ],
           "difficulty_tier": 3
+        },
+        {
+          "id": "mech_025",
+          "title": "Kepler's Laws",
+          "prerequisites": [
+            "mech_043",
+            "precalc_031",
+            "diffeq_011"
+          ],
+          "learning_objectives": [
+            "Solve the orbit equation for an inverse-square force and show that orbits are conics r = p/(1 + e cos θ) with the attracting body at a focus (Kepler's first law)",
+            "Derive Kepler's second law from angular momentum conservation and the third law T² = 4π²a³/(G(M₁ + M₂)) for two orbiting bodies",
+            "Relate orbital parameters (semi-major axis, eccentricity, period) to energy and angular momentum"
+          ],
+          "error_patterns": [
+            "assumes_planets_orbit_in_circles_instead_of_ellipses",
+            "confuses_period_squared_proportional_to_radius_cubed_exponents",
+            "thinks_equal_areas_in_equal_times_means_constant_speed",
+            "uses_only_the_larger_mass_in_keplers_third_law_for_a_binary"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "mech_055",
+          "title": "Orbital Maneuvers and Hohmann Transfers",
+          "prerequisites": [
+            "mech_025"
+          ],
+          "learning_objectives": [
+            "Derive the vis-viva equation v² = GM(2/r − 1/a) from energy conservation and use it to find the speed anywhere on an orbit",
+            "Compute the two burns, the total Δv, and the transfer time of a Hohmann transfer between circular orbits",
+            "Compute the Δv needed to escape from a circular orbit and to change the plane of a circular orbit"
+          ],
+          "error_patterns": [
+            "forgets_hohmann_transfer_requires_two_impulse_burns",
+            "uses_the_circular_orbit_speed_at_the_ends_of_the_transfer_ellipse",
+            "takes_the_hohmann_transfer_time_as_a_full_orbital_period_instead_of_half",
+            "thinks_firing_forward_moves_a_spacecraft_ahead_along_its_own_orbit"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "mech_054",
+          "title": "The Virial Theorem",
+          "prerequisites": [
+            "mech_014",
+            "mech_024",
+            "calc1_052"
+          ],
+          "learning_objectives": [
+            "Derive the virial theorem 2⟨K⟩ + ⟨U⟩ = 0 for a bound system of gravitating particles from the time average of d/dt(Σ pᵢ·rᵢ)",
+            "Show that a bound gravitating system has total energy E = −⟨K⟩ = ⟨U⟩/2 and explain why it speeds up as it loses energy",
+            "Use the virial theorem to estimate the mass of a bound system, such as a star cluster, from its size and the spread of its members' velocities"
+          ],
+          "error_patterns": [
+            "drops_the_factor_of_two_and_writes_k_plus_u_equals_zero",
+            "applies_the_virial_theorem_to_an_unbound_or_unrelaxed_system",
+            "thinks_losing_energy_makes_an_orbiting_body_slow_down",
+            "uses_the_gravitational_virial_relation_for_forces_that_are_not_inverse_square"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
     {
       "id": "mech_m08",
       "title": "Non-Inertial Frames and Fictitious Forces",
-      "order": 8,
+      "order": 10,
       "concepts": [
         {
           "id": "mech_026",
@@ -676,7 +928,7 @@
           "error_patterns": [
             "reverses_coriolis_deflection_direction_between_hemispheres",
             "thinks_foucault_pendulum_period_equals_24_hours_at_all_latitudes",
-            "confuses_cyclone_rotation_direction_in_northern_and_southern_hemispheres",
+            "assumes_coriolis_deflection_is_zero_for_a_vertically_falling_body",
             "neglects_latitude_dependence_of_coriolis_effect"
           ],
           "difficulty_tier": 3
@@ -686,7 +938,7 @@
     {
       "id": "mech_m09",
       "title": "Rigid Body Dynamics",
-      "order": 9,
+      "order": 11,
       "concepts": [
         {
           "id": "mech_028",
@@ -694,7 +946,8 @@
           "prerequisites": [
             "mech_016",
             "linalg_003",
-            "linalg_015"
+            "linalg_015",
+            "linalg_034"
           ],
           "learning_objectives": [
             "Define the inertia tensor as a 3×3 symmetric matrix",
@@ -719,7 +972,7 @@
           "learning_objectives": [
             "Derive Euler's equations for torque-free rotation in the body frame",
             "Analyze stable and unstable rotation about principal axes (tennis racket theorem)",
-            "Solve Euler's equations for symmetric and asymmetric tops"
+            "Solve Euler's equations for a torque-free symmetric top and find the rate at which ω precesses about the symmetry axis in the body frame"
           ],
           "error_patterns": [
             "confuses_body_frame_and_lab_frame_angular_velocities",
@@ -734,14 +987,15 @@
     {
       "id": "mech_m10",
       "title": "Lagrangian Mechanics",
-      "order": 10,
+      "order": 12,
       "concepts": [
         {
           "id": "mech_030",
           "title": "Generalized Coordinates and Constraints",
           "prerequisites": [
-            "mech_006",
-            "mvc_015"
+            "mvc_011",
+            "mech_011",
+            "mech_046"
           ],
           "learning_objectives": [
             "Identify degrees of freedom and choose generalized coordinates for constrained systems",
@@ -757,11 +1011,33 @@
           "difficulty_tier": 2
         },
         {
+          "id": "mech_056",
+          "title": "Calculus of Variations and Hamilton's Principle",
+          "prerequisites": [
+            "calc1_057",
+            "calc1_031",
+            "mech_030"
+          ],
+          "learning_objectives": [
+            "Derive the Euler-Lagrange equation that makes a functional J[y] = ∫F(y, y′, x) dx stationary under variations with fixed endpoints",
+            "Set up and solve variational problems such as the shortest path in a plane and the brachistochrone, using the first integral when F does not depend on x",
+            "State Hamilton's principle that the actual motion makes the action S = ∫(T − U) dt stationary and compare S for trial paths with S for the true path"
+          ],
+          "error_patterns": [
+            "thinks_a_stationary_functional_must_be_a_minimum",
+            "treats_y_and_y_prime_as_dependent_when_taking_partial_derivatives_of_f",
+            "lets_the_variation_change_the_endpoints_of_the_path",
+            "uses_the_first_integral_when_f_depends_explicitly_on_x"
+          ],
+          "difficulty_tier": 3
+        },
+        {
           "id": "mech_031",
           "title": "The Euler-Lagrange Equations",
           "prerequisites": [
             "mech_030",
-            "mvc_012"
+            "mvc_012",
+            "mech_056"
           ],
           "learning_objectives": [
             "Define the Lagrangian L = T − U and derive the Euler-Lagrange equations from Hamilton's principle",
@@ -794,13 +1070,33 @@
             "conflates_rotational_symmetry_about_one_axis_with_full_rotational_invariance"
           ],
           "difficulty_tier": 3
+        },
+        {
+          "id": "mech_057",
+          "title": "Euler Angles and the Heavy Symmetric Top",
+          "prerequisites": [
+            "mech_029",
+            "mech_031"
+          ],
+          "learning_objectives": [
+            "Describe the orientation of a rigid body with the Euler angles φ, θ, ψ and express its angular velocity in terms of their rates",
+            "Write the Lagrangian of a heavy symmetric top and identify its conserved quantities p_φ, p_ψ, and the energy",
+            "Find the rate of steady precession and describe nutation as motion of θ between the turning points of an effective potential"
+          ],
+          "error_patterns": [
+            "mixes_rotation_sequences_from_different_euler_angle_conventions",
+            "adds_euler_angle_rates_as_if_they_were_components_along_orthogonal_axes",
+            "confuses_the_conserved_momenta_p_phi_and_p_psi",
+            "thinks_a_spinning_top_falls_over_rather_than_precessing_under_gravity"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
     {
       "id": "mech_m11",
       "title": "Hamiltonian Mechanics",
-      "order": 11,
+      "order": 13,
       "concepts": [
         {
           "id": "mech_033",
@@ -864,7 +1160,7 @@
     {
       "id": "mech_m12",
       "title": "Special Relativity",
-      "order": 12,
+      "order": 14,
       "concepts": [
         {
           "id": "mech_036",
@@ -906,11 +1202,33 @@
           "difficulty_tier": 2
         },
         {
+          "id": "mech_058",
+          "title": "Relativistic Velocity Addition and the Doppler Effect",
+          "prerequisites": [
+            "mech_037",
+            "mech_053"
+          ],
+          "learning_objectives": [
+            "Derive the relativistic velocity-addition formula u = (u′ + v)/(1 + u′v/c²) from the Lorentz transformation and show that combining speeds below c never gives a speed above c",
+            "Derive the relativistic Doppler shift for a source moving along the line of sight, f_obs = f_src√((1 + β)/(1 − β)) when approaching, and the transverse shift caused by time dilation alone",
+            "Explain relativistic aberration and the beaming of light from a fast-moving source into a forward cone of half-angle about 1/γ"
+          ],
+          "error_patterns": [
+            "adds_velocities_galilean_style_and_gets_speeds_above_c",
+            "uses_the_sound_doppler_formula_with_separate_source_and_observer_speeds_for_light",
+            "thinks_there_is_no_doppler_shift_for_motion_perpendicular_to_the_line_of_sight",
+            "inverts_the_doppler_factor_and_predicts_a_redshift_for_an_approaching_source"
+          ],
+          "difficulty_tier": 2
+        },
+        {
           "id": "mech_038",
           "title": "Relativistic Momentum and Energy",
           "prerequisites": [
             "mech_037",
-            "mech_012"
+            "mech_012",
+            "mech_058",
+            "calc1_051"
           ],
           "learning_objectives": [
             "Define relativistic momentum p = γmv and relativistic kinetic energy",
@@ -930,7 +1248,8 @@
           "title": "Four-Vectors and Spacetime",
           "prerequisites": [
             "mech_038",
-            "linalg_012"
+            "linalg_012",
+            "linalg_034"
           ],
           "learning_objectives": [
             "Define the spacetime interval and classify events as timelike, spacelike, or lightlike",
@@ -950,29 +1269,31 @@
     {
       "id": "mech_m13",
       "title": "Capstone",
-      "order": 13,
+      "order": 15,
       "concepts": [
         {
           "id": "mech_044",
           "title": "Classical Mechanics Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "mech_004",
             "mech_008",
             "mech_040",
-            "mech_014",
+            "mech_047",
             "mech_041",
             "mech_042",
-            "mech_043",
+            "mech_050",
+            "mech_052",
+            "mech_055",
+            "mech_054",
             "mech_027",
-            "mech_029",
             "mech_032",
+            "mech_057",
             "mech_035",
             "mech_039"
           ],
           "learning_objectives": [
             "Choose and justify a Newtonian, conservation-law, Lagrangian, or Hamiltonian method for an unfamiliar problem",
-            "Combine rotational dynamics, oscillations, gravitation, and non-inertial frames in a multi-step solution",
+            "Combine rotational dynamics, oscillations and waves, fluids, gravitation, non-inertial frames, and special relativity in a multi-step solution",
             "Check a solution with limiting cases, dimensional analysis, and conserved quantities, and interpret the result"
           ],
           "error_patterns": [
@@ -990,26 +1311,29 @@
     {
       "id": "mech_proj_01",
       "title": "Simulating the Three-Body Problem",
-      "description": "Numerically integrate the equations of motion for three gravitationally interacting bodies. Explore different initial conditions and identify chaotic behavior, stable configurations, and Lagrange points.",
+      "description": "Model the circular restricted three-body problem: a small body moving under the gravity of two masses that circle each other, described in the frame that rotates with the pair (units with G = 1, separation 1 and total mass 1, so the pair turns at angular velocity 1). Write its equations of motion with the centrifugal and Coriolis terms and integrate them with fourth-order Runge-Kutta in a spreadsheet (a short program is optional), using the rotating-frame energy ½v² + Φ_eff, which the exact motion conserves, to choose the step size. Show that a body started near the L4 point of a pair with mass ratio 0.001 stays near it, then start two orbits 10⁻⁶ apart that pass close to the smaller mass and plot the logarithm of their separation against time; deliver the orbit, energy-error and separation plots with a one-page interpretation.",
       "required_concepts": [
         "mech_023",
-        "mech_031",
-        "diffeq_010"
+        "mech_025",
+        "mech_026",
+        "diffeq_040",
+        "mech_042"
       ],
       "learning_objectives": [
-        "Set up the coupled ODEs for N gravitating bodies",
-        "Implement a numerical integrator (e.g., Runge-Kutta) and analyze energy conservation",
+        "Set up the equations of motion of the restricted three-body problem in the rotating frame and integrate them with a fourth-order Runge-Kutta method",
+        "Locate the Lagrange points as equilibrium points of the effective potential and test numerically whether motion near L4 stays bounded",
         "Identify sensitivity to initial conditions as a signature of chaos"
       ]
     },
     {
       "id": "mech_proj_02",
       "title": "Analyzing a Gyroscope with Lagrangian Mechanics",
-      "description": "Derive the equations of motion for a symmetric spinning top using Euler angles and the Lagrangian. Analyze precession, nutation, and the sleeping top condition.",
+      "description": "Model a toy gyroscope as a heavy symmetric top: write its Lagrangian in Euler angles, identify the conserved momenta and the energy, and reduce the motion to an effective potential in the tilt angle θ. For a uniform disk of mass 0.10 kg and radius 3.0 cm whose center is 4.0 cm from the pivot, tabulate the steady precession rate against the spin rate and find the minimum spin at which it can stand upright as a sleeping top. Plot the effective potential in a spreadsheet for a top spinning at 30 rev/s and released with no precession at θ = 60° to read off the limits of its nutation, and deliver the derivation, the table and the annotated plot.",
       "required_concepts": [
+        "mech_028",
         "mech_029",
         "mech_031",
-        "mech_032"
+        "mech_057"
       ],
       "learning_objectives": [
         "Define and apply Euler angles as generalized coordinates for a rigid body",

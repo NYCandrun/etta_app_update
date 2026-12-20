@@ -34,6 +34,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -61,10 +62,10 @@ COMMANDS = ("open", "init", "status", "session", "brief", "concept", "outline", 
             "lesson start", "lesson done", "note", "placement probes", "placement skip",
             "quiz new", "quiz status", "quiz submit", "quiz record", "quiz discard", "quiz review",
             "quiz amend", "chart", "progress", "dashboard", "forecast", "project list",
-            "project brief", "project record", "set", "export", "import", "import-astrolabe",
+            "project brief", "project record", "set", "export", "import",
             "rebuild", "doctor", "curriculum validate", "selfcheck",
             # part 2 (SPEC-2 6); `quiz plan` is driven in test_e2e_scenarios
-            "badges", "import-etta")
+            "badges")
 GROUPS = ("lesson", "placement", "quiz", "project", "curriculum")
 FLAGS = ("--root", "--goal-minutes", "--tz", "--utc-offset", "--days-per-week", "--profile-file",
          "--minutes", "--for", "--module", "--domain", "--rungs", "--worked", "--notes-file",
@@ -175,7 +176,13 @@ def answers_to(quiz, wrong=(), blank=(), override=None):
     return {"answers": out}
 
 
-# --- the spec's formulas, written out again here (SPEC-2 section 3, profile "etta2") ----------
+def unblocked(why):
+    """A review's reason without its "; blocks X" part: what a review blocks depends on
+    the content around it, which is revised over time."""
+    return re.sub(r"; blocks [^;]*", "", why)
+
+
+# --- the spec's formulas, written out again here (SPEC-2 sections 2 and 3) -----------------
 
 def four_places(x):
     """Half away from zero, as the spec rounds mastery before it meets the gate."""
@@ -472,7 +479,7 @@ class Journey(unittest.TestCase):
         self.assertEqual((state["streak"]["current"], state["streak"]["longest"], state["streak"]["last_active"]),
                          self.streak, context)
 
-        plan = session.build(state, CUR, today, "etta2")
+        plan = session.build(state, CUR, today)
         queued = [item["id"] for item in plan["queue"] if item["kind"] != "check"]
         for item in plan["queue"]:
             if item["kind"] == "check":
@@ -484,7 +491,7 @@ class Journey(unittest.TestCase):
                          sorted(self.sat), context)
         for cid, stored in state["concepts"].items():
             row = dict(copy.deepcopy(ROW_DEFAULTS), **stored)
-            info = session.status(state, CUR, cid, today, "etta2")
+            info = session.status(state, CUR, cid, today)
             self.assertEqual(row["attempts"], self.sat.get(cid, 0), "one schedule update per quiz: " + cid)
             self.assertLessEqual(len(row["window"]), C.WINDOW)
             self.assertLessEqual(len(row["mistakes"]), C.MISTAKES_KEPT)
@@ -511,11 +518,18 @@ class Journey(unittest.TestCase):
 
     def statuses(self):
         state = self.state()
-        return {cid: session.status(state, CUR, cid, self.clock.date(), "etta2")["status"] for cid in CUR.ids()}
+        return {cid: session.status(state, CUR, cid, self.clock.date())["status"] for cid in CUR.ids()}
 
     def completed(self, cid):
         row = self.row(cid)
         return bool(row["seeded"]) if row["attempts"] == 0 else row["mastery"] >= C.GATE
+
+    def open_projects(self):
+        """Projects not yet passed whose every required concept is completed, in curriculum
+        order: worked out here from the rows, so the content can change under the test."""
+        passed = {pid for pid, entry in self.state().get("projects", {}).items() if entry.get("status") == "passed"}
+        return [pid for pid, entry in CUR.projects().items()
+                if pid not in passed and all(self.completed(cid) for cid in entry["req"])]
 
     def xp_total(self):
         return sum(amount for amount, _, _ in self.grants)
@@ -686,7 +700,19 @@ class Journey(unittest.TestCase):
                          sorted(other for other in CUR.ids()
                                 if statuses_before[other] == "locked" and statuses_after[other] == "available"))
         queue = self.etta("session")["queue"]
-        self.assertEqual(reply["next_up"], next((item for item in queue if item["id"] != cid), None))
+        planned = next((item for item in queue if item["id"] != cid), None)
+        if planned is not None:
+            self.assertEqual(reply["next_up"], planned)
+        elif (reply.get("retry") or {}).get("available"):
+            # today's plan is used up: next_up names the open retry rather than nothing
+            self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), (cid, "retry"))
+        elif reply["next_up"] is not None:
+            # or another started concept not yet held: its open retry, else the one that comes back soonest
+            self.assertIn(reply["next_up"]["kind"], ("retry", "relearn", "review"))
+            self.assertNotEqual(statuses_after[reply["next_up"]["id"]], "completed")
+            self.assertGreater(self.state()["concepts"][reply["next_up"]["id"]]["attempts"], 0)
+            if reply["next_up"]["kind"] != "retry":
+                self.assertIn("on", reply["next_up"])
         self.assertEqual(self.etta("quiz", "review", quiz_id)["review"], reply["review"])
         report = self.read([path for path in reply["dirty"] if path.endswith(".md")][0])
         self.assertEqual(report.count("\n## Question "), len(quiz))
@@ -1002,7 +1028,8 @@ class Journey(unittest.TestCase):
         status = self.etta("status")
         self.assertEqual(status["gamification"]["streak"], {"current": 3, "longest": 3})
         self.assertEqual(status["gamification"]["xp"], self.xp_total())
-        self.assertEqual([item["id"] for item in status["projects_available"]], ["alg_proj_02", "alg_proj_04"])
+        self.assertEqual([item["id"] for item in status["projects_available"]], self.open_projects())
+        self.assertIn("alg_proj_02", self.open_projects(), "break-even analysis rests on what was just placed")
         self.assertIs(self.etta("rebuild")["identical"], True)
 
     def day_5_projects_and_a_placed_concept_verified(self):
@@ -1011,15 +1038,16 @@ class Journey(unittest.TestCase):
         self.assertEqual(status["gamification"]["streak"], {"current": 0, "longest": 3}, "day 4 was missed")
         self.assertEqual(status["session"]["days_away"], 2)
         first = status["session"]["queue"][0]
-        self.assertEqual((first["id"], first["kind"], first["why"]),
-                         ("alg_027", "review", "1 day overdue; last quiz was not a pass"))
+        self.assertEqual((first["id"], first["kind"]), ("alg_027", "review"))
+        self.assertEqual(unblocked(first["why"]), "1 day overdue; last quiz was not a pass")
 
         pid = "alg_proj_02"
         listing = self.etta("project", "list")
         self.assertEqual([(item["id"], item["status"]) for item in listing["projects"]],
-                         [("alg_proj_02", "available"), ("alg_proj_04", "available")])
+                         [(other, "available") for other in self.open_projects()])
         self.assertEqual(len(self.etta("project", "list", "--all")["projects"]), len(CUR.projects()))
-        self.fails("E_PROJECT_LOCKED", "project", "brief", "alg_proj_01")
+        locked = next(other for other in CUR.projects() if other not in self.open_projects())
+        self.fails("E_PROJECT_LOCKED", "project", "brief", locked)
         brief = self.etta("project", "brief", pid)
         self.assertEqual(brief["dirty"], ["projects/alg_proj_02/BRIEF.md"])
         self.assertIn("Break-Even Analysis", self.read("projects/alg_proj_02/BRIEF.md"))
@@ -1062,7 +1090,8 @@ class Journey(unittest.TestCase):
         self.assertEqual([m["pattern"] for m in mistakes][:3], ["stops_before_back_substituting"] * 3)
         self.assertEqual(mistakes[3:], before_mistakes[:2])
         self.assertTrue(os.path.isfile(os.path.join(self.home, "projects", pid, "break-even.txt")))
-        self.assertEqual([item["id"] for item in self.etta("status")["projects_available"]], ["alg_proj_04"])
+        self.assertEqual([item["id"] for item in self.etta("status")["projects_available"]], self.open_projects())
+        self.assertNotIn(pid, self.open_projects())
 
         # A quiz opened and dropped costs nothing.
         cid = "alg_025"
@@ -1109,7 +1138,7 @@ class Journey(unittest.TestCase):
         # something new, and the failed concept is re-taught (a refresh) before it is tested.
         self.assertIs(plan["consolidate"], True)
         self.assertNotIn("mixed_option", plan, "a refresh is not a plain review, so two are not enough")
-        self.assertEqual([(item["id"], item["kind"], item["why"], item["refresh"]) for item in plan["queue"]],
+        self.assertEqual([(item["id"], item["kind"], unblocked(item["why"]), item["refresh"]) for item in plan["queue"]],
                          [("alg_027", "review", "5 days overdue; last quiz was not a pass", True),
                           (cid, "review", "1 day overdue", False), ("alg_051", "review", "due today", False)])
         self.assertEqual(self.etta("forecast")["forecast"][0],
@@ -1264,20 +1293,15 @@ class Journey(unittest.TestCase):
                    ("days_per_week", "5", 5), ("quiz_style", "one", "one"), ("math_style", "plain", "plain"),
                    ("utc_offset_minutes", "60", 60), ("utc_offset_minutes", "0", 0),
                    ("goal", "none", None), ("target", "Quantum Mechanics", "quantum_mechanics"),
-                   ("target", "astrophysics", "astrophysics"), ("engine_profile", "exact", "exact")]
+                   ("target", "astrophysics", "astrophysics")]
         for key, value, stored in changes:
             reply = self.etta("set", key, value)
             self.assertEqual((reply["key"], reply["value"]), (key, stored))
             self.assertEqual(sorted(reply["dirty"]), ["history/2026-12/%s.jsonl" % day(10), "state.json"])
             section = "learner" if key in ("name", "goal", "target") else "settings"
             self.assertEqual(self.state()[section][key], stored)
-        # The desktop app's rules run on the same record (and may lock what etta2 keeps open).
-        exact = self.etta("status")
-        self.assertEqual(exact["settings"]["engine_profile"], "exact")
-        self.assertIn("queue", exact["session"])
         self.assertIn("counts", self.etta("progress"))
-        self.etta("set", "engine_profile", "etta2")
-        made = len(changes) + 1
+        made = len(changes)
 
         if zones:
             self.assertEqual(self.etta("set", "tz", "Europe/London")["value"], "Europe/London")
@@ -1293,12 +1317,12 @@ class Journey(unittest.TestCase):
         made += 3
         for key, value in (("daily_goal_minutes", "20"), ("new_concepts_per_session", "0"),
                            ("days_per_week", "8"), ("quiz_style", "essay"), ("math_style", "mathml"),
-                           ("engine_profile", "fast"), ("tz", "Mars/Olympus"), ("utc_offset_minutes", "9000"),
+                           ("engine_profile", "exact"), ("tz", "Mars/Olympus"), ("utc_offset_minutes", "9000"),
                            ("target", "alchemy"), ("colour", "blue")):
             self.fails("E_UNKNOWN_DOMAIN" if key == "target" else "E_BAD_SETTING", "set", key, value)
         self.assertEqual(len([event for event in self.events() if event["type"] == "setting"]) - events_before, made)
         settings = self.state()["settings"]
-        self.assertEqual(settings, {"engine_profile": "etta2", "daily_goal_minutes": 45, "route": "full",
+        self.assertEqual(settings, {"daily_goal_minutes": 45, "route": "full",
                                     "new_concepts_per_session": 2, "days_per_week": 5, "tz": None,
                                     "utc_offset_minutes": 0, "quiz_style": "one", "math_style": "plain"})
         status = self.etta("status")
@@ -1387,7 +1411,7 @@ class Journey(unittest.TestCase):
         self.assertIs(self.etta("rebuild")["identical"], True)
 
     def other_homes(self):
-        """A learner who skips placement and brings progress over from the older desktop app."""
+        """A learner who skips placement starts from the first concept."""
         home = os.path.join(self.tmp, "Sam", "Etta")
         created = self.etta("init", "--goal-minutes", 15, "--tz", "Europe/London", "--utc-offset", 0, home=home)
         self.assertEqual(created["settings"]["utc_offset_minutes"], 0)
@@ -1395,51 +1419,8 @@ class Journey(unittest.TestCase):
         self.assertEqual((skipped["seeded"], skipped["start"]["id"]), (0, "alg_001"))
         self.assertEqual(self.state(home)["concepts"], {})
 
-        # The newer desktop app's export, through the shipped map (a dry run only).
-        rows = CUR.import_map()
-        rows = rows.get("concepts", rows)
-        key = next(k for k, row in sorted(rows.items())
-                   if isinstance(row, dict) and row.get("match") == "same" and len(row.get("plugin_ids", [])) == 1)
-        newer = self.write("etta-export.json", {
-            "app": "Etta", "exportVersion": 1, "exportedAt": "2026-12-30T20:00:00Z",
-            "concepts": [{"id": key, "domain": "algebra", "module": "m", "title": key, "prerequisites": [],
-                          "learningObjectives": [], "difficultyTier": 1, "errorPatterns": [], "masteryScore": 0.9,
-                          "easeFactor": 2.5, "intervalDays": 6, "nextReview": "2027-01-02",
-                          "lastCorrect": "2026-12-27", "lastLatencyMs": None, "attemptCount": 2,
-                          "streakCorrect": 1}],
-            "quizAnswers": [], "xpEvents": [], "masterySnapshots": [], "sessionMinutes": [], "settings": {}})
-        dry = self.etta("import-etta", newer, home=home)
-        self.assertIs(dry["applied"], False)
-        self.assertEqual(self.state(home)["concepts"], {}, "a dry run changes nothing")
-        try:
-            import sqlite3
-        except ImportError:
-            self.used.add("import-astrolabe")   # nothing to read the old database with on this machine
-            self.fails("E_NO_SQLITE", "import-astrolabe", os.path.join(self.scratch, "astrolabe.db"), home=home)
-            return
-        db = os.path.join(self.scratch, "astrolabe.db")
-        self.written.add("astrolabe.db")
-        conn = sqlite3.connect(db)
-        conn.execute("CREATE TABLE concepts (id TEXT PRIMARY KEY, mastery_score REAL, ease_factor REAL, "
-                     "interval_days INTEGER, next_review TEXT, last_correct TEXT, attempt_count INTEGER, "
-                     "streak_correct INTEGER)")
-        conn.executemany("INSERT INTO concepts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         [("alg_001", 0.9, 2.6, 15, "2027-01-02", "2026-12-18", 3, 2),
-                          ("alg_002", 0.0, 2.5, 1, None, None, 0, 0),
-                          ("old_777", 0.5, 2.5, 1, None, None, 2, 0)])
-        conn.commit()
-        conn.close()
-        dry = self.etta("import-astrolabe", db, home=home)
-        self.assertEqual((dry["applied"], dry["would_import"], dry["unknown_ids"]), (False, 1, ["old_777"]))
-        self.assertEqual(self.state(home)["concepts"], {})
-        applied = self.etta("import-astrolabe", db, "--apply", home=home)
-        self.assertEqual((applied["applied"], applied["imported"]), (True, 1))
-        row = self.row("alg_001", home)
-        self.assertEqual((row["attempts"], row["mastery"], row["ease"], row["interval"], row["due"], row["streak"]),
-                         (max(1, math.ceil(3 / 10)), 0.9, 2.6, 15, "2027-01-02", min(2, C.EASY_STREAK - 1)),
-                         "SPEC-2 6: the app counted answers, the plugin counts quizzes")
-        self.assertAlmostEqual(spec_mastery(row["window"]), 0.9, delta=0.1)
-        self.assertEqual(self.etta("session", home=home)["queue"][0]["id"], "alg_002")
+        # Nothing is placed, so the first session starts at the first concept.
+        self.assertEqual(self.etta("session", home=home)["queue"][0]["id"], CUR.ids()[0])
 
     def afterwards(self):
         """Every command and flag was used, and nothing was written outside the learner's folders."""

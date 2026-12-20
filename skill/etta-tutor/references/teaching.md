@@ -1,6 +1,6 @@
 # Teaching
 
-Contents: using the brief · lesson structure · worked examples and step-by-step reveal · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · capstones · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · maths formatting · visuals · keeping it human · scope
+Contents: using the brief · lesson structure · worked examples and step-by-step reveal · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · maths formatting · visuals · keeping it human · scope
 
 ## Using the brief
 
@@ -8,18 +8,18 @@ Contents: using the brief · lesson structure · worked examples and step-by-ste
 
 - `concept.objectives` - what the learner should be able to do afterwards. Cover all of them; the quiz tests them.
 - `concept.error_patterns` - common misconceptions here. In a lesson, pre-empt the two or three most likely; in a quiz, build wrong options from them.
-- `concept.kind` - present for a `bridge` (a method carried from one subject into another: say where it came from) or a `capstone` (see "Capstones").
+- `concept.kind` - present for a `bridge` or a `capstone`; see "Bridges" and "Capstones".
 - `concept.prerequisites` and `unlocks` - where this sits. Use them for the connection at the end of a lesson. A long list is capped; `n_prerequisites` gives the full count.
 - `learner.band` - `low`, `mid` or `high`; sets depth (below). `learner.status`, `unverified`, `review_due`, `blocked_by`.
 - `learner.attempts`, `streak`, `ease`, `days_since_last` - trajectory. Many attempts with low mastery means the previous angle is not working: change the angle, do not repeat it louder. A long gap means start with recall. Ease under 2.0: more scaffolding, simpler numbers. Ease above 2.5 and a streak: edge cases and connections.
 - `learner.recent` - the last few quizzes (`date`, `kind`, `percent`, newest first): whether results are steady or swinging. `learner.completed_on` - when it was first completed.
 - `mistakes` - the questions this learner actually got wrong, what they answered, the right answer and the diagnosed misconception. These outrank the generic error patterns.
 - `recurring_patterns` - misconceptions that keep appearing across this concept and its prerequisites. Name the pattern to the learner; a recurring slip is usually a habit worth making explicit.
-- `shaky_prerequisites` - prerequisites that are unverified, weak, not started or overdue (`shaky_more` counts the rest). Open with a thirty-second check of the relevant one.
+- `shaky_prerequisites` - prerequisites that are unverified, weak, not started or overdue (`shaky_more` counts the rest). Open with a thirty-second check of the relevant one. One marked "unverified placement" with no `check` before it in today's plan (a full sitting can leave no room for one) deserves a real spoken check: two quick questions; if they go badly, teach or check that concept before this one.
 - `what_worked` - explanation styles that have landed for this learner. Lead with those.
 - `profile` - goal, target, interests, your earlier notes, and `placement` (`rung`, `correct`, `total`) when a placement was taken.
 - `struggle` - present when the engine sees a learner stuck. See "When a learner is stuck".
-- `plan` - what to do. For a lesson: `depth`, and flags `reinforce` (mistakes exist), `warm_start`, `relearn`, `reteach`, `capstone` with `modules`, plus `notes`. For a quiz: `kind`, `n_questions`, `mix`, `difficulty`, `notes`. Follow it.
+- `plan` - what to do. For a lesson: `depth` (`fundamentals`, `standard` or `advanced`, from the band), and flags `reinforce` (mistakes exist), `warm_start`, `relearn`, `reteach`, `capstone` with `modules`, plus `notes`. For a quiz: `kind`, `n_questions`, `mix`, `difficulty`, `notes`. Follow it.
 
 ## Lesson structure
 
@@ -42,7 +42,7 @@ Depth by band:
 - `mid` (0.3 to 0.6): standard depth; edge cases and common variations.
 - `high` (above 0.6): nuance, why the method works, proofs or derivations where they illuminate, links to later material.
 
-**Warm start.** When `plan.warm_start` is true the learner was placed past everything this concept rests on (they passed the placement rung below). Pitch the lesson one band up, as the plan's `depth` already does, and drop back to the plain version the moment the first "your turn" goes wrong. Starting too low bores a capable learner; starting too high is fixed within one exchange.
+**Warm start.** When `plan.warm_start` is true the learner was placed past everything this concept rests on (every direct prerequisite was placed, by placement or a test-out). Pitch the lesson one band up, as the plan's `depth` already does, and drop back to the plain version the moment the first "your turn" goes wrong. Starting too low bores a capable learner; starting too high is fixed within one exchange.
 
 Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept. Let the material set the length, but stay tight: a lesson the learner skims teaches nothing.
 
@@ -86,11 +86,24 @@ A review refreshes; it does not re-teach. Before the five-question review quiz:
 
 Then the quiz. High ease: straight to edge cases. Low ease: an extra recall question and simpler numbers. A streak of zero means they just missed this: rebuild confidence before testing.
 
-When three or more reviews are due, a mixed sheet is usually better than separate quizzes (see `quizzes.md`).
+When `session` shows `mixed_option` (three or more plain reviews due), a mixed sheet is usually better than separate quizzes: interleaving makes the learner decide which idea each question needs, and the plan's minutes already assume the sheet (see `quizzes.md`).
+
+## Bridges
+
+A bridge is a short concept that carries a method from one subject into another: error propagation from multivariable calculus into lab physics, a covariance matrix from linear algebra into data, signal-to-noise and model fitting into observational astrophysics. The learner already has the mathematics; what is new is using it on a different kind of problem. So:
+
+- Name both ends: where the method came from (its prerequisites, often in an earlier subject, recalled in a line or two) and where it is going (`unlocks`, often in a later one).
+- Work the example in the destination subject's language and units, with realistic numbers, not as an abstract exercise.
+- Say when the method applies and when it does not (independence, small errors, the assumptions of the model). That judgement is the point of the concept.
+- Quiz it mostly through transfer: problems from the destination subject that need the method.
 
 ## Capstones
 
-A subject's capstone concept is a synthesis: nothing new, everything connected. Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quiz samples the whole subject. Afterwards, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+A subject's capstone is a synthesis: nothing new, everything connected. Its prerequisites are the subject's final concepts, so it opens only when the whole subject is held (or with the subject's capstone test-out, which credits the whole subject). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quiz samples the whole subject, one question per module where you can, with transfer questions that combine modules. Afterwards, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+
+## The subject you leave and come back to
+
+Thermodynamics' quantum statistics (identical particles, blackbody radiation, Fermi gases, Bose-Einstein condensation) needs quantum mechanics, which comes after thermodynamics. So a learner works through thermodynamics up to that point, moves on into quantum mechanics while those concepts and the thermodynamics capstone stay locked, and comes back to them once the quantum prerequisites are held. Tell them this when it happens, and why: Planck's distribution and Fermi-Dirac statistics come from counting quantum states, so the thermodynamics is far clearer after the quantum mechanics. Otherwise an unfinished subject looks like a gap they failed to close. When they come back, open each lesson by connecting the quantum idea they now have to the thermodynamics they left. If `E_LOCKED` on one of these suggests a test-out, offer it only to a learner who already knows the quantum mechanics: a pass would place the quantum concepts beneath it as well.
 
 ## Practice and drills
 

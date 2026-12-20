@@ -1,5 +1,13 @@
 # Etta plugin: build spec, part 2 (full scope)
 
+> **Note (final integration).** The `exact` engine profile and both desktop-app imports
+> (`import-astrolabe`, `import-etta`, the import map) were removed: the two desktop apps were
+> prototypes with no users. The sections that described them are struck through below. The engine
+> once called `etta2` is now simply "the engine"; a record that still carries
+> `settings.engine_profile` loads and the field is ignored. The rule that concept and project ids never
+> change subject or meaning stays (`TESTS/fixtures/legacy_ids.json`). Decisions taken at final
+> integration are marked "(final)".
+
 Part 1 (`SPEC.md`) produced a working engine. This part closes the gaps found by
 (a) the scope audit of both apps (`audits/scope-audit.md`), (b) the build agents' own
 reports, and (c) the comparison of the two apps' curricula. Where this document and
@@ -20,7 +28,7 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
       skills/etta-tutor/                   THE SKILL (also shipped alone as etta-tutor.skill)
         SKILL.md  references/*.md
         scripts/etta.py  scripts/ettalib/*.py
-        data/curriculum/{index.json,<domain>.json}  data/placement.json  data/import/etta_v1_map.json
+        data/curriculum/{index.json,<domain>.json}  data/placement.json
     tests/test_*.py                        python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests
     tools/build_curriculum.py  tools/curriculum_src/*.json  tools/additions/*.json  tools/package.py
     docs/design/...                        specs, research, audits
@@ -57,7 +65,7 @@ topics (`TOOLS/additions`, written by the curriculum-union workflow), and then r
 curriculum-v2 workflow: missing topics added, prerequisite links corrected, wrong error patterns and
 objectives fixed, overloaded concepts split, projects repaired and extended. One thing is guaranteed:
 every one of the older app's 421 concept ids and 38 project ids still exists and still means the same
-topic, so imports from either desktop app keep working (a test asserts that every id listed in
+topic ~~, so imports from either desktop app keep working~~ (a test asserts that every id listed in
 `TESTS/fixtures/legacy_ids.json` is present, in the same subject). **The content is being revised while
 part 2 is built: `TOOLS/curriculum_src` holds a frozen snapshot until the revised files replace it, so
 code and tests must not hard-code counts, ids of new concepts, or anything else about the content
@@ -70,18 +78,26 @@ beyond what this section states. Read counts from `index.json`.**
   In `index.json` this is key `"k"` (omitted when ordinary).
 - `index.json` domains gain `"prerequisites": [domain, ...]` (the subjects each subject builds on, from the
   source file) and `"capstone": "<id>"` (null when the subject has none).
-- copies `TOOLS/additions/etta_v1_map.json` to `SKILL/data/import/etta_v1_map.json` when it exists.
+- ~~copies `TOOLS/additions/etta_v1_map.json` to `SKILL/data/import/etta_v1_map.json` when it exists.~~
 - `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (4).
 - all part 1 validations apply (id patterns, duplicates, exactly-non-empty objectives and error patterns,
   tier 1..5, dangling prerequisite, cycle, project requiring an unknown concept), plus: at most one
   capstone per subject and nothing depends on a capstone; module ids unique and ordered.
+  (final) Also: each subject's `"prerequisites"` must reach (directly or through the subjects it names)
+  every EARLIER subject its concepts' prerequisites belong to; a link to a LATER subject (thermodynamics'
+  quantum statistics on quantum mechanics) cannot be listed, is allowed, and is named in the build notes.
 - the build is deterministic, and a test asserts that the data in `SKILL/data` equals a fresh build from
   the source, so built data is never edited by hand.
 - writes `SKILL/data/placement.json` from the table in the tool; **fails the build unless every seed set is
   prerequisite-closed** (every prerequisite of a seeded concept is itself seeded by that step or an earlier
   one) and no seed list names a Capstone module. Add `"seed_modules": ["alg_m12"]` to the `precalc_001`
-  side probe so a learner who answers all six starts past algebra; tests assert that 6/6 starts outside
-  algebra and 0/6 starts at the first concept. The revised content may move concepts between modules;
+  side probe so a learner who answers all six starts past algebra; ~~tests assert that 6/6 starts outside
+  algebra and 0/6 starts at the first concept~~. (final) On the 550-concept content the tests assert
+  instead: no outcome starts at a concept a passed probe's seed set covers, 0/6 starts at the first
+  concept, and every rung's seeds are closed. Seeds follow what each probe is real evidence for; a
+  concept no probe tests (complex numbers, the distance formula, induction) is never placed, and when the
+  start is one the placement result says so (`start_untested: true`, "Placement does not test X, so
+  we'll start there"). The revised content may move concepts between modules;
   the integrator re-checks this table against the final content. A seed step may also carry
   `"except": [ids]`: concepts inside its modules that the probe gives no evidence for (for example a
   topic added to an algebra module later); allowed only when no seeded concept depends on them.
@@ -93,7 +109,7 @@ order by `position`.
 
 ## 2. Engine
 
-### 2.1 Mastery (etta2 only; `exact` is untouched)
+### 2.1 Mastery ~~(etta2 only; `exact` is untouched)~~
 The app's "consistency" term is `1 - 4p(1-p)`, a function of accuracy alone; it made a clean
 8/10 score 0.74 and left a passing learner locked out for days. etta2 now uses
 ```
@@ -110,18 +126,21 @@ transfer question was missed) lifts 0.725 -> about 0.81 and 0.775 -> about 0.84.
 Sitting-level consistency is still visible to the tutor: each row keeps `recent`, the last
 `RECENT_QUIZZES_KEPT` quizzes as `{"date","kind","percent"}`, newest first.
 
-### 2.2 Scheduling (etta2)
+### 2.2 Scheduling
 - `is_due`: attempts > 0 and (due is null or due <= today). `FORCE_REVIEW_DAYS` applies only when
   `due` is null; it no longer cuts a scheduled interval short, so 105- and 180-day intervals play out.
 - Expert rule (the older app's, made honest): when a quiz on a concept with attempts >= 1 before this
   quiz is passed and mastery after is >= `EXPERT_MASTERY`, interval = max(interval, `EXPERT_MIN_INTERVAL_DAYS`).
-  The review still happens; it is just pushed out.
+  The review still happens; it is just pushed out. (final) Not when the learner said the quiz felt
+  "hard": the ease still drops and the interval grows the ordinary way.
 - Same-day guard unchanged. `update_etta2` also returns nothing new; `quizflow` maintains `recent`
   and `completed_on` (first date the concept is completed with attempts > 0).
 - Retry limit: at most `RETRIES_PER_DAY` retry quizzes per concept per local day (`E_RETRY_LIMIT`,
-  fix: "come back tomorrow for the short review").
+  fix: "come back tomorrow for the short review"). (final) The row keeps `"retries": {"date","n"}`,
+  maintained by the quiz flow (restored on amend); it decides the limit, since `recent` keeps only the
+  newest quizzes.
 
-### 2.3 Session building (etta2)
+### 2.3 Session building
 Minutes: review `REVIEW_MINUTES`; review with `refresh` true (last quiz on it was not a pass)
 `REFRESH_MINUTES`; `relearn` (mastery < `BAND_LOW`: re-teach from the recorded mistakes, then quiz)
 `RELEARN_MINUTES`; new concept `NEW_MINUTES`; `continue` with the lesson already done `QUIZ_MINUTES`.
@@ -159,13 +178,22 @@ due - sized by the rules above), `finished` (everything completed, nothing due).
 `build(..., domain=D)` / `next_up(..., domain=D)`: restrict NEW candidates to subject D (reviews unchanged).
 
 `struggling()`: flag when the window holds `STRUGGLE_MIN_ANSWERS` or more answers, mastery <
-`STRUGGLE_MAX_MASTERY` and streak == 0 (exact profile: `STRUGGLE_MIN_ANSWERS_EXACT`).
+`STRUGGLE_MAX_MASTERY` and streak == 0 ~~(exact profile: `STRUGGLE_MIN_ANSWERS_EXACT`)~~.
 `resume(state, cur, today, profile) -> dict|None`: the thing to pick up, in this order: a pending quiz;
 the most recent lesson started or done with no recorded quiz; the most recently quizzed concept that is
 not completed (reason says whether a retry is still available today). `{"id","title","reason"}`.
 
-Curriculum upgrades: a concept with attempts > 0 is never shown as locked in either profile, whatever
-prerequisites a newer curriculum adds; unknown ids in state are kept and ignored.
+Curriculum upgrades: a concept ~~with attempts > 0~~ the learner has started (attempts > 0, or a lesson
+begun: any recorded activity, final) is never shown as locked ~~in either profile~~, whatever
+prerequisites a newer curriculum adds, and a begun lesson stays a "continue" candidate; unknown ids in
+state are kept and ignored.
+
+(final) Continue items: the throttles (half the goal for reviews, consolidation, catch-up) limit NEW
+concepts only. The first lesson begun and not yet quizzed always keeps its slot, in every mode, its
+minutes set aside before the reviews and priced like a review that has waited, so the plan may run to
+goal + `NEW_MINUTES` (property (d) still holds). `next_up` is never null while the learner has something
+to do: after today's plan it names an open retry, else the not-yet-held concept that comes back soonest
+(`"kind": "relearn"|"review"`, `"on": date`).
 
 ## 3. Quiz flow, grading
 
@@ -213,7 +241,13 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   ease - `MILESTONE_EASE_DOWN` (floored) and due = tomorrow; `attempts` unchanged; one award of
   `MILESTONE_XP`; `state["milestones"] = {"last": date, "count": n}`.
   The stored quiz record keeps every touched concept's before/after row so `amend` works.
-- Under the `exact` profile both kinds are refused (`E_NOT_IN_PROFILE`).
+- ~~Under the `exact` profile both kinds are refused (`E_NOT_IN_PROFILE`).~~
+- (final) The stored plan never vanishes silently: `quiz status` reports it (`pending: true`,
+  `phase: "planned"`, `quiz_id: null`, `plan: {kind, date, concepts}`, `stale: true` once its day has
+  passed). Any other `quiz new` replaces it and says so (`plan_replaced` and a warning); a second
+  `quiz plan` that chooses differently also reports `plan_replaced`. Replacing rather than refusing:
+  the plan is the engine's choice for today and `quiz plan` can always make it again, while a refusal
+  would block a quiz the day's plan may itself ask for.
 
 ### 3.5 Placement and test-out
 - Placement may be taken later: `quiz new --kind placement` is allowed when placement was skipped or
@@ -236,13 +270,13 @@ something they never learned. The lesson brief already names unverified prerequi
 struggle detour points at them, but only after the learner has failed. Fix: check just in time.
 - New quiz kind `check` (`QUIZ_KINDS["check"]`, six questions, at most `CHECK_TRANSFER_MAX` transfer
   questions). Allowed only on a concept with attempts == 0 that is seeded (placed or credited);
-  `E_NOT_PLACED` otherwise, fix "use --kind standard". Refused under the exact profile.
+  `E_NOT_PLACED` otherwise, fix "use --kind standard". ~~Refused under the exact profile.~~
 - Recorded like a first standard quiz on that concept (window, mastery, `update_etta2`, mistakes,
   `recent`, `completed_on`, review XP). Six answers meet `MIN_EVIDENCE_ROWS`, so 6/6 and 5/6 hold the
   concept and 4/6 or worse does not: then whatever builds on it and has not been started is locked
   again until it is learned, and `say` explains that plainly ("you'll want X first; here's why").
   Something the learner has already started is never locked (2.3).
-- Session (etta2): when a NEW item C in the sitting has a direct prerequisite P with attempts == 0
+- Session: when a NEW item C in the sitting has a direct prerequisite P with attempts == 0
   and seeded, insert `{"kind": "check", "id": P, "for": C}` immediately before C, estimated at
   `REVIEW_MINUTES`, counted in the review half; at most `CHECKS_PER_SESSION` per sitting (the one
   for the first such C). No checks for concepts nothing in today's plan builds on.
@@ -293,10 +327,10 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   files and any file newer than the snapshot.
 - Every command that deletes a file reports it in `"removed"` (bridged sandboxes copy `dirty` back and
   delete `removed`).
-- `import-astrolabe PATH`: also accepts the older app's JSON export; attempts = max(1, ceil(count/10))
+- ~~`import-astrolabe PATH`: also accepts the older app's JSON export; attempts = max(1, ceil(count/10))
   and streak capped at `EASY_STREAK - 1` (the app counted answers, the plugin counts quizzes); carries
-  XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.
-- `import-etta PATH` (new): the newer app's SQLite database or export file, mapped through
+  XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.~~
+- ~~`import-etta PATH` (new): the newer app's SQLite database or export file, mapped through
   `data/import/etta_v1_map.json`. Map rows are `same`, `covered` or `added`. A `same` or `added` row
   carries the newer concept's standing to its plugin concept(s); a `covered` row carries it only when it
   names exactly one plugin concept, because "these concepts teach that topic" is not "knowing that topic
@@ -305,12 +339,12 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   mastery wins. Rows not carried are listed in the dry run as "partly matched - test out instead". XP,
   streak and pace settings are carried; the dry run reports mapped, unmapped, partly matched and skipped
   counts. Map keys are newer-app ids (some look like plugin ids but name different concepts). Read the newer app's
-  `schema.sql` and export command for the real shapes.
+  `schema.sql` and export command for the real shapes.~~
 - Export bundles carry what a learner needs to continue on another device, not only the state: quiz
   records (so review and amend still work), lesson notes, project feedback and the history the dashboard
   reads. One file, bounded size, old bundles still import, import stays a dry run unless `--apply`.
 - Command line: `session --domain D`; `quiz plan --kind mixed|milestone`; `quiz new --kind mixed|milestone`;
-  `set route full|direct`; `badges`; `import-etta`; `status` adds `resume`, `milestone`, `badges_new`;
+  `set route full|direct`; `badges`; ~~`import-etta`~~; `status` adds `resume`, `milestone`, `badges_new`;
   `outline` shows mastery %, kind and "builds on"; `doctor` reports the curriculum id/version and counts.
 
 ## 7. Charts
@@ -344,7 +378,7 @@ checked against `constants.py` by a test). Then add, briefly and in the right pl
 14. Stopping: suggest a break when `break_suggested` is true; an occasional short "did you know" tied to
     the learner's interests.
 15. Projects: feedback names the earlier concepts used, lists corrections and next steps.
-16. Importing from either desktop app (quit the app first; the database may have `-wal`/`-shm` files).
+16. ~~Importing from either desktop app (quit the app first; the database may have `-wal`/`-shm` files).~~
 17. Chart labels are plain text.
 18. Checking placed concepts (3.6): offer the six-question check before a lesson that builds on a placed
     concept, as a quick measurement, not a lesson; act on the result; the learner may skip it (the

@@ -223,7 +223,6 @@ def probe(home):
 def new_state(settings, learner, now):
     """A blank learner state. `settings` and `learner` override the defaults key by key."""
     merged_settings = {
-        "engine_profile": constants.DEFAULT_PROFILE,
         "daily_goal_minutes": constants.GOAL_DEFAULT,
         "new_concepts_per_session": constants.NEW_PER_SESSION_DEFAULT,
         "days_per_week": constants.DAYS_PER_WEEK_DEFAULT,

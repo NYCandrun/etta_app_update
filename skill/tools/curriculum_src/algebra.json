@@ -2,7 +2,7 @@
   "domain": "algebra",
   "display_name": "Algebra",
   "phase": 1,
-  "description": "Foundation of mathematical reasoning. Covers the real number system, variables, equations, inequalities, polynomials, rational and radical expressions, quadratics, and an introduction to functions.",
+  "description": "Foundation of mathematical reasoning. Covers the real number system, variables, equations, inequalities, polynomials, rational and radical expressions, the Pythagorean theorem and distance, functions, quadratics, and complex numbers.",
   "prerequisites": [],
   "modules": [
     {
@@ -67,18 +67,18 @@
         },
         {
           "id": "alg_004",
-          "title": "Properties of Integer Exponents",
+          "title": "Integer Exponents and Scientific Notation",
           "prerequisites": [
             "alg_002"
           ],
           "learning_objectives": [
             "Evaluate expressions with positive, negative, and zero exponents",
-            "Apply the product rule, quotient rule, and power rule for integer exponents",
+            "Explain why a⁰ = 1 and a⁻ⁿ = 1/aⁿ for a ≠ 0 from the pattern of repeated division, and distinguish −aⁿ from (−a)ⁿ",
             "Convert between standard notation and scientific notation"
           ],
           "error_patterns": [
             "confuses_negative_exponent_with_negative_base",
-            "multiplies_exponents_when_using_product_rule_instead_of_adding",
+            "evaluates_negative_a_squared_as_the_square_of_negative_a",
             "thinks_zero_exponent_equals_zero",
             "misplaces_decimal_in_scientific_notation_conversion"
           ],
@@ -86,7 +86,7 @@
         },
         {
           "id": "alg_005",
-          "title": "Operations with Signed Numbers",
+          "title": "Signed Numbers, Fractions, and Percents",
           "prerequisites": [
             "alg_001",
             "alg_003"
@@ -94,13 +94,14 @@
           "learning_objectives": [
             "Add, subtract, multiply, and divide positive and negative rational numbers",
             "Apply the rules of signs in multi-step calculations",
-            "Evaluate expressions involving combinations of signed-number operations"
+            "Convert between fractions, decimals, and percents, and compute a percent increase or decrease"
           ],
           "error_patterns": [
             "drops_negative_sign_in_subtraction_of_negative",
             "thinks_negative_times_negative_is_negative",
             "adds_magnitudes_instead_of_subtracting_when_signs_differ",
-            "loses_track_of_sign_in_chain_of_multiplications"
+            "loses_track_of_sign_in_chain_of_multiplications",
+            "divides_by_the_new_value_instead_of_the_original_when_computing_percent_change"
           ],
           "difficulty_tier": 1
         }
@@ -171,19 +172,19 @@
         },
         {
           "id": "alg_009",
-          "title": "Evaluating and Simplifying Formulas",
+          "title": "Evaluating Formulas with Units",
           "prerequisites": [
             "alg_008"
           ],
           "learning_objectives": [
             "Evaluate common formulas (area, perimeter, temperature conversion) for given inputs",
-            "Rearrange simple formulas to solve for a specified variable",
-            "Identify domain restrictions on formulas involving division or square roots"
+            "Convert inputs to consistent units before substituting them into a formula",
+            "Report the result of a formula with the correct units, such as square units for area and cubic units for volume"
           ],
           "error_patterns": [
             "substitutes_values_into_wrong_variables_in_formula",
-            "applies_inverse_operations_in_wrong_order_when_rearranging",
-            "forgets_domain_restriction_for_denominator_equal_to_zero",
+            "substitutes_inputs_in_mixed_units_without_converting",
+            "reports_area_or_volume_in_linear_units",
             "confuses_area_and_perimeter_formulas"
           ],
           "difficulty_tier": 1
@@ -387,18 +388,18 @@
           "id": "alg_019",
           "title": "The Coordinate Plane",
           "prerequisites": [
-            "alg_001"
+            "alg_003"
           ],
           "learning_objectives": [
             "Plot and identify ordered pairs in all four quadrants",
-            "Calculate the distance between two points using the distance formula",
-            "Find the midpoint of a line segment given its endpoints"
+            "Determine the quadrant or axis on which a point lies from the signs of its coordinates",
+            "Find the distance between two points that lie on the same horizontal or vertical line"
           ],
           "error_patterns": [
             "reverses_x_and_y_coordinates_when_plotting",
-            "forgets_to_square_differences_in_distance_formula",
-            "subtracts_coordinates_instead_of_averaging_for_midpoint",
-            "places_point_in_wrong_quadrant_due_to_sign_error"
+            "places_point_in_wrong_quadrant_due_to_sign_error",
+            "places_a_point_with_a_zero_coordinate_in_a_quadrant_instead_of_on_an_axis",
+            "subtracts_the_shared_coordinate_when_finding_a_horizontal_or_vertical_distance"
           ],
           "difficulty_tier": 1
         },
@@ -418,7 +419,7 @@
             "swaps_x_and_y_differences_in_slope_formula",
             "subtracts_coordinates_in_inconsistent_order",
             "confuses_zero_slope_with_undefined_slope",
-            "interprets_negative_slope_as_decreasing_from_left_to_right_incorrectly"
+            "thinks_negative_slope_means_line_rises_from_left_to_right"
           ],
           "difficulty_tier": 1
         },
@@ -663,7 +664,7 @@
           ],
           "error_patterns": [
             "multiplies_only_matching_position_terms_instead_of_all_pairs",
-            "adds_exponents_of_coefficients_but_forgets_to_multiply_coefficients",
+            "adds_coefficients_instead_of_multiplying_when_multiplying_monomials",
             "omits_middle_terms_in_foil_keeping_only_first_and_last",
             "forgets_to_combine_like_terms_after_distribution"
           ],
@@ -791,6 +792,25 @@
             "factors_correctly_but_loses_gcf_in_final_answer"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "alg_047",
+          "title": "Solving Quadratics by Factoring",
+          "prerequisites": [
+            "alg_038"
+          ],
+          "learning_objectives": [
+            "Apply the zero-product property to solve factored quadratic equations",
+            "Factor and solve quadratic equations of the form ax² + bx + c = 0",
+            "Solve equations reducible to quadratic form by factoring"
+          ],
+          "error_patterns": [
+            "sets_each_factor_equal_to_constant_instead_of_zero",
+            "divides_both_sides_by_x_losing_x_equals_zero_solution",
+            "forgets_to_set_equation_to_zero_before_factoring",
+            "applies_zero_product_property_to_sum_instead_of_product"
+          ],
+          "difficulty_tier": 2
         }
       ]
     },
@@ -808,11 +828,11 @@
           "learning_objectives": [
             "Identify values of the variable that make a rational expression undefined",
             "Simplify rational expressions by factoring and cancelling common factors",
-            "Distinguish between legitimate cancellation and common errors"
+            "Recognize opposite factors such as (a − b) and (b − a) and simplify their quotient to −1"
           ],
           "error_patterns": [
-            "cancels_individual_terms_instead_of_common_factors",
             "cancels_additive_terms_across_numerator_and_denominator",
+            "treats_a_minus_b_over_b_minus_a_as_1_instead_of_negative_1",
             "forgets_to_state_domain_restrictions_after_cancelling",
             "factors_incorrectly_before_cancelling"
           ],
@@ -827,12 +847,12 @@
           "learning_objectives": [
             "Multiply rational expressions by factoring, cancelling, and then multiplying",
             "Divide rational expressions by multiplying by the reciprocal",
-            "Simplify complex fractions involving polynomial expressions"
+            "State the values excluded from the domain of a product or quotient, including those that make the divisor zero"
           ],
           "error_patterns": [
             "cross_multiplies_instead_of_multiplying_straight_across",
             "forgets_to_flip_second_fraction_when_dividing",
-            "cancels_factors_across_addition_in_complex_fraction",
+            "forgets_values_that_make_the_divisor_zero_when_stating_restrictions",
             "multiplies_before_factoring_missing_cancellation_opportunities"
           ],
           "difficulty_tier": 2
@@ -844,15 +864,16 @@
             "alg_040"
           ],
           "learning_objectives": [
-            "Find the least common denominator (LCD) of two rational expressions",
-            "Add and subtract rational expressions with unlike denominators",
-            "Simplify the result of addition or subtraction by factoring"
+            "Find the least common denominator (LCD) of two or more rational expressions",
+            "Add and subtract rational expressions with unlike denominators and simplify the result by factoring",
+            "Simplify complex fractions whose numerator or denominator is a sum of rational expressions"
           ],
           "error_patterns": [
             "adds_numerators_and_denominators_separately",
             "multiplies_only_numerator_by_lcd_adjustment_not_denominator",
             "uses_product_of_denominators_instead_of_lcd",
-            "forgets_to_distribute_negative_when_subtracting_rational_expressions"
+            "forgets_to_distribute_negative_when_subtracting_rational_expressions",
+            "cancels_factors_across_addition_in_complex_fraction"
           ],
           "difficulty_tier": 2
         },
@@ -916,7 +937,7 @@
             "adds_unlike_radicals_by_combining_radicands",
             "multiplies_radical_by_adding_radicands_instead_of_multiplying",
             "forgets_to_simplify_radical_after_multiplication",
-            "combines_sqrt_2_and_sqrt_3_as_sqrt_5"
+            "multiplies_the_coefficient_into_the_radicand"
           ],
           "difficulty_tier": 2
         },
@@ -924,7 +945,8 @@
           "id": "alg_045",
           "title": "Rationalizing Denominators",
           "prerequisites": [
-            "alg_044"
+            "alg_044",
+            "alg_033"
           ],
           "learning_objectives": [
             "Rationalize a denominator containing a single radical term",
@@ -943,7 +965,8 @@
           "id": "alg_046",
           "title": "Solving Radical Equations",
           "prerequisites": [
-            "alg_045"
+            "alg_045",
+            "alg_047"
           ],
           "learning_objectives": [
             "Solve equations containing one or two radical terms by isolating and squaring",
@@ -961,29 +984,163 @@
       ]
     },
     {
-      "id": "alg_m11",
-      "title": "Quadratic Equations",
+      "id": "alg_m15",
+      "title": "The Pythagorean Theorem and Distance",
       "order": 11,
       "concepts": [
         {
-          "id": "alg_047",
-          "title": "Solving Quadratics by Factoring",
+          "id": "alg_060",
+          "title": "The Pythagorean Theorem and Similar Triangles",
           "prerequisites": [
-            "alg_038"
+            "alg_043",
+            "alg_014",
+            "alg_009"
           ],
           "learning_objectives": [
-            "Apply the zero-product property to solve factored quadratic equations",
-            "Factor and solve quadratic equations of the form ax² + bx + c = 0",
-            "Solve equations reducible to quadratic form by factoring"
+            "Find a missing side of a right triangle with the Pythagorean theorem, in simplest radical form, and use it to compute the triangle's perimeter and area",
+            "Use the converse of the Pythagorean theorem to decide whether three side lengths form a right triangle",
+            "Show that right triangles with an equal acute angle are similar, and use the equal ratios of their corresponding sides to find unknown lengths"
           ],
           "error_patterns": [
-            "sets_each_factor_equal_to_constant_instead_of_zero",
-            "divides_both_sides_by_x_losing_x_equals_zero_solution",
-            "forgets_to_set_equation_to_zero_before_factoring",
-            "applies_zero_product_property_to_sum_instead_of_product"
+            "adds_the_squares_when_solving_for_a_missing_leg_instead_of_subtracting",
+            "writes_the_square_root_of_a_squared_plus_b_squared_as_a_plus_b",
+            "tests_the_converse_without_using_the_longest_side_as_c",
+            "pairs_non_corresponding_sides_in_similar_triangle_ratios"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "alg_061",
+          "title": "The Distance and Midpoint Formulas",
+          "prerequisites": [
+            "alg_060",
+            "alg_019"
+          ],
+          "learning_objectives": [
+            "Derive the distance formula from the Pythagorean theorem and use it to find the distance between two points",
+            "Find the midpoint of a segment, or a missing endpoint given the midpoint and the other endpoint",
+            "Use the distance formula and the converse of the Pythagorean theorem to classify a triangle given by its vertices as isosceles, equilateral, or right"
+          ],
+          "error_patterns": [
+            "forgets_to_square_differences_in_distance_formula",
+            "subtracts_coordinates_instead_of_averaging_for_midpoint",
+            "pairs_an_x_coordinate_with_a_y_coordinate_in_one_difference",
+            "averages_the_known_endpoint_with_the_midpoint_to_find_the_missing_endpoint"
+          ],
+          "difficulty_tier": 1
+        }
+      ]
+    },
+    {
+      "id": "alg_m12",
+      "title": "Functions",
+      "order": 12,
+      "concepts": [
+        {
+          "id": "alg_052",
+          "title": "Function Notation and Evaluation",
+          "prerequisites": [
+            "alg_006",
+            "alg_021"
+          ],
+          "learning_objectives": [
+            "Determine whether a relation is a function using the vertical line test",
+            "Evaluate functions using function notation f(x)",
+            "Interpret function notation in applied contexts"
+          ],
+          "error_patterns": [
+            "interprets_f_of_x_as_f_times_x",
+            "applies_horizontal_line_test_instead_of_vertical_line_test",
+            "evaluates_f_of_3_by_replacing_only_first_x_occurrence",
+            "confuses_f_of_a_plus_b_with_f_of_a_plus_f_of_b"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "alg_053",
+          "title": "Domain and Range",
+          "prerequisites": [
+            "alg_052",
+            "alg_043"
+          ],
+          "learning_objectives": [
+            "Determine the domain and range of a function from its equation",
+            "Identify domain restrictions from denominators and even roots",
+            "Express domain and range in interval notation"
+          ],
+          "error_patterns": [
+            "includes_values_that_make_denominator_zero_in_domain",
+            "allows_negative_radicand_under_even_root_in_domain",
+            "confuses_domain_with_range",
+            "writes_interval_notation_with_brackets_reversed"
           ],
           "difficulty_tier": 2
         },
+        {
+          "id": "alg_054",
+          "title": "Function Operations and Composition",
+          "prerequisites": [
+            "alg_053"
+          ],
+          "learning_objectives": [
+            "Compute the sum, difference, product, and quotient of two functions",
+            "Evaluate and simplify the composition of two functions (f ∘ g)(x)",
+            "Determine the domain of a composite function"
+          ],
+          "error_patterns": [
+            "computes_f_of_g_as_f_times_g_instead_of_substituting",
+            "evaluates_composition_in_wrong_order_f_of_g_vs_g_of_f",
+            "forgets_to_restrict_domain_of_composite_function",
+            "distributes_function_operation_over_composition"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "alg_056",
+          "title": "Transformations of Functions",
+          "prerequisites": [
+            "alg_053"
+          ],
+          "learning_objectives": [
+            "Identify and apply vertical and horizontal shifts to function graphs",
+            "Identify and apply reflections across the x-axis and y-axis",
+            "Identify and apply vertical and horizontal stretches and compressions"
+          ],
+          "error_patterns": [
+            "shifts_graph_right_for_f_of_x_plus_h_instead_of_left",
+            "confuses_vertical_stretch_with_horizontal_stretch",
+            "applies_horizontal_stretch_factor_instead_of_its_reciprocal",
+            "reflects_across_wrong_axis_for_negative_sign_placement"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "alg_055",
+          "title": "Inverse Functions",
+          "prerequisites": [
+            "alg_054"
+          ],
+          "learning_objectives": [
+            "Determine whether a function is one-to-one using the horizontal line test",
+            "Find the inverse of a one-to-one function algebraically and verify it by showing f(f⁻¹(x)) = x and f⁻¹(f(x)) = x",
+            "Graph f⁻¹ by reflecting the graph of f in the line y = x, and state its domain and range from the range and domain of f"
+          ],
+          "error_patterns": [
+            "computes_inverse_as_reciprocal_one_over_f_instead_of_swapping_x_and_y",
+            "forgets_to_swap_x_and_y_before_solving_for_inverse",
+            "applies_vertical_line_test_instead_of_horizontal_for_one_to_one",
+            "fails_to_restrict_domain_when_original_function_is_not_one_to_one",
+            "reflects_the_graph_across_an_axis_instead_of_the_line_y_equals_x"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "alg_m11",
+      "title": "Quadratic Equations",
+      "order": 13,
+      "concepts": [
         {
           "id": "alg_048",
           "title": "Completing the Square",
@@ -1013,7 +1170,7 @@
           ],
           "learning_objectives": [
             "Apply the quadratic formula to solve any quadratic equation",
-            "Use the discriminant to determine the number and type of solutions",
+            "Use the discriminant to determine whether a quadratic equation has two, one, or no real solutions",
             "Select the most efficient method for solving a given quadratic equation"
           ],
           "error_patterns": [
@@ -1049,7 +1206,8 @@
           "title": "Graphing Quadratic Functions",
           "prerequisites": [
             "alg_048",
-            "alg_049"
+            "alg_049",
+            "alg_056"
           ],
           "learning_objectives": [
             "Identify the vertex, axis of symmetry, and direction of opening of a parabola",
@@ -1086,112 +1244,9 @@
       ]
     },
     {
-      "id": "alg_m12",
-      "title": "Functions",
-      "order": 12,
-      "concepts": [
-        {
-          "id": "alg_052",
-          "title": "Function Notation and Evaluation",
-          "prerequisites": [
-            "alg_006",
-            "alg_021"
-          ],
-          "learning_objectives": [
-            "Determine whether a relation is a function using the vertical line test",
-            "Evaluate functions using function notation f(x)",
-            "Interpret function notation in applied contexts"
-          ],
-          "error_patterns": [
-            "interprets_f_of_x_as_f_times_x",
-            "applies_horizontal_line_test_instead_of_vertical_line_test",
-            "evaluates_f_of_3_by_replacing_only_first_x_occurrence",
-            "confuses_f_of_a_plus_b_with_f_of_a_plus_f_of_b"
-          ],
-          "difficulty_tier": 1
-        },
-        {
-          "id": "alg_053",
-          "title": "Domain and Range",
-          "prerequisites": [
-            "alg_052"
-          ],
-          "learning_objectives": [
-            "Determine the domain and range of a function from its equation",
-            "Identify domain restrictions from denominators and even roots",
-            "Express domain and range in interval notation"
-          ],
-          "error_patterns": [
-            "includes_values_that_make_denominator_zero_in_domain",
-            "allows_negative_radicand_under_even_root_in_domain",
-            "confuses_domain_with_range",
-            "writes_interval_notation_with_brackets_reversed"
-          ],
-          "difficulty_tier": 2
-        },
-        {
-          "id": "alg_054",
-          "title": "Function Operations and Composition",
-          "prerequisites": [
-            "alg_053"
-          ],
-          "learning_objectives": [
-            "Compute the sum, difference, product, and quotient of two functions",
-            "Evaluate and simplify the composition of two functions (f ∘ g)(x)",
-            "Determine the domain of a composite function"
-          ],
-          "error_patterns": [
-            "computes_f_of_g_as_f_times_g_instead_of_substituting",
-            "evaluates_composition_in_wrong_order_f_of_g_vs_g_of_f",
-            "forgets_to_restrict_domain_of_composite_function",
-            "distributes_function_operation_over_composition"
-          ],
-          "difficulty_tier": 2
-        },
-        {
-          "id": "alg_055",
-          "title": "Inverse Functions",
-          "prerequisites": [
-            "alg_054"
-          ],
-          "learning_objectives": [
-            "Determine whether a function is one-to-one using the horizontal line test",
-            "Find the inverse of a one-to-one function algebraically",
-            "Verify that two functions are inverses by showing f(f⁻¹(x)) = x and f⁻¹(f(x)) = x"
-          ],
-          "error_patterns": [
-            "computes_inverse_as_reciprocal_one_over_f_instead_of_swapping_x_and_y",
-            "forgets_to_swap_x_and_y_before_solving_for_inverse",
-            "applies_vertical_line_test_instead_of_horizontal_for_one_to_one",
-            "fails_to_restrict_domain_when_original_function_is_not_one_to_one"
-          ],
-          "difficulty_tier": 3
-        },
-        {
-          "id": "alg_056",
-          "title": "Transformations of Functions",
-          "prerequisites": [
-            "alg_053"
-          ],
-          "learning_objectives": [
-            "Identify and apply vertical and horizontal shifts to function graphs",
-            "Identify and apply reflections across the x-axis and y-axis",
-            "Identify and apply vertical and horizontal stretches and compressions"
-          ],
-          "error_patterns": [
-            "shifts_graph_right_for_f_of_x_plus_h_instead_of_left",
-            "confuses_vertical_stretch_with_horizontal_stretch",
-            "applies_horizontal_shift_in_wrong_direction_due_to_sign",
-            "reflects_across_wrong_axis_for_negative_sign_placement"
-          ],
-          "difficulty_tier": 2
-        }
-      ]
-    },
-    {
       "id": "alg_m13",
       "title": "Mathematical Proof",
-      "order": 13,
+      "order": 14,
       "concepts": [
         {
           "id": "alg_058",
@@ -1218,30 +1273,29 @@
     {
       "id": "alg_m14",
       "title": "Capstone",
-      "order": 14,
+      "order": 15,
       "concepts": [
         {
           "id": "alg_059",
           "title": "Algebra Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "alg_005",
-            "alg_009",
-            "alg_014",
+            "alg_013",
             "alg_018",
             "alg_023",
+            "alg_027",
             "alg_028",
-            "alg_033",
-            "alg_038",
             "alg_042",
             "alg_046",
+            "alg_061",
+            "alg_055",
+            "alg_057",
             "alg_051",
-            "alg_056",
             "alg_058"
           ],
           "learning_objectives": [
-            "Model an unfamiliar multi-step problem with a linear, quadratic, rational, or radical equation, an inequality, a system, or a function, and justify the choice of model",
-            "Combine factoring, substitution or elimination, the quadratic formula, and operations on rational and radical expressions to carry a multi-step solution to completion",
+            "Model an unfamiliar multi-step problem with a linear, quadratic, rational, or radical equation, an inequality, a system, a function and its inverse, or a right-triangle or coordinate-distance relationship, and justify the choice of model",
+            "Combine factoring, substitution or elimination, the quadratic formula with real or complex roots, and operations on rational and radical expressions to carry a multi-step solution to completion, proving any general pattern found along the way by induction",
             "Check each candidate solution in the original problem and against a graph of the model, reject extraneous or out-of-domain values, and interpret the result in context"
           ],
           "error_patterns": [
@@ -1261,7 +1315,7 @@
       "title": "Derive the Quadratic Formula",
       "description": "Starting from the general quadratic equation ax² + bx + c = 0, derive the quadratic formula by completing the square. Explain each step and justify why the discriminant determines the nature of the solutions.",
       "required_concepts": [
-        "alg_045",
+        "alg_043",
         "alg_048",
         "alg_049"
       ],
@@ -1289,10 +1343,11 @@
     {
       "id": "alg_proj_03",
       "title": "Cryptography with Function Composition",
-      "description": "Design a simple substitution cipher using function composition. Create an encoding function and its inverse decoding function, then prove they are true inverses.",
+      "description": "Design a cipher that turns letters into numbers (A = 1, B = 2, …, Z = 26) and encodes each number with a composition of invertible real-valued functions, such as a linear function followed by cubing, with no wrap-around. Find the decoding function as the inverse of the composition, prove by composing the two that decoding undoes encoding, and use it to decode a short message.",
       "required_concepts": [
         "alg_054",
-        "alg_055"
+        "alg_055",
+        "alg_043"
       ],
       "learning_objectives": [
         "Model a real-world encoding process as a function",
@@ -1303,16 +1358,16 @@
     {
       "id": "alg_proj_04",
       "title": "Projectile Motion Investigation",
-      "description": "Analyze the trajectory of a launched projectile. Derive the height function from given initial conditions, find maximum height, time of flight, and range. Present results with graphs and interpretations.",
+      "description": "A ball is launched from a height of h₀ metres with an upward speed of v₀ metres per second while moving horizontally at a constant u metres per second, so its height after t seconds is h(t) = −4.9t² + v₀t + h₀. For given h₀, v₀ and u, find the maximum height and when it occurs, the time of flight, and the horizontal distance travelled (u times the time of flight). Present a graph of h(t) annotated with these features and interpret each one in context.",
       "required_concepts": [
         "alg_050",
         "alg_051",
-        "alg_019"
+        "alg_052"
       ],
       "learning_objectives": [
-        "Model a physical scenario with a quadratic function",
-        "Calculate vertex coordinates and interpret them as max height and optimal time",
-        "Graph the trajectory and annotate key features"
+        "Build the height function for given launch conditions and interpret its coefficients",
+        "Calculate the vertex and interpret it as the maximum height and the time it is reached",
+        "Find the time of flight from a root of h(t) and use it to compute the horizontal distance travelled"
       ]
     }
   ]

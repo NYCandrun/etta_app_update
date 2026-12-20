@@ -12,7 +12,10 @@ learner does not have to begin at the first page of algebra.
           ladder; it seeds the probe, everything the probe depends on, and its
           own `seed_modules` if it lists any.
 A step may list `except`: concepts inside its modules that its probe gives no
-evidence for; they are not seeded.
+evidence for; they are not seeded. A concept no probe vouches for is never
+placed, whatever the score: when the learner's start is one, the result says so
+("Placement does not test ..., so we'll start there") and carries
+"start_untested": true.
 
 Placement normally runs once, at the start. A learner who skipped it (or whose
 record came from an import) may take it later: it then only adds seeds, to
@@ -112,13 +115,16 @@ def apply_result(home, state, cur, results, now):
     saved = store.commit(home, state, "placement", dict(record), now)
 
     start, check = _first_step(state, cur, today)
+    untested = bool(seeded and start is not None and start["id"] not in _tested(cur, plan))
     say = "You answered %d of %d placement questions correctly." % (len(passed), len(probe_ids))
     if seeded:
         say += (" %d %sconcepts are marked as placed (not yet verified by a quiz)."
                 % (seeded, "more " if late else "earlier "))
-    say += _start_sentence(cur, start, from_the_top=not seeded and not late)
+    say += _start_sentence(cur, start, from_the_top=not seeded and not late, untested=untested)
     out = {"correct": len(passed), "total": len(probe_ids), "rung": rung, "seeded": seeded,
            "start": start, "say": say, "dirty": saved["dirty"]}
+    if untested:
+        out["start_untested"] = True
     if check is not None:
         out["check"] = check
         out["say"] += (" First, a quick %d-question check of %s, which placement counted as known."
@@ -227,6 +233,14 @@ def _seeds_for(cur, step):
     return seeds
 
 
+def _tested(cur, plan):
+    """Every concept some probe vouches for, at any score."""
+    found = set()
+    for step in plan["ladder"] + plan["side"]:
+        found.update(_seeds_for(cur, step))
+    return found
+
+
 def _seed(state, cur, seeds, today):
     """Mark the concepts in `seeds` the learner has not started and that are not yet placed.
     Returns how many were marked."""
@@ -257,12 +271,14 @@ def _untouched(row):
     return _unplaced(row) and not row.get("lesson_started") and not row.get("lesson_done")
 
 
-def _start_sentence(cur, start, from_the_top):
+def _start_sentence(cur, start, from_the_top, untested=False):
     if start is None:
         return ""
     domain_title = start["domain"]
     for entry in cur.domains():
         if entry["domain"] == start["domain"]:
             domain_title = entry["display_name"]
+    if untested:
+        return " Placement does not test %s, so we'll start there (in %s)." % (start["title"], domain_title)
     opening = " We'll start from the beginning with" if from_the_top else " We'll start you at"
     return "%s %s in %s." % (opening, start["title"], domain_title)

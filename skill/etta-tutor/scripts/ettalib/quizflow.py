@@ -41,7 +41,6 @@ TITLES = {"placement": "Placement check", "mixed": "Mixed review", "milestone": 
 PLACEMENT_NAME = "placement"
 PLACEMENT_TITLE = TITLES["placement"]
 SHEET_KINDS = ("mixed", "milestone")             # one sheet across several planned concepts
-ETTA2_ONLY = ("mixed", "milestone", "check")     # refused under the "exact" profile
 QUIZ_XP_KINDS = ("standard", "review", "retry", "testout")   # QUIZ_XP, once per concept
 REVIEW_XP_KINDS = ("review", "mixed", "check")   # review XP when passed, once per concept per day
 UNLOCKED_SAID_MAX = 5        # names `say` lists; the reply's lists are complete
@@ -55,8 +54,9 @@ MISTAKE_NOTE_MAX_CHARS = 200
 # these back as they stood before the quiz and grades it again.
 SCHEDULE_FIELDS = ("mastery", "window", "ease", "interval", "due", "streak",
                    "attempts", "last_attempt", "last_correct")
-# Kept by the quiz flow since part 2; a record made before then has neither.
-TRACKING_FIELDS = ("recent", "completed_on")
+# Kept by the quiz flow since part 2 ("retries" since the final release); a record
+# made before then lacks them.
+TRACKING_FIELDS = ("recent", "completed_on", "retries")
 
 INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is "
                 "wrong or the learner's answer is equivalent, override it. Score each to_judge item. "
@@ -77,31 +77,46 @@ def plan(home, state, cur, kind, now):
     if kind not in SHEET_KINDS:
         raise EttaError("E_BAD_KIND", "Only %s sheets are planned, not %r." % (" and ".join(SHEET_KINDS), kind),
                         "quiz plan --kind mixed, or quiz plan --kind milestone.")
-    _refuse_outside_profile(state, kind)
     today = clock.today(state.get("settings"), now)
     old = _live_or_expired(home, now)
-    profile = _profile(state)
     if kind == "mixed":
-        chosen = _mixed_concepts(state, cur, today, profile)
+        chosen = _mixed_concepts(state, cur, today)
     else:
-        chosen = _milestone_concepts(state, cur, today, profile)
+        chosen = _milestone_concepts(state, cur, today)
 
     dirty, removed = [], []
     if old is not None:
         saved = _log_dropped(home, state, old, "quiz_expired", now)
         dirty, removed = saved["dirty"], saved["removed"]
+    earlier = _held_plan(home)
     stored = {"quiz_id": None, "plan": {"kind": kind, "date": today.isoformat(),
                                         "concepts": chosen, "made_at": clock.iso(now)}}
     dirty.append(store.write_pending(home, stored))
-    return {"kind": kind, "title": TITLES[kind], "date": today.isoformat(),
-            "concepts": [_planned_concept(state, cur, cid) for cid in chosen],
-            "questions": _sheet_size(kind, len(chosen)),
-            "dirty": _unique(dirty), "removed": removed}
+    out = {"kind": kind, "title": TITLES[kind], "date": today.isoformat(),
+           "concepts": [_planned_concept(state, cur, cid) for cid in chosen],
+           "questions": _sheet_size(kind, len(chosen)),
+           "dirty": _unique(dirty), "removed": removed}
+    if earlier is not None and earlier != stored["plan"]:
+        out["plan_replaced"] = _plan_summary(earlier)
+    return out
 
 
-def _mixed_concepts(state, cur, today, profile):
+def _held_plan(home):
+    """The sheet plan `quiz plan` stored and no quiz has used yet, or None."""
+    raw = store.read_pending(home) or {}
+    kept = raw.get("plan") if not raw.get("sealed") else None
+    if isinstance(kept, dict) and kept.get("kind") in SHEET_KINDS and kept.get("concepts"):
+        return kept
+    return None
+
+
+def _plan_summary(kept):
+    return {"kind": kept["kind"], "date": kept.get("date"), "concepts": list(kept["concepts"])}
+
+
+def _mixed_concepts(state, cur, today):
     """Today's plain reviews as the plan priced them: the sheet replaces them."""
-    built = session.build(state, cur, today, profile)
+    built = session.build(state, cur, today)
     option = built.get("mixed_option")
     if not option or len(option.get("concepts") or []) < C.MIXED_MIN_DUE:
         found = len(session.plain_reviews(built))
@@ -112,10 +127,10 @@ def _mixed_concepts(state, cur, today, profile):
     return list(option["concepts"])[:C.MIXED_MAX_CONCEPTS]
 
 
-def _milestone_concepts(state, cur, today, profile):
+def _milestone_concepts(state, cur, today):
     """At most MILESTONE_MAX_CONCEPTS completed concepts: the longest unseen one of every
     subject touched, then the longest unseen overall; in course order."""
-    info = session.milestone(state, cur, today, profile)
+    info = session.milestone(state, cur, today)
     if not info["due"]:
         if info["completed"] < info["needed"]:
             why = ("it needs %d completed concepts and there are %d so far"
@@ -126,7 +141,7 @@ def _milestone_concepts(state, cur, today, profile):
                         "Carry on with today's plan; `session` shows the milestone when it is due.")
     attempted = [cid for cid in (state.get("concepts") or {})
                  if cur.has(cid) and store.row(state, cid)["attempts"] > 0]
-    found = session.statuses(state, cur, today, profile, ids=attempted)
+    found = session.statuses(state, cur, today, ids=attempted)
     pool = [cid for cid in attempted if found[cid]["status"] == "completed"]
     pool.sort(key=lambda cid: (store.row(state, cid)["last_attempt"] or "", cur.position(cid)))
     chosen, subjects = [], set()
@@ -184,7 +199,6 @@ def new(home, state, cur, concept, kind, raw, now):
     if kind not in C.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", "Unknown quiz kind %r." % (kind,),
                         "Use one of: %s." % ", ".join(C.QUIZ_KINDS))
-    _refuse_outside_profile(state, kind)
     today = clock.today(state.get("settings"), now)
     old = _live_or_expired(home, now)
 
@@ -230,6 +244,13 @@ def new(home, state, cur, concept, kind, raw, now):
     }
     if planned:
         pending["concepts"] = planned
+    # A plan this quiz does not use is replaced, and the reply says so (SPEC-2 3.4: the
+    # plan is the engine's choice for today, so quiz plan can make it again).
+    unused = None if planned else _held_plan(home)
+    if unused is not None:
+        warnings.append("this replaced today's stored %s plan (%s); run quiz plan --kind %s again "
+                        "before writing that sheet" % (unused["kind"], ", ".join(unused["concepts"]),
+                                                       unused["kind"]))
     dirty.append(store.write_pending(home, pending))
     payload = {"quiz_id": quiz_id, "kind": kind, "concept": concept, "n": len(questions)}
     if planned:
@@ -240,15 +261,9 @@ def new(home, state, cur, concept, kind, raw, now):
            "dirty": _unique(dirty + saved["dirty"]), "removed": _unique(removed + saved["removed"])}
     if planned:
         out["concepts"] = planned
+    if unused is not None:
+        out["plan_replaced"] = _plan_summary(unused)
     return out
-
-
-def _refuse_outside_profile(state, kind):
-    profile = _profile(state)
-    if kind in ETTA2_ONLY and profile != "etta2":
-        raise EttaError("E_NOT_IN_PROFILE",
-                        "A %s quiz belongs to the etta2 engine profile; this learner uses %r." % (kind, profile),
-                        "Use a standard, review or retry quiz on one concept (or set engine_profile etta2).")
 
 
 def _refuse_unless_allowed(state, cur, concept, kind, today):
@@ -271,7 +286,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
             raise EttaError("E_NOT_PLACED", "%s %s, so there is no placement to check." % (title, why),
                             "Use --kind standard.")
         return title
-    info = session.status(state, cur, concept, today, _profile(state))
+    info = session.status(state, cur, concept, today)
     # A lock keeps a learner from STARTING a concept; one already quizzed is never locked.
     if info["status"] == "locked" and attempts == 0:
         needs = ", ".join(cur.meta(pid)["title"] for pid in info["blocked_by"])
@@ -283,8 +298,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
         raise EttaError("E_NOT_ATTEMPTED",
                         "A %s quiz follows an earlier quiz, and %s has none yet." % (kind, title),
                         "Use --kind standard.")
-    if (kind == "retry" and _profile(state) == "etta2"
-            and session.retries_today(state, concept, today) >= C.RETRIES_PER_DAY):
+    if kind == "retry" and session.retries_today(state, concept, today) >= C.RETRIES_PER_DAY:
         raise EttaError("E_RETRY_LIMIT",
                         "Today's retry on %s is used (%d a day)." % (title, C.RETRIES_PER_DAY),
                         "Come back tomorrow for the short review.")
@@ -351,7 +365,21 @@ def status(home, state, now):
     """The quiz in progress, in the learner-safe form: no key, no verdicts."""
     pending = _pending(home)
     if pending is None:
-        return {"pending": False}
+        kept = _held_plan(home)
+        if kept is None:
+            return {"pending": False}
+        # A planned sheet not yet written: nothing to answer, but it is what the next
+        # `quiz new --kind KIND` will be checked against, so it is reported, not hidden.
+        today = clock.today(state.get("settings"), now).isoformat()
+        out = {"pending": True, "phase": "planned", "quiz_id": None, "kind": kept["kind"],
+               "plan": _plan_summary(kept)}
+        if kept.get("date") == today:
+            out["next_step"] = ("Write the sheet for these concepts, then quiz new --kind %s --file QUIZ.json. "
+                                "Any other quiz new replaces this plan." % kept["kind"])
+        else:
+            out["stale"] = True
+            out["next_step"] = "This plan was for another day: run quiz plan --kind %s again." % kept["kind"]
+        return out
     if _expired(pending, now):
         return {"pending": False, "expired": pending["quiz_id"]}
     answers = pending.get("answers")
@@ -658,8 +686,7 @@ def _record_placement(home, state, cur, quiz, now):
     Taken after a skip it only adds seeds (placement.apply_result)."""
     placement.refuse_if_placed(state)
     today = clock.today(state.get("settings"), now)
-    profile = _profile(state)
-    open_before = projects.available_ids(state, cur, today, profile)
+    open_before = projects.available_ids(state, cur, today)
     concept_of = {q["id"]: q["concept_id"] for q in quiz["questions"]}
     answers = [{"concept_id": concept_of[result["id"]], "correct": result["verdict"] == "correct"}
                for result in quiz["results"]]
@@ -669,7 +696,7 @@ def _record_placement(home, state, cur, quiz, now):
     out = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "title": quiz["title"],
            "score": quiz["score"], "review": quiz["review"]}
     out.update(placed)
-    out["projects_unlocked"] = projects.unlocked_by(open_before, state, cur, today, profile)
+    out["projects_unlocked"] = projects.unlocked_by(open_before, state, cur, today)
     out["dirty"] = dirty + placed["dirty"]
     out["removed"] = list(placed.get("removed") or [])
     return out
@@ -713,7 +740,6 @@ def _snapshot(state, cur, quiz, today, cids):
     `seeds` are the prerequisites a passed test-out will vouch for (a test-out on a
     subject's capstone credits the whole subject instead, after the quiz is graded).
     """
-    profile = _profile(state)
     seeds = []
     cid = quiz.get("concept")
     if quiz["kind"] == "testout" and quiz["passed"] and cur.kind(cid) != "capstone":
@@ -721,12 +747,12 @@ def _snapshot(state, cur, quiz, today, cids):
             row = store.row(state, aid)
             if row["attempts"] == 0 and not row["seeded"]:
                 seeds.append(aid)
-    found = session.statuses(state, cur, today, profile)
+    found = session.statuses(state, cur, today)
     return {"statuses": {key: info["status"] for key, info in found.items()},
             "rows": {key: store.row(state, key) for key in cids},
             "level": gamify.level(_xp_total(state))["level"],
             "seeds": seeds,
-            "projects": projects.available_ids(state, cur, today, profile)}
+            "projects": projects.available_ids(state, cur, today)}
 
 
 def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
@@ -737,7 +763,6 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
     """
     today = clock.today(state.get("settings"), now)
     quiz_day = clock.parse_date(quiz["date"])
-    profile = _profile(state)
     kind = quiz["kind"]
     first = event_type == "quiz_record"
 
@@ -747,19 +772,19 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
         _seed(state, was["seeds"], quiz_day)
         quiz["seeded"] = quiz.get("seeded", []) + was["seeds"]
         for cid in cids:
-            _part(quiz, cid)["quality"] = _update_concept(state, cur, quiz, cid, quiz_day, profile)
+            _part(quiz, cid)["quality"] = _update_concept(state, cur, quiz, cid, quiz_day)
         if kind == "testout":
             credited = _credit(state, cur, quiz, was["seeds"], quiz_day)
         if kind == "milestone" and first:
             _count_milestone(state, quiz_day)
-        earned = _award_xp(state, cur, quiz, cids, quiz_day, today, profile, first)
+        earned = _award_xp(state, cur, quiz, cids, quiz_day, today, first)
     elif first:
         event_type = "testout_failed"
     gamify.touch_streak(state, quiz_day)
     for cid in cids:
         _part(quiz, cid)["after"] = store.row(state, cid)
     quiz["xp"] = quiz.get("xp", []) + earned
-    badges = gamify.check_badges(state, cur, today, profile,
+    badges = gamify.check_badges(state, cur, today,
                                  event={"kind": kind, "percent": quiz["score"]["percent"]})
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
@@ -779,7 +804,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
         payload["quality"] = {cid: _part(quiz, cid).get("quality") for cid in cids}
     saved = store.commit(home, state, event_type, payload, now)
 
-    reply = _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today, profile)
+    reply = _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today)
     reply["dirty"] = dirty + saved["dirty"]
     reply["removed"] = saved["removed"]
     return reply
@@ -815,9 +840,10 @@ def _credit(state, cur, quiz, seeds, quiz_day):
     return got
 
 
-def _update_concept(state, cur, quiz, cid, quiz_day, profile):
+def _update_concept(state, cur, quiz, cid, quiz_day):
     """The quiz's effect on one concept: window, mastery, ONE schedule update, mistakes,
-    `recent`, `last_quiz` and, the first time it is completed, `completed_on`.
+    `recent`, `retries` (on a retry), `last_quiz` and, the first time it is completed,
+    `completed_on`.
 
     Returns the schedule's quality.
     """
@@ -830,12 +856,9 @@ def _update_concept(state, cur, quiz, cid, quiz_day, profile):
     window = row["window"]
     for (q, _result), correct in zip(mine, right):
         window = mastery.push_window(window, correct, q["is_transfer"])
-    new_mastery = mastery.composite(window, profile)
+    new_mastery = mastery.composite(window)
     if quiz["kind"] == "milestone":
         fields, quality = _milestone_schedule(row, all(right), quiz_day)
-    elif profile == "exact":
-        # The chat has no answer timer, so no latency is passed (never "hard").
-        fields, quality = sm2.update_exact(row, right, None, cur.meta(cid)["tier"], quiz_day)
     else:
         fields, quality = sm2.update_etta2(row, sum(right), len(right), quiz.get("felt"),
                                            quiz_day, new_mastery)
@@ -847,6 +870,10 @@ def _update_concept(state, cur, quiz, cid, quiz_day, profile):
              "percent": _score([result for _q, result in mine])["percent"]}
     earlier = [item for item in (row.get("recent") or []) if isinstance(item, dict)]
     row["recent"] = ([entry] + earlier)[:C.RECENT_QUIZZES_KEPT]
+    if quiz["kind"] == "retry":
+        # Counted on the row itself, so the daily limit never depends on how
+        # many quizzes `recent` still remembers.
+        row["retries"] = session.count_retry(row.get("retries"), quiz["date"])
     row["last_quiz"] = quiz["quiz_id"]
     store.set_row(state, cid, row)
     if (not row.get("completed_on") and not done_before
@@ -893,7 +920,7 @@ def _count_milestone(state, quiz_day):
     state["milestones"] = {"last": quiz_day.isoformat(), "count": count + 1}
 
 
-def _award_xp(state, cur, quiz, cids, quiz_day, today, profile, first):
+def _award_xp(state, cur, quiz, cids, quiz_day, today, first):
     """XP this quiz earns, given after the rows are updated. Every grant is guarded in the
     state (award flags, review_xp_date, the milestone only on record), so grading again
     never repeats one."""
@@ -908,7 +935,7 @@ def _award_xp(state, cur, quiz, cids, quiz_day, today, profile, first):
                                               _passed_on(quiz, cid), day))
         if _status(state, cur, cid, today) == "completed":
             earned.append(gamify.award_once_concept(state, cid, "m", C.MASTERED_XP, "mastered:" + cid, day))
-            earned.extend(gamify.check_completions(state, cur, cid, today, profile))
+            earned.extend(gamify.check_completions(state, cur, cid, today))
     if kind == "milestone" and first:
         earned.append(gamify.award(state, C.MILESTONE_XP, "milestone", day))
     return [grant for grant in earned if grant]
@@ -916,14 +943,14 @@ def _award_xp(state, cur, quiz, cids, quiz_day, today, profile, first):
 
 # --- the reply -----------------------------------------------------------------------------
 
-def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today, profile):
-    now_status = {key: info["status"] for key, info in session.statuses(state, cur, today, profile).items()}
+def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today):
+    now_status = {key: info["status"] for key, info in session.statuses(state, cur, today).items()}
     before = was["statuses"]
     unlocked = [cid for cid in cur.ids()
                 if before.get(cid) == "locked" and now_status[cid] in ("available", "in_progress")]
     relocked = [cid for cid in cur.ids()
                 if before.get(cid) not in (None, "locked") and now_status[cid] == "locked"]
-    outcomes = [_outcome(state, cur, quiz, was, cid, now_status, counted, today, profile) for cid in cids]
+    outcomes = [_outcome(state, cur, quiz, was, cid, now_status, counted, today) for cid in cids]
 
     reply = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": _concept_ref(quiz),
              "title": quiz["title"], "score": quiz["score"], "passed": quiz["passed"],
@@ -947,13 +974,13 @@ def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today
     reply["unlocked"] = [_ref(cur, cid) for cid in unlocked]
     if relocked:
         reply["relocked"] = [_ref(cur, cid) for cid in relocked]
-    reply["projects_unlocked"] = projects.unlocked_by(was["projects"], state, cur, today, profile)
+    reply["projects_unlocked"] = projects.unlocked_by(was["projects"], state, cur, today)
     reply["badges"] = badges
     if quiz["kind"] == "milestone":
-        info = session.milestone(state, cur, today, profile)
+        info = session.milestone(state, cur, today)
         reply["milestone"] = {"count": (state.get("milestones") or {}).get("count"),
                               "next_on": info["next_on"]}
-    reply["next_up"] = session.next_up(state, cur, today, profile, exclude=cids)
+    reply["next_up"] = session.next_up(state, cur, today, exclude=cids)
     if quiz["kind"] in SHEET_KINDS:
         text = _say_sheet(quiz, outcomes, today, reply.get("milestone"))
     else:
@@ -962,7 +989,7 @@ def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today
     return reply
 
 
-def _outcome(state, cur, quiz, was, cid, now_status, counted, today, profile):
+def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     """Where one concept stands after the quiz: mastery, schedule, gate, retry, struggle."""
     row = store.row(state, cid)
     pairs = _pairs(quiz, cid)
@@ -983,37 +1010,37 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today, profile):
             "newly": cleared and (status_before != "completed" or before_row["attempts"] == 0),
             "mastery": _shown(row["mastery"], cleared)}
     if not cleared:
-        gate["why"] = _gate_why(row, profile, counted)
+        gate["why"] = _gate_why(row, counted)
     out["gate"] = gate
-    out["retry"] = {"available": _retry_available(state, row, cid, cleared, today, profile),
+    out["retry"] = {"available": _retry_available(state, row, cid, cleared, today),
                     "needs_transfer": any(q["is_transfer"] and r["verdict"] != "correct" for q, r in pairs),
                     "n": C.QUIZ_KINDS["retry"][0]}
-    struggle = session.struggling(state, cur, cid, today, profile)
+    struggle = session.struggling(state, cur, cid, today)
     if struggle["flag"]:
         out["struggle"] = struggle
     return out
 
 
-def _retry_available(state, row, cid, cleared, today, profile):
-    """A short retry may follow: quizzed, not completed, and (etta2) today's retry unused."""
+def _retry_available(state, row, cid, cleared, today):
+    """A short retry may follow: quizzed, not completed, and today's retry unused."""
     if row["attempts"] <= 0 or cleared:
         return False
-    return profile != "etta2" or session.retries_today(state, cid, today) < C.RETRIES_PER_DAY
+    return session.retries_today(state, cid, today) < C.RETRIES_PER_DAY
 
 
-def _gate_why(row, profile, counted):
+def _gate_why(row, counted):
     """One short sentence on why the concept is not complete yet."""
     if not counted:
         return "The test-out was not passed, so nothing about it has changed."
     return "Mastery is %.2f and %.2f completes it: %s." % (_shown(row["mastery"], False), C.GATE,
-                                                           _why_phrase(row, profile))
+                                                           _why_phrase(row))
 
 
-def _why_phrase(row, profile):
+def _why_phrase(row):
     window = list(row["window"])[-C.WINDOW:]
     n = len(window)
     right = sum(1 for answer in window if answer & mastery.CORRECT_BIT)
-    if profile == "etta2" and n < C.MIN_EVIDENCE_ROWS:
+    if n < C.MIN_EVIDENCE_ROWS:
         return ("it rests on %d answers so far, and it takes %d before it can count as complete"
                 % (n, C.MIN_EVIDENCE_ROWS))
     transfer = [answer for answer in window if answer & mastery.TRANSFER_BIT]
@@ -1348,12 +1375,8 @@ def _restore(state, quiz, cid):
 
 # --- small helpers -----------------------------------------------------------------------
 
-def _profile(state):
-    return (state.get("settings") or {}).get("engine_profile") or C.DEFAULT_PROFILE
-
-
 def _status(state, cur, cid, today):
-    return session.status(state, cur, cid, today, _profile(state))["status"]
+    return session.status(state, cur, cid, today)["status"]
 
 
 def _ref(cur, cid):

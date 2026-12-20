@@ -29,10 +29,9 @@ from . import constants as C
 from . import session, store
 
 AWARD_FLAGS = "lqm"   # lesson, first quiz, mastered - also the order they are stored in
-XP_AVERAGE_DAYS = 7   # "xp_7day_average": the days before today it averages over
 # Review bonus: (days the concept was held since its last quiz, extra XP), largest first.
 # The day counts are the ones the constants' names carry.
-REVIEW_BONUSES = ((30, C.REVIEW_BONUS_30_XP), (7, C.REVIEW_BONUS_7_XP))
+REVIEW_BONUSES = ((C.REVIEW_BONUS_30_DAYS, C.REVIEW_BONUS_30_XP), (C.REVIEW_BONUS_7_DAYS, C.REVIEW_BONUS_7_XP))
 # The older app counted XP on a ladder where level N cost N * 100; here it costs
 # N * LEVEL_STEP, so its XP badges are scaled to mean the same progress.
 XP_SCALE = C.LEVEL_STEP // 100
@@ -114,7 +113,7 @@ def held_days(before, day):
     return max(0, gap)
 
 
-def check_completions(state, cur, cid, today, profile=None):
+def check_completions(state, cur, cid, today):
     """Module and domain bonuses that completing `cid` has just earned, each given once.
 
     A module or domain is complete when every concept in it has the status
@@ -128,7 +127,7 @@ def check_completions(state, cur, cid, today, profile=None):
     def all_completed(ids):
         if not ids:
             return False
-        found = session.statuses(state, cur, today, profile, ids=ids)
+        found = session.statuses(state, cur, today, ids=ids)
         return all(found[each]["status"] == "completed" for each in ids)
 
     # A domain cannot be complete unless this concept's module is, so stop early.
@@ -179,11 +178,11 @@ def xp_on(state, day):
 
 
 def xp_average(state, today):
-    """Average XP a day over the XP_AVERAGE_DAYS days before `today` (today not counted),
+    """Average XP a day over the C.XP_AVERAGE_DAYS days before `today` (today not counted),
     rounded half up. Days with no XP count as 0."""
     start = clock.parse_date(_iso(today))
-    total = sum(xp_on(state, start - timedelta(days=n)) for n in range(1, XP_AVERAGE_DAYS + 1))
-    return int(total / float(XP_AVERAGE_DAYS) + 0.5)
+    total = sum(xp_on(state, start - timedelta(days=n)) for n in range(1, C.XP_AVERAGE_DAYS + 1))
+    return int(total / float(C.XP_AVERAGE_DAYS) + 0.5)
 
 
 def _book_day(xp, amount, day):
@@ -260,7 +259,7 @@ BADGES = [{key: value for key, value in badge.items() if not key.startswith("_")
           for badge in _ALL_BADGES]
 
 
-def check_badges(state, cur, today, profile=None, event=None):
+def check_badges(state, cur, today, event=None):
     """Badges earned for the first time. Stores each one's date in state["badges"].
 
     Called after a quiz is recorded, a lesson is done, a project is recorded and
@@ -283,7 +282,7 @@ def check_badges(state, cur, today, profile=None, event=None):
     missing = [badge for badge in _ALL_BADGES if badge["id"] not in earned]
     if not missing:
         return []
-    facts = _BadgeFacts(state, cur, today, profile, event)
+    facts = _BadgeFacts(state, cur, today, event)
     day = _iso(today)
     new = []
     for badge in missing:
@@ -308,11 +307,10 @@ def _public(badge, day):
 class _BadgeFacts:
     """The numbers the badge rules read, worked out once and only when needed."""
 
-    def __init__(self, state, cur, today, profile, event):
+    def __init__(self, state, cur, today, event):
         self.state = state
         self.cur = cur
         self.today = today
-        self.profile = profile
         self.event = event if isinstance(event, dict) else {}
         self._statuses = None
         self._cache = {}
@@ -342,7 +340,7 @@ class _BadgeFacts:
             self._statuses = {}
         todo = [cid for cid in ids if cid not in self._statuses]
         if todo:
-            self._statuses.update(session.statuses(self.state, self.cur, self.today, self.profile,
+            self._statuses.update(session.statuses(self.state, self.cur, self.today,
                                                    ids=todo))
         return {cid: self._statuses[cid]["status"] for cid in ids}
 

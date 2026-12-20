@@ -75,11 +75,11 @@ class ProbeTests(HomeCase):
                 self.assertEqual(probe["objectives"], concept["learning_objectives"])
 
 
-def assert_session_offers_reachable_work(test, state, cur, seeds, profile=None):
+def assert_session_offers_reachable_work(test, state, cur, seeds):
     """What the session offers after a placement: no placed concept as new work, and
     every new item rests on held prerequisites. A just-in-time "check" of a placed
     concept (SPEC-2 3.6) is allowed, right before the item that builds on it."""
-    plan = session.build(state, cur, TODAY, minutes=60, profile=profile)
+    plan = session.build(state, cur, TODAY, minutes=60)
     test.assertEqual(plan["mode"], "normal")
     test.assertTrue(plan["queue"])
     for item in plan["queue"]:
@@ -89,7 +89,7 @@ def assert_session_offers_reachable_work(test, state, cur, seeds, profile=None):
         test.assertNotIn(item["id"], seeds, "a placed concept must not be queued as new work")
         test.assertEqual(item["kind"], "new")
         for pid in cur.prereqs(item["id"]):
-            test.assertTrue(session.held(state, cur, pid, TODAY, profile),
+            test.assertTrue(session.held(state, cur, pid, TODAY),
                             "%s offered while %s is not held" % (item["id"], pid))
     return plan
 
@@ -255,11 +255,6 @@ class ApplyResultTests(HomeCase):
                 queued = [item["id"] for item in session.build(state, self.cur, day, minutes=60)["queue"]
                           if item["kind"] != "check"]
                 self.assertFalse(set(queued) & ids(1, 4))
-
-    def test_exact_profile_also_offers_only_reachable_work(self):
-        state = self.new_state(placed=False, settings={"engine_profile": "exact"})
-        placement.apply_result(self.home, state, self.cur, results_for(3, trig=True), NOW)
-        assert_session_offers_reachable_work(self, state, self.cur, set(state["concepts"]), "exact")
 
     def test_local_date_follows_the_learner_utc_offset(self):
         # 15:00 UTC is already the 22nd at UTC+10
@@ -561,6 +556,54 @@ class ShippedPlacementTests(HomeCase):
         self.assertNotIn(start, state["concepts"])
         for pid in self.cur.prereqs(start):
             self.assertTrue(session.held(state, self.cur, pid, TODAY), pid)
+
+    def vouched(self, probe):
+        """What one passed probe's step vouches for: its modules but its exceptions,
+        the probe and everything it rests on."""
+        plan = placement._plan(self.cur)
+        step = next(s for s in plan["ladder"] + plan["side"] if s["probe"] == probe)
+        return placement._seeds_for(self.cur, step)
+
+    def test_no_outcome_starts_at_a_concept_a_passed_probe_vouches_for(self):
+        for rung in range(len(self.ladder) + 1):
+            for flags in itertools.product((False, True), repeat=len(self.sides)):
+                with self.subTest(rung=rung, sides=flags):
+                    self.setUp()
+                    state = self.new_state(placed=False)
+                    out = placement.apply_result(self.home, state, self.cur, self.answers(rung, flags), NOW)
+                    counted = set(self.ladder[:rung]) | {
+                        p for p, ok, step in zip(self.sides, flags, placement._plan(self.cur)["side"])
+                        if ok and rung >= step["min_rung"]}
+                    for probe in counted:
+                        self.assertNotIn(out["start"]["id"], self.vouched(probe), probe)
+                    # A concept no probe tests is never placed, and the result says so.
+                    tested = set().union(*(self.vouched(p) for p in self.ladder + self.sides))
+                    if out["seeded"] and out["start"]["id"] not in tested:
+                        self.assertIs(out["start_untested"], True)
+                        self.assertIn("Placement does not test %s, so we'll start there"
+                                      % out["start"]["title"], out["say"])
+                    else:
+                        self.assertNotIn("start_untested", out)
+                    self.assertFalse(set(state["concepts"]) - tested)
+
+    def test_every_rung_seeds_a_closed_set_on_its_own(self):
+        for rung in range(len(self.ladder) + 1):
+            with self.subTest(rung=rung):
+                self.setUp()
+                state = self.new_state(placed=False)
+                placement.apply_result(self.home, state, self.cur,
+                                       self.answers(rung, [False] * len(self.sides)), NOW)
+                assert_closed(self, self.cur, set(state["concepts"]))
+
+    def test_a_placed_start_comes_with_a_check_that_can_be_planned(self):
+        # SPEC-2 3.6: the check named with the start is a real "check" quiz the flow accepts.
+        state = self.new_state(placed=False)
+        out = placement.apply_result(self.home, state, self.cur,
+                                     self.answers(len(self.ladder), [True] * len(self.sides)), NOW)
+        check = out["check"]
+        self.assertEqual((check["kind"], check["for"]), ("check", out["start"]["id"]))
+        self.assertIn(check["id"], state["concepts"])
+        self.assertIn(check["id"], self.cur.prereqs(out["start"]["id"]))
 
     def test_a_capstone_credit_is_closed_on_the_shipped_curriculum(self):
         for entry in self.cur.domains():

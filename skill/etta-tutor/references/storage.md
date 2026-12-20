@@ -1,6 +1,6 @@
 # The Etta folder
 
-Contents: finding it · what is in it · folder modes · backup and recovery · curriculum updates · export and import · bringing progress from the desktop apps · privacy
+Contents: finding it · what is in it · folder modes · backup and recovery · curriculum updates · export and import · privacy
 
 The record is the learner's: months of honest work. Everything here serves two aims: it must stay true to what they actually did, and it must survive sessions, sandboxes and computers.
 
@@ -59,27 +59,13 @@ Every change is appended to the history log before the snapshot is rewritten; th
 
 ## Curriculum updates
 
-The curriculum is revised from time to time. When a folder was last used with an older version, `open` records the change once (`curriculum_upgrade` with `from`, `to`, `concepts_kept`). Nothing is lost: concepts the learner has quizzed never lock, whatever prerequisites the new version adds, and rows for concepts no longer taught are kept and ignored (`doctor` lists them as `unknown_concepts`). Mention it only if the learner asks.
+The curriculum is revised from time to time. When a folder was last used with an older version, `open` records the change once (`curriculum_upgrade` with `from`, `to`, `concepts_kept`). Nothing is lost: concepts the learner has started (quizzed, or a lesson begun) never lock, whatever prerequisites the new version adds, and rows for concepts no longer taught are kept and ignored (`doctor` lists them as `unknown_concepts`). Mention it only if the learner asks.
 
 ## Export and import
 
 `ETTA export` writes `exports/etta-export-<date>.json`: everything needed to continue elsewhere - the record, quiz records (so review and amend keep working), lesson notes, project feedback, charts and the history the dashboard draws from. The result lists `carried`, any `left_out` (when the size limit kept something back) and `not_carried`. A quiz still in progress stays behind (finish or discard it first), and files the learner added to project folders must be copied by hand.
 
-`ETTA import <file>` is a dry run (`would_import`, `records`, `unknown_count`); `import <file> --apply` loads it, and only into a home where nothing has been learned yet (`E_HOME_NOT_EMPTY` otherwise: `init` a new folder and import into that), so it can never overwrite progress. To move computers: export, copy the file, connect a folder on the new computer, `init`, `import --apply`.
-
-## Bringing progress from the desktop apps
-
-Both desktop apps kept a SQLite database in their data folder, and each can also export JSON. Either works.
-
-1. Ask the learner to **quit the app first**, so its last writes are in the database. If they copy the database file, they should copy its `-wal` and `-shm` companion files alongside it if those exist: recent changes may still live there. (A live database is read safely and never changed.)
-2. Run the dry run and read its `summary` to the learner.
-3. With their go-ahead, run it again with `--apply`. Do it before the learner studies here: standing is only written to concepts not yet quizzed here, so their own record here always wins.
-
-**Astrolabe (the older app):** `ETTA import-astrolabe <astrolabe.db or its JSON export>`. Its concept ids match this curriculum. It carries each concept's standing, XP (multiplied by 4, because a level here costs 4 times as much XP, so the level stays the same) and the day streak. The app counted answers and Etta counts quizzes, so attempts arrive as answers divided by 10. Quiz history and lesson text stay in the app.
-
-**The Etta desktop app (the newer one):** `ETTA import-etta <its database or export file>`. Its concepts are mapped onto this curriculum. The dry run reports `counts` (mapped, unmapped, partly matched, skipped, not started) and lists `partly_matched` topics, each with the plugin concepts it touches: offer a test-out of those ("partly matched - test out instead") rather than crediting them by hand, because "these concepts teach that topic" is not the same as "knowing it shows mastery of all of them". `skipped` concepts were already practised here. Placed concepts arrive unverified. Recent wrong answers arrive as mistakes, with the correct answer reading "(not kept by the desktop app)": do not invent one. XP, streak, pace settings (shown `from`/`to`) and study minutes come over, once.
-
-Errors: `E_BAD_IMPORT` (its fix may name the right command), `E_NO_SQLITE` (use the app's JSON export instead), `E_NO_IMPORT_MAP` (reinstall the skill).
+`ETTA import <file>` is a dry run (`would_import`, `records`, `unknown_count`); `import <file> --apply` loads it, and only into a home where nothing has been learned yet (`E_HOME_NOT_EMPTY` otherwise: `init` a new folder and import into that), so it can never overwrite progress. To move computers: export, copy the file, connect a folder on the new computer, `init`, `import <file> --apply`. Only files written by `export` can be imported (`E_BAD_IMPORT` for anything else, or for an export that was changed or damaged since; nothing is changed). A learner with no export starts afresh: placement and test-outs get them back to where they were quickly.
 
 ## Privacy
 

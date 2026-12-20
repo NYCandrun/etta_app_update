@@ -44,11 +44,6 @@ CAPSTONE = "capstone"
 INDEX_FILE = "index.json"
 DATA_DIR = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "curriculum"))
-# The newer desktop app's concepts, mapped onto this curriculum (for import-etta).
-# It sits beside the curriculum folder: <data>/import/etta_v1_map.json
-IMPORT_DIR = "import"
-IMPORT_MAP_FILE = "etta_v1_map.json"
-IMPORT_MATCHES = ("same", "covered", "added", "dropped")   # "dropped" rows name no concept
 
 CANDIDATES_LISTED = 8   # how many matches an "ambiguous" message spells out
 
@@ -216,35 +211,6 @@ def _subject_problems(name, subjects):
         elif _rank(subject) >= _rank(name):
             problems.append("%s: prerequisite subject %s does not come before it in the "
                             "subject order" % (name, subject))
-    return problems
-
-
-def import_map_problems(mapping, has_concept):
-    """Problems in the newer app's import map (empty list = sound).
-
-    `mapping` is {newer-app id: {"title", "match", "plugin_ids": [ids]}};
-    `has_concept(cid)` says whether this curriculum has the concept. A "dropped"
-    row names no concept; every other row names at least one, and each must exist.
-    """
-    if not isinstance(mapping, dict):
-        return ["import map: the file must hold one object keyed by the newer app's concept ids"]
-    problems = []
-    for key, row in mapping.items():
-        if not isinstance(row, dict):
-            problems.append("import map: row %s is not an object" % key)
-            continue
-        match, ids = row.get("match"), row.get("plugin_ids")
-        if match not in IMPORT_MATCHES:
-            problems.append("import map: row %s has match %r (expected one of %s)"
-                            % (key, match, ", ".join(IMPORT_MATCHES)))
-        if not isinstance(ids, list) or not all(isinstance(cid, str) for cid in ids):
-            problems.append("import map: row %s: plugin_ids must be a list of concept ids" % key)
-            continue
-        if match != "dropped" and not ids:
-            problems.append("import map: row %s (%s) names no concept" % (key, match))
-        for cid in ids:
-            if not has_concept(cid):
-                problems.append("import map: row %s names %s, which is not a concept" % (key, cid))
     return problems
 
 
@@ -528,8 +494,7 @@ class Curriculum:
                 for cid in hits[:limit]]
 
     def validate(self):
-        """Problems found in the shipped data (empty list = ok). Reads every file,
-        and the import map when there is one."""
+        """Problems found in the shipped data (empty list = ok). Reads every file."""
         try:
             files = [self._domain_file(name) for name in self._domains]
             problems = check(self._index, files)
@@ -537,34 +502,7 @@ class Curriculum:
             return [exc.message]
         except (KeyError, TypeError, AttributeError) as exc:
             return ["a curriculum file is malformed (%r)" % (exc,)]
-        if os.path.exists(self.import_map_path()):
-            try:
-                problems.extend(import_map_problems(self.import_map(), self.has))
-            except EttaError as exc:
-                problems.append(exc.message)
         return problems
-
-    def import_map_path(self):
-        """Where the newer app's import map sits: <data>/import/etta_v1_map.json."""
-        return os.path.join(os.path.dirname(os.path.normpath(self.data_dir)),
-                            IMPORT_DIR, IMPORT_MAP_FILE)
-
-    def import_map(self):
-        """{newer-app concept id: {"title","match","plugin_ids"}}, read from the skill's
-        data. Raises E_CURRICULUM_DATA when the file is missing or unreadable."""
-        path = self.import_map_path()
-        try:
-            with open(path, encoding="utf-8") as handle:
-                mapping = json.load(handle)
-        except (OSError, ValueError) as exc:
-            raise EttaError("E_CURRICULUM_DATA",
-                            "The import map is unusable: cannot read %s (%s)." % (IMPORT_MAP_FILE, exc),
-                            "Reinstall the skill; its data/%s/%s is missing or damaged."
-                            % (IMPORT_DIR, IMPORT_MAP_FILE))
-        if not isinstance(mapping, dict):
-            raise EttaError("E_CURRICULUM_DATA", "The import map is unusable: it is not an object.",
-                            "Reinstall the skill; its data/%s/%s is damaged." % (IMPORT_DIR, IMPORT_MAP_FILE))
-        return mapping
 
     # --- internals ---
 

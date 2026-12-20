@@ -70,13 +70,6 @@ class ListingTest(SmallHomeCase):
         self.assertEqual(session.status(self.state, self.cur, "alg_005", TODAY)["status"], "in_progress")
         self.assertEqual(projects.listing(self.state, self.cur, TODAY)[0]["status"], "locked")
 
-    def test_profile_is_passed_through(self):
-        for cid in REQUIRED:
-            self.complete(cid, on=-200, due=-150)   # long faded under the desktop app's rules
-        self.assertEqual(projects.listing(self.state, self.cur, TODAY, "etta2")[0]["status"], "available")
-        self.assertEqual(projects.listing(self.state, self.cur, TODAY, "exact")[0]["status"], "locked")
-
-
 class UnlockedByTest(SmallHomeCase):
     def test_a_change_that_completes_the_last_required_concept_unlocks_the_project(self):
         self.complete("alg_004")
