@@ -1,0 +1,386 @@
+{
+  "domain": "quantum_mechanics",
+  "additions": [
+    {
+      "id": "qm_033",
+      "title": "Probability Amplitudes and Measurement Statistics",
+      "kind": "bridge",
+      "module": "qm_m02",
+      "new_module_title": null,
+      "after": "qm_006",
+      "prerequisites": [
+        "qm_005"
+      ],
+      "learning_objectives": [
+        "Compute the mean and standard deviation of a distribution, including ⟨x⟩ and σₓ from |ψ(x)|²",
+        "Apply the Born rule to superpositions: add amplitudes before squaring and read |cₙ|² as probabilities",
+        "Relate ⟨x⟩ and σₓ to repeated measurements on identically prepared systems, with standard error σ/√N"
+      ],
+      "error_patterns": [
+        "computes_variance_as_mean_of_x_squared_without_subtracting_mean_squared",
+        "adds_probabilities_instead_of_amplitudes_before_squaring",
+        "treats_expectation_value_as_average_of_repeated_measurements_on_one_system",
+        "expects_quantum_spread_sigma_to_shrink_as_more_measurements_are_made"
+      ],
+      "difficulty_tier": 2,
+      "origin": "qm_007: Bridge: Probability Amplitudes and Statistics",
+      "rationale": "Searched all twelve older subjects for probability, amplitude, Born rule, expectation, variance, standard deviation, standard error, statistic, ensemble, identically prepared and repeated measurement. The quantum side is partly taught: qm_004 interprets |ψ|² and normalizes it, qm_012 (objective 3) computes ⟨A⟩ and standard deviations in operator form, qm_018 computes spin probabilities, qm_020 treats collapse. What no concept teaches is the statistics those objectives presuppose: what the mean and variance of a discrete or continuous distribution are (elsewhere only mvc_019, joint densities, and thermo_014), that |cₙ|² of an expansion coefficient is an outcome probability, and how ⟨x⟩ and σₓ show up in repeated measurements (qm_003 states Δx Δp ≥ ℏ/2 long before qm_012 defines a standard deviation). Borderline, since qm_004 and qm_012 overlap it; authored because it is the newer app's statistics bridge and the objectives were written to avoid repeating them. The newer app puts it just before the Schrodinger equation; here it must follow qm_004 and qm_005, which introduce ψ and superpositions, so it closes The Schrodinger Equation module.",
+      "review": {
+        "verdict": "revised",
+        "note": "Borderline; kept as the newer app's statistics bridge for this subject. The quantum formulas are partly taught (qm_004 objectives 2 and 3: |ψ|² and normalization; qm_012 objective 3: ⟨A⟩ and standard deviations in operator form; qm_018 and qm_020: spin probabilities and collapse), but no concept in any subject teaches the statistics underneath them: the mean and standard deviation of a distribution, |cₙ|² of an expansion coefficient as an outcome probability, or what ⟨x⟩ and σₓ mean for an ensemble of identically prepared systems. qm_003 states Δx Δp ≥ ℏ/2 long before qm_012 first computes a standard deviation. The three objectives were checked against qm_004 and qm_012 and do not repeat them. One revision: the error pattern about using cₙ in place of |cₙ|² was the coefficient-level twin of qm_004's interprets_psi_as_probability_instead_of_probability_amplitude; replaced by the ensemble misconception that objective 3 exists to correct (reading ⟨x⟩ as the average of repeated measurements on one system, which the first measurement has already collapsed). qm_005 is sufficient: it brings qm_004 and supplies superpositions with coefficients. It closes The Schrodinger Equation module rather than preceding it as in the newer app, because it needs ψ and superposition first. Tier 2 matches the module."
+      }
+    },
+    {
+      "id": "qm_034",
+      "title": "The Finite Square Well",
+      "kind": "topic",
+      "module": "qm_m03",
+      "new_module_title": null,
+      "after": "qm_010",
+      "prerequisites": [
+        "qm_010"
+      ],
+      "learning_objectives": [
+        "Solve for the bound states of the finite square well by matching ψ and dψ/dx at the walls",
+        "Find the allowed energies from the even and odd transcendental conditions and count the bound states",
+        "Analyze scattering states of the well and identify the energies of perfect transmission"
+      ],
+      "error_patterns": [
+        "forces_wavefunction_to_vanish_at_the_walls_of_a_finite_well",
+        "assumes_finite_well_supports_infinitely_many_bound_states",
+        "swaps_tangent_and_cotangent_conditions_for_even_and_odd_states",
+        "assumes_particle_above_the_well_is_always_fully_transmitted"
+      ],
+      "difficulty_tier": 2,
+      "origin": "qm_011: The Finite Square Well",
+      "rationale": "Searched all twelve older subjects for finite well, finite square well, bound state, transcendental, even and odd solutions and transmission resonance. Hits: qm_007 (infinite well only), qm_010 (finite step and barrier, scattering only) and qm_proj_01, which computes a finite well numerically inside a project. No objective solves for bound states that leak into the classically forbidden region or counts them. The newer app lists it between the infinite well and tunneling; here it is placed at the end of One-Dimensional Potentials and requires qm_010, because it reuses that concept's matching conditions and decaying solutions and its third objective applies qm_010's transmission coefficient to the well. qm_010 in turn requires qm_006 and qm_007.",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute and could not. qm_007 treats only the infinite well and qm_010 only the step and the barrier (scattering); the finite well appears once, as a numerical example inside qm_proj_01. No objective solves for bound states that extend into the classically forbidden region, or counts them. Record checked as written: matching ψ and dψ/dx at the walls, the even (k tan ka = κ) and odd (−k cot ka = κ) conditions, a finite number of bound states with always at least one, and unit transmission whenever a whole number of half-wavelengths fits across the well. The four error patterns are real and specific to the topic. qm_010 alone is the right prerequisite: it brings the matching conditions (qm_006) and the infinite well (qm_007), and objective 3 uses its transmission coefficient. That is why the concept follows tunneling instead of sitting between the infinite well and tunneling as in the newer app. Tier 2 matches qm_008 and qm_010."
+      }
+    },
+    {
+      "id": "qm_035",
+      "title": "Quantum Mechanics Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "qm_003",
+        "qm_033",
+        "qm_034",
+        "qm_014",
+        "qm_017",
+        "qm_020",
+        "qm_023",
+        "qm_026",
+        "qm_029",
+        "qm_032"
+      ],
+      "learning_objectives": [
+        "Choose and justify an exact, operator, perturbative, or variational method for an unfamiliar quantum system",
+        "Combine wave mechanics, angular momentum algebra, and exchange symmetry to predict energies and probabilities",
+        "Check a result against normalization, selection rules, and the classical limit, and interpret it"
+      ],
+      "error_patterns": [
+        "applies_perturbation_theory_when_perturbation_exceeds_the_level_spacing",
+        "works_in_a_basis_that_does_not_diagonalize_the_dominant_interaction",
+        "combines_single_particle_solutions_without_imposing_exchange_symmetry",
+        "omits_relative_phase_evolution_between_energy_eigenstates_in_a_superposition"
+      ],
+      "difficulty_tier": 3,
+      "origin": "qm_028: Quantum Mechanics Capstone",
+      "rationale": "No older concept in this subject is integrative: searched all twelve older subjects for capstone, synthesis, integrative, combine methods and choose or select a method. The only hits are method-selection objectives in mathematics (for example mvc_033 selects among the vector calculus theorems); every concept of this subject teaches a single topic and the three quantum mechanics projects each exercise two or three concepts. Prerequisites were computed on the subject including the two additions above. The older subject has exactly 8 terminal concepts (qm_008, qm_009, qm_010, qm_020, qm_023, qm_026, qm_029, qm_032). qm_034 replaces qm_010 and the bridge qm_033 is a new leaf, giving 9: more than 8, so the prerequisites are the last concept of each of the 10 modules after placement. As a result two terminal concepts that do not end a module, qm_008 The Quantum Harmonic Oscillator and qm_009 Free Particle and Wave Packets, are outside the capstone's prerequisite closure; everything else is inside. Counted on the older subject alone the rule would give the 8 terminals exactly. Flagged for review.",
+      "review": {
+        "verdict": "revised",
+        "note": "The subject's only capstone, and a leaf. No older concept is integrative. Prerequisites re-derived independently. The older subject has exactly 8 terminal concepts; on the merged subject, the reading every other staged subject uses, qm_034 replaces qm_010 and the bridge qm_033 is a new terminal, giving 9. More than 8, so the last concept of each of the 10 modules applies, and the list matches that rule in module order. Known consequence, left as the rule gives it: qm_008 The Quantum Harmonic Oscillator and qm_009 Free Particle and Wave Packets are outside the prerequisite closure. I looked for a legitimate prerequisite edit that would bring the count down to 8 and found none: neither addition genuinely needs qm_008 or qm_009. Whoever merges should decide whether to accept this or to list the 9 terminals instead, which would gate the capstone on every concept at the cost of one prerequisite over the rule's limit. One revision: the fourth error pattern was reworded so that it reads as a misconception (dropping the relative phase evolution between energy eigenstates of a superposition). The objectives name the subject's own methods. Tier 3, new final module Capstone."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "qm_001",
+      "new_title": "The Photoelectric Effect",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_001"
+      ],
+      "note": "Objective 2 of older qm_001 The Failures of Classical Physics explains the photoelectric effect and the photon hypothesis. The two apps share the qm_ prefix; equal ids are a coincidence."
+    },
+    {
+      "new_id": "qm_002",
+      "new_title": "Wave-Particle Duality",
+      "match": "same",
+      "plugin_ids": [
+        "qm_002"
+      ],
+      "note": "Older qm_002 Wave-Particle Duality and the de Broglie Hypothesis."
+    },
+    {
+      "new_id": "qm_003",
+      "new_title": "The de Broglie Hypothesis",
+      "match": "same",
+      "plugin_ids": [
+        "qm_002"
+      ],
+      "note": "The same older concept as newer qm_002: objective 1 states λ = h/p."
+    },
+    {
+      "new_id": "qm_004",
+      "new_title": "The Uncertainty Principle",
+      "match": "same",
+      "plugin_ids": [
+        "qm_003"
+      ],
+      "note": "Older qm_003 The Heisenberg Uncertainty Principle; generalized in qm_013."
+    },
+    {
+      "new_id": "qm_005",
+      "new_title": "The Wavefunction",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_004"
+      ],
+      "note": "Objective 2 of older qm_004 interprets ψ(x,t) and the probability density |ψ|²; the older app introduces the wavefunction together with the time-dependent equation."
+    },
+    {
+      "new_id": "qm_006",
+      "new_title": "Probability and Normalization",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_004"
+      ],
+      "note": "Objectives 2-3 of older qm_004: probability density and the normalization condition ∫|ψ|² dx = 1."
+    },
+    {
+      "new_id": "qm_007",
+      "new_title": "Bridge: Probability Amplitudes and Statistics",
+      "match": "added",
+      "plugin_ids": [
+        "qm_033"
+      ],
+      "note": "Borderline. qm_004 and qm_012 teach the quantum formulas, but no older concept teaches the underlying statistics (distributions, mean and variance, |cₙ|² as probabilities, repeated measurements)."
+    },
+    {
+      "new_id": "qm_008",
+      "new_title": "The Time-Dependent Schrodinger Equation",
+      "match": "same",
+      "plugin_ids": [
+        "qm_004"
+      ],
+      "note": "Same title; older qm_004."
+    },
+    {
+      "new_id": "qm_009",
+      "new_title": "The Time-Independent Schrodinger Equation",
+      "match": "same",
+      "plugin_ids": [
+        "qm_005"
+      ],
+      "note": "Older qm_005 Separation of Variables and Stationary States."
+    },
+    {
+      "new_id": "qm_010",
+      "new_title": "The Infinite Square Well",
+      "match": "same",
+      "plugin_ids": [
+        "qm_007"
+      ],
+      "note": "Same title; older qm_007."
+    },
+    {
+      "new_id": "qm_011",
+      "new_title": "The Finite Square Well",
+      "match": "added",
+      "plugin_ids": [
+        "qm_034"
+      ],
+      "note": "Older qm_010 treats the finite step and barrier (scattering) only; bound states of a finite well appear only inside qm_proj_01."
+    },
+    {
+      "new_id": "qm_012",
+      "new_title": "Quantum Tunneling",
+      "match": "same",
+      "plugin_ids": [
+        "qm_010"
+      ],
+      "note": "Older qm_010 Potential Barriers and Quantum Tunneling."
+    },
+    {
+      "new_id": "qm_013",
+      "new_title": "The Harmonic Oscillator",
+      "match": "same",
+      "plugin_ids": [
+        "qm_008"
+      ],
+      "note": "Older qm_008 The Quantum Harmonic Oscillator."
+    },
+    {
+      "new_id": "qm_014",
+      "new_title": "Operators and Observables",
+      "match": "same",
+      "plugin_ids": [
+        "qm_012"
+      ],
+      "note": "Older qm_012 Observables and Hermitian Operators."
+    },
+    {
+      "new_id": "qm_015",
+      "new_title": "Eigenvalues and Expectation Values",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_012",
+        "qm_005"
+      ],
+      "note": "Objectives 2-3 of older qm_012 (real eigenvalues, orthogonal eigenstates, expectation values and standard deviations); older qm_005 poses Ĥψ = Eψ as an eigenvalue problem."
+    },
+    {
+      "new_id": "qm_016",
+      "new_title": "Hermitian Operators",
+      "match": "same",
+      "plugin_ids": [
+        "qm_012"
+      ],
+      "note": "The same older concept as newer qm_014."
+    },
+    {
+      "new_id": "qm_017",
+      "new_title": "Commutators",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_013"
+      ],
+      "note": "Objective 2 of older qm_013 computes commutators of common operators and objective 3 identifies compatible observables."
+    },
+    {
+      "new_id": "qm_018",
+      "new_title": "Dirac Notation",
+      "match": "same",
+      "plugin_ids": [
+        "qm_011"
+      ],
+      "note": "Older qm_011 Hilbert Space and Dirac Notation."
+    },
+    {
+      "new_id": "qm_019",
+      "new_title": "Hilbert Spaces",
+      "match": "same",
+      "plugin_ids": [
+        "qm_011"
+      ],
+      "note": "The same older concept as newer qm_018."
+    },
+    {
+      "new_id": "qm_020",
+      "new_title": "The Hydrogen Atom",
+      "match": "same",
+      "plugin_ids": [
+        "qm_017"
+      ],
+      "note": "Same title; older qm_017, with fine structure in qm_026."
+    },
+    {
+      "new_id": "qm_021",
+      "new_title": "Angular Momentum",
+      "match": "same",
+      "plugin_ids": [
+        "qm_016"
+      ],
+      "note": "Older qm_016 Angular Momentum in Quantum Mechanics; addition of angular momenta in qm_019."
+    },
+    {
+      "new_id": "qm_022",
+      "new_title": "Spherical Harmonics",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_015",
+        "qm_016"
+      ],
+      "note": "Objective 3 of older qm_015 identifies the angular solutions as spherical harmonics; older qm_016 gives their quantum numbers l and m through the L̂² and L̂_z eigenvalue problem."
+    },
+    {
+      "new_id": "qm_023",
+      "new_title": "Electron Spin",
+      "match": "same",
+      "plugin_ids": [
+        "qm_018"
+      ],
+      "note": "Older qm_018 Spin-½ and the Pauli Matrices."
+    },
+    {
+      "new_id": "qm_024",
+      "new_title": "The Pauli Exclusion Principle",
+      "match": "same",
+      "plugin_ids": [
+        "qm_022"
+      ],
+      "note": "Older qm_022 The Pauli Exclusion Principle and the Periodic Table."
+    },
+    {
+      "new_id": "qm_025",
+      "new_title": "Identical Particles",
+      "match": "same",
+      "plugin_ids": [
+        "qm_021"
+      ],
+      "note": "Older qm_021 Symmetry of Multi-Particle Wave Functions."
+    },
+    {
+      "new_id": "qm_026",
+      "new_title": "Perturbation Theory",
+      "match": "same",
+      "plugin_ids": [
+        "qm_024"
+      ],
+      "note": "Older qm_024 Non-Degenerate Perturbation Theory; the older app continues with qm_025 (degenerate), qm_026 (fine structure) and qm_027 (time-dependent)."
+    },
+    {
+      "new_id": "qm_027",
+      "new_title": "The Variational Method",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_023"
+      ],
+      "note": "Borderline. Objective 3 of older qm_023 applies variational methods to estimate the ground-state energy of helium, with an error pattern on the choice of trial wavefunction. The variational theorem itself and other trial-function examples are not separate objectives. Not added because the method is an explicit objective."
+    },
+    {
+      "new_id": "qm_028",
+      "new_title": "Quantum Mechanics Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "qm_035"
+      ],
+      "note": "No integrative concept exists in the older subject."
+    },
+    {
+      "new_id": "qm_029",
+      "new_title": "Multi-Electron Atoms",
+      "match": "covered",
+      "plugin_ids": [
+        "qm_022",
+        "qm_023"
+      ],
+      "note": "Older qm_022 builds electron configurations with the aufbau principle and Hund's rules; older qm_023 treats helium and the exchange interaction."
+    },
+    {
+      "new_id": "qm_030",
+      "new_title": "Entanglement Basics",
+      "match": "same",
+      "plugin_ids": [
+        "qm_030"
+      ],
+      "note": "Older qm_030 Quantum Entanglement and Bell's Theorem."
+    },
+    {
+      "new_id": "qm_031",
+      "new_title": "Quantum Measurement",
+      "match": "same",
+      "plugin_ids": [
+        "qm_020"
+      ],
+      "note": "Older qm_020 The Stern-Gerlach Experiment and Measurement: sequential measurements, state collapse, the projection postulate."
+    }
+  ],
+  "dropped": []
+}

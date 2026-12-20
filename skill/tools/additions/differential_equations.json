@@ -1,0 +1,475 @@
+{
+  "domain": "differential_equations",
+  "additions": [
+    {
+      "id": "diffeq_028",
+      "title": "Autonomous Equations and Stability",
+      "kind": "topic",
+      "module": "diffeq_m03",
+      "new_module_title": null,
+      "after": "diffeq_009",
+      "prerequisites": [
+        "diffeq_002",
+        "diffeq_008"
+      ],
+      "learning_objectives": [
+        "Find the equilibrium solutions of an autonomous equation dy/dt = f(y) and draw its phase line",
+        "Classify equilibria as asymptotically stable, unstable, or semistable from the sign of f(y) on each side",
+        "Predict the long-term behavior of solutions from the phase line, including logistic growth with a threshold or harvesting"
+      ],
+      "error_patterns": [
+        "classifies_stability_without_checking_sign_of_f_on_both_sides_of_equilibrium",
+        "reverses_phase_line_arrows_relative_to_sign_of_f",
+        "labels_semistable_equilibrium_as_stable_or_unstable",
+        "draws_solution_curves_that_cross_an_equilibrium_solution"
+      ],
+      "difficulty_tier": 2,
+      "origin": "de_006: Autonomous Equations and Stability",
+      "rationale": "Searched all 12 older subjects for 'autonomous', 'phase line', 'equilibri', 'stable', 'stabil', 'bifurcat'. diffeq_002 objective 3 only identifies equilibrium solutions on a direction field, diffeq_008 objective 2 solves the logistic model, and diffeq_024 assesses stability of nonlinear systems with Jacobian eigenvalues (tier 3, after eigenvalue methods); mech_010 reads equilibria off energy diagrams. No objective classifies the stability of equilibria of a first-order autonomous equation or uses a phase line, which the newer app teaches inside its first-order module. Placed after the two modelling concepts whose models it analyses qualitatively. Borderline: a reviewer could read diffeq_024 as covering the idea for systems.",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute and could not. The older curriculum finds equilibrium solutions on a direction field (diffeq_002 objective 3), solves the logistic model (diffeq_008 objective 2) and classifies equilibria of two-dimensional systems with eigenvalues (diffeq_022 to diffeq_024); mech_010 reads equilibria off energy diagrams; 'autonomous' appears once, for systems, in diffeq_024. No objective draws a phase line, classifies an equilibrium of a single first-order equation from the sign of f, or mentions semistable equilibria, and a learner would not pick that up from the Jacobian method, which comes four modules later at tier 3. Record checked as written: the objectives match the standard treatment (equilibria and phase line, classification, long-term behaviour of threshold and harvesting models) and the error patterns are topic-specific. Prerequisites diffeq_002 and diffeq_008 are both used and neither implies the other. Tier 2 matches diffeq_009 and diffeq_010. Placement after the modelling concepts and before Euler's method follows the usual textbook order."
+      }
+    },
+    {
+      "id": "diffeq_029",
+      "title": "Fourier Series",
+      "kind": "topic",
+      "module": null,
+      "new_module_title": "Fourier Series and Partial Differential Equations",
+      "after": null,
+      "prerequisites": [
+        "calc1_031",
+        "calc1_046",
+        "trig_012"
+      ],
+      "learning_objectives": [
+        "Compute the Fourier coefficients of a function of period 2L using the Euler-Fourier formulas",
+        "Construct Fourier sine and cosine series from the odd and even extensions of a function on [0, L]",
+        "Apply the Fourier convergence theorem to find the value of the series at points of continuity and at jump discontinuities"
+      ],
+      "error_patterns": [
+        "uses_full_period_instead_of_half_period_l_in_coefficient_formulas",
+        "forgets_factor_of_one_half_on_constant_term_a0",
+        "confuses_odd_extension_with_even_extension_for_half_range_series",
+        "assumes_series_equals_function_value_at_a_jump_instead_of_midpoint"
+      ],
+      "difficulty_tier": 2,
+      "origin": "de_022: Fourier Series",
+      "rationale": "Searched all 12 older subjects for 'fourier', 'half-range', 'even function', 'odd function', 'periodic', 'orthogonality'. linalg_027 (Inner Product Spaces and Fourier Series Preview) verifies orthogonality of sin(nx), cos(nx) on [−π, π] and computes coefficients as projections, and is titled a preview; qm_009 only mentions Fourier transforms. Nothing teaches Fourier series of general period 2L, half-range sine and cosine expansions, or the convergence theorem, all of which the heat equation needs. Authored on calculus and trigonometry prerequisites (integration by parts, infinite series, the period of sin(Bx)) so it neither depends on nor repeats linalg_027. No existing module fits (diffeq_m08 is series solutions of ODEs), so it opens a new module. Borderline covered/added because of linalg_027.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute: linalg_027 verifies orthogonality of sin(nx), cos(nx) on [−π, π] and computes coefficients as projections, but it is titled a preview and sits at tier 3 late in linear algebra, and no objective anywhere handles period 2L, half-range sine and cosine expansions or the convergence theorem; qm_009 only names Fourier transforms. A preview is not genuine teaching under the brief, and the heat equation (diffeq_032) needs exactly the parts that are missing, so the addition stands and stays independent of linalg_027. Revised the prerequisites: added trig_012. Nothing in the closure of calc1_031 and calc1_046 teaches the period of sin(Bx) (trig_011 gives only the periods of the basic functions), and the harmonics sin(nπx/L) and periodic extensions depend on it; linalg_027 lists trig_012 for the same reason. Even and odd functions arrive through precalc_002 and trig_011. Objectives, error patterns and tier 2 (the level of calc1_049 and diffeq_025) checked and unchanged. A new module is justified: diffeq_m08 is power-series solutions of ODEs."
+      }
+    },
+    {
+      "id": "diffeq_030",
+      "title": "Boundary Value Problems and Eigenfunctions",
+      "kind": "topic",
+      "module": null,
+      "new_module_title": "Fourier Series and Partial Differential Equations",
+      "after": "diffeq_029",
+      "prerequisites": [
+        "diffeq_011",
+        "diffeq_029"
+      ],
+      "learning_objectives": [
+        "Solve two-point boundary value problems and determine whether they have no solution, exactly one, or infinitely many",
+        "Find the eigenvalues and eigenfunctions of y'' + λy = 0 under Dirichlet, Neumann, and mixed boundary conditions",
+        "Verify orthogonality of eigenfunctions and compute the coefficients of an eigenfunction expansion"
+      ],
+      "error_patterns": [
+        "assumes_boundary_value_problem_has_unique_solution_like_an_initial_value_problem",
+        "accepts_trivial_solution_as_an_eigenfunction",
+        "skips_zero_and_negative_lambda_cases_when_finding_eigenvalues",
+        "uses_sine_eigenfunctions_when_derivative_boundary_conditions_require_cosines"
+      ],
+      "difficulty_tier": 3,
+      "origin": "de_025: Boundary Value Problems",
+      "rationale": "Searched all 12 older subjects for 'boundary value', 'boundary condition', 'eigenfunction', 'sturm', 'eigenvalue problem'. Every hit is a physics use: em_008 (Laplace's equation with simple boundary conditions, uniqueness), qm_005 and qm_007 (the Schrodinger eigenvalue problem and the infinite well), em_021 and em_026 (interface conditions), astro_015 (stellar boundary conditions). No concept teaches two-point boundary value problems for ODEs, their none/one/infinitely-many solvability, or eigenvalues and eigenfunctions of y'' + λy = 0 as a method. The newer app lists it after the heat equation; here it comes before, because separating the heat equation produces exactly this eigenvalue problem.",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute and could not. Boundary and eigenvalue problems appear only inside physics concepts with physics prerequisites: em_008 (Laplace's equation, uniqueness), qm_005 and qm_007 (the Schrodinger eigenvalue problem, the infinite well and the orthogonality of its states), qm_006 (matching conditions) and astro_015. No concept teaches two-point boundary value problems for an ODE, the none/one/infinitely-many alternative, or the eigenvalues and eigenfunctions of y'' + λy = 0 under different end conditions as mathematics a differential-equations learner can reach. Record checked as written: the four error patterns are the characteristic ones (expecting uniqueness as for initial value problems, accepting the trivial solution, skipping the λ ≤ 0 cases, sines where cosines are needed). Prerequisites: diffeq_011 for the three solution forms, and diffeq_029 because objective 3 generalises Fourier coefficients; that edge also carries Fourier series to the heat equation. Tier 3 is right for the case analysis. Ordered before the heat equation, unlike the newer app, because separating the heat equation produces this problem."
+      }
+    },
+    {
+      "id": "diffeq_031",
+      "title": "Introduction to Partial Differential Equations",
+      "kind": "topic",
+      "module": null,
+      "new_module_title": "Fourier Series and Partial Differential Equations",
+      "after": "diffeq_030",
+      "prerequisites": [
+        "diffeq_011",
+        "mvc_010"
+      ],
+      "learning_objectives": [
+        "Verify that a function of two variables satisfies a given PDE together with its boundary and initial conditions",
+        "Identify the heat, wave, and Laplace equations and the initial and boundary conditions each requires",
+        "Apply separation of variables u(x, t) = X(x)T(t) to reduce a linear homogeneous PDE to two ODEs"
+      ],
+      "error_patterns": [
+        "checks_that_function_satisfies_pde_but_not_its_boundary_or_initial_conditions",
+        "confuses_initial_conditions_with_boundary_conditions",
+        "applies_superposition_to_nonlinear_or_nonhomogeneous_pde",
+        "fails_to_set_both_separated_sides_equal_to_a_common_constant"
+      ],
+      "difficulty_tier": 2,
+      "origin": "de_023: Partial Differential Equations Intro",
+      "rationale": "Searched all 12 older subjects for 'partial differential', 'PDE', 'separation of variables', 'wave equation', 'laplace's equation', 'superposition'. diffeq_001 objective 1 only labels an equation ODE or PDE. PDEs are otherwise met inside physics topics: qm_005 and qm_015 separate the Schrodinger equation, em_008 solves Laplace's equation, em_022 derives the electromagnetic wave equation. No concept introduces PDEs as a subject (verifying solutions, the three model equations and their side conditions, separation of variables as a general method). Needs partial derivatives (mvc_010, the same cross-subject prerequisite diffeq_006 already uses) and constant-coefficient ODEs for the separated equations.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute, with the brief's warning about PDEs in physics in mind. diffeq_001 objective 1 only labels an equation ODE or PDE. qm_005 and qm_015 separate the Schrodinger equation, em_008 solves Laplace's equation and em_022 derives the electromagnetic wave equation, but each is one physical equation taught behind physics prerequisites (qm_004, em_004, em_021); none introduces PDEs as a subject (checking a solution together with its side conditions, the three model equations, separation of variables as a general reduction to ODEs), and the heat equation is absent everywhere. Kept. Revised one error pattern: adds_constant_instead_of_arbitrary_function_when_integrating_a_partial_derivative described direct integration of a PDE, which none of the three objectives asks for (diffeq_006 already owns that slip); replaced by checks_that_function_satisfies_pde_but_not_its_boundary_or_initial_conditions, the characteristic error for objective 1. Prerequisites diffeq_011 (the separated ODEs) and mvc_010 (partial derivatives, the cross-subject edge diffeq_006 already uses) are necessary and sufficient. Tier 2 is right for an introduction."
+      }
+    },
+    {
+      "id": "diffeq_032",
+      "title": "The Heat Equation",
+      "kind": "topic",
+      "module": null,
+      "new_module_title": "Fourier Series and Partial Differential Equations",
+      "after": "diffeq_031",
+      "prerequisites": [
+        "diffeq_030",
+        "diffeq_031"
+      ],
+      "learning_objectives": [
+        "Solve ∂u/∂t = α² ∂²u/∂x² on a rod with ends held at zero by separation of variables and a Fourier sine series",
+        "Handle insulated ends or nonzero end temperatures using cosine series or by subtracting the steady-state solution",
+        "Interpret the solution as decaying modes that approach the steady-state temperature distribution"
+      ],
+      "error_patterns": [
+        "chooses_sign_of_separation_constant_that_gives_modes_growing_in_time",
+        "drops_n_squared_factor_in_decay_rate_of_higher_modes",
+        "applies_separation_directly_with_nonzero_boundary_temperatures",
+        "expects_insulated_rod_to_approach_zero_instead_of_its_average_initial_temperature"
+      ],
+      "difficulty_tier": 3,
+      "origin": "de_024: The Heat Equation",
+      "rationale": "Searched all 12 older subjects for 'heat equation', 'heat conduction', 'diffusion', 'fourier's law', 'steady state'. Only thermo_015 (diffusion and thermal-conductivity coefficients from kinetic theory) and steady-state responses of driven oscillators and Markov chains come up; the heat equation is never stated or solved in any older subject. Fourier series reach it through diffeq_030.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute and could not: 'heat equation', 'heat conduction' and 'diffusion' return only thermo_015 (transport coefficients from kinetic theory); the equation is never stated or solved in any older subject. Kept. Revised one error pattern: uses_sine_series_for_insulated_ends_instead_of_cosine_series repeated diffeq_030's uses_sine_eigenfunctions_when_derivative_boundary_conditions_require_cosines; replaced by expects_insulated_rod_to_approach_zero_instead_of_its_average_initial_temperature, the matching conceptual error for objectives 2 and 3. Mathematics checked: with ends at zero the modes are sin(nπx/L) exp(−n²π²α²t/L²); insulated ends give a cosine series whose constant term, the mean initial temperature, is the steady state; nonzero end temperatures require subtracting the linear steady state first. Prerequisites diffeq_030 and diffeq_031 are both direct and bring Fourier series with them. Tier 3 matches diffeq_016 and diffeq_027, which likewise combine everything taught before them in their modules."
+      }
+    },
+    {
+      "id": "diffeq_033",
+      "title": "Introduction to Stochastic Differential Equations",
+      "kind": "bridge",
+      "module": "diffeq_m03",
+      "new_module_title": null,
+      "after": "diffeq_010",
+      "prerequisites": [
+        "diffeq_008",
+        "diffeq_010"
+      ],
+      "learning_objectives": [
+        "Identify the drift and diffusion terms of a stochastic differential equation dX = a(X, t) dt + b(X, t) dW",
+        "Apply the Euler-Maruyama method Xₙ₊₁ = Xₙ + a Δt + b ΔW, with Wiener increments ΔW of mean zero and variance Δt, to step a sample path",
+        "Compute the mean and variance of Brownian motion with drift and estimate them from an ensemble of simulated paths"
+      ],
+      "error_patterns": [
+        "scales_noise_increment_by_dt_instead_of_square_root_of_dt",
+        "expects_a_single_deterministic_solution_curve_from_an_sde",
+        "confuses_drift_term_with_diffusion_term",
+        "assumes_standard_deviation_of_brownian_motion_grows_linearly_with_time"
+      ],
+      "difficulty_tier": 3,
+      "origin": "de_027: Bridge: Stochastic Differential Equations Preview",
+      "rationale": "Searched all 12 older subjects for 'stochastic', 'random', 'noise', 'brownian', 'wiener', 'langevin', 'monte carlo'. Only Markov chains (linalg_018), the stochastic matrix of linalg_proj_02 and the Monte Carlo Ising project thermo_proj_02; no concept treats a differential equation with noise. The older curriculum has no statistics subject, so the concept introduces the mean and variance it needs itself. Kept at preview depth (no Ito calculus): it adds noise to the growth and decay models of diffeq_008 and extends Euler's method (diffeq_010), so it sits at the end of that module.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute and could not: nothing in the older curriculum puts noise into a differential equation (searched stochastic, random, noise, Brownian, Wiener, Langevin, Monte Carlo; the only hits are two projects, linalg_proj_02 and thermo_proj_02, and the nearest concept is the Markov chains of linalg_018). Kept as the newer app's bridge. Revised objective 2, which asked the learner to 'simulate sample paths' and could not be assessed in a quiz; it now asks for explicit Euler-Maruyama steps. Checked: increments ΔW have mean 0 and variance Δt, so the noise term scales with √Δt (error pattern 1); for dX = μ dt + σ dW the mean is x₀ + μt and the variance σ²t, so the standard deviation grows like √t (error pattern 4). Preview depth only, no Ito calculus; it introduces mean and variance itself because the curriculum has no statistics subject. Prerequisites diffeq_008 (the deterministic models that receive noise) and diffeq_010 (Euler's method) are both used. Tier 3 as the most advanced item in its module. Placement after Euler's method kept. It is not a prerequisite of the capstone (see diffeq_034)."
+      }
+    },
+    {
+      "id": "diffeq_034",
+      "title": "Differential Equations Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "diffeq_003",
+        "diffeq_007",
+        "diffeq_010",
+        "diffeq_014",
+        "diffeq_017",
+        "diffeq_021",
+        "diffeq_024",
+        "diffeq_027",
+        "diffeq_032"
+      ],
+      "learning_objectives": [
+        "Classify an unfamiliar equation or system and justify a choice among integrating factors, characteristic equations, Laplace transforms, eigenvalue methods, and power or Fourier series",
+        "Formulate a model from a physical description (mixing, vibration, circuit, heat flow) and solve it by combining methods across several steps",
+        "Check a solution by substitution and against equilibrium analysis or Euler's method, and interpret its long-term behavior"
+      ],
+      "error_patterns": [
+        "applies_constant_coefficient_method_to_variable_coefficient_equation",
+        "applies_initial_conditions_before_adding_the_particular_solution",
+        "applies_superposition_or_other_linear_methods_to_a_nonlinear_equation",
+        "accepts_solution_without_substituting_back_or_checking_long_term_behavior"
+      ],
+      "difficulty_tier": 3,
+      "origin": "de_026: Differential Equations Capstone",
+      "rationale": "No older concept integrates the subject (searched all 12 subjects for capstone, synthesis and review); the three projects each exercise two or three concepts. The subject's own sequence, the older concepts plus the topic additions, has 13 terminal concepts, more than 8, so the prerequisites are the last concept of each module: the eight older modules plus the new Fourier Series and Partial Differential Equations module (diffeq_032). The bridge diffeq_033, which the newer app orders after the capstone, is not counted, so diffeq_m03 is represented by diffeq_010. Leaf: nothing depends on it.",
+      "review": {
+        "verdict": "revised",
+        "note": "Capstone required by the rule; one per subject, leaf, tier 3, new final module. Revised three things. Prerequisites: the bridge diffeq_033 is replaced by diffeq_010. The newer app orders the stochastic bridge after the capstone (de_026 Capstone, then de_027 Bridge), no capstone objective uses it, and the first draft let two of the three post-capstone bridges gate their capstones purely by placement. The rule is therefore applied to the subject's own sequence (older concepts plus the topic additions): 13 terminal concepts, more than 8, so the last non-bridge concept of each module, including diffeq_032 for the new Fourier module. To apply the rule literally to every merged concept instead, swap diffeq_010 back to diffeq_033. Objective 1 now names both kinds of series, since the Fourier module is among the prerequisites. Error pattern 3 nearly repeated diffeq_031's superposition error; it now states the capstone-level failure, carrying linear methods over to a nonlinear equation. Known consequence of the module-last rule, left as the rule gives it: mid-module terminals such as diffeq_008, diffeq_016 and diffeq_028 are outside the prerequisite closure."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "de_001",
+      "new_title": "Introduction to Differential Equations",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_001"
+      ],
+      "note": "Classification and Terminology."
+    },
+    {
+      "new_id": "de_002",
+      "new_title": "Separable Equations",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_004"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_003",
+      "new_title": "Linear First-Order Equations",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_005"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_004",
+      "new_title": "Exact Equations",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_006"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_005",
+      "new_title": "Integrating Factors",
+      "match": "covered",
+      "plugin_ids": [
+        "diffeq_005",
+        "diffeq_006"
+      ],
+      "note": "diffeq_005 objective 2 is the integrating factor method for linear equations; diffeq_006 objective 3 finds integrating factors that make an equation exact."
+    },
+    {
+      "new_id": "de_006",
+      "new_title": "Autonomous Equations and Stability",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_028"
+      ],
+      "note": "Older curriculum identifies equilibria (diffeq_002) and treats stability only for systems (diffeq_024); no phase-line analysis of first-order equations. Borderline, see rationale."
+    },
+    {
+      "new_id": "de_007",
+      "new_title": "Euler's Method",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_010"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_008",
+      "new_title": "Second-Order Linear Equations",
+      "match": "covered",
+      "plugin_ids": [
+        "diffeq_011",
+        "diffeq_012"
+      ],
+      "note": "General theory is spread over diffeq_011 objective 3 (general solution from basis functions) and diffeq_012 (Wronskian, linear independence, Abel's theorem)."
+    },
+    {
+      "new_id": "de_009",
+      "new_title": "Homogeneous Equations with Constant Coefficients",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_011"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_010",
+      "new_title": "Method of Undetermined Coefficients",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_013"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_011",
+      "new_title": "Variation of Parameters",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_014"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_012",
+      "new_title": "Mechanical and Electrical Vibrations",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_015",
+        "diffeq_017"
+      ],
+      "note": "Mass-spring systems and RLC circuits are separate older concepts."
+    },
+    {
+      "new_id": "de_013",
+      "new_title": "Resonance Phenomena",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_016"
+      ],
+      "note": "Forced Vibrations and Resonance."
+    },
+    {
+      "new_id": "de_014",
+      "new_title": "The Laplace Transform",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_018"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_015",
+      "new_title": "Inverse Laplace Transforms",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_019"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_016",
+      "new_title": "Solving IVPs with Laplace",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_020"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_017",
+      "new_title": "Step and Impulse Functions",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_020",
+        "diffeq_021"
+      ],
+      "note": "Unit step forcing is diffeq_020 objective 3; impulses are diffeq_021 (The Dirac Delta Function)."
+    },
+    {
+      "new_id": "de_018",
+      "new_title": "Systems of First-Order Equations",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_022",
+        "diffeq_023"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_019",
+      "new_title": "Phase Plane Analysis",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_022",
+        "diffeq_024"
+      ],
+      "note": "Phase portraits and classification of equilibria in diffeq_022 (and diffeq_023 objective 3); nonlinear systems in diffeq_024."
+    },
+    {
+      "new_id": "de_020",
+      "new_title": "Series Solutions of ODEs",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_025"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "de_021",
+      "new_title": "Regular Singular Points",
+      "match": "same",
+      "plugin_ids": [
+        "diffeq_026"
+      ],
+      "note": "Frobenius method."
+    },
+    {
+      "new_id": "de_022",
+      "new_title": "Fourier Series",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_029"
+      ],
+      "note": "linalg_027 is only a preview on [−π, π]; period 2L, half-range expansions and convergence are new. Borderline, see rationale."
+    },
+    {
+      "new_id": "de_023",
+      "new_title": "Partial Differential Equations Intro",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_031"
+      ],
+      "note": "PDEs appear only inside physics topics (qm_005, qm_015, em_008, em_022)."
+    },
+    {
+      "new_id": "de_024",
+      "new_title": "The Heat Equation",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_032"
+      ],
+      "note": "Never stated or solved in the older curriculum."
+    },
+    {
+      "new_id": "de_025",
+      "new_title": "Boundary Value Problems",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_030"
+      ],
+      "note": "Authored as Boundary Value Problems and Eigenfunctions and ordered before the heat equation, which needs it."
+    },
+    {
+      "new_id": "de_026",
+      "new_title": "Differential Equations Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_034"
+      ],
+      "note": "Capstone authored."
+    },
+    {
+      "new_id": "de_027",
+      "new_title": "Bridge: Stochastic Differential Equations Preview",
+      "match": "added",
+      "plugin_ids": [
+        "diffeq_033"
+      ],
+      "note": "Nothing on differential equations with noise in the older curriculum."
+    }
+  ],
+  "dropped": []
+}

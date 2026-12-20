@@ -22,7 +22,7 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
         scripts/etta.py  scripts/ettalib/*.py
         data/curriculum/{index.json,<domain>.json}  data/placement.json  data/import/etta_v1_map.json
     tests/test_*.py                        python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests
-    tools/build_curriculum.py  tools/additions/*.json  tools/package.py
+    tools/build_curriculum.py  tools/curriculum_src/*.json  tools/additions/*.json  tools/package.py
     docs/design/...                        specs, research, audits
 ```
 That is where everything ends up. **While part 2 is being built the files stay where part 1 put
@@ -31,9 +31,9 @@ them**, and the lead moves them at packaging time:
 `TOOLS` = `/home/user/etta_app_update/skill/tools`, docs in `/home/user/etta_app_update/skill/docs/design`,
 plugin wrapper (commands, agents, README, manifest) already in `/home/user/etta_app_update/claude-plugin/etta`.
 To make the move a one-line change, every test finds the skill through one helper,
-`TESTS/_paths.py` (`SKILL_DIR`, `SCRIPTS_DIR`, `DATA_DIR`, `TOOLS_DIR`, `PLUGIN_DIR`; each overridable by an
-environment variable of the same name prefixed `ETTA_`), and nothing else in the tests or tools spells out
-a repository path.
+`TESTS/_paths.py` (`SKILL_DIR`, `SCRIPTS_DIR`, `DATA_DIR`, `TOOLS_DIR`, `PLUGIN_DIR`, `CURRICULUM_SRC_DIR`,
+`LEGACY_IDS`; each overridable by an environment variable of the same name prefixed `ETTA_`), and nothing
+else in the tests or tools spells out a repository path.
 
 Rules from part 1 still hold: Python 3.8 syntax, standard library only, no network, never
 write inside the skill folder at runtime, every number in `constants.py` (the lead has
@@ -43,43 +43,51 @@ use the real clock. Each agent edits only the files it owns plus its own tests; 
 keeps the whole suite green for the files they own and reports anything they could not do.
 New state fields are additive and optional: a state written by part 1 code must still load.
 
-## 1. Curriculum: the union of both apps
+## 1. Curriculum: owned by the plugin, revised
 
-The older app's 421 hand-authored concepts stay verbatim. Added on top: the concepts in
-`TOOLS/additions/<domain>.json` (written and adversarially reviewed by the curriculum-union
-workflow): topics the newer app lists that the 421 set never taught, the newer app's
-statistics and error-analysis "bridge" strand, and one capstone per subject (astrophysics
-also has a synthesis concept). The additions' objectives and error patterns are newly
-authored in the house style, because the newer app only had templated placeholder text.
+The owner asked for the findings of the independent curriculum audit
+(`audits/curriculum-quality-audit.md`) to be fixed in the skill. So the curriculum is no longer a
+verbatim copy of the older app's. Its source of truth is now
 
-`tools/build_curriculum.py --src <older app curriculum dir> --additions TOOLS/additions --out SKILL/data/curriculum`:
-- merges each addition into its subject: into the module named by `module` after the concept
-  named by `after` (end of module when null), or into a new final module when
-  `new_module_title` is set (module id = next free `<prefix>_mNN`).
-- never edits an older-app concept; fails the build if an older-app concept would depend on an addition.
-- concept records gain `"kind"`: omitted for ordinary concepts, `"bridge"` or `"capstone"` otherwise.
+    TOOLS/curriculum_src/<domain>.json      (pretty-printed; the older app's file format, plus an
+                                             optional per-concept "kind" and a per-domain "prerequisites" list)
+
+seeded from the older app's 421 hand-authored concepts and 38 projects plus the newer app's missing
+topics (`TOOLS/additions`, written by the curriculum-union workflow), and then revised by the
+curriculum-v2 workflow: missing topics added, prerequisite links corrected, wrong error patterns and
+objectives fixed, overloaded concepts split, projects repaired and extended. One thing is guaranteed:
+every one of the older app's 421 concept ids and 38 project ids still exists and still means the same
+topic, so imports from either desktop app keep working (a test asserts that every id listed in
+`TESTS/fixtures/legacy_ids.json` is present, in the same subject). **The content is being revised while
+part 2 is built: `TOOLS/curriculum_src` holds a frozen snapshot until the revised files replace it, so
+code and tests must not hard-code counts, ids of new concepts, or anything else about the content
+beyond what this section states. Read counts from `index.json`.**
+
+`tools/build_curriculum.py --src TOOLS/curriculum_src --out SKILL/data/curriculum`:
+- reads the source files as they are; canonical order = `DOMAIN_ORDER`, then module order, then the
+  order of concepts inside the module in the file.
+- concept records may carry `"kind"`: omitted for ordinary concepts, `"bridge"` or `"capstone"` otherwise.
   In `index.json` this is key `"k"` (omitted when ordinary).
-- `index.json` domains gain `"prerequisites": [domain, ...]` carried from the older app's
-  domain files (the subjects each subject builds on), and `"capstone": "<id>"`.
-- canonical order = `DOMAIN_ORDER`, then module order, then position inside the module
-  (so an addition sits where it was placed, not at the end by id).
-- writes `SKILL/data/import/etta_v1_map.json` (copied from `TOOLS/additions/etta_v1_map.json`).
+- `index.json` domains gain `"prerequisites": [domain, ...]` (the subjects each subject builds on, from the
+  source file) and `"capstone": "<id>"` (null when the subject has none).
+- copies `TOOLS/additions/etta_v1_map.json` to `SKILL/data/import/etta_v1_map.json` when it exists.
 - `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (4).
-- all part 1 validations still apply to the union (ids, duplicates, objectives, tiers, dangling, cycle).
-- with no `--additions` the output must be byte-identical to the part 1 build except for the id/version
-  fields and the new domain keys (test this, so the verbatim claim stays provable).
+- all part 1 validations apply (id patterns, duplicates, exactly-non-empty objectives and error patterns,
+  tier 1..5, dangling prerequisite, cycle, project requiring an unknown concept), plus: at most one
+  capstone per subject and nothing depends on a capstone; module ids unique and ordered.
+- the build is deterministic, and a test asserts that the data in `SKILL/data` equals a fresh build from
+  the source, so built data is never edited by hand.
+- writes `SKILL/data/placement.json` from the table in the tool; **fails the build unless every seed set is
+  prerequisite-closed** (every prerequisite of a seeded concept is itself seeded by that step or an earlier
+  one) and no seed list names a Capstone module. Add `"seed_modules": ["alg_m12"]` to the `precalc_001`
+  side probe so a learner who answers all six starts past algebra; tests assert that 6/6 starts outside
+  algebra and 0/6 starts at the first concept. The revised content may move concepts between modules;
+  the integrator re-checks this table against the final content.
 
 `curriculum.py` additions: `kind(cid) -> "concept"|"bridge"|"capstone"`, `capstone(domain) -> id|None`,
 `position(cid) -> int` (index in canonical order), `domain_prereqs(domain) -> list[str]`,
 `meta()`/`concept()` include `kind`, `outline()` rows include `kind`. Anything that ordered by id must
 order by `position`.
-
-`data/placement.json`: add `"seed_modules": ["alg_m12"]` to the `precalc_001` side probe so a learner
-who answers all six starts past algebra; re-verify after the merge that every seed list is
-prerequisite-closed and that no seed list names a Capstone module. A test asserts that 6/6 starts
-outside algebra and that 0/6 starts at `alg_001`.
-
-Docs and tests must not hard-code "421": read counts from `index.json`.
 
 ## 2. Engine
 

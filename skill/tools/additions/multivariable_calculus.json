@@ -1,0 +1,405 @@
+{
+  "domain": "multivariable_calculus",
+  "additions": [
+    {
+      "id": "mvc_034",
+      "title": "Cylinders and Quadric Surfaces",
+      "kind": "topic",
+      "module": "mvc_m01",
+      "new_module_title": null,
+      "after": "mvc_004",
+      "prerequisites": [
+        "mvc_001",
+        "precalc_020"
+      ],
+      "learning_objectives": [
+        "Sketch cylinders in R³ from equations in which one variable is missing",
+        "Identify ellipsoids, paraboloids, cones, and hyperboloids of one and two sheets from their standard equations",
+        "Use traces in planes parallel to the coordinate planes to sketch and classify a quadric surface"
+      ],
+      "error_patterns": [
+        "interprets_equation_missing_a_variable_as_a_curve_instead_of_a_cylinder",
+        "confuses_hyperboloid_of_one_sheet_with_hyperboloid_of_two_sheets",
+        "picks_wrong_axis_of_symmetry_for_paraboloid_or_hyperboloid",
+        "confuses_elliptic_paraboloid_with_hyperbolic_paraboloid"
+      ],
+      "difficulty_tier": 2,
+      "origin": "mvc_005: Cylinders and Quadric Surfaces",
+      "rationale": "Searched all 12 older subjects for 'quadric', 'cylinder', 'paraboloid', 'ellipsoid', 'hyperbol', 'trace', 'level surface', 'cross-section'. Found only spheres (mvc_001), level surfaces described but not classified (mvc_008 objective 3), two-dimensional conics (precalc_018 to precalc_021), cylinders as physical shapes (mech_016, em_003) and an ellipsoid inside project mvc_proj_01. No objective teaches recognising or sketching cylinders and quadric surfaces, although mvc_020 to mvc_022 and mvc_029 rely on recognising such surfaces. Prerequisites: 3-D coordinates (mvc_001) and the conics that appear as traces (precalc_020, which already requires ellipses and parabolas).",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute and could not: no title, objective or error pattern in any older subject mentions quadric surfaces, paraboloids, hyperboloids, cylinders as surfaces, or traces. The nearest teaching is spheres (mvc_001 objective 3), level surfaces described but not classified (mvc_008 objective 3), plane conics (precalc_018 to precalc_021) and an ellipsoid inside project mvc_proj_01, while mvc_020 to mvc_022 and mvc_029 assume the learner can recognise such surfaces. Record checked as written: the objectives follow the standard treatment (cylinders, the standard quadrics, traces) and the error patterns are the real ones (missing variable read as a curve, one sheet versus two, wrong axis, elliptic versus hyperbolic paraboloid). Prerequisites are necessary and sufficient: mvc_001 for 3-D coordinates and precalc_020, which brings ellipses and parabolas with it, for the traces; nothing in mvc_001's own closure teaches conics. Tier 2 matches mvc_003 and mvc_004. Placement after Lines and Planes is the textbook and newer-app position."
+      }
+    },
+    {
+      "id": "mvc_035",
+      "title": "Error Propagation in Measurements",
+      "kind": "bridge",
+      "module": "mvc_m04",
+      "new_module_title": null,
+      "after": "mvc_015",
+      "prerequisites": [
+        "mvc_013"
+      ],
+      "learning_objectives": [
+        "Propagate independent standard uncertainties σ_x, σ_y through f(x, y) using σ_f² = (∂f/∂x)²σ_x² + (∂f/∂y)²σ_y²",
+        "Apply the quadrature rules for sums and differences (absolute uncertainties), products and quotients (relative uncertainties), and powers (relative uncertainty scaled by |n|)",
+        "Compare the quadrature estimate with the worst-case bound from the total differential and identify the dominant source of uncertainty"
+      ],
+      "error_patterns": [
+        "adds_independent_uncertainties_linearly_instead_of_in_quadrature",
+        "combines_absolute_uncertainties_for_a_product_instead_of_relative_uncertainties",
+        "subtracts_uncertainties_when_measured_quantities_are_subtracted",
+        "forgets_to_multiply_relative_uncertainty_by_exponent_for_power_laws"
+      ],
+      "difficulty_tier": 2,
+      "origin": "mvc_033: Bridge: Error Propagation in Measurements",
+      "rationale": "Searched all 12 older subjects for 'error propag', 'uncertaint', 'standard deviation', 'variance', 'covarian', 'statistic', 'quadrature'. calc1_017 objective 3 and mvc_013 objective 3 estimate error with differentials and the total differential (a worst-case bound), but nothing treats uncertainties statistically: no objective combines independent uncertainties in quadrature or gives the relative-uncertainty rules, and standard deviation appears only for quantum operators (qm_012). The older curriculum has no statistics subject, so this bridge supplies the statistical half and builds on mvc_013 instead of repeating it. Borderline: a reviewer who considers mvc_013 objective 3 sufficient would mark the newer concept covered.",
+      "review": {
+        "verdict": "revised",
+        "note": "The closest call in this subject; kept. calc1_017 objective 3 and mvc_013 objective 3 do teach error estimates, but only the deterministic worst-case bound from differentials. No objective or error pattern in any older subject combines independent uncertainties in quadrature, uses relative uncertainties, or treats an uncertainty as a standard deviation (searched uncertaint, quadrature, standard deviation, varianc, propagat, statistic; the hits are the quantum uncertainty relations and operator standard deviations of qm_003, qm_012 and qm_013 and the statistical-mechanics modules of thermodynamics, none about measurement error). That statistical rule is the one the physics subjects and the staged astro_048 apply, so it is absent rather than mentioned in passing, and the objectives do not repeat mvc_013: objective 3 contrasts the two estimates explicitly. Formula checked (first-order propagation for independent variables). Revised objective 2 only: it said relative uncertainties 'combine' for powers, but a power scales the relative uncertainty by |n|; the wording now says so and agrees with error pattern 4. Prerequisite mvc_013 is sufficient and tier 2 matches it. The concept introduces standard uncertainty itself because the curriculum has no statistics subject. It is not a prerequisite of the capstone (see mvc_036). An owner who wants fewer concepts could map the newer mvc_033 to mvc_013 as covered; I judge that too generous, because the quadrature rule would then be taught nowhere."
+      }
+    },
+    {
+      "id": "mvc_036",
+      "title": "Multivariable Calculus Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "mvc_034",
+        "mvc_007",
+        "mvc_013",
+        "mvc_015",
+        "mvc_019",
+        "mvc_023",
+        "mvc_028",
+        "mvc_033"
+      ],
+      "learning_objectives": [
+        "Select and justify a strategy for an unfamiliar multi-step problem, choosing among gradients, Lagrange multipliers, multiple integrals, and the integral theorems",
+        "Set up integrals over regions bounded by planes and quadric surfaces in the coordinate system or change of variables that fits their symmetry",
+        "Verify a line or surface integral by a second method (parameterization versus an integral theorem) and interpret it as work, circulation, or flux"
+      ],
+      "error_patterns": [
+        "chooses_coordinate_system_that_ignores_symmetry_of_the_region",
+        "applies_integral_theorem_without_checking_closed_boundary_or_orientation",
+        "carries_jacobian_of_one_coordinate_system_into_another",
+        "evaluates_line_integral_directly_without_testing_for_conservative_field"
+      ],
+      "difficulty_tier": 3,
+      "origin": "mvc_032: MVC Capstone",
+      "rationale": "No older concept integrates the whole subject: mvc_033 (Unifying the Fundamental Theorems) synthesises only the three vector-calculus theorems, and the three projects are not concepts. Title uses the display name; the newer app's 'MVC Capstone' is an abbreviation. Prerequisites are the terminal concepts of the subject's own sequence, the older concepts plus the topic addition mvc_034: mvc_034, mvc_007, mvc_013, mvc_015, mvc_019, mvc_023, mvc_028 and mvc_033, listed in module order. That is 8, not more than 8, so the terminal rule applies. The bridge mvc_035 is not counted, because the newer app orders it after the capstone. Leaf: nothing depends on it.",
+      "review": {
+        "verdict": "revised",
+        "note": "Capstone required by the rule; one per subject, leaf, tier 3, new final module. Objectives name this subject's methods and the error patterns are cross-topic failures; both unchanged. Revised the prerequisites: the bridge mvc_035 is replaced by mvc_013 and the list is put in module order. Reason: the newer app orders this bridge after the capstone (mvc_032 Capstone, then mvc_033 Bridge), no capstone objective uses statistical error propagation, and the first draft let the three post-capstone bridges gate their capstones unevenly (multivariable calculus and differential equations yes, linear algebra no, purely by placement). The rule is therefore applied to the subject's own sequence, the older concepts plus mvc_034, whose 8 terminal concepts are the prerequisites. To apply the rule literally to every merged concept instead, swap mvc_013 back to mvc_035; nothing else changes."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "mvc_001",
+      "new_title": "Vectors in Three Dimensions",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_002"
+      ],
+      "note": "Older mvc_002 has the same title; older mvc_001 adds 3-D coordinates and spheres. Newer and older ids both start mvc_ but number different concepts."
+    },
+    {
+      "new_id": "mvc_002",
+      "new_title": "Dot Product",
+      "match": "same",
+      "plugin_ids": [
+        "trig_027"
+      ],
+      "note": "Taught in trigonometry as The Dot Product (compute, angle, orthogonality) and listed as a prerequisite of older mvc_003; projections are in linalg_019. The older multivariable subject does not repeat it for R³ components."
+    },
+    {
+      "new_id": "mvc_003",
+      "new_title": "Cross Product",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_003"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_004",
+      "new_title": "Lines and Planes",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_004"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_005",
+      "new_title": "Cylinders and Quadric Surfaces",
+      "match": "added",
+      "plugin_ids": [
+        "mvc_034"
+      ],
+      "note": "Not taught anywhere in the older curriculum."
+    },
+    {
+      "new_id": "mvc_006",
+      "new_title": "Vector-Valued Functions",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_005",
+        "mvc_006"
+      ],
+      "note": "Space curves, then derivatives and integrals of vector functions."
+    },
+    {
+      "new_id": "mvc_007",
+      "new_title": "Arc Length in Space",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_007"
+      ],
+      "note": "Arc Length and Curvature, objective 1."
+    },
+    {
+      "new_id": "mvc_008",
+      "new_title": "Functions of Several Variables",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_008"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_009",
+      "new_title": "Limits and Continuity in Higher Dimensions",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_009"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_010",
+      "new_title": "Partial Derivatives",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_010"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_011",
+      "new_title": "The Chain Rule (Multivariable)",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_011"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_012",
+      "new_title": "Directional Derivatives",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_012"
+      ],
+      "note": "Directional Derivatives and the Gradient."
+    },
+    {
+      "new_id": "mvc_013",
+      "new_title": "The Gradient",
+      "match": "covered",
+      "plugin_ids": [
+        "mvc_012"
+      ],
+      "note": "Older mvc_012 objectives 1 and 3 compute the gradient and interpret it as steepest ascent."
+    },
+    {
+      "new_id": "mvc_014",
+      "new_title": "Tangent Planes",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_013"
+      ],
+      "note": "Tangent Planes and Linear Approximation."
+    },
+    {
+      "new_id": "mvc_015",
+      "new_title": "Extrema of Multivariable Functions",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_014"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_016",
+      "new_title": "Lagrange Multipliers",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_015"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_017",
+      "new_title": "Double Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_016",
+        "mvc_017"
+      ],
+      "note": "Rectangular, then general regions."
+    },
+    {
+      "new_id": "mvc_018",
+      "new_title": "Double Integrals in Polar Coordinates",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_018"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_019",
+      "new_title": "Triple Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_020"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_020",
+      "new_title": "Cylindrical Coordinates",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_021"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_021",
+      "new_title": "Spherical Coordinates",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_022"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_022",
+      "new_title": "Change of Variables and Jacobians",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_023"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_023",
+      "new_title": "Applications of Multiple Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_019",
+        "mvc_020"
+      ],
+      "note": "Applications of Double Integrals (mass, center of mass, moments of inertia, surface area, probability); volume and mass of solids are objective 3 of mvc_020."
+    },
+    {
+      "new_id": "mvc_024",
+      "new_title": "Vector Fields",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_024"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_025",
+      "new_title": "Line Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_025"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_026",
+      "new_title": "The Fundamental Theorem for Line Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_026"
+      ],
+      "note": "Conservative Fields and Path Independence, objective 3."
+    },
+    {
+      "new_id": "mvc_027",
+      "new_title": "Green's Theorem",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_027",
+        "mvc_028"
+      ],
+      "note": "The older app also teaches the flux form separately."
+    },
+    {
+      "new_id": "mvc_028",
+      "new_title": "Curl and Divergence",
+      "match": "covered",
+      "plugin_ids": [
+        "mvc_024"
+      ],
+      "note": "Older mvc_024 objective 3 computes the divergence and curl of a vector field."
+    },
+    {
+      "new_id": "mvc_029",
+      "new_title": "Surface Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_029",
+        "mvc_030"
+      ],
+      "note": "Parametric surfaces, then scalar and flux integrals."
+    },
+    {
+      "new_id": "mvc_030",
+      "new_title": "Stokes' Theorem",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_031"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_031",
+      "new_title": "The Divergence Theorem",
+      "match": "same",
+      "plugin_ids": [
+        "mvc_032"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "mvc_032",
+      "new_title": "MVC Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "mvc_036"
+      ],
+      "note": "Capstone authored. Older mvc_033 (Unifying the Fundamental Theorems) is a vector-calculus synthesis, not a subject capstone."
+    },
+    {
+      "new_id": "mvc_033",
+      "new_title": "Bridge: Error Propagation in Measurements",
+      "match": "added",
+      "plugin_ids": [
+        "mvc_035"
+      ],
+      "note": "Older calc1_017 and mvc_013 give worst-case differential estimates only; the statistical (quadrature) treatment is new. Borderline, see rationale."
+    }
+  ],
+  "dropped": []
+}

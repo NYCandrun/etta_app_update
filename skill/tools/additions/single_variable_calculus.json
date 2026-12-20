@@ -1,0 +1,475 @@
+{
+  "domain": "single_variable_calculus",
+  "additions": [
+    {
+      "id": "calc1_052",
+      "title": "Average Value of a Function",
+      "kind": "topic",
+      "module": "calc1_m11",
+      "new_module_title": null,
+      "after": "calc1_037",
+      "prerequisites": [
+        "calc1_028"
+      ],
+      "learning_objectives": [
+        "Compute the average value of a function on [a, b] using f_avg = (1/(b − a)) ∫[a to b] f(x) dx",
+        "State the Mean Value Theorem for Integrals and find a point c where f(c) equals the average value",
+        "Interpret average value in applied contexts (average velocity, average temperature) and as the height of an equal-area rectangle"
+      ],
+      "error_patterns": [
+        "forgets_to_divide_integral_by_length_of_interval",
+        "averages_endpoint_values_instead_of_integrating_over_interval",
+        "confuses_average_value_with_average_rate_of_change",
+        "applies_mean_value_theorem_for_integrals_to_discontinuous_function"
+      ],
+      "difficulty_tier": 1,
+      "origin": "svc_035: Average Value",
+      "rationale": "Searched titles, objectives, error patterns and project text of all 12 older subjects for 'average value', 'mean value' and 'average'. The only hits are the derivative Mean Value Theorem (calc1_020), average rate of change (precalc_003, calc1_005, calc1_008), average power (em_019) and a precalc_003 error pattern that merely names average value as something learners mix up. No objective teaches f_avg = (1/(b − a))∫f or the Mean Value Theorem for Integrals; calc1_029 (net change) and calc1_044 (centroids) integrate but never average. Placed after Area Between Curves as a second tier-1 direct use of the definite integral; it needs only FTC Part 2.",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute and could not: across all twelve older subjects 'average' appears only as average rate of change (precalc_003, calc1_005, calc1_008), average power (em_019), a time-averaged Poynting vector (em_024) and the midline of a sinusoid (a trig_014 error pattern), and 'mean value' only as the derivative theorem (calc1_020). No objective computes (1/(b − a))∫f or states the Mean Value Theorem for Integrals. Record checked as written: the three objectives make one lesson (formula, theorem, interpretation) and the four error patterns are the standard ones, including the mirror image of precalc_003's confuses_average_rate_of_change_with_average_value. Prerequisite calc1_028 is sufficient: continuity and the Intermediate Value Theorem arrive through it, and calc1_020 is not needed to state or apply the integral theorem. Tier 1 matches calc1_028 and calc1_037. Placement after calc1_037 puts it beside the other direct use of the definite integral and keeps it out of the module-last position, so the capstone's list is unaffected."
+      }
+    },
+    {
+      "id": "calc1_053",
+      "title": "Single-Variable Calculus Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "calc1_004",
+        "calc1_008",
+        "calc1_013",
+        "calc1_015",
+        "calc1_018",
+        "calc1_023",
+        "calc1_026",
+        "calc1_029",
+        "calc1_033",
+        "calc1_036",
+        "calc1_040",
+        "calc1_044",
+        "calc1_047",
+        "calc1_051"
+      ],
+      "learning_objectives": [
+        "Formulate an unfamiliar multi-step problem as a related-rates, optimization, net-change, or geometric integral problem and justify the model",
+        "Combine differentiation rules with integration techniques (substitution, parts, partial fractions) or a power series when no elementary antiderivative exists",
+        "Check and interpret results using units, limiting cases, and error bounds from Taylor's inequality or Simpson's Rule"
+      ],
+      "error_patterns": [
+        "selects_integration_technique_by_habit_without_examining_the_integrand",
+        "confuses_rate_question_with_accumulation_question_when_setting_up_model",
+        "applies_theorem_without_checking_continuity_or_convergence_hypotheses",
+        "reports_approximation_without_bounding_its_error"
+      ],
+      "difficulty_tier": 3,
+      "origin": "svc_043: SVC Capstone",
+      "rationale": "The older subject has three projects but no concept that integrates the whole subject (searched all 12 subjects for capstone, synthesis and review). Title uses the display name; the newer app's 'SVC Capstone' is an abbreviation. The subject has 19 terminal concepts (20 once calc1_052 is merged), more than 8, so the prerequisites are the last concept of each of its 14 modules. calc1_052 is inserted mid-module in calc1_m11, so every module still ends with its older last concept. Leaf: nothing depends on it.",
+      "review": {
+        "verdict": "kept",
+        "note": "Capstone required by the rule; one per subject, leaf, tier 3, new final module. Prerequisites re-derived: 19 older terminal concepts (20 with calc1_052), more than 8, so the last concept of each of the 14 modules; calc1_052 sits mid-module, so the list equals the older module-last list. The newer app has no bridge in this subject. The objectives name this subject's own methods and each can be put to a multi-step quiz item; the error patterns are cross-topic failures rather than repeats of single-concept errors. Known consequence of the module-last rule, left as the rule gives it: concepts that do not end a module but that the objectives name, such as calc1_016 (related rates), calc1_031 (parts) and calc1_034 (partial fractions), are outside this concept's prerequisite closure, so the list stands for 'has finished each module' rather than for everything the capstone draws on."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "svc_001",
+      "new_title": "Epsilon-Delta Definition",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_001"
+      ],
+      "note": "Formal Definition of a Limit."
+    },
+    {
+      "new_id": "svc_002",
+      "new_title": "Limit Laws",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_002"
+      ],
+      "note": "Limit Laws and Techniques."
+    },
+    {
+      "new_id": "svc_003",
+      "new_title": "Limits at Infinity",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_004"
+      ],
+      "note": "Limits Involving Infinity."
+    },
+    {
+      "new_id": "svc_004",
+      "new_title": "Indeterminate Forms",
+      "match": "covered",
+      "plugin_ids": [
+        "calc1_004",
+        "calc1_018"
+      ],
+      "note": "calc1_004 objective 3 evaluates 0/0 and ∞/∞; calc1_018 objective 2 converts 0·∞, ∞ − ∞, 0⁰, 1^∞, ∞⁰."
+    },
+    {
+      "new_id": "svc_005",
+      "new_title": "Squeeze Theorem",
+      "match": "covered",
+      "plugin_ids": [
+        "calc1_002"
+      ],
+      "note": "calc1_002 objective 3 applies the Squeeze Theorem (used again in calc1_010)."
+    },
+    {
+      "new_id": "svc_006",
+      "new_title": "Continuity and Discontinuities",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_003"
+      ],
+      "note": "Continuity and the Intermediate Value Theorem, objectives 1-2."
+    },
+    {
+      "new_id": "svc_007",
+      "new_title": "Intermediate Value Theorem",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_003"
+      ],
+      "note": "Same older concept as svc_006; objective 3 is the IVT."
+    },
+    {
+      "new_id": "svc_008",
+      "new_title": "Definition of the Derivative",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_005"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_009",
+      "new_title": "Power Rule",
+      "match": "covered",
+      "plugin_ids": [
+        "calc1_007"
+      ],
+      "note": "Basic Differentiation Rules, objective 1 (power, constant and constant-multiple rules)."
+    },
+    {
+      "new_id": "svc_010",
+      "new_title": "Product Rule",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_009"
+      ],
+      "note": "Product and Quotient Rules, objective 1."
+    },
+    {
+      "new_id": "svc_011",
+      "new_title": "Quotient Rule",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_009"
+      ],
+      "note": "Product and Quotient Rules, objective 2."
+    },
+    {
+      "new_id": "svc_012",
+      "new_title": "Chain Rule",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_011"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_013",
+      "new_title": "Implicit Differentiation",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_012"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_014",
+      "new_title": "Derivatives of Trig Functions",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_010"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_015",
+      "new_title": "Derivatives of Exp and Log",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_014",
+        "calc1_015"
+      ],
+      "note": "Split over two older concepts."
+    },
+    {
+      "new_id": "svc_016",
+      "new_title": "Related Rates",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_016"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_017",
+      "new_title": "Linear Approximation",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_017"
+      ],
+      "note": "Linear Approximation and Differentials."
+    },
+    {
+      "new_id": "svc_018",
+      "new_title": "Extrema and Critical Points",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_019"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_019",
+      "new_title": "Mean Value Theorem",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_020"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_020",
+      "new_title": "First Derivative Test",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_021"
+      ],
+      "note": "First and Second Derivative Tests."
+    },
+    {
+      "new_id": "svc_021",
+      "new_title": "Concavity and Inflection",
+      "match": "covered",
+      "plugin_ids": [
+        "calc1_021",
+        "calc1_022"
+      ],
+      "note": "calc1_021 objective 3 determines concavity with the second derivative; calc1_022 objective 1 sketches with concavity and inflection points."
+    },
+    {
+      "new_id": "svc_022",
+      "new_title": "Optimization Problems",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_023"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_023",
+      "new_title": "L'Hopital's Rule",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_018"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_024",
+      "new_title": "Antiderivatives",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_024"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_025",
+      "new_title": "Riemann Sums",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_025"
+      ],
+      "note": "Area Under a Curve and Riemann Sums."
+    },
+    {
+      "new_id": "svc_026",
+      "new_title": "Definite Integral",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_026"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_027",
+      "new_title": "Fundamental Theorem of Calculus",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_027",
+        "calc1_028"
+      ],
+      "note": "FTC Part 1 and Part 2 are separate older concepts."
+    },
+    {
+      "new_id": "svc_028",
+      "new_title": "u-Substitution",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_030"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_029",
+      "new_title": "Integration by Parts",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_031"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_030",
+      "new_title": "Trigonometric Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_032"
+      ],
+      "note": "The older app also teaches trigonometric substitution (calc1_033)."
+    },
+    {
+      "new_id": "svc_031",
+      "new_title": "Partial Fractions",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_034"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_032",
+      "new_title": "Area Between Curves",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_037"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_033",
+      "new_title": "Volumes of Revolution",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_038",
+        "calc1_039"
+      ],
+      "note": "Disks/washers and cylindrical shells."
+    },
+    {
+      "new_id": "svc_034",
+      "new_title": "Arc Length",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_041"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_035",
+      "new_title": "Average Value",
+      "match": "added",
+      "plugin_ids": [
+        "calc1_052"
+      ],
+      "note": "No older objective teaches the average value of a function or the Mean Value Theorem for Integrals."
+    },
+    {
+      "new_id": "svc_036",
+      "new_title": "Improper Integrals",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_035"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_037",
+      "new_title": "Sequences",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_045"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_038",
+      "new_title": "Convergence Tests",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_046",
+        "calc1_047"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_039",
+      "new_title": "Taylor and Maclaurin Series",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_049"
+      ],
+      "note": "Remainder estimation is calc1_050."
+    },
+    {
+      "new_id": "svc_040",
+      "new_title": "Power Series",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_048"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_041",
+      "new_title": "Numerical Integration",
+      "match": "same",
+      "plugin_ids": [
+        "calc1_036"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "svc_042",
+      "new_title": "Differential Equations Preview",
+      "match": "covered",
+      "plugin_ids": [
+        "diffeq_001",
+        "diffeq_002",
+        "diffeq_004",
+        "diffeq_008"
+      ],
+      "note": "A preview of a subject the older app teaches in full: diffeq_001 (terminology, verifying solutions), diffeq_002 (direction fields), diffeq_004 (separable equations), diffeq_008 (growth and decay) open from calc1_024/calc1_030. Inside calculus, calc1_024 objective 2 solves initial-value antiderivative problems and calc1_051 objective 2 solves differential equations by series. No separate preview concept added."
+    },
+    {
+      "new_id": "svc_043",
+      "new_title": "SVC Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "calc1_053"
+      ],
+      "note": "Capstone authored."
+    }
+  ],
+  "dropped": []
+}

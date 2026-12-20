@@ -1,0 +1,313 @@
+{
+  "domain": "electromagnetism",
+  "additions": [
+    {
+      "id": "em_031",
+      "title": "Waveguides",
+      "kind": "topic",
+      "module": "em_m09",
+      "new_module_title": null,
+      "after": "em_027",
+      "prerequisites": [
+        "em_008",
+        "em_027"
+      ],
+      "learning_objectives": [
+        "Apply conducting-wall boundary conditions to E and B and classify guided waves as TE or TM modes",
+        "Derive the modes and cutoff frequencies ω_mn = cπ√((m/a)² + (n/b)²) of a rectangular waveguide",
+        "Compute phase and group velocities of a guided mode and explain why nothing propagates below cutoff"
+      ],
+      "error_patterns": [
+        "expects_tem_mode_in_a_hollow_conducting_waveguide",
+        "swaps_which_longitudinal_field_vanishes_in_te_and_tm_modes",
+        "treats_cutoff_frequency_as_an_upper_limit_on_propagation",
+        "interprets_phase_velocity_above_c_as_signal_speed"
+      ],
+      "difficulty_tier": 3,
+      "origin": "em_024: Waveguides",
+      "rationale": "Searched all twelve older subjects for waveguide, guided, cutoff, TE, TM, TEM, cavity, resonator, transmission line, coaxial and fiber. Hits: em_013 uses a coaxial cable for a static Ampere's-law field, em_026 mentions total internal reflection only in an error pattern, and em_027 teaches phase and group velocity in dispersive media. No objective treats waves confined by conducting boundaries, their mode structure or cutoff. Placed at the end of Electromagnetic Waves in Matter, directly after dispersion (the module title fits loosely, but it is where guided waves follow in the standard sequence and no other module is closer). em_027 supplies phase and group velocity and, through em_026 and em_021, the boundary conditions on E and B; em_008 supplies the separation-of-variables boundary-value method used for the rectangular guide.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute and could not. No title, objective or error pattern in any subject mentions waveguides, guided waves, modes, cutoff, cavities or transmission lines; the coaxial cable in em_013 is a static Ampere's-law example, and em_027 teaches phase and group velocity only for dispersive media. One revision: objective 1 said the conducting-wall boundary conditions show that guided waves separate into TE and TM modes. The separation comes from Maxwell's equations (the longitudinal fields E_z and B_z determine the transverse ones); the boundary conditions only select the allowed solutions. It now asks to apply the wall conditions to E and B and to classify the guided waves as TE or TM modes. Checked: ω_mn = cπ√((m/a)² + (n/b)²); v_p = c/√(1 − (ω_mn/ω)²) exceeds c and v_g = c√(1 − (ω_mn/ω)²) is below it; a hollow guide carries no TEM mode. Both prerequisites are needed: em_008 is the only older electromagnetism concept that separates variables in Cartesian coordinates under boundary conditions, which is how the rectangular guide is solved, and em_027 supplies phase and group velocity and, through em_026 down to em_021, the boundary conditions on E and B. Placement after dispersion is the standard order (guided waves close the treatment of electromagnetic waves). Tier 3 matches em_027."
+      }
+    },
+    {
+      "id": "em_032",
+      "title": "Electromagnetism Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "em_007",
+        "em_014",
+        "em_017",
+        "em_019",
+        "em_024",
+        "em_025",
+        "em_031",
+        "em_030"
+      ],
+      "learning_objectives": [
+        "Choose and justify direct integration, Gauss's or Ampere's law, or a potential method for an unfamiliar problem",
+        "Combine electrostatics, magnetostatics, induction, and circuits with Maxwell's equations in a multi-step problem",
+        "Check a result using limiting cases, boundary conditions, and Poynting-vector energy balance, and interpret it"
+      ],
+      "error_patterns": [
+        "reaches_for_gauss_or_ampere_law_when_symmetry_is_insufficient",
+        "applies_static_field_formulas_to_time_varying_situations",
+        "joins_solutions_in_adjacent_regions_without_matching_boundary_conditions",
+        "omits_battery_work_or_poynting_flux_from_the_energy_balance"
+      ],
+      "difficulty_tier": 3,
+      "origin": "em_026: Electromagnetism Capstone",
+      "rationale": "No older concept in this subject is integrative: searched all twelve older subjects for capstone, synthesis, integrative, combine methods and choose or select a method. The only hits are method-selection objectives in mathematics (for example mvc_033 selects among the vector calculus theorems); every concept of this subject teaches a single topic and the three electromagnetism projects each exercise two or three concepts. Prerequisites were computed on the subject including em_031. The older subject has 9 terminal concepts; em_031 requires two of them (em_008 and em_027) and is itself terminal, leaving 8: em_007, em_014, em_017, em_019, em_024, em_025, em_030 and em_031. Not more than 8, so these are the prerequisites, and every other concept of the subject is in their closure. Counted on the older subject alone (9 terminals) the rule would instead give the last concept of each of the 10 modules, which leaves em_005, em_006, em_007 and em_024 outside the closure.",
+      "review": {
+        "verdict": "revised",
+        "note": "The subject's only capstone, and a leaf. No older concept is integrative. Prerequisites re-derived independently: the older subject has 9 terminal concepts; on the merged subject em_031 requires em_008 and em_027 (both genuinely, see its review) and is itself terminal, leaving exactly 8, so the terminals themselves are the prerequisites, listed in module order, and every other concept of the subject is in their closure. This is the merged-subject reading that every other staged subject uses; on the older subject alone the rule would give the 10 module-last concepts and leave four concepts outside the closure (em_005, em_006, em_007 and em_024; the staged rationale named only two of them and is corrected). One revision: the fourth error pattern described a skipped check; it now names the misconception itself (leaving the work done by the battery, or the Poynting flux, out of an energy balance). The first error pattern is close to em_003's applies_gauss_law_without_sufficient_symmetry; kept, because choosing a symmetry law without the symmetry is the characteristic method-selection failure that objective 1 targets, here extended to Ampere's law. Tier 3, new final module Capstone."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "em_001",
+      "new_title": "Electric Charge and Coulomb's Law",
+      "match": "same",
+      "plugin_ids": [
+        "em_001"
+      ],
+      "note": "Older em_001 Coulomb's Law and the Electric Field (objective 1). The two apps share the em_ prefix; the equal ids here are a coincidence."
+    },
+    {
+      "new_id": "em_002",
+      "new_title": "The Electric Field",
+      "match": "covered",
+      "plugin_ids": [
+        "em_001",
+        "em_002"
+      ],
+      "note": "Objectives 2-3 of older em_001 define E and apply superposition; older em_002 extends it to continuous charge distributions."
+    },
+    {
+      "new_id": "em_003",
+      "new_title": "Electric Flux and Gauss's Law",
+      "match": "same",
+      "plugin_ids": [
+        "em_003"
+      ],
+      "note": "Older em_003 Gauss's Law."
+    },
+    {
+      "new_id": "em_004",
+      "new_title": "Electric Potential",
+      "match": "same",
+      "plugin_ids": [
+        "em_004"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "em_005",
+      "new_title": "Capacitance",
+      "match": "same",
+      "plugin_ids": [
+        "em_007"
+      ],
+      "note": "Objectives 1-2 of older em_007 Capacitance and Dielectrics."
+    },
+    {
+      "new_id": "em_006",
+      "new_title": "Dielectrics",
+      "match": "covered",
+      "plugin_ids": [
+        "em_007"
+      ],
+      "note": "Objective 3 of older em_007 analyzes dielectrics in capacitors using ε = κε₀. Dielectric polarization P, bound charge and the D field are objectives nowhere; the newer row sits at introductory level beside Capacitance, which is the level em_007 teaches, so nothing was added."
+    },
+    {
+      "new_id": "em_007",
+      "new_title": "Energy in Electric Fields",
+      "match": "same",
+      "plugin_ids": [
+        "em_005"
+      ],
+      "note": "Older em_005 Electrostatic Energy."
+    },
+    {
+      "new_id": "em_008",
+      "new_title": "Electric Current and Resistance",
+      "match": "same",
+      "plugin_ids": [
+        "em_009"
+      ],
+      "note": "Older em_009 Current, Resistance, and Ohm's Law."
+    },
+    {
+      "new_id": "em_009",
+      "new_title": "DC Circuits and Kirchhoff's Laws",
+      "match": "same",
+      "plugin_ids": [
+        "em_010"
+      ],
+      "note": "Older em_010 DC Circuit Analysis."
+    },
+    {
+      "new_id": "em_010",
+      "new_title": "The Magnetic Field",
+      "match": "covered",
+      "plugin_ids": [
+        "em_011",
+        "em_012"
+      ],
+      "note": "B is introduced through the Lorentz force in older em_011 and through its sources in older em_012."
+    },
+    {
+      "new_id": "em_011",
+      "new_title": "Magnetic Force on Currents",
+      "match": "covered",
+      "plugin_ids": [
+        "em_011"
+      ],
+      "note": "Objective 3 of older em_011 computes the force on a current-carrying wire in a magnetic field."
+    },
+    {
+      "new_id": "em_012",
+      "new_title": "The Biot-Savart Law",
+      "match": "same",
+      "plugin_ids": [
+        "em_012"
+      ],
+      "note": "Older em_012 Sources of Magnetic Fields: Biot-Savart Law."
+    },
+    {
+      "new_id": "em_013",
+      "new_title": "Ampere's Law",
+      "match": "same",
+      "plugin_ids": [
+        "em_013"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "em_014",
+      "new_title": "Faraday's Law of Induction",
+      "match": "same",
+      "plugin_ids": [
+        "em_015"
+      ],
+      "note": "Same title; older em_015."
+    },
+    {
+      "new_id": "em_015",
+      "new_title": "Inductance",
+      "match": "same",
+      "plugin_ids": [
+        "em_016"
+      ],
+      "note": "Objectives 1-2 of older em_016 Inductance and RL Circuits."
+    },
+    {
+      "new_id": "em_016",
+      "new_title": "RL and RC Transients",
+      "match": "covered",
+      "plugin_ids": [
+        "em_010",
+        "em_016"
+      ],
+      "note": "RC transients are objective 3 of older em_010; RL transients are objective 3 of older em_016."
+    },
+    {
+      "new_id": "em_017",
+      "new_title": "Maxwell's Equations",
+      "match": "same",
+      "plugin_ids": [
+        "em_021"
+      ],
+      "note": "Older em_021 Maxwell's Equations in Differential and Integral Form."
+    },
+    {
+      "new_id": "em_018",
+      "new_title": "The Displacement Current",
+      "match": "same",
+      "plugin_ids": [
+        "em_020"
+      ],
+      "note": "Older em_020 Displacement Current and Maxwell's Correction."
+    },
+    {
+      "new_id": "em_019",
+      "new_title": "AC Circuits",
+      "match": "same",
+      "plugin_ids": [
+        "em_018",
+        "em_019"
+      ],
+      "note": "Two older concepts: phasors and impedance (em_018), then power and resonance (em_019)."
+    },
+    {
+      "new_id": "em_020",
+      "new_title": "Electromagnetic Waves",
+      "match": "same",
+      "plugin_ids": [
+        "em_022",
+        "em_023"
+      ],
+      "note": "The wave equation (older em_022) and the properties of electromagnetic waves (older em_023)."
+    },
+    {
+      "new_id": "em_021",
+      "new_title": "The Poynting Vector",
+      "match": "same",
+      "plugin_ids": [
+        "em_024"
+      ],
+      "note": "Older em_024 Energy and Momentum in Electromagnetic Waves."
+    },
+    {
+      "new_id": "em_022",
+      "new_title": "Polarization",
+      "match": "same",
+      "plugin_ids": [
+        "em_025"
+      ],
+      "note": "Same title; older em_025."
+    },
+    {
+      "new_id": "em_023",
+      "new_title": "Reflection and Refraction",
+      "match": "same",
+      "plugin_ids": [
+        "em_026"
+      ],
+      "note": "Same title; older em_026."
+    },
+    {
+      "new_id": "em_024",
+      "new_title": "Waveguides",
+      "match": "added",
+      "plugin_ids": [
+        "em_031"
+      ],
+      "note": "No older objective treats guided waves, modes or cutoff."
+    },
+    {
+      "new_id": "em_025",
+      "new_title": "Radiation from Accelerating Charges",
+      "match": "same",
+      "plugin_ids": [
+        "em_029"
+      ],
+      "note": "Same title; older em_029, with retarded potentials (em_028) and radiation reaction (em_030) around it."
+    },
+    {
+      "new_id": "em_026",
+      "new_title": "Electromagnetism Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "em_032"
+      ],
+      "note": "No integrative concept exists in the older subject."
+    }
+  ],
+  "dropped": []
+}

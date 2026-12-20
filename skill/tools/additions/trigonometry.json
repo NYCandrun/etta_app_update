@@ -1,0 +1,301 @@
+{
+  "domain": "trigonometry",
+  "additions": [
+    {
+      "id": "trig_029",
+      "title": "Trigonometry Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "trig_004",
+        "trig_008",
+        "trig_013",
+        "trig_014",
+        "trig_016",
+        "trig_021",
+        "trig_024",
+        "trig_028"
+      ],
+      "learning_objectives": [
+        "Decide whether an unfamiliar problem calls for right-triangle ratios, the law of sines or cosines, a sinusoidal model, or vector components, and justify the choice",
+        "Combine identities, inverse trigonometric functions, and triangle or vector methods to solve a multi-step problem, finding every solution in the required interval",
+        "Check results for angle units, quadrant, and the ambiguous case, and interpret them in the context of the problem"
+      ],
+      "error_patterns": [
+        "applies_right_triangle_ratios_to_an_oblique_triangle",
+        "accepts_calculator_inverse_trig_output_without_checking_quadrant_or_second_solution",
+        "mixes_degrees_and_radians_between_steps_of_one_problem",
+        "measures_angles_from_inconsistent_reference_directions_across_steps"
+      ],
+      "difficulty_tier": 3,
+      "origin": "trig_028: Trig Capstone",
+      "rationale": "The older curriculum has no capstone concepts (searching all twelve subjects for capstone, synthesis, review and multi-step finds only incidental matches such as nucleosynthesis and preview); its three trigonometry projects each exercise two or three concepts only. Every other newer-app trigonometry concept is taught by an older concept, so this is the only addition. Trigonometry has exactly 8 terminal concepts (trig_004, trig_008, trig_013, trig_014, trig_016, trig_021, trig_024, trig_028), which is not more than 8, so they are the prerequisites. Titled with the subject's display name rather than the newer app's abbreviated Trig Capstone. Leaf: nothing depends on it.",
+      "review": {
+        "verdict": "kept",
+        "note": "Capstone required by the rule; one per subject, leaf, tier 3, final module. Verified that Trigonometry has exactly 8 terminal concepts, so they are the prerequisites. The three objectives between them draw on all eight modules and name the subject's actual methods; the four error patterns are genuine cross-topic failures rather than repeats of single-concept errors. All 27 other newer-app concepts were checked against older objectives and none needs an addition."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "trig_001",
+      "new_title": "Angle Measure and Degrees",
+      "match": "same",
+      "plugin_ids": [
+        "trig_001"
+      ],
+      "note": "Angle Measurement in Degrees."
+    },
+    {
+      "new_id": "trig_002",
+      "new_title": "Radian Measure",
+      "match": "same",
+      "plugin_ids": [
+        "trig_002"
+      ],
+      "note": "Same title and scope."
+    },
+    {
+      "new_id": "trig_003",
+      "new_title": "Right Triangle Ratios",
+      "match": "same",
+      "plugin_ids": [
+        "trig_005"
+      ],
+      "note": "Trigonometric Ratios: all six ratios defined on a right triangle."
+    },
+    {
+      "new_id": "trig_004",
+      "new_title": "The Pythagorean Theorem",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_006"
+      ],
+      "note": "Objective 2 applies the Pythagorean theorem when solving right triangles; alg_019 also teaches the distance formula built on it. The theorem is applied, not introduced, in the older curriculum."
+    },
+    {
+      "new_id": "trig_005",
+      "new_title": "Special Right Triangles",
+      "match": "same",
+      "plugin_ids": [
+        "trig_007"
+      ],
+      "note": "Trigonometric Functions of Special Angles: values derived from the 45-45-90 and 30-60-90 triangles."
+    },
+    {
+      "new_id": "trig_006",
+      "new_title": "Solving Right Triangles",
+      "match": "same",
+      "plugin_ids": [
+        "trig_006"
+      ],
+      "note": "Same title and scope."
+    },
+    {
+      "new_id": "trig_007",
+      "new_title": "Angles of Elevation and Depression",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_006",
+        "trig_008"
+      ],
+      "note": "trig_006 objective 3 solves elevation and depression problems; trig_008 extends them to indirect measurement."
+    },
+    {
+      "new_id": "trig_008",
+      "new_title": "Unit Circle Definition",
+      "match": "same",
+      "plugin_ids": [
+        "trig_009"
+      ],
+      "note": "Unit Circle Definition of Trigonometric Functions."
+    },
+    {
+      "new_id": "trig_009",
+      "new_title": "Sine and Cosine",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_005",
+        "trig_009"
+      ],
+      "note": "Defined as ratios in trig_005 objective 1 and as unit-circle coordinates in trig_009 objective 1."
+    },
+    {
+      "new_id": "trig_010",
+      "new_title": "Tangent and Reciprocals",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_005",
+        "trig_011"
+      ],
+      "note": "trig_005 objectives 1 and 2 define tangent, cosecant, secant and cotangent; trig_011 gives their domains, ranges and periods."
+    },
+    {
+      "new_id": "trig_011",
+      "new_title": "Reference Angles",
+      "match": "same",
+      "plugin_ids": [
+        "trig_010"
+      ],
+      "note": "Reference Angles and the Unit Circle; reference angles are first found in trig_003 objective 3."
+    },
+    {
+      "new_id": "trig_012",
+      "new_title": "Coterminal Angles",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_003"
+      ],
+      "note": "Objective 2: identify coterminal angles by adding or subtracting full rotations."
+    },
+    {
+      "new_id": "trig_013",
+      "new_title": "Signs Across Quadrants",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_009"
+      ],
+      "note": "Objective 3: determine the sign of each trigonometric function in each quadrant."
+    },
+    {
+      "new_id": "trig_014",
+      "new_title": "Exact Values",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_007",
+        "trig_010"
+      ],
+      "note": "trig_007 gives exact values at 30°, 45° and 60°; trig_010 objective 2 extends them to every multiple of π/6 and π/4."
+    },
+    {
+      "new_id": "trig_015",
+      "new_title": "Graphing Sine and Cosine",
+      "match": "same",
+      "plugin_ids": [
+        "trig_012"
+      ],
+      "note": "Graphs of Sine and Cosine."
+    },
+    {
+      "new_id": "trig_016",
+      "new_title": "Amplitude and Period",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_012"
+      ],
+      "note": "Objective 2: identify the amplitude, period and midline of a sinusoidal function."
+    },
+    {
+      "new_id": "trig_017",
+      "new_title": "Phase Shift",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_012",
+        "trig_014"
+      ],
+      "note": "trig_012 objective 3 graphs y = A sin(Bx − C) + D; trig_014 objective 1 reads phase shift from data."
+    },
+    {
+      "new_id": "trig_018",
+      "new_title": "Graphing Tangent",
+      "match": "same",
+      "plugin_ids": [
+        "trig_013"
+      ],
+      "note": "Graphs of Tangent, Cotangent, Secant, and Cosecant."
+    },
+    {
+      "new_id": "trig_019",
+      "new_title": "Inverse Trig Functions",
+      "match": "same",
+      "plugin_ids": [
+        "trig_019"
+      ],
+      "note": "Inverse Sine, Cosine, and Tangent."
+    },
+    {
+      "new_id": "trig_020",
+      "new_title": "Domain and Range of Inverses",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_019"
+      ],
+      "note": "Objective 1: define arcsin, arccos and arctan with their restricted domains and ranges."
+    },
+    {
+      "new_id": "trig_021",
+      "new_title": "Modeling Periodic Phenomena",
+      "match": "same",
+      "plugin_ids": [
+        "trig_014"
+      ],
+      "note": "Sinusoidal Modeling."
+    },
+    {
+      "new_id": "trig_022",
+      "new_title": "Pythagorean Identities",
+      "match": "covered",
+      "plugin_ids": [
+        "trig_015"
+      ],
+      "note": "Objective 1: state and apply sin²θ + cos²θ = 1 and its variants."
+    },
+    {
+      "new_id": "trig_023",
+      "new_title": "Sum and Difference Formulas",
+      "match": "same",
+      "plugin_ids": [
+        "trig_017"
+      ],
+      "note": "Same title and scope."
+    },
+    {
+      "new_id": "trig_024",
+      "new_title": "Double Angle Formulas",
+      "match": "same",
+      "plugin_ids": [
+        "trig_018"
+      ],
+      "note": "Double-Angle and Half-Angle Formulas."
+    },
+    {
+      "new_id": "trig_025",
+      "new_title": "Law of Sines",
+      "match": "same",
+      "plugin_ids": [
+        "trig_022"
+      ],
+      "note": "Same title and scope."
+    },
+    {
+      "new_id": "trig_026",
+      "new_title": "Law of Cosines",
+      "match": "same",
+      "plugin_ids": [
+        "trig_023"
+      ],
+      "note": "Same title and scope."
+    },
+    {
+      "new_id": "trig_027",
+      "new_title": "Solving Trig Equations",
+      "match": "same",
+      "plugin_ids": [
+        "trig_020"
+      ],
+      "note": "Solving Trigonometric Equations; harder cases continue in trig_021."
+    },
+    {
+      "new_id": "trig_028",
+      "new_title": "Trig Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "trig_029"
+      ],
+      "note": "The older curriculum has no capstone concepts."
+    }
+  ],
+  "dropped": []
+}

@@ -1,0 +1,839 @@
+{
+  "domain": "quantum_mechanics",
+  "display_name": "Quantum Mechanics",
+  "phase": 3,
+  "description": "The physics of the very small. Covers wave-particle duality, the Schrodinger equation, quantum states in Hilbert space, angular momentum, spin, identical particles, and perturbation theory.",
+  "prerequisites": [
+    "multivariable_calculus",
+    "differential_equations",
+    "linear_algebra"
+  ],
+  "modules": [
+    {
+      "id": "qm_m01",
+      "title": "Foundations of Quantum Mechanics",
+      "order": 1,
+      "concepts": [
+        {
+          "id": "qm_001",
+          "title": "The Failures of Classical Physics",
+          "prerequisites": [
+            "em_024",
+            "thermo_020"
+          ],
+          "learning_objectives": [
+            "Describe the ultraviolet catastrophe and how Planck's quantization hypothesis resolves it",
+            "Explain the photoelectric effect and Einstein's photon hypothesis",
+            "Describe the Compton effect and its evidence for particle-like behavior of light"
+          ],
+          "error_patterns": [
+            "confuses_ultraviolet_catastrophe_with_infrared",
+            "thinks_photoelectric_effect_depends_on_intensity_not_frequency",
+            "treats_photon_energy_as_proportional_to_amplitude",
+            "conflates_compton_scattering_with_photoelectric_effect"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "qm_002",
+          "title": "Wave-Particle Duality and the de Broglie Hypothesis",
+          "prerequisites": [
+            "qm_001",
+            "em_023"
+          ],
+          "learning_objectives": [
+            "State the de Broglie relation λ = h/p and compute the wavelength of matter waves",
+            "Describe the Davisson-Germer experiment as evidence for electron diffraction",
+            "Explain the double-slit experiment and its implications for quantum superposition"
+          ],
+          "error_patterns": [
+            "uses_kinetic_energy_instead_of_momentum_in_de_broglie_relation",
+            "treats_wavefunction_as_physical_wave_in_space",
+            "thinks_observation_requires_conscious_observer_in_double_slit",
+            "confuses_wavelength_and_frequency_in_matter_waves"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "qm_003",
+          "title": "The Heisenberg Uncertainty Principle",
+          "prerequisites": [
+            "qm_002"
+          ],
+          "learning_objectives": [
+            "State the position-momentum uncertainty relation Δx Δp ≥ ℏ/2",
+            "State the energy-time uncertainty relation ΔE Δt ≥ ℏ/2",
+            "Apply uncertainty relations to estimate ground-state energies and explain the stability of atoms"
+          ],
+          "error_patterns": [
+            "attributes_uncertainty_to_measurement_disturbance_only",
+            "uses_h_instead_of_hbar_over_two_in_uncertainty_relation",
+            "thinks_uncertainty_principle_applies_only_to_simultaneous_measurements",
+            "confuses_delta_x_delta_p_with_x_times_p"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "qm_m02",
+      "title": "The Schrodinger Equation",
+      "order": 2,
+      "concepts": [
+        {
+          "id": "qm_004",
+          "title": "The Time-Dependent Schrodinger Equation",
+          "prerequisites": [
+            "qm_003",
+            "diffeq_011",
+            "mvc_010"
+          ],
+          "learning_objectives": [
+            "State the time-dependent Schrodinger equation iℏ ∂ψ/∂t = Ĥψ",
+            "Interpret the wave function ψ(x,t) and the probability density |ψ|²",
+            "Apply the normalization condition ∫|ψ|² dx = 1"
+          ],
+          "error_patterns": [
+            "interprets_psi_as_probability_instead_of_probability_amplitude",
+            "forgets_normalization_of_probability_density",
+            "omits_imaginary_unit_in_schrodinger_equation",
+            "confuses_psi_with_psi_squared_for_measurable_quantity"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_005",
+          "title": "Separation of Variables and Stationary States",
+          "prerequisites": [
+            "qm_004"
+          ],
+          "learning_objectives": [
+            "Separate the time-dependent Schrodinger equation into time-independent and time parts",
+            "State the time-independent Schrodinger equation Ĥψ = Eψ as an eigenvalue problem",
+            "Express the general solution as a superposition of stationary states"
+          ],
+          "error_patterns": [
+            "confuses_stationary_states_with_static_wavefunctions",
+            "forgets_time_dependent_phase_factor_in_stationary_states",
+            "assumes_superposition_coefficients_must_be_real",
+            "treats_energy_eigenvalue_as_operator"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_006",
+          "title": "Probability Current and Conservation",
+          "prerequisites": [
+            "qm_004"
+          ],
+          "learning_objectives": [
+            "Derive the probability current density j = (ℏ/2mi)(ψ*∇ψ − ψ∇ψ*)",
+            "State the continuity equation ∂ρ/∂t + ∇·j = 0 for quantum probability",
+            "Apply boundary conditions requiring continuity of ψ and dψ/dx"
+          ],
+          "error_patterns": [
+            "confuses_probability_current_with_probability_density",
+            "forgets_continuity_of_derivative_at_boundary",
+            "drops_complex_conjugate_in_current_density_formula",
+            "applies_boundary_conditions_to_psi_but_not_dpsi_dx"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_033",
+          "title": "Probability Amplitudes and Measurement Statistics",
+          "kind": "bridge",
+          "prerequisites": [
+            "qm_005"
+          ],
+          "learning_objectives": [
+            "Compute the mean and standard deviation of a distribution, including ⟨x⟩ and σₓ from |ψ(x)|²",
+            "Apply the Born rule to superpositions: add amplitudes before squaring and read |cₙ|² as probabilities",
+            "Relate ⟨x⟩ and σₓ to repeated measurements on identically prepared systems, with standard error σ/√N"
+          ],
+          "error_patterns": [
+            "computes_variance_as_mean_of_x_squared_without_subtracting_mean_squared",
+            "adds_probabilities_instead_of_amplitudes_before_squaring",
+            "treats_expectation_value_as_average_of_repeated_measurements_on_one_system",
+            "expects_quantum_spread_sigma_to_shrink_as_more_measurements_are_made"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "qm_m03",
+      "title": "One-Dimensional Potentials",
+      "order": 3,
+      "concepts": [
+        {
+          "id": "qm_007",
+          "title": "The Infinite Square Well",
+          "prerequisites": [
+            "qm_005"
+          ],
+          "learning_objectives": [
+            "Solve the time-independent Schrodinger equation for the infinite square well",
+            "Derive the quantized energy levels Eₙ = n²π²ℏ²/(2mL²)",
+            "Normalize the wave functions and verify their orthogonality"
+          ],
+          "error_patterns": [
+            "starts_quantum_number_at_zero_instead_of_one",
+            "uses_wrong_well_width_in_energy_formula",
+            "forgets_wavefunction_must_vanish_at_walls",
+            "confuses_energy_proportional_to_n_vs_n_squared"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "qm_008",
+          "title": "The Quantum Harmonic Oscillator",
+          "prerequisites": [
+            "qm_007",
+            "diffeq_025"
+          ],
+          "learning_objectives": [
+            "Solve the harmonic oscillator Schrodinger equation using power series (Hermite polynomials)",
+            "Derive the energy spectrum Eₙ = (n + ½)ℏω and discuss the zero-point energy",
+            "Sketch the wave functions and probability densities and compare with classical turning points"
+          ],
+          "error_patterns": [
+            "forgets_zero_point_energy_in_harmonic_oscillator",
+            "confuses_classical_and_quantum_turning_points",
+            "uses_n_instead_of_n_plus_half_in_energy_levels",
+            "thinks_probability_density_vanishes_beyond_classical_turning_points"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_009",
+          "title": "Free Particle and Wave Packets",
+          "prerequisites": [
+            "qm_005",
+            "calc1_048"
+          ],
+          "learning_objectives": [
+            "Solve the free-particle Schrodinger equation and express solutions as plane waves",
+            "Construct wave packets from superpositions of plane waves using Fourier transforms",
+            "Compute and interpret group velocity and phase velocity of a wave packet"
+          ],
+          "error_patterns": [
+            "confuses_group_velocity_with_phase_velocity",
+            "thinks_plane_wave_is_normalizable",
+            "forgets_dispersion_causes_wave_packet_spreading",
+            "uses_wrong_dispersion_relation_for_free_particle"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_010",
+          "title": "Potential Barriers and Quantum Tunneling",
+          "prerequisites": [
+            "qm_006",
+            "qm_007"
+          ],
+          "learning_objectives": [
+            "Solve the Schrodinger equation for a finite potential step and barrier",
+            "Compute transmission and reflection coefficients",
+            "Explain quantum tunneling and apply it to alpha decay and scanning tunneling microscopy"
+          ],
+          "error_patterns": [
+            "assumes_transmission_plus_reflection_amplitudes_equal_one",
+            "thinks_tunneling_probability_is_independent_of_barrier_width",
+            "forgets_evanescent_wave_inside_barrier_region",
+            "confuses_transmission_coefficient_with_transmission_amplitude"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_034",
+          "title": "The Finite Square Well",
+          "prerequisites": [
+            "qm_010"
+          ],
+          "learning_objectives": [
+            "Solve for the bound states of the finite square well by matching ψ and dψ/dx at the walls",
+            "Find the allowed energies from the even and odd transcendental conditions and count the bound states",
+            "Analyze scattering states of the well and identify the energies of perfect transmission"
+          ],
+          "error_patterns": [
+            "forces_wavefunction_to_vanish_at_the_walls_of_a_finite_well",
+            "assumes_finite_well_supports_infinitely_many_bound_states",
+            "swaps_tangent_and_cotangent_conditions_for_even_and_odd_states",
+            "assumes_particle_above_the_well_is_always_fully_transmitted"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "qm_m04",
+      "title": "Formalism of Quantum Mechanics",
+      "order": 4,
+      "concepts": [
+        {
+          "id": "qm_011",
+          "title": "Hilbert Space and Dirac Notation",
+          "prerequisites": [
+            "qm_005",
+            "linalg_008",
+            "linalg_019"
+          ],
+          "learning_objectives": [
+            "Represent quantum states as vectors in Hilbert space using Dirac bra-ket notation",
+            "Compute inner products ⟨φ|ψ⟩ and expand states in orthonormal bases",
+            "Express the completeness relation and resolution of the identity"
+          ],
+          "error_patterns": [
+            "reverses_bra_and_ket_in_inner_product",
+            "forgets_completeness_relation_when_inserting_identity",
+            "confuses_hilbert_space_dimension_with_physical_dimensions",
+            "treats_ket_as_row_vector_instead_of_column_vector"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_012",
+          "title": "Observables and Hermitian Operators",
+          "prerequisites": [
+            "qm_011",
+            "linalg_022"
+          ],
+          "learning_objectives": [
+            "Represent physical observables as Hermitian operators",
+            "Prove that eigenvalues of Hermitian operators are real and eigenstates are orthogonal",
+            "Compute expectation values ⟨A⟩ = ⟨ψ|Â|ψ⟩ and standard deviations"
+          ],
+          "error_patterns": [
+            "confuses_hermitian_with_unitary_operators",
+            "thinks_expectation_value_must_be_an_eigenvalue",
+            "forgets_operator_ordering_matters_for_non_commuting_observables",
+            "computes_variance_without_squaring_the_operator"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_013",
+          "title": "The Generalized Uncertainty Principle",
+          "prerequisites": [
+            "qm_012"
+          ],
+          "learning_objectives": [
+            "Derive the generalized uncertainty relation ΔA ΔB ≥ ½|⟨[Â,B̂]⟩|",
+            "Compute commutators of common operators (x̂, p̂, L̂, Ĥ)",
+            "Identify compatible observables (commuting operators) and their simultaneous eigenstates"
+          ],
+          "error_patterns": [
+            "drops_factor_of_one_half_in_generalized_uncertainty_relation",
+            "computes_commutator_without_acting_on_test_function",
+            "assumes_commuting_operators_share_all_eigenstates_without_degeneracy_check",
+            "confuses_anticommutator_with_commutator"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_014",
+          "title": "Time Evolution and the Schrodinger vs Heisenberg Pictures",
+          "prerequisites": [
+            "qm_012"
+          ],
+          "learning_objectives": [
+            "Express time evolution using the unitary operator U(t) = e^{−iĤt/ℏ}",
+            "State Ehrenfest's theorem relating quantum expectation values to classical equations of motion",
+            "Distinguish between the Schrodinger picture and the Heisenberg picture of time evolution"
+          ],
+          "error_patterns": [
+            "confuses_which_evolves_in_schrodinger_vs_heisenberg_picture",
+            "thinks_ehrenfest_theorem_means_quantum_particles_follow_classical_paths",
+            "omits_minus_sign_in_time_evolution_operator_exponent",
+            "applies_time_evolution_operator_to_operators_in_schrodinger_picture"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "qm_m05",
+      "title": "Quantum Mechanics in Three Dimensions",
+      "order": 5,
+      "concepts": [
+        {
+          "id": "qm_015",
+          "title": "The 3D Schrodinger Equation and Separation in Spherical Coordinates",
+          "prerequisites": [
+            "qm_005",
+            "mvc_022"
+          ],
+          "learning_objectives": [
+            "Write the time-independent Schrodinger equation in spherical coordinates",
+            "Separate the equation into radial and angular parts",
+            "Identify the angular solutions as spherical harmonics Yₗᵐ(θ,φ)"
+          ],
+          "error_patterns": [
+            "forgets_jacobian_factor_in_spherical_coordinate_integration",
+            "confuses_radial_wavefunction_R_with_reduced_u_equals_rR",
+            "misapplies_separation_constant_between_radial_and_angular_parts",
+            "drops_centrifugal_term_in_radial_equation"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_016",
+          "title": "Angular Momentum in Quantum Mechanics",
+          "prerequisites": [
+            "qm_015",
+            "qm_013",
+            "mech_018"
+          ],
+          "learning_objectives": [
+            "Derive the commutation relations for angular momentum operators [L̂ᵢ, L̂ⱼ] = iℏε_ijk L̂ₖ",
+            "Solve the eigenvalue problem for L̂² and L̂_z using ladder operators",
+            "Identify the quantum numbers l and m and their allowed values"
+          ],
+          "error_patterns": [
+            "allows_m_to_exceed_l_in_angular_momentum_quantum_numbers",
+            "confuses_L_squared_eigenvalue_l_squared_with_l_times_l_plus_one",
+            "applies_ladder_operators_without_normalization_factor",
+            "thinks_all_components_of_L_can_be_simultaneously_determined"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_017",
+          "title": "The Hydrogen Atom",
+          "prerequisites": [
+            "qm_015",
+            "qm_016",
+            "diffeq_026"
+          ],
+          "learning_objectives": [
+            "Solve the radial equation for the Coulomb potential to find hydrogen energy levels Eₙ = −13.6/n² eV",
+            "Identify the quantum numbers n, l, m and their relationship to orbitals",
+            "Sketch radial wave functions and probability distributions for low-n states"
+          ],
+          "error_patterns": [
+            "confuses_n_with_l_when_counting_radial_nodes",
+            "thinks_energy_depends_on_l_for_hydrogen",
+            "forgets_l_ranges_from_zero_to_n_minus_one",
+            "interprets_orbital_shape_as_electron_trajectory"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "qm_m06",
+      "title": "Spin and Addition of Angular Momentum",
+      "order": 6,
+      "concepts": [
+        {
+          "id": "qm_018",
+          "title": "Spin-½ and the Pauli Matrices",
+          "prerequisites": [
+            "qm_016",
+            "linalg_003"
+          ],
+          "learning_objectives": [
+            "Introduce spin as an intrinsic angular momentum with no classical analog",
+            "Represent spin-½ states as two-component spinors and spin operators as Pauli matrices",
+            "Compute expectation values and probabilities for spin measurements along arbitrary axes"
+          ],
+          "error_patterns": [
+            "treats_spin_as_literal_rotation_of_particle",
+            "confuses_spin_up_down_with_definite_state_along_all_axes",
+            "forgets_factor_of_hbar_over_two_in_spin_eigenvalues",
+            "misapplies_pauli_matrix_algebra_in_spin_calculations"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_019",
+          "title": "Addition of Angular Momentum",
+          "prerequisites": [
+            "qm_018"
+          ],
+          "learning_objectives": [
+            "Add two angular momenta using Clebsch-Gordan coefficients",
+            "Determine the allowed values of total angular momentum quantum numbers",
+            "Apply angular momentum addition to spin-orbit coupling in hydrogen"
+          ],
+          "error_patterns": [
+            "adds_angular_momentum_quantum_numbers_instead_of_using_triangle_rule",
+            "forgets_total_j_ranges_from_abs_l_minus_s_to_l_plus_s",
+            "misidentifies_clebsch_gordan_coefficients_from_table",
+            "confuses_coupled_and_uncoupled_basis_representations"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_020",
+          "title": "The Stern-Gerlach Experiment and Measurement",
+          "prerequisites": [
+            "qm_018"
+          ],
+          "learning_objectives": [
+            "Describe the Stern-Gerlach experiment and its demonstration of spin quantization",
+            "Analyze sequential Stern-Gerlach measurements and state collapse",
+            "Discuss the measurement problem and the projection postulate"
+          ],
+          "error_patterns": [
+            "expects_continuous_distribution_in_stern_gerlach_experiment",
+            "thinks_second_measurement_remembers_first_axis_result",
+            "confuses_state_preparation_with_measurement",
+            "assumes_measurement_always_returns_same_value_regardless_of_axis"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "qm_m07",
+      "title": "Identical Particles",
+      "order": 7,
+      "concepts": [
+        {
+          "id": "qm_021",
+          "title": "Symmetry of Multi-Particle Wave Functions",
+          "prerequisites": [
+            "qm_018",
+            "thermo_019"
+          ],
+          "learning_objectives": [
+            "Construct symmetric (bosonic) and antisymmetric (fermionic) multi-particle wave functions",
+            "Write the two-particle wave function as a Slater determinant for fermions",
+            "Explain exchange degeneracy and its resolution by symmetrization"
+          ],
+          "error_patterns": [
+            "swaps_symmetric_and_antisymmetric_for_bosons_and_fermions",
+            "forgets_normalization_factor_in_slater_determinant",
+            "constructs_product_state_instead_of_symmetrized_state",
+            "treats_distinguishable_particles_as_identical"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_022",
+          "title": "The Pauli Exclusion Principle and the Periodic Table",
+          "prerequisites": [
+            "qm_021",
+            "qm_017"
+          ],
+          "learning_objectives": [
+            "State the Pauli exclusion principle for fermions",
+            "Apply the aufbau principle and Hund's rules to determine electron configurations",
+            "Explain the structure of the periodic table using quantum numbers and the exclusion principle"
+          ],
+          "error_patterns": [
+            "applies_exclusion_principle_to_bosons",
+            "confuses_exclusion_principle_with_no_two_electrons_in_same_orbital",
+            "misorders_subshell_filling_in_aufbau_principle",
+            "violates_hunds_rule_by_pairing_before_filling_degenerate_orbitals"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "qm_023",
+          "title": "Exchange Forces and the Helium Atom",
+          "prerequisites": [
+            "qm_022"
+          ],
+          "learning_objectives": [
+            "Describe the exchange interaction and its effect on the energy of multi-electron states",
+            "Analyze the ground state and first excited states of helium (singlet and triplet)",
+            "Apply variational methods to estimate the ground-state energy of helium"
+          ],
+          "error_patterns": [
+            "treats_exchange_force_as_a_real_physical_force",
+            "confuses_singlet_and_triplet_spin_states_for_helium",
+            "forgets_spatial_antisymmetry_when_spin_is_symmetric",
+            "uses_wrong_trial_wavefunction_in_variational_method"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "qm_m08",
+      "title": "Time-Independent Perturbation Theory",
+      "order": 8,
+      "concepts": [
+        {
+          "id": "qm_024",
+          "title": "Non-Degenerate Perturbation Theory",
+          "prerequisites": [
+            "qm_012",
+            "qm_017"
+          ],
+          "learning_objectives": [
+            "Derive first-order corrections to energy E_n^(1) = ⟨n⁰|Ĥ'|n⁰⟩ and the wave function",
+            "Compute second-order energy corrections using summation over unperturbed states",
+            "Apply perturbation theory to the ground state of helium (first-order energy correction)"
+          ],
+          "error_patterns": [
+            "includes_n_equals_m_term_in_second_order_energy_sum",
+            "uses_perturbed_states_instead_of_unperturbed_in_matrix_elements",
+            "forgets_energy_denominator_in_first_order_wavefunction_correction",
+            "applies_non_degenerate_theory_to_degenerate_states"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_025",
+          "title": "Degenerate Perturbation Theory",
+          "prerequisites": [
+            "qm_024",
+            "linalg_016"
+          ],
+          "learning_objectives": [
+            "Identify when degenerate perturbation theory is necessary",
+            "Diagonalize the perturbation matrix within the degenerate subspace",
+            "Apply degenerate perturbation theory to the Stark effect in hydrogen"
+          ],
+          "error_patterns": [
+            "diagonalizes_full_hamiltonian_instead_of_perturbation_in_degenerate_subspace",
+            "fails_to_identify_degeneracy_requiring_degenerate_theory",
+            "uses_wrong_basis_for_degenerate_subspace",
+            "confuses_stark_effect_linear_vs_quadratic_regimes"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_026",
+          "title": "Fine Structure of Hydrogen",
+          "prerequisites": [
+            "qm_025",
+            "qm_019",
+            "mech_038"
+          ],
+          "learning_objectives": [
+            "Calculate the relativistic kinetic energy correction to hydrogen energy levels",
+            "Calculate the spin-orbit coupling correction using degenerate perturbation theory",
+            "Derive the fine structure formula and compare energy level splittings to spectral data"
+          ],
+          "error_patterns": [
+            "omits_darwin_term_in_fine_structure_calculation",
+            "confuses_fine_structure_with_hyperfine_structure",
+            "uses_wrong_quantum_numbers_j_vs_l_for_fine_structure_splitting",
+            "forgets_spin_orbit_coupling_vanishes_for_l_equals_zero"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "qm_m09",
+      "title": "Time-Dependent Perturbation Theory and Transitions",
+      "order": 9,
+      "concepts": [
+        {
+          "id": "qm_027",
+          "title": "Time-Dependent Perturbation Theory",
+          "prerequisites": [
+            "qm_014",
+            "qm_024"
+          ],
+          "learning_objectives": [
+            "Derive the transition amplitude to first order for a time-dependent perturbation",
+            "Apply the result to sudden and adiabatic perturbations",
+            "Compute transition probabilities for sinusoidal perturbations"
+          ],
+          "error_patterns": [
+            "confuses_sudden_and_adiabatic_approximation_regimes",
+            "forgets_interaction_picture_phase_in_transition_amplitude",
+            "squares_amplitude_before_integrating_over_time",
+            "neglects_energy_conservation_condition_in_sinusoidal_perturbation"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_028",
+          "title": "Fermi's Golden Rule",
+          "prerequisites": [
+            "qm_027"
+          ],
+          "learning_objectives": [
+            "Derive Fermi's Golden Rule for the transition rate to a continuum of final states",
+            "Apply Fermi's Golden Rule to calculate photoelectric effect transition rates",
+            "Identify the role of the density of states in determining transition rates"
+          ],
+          "error_patterns": [
+            "forgets_density_of_states_factor_in_fermis_golden_rule",
+            "confuses_transition_rate_with_transition_probability",
+            "applies_golden_rule_to_discrete_spectrum_without_modification",
+            "omits_two_pi_over_hbar_prefactor_in_golden_rule"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_029",
+          "title": "Selection Rules and Spontaneous Emission",
+          "prerequisites": [
+            "qm_028",
+            "qm_016"
+          ],
+          "learning_objectives": [
+            "Derive electric dipole selection rules Δl = ±1, Δm = 0, ±1 from matrix elements",
+            "Apply Einstein's A and B coefficients to relate spontaneous and stimulated emission",
+            "Compute spontaneous emission rates for hydrogen transitions"
+          ],
+          "error_patterns": [
+            "allows_delta_l_equals_zero_in_electric_dipole_transitions",
+            "confuses_spontaneous_and_stimulated_emission_coefficients",
+            "forgets_delta_m_selection_rule_for_polarization",
+            "treats_forbidden_transitions_as_completely_impossible"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "qm_m10",
+      "title": "Entanglement and Quantum Information",
+      "order": 10,
+      "concepts": [
+        {
+          "id": "qm_030",
+          "title": "Quantum Entanglement and Bell's Theorem",
+          "prerequisites": [
+            "qm_018",
+            "qm_021"
+          ],
+          "learning_objectives": [
+            "Define entangled states and distinguish them from product states",
+            "Derive the Bell (CHSH) inequality from local hidden variable assumptions",
+            "Explain how quantum mechanics violates Bell's inequality and the implications for locality"
+          ],
+          "error_patterns": [
+            "thinks_entanglement_allows_faster_than_light_communication",
+            "confuses_entangled_state_with_classical_correlation",
+            "misidentifies_product_states_as_entangled",
+            "assumes_bell_violation_disproves_all_hidden_variable_theories"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_031",
+          "title": "Density Matrices and Mixed States",
+          "prerequisites": [
+            "qm_030",
+            "linalg_003"
+          ],
+          "learning_objectives": [
+            "Define the density matrix ρ = Σ pᵢ |ψᵢ⟩⟨ψᵢ| for pure and mixed states",
+            "Compute expectation values and time evolution using the density matrix",
+            "Perform partial traces to describe subsystems of entangled states"
+          ],
+          "error_patterns": [
+            "confuses_mixed_state_with_coherent_superposition",
+            "forgets_trace_rho_squared_less_than_one_for_mixed_states",
+            "performs_partial_trace_over_wrong_subsystem",
+            "treats_density_matrix_probabilities_as_amplitudes"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "qm_032",
+          "title": "Qubits and Quantum Gates",
+          "prerequisites": [
+            "qm_031",
+            "linalg_014"
+          ],
+          "learning_objectives": [
+            "Represent qubit states on the Bloch sphere",
+            "Define and apply common quantum gates (Hadamard, CNOT, Pauli, phase)",
+            "Analyze simple quantum circuits and compute output states"
+          ],
+          "error_patterns": [
+            "confuses_bloch_sphere_angles_with_physical_angles",
+            "applies_cnot_gate_with_control_and_target_swapped",
+            "forgets_global_phase_irrelevance_for_single_qubit_states",
+            "miscomputes_tensor_product_of_multi_qubit_gates"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "qm_m11",
+      "title": "Capstone",
+      "order": 11,
+      "concepts": [
+        {
+          "id": "qm_035",
+          "title": "Quantum Mechanics Capstone",
+          "kind": "capstone",
+          "prerequisites": [
+            "qm_003",
+            "qm_033",
+            "qm_034",
+            "qm_014",
+            "qm_017",
+            "qm_020",
+            "qm_023",
+            "qm_026",
+            "qm_029",
+            "qm_032"
+          ],
+          "learning_objectives": [
+            "Choose and justify an exact, operator, perturbative, or variational method for an unfamiliar quantum system",
+            "Combine wave mechanics, angular momentum algebra, and exchange symmetry to predict energies and probabilities",
+            "Check a result against normalization, selection rules, and the classical limit, and interpret it"
+          ],
+          "error_patterns": [
+            "applies_perturbation_theory_when_perturbation_exceeds_the_level_spacing",
+            "works_in_a_basis_that_does_not_diagonalize_the_dominant_interaction",
+            "combines_single_particle_solutions_without_imposing_exchange_symmetry",
+            "omits_relative_phase_evolution_between_energy_eigenstates_in_a_superposition"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "qm_proj_01",
+      "title": "Numerical Solution of the 1D Schrodinger Equation",
+      "description": "Implement a numerical solver for the time-independent Schrodinger equation in arbitrary 1D potentials. Compute energy eigenvalues and wave functions for the harmonic oscillator, finite well, and double well, and verify against analytic results.",
+      "required_concepts": [
+        "qm_007",
+        "qm_008",
+        "qm_010"
+      ],
+      "learning_objectives": [
+        "Discretize the Schrodinger equation and solve the resulting matrix eigenvalue problem",
+        "Validate numerical results against known analytic solutions",
+        "Explore the behavior of wave functions in novel potential shapes"
+      ]
+    },
+    {
+      "id": "qm_proj_02",
+      "title": "Computing the Hydrogen Spectrum with Perturbation Theory",
+      "description": "Calculate the fine structure corrections to hydrogen energy levels using perturbation theory. Compute the Lamb shift qualitatively, and compare theoretical predictions to observed spectral lines.",
+      "required_concepts": [
+        "qm_017",
+        "qm_026",
+        "qm_029"
+      ],
+      "learning_objectives": [
+        "Apply both non-degenerate and degenerate perturbation theory to a physical system",
+        "Compute relativistic and spin-orbit corrections and compare magnitudes",
+        "Match theoretical predictions to experimental spectral data"
+      ]
+    },
+    {
+      "id": "qm_proj_03",
+      "title": "Quantum Teleportation Protocol",
+      "description": "Work through the quantum teleportation protocol step by step using Dirac notation. Verify that an arbitrary qubit state is faithfully transmitted using entanglement and classical communication.",
+      "required_concepts": [
+        "qm_030",
+        "qm_032"
+      ],
+      "learning_objectives": [
+        "Trace through a multi-qubit quantum circuit using bra-ket algebra",
+        "Apply quantum gates and measurements to entangled states",
+        "Verify that the output state matches the input state after classical correction"
+      ]
+    }
+  ]
+}

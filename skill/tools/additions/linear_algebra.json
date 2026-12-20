@@ -1,0 +1,380 @@
+{
+  "domain": "linear_algebra",
+  "additions": [
+    {
+      "id": "linalg_031",
+      "title": "Partitioned Matrices and Block Multiplication",
+      "kind": "topic",
+      "module": "linalg_m01",
+      "new_module_title": null,
+      "after": "linalg_004",
+      "prerequisites": [
+        "linalg_004"
+      ],
+      "learning_objectives": [
+        "Partition matrices into conformable blocks and compute products using block multiplication",
+        "Compute the inverse of a block diagonal or block upper triangular matrix in terms of its blocks",
+        "Express a product AB as a sum of column-row (outer product) terms"
+      ],
+      "error_patterns": [
+        "multiplies_blocks_whose_partitions_are_not_conformable",
+        "treats_block_products_as_commutative_like_scalar_entries",
+        "inverts_block_triangular_matrix_by_inverting_each_block_separately",
+        "confuses_column_row_outer_product_with_row_column_inner_product"
+      ],
+      "difficulty_tier": 2,
+      "origin": "lin_011: Partitioned Matrices",
+      "rationale": "Searched all 12 older subjects for 'partition', 'block', 'schur', 'outer product', 'rank-one'. The only hits are thermodynamic partition functions and equipartition. linalg_003 (Matrix Operations) and linalg_004 (Matrix Inverses) work entry by entry and by row reduction; no objective uses block structure, block inverses or the column-row expansion. Placed directly after Matrix Inverses, its only prerequisite, as in the newer app's Matrix Algebra module.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute and could not: 'partition' and 'block' occur in the older curriculum only as thermodynamic partition functions, equipartition and an unrelated astro_024 error pattern; linalg_003 and linalg_004 work entry by entry and by row reduction, and no objective uses block structure, block inverses or the column-row expansion of a product. Kept. Revised one error pattern: applies_scalar_ad_minus_bc_formula_to_matrix_blocks relied on determinants, which come a module later (linalg_005) and are not among this concept's prerequisites; replaced by confuses_column_row_outer_product_with_row_column_inner_product, the characteristic error for objective 3. Checked: the inverse of [A B; 0 C] is [A⁻¹ −A⁻¹BC⁻¹; 0 C⁻¹], so inverting block by block is wrong (error pattern 3). Prerequisite linalg_004 is sufficient and brings matrix multiplication with it; tier 2 matches it. Placed at the end of linalg_m01, so under the module-last rule the capstone lists it in place of linalg_004, which it requires."
+      }
+    },
+    {
+      "id": "linalg_032",
+      "title": "Data Vectors and the Covariance Matrix",
+      "kind": "bridge",
+      "module": "linalg_m06",
+      "new_module_title": null,
+      "after": "linalg_019",
+      "prerequisites": [
+        "linalg_019"
+      ],
+      "learning_objectives": [
+        "Represent a data set as a matrix of observation vectors and compute its mean vector and mean-centered form",
+        "Compare data vectors using Euclidean distance and cosine similarity",
+        "Compute the sample covariance matrix from centered data and interpret the correlation of two variables as the cosine of the angle between their centered data vectors"
+      ],
+      "error_patterns": [
+        "computes_covariance_without_first_subtracting_the_mean",
+        "confuses_observations_with_features_when_arranging_rows_and_columns",
+        "assumes_cosine_similarity_depends_on_vector_length",
+        "compares_features_with_different_units_without_standardizing"
+      ],
+      "difficulty_tier": 2,
+      "origin": "lin_030: Bridge: Vectors as Data Representations",
+      "rationale": "Searched all 12 older subjects for 'data', 'covarian', 'principal component', 'cosine similarity', 'dimensionality', 'standard deviation', 'variance', 'mean', 'statistic'. linalg_021 objective 3 fits a line or polynomial to data and linalg_025 objective 2 compresses data with a low-rank SVD, but no concept teaches treating observations as vectors: centering, distance and cosine similarity, variance and covariance as inner products. Statistics appear elsewhere only as quantum standard deviations (qm_012) and speed distributions (thermo_014). Kept light and distinct from least squares and SVD compression; it needs only norms and angles (linalg_019), so it is inserted right after that concept and before least squares fits data. Retitled from the newer app's 'Vectors as Data Representations' to name what a learner would search for.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute: the older curriculum fits a line to data (linalg_021 objective 3) and compresses data with a low-rank SVD (linalg_025 objective 2), but no objective teaches what the newer bridge is about, treating observations as vectors: centering, distance and cosine similarity, the covariance matrix. Statistics appear elsewhere only as quantum standard deviations (qm_012) and speed distributions (thermo_014). Kept as the newer app's bridge. Revised objective 3 for precision: correlation is the cosine of the angle between the centered data vectors of two variables, not between the observation vectors objective 1 had just introduced; the old wording left that open. Checked: with centered observations as the columns of B, S = BBᵀ/(N − 1). The error patterns are real and specific. Prerequisite linalg_019 is sufficient (norms and angles; matrix products through linalg_003). Tier 2 matches linalg_019. Placement after linalg_019 kept: it is a direct application of norms and angles, and sitting mid-module it is not picked up by the capstone, as in the newer app, which orders this bridge after the capstone."
+      }
+    },
+    {
+      "id": "linalg_033",
+      "title": "Linear Algebra Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "linalg_031",
+        "linalg_007",
+        "linalg_011",
+        "linalg_014",
+        "linalg_018",
+        "linalg_021",
+        "linalg_023",
+        "linalg_025",
+        "linalg_027",
+        "linalg_030"
+      ],
+      "learning_objectives": [
+        "Formulate an unfamiliar problem as a linear system, least squares fit, linear transformation, or eigenvalue problem and justify the formulation",
+        "Select and combine factorizations (LU, QR, diagonalization, orthogonal diagonalization, SVD) according to a matrix's shape, rank, and symmetry",
+        "Check and interpret results using rank and dimension counts, residuals and orthogonality, and the geometry of eigenvalues and singular values"
+      ],
+      "error_patterns": [
+        "applies_inverse_or_determinant_methods_to_singular_or_rectangular_matrix",
+        "chooses_decomposition_that_does_not_fit_matrix_shape_or_symmetry",
+        "mixes_coordinates_from_different_bases_within_one_computation",
+        "accepts_result_without_checking_rank_dimension_count_or_residual"
+      ],
+      "difficulty_tier": 3,
+      "origin": "lin_029: Linear Algebra Capstone",
+      "rationale": "No older concept integrates the subject (searched all 12 subjects for capstone, synthesis and review); the three projects each exercise two concepts. The subject has 10 terminal concepts (12 once linalg_031 and linalg_032 are merged), more than 8, so the prerequisites are the last concept of each of the 10 modules once the additions are merged. linalg_031 now ends linalg_m01 and stands in for linalg_004, which it requires; linalg_032 is inserted mid-module in linalg_m06, which still ends with linalg_021. Leaf: nothing depends on it.",
+      "review": {
+        "verdict": "kept",
+        "note": "Capstone required by the rule; one per subject, leaf, tier 3, new final module. Prerequisites re-derived: 10 older terminal concepts (11 with linalg_031, not counting the bridge), more than 8, so the last concept of each of the 10 modules, with linalg_031 standing in for linalg_004 in linalg_m01. The bridge linalg_032 is not among them, which matches the newer app (lin_029 Capstone, then lin_030 Bridge) and the treatment now given to the other two post-capstone bridges. Every method the objectives name (LU, QR, diagonalization, orthogonal diagonalization, SVD, least squares) is inside the prerequisite closure. The error patterns are cross-topic failures specific to linear algebra. Unchanged."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "lin_001",
+      "new_title": "Systems of Linear Equations",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_001"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_002",
+      "new_title": "Row Reduction and Echelon Forms",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_002"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_003",
+      "new_title": "Vector Equations",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_009"
+      ],
+      "note": "linalg_009 objective 2 decides whether a vector is in the span of a set, i.e. solves a vector equation; vectors themselves are trig_026 and mvc_002."
+    },
+    {
+      "new_id": "lin_004",
+      "new_title": "The Matrix Equation Ax=b",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_004",
+        "linalg_011"
+      ],
+      "note": "linalg_004 objective 3 solves Ax = b; linalg_011 objective 3 relates the column space to the b for which Ax = b is solvable."
+    },
+    {
+      "new_id": "lin_005",
+      "new_title": "Solution Sets of Linear Systems",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_002",
+        "linalg_011"
+      ],
+      "note": "linalg_002 objective 3 writes solutions parametrically from free variables; linalg_011 objective 2 reads the null space as the solution set of Ax = 0."
+    },
+    {
+      "new_id": "lin_006",
+      "new_title": "Linear Independence",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_009"
+      ],
+      "note": "Linear Independence, Span, and Basis."
+    },
+    {
+      "new_id": "lin_007",
+      "new_title": "Linear Transformations Intro",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_012"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_008",
+      "new_title": "Matrix Operations",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_003"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_009",
+      "new_title": "The Inverse of a Matrix",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_004"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_010",
+      "new_title": "Characterizations of Invertible Matrices",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_004",
+        "linalg_005",
+        "linalg_010"
+      ],
+      "note": "Each equivalent condition is taught: linalg_004 objective 1 decides invertibility by row reduction, linalg_005 objective 3 by the determinant, linalg_010 by rank and nullity. The Invertible Matrix Theorem is not stated as one list anywhere. Borderline; no concept added."
+    },
+    {
+      "new_id": "lin_011",
+      "new_title": "Partitioned Matrices",
+      "match": "added",
+      "plugin_ids": [
+        "linalg_031"
+      ],
+      "note": "No block-matrix content in the older curriculum."
+    },
+    {
+      "new_id": "lin_012",
+      "new_title": "Matrix Factorizations (LU)",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_028"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_013",
+      "new_title": "Subspaces of R^n",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_008"
+      ],
+      "note": "linalg_008 objective 3 determines whether a subset is a subspace."
+    },
+    {
+      "new_id": "lin_014",
+      "new_title": "Dimension and Rank",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_010"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_015",
+      "new_title": "Introduction to Determinants",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_005"
+      ],
+      "note": "Objective 1, cofactor expansion."
+    },
+    {
+      "new_id": "lin_016",
+      "new_title": "Properties of Determinants",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_005"
+      ],
+      "note": "linalg_005 objective 2 (row operations, transpose, product rule); geometry in linalg_007."
+    },
+    {
+      "new_id": "lin_017",
+      "new_title": "Cramer's Rule",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_006"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_018",
+      "new_title": "Vector Spaces and Subspaces",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_008"
+      ],
+      "note": "General spaces continue in linalg_026."
+    },
+    {
+      "new_id": "lin_019",
+      "new_title": "Null Spaces and Column Spaces",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_011"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_020",
+      "new_title": "Basis and Coordinate Systems",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_009",
+        "linalg_013"
+      ],
+      "note": "linalg_009 objective 3 finds bases; linalg_013 objectives 2 and 3 work with coordinates relative to given bases."
+    },
+    {
+      "new_id": "lin_021",
+      "new_title": "Change of Basis",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_013"
+      ],
+      "note": "linalg_013 objective 3 applies change-of-basis matrices."
+    },
+    {
+      "new_id": "lin_022",
+      "new_title": "Eigenvalues and Eigenvectors",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_015"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_023",
+      "new_title": "The Characteristic Equation",
+      "match": "covered",
+      "plugin_ids": [
+        "linalg_015"
+      ],
+      "note": "linalg_015 objective 1 solves det(A − λI) = 0."
+    },
+    {
+      "new_id": "lin_024",
+      "new_title": "Diagonalization",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_016"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_025",
+      "new_title": "Inner Product and Orthogonality",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_019"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_026",
+      "new_title": "Orthogonal Projections",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_021"
+      ],
+      "note": "Orthogonal Projections and Least Squares."
+    },
+    {
+      "new_id": "lin_027",
+      "new_title": "Gram-Schmidt Process",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_020"
+      ],
+      "note": ""
+    },
+    {
+      "new_id": "lin_028",
+      "new_title": "Symmetric Matrices and SVD",
+      "match": "same",
+      "plugin_ids": [
+        "linalg_022",
+        "linalg_024"
+      ],
+      "note": "Spectral theorem and the SVD are separate older concepts."
+    },
+    {
+      "new_id": "lin_029",
+      "new_title": "Linear Algebra Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "linalg_033"
+      ],
+      "note": "Capstone authored."
+    },
+    {
+      "new_id": "lin_030",
+      "new_title": "Bridge: Vectors as Data Representations",
+      "match": "added",
+      "plugin_ids": [
+        "linalg_032"
+      ],
+      "note": "Authored as Data Vectors and the Covariance Matrix. Older curriculum fits and compresses data (linalg_021, linalg_025) but never teaches data vectors, centering, similarity or covariance."
+    }
+  ],
+  "dropped": []
+}

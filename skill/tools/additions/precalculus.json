@@ -1,0 +1,365 @@
+{
+  "domain": "precalculus",
+  "additions": [
+    {
+      "id": "precalc_026",
+      "title": "Counting Principles, Permutations, and Combinations",
+      "kind": "topic",
+      "module": "precalc_m04",
+      "new_module_title": null,
+      "after": "precalc_017",
+      "prerequisites": [
+        "precalc_017"
+      ],
+      "learning_objectives": [
+        "Apply the fundamental counting principle to count the outcomes of a multi-stage process",
+        "Compute permutations and combinations using factorials and decide which one a problem requires",
+        "Relate combinations to binomial coefficients and use them to count subsets and two-outcome sequences such as k heads in n tosses"
+      ],
+      "error_patterns": [
+        "uses_permutation_formula_when_order_does_not_matter",
+        "adds_choices_across_stages_instead_of_multiplying",
+        "counts_selections_with_repetition_when_items_cannot_repeat",
+        "simplifies_ratio_of_factorials_as_factorial_of_the_ratio"
+      ],
+      "difficulty_tier": 2,
+      "origin": "prec_024: Binomial and Combinatorics Preview",
+      "rationale": "Searched all twelve older subjects for combinat, permutation, counting, factorial, Pascal, choose, arrangement, outcomes and probability. precalc_017 teaches the binomial half of the newer concept (binomial coefficients from factorials and Pascal's triangle, expansion, a specific term) but only as coefficients: no objective anywhere teaches the counting principle, permutations, or combinations as counts of selections. thermo_016 nevertheless counts microstates with precalc_017 as its only source, and probability appears only inside applications (mvc_019, thermo_014, quantum mechanics), never as a taught topic. Authored as the combinatorics half only, building on precalc_017 so nothing is repeated.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute the counting half and could not: no older objective teaches the counting principle, permutations or combinations. precalc_017 only computes binomial coefficients, and thermo_016 counts microstates without the tools ever being taught. Shortened objective 3, which ran well past the longest older objective and repeated objective 2; content is unchanged. Prerequisite precalc_017 kept because factorials and C(n, k) are introduced there. Probability is deliberately not included: the newer concept does not cover it."
+      }
+    },
+    {
+      "id": "precalc_027",
+      "title": "Circles",
+      "kind": "topic",
+      "module": "precalc_m05",
+      "new_module_title": null,
+      "after": "precalc_018",
+      "prerequisites": [
+        "alg_019",
+        "alg_048"
+      ],
+      "learning_objectives": [
+        "Derive the standard form equation (x − h)² + (y − k)² = r² from the distance formula and write it for a given center and radius",
+        "Complete the square to convert a circle's equation from general form to standard form and identify its center and radius",
+        "Graph a circle and determine whether a given point lies inside, on, or outside it"
+      ],
+      "error_patterns": [
+        "reads_center_from_standard_form_with_wrong_signs",
+        "reports_r_squared_as_the_radius",
+        "adds_completing_the_square_constants_to_only_one_side",
+        "treats_equation_with_negative_right_side_as_a_circle"
+      ],
+      "difficulty_tier": 2,
+      "origin": "prec_009: Circles and Ellipses",
+      "rationale": "Searched all twelve older subjects for circle, radius and center. Every hit is the unit circle (trig_009, trig_010), a polar graph (trig_025), a circle used inside another topic (mvc_005, calc1_016, mech_007), or the three-dimensional analogue (mvc_001 writes equations of spheres by completing the square). The conic sections module goes Parabolas, Ellipses, Hyperbolas, General Conics, and no objective writes or analyses the equation of a circle; it is at most an implied special case of precalc_019 and precalc_021. The ellipse half of the newer concept is precalc_019, so only the circle is authored. Placed between Parabolas and Ellipses; tier 2 to match the other conics.",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute: precalc_019 (an ellipse with a = b) and precalc_021 (classification, completing the square) reach the circle only as an unstated special case, and mvc_001 teaches the sphere analogue, but no objective in any subject writes or analyses the equation of a circle. The circle half of prec_009 is therefore genuinely untaught; the ellipse half is precalc_019. Record is sound: prerequisites alg_019 and alg_048 are exactly what the objectives use, and tier 2 matches the rest of the module. It follows precalc_018 only because the format cannot place a concept first in a module."
+      }
+    },
+    {
+      "id": "precalc_028",
+      "title": "Parametric Equations",
+      "kind": "topic",
+      "module": "precalc_m05",
+      "new_module_title": null,
+      "after": "precalc_021",
+      "prerequisites": [
+        "trig_015",
+        "precalc_019",
+        "precalc_027"
+      ],
+      "learning_objectives": [
+        "Sketch a plane curve defined by parametric equations x = f(t), y = g(t) and indicate its orientation",
+        "Eliminate the parameter to obtain a rectangular equation and state the restrictions the parameter places on x and y",
+        "Write parametric equations for lines, circles, ellipses, and projectile paths"
+      ],
+      "error_patterns": [
+        "plots_x_and_y_against_t_separately_instead_of_plotting_points_x_y",
+        "reverses_orientation_by_ignoring_direction_of_increasing_parameter",
+        "drops_restriction_on_x_and_y_after_eliminating_parameter",
+        "applies_pythagorean_identity_without_first_isolating_cos_t_and_sin_t"
+      ],
+      "difficulty_tier": 2,
+      "origin": "prec_011: Parametric Equations",
+      "rationale": "Searched all twelve older subjects for parametric, parameter, parameterize, eliminate and curve. The older curriculum first meets parametric curves in multivariable calculus: mvc_004 (parametric equations of a line in R³) and mvc_005 (vector-valued functions and space curves). Nothing teaches plane parametric curves, orientation, or eliminating the parameter, yet calc1_041 objective 3 already sets up arc length for parametrically defined curves and mvc_005 itself requires calc1_041, so the topic is used before it is taught. No Pre-Calculus module is a perfect home; Conic Sections is the closest (its curves are the standard examples), so it goes at the end of that module. The Pythagorean identity (trig_015) and the circle and ellipse equations are what eliminating a trigonometric parameter needs.",
+      "review": {
+        "verdict": "kept",
+        "note": "The most arguable addition; kept. mvc_005 (Space Curves and Parametric Equations) teaches parameterised curves in R³ as vector-valued functions, but it comes after calc1_041, which already uses parametric curves, and no objective anywhere teaches plane curves, orientation, or eliminating the parameter. The multivariable file maps the newer mvc_006 to mvc_005, so prec_011 has no other home. Prerequisites, tier 2 and the error patterns check out. It depends on the addition precalc_027, so the two must be merged or dropped together."
+      }
+    },
+    {
+      "id": "precalc_029",
+      "title": "Pre-Calculus Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "precalc_004",
+        "precalc_009",
+        "precalc_014",
+        "precalc_021",
+        "precalc_024",
+        "precalc_025",
+        "precalc_026",
+        "precalc_028"
+      ],
+      "learning_objectives": [
+        "Choose a polynomial, rational, exponential, logarithmic, or conic model for an unfamiliar situation and justify the choice from its growth, asymptotes, or symmetry",
+        "Combine function analysis, logarithmic equation solving, sequence and series formulas, and limit techniques to solve a multi-step problem",
+        "Verify results against domain restrictions and end behavior, and interpret limits, asymptotes, and rates of change in context"
+      ],
+      "error_patterns": [
+        "models_exponential_growth_with_a_linear_or_polynomial_function",
+        "drops_domain_restrictions_when_composing_or_inverting_functions_mid_problem",
+        "confuses_long_run_limit_behavior_with_behavior_near_a_point",
+        "mixes_discrete_sequence_formulas_with_continuous_function_models"
+      ],
+      "difficulty_tier": 3,
+      "origin": "prec_023: Precalculus Capstone",
+      "rationale": "The older curriculum has no capstone concepts (searching all twelve subjects for capstone, synthesis, review and multi-step finds only incidental matches such as nucleosynthesis and preview); its three Pre-Calculus projects each exercise two or three concepts only. Prerequisites are the subject's terminal concepts once the additions are merged: precalc_004, precalc_009, precalc_014, precalc_021, precalc_024, precalc_025, plus precalc_026 (which replaces precalc_017 as the end of Sequences and Series) and precalc_028. That is 8, not more than 8, so the terminal rule applies. Titled with the subject's display name, Pre-Calculus. Leaf: nothing depends on it.",
+      "review": {
+        "verdict": "kept",
+        "note": "Capstone required by the rule; one per subject, leaf, tier 3, final module. Verified 8 terminal concepts once the additions are merged (precalc_026 replaces precalc_017 and precalc_028 is new), which is not more than 8, so they are the prerequisites. The objectives name methods from all six older modules and the error patterns are integration failures specific to this subject."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "prec_001",
+      "new_title": "Function Transformations",
+      "match": "same",
+      "plugin_ids": [
+        "alg_056"
+      ],
+      "note": "Transformations of Functions, in Algebra; precalc_004 then combines transformations in sequence."
+    },
+    {
+      "new_id": "prec_002",
+      "new_title": "Piecewise Functions",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_001"
+      ],
+      "note": "Piecewise and Step Functions."
+    },
+    {
+      "new_id": "prec_003",
+      "new_title": "Even and Odd Functions",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_002"
+      ],
+      "note": "Objective 1: determine whether a function is even, odd, or neither algebraically and graphically."
+    },
+    {
+      "new_id": "prec_004",
+      "new_title": "Polynomial Functions",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_005"
+      ],
+      "note": "Graphs of Polynomial Functions; end behavior is precalc_002, division and zeros are precalc_006 and precalc_007."
+    },
+    {
+      "new_id": "prec_005",
+      "new_title": "Rational Functions and Asymptotes",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_008"
+      ],
+      "note": "Same title and scope."
+    },
+    {
+      "new_id": "prec_006",
+      "new_title": "Exponential Functions",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_010"
+      ],
+      "note": "Exponential Functions and Their Graphs."
+    },
+    {
+      "new_id": "prec_007",
+      "new_title": "Logarithmic Functions",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_011"
+      ],
+      "note": "Logarithmic Functions and Their Graphs."
+    },
+    {
+      "new_id": "prec_008",
+      "new_title": "Conic Sections Overview",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_021"
+      ],
+      "note": "Objective 1 classifies conics from the general second-degree equation; objective 3 covers degenerate cases."
+    },
+    {
+      "new_id": "prec_009",
+      "new_title": "Circles and Ellipses",
+      "match": "added",
+      "plugin_ids": [
+        "precalc_027"
+      ],
+      "note": "Half and half. The ellipse is precalc_019 (same); the equation of a circle is never an objective in the older curriculum, so only Circles was authored. Borderline: a reviewer could instead treat the circle as the a = b case of precalc_019."
+    },
+    {
+      "new_id": "prec_010",
+      "new_title": "Parabolas and Hyperbolas",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_018",
+        "precalc_020"
+      ],
+      "note": "Two whole concepts in the older curriculum: Parabolas (precalc_018) and Hyperbolas (precalc_020)."
+    },
+    {
+      "new_id": "prec_011",
+      "new_title": "Parametric Equations",
+      "match": "added",
+      "plugin_ids": [
+        "precalc_028"
+      ],
+      "note": "Plane parametric curves are not taught; the nearest older concept, mvc_005, covers vector-valued functions and space curves and sits downstream of calc1_041, which already uses parametric curves."
+    },
+    {
+      "new_id": "prec_012",
+      "new_title": "Polar Coordinates",
+      "match": "same",
+      "plugin_ids": [
+        "trig_025"
+      ],
+      "note": "Taught in Trigonometry under the same title."
+    },
+    {
+      "new_id": "prec_013",
+      "new_title": "Vectors in the Plane",
+      "match": "same",
+      "plugin_ids": [
+        "trig_026"
+      ],
+      "note": "Vectors in Two Dimensions, in Trigonometry; dot product and applications follow in trig_027 and trig_028."
+    },
+    {
+      "new_id": "prec_014",
+      "new_title": "Sequences and Limits Intuition",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_016",
+        "calc1_045"
+      ],
+      "note": "precalc_016 objective 3 decides when an infinite geometric series converges; calc1_045 objective 1 determines convergence of a sequence from its formula."
+    },
+    {
+      "new_id": "prec_015",
+      "new_title": "Limit of a Function (Informal)",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_022"
+      ],
+      "note": "Intuitive Understanding of Limits."
+    },
+    {
+      "new_id": "prec_016",
+      "new_title": "One-Sided Limits",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_022"
+      ],
+      "note": "Objective 3: identify one-sided limits and determine when a two-sided limit does not exist."
+    },
+    {
+      "new_id": "prec_017",
+      "new_title": "Continuity Intuition",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_025"
+      ],
+      "note": "Continuity."
+    },
+    {
+      "new_id": "prec_018",
+      "new_title": "Rates of Change",
+      "match": "same",
+      "plugin_ids": [
+        "precalc_003"
+      ],
+      "note": "Rates of Change and the Difference Quotient."
+    },
+    {
+      "new_id": "prec_019",
+      "new_title": "Bridge: Precalc Limits to Epsilon-Delta",
+      "match": "covered",
+      "plugin_ids": [
+        "calc1_001"
+      ],
+      "note": "The newer app labels this a bridge, but it is a transition item, not a statistics or error-analysis concept. Its content is calc1_001 (Formal Definition of a Limit), whose objective 3 explains why the formal definition is needed beyond intuitive limits and whose prerequisites are precalc_022 and precalc_023. No bridge addition authored."
+    },
+    {
+      "new_id": "prec_020",
+      "new_title": "Tangent Line Problem",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_003",
+        "calc1_005"
+      ],
+      "note": "precalc_003 objective 3 treats the difference quotient as a precursor to the derivative; calc1_005 objective 3 interprets the derivative as the slope of the tangent line."
+    },
+    {
+      "new_id": "prec_021",
+      "new_title": "Area Problem Preview",
+      "match": "covered",
+      "plugin_ids": [
+        "calc1_025"
+      ],
+      "note": "Area Under a Curve and Riemann Sums teaches in full what this previews."
+    },
+    {
+      "new_id": "prec_022",
+      "new_title": "Infinite Series Preview",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_016",
+        "calc1_046"
+      ],
+      "note": "precalc_016 objective 3 sums infinite geometric series; calc1_046 defines partial sums and convergence."
+    },
+    {
+      "new_id": "prec_023",
+      "new_title": "Precalculus Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "precalc_029"
+      ],
+      "note": "The older curriculum has no capstone concepts."
+    },
+    {
+      "new_id": "prec_024",
+      "new_title": "Binomial and Combinatorics Preview",
+      "match": "added",
+      "plugin_ids": [
+        "precalc_026"
+      ],
+      "note": "Half and half. The binomial theorem is precalc_017 (same); counting principles, permutations and combinations are not taught anywhere, so only that half was authored. Borderline: a reviewer could instead treat precalc_017 objective 1 (binomial coefficients from factorials) as the preview."
+    },
+    {
+      "new_id": "prec_025",
+      "new_title": "Mathematical Modeling Review",
+      "match": "covered",
+      "plugin_ids": [
+        "precalc_001",
+        "precalc_014",
+        "trig_014"
+      ],
+      "note": "A review item with no content of its own. Modeling with functions is taught in precalc_001 objective 3 (piecewise), precalc_014 (exponential) and trig_014 (sinusoidal); the integrative role is taken by the capstone precalc_029."
+    }
+  ],
+  "dropped": []
+}

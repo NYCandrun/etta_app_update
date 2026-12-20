@@ -1,0 +1,38 @@
+"""Where things live. Every test (and tool) finds the skill through this module.
+
+Nothing else in the tests spells out a repository path, so moving the skill into the
+plugin folder needs no edit here: the defaults below find either layout. Each value can
+also be set with an environment variable of the same name prefixed ETTA_.
+"""
+
+import os
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_BASE = os.path.dirname(_HERE)            # .../skill today, .../claude-plugin after packaging
+
+
+def _first_dir(*candidates):
+    for path in candidates:
+        if os.path.isdir(path):
+            return path
+    return candidates[0]
+
+
+def _setting(name, default):
+    return os.path.abspath(os.environ.get("ETTA_" + name) or default)
+
+
+PLUGIN_DIR = _setting("PLUGIN_DIR", _first_dir(
+    os.path.join(_BASE, "etta"),
+    os.path.join(os.path.dirname(_BASE), "claude-plugin", "etta")))
+SKILL_DIR = _setting("SKILL_DIR", _first_dir(
+    os.path.join(_BASE, "etta-tutor"),
+    os.path.join(PLUGIN_DIR, "skills", "etta-tutor")))
+SCRIPTS_DIR = _setting("SCRIPTS_DIR", os.path.join(SKILL_DIR, "scripts"))
+DATA_DIR = _setting("DATA_DIR", os.path.join(SKILL_DIR, "data"))
+TOOLS_DIR = _setting("TOOLS_DIR", os.path.join(_BASE, "tools"))
+CURRICULUM_SRC_DIR = _setting("CURRICULUM_SRC_DIR", os.path.join(TOOLS_DIR, "curriculum_src"))
+FIXTURES_DIR = os.path.join(_HERE, "fixtures")
+# {"concepts": {id: subject}, "projects": {id: subject}} for the older desktop app:
+# learner records and imports are keyed by these ids, so they must never disappear.
+LEGACY_IDS = os.path.join(FIXTURES_DIR, "legacy_ids.json")

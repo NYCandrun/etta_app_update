@@ -1,0 +1,603 @@
+{
+  "domain": "astrophysics",
+  "additions": [
+    {
+      "id": "astro_048",
+      "title": "Statistical Error and Signal-to-Noise in Observations",
+      "kind": "bridge",
+      "module": "astro_m01",
+      "new_module_title": null,
+      "after": "astro_004",
+      "prerequisites": [
+        "astro_003",
+        "astro_004",
+        "mvc_035"
+      ],
+      "learning_objectives": [
+        "Distinguish random from systematic errors and compute the standard error σ/√N of a mean of repeated measurements",
+        "Compute signal-to-noise ratios from Poisson statistics of source and sky counts and their scaling with exposure time and aperture",
+        "Propagate independent errors in quadrature into magnitudes (σ_m ≈ 1.086 σ_F/F) and parallax distances (σ_d/d ≈ σ_p/p)"
+      ],
+      "error_patterns": [
+        "confuses_standard_deviation_with_standard_error_of_the_mean",
+        "thinks_averaging_more_measurements_removes_systematic_error",
+        "assumes_signal_to_noise_grows_linearly_with_exposure_time",
+        "adds_source_and_sky_noise_linearly_instead_of_in_quadrature"
+      ],
+      "difficulty_tier": 2,
+      "origin": "astr_006: Bridge: Statistical Error in Observations",
+      "rationale": "Searched titles, objectives and error patterns of all twelve older subjects for uncertainty, statistic, Poisson, noise, variance, standard deviation, quadrature, propagation, systematic, random, chi-squared and least squares. Closest hits: calc1_017 and mvc_013 use differentials / the total differential to estimate the error in a calculated quantity (deterministic, no statistics), qm_012 computes quantum standard deviations, linalg_021 fits lines by least squares, and astro_proj_03 uses chi-squared inside a project. No concept teaches random versus systematic error, the standard error of a mean, photon-counting (Poisson) noise or signal-to-noise, which every later observational objective (parallax distances, magnitudes, radial velocities, rotation-curve and Hubble-constant fits) silently relies on. Placed at the end of Observational Foundations, matching the newer app (after detectors and before radiation). The multivariable-calculus bridge mvc_035 (Error Propagation in Measurements) teaches the general quadrature rule and is a prerequisite (it brings mvc_013 and the total differential with it); this concept only applies that rule to photometric and astrometric quantities, so the two additions do not teach the same thing. If mvc_035 is ever dropped, the prerequisite reverts to mvc_013.",
+      "review": {
+        "verdict": "revised",
+        "note": "Tried to refute and could not: across all twelve older subjects the only error-related teaching is the deterministic differential estimate (calc1_017 objective 3, mvc_013 objective 3), quantum standard deviations (qm_012) and least-squares fitting (linalg_021); no objective or error pattern mentions random or systematic error, the standard error of a mean, Poisson noise or signal-to-noise. Revised three things. Objective 3 now says that independent errors combine in quadrature, which the original wording never required. Objective 2 names source and sky counts, the two terms of the noise budget. Error pattern 4 was the exact string used by the staged multivariable-calculus bridge mvc_035 (Error Propagation in Measurements); replaced by the observational form of the same mistake. Checked: 2.5/ln 10 = 1.086; d = 1/p gives σ_d/d = σ_p/p to first order; S/N = S/√(S + B) scales as D√t in both the source- and sky-limited cases. Prerequisites kept: astro_003 (parallax, and magnitudes through astro_002), astro_004 (CCD photon counting), mvc_013 (differential error estimate). If mvc_035 survives its own review, replacing mvc_013 by mvc_035 is the better edge; mvc_013 is used because it is guaranteed to exist. The standard error of a mean is also an objective of the staged bridges qm_033 (Probability Amplitudes and Measurement Statistics) and thermo_024 (Fluctuations and Error Analysis); this concept does not depend on them, so the overlap is deliberate. Tier 2 matches astro_003. Finalizer: mvc_035 survived its review, so the prerequisite mvc_013 was replaced by mvc_035, as recommended above. Objective 3 applies the quadrature rule that mvc_035 teaches; without the edge two additions would teach it. astro_048 and mvc_035 must now be merged or dropped together (revert to mvc_013 if mvc_035 is dropped)."
+      }
+    },
+    {
+      "id": "astro_049",
+      "title": "Galaxy Clusters and the Intracluster Medium",
+      "kind": "topic",
+      "module": "astro_m09",
+      "new_module_title": null,
+      "after": "astro_030",
+      "prerequisites": [
+        "astro_012",
+        "astro_030"
+      ],
+      "learning_objectives": [
+        "Describe galaxy groups, clusters, and superclusters and how the cluster environment alters galaxy morphology",
+        "Estimate cluster masses from galaxy velocity dispersions using the virial theorem, M ≈ 5σ_r²R/G",
+        "Explain the X-ray emission of hot intracluster gas and compare the stellar, gas, and dark matter content of clusters"
+      ],
+      "error_patterns": [
+        "assumes_most_cluster_baryons_are_in_galaxies_rather_than_hot_gas",
+        "treats_line_of_sight_velocity_dispersion_as_full_3d_dispersion",
+        "applies_virial_theorem_to_unrelaxed_merging_clusters",
+        "thinks_hot_intracluster_gas_accounts_for_all_the_missing_mass"
+      ],
+      "difficulty_tier": 3,
+      "origin": "astr_031: Galaxy Clusters",
+      "rationale": "Searched all twelve older subjects for cluster, group, supercluster, virial, velocity dispersion, intracluster, X-ray, bremsstrahlung and Sunyaev. The only hits are the virial theorem applied to a single star (astro_012), X-ray binaries and X-ray instrumentation (astro_011, astro_023, astro_004) and star-cluster ages inside astro_proj_01. astro_027 lists lensing and large-scale structure as further dark matter evidence in one objective, astro_030 covers mergers and astro_042 the statistical matter power spectrum, but no objective teaches galaxy clusters as objects: their virial masses, hot X-ray gas, baryon budget or effect on member galaxies. Placed at the end of Galaxies, after galaxy evolution (astro_030), which it needs for mergers and hierarchical assembly; astro_012 supplies the virial theorem. Lensing masses are left to astro_043, which comes later.",
+      "review": {
+        "verdict": "kept",
+        "note": "Tried to refute and could not: in the older curriculum 'cluster' occurs only for star clusters in astro_proj_01, and no objective in any subject mentions galaxy groups, superclusters, velocity dispersions, intracluster gas or cluster X-ray emission; astro_027 objective 3 and astro_043 objective 3 name lensing and large-scale structure only as dark matter evidence, and astro_042 treats structure statistically. Record checked as written. M ≈ 5σ_r²R/G follows from 2K + U = 0 with K = (3/2)Mσ_r² and U = −(3/5)GM²/R (uniform sphere, line-of-sight dispersion). The four error patterns are real and specific (baryon budget, factor of 3 between 1D and 3D dispersion, unrelaxed systems, gas versus dark matter). Prerequisites are necessary and sufficient: astro_012 is the only concept teaching the virial theorem; astro_030 supplies mergers and hierarchical assembly and brings dark matter (astro_027) and morphology (astro_028) with it. Placement at the end of Galaxies follows from the astro_030 prerequisite (the newer app lists clusters before galaxy formation, but no existing concept may depend on an addition, so either order is harmless). Tier 3 matches astro_029 and astro_030."
+      }
+    },
+    {
+      "id": "astro_050",
+      "title": "The Fate of the Universe",
+      "kind": "topic",
+      "module": "astro_m11",
+      "new_module_title": null,
+      "after": "astro_037",
+      "prerequisites": [
+        "astro_035",
+        "astro_037"
+      ],
+      "learning_objectives": [
+        "Determine whether a matter-only universe expands forever or recollapses from its density parameter and curvature",
+        "Explain how a cosmological constant decouples fate from geometry and drives exponential expansion with a cosmic event horizon",
+        "Compare the Big Crunch, Big Freeze, and Big Rip and the conditions on Ω and w leading to each"
+      ],
+      "error_patterns": [
+        "assumes_closed_universe_must_recollapse_even_with_dark_energy",
+        "thinks_cosmological_constant_with_w_equals_negative_one_causes_a_big_rip",
+        "confuses_cosmic_event_horizon_with_particle_horizon",
+        "thinks_accelerating_expansion_pulls_apart_gravitationally_bound_galaxies"
+      ],
+      "difficulty_tier": 3,
+      "origin": "astr_041: The Fate of the Universe",
+      "rationale": "Searched all twelve older subjects for fate, future, forever, recollapse, crunch, rip, heat death, de Sitter, event horizon and phantom. No hits beyond the black-hole event horizon (astro_022) and the horizon problem (astro_040). astro_035 solves the Friedmann equations for single-component universes and defines the density and deceleration parameters, astro_037 introduces the cosmological constant with w = −1, and astro_047 outlines tests of dark energy models, but no objective asks the learner to turn those solutions into the long-term outcome: the link between density, curvature and recollapse for matter-only models, how a cosmological constant breaks that link, the asymptotic exponential expansion and its event horizon, or how the outcome depends on w. Borderline, because the tools are in astro_035; added because the conclusion is never taught.",
+      "review": {
+        "verdict": "kept",
+        "note": "Closest call of the five. The tools are taught: astro_035 objective 3 solves the Friedmann equations for matter-, radiation- and dark-energy-dominated universes and objective 2 defines Ω and the deceleration parameter; astro_037 objective 2 introduces Λ with w = −1; astro_047 lists tests of dark energy models. But no objective or error pattern in any subject addresses the long-term future (searched fate, future, forever, recollapse, crunch, rip, freeze, heat death, de Sitter, event horizon, phantom, quintessence; the only horizon hits are the black hole horizon in astro_022 and the horizon problem in astro_040). That is absence of the topic, not a passing mention, so the addition stands, and its objectives do not repeat astro_035: the recollapse criterion with curvature, Λ breaking the link between geometry and fate, the cosmic event horizon, and the dependence of the outcome on w. Physics checked: a matter-only universe recollapses only for Ω > 1; with Λ > 0 a closed universe can expand forever; a Big Rip needs w < −1, not w = −1; bound systems stay bound under Λ. Prerequisites astro_035 and astro_037 are both used directly (astro_040 sets the precedent for listing a transitively implied prerequisite). Tier 3 matches astro_035 and astro_037. An owner who prefers fewer concepts could instead map astr_041 to astro_035 as covered; I judge that too generous."
+      }
+    },
+    {
+      "id": "astro_051",
+      "title": "Astrophysics Capstone",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": null,
+      "prerequisites": [
+        "astro_048",
+        "astro_008",
+        "astro_011",
+        "astro_015",
+        "astro_019",
+        "astro_023",
+        "astro_025",
+        "astro_027",
+        "astro_049",
+        "astro_033",
+        "astro_050",
+        "astro_040",
+        "astro_043",
+        "astro_047"
+      ],
+      "learning_objectives": [
+        "Select and combine distance indicators, spectroscopy, Kepler's third law, the virial theorem, and the Friedmann equations to solve an unfamiliar multi-step problem",
+        "Justify the model chosen for an object (ideal or degenerate gas, Newtonian or relativistic gravity, static or expanding space) from order-of-magnitude estimates",
+        "Check a derived mass, luminosity, distance, or age against limiting cases and an independent method, and interpret the result with its uncertainty"
+      ],
+      "error_patterns": [
+        "mixes_solar_cgs_and_si_units_when_chaining_formulas",
+        "uses_newtonian_or_ideal_gas_physics_for_compact_degenerate_objects",
+        "uses_euclidean_inverse_square_law_for_sources_at_cosmological_redshift",
+        "drops_distance_uncertainty_when_deriving_luminosity_mass_or_size"
+      ],
+      "difficulty_tier": 3,
+      "origin": "astr_044: Astrophysics Capstone",
+      "rationale": "No older concept is integrative: each of the 47 astrophysics concepts teaches one topic and the four projects each exercise two or three concepts (searched all subjects for capstone, synthesis, integrate, combine methods). Authored from the newer app's astr_044, which closes the core stars-galaxies-cosmology sequence. The older subject has 10 terminal concepts (astro_004, astro_016, astro_025, astro_029, astro_039, astro_043 to astro_047); with the three additions above it has 12 (astro_048 replaces astro_004, plus astro_049 and astro_050). Either way more than 8, so the prerequisites are the last concept of each of the 14 modules. The additions that now end their modules stand in for the concepts they follow: astro_048 for astro_004 (m01), astro_049 for astro_030 (m09) and astro_050 for astro_037 (m11); each requires the concept it replaces, so nothing is lost from the capstone's prerequisite closure.",
+      "review": {
+        "verdict": "revised",
+        "note": "This is the subject's capstone (astro_052 is the separate synthesis). No older concept is integrative. Revised wording only: objectives 1 and 2 ran to 213 and 178 characters, the longest of any staged capstone and far beyond the older subject's 130-character maximum; both are tightened without losing the named methods and regimes ('stellar structure' left the method list because objective 2 already covers the gas-physics choice). Prerequisites re-derived independently: the older subject has 10 terminal concepts (astro_004, 016, 025, 029, 039, 043, 044, 045, 046, 047) and the merged subject 9 once astro_052 is counted (astro_016, 025, 029, 039, 043, 048, 049, 050, 052; 12 without it), more than 8 on every count, so the last concept of each of the 14 existing modules applies; the list matches that rule on the merged subject, in module order, with astro_048, astro_049 and astro_050 standing in for astro_004, astro_030 and astro_037, each of which they require. It is a leaf: nothing lists it, including astro_052. Known consequence of the module-last rule, left as the rule gives it: astro_016, astro_029, astro_039, astro_044, astro_045 and astro_046 are outside this concept's prerequisite closure. The error patterns are cross-module failures (unit systems, regime of validity, Euclidean flux law at cosmological redshift, uncertainty carried through the distance ladder). Tier 3, new final module Capstone."
+      }
+    },
+    {
+      "id": "astro_052",
+      "title": "Astrophysics Synthesis",
+      "kind": "capstone",
+      "module": null,
+      "new_module_title": "Capstone",
+      "after": "astro_051",
+      "prerequisites": [
+        "astro_044",
+        "astro_045",
+        "astro_046",
+        "astro_047"
+      ],
+      "learning_objectives": [
+        "Identify which physics (mechanics, electromagnetism, thermodynamics, quantum mechanics, relativity) governs each stage of a star, a compact binary, or the early universe",
+        "Combine electromagnetic, neutrino, and gravitational-wave observations with dynamical evidence to build a consistent physical picture of a source",
+        "Evaluate competing explanations of an open problem (dark matter, dark energy, a claimed biosignature) by the distinct observations each predicts"
+      ],
+      "error_patterns": [
+        "applies_one_physical_regime_to_all_stages_when_the_dominant_physics_changes",
+        "assumes_probes_sharing_a_calibration_are_independent_confirmations",
+        "treats_consistency_with_one_model_as_ruling_out_alternatives",
+        "ignores_selection_effects_when_generalizing_from_detected_sources"
+      ],
+      "difficulty_tier": 3,
+      "origin": "astr_047: Astrophysics Synthesis",
+      "rationale": "The newer app has two closing concepts and separates them by position. astr_044 Astrophysics Capstone follows Cosmological Parameters and closes the core sequence; astr_047 Astrophysics Synthesis comes after the frontier topics that follow the capstone (Exoplanets and Habitability, Multimessenger Astronomy) and is the last concept of the last subject, i.e. the end of the whole algebra-to-astrophysics path (the newer app's code treats a domain's last concept as its final gate). So the capstone is authored as integrative problem solving with astrophysics' own methods, and this concept as the closing synthesis: tying astrophysics back to the physics subjects it rests on and weighing multi-messenger evidence and competing explanations at the frontier. No older concept does this; astro_045 and astro_047 each discuss one frontier topic. Prerequisites are the four concepts of the older Frontiers of Astrophysics module (all terminal), not the capstone, which stays a leaf. Staged with kind capstone because the format has no synthesis kind; it shares the new Capstone module and follows astro_051 in it.",
+      "review": {
+        "verdict": "revised",
+        "note": "Required by the brief as the newer app's second closing concept; nothing in the older curriculum is a synthesis (astro_045 and astro_047 each treat one frontier topic, mvc_033 unifies only the vector-calculus theorems). In the newer app astr_044 Capstone closes the core sequence and astr_047 Synthesis follows the frontier topics as the last concept of the last subject, so the content split is right: astro_051 is multi-step problem solving with the subject's methods, this concept ties astrophysics to the physics subjects beneath it and weighs evidence at the frontier. Revised two things. Objective 1 said only 'an astrophysical system'; it now names the systems and is phrased so a quiz can assess it. 'after' was null on both rows of the shared new module; it is now astro_051, so the order Capstone then Synthesis (the newer app's order) no longer depends on list order. Kind stays 'capstone' because the format has no synthesis kind and the brief groups the synthesis with the capstones: astrophysics therefore has two capstone-kind rows by design, and a merge check that enforces exactly one per subject must special-case this row (or relabel it 'topic' and place it in astro_m14 after astro_047). It is a leaf and is not a prerequisite of astro_051. Prerequisites are the four Frontiers concepts its objectives draw on (biosignatures astro_044, multi-messenger astro_045, dark matter astro_046, dark energy astro_047), not the capstone rule's module-last list."
+      }
+    }
+  ],
+  "mapping": [
+    {
+      "new_id": "astr_001",
+      "new_title": "Celestial Coordinates",
+      "match": "same",
+      "plugin_ids": [
+        "astro_001"
+      ],
+      "note": "All three objectives: equatorial and ecliptic coordinates, conversions, sidereal time and hour angle."
+    },
+    {
+      "new_id": "astr_002",
+      "new_title": "The Magnitude System",
+      "match": "same",
+      "plugin_ids": [
+        "astro_002"
+      ],
+      "note": "Objectives 1-2 teach apparent and absolute magnitude and Pogson's equation."
+    },
+    {
+      "new_id": "astr_003",
+      "new_title": "Parallax and Distance",
+      "match": "same",
+      "plugin_ids": [
+        "astro_003"
+      ],
+      "note": "Objective 1 teaches parallax distances; the concept continues to standard candles and the distance modulus."
+    },
+    {
+      "new_id": "astr_004",
+      "new_title": "Telescopes and Detectors",
+      "match": "same",
+      "plugin_ids": [
+        "astro_004"
+      ],
+      "note": "Same title; telescopes and resolving power, CCDs, multi-wavelength instrumentation."
+    },
+    {
+      "new_id": "astr_005",
+      "new_title": "Spectroscopy in Astronomy",
+      "match": "same",
+      "plugin_ids": [
+        "astro_006"
+      ],
+      "note": "astro_006 teaches absorption and emission line formation, selection rules and line broadening; what spectra are used for follows in astro_007 and astro_008. Spectrograph hardware (gratings, resolving power λ/Δλ) is not an explicit objective anywhere; judged too thin for its own concept."
+    },
+    {
+      "new_id": "astr_006",
+      "new_title": "Bridge: Statistical Error in Observations",
+      "match": "added",
+      "plugin_ids": [
+        "astro_048"
+      ],
+      "note": "No older concept teaches statistical measurement error; calc1_017 and mvc_013 only estimate error with differentials. The multivariable-calculus bridge staged as mvc_035 (Error Propagation in Measurements) covers general propagation in quadrature, not photon noise, signal-to-noise or random versus systematic error."
+    },
+    {
+      "new_id": "astr_007",
+      "new_title": "Blackbody Radiation and Stars",
+      "match": "same",
+      "plugin_ids": [
+        "astro_005"
+      ],
+      "note": "Planck, Wien and Stefan-Boltzmann laws applied to stellar temperature and luminosity."
+    },
+    {
+      "new_id": "astr_008",
+      "new_title": "The Doppler Effect in Astronomy",
+      "match": "same",
+      "plugin_ids": [
+        "astro_008"
+      ],
+      "note": "Radial velocities from line shifts, classical and relativistic, and the cosmological redshift distinction."
+    },
+    {
+      "new_id": "astr_009",
+      "new_title": "Stellar Spectra and Classification",
+      "match": "same",
+      "plugin_ids": [
+        "astro_007"
+      ],
+      "note": "Objectives 1-2: spectral types, luminosity classes and their temperature and ionization basis."
+    },
+    {
+      "new_id": "astr_010",
+      "new_title": "The Hertzsprung-Russell Diagram",
+      "match": "covered",
+      "plugin_ids": [
+        "astro_007"
+      ],
+      "note": "Objective 3 of astro_007 is to plot and interpret the HR diagram; the older app merges it with classification. Reused in astro_017 and astro_proj_01."
+    },
+    {
+      "new_id": "astr_011",
+      "new_title": "Hydrostatic Equilibrium",
+      "match": "same",
+      "plugin_ids": [
+        "astro_012"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "astr_012",
+      "new_title": "Energy Transport in Stars",
+      "match": "same",
+      "plugin_ids": [
+        "astro_013"
+      ],
+      "note": "Radiative transport, the Schwarzschild criterion and convective zones."
+    },
+    {
+      "new_id": "astr_013",
+      "new_title": "Nuclear Fusion in Stars",
+      "match": "same",
+      "plugin_ids": [
+        "astro_014"
+      ],
+      "note": "Proton-proton chain, CNO cycle and energy release from mass defect."
+    },
+    {
+      "new_id": "astr_014",
+      "new_title": "Stellar Structure Equations",
+      "match": "same",
+      "plugin_ids": [
+        "astro_015"
+      ],
+      "note": "The four structure equations and boundary conditions."
+    },
+    {
+      "new_id": "astr_015",
+      "new_title": "Main Sequence Lifetimes",
+      "match": "same",
+      "plugin_ids": [
+        "astro_017"
+      ],
+      "note": "Objective 2 relates main sequence lifetime to mass (t_MS ∝ M/L); the rest of astro_017 is main sequence evolution."
+    },
+    {
+      "new_id": "astr_016",
+      "new_title": "Stellar Nucleosynthesis",
+      "match": "covered",
+      "plugin_ids": [
+        "astro_014",
+        "astro_018",
+        "astro_019"
+      ],
+      "note": "Fusion nucleosynthesis is taught squarely: pp chain and CNO (astro_014), triple-alpha (astro_018 objective 2), the successive burning stages H through Si to the iron core (astro_019 objective 1). Borderline: neutron-capture production of elements beyond iron (s- and r-process) appears only as 'the origin of heavy elements' in astro_045 objective 3."
+    },
+    {
+      "new_id": "astr_017",
+      "new_title": "Star Formation",
+      "match": "same",
+      "plugin_ids": [
+        "astro_016"
+      ],
+      "note": "Jeans collapse and protostellar evolution."
+    },
+    {
+      "new_id": "astr_018",
+      "new_title": "Post-Main-Sequence Evolution",
+      "match": "same",
+      "plugin_ids": [
+        "astro_018"
+      ],
+      "note": "Low- and intermediate-mass stars; massive-star evolution is in astro_019."
+    },
+    {
+      "new_id": "astr_019",
+      "new_title": "White Dwarfs",
+      "match": "same",
+      "plugin_ids": [
+        "astro_020"
+      ],
+      "note": "Electron degeneracy support and the mass-radius relation."
+    },
+    {
+      "new_id": "astr_020",
+      "new_title": "The Chandrasekhar Limit",
+      "match": "covered",
+      "plugin_ids": [
+        "astro_020"
+      ],
+      "note": "Objective 3 of astro_020 states the limit and its derivation from relativistic degeneracy."
+    },
+    {
+      "new_id": "astr_021",
+      "new_title": "Supernovae",
+      "match": "same",
+      "plugin_ids": [
+        "astro_019",
+        "astro_011"
+      ],
+      "note": "Core-collapse supernovae are objectives 2-3 of astro_019; the Type Ia route is in astro_011 objective 3 and their use as standard candles in astro_003."
+    },
+    {
+      "new_id": "astr_022",
+      "new_title": "Neutron Stars and Pulsars",
+      "match": "same",
+      "plugin_ids": [
+        "astro_021"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "astr_023",
+      "new_title": "Black Holes",
+      "match": "same",
+      "plugin_ids": [
+        "astro_022"
+      ],
+      "note": "Schwarzschild radius, event horizon and near-horizon effects."
+    },
+    {
+      "new_id": "astr_024",
+      "new_title": "Accretion Disks",
+      "match": "same",
+      "plugin_ids": [
+        "astro_023"
+      ],
+      "note": "Objective 2 teaches accretion disk structure and energy release; objective 1 the Eddington luminosity."
+    },
+    {
+      "new_id": "astr_025",
+      "new_title": "Gravitational Waves",
+      "match": "same",
+      "plugin_ids": [
+        "astro_033"
+      ],
+      "note": "Same title; sits in the older general relativity module."
+    },
+    {
+      "new_id": "astr_026",
+      "new_title": "The Interstellar Medium",
+      "match": "same",
+      "plugin_ids": [
+        "astro_024"
+      ],
+      "note": "Phases of the ISM, extinction and the 21-cm line; astro_025 adds HII regions."
+    },
+    {
+      "new_id": "astr_027",
+      "new_title": "The Milky Way Structure",
+      "match": "same",
+      "plugin_ids": [
+        "astro_026"
+      ],
+      "note": "Disk, bulge, halo, spiral arms and the rotation curve."
+    },
+    {
+      "new_id": "astr_028",
+      "new_title": "Galaxy Classification",
+      "match": "same",
+      "plugin_ids": [
+        "astro_028"
+      ],
+      "note": "Hubble sequence and surface brightness profiles."
+    },
+    {
+      "new_id": "astr_029",
+      "new_title": "Galactic Rotation and Dark Matter",
+      "match": "same",
+      "plugin_ids": [
+        "astro_027"
+      ],
+      "note": "Flat rotation curves and halo mass; the rotation curve itself is astro_026 objective 2."
+    },
+    {
+      "new_id": "astr_030",
+      "new_title": "Active Galactic Nuclei",
+      "match": "same",
+      "plugin_ids": [
+        "astro_029"
+      ],
+      "note": "Unified model, black hole accretion, jets and feedback."
+    },
+    {
+      "new_id": "astr_031",
+      "new_title": "Galaxy Clusters",
+      "match": "added",
+      "plugin_ids": [
+        "astro_049"
+      ],
+      "note": "No older concept teaches galaxy clusters; 'cluster' appears only as star clusters in astro_proj_01."
+    },
+    {
+      "new_id": "astr_032",
+      "new_title": "Galaxy Formation and Evolution",
+      "match": "same",
+      "plugin_ids": [
+        "astro_030"
+      ],
+      "note": "Hierarchical formation, mergers and the cosmic star formation history."
+    },
+    {
+      "new_id": "astr_033",
+      "new_title": "The Expanding Universe",
+      "match": "covered",
+      "plugin_ids": [
+        "astro_034",
+        "astro_036"
+      ],
+      "note": "Scale factor and cosmological redshift are astro_034 objectives 2-3; the observational evidence for expansion is astro_036 objective 3."
+    },
+    {
+      "new_id": "astr_034",
+      "new_title": "Hubble's Law",
+      "match": "same",
+      "plugin_ids": [
+        "astro_036"
+      ],
+      "note": "Hubble's law, the Hubble constant and the age of the universe."
+    },
+    {
+      "new_id": "astr_035",
+      "new_title": "The Cosmic Microwave Background",
+      "match": "same",
+      "plugin_ids": [
+        "astro_038"
+      ],
+      "note": "Recombination, decoupling and the CMB blackbody spectrum; anisotropies follow in astro_041."
+    },
+    {
+      "new_id": "astr_036",
+      "new_title": "Big Bang Nucleosynthesis",
+      "match": "same",
+      "plugin_ids": [
+        "astro_039"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "astr_037",
+      "new_title": "The Friedmann Equations",
+      "match": "same",
+      "plugin_ids": [
+        "astro_035"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "astr_038",
+      "new_title": "Dark Energy and Acceleration",
+      "match": "same",
+      "plugin_ids": [
+        "astro_037"
+      ],
+      "note": "Type Ia evidence, the cosmological constant and ΛCDM."
+    },
+    {
+      "new_id": "astr_039",
+      "new_title": "Inflation",
+      "match": "same",
+      "plugin_ids": [
+        "astro_040"
+      ],
+      "note": "Same title and content."
+    },
+    {
+      "new_id": "astr_040",
+      "new_title": "Large-Scale Structure",
+      "match": "same",
+      "plugin_ids": [
+        "astro_042"
+      ],
+      "note": "Perturbation growth, the matter power spectrum and baryon acoustic oscillations."
+    },
+    {
+      "new_id": "astr_041",
+      "new_title": "The Fate of the Universe",
+      "match": "added",
+      "plugin_ids": [
+        "astro_050"
+      ],
+      "note": "Borderline: astro_035 solves the Friedmann equations per era, but no objective teaches recollapse versus eternal expansion, the de Sitter future or the Big Rip."
+    },
+    {
+      "new_id": "astr_042",
+      "new_title": "General Relativity Primer",
+      "match": "covered",
+      "plugin_ids": [
+        "astro_031",
+        "astro_032"
+      ],
+      "note": "The older app has a whole module (astro_m10): equivalence principle, curved spacetime and the metric in astro_031, field equations and the Schwarzschild solution in astro_032."
+    },
+    {
+      "new_id": "astr_043",
+      "new_title": "Cosmological Parameters",
+      "match": "covered",
+      "plugin_ids": [
+        "astro_035",
+        "astro_037",
+        "astro_041"
+      ],
+      "note": "Critical density and density parameters (astro_035 objective 2), the ΛCDM parameter set (astro_037 objective 3) and extracting Ω_m, Ω_b, Ω_Λ and H₀ from the CMB (astro_041 objective 3); also astro_proj_03 and astro_proj_04."
+    },
+    {
+      "new_id": "astr_044",
+      "new_title": "Astrophysics Capstone",
+      "match": "added",
+      "plugin_ids": [
+        "astro_051"
+      ],
+      "note": "No integrative concept exists in the older subject."
+    },
+    {
+      "new_id": "astr_045",
+      "new_title": "Exoplanets and Habitability",
+      "match": "same",
+      "plugin_ids": [
+        "astro_044"
+      ],
+      "note": "Detection methods, planet mass and radius, and the habitable zone (objective 3)."
+    },
+    {
+      "new_id": "astr_046",
+      "new_title": "Multimessenger Astronomy",
+      "match": "same",
+      "plugin_ids": [
+        "astro_045"
+      ],
+      "note": "Same topic, including GW170817."
+    },
+    {
+      "new_id": "astr_047",
+      "new_title": "Astrophysics Synthesis",
+      "match": "added",
+      "plugin_ids": [
+        "astro_052"
+      ],
+      "note": "The newer app's separate closing concept, placed after the frontier topics; authored as cross-subject synthesis distinct from the capstone."
+    }
+  ],
+  "dropped": []
+}

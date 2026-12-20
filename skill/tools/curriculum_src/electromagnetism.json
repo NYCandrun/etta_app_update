@@ -1,0 +1,776 @@
+{
+  "domain": "electromagnetism",
+  "display_name": "Electromagnetism",
+  "phase": 3,
+  "description": "The physics of electric and magnetic fields and their interactions with matter. Covers electrostatics, magnetostatics, electromagnetic induction, Maxwell's equations, and electromagnetic waves.",
+  "prerequisites": [
+    "multivariable_calculus",
+    "differential_equations",
+    "linear_algebra"
+  ],
+  "modules": [
+    {
+      "id": "em_m01",
+      "title": "Electrostatics: Charges and Fields",
+      "order": 1,
+      "concepts": [
+        {
+          "id": "em_001",
+          "title": "Coulomb's Law and the Electric Field",
+          "prerequisites": [
+            "mvc_002",
+            "mech_005"
+          ],
+          "learning_objectives": [
+            "State Coulomb's law and compute the force between point charges",
+            "Define the electric field E as force per unit charge and compute it for point charge configurations",
+            "Apply the principle of superposition to find E for discrete charge distributions"
+          ],
+          "error_patterns": [
+            "treats_electric_field_as_scalar",
+            "forgets_to_use_vector_superposition_for_multiple_charges",
+            "confuses_force_on_charge_with_field_at_point",
+            "uses_wrong_sign_convention_for_field_direction"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "em_002",
+          "title": "Continuous Charge Distributions",
+          "prerequisites": [
+            "em_001",
+            "mvc_016"
+          ],
+          "learning_objectives": [
+            "Compute the electric field from continuous line, surface, and volume charge distributions using integration",
+            "Set up and evaluate integrals for E from symmetric charge distributions (ring, disk, rod)",
+            "Apply symmetry arguments to simplify electric field calculations"
+          ],
+          "error_patterns": [
+            "confuses_linear_surface_and_volume_charge_densities",
+            "forgets_to_account_for_vector_nature_in_field_integration",
+            "uses_wrong_integration_limits_for_charge_distribution",
+            "fails_to_exploit_symmetry_to_cancel_field_components"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_003",
+          "title": "Gauss's Law",
+          "prerequisites": [
+            "em_002",
+            "mvc_032"
+          ],
+          "learning_objectives": [
+            "State Gauss's law in integral form: ∮ E·dA = Q_enc/ε₀",
+            "Apply Gauss's law to calculate electric fields for systems with high symmetry (sphere, cylinder, plane)",
+            "Relate Gauss's law to the divergence theorem and state the differential form ∇·E = ρ/ε₀"
+          ],
+          "error_patterns": [
+            "uses_total_charge_instead_of_enclosed_charge_in_gauss_law",
+            "applies_gauss_law_without_sufficient_symmetry",
+            "confuses_flux_through_surface_with_field_at_surface",
+            "chooses_gaussian_surface_that_does_not_match_symmetry"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_004",
+          "title": "Electric Potential",
+          "prerequisites": [
+            "em_003",
+            "mvc_026"
+          ],
+          "learning_objectives": [
+            "Define electric potential V as the line integral of E and compute V for point charges and continuous distributions",
+            "Relate E to V via E = −∇V",
+            "Calculate potential differences and work done moving charges in electric fields"
+          ],
+          "error_patterns": [
+            "confuses_electric_potential_with_electric_potential_energy",
+            "forgets_negative_sign_in_e_equals_negative_grad_v",
+            "treats_potential_as_a_vector_quantity",
+            "assumes_zero_potential_means_zero_field"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "em_m02",
+      "title": "Electrostatics: Energy and Conductors",
+      "order": 2,
+      "concepts": [
+        {
+          "id": "em_005",
+          "title": "Electrostatic Energy",
+          "prerequisites": [
+            "em_004"
+          ],
+          "learning_objectives": [
+            "Compute the energy stored in a charge configuration using U = ½ Σ qᵢVᵢ",
+            "Derive the energy density of the electric field: u = ½ε₀E²",
+            "Calculate the total electrostatic energy by integrating the energy density"
+          ],
+          "error_patterns": [
+            "forgets_factor_of_one_half_in_energy_formula",
+            "double_counts_interaction_pairs_in_energy_sum",
+            "includes_self_energy_of_point_charges",
+            "confuses_energy_density_with_total_energy"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_006",
+          "title": "Conductors in Electrostatic Equilibrium",
+          "prerequisites": [
+            "em_003",
+            "em_004"
+          ],
+          "learning_objectives": [
+            "Explain why E = 0 inside a conductor and charge resides on the surface",
+            "Determine surface charge distributions on conductors using boundary conditions",
+            "Analyze the method of images for a point charge near a grounded conducting plane"
+          ],
+          "error_patterns": [
+            "thinks_field_is_zero_just_outside_conductor_surface",
+            "places_image_charge_at_wrong_location_or_wrong_sign",
+            "assumes_charge_distributes_uniformly_on_non_spherical_conductors",
+            "forgets_conductor_surface_is_an_equipotential"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_007",
+          "title": "Capacitance and Dielectrics",
+          "prerequisites": [
+            "em_005",
+            "em_006"
+          ],
+          "learning_objectives": [
+            "Define capacitance C = Q/V and calculate it for parallel plate, cylindrical, and spherical capacitors",
+            "Calculate the energy stored in a capacitor: U = ½CV²",
+            "Analyze the effect of dielectric materials on capacitance and field using ε = κε₀"
+          ],
+          "error_patterns": [
+            "thinks_capacitance_depends_on_charge_or_voltage",
+            "confuses_series_and_parallel_capacitor_combination_formulas",
+            "forgets_dielectric_increases_capacitance",
+            "uses_wrong_energy_formula_when_charge_vs_voltage_is_held_constant"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_008",
+          "title": "Laplace's and Poisson's Equations",
+          "prerequisites": [
+            "em_004",
+            "mvc_010"
+          ],
+          "learning_objectives": [
+            "Derive Poisson's equation ∇²V = −ρ/ε₀ and Laplace's equation ∇²V = 0",
+            "Solve Laplace's equation in Cartesian and spherical coordinates for simple boundary conditions",
+            "Apply uniqueness theorems to electrostatic boundary value problems"
+          ],
+          "error_patterns": [
+            "confuses_laplace_and_poisson_equations",
+            "applies_wrong_boundary_conditions_to_potential",
+            "forgets_sign_in_poisson_equation",
+            "ignores_uniqueness_theorem_and_guesses_non_unique_solutions"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "em_m03",
+      "title": "Electric Currents and DC Circuits",
+      "order": 3,
+      "concepts": [
+        {
+          "id": "em_009",
+          "title": "Current, Resistance, and Ohm's Law",
+          "prerequisites": [
+            "em_004"
+          ],
+          "learning_objectives": [
+            "Define current density J and relate it to charge carrier drift velocity",
+            "State Ohm's law in microscopic form J = σE and macroscopic form V = IR",
+            "Calculate resistance from resistivity and geometry"
+          ],
+          "error_patterns": [
+            "confuses_drift_velocity_with_signal_speed",
+            "confuses_resistivity_with_resistance",
+            "thinks_current_is_used_up_as_it_flows_through_resistor",
+            "applies_ohms_law_to_non_ohmic_materials"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "em_010",
+          "title": "DC Circuit Analysis",
+          "prerequisites": [
+            "em_009",
+            "alg_026"
+          ],
+          "learning_objectives": [
+            "Apply Kirchhoff's junction and loop rules to analyze multi-loop circuits",
+            "Analyze series and parallel combinations of resistors and capacitors",
+            "Solve RC circuit transient problems using first-order ODEs"
+          ],
+          "error_patterns": [
+            "confuses_series_and_parallel_resistor_formulas",
+            "assigns_wrong_sign_to_voltage_drops_in_kirchhoff_loop",
+            "forgets_current_splits_at_junctions",
+            "uses_wrong_time_constant_for_rc_circuit"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "em_m04",
+      "title": "Magnetostatics",
+      "order": 4,
+      "concepts": [
+        {
+          "id": "em_011",
+          "title": "Magnetic Force and the Lorentz Force Law",
+          "prerequisites": [
+            "em_001",
+            "mvc_003",
+            "mech_005"
+          ],
+          "learning_objectives": [
+            "State the Lorentz force law F = q(E + v × B) and compute magnetic forces on moving charges",
+            "Analyze the motion of charged particles in uniform magnetic fields (cyclotron motion)",
+            "Compute the force on a current-carrying wire in a magnetic field"
+          ],
+          "error_patterns": [
+            "thinks_magnetic_force_can_do_work_on_charged_particle",
+            "uses_wrong_hand_rule_for_cross_product_direction",
+            "forgets_magnetic_force_is_zero_when_velocity_parallel_to_field",
+            "confuses_force_on_positive_vs_negative_charge"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "em_012",
+          "title": "Sources of Magnetic Fields: Biot-Savart Law",
+          "prerequisites": [
+            "em_011",
+            "mvc_025"
+          ],
+          "learning_objectives": [
+            "State the Biot-Savart law dB = (μ₀/4π)(Idl × r̂)/r²",
+            "Compute the magnetic field from a straight wire, a circular loop, and a solenoid using Biot-Savart",
+            "Apply superposition to find B from combinations of current-carrying elements"
+          ],
+          "error_patterns": [
+            "confuses_direction_of_dl_cross_r_hat_in_biot_savart",
+            "uses_distance_to_wire_instead_of_distance_to_element",
+            "forgets_to_integrate_over_entire_current_distribution",
+            "omits_mu_naught_over_four_pi_prefactor"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_013",
+          "title": "Ampere's Law",
+          "prerequisites": [
+            "em_012",
+            "mvc_031"
+          ],
+          "learning_objectives": [
+            "State Ampere's law in integral form: ∮ B·dl = μ₀I_enc",
+            "Apply Ampere's law to compute B for systems with high symmetry (solenoid, toroid, coaxial cable)",
+            "State the differential form ∇ × B = μ₀J and relate it to Stokes' theorem"
+          ],
+          "error_patterns": [
+            "uses_total_current_instead_of_enclosed_current_in_ampere_law",
+            "chooses_amperian_loop_that_does_not_exploit_symmetry",
+            "confuses_ampere_law_with_gauss_law_application",
+            "forgets_field_outside_ideal_solenoid_is_zero"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_014",
+          "title": "Magnetic Dipoles and Magnetization",
+          "prerequisites": [
+            "em_013"
+          ],
+          "learning_objectives": [
+            "Define the magnetic dipole moment m = IA for a current loop",
+            "Compute torque and potential energy of a magnetic dipole in an external field",
+            "Classify magnetic materials as diamagnetic, paramagnetic, or ferromagnetic"
+          ],
+          "error_patterns": [
+            "confuses_magnetic_dipole_moment_direction_with_current_direction",
+            "thinks_torque_is_maximum_when_dipole_aligned_with_field",
+            "confuses_diamagnetic_paramagnetic_and_ferromagnetic_responses",
+            "forgets_area_vector_direction_from_right_hand_rule"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "em_m05",
+      "title": "Electromagnetic Induction",
+      "order": 5,
+      "concepts": [
+        {
+          "id": "em_015",
+          "title": "Faraday's Law of Induction",
+          "prerequisites": [
+            "em_013",
+            "mvc_030"
+          ],
+          "learning_objectives": [
+            "State Faraday's law: EMF = −dΦ_B/dt and compute magnetic flux through surfaces",
+            "Apply Faraday's law to calculate induced EMF in loops and coils",
+            "Apply Lenz's law to determine the direction of induced current"
+          ],
+          "error_patterns": [
+            "forgets_negative_sign_in_faraday_law",
+            "confuses_magnetic_flux_with_magnetic_field",
+            "applies_lenz_law_in_wrong_direction",
+            "thinks_constant_magnetic_field_through_loop_induces_emf"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_016",
+          "title": "Inductance and RL Circuits",
+          "prerequisites": [
+            "em_015",
+            "diffeq_005"
+          ],
+          "learning_objectives": [
+            "Define self-inductance L and compute it for solenoids and toroids",
+            "Define mutual inductance and compute it for simple coupled circuits",
+            "Solve RL circuit transient problems and compute energy stored in an inductor: U = ½LI²"
+          ],
+          "error_patterns": [
+            "confuses_self_inductance_with_mutual_inductance",
+            "forgets_inductor_opposes_changes_in_current_not_current_itself",
+            "uses_wrong_time_constant_l_over_r_for_rl_circuit",
+            "assumes_inductor_energy_formula_is_same_as_capacitor"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_017",
+          "title": "Motional EMF and Eddy Currents",
+          "prerequisites": [
+            "em_015"
+          ],
+          "learning_objectives": [
+            "Compute motional EMF from F = qv × B for a conductor moving through a magnetic field",
+            "Analyze generators and alternators using Faraday's law",
+            "Explain eddy currents and their role in braking and heating"
+          ],
+          "error_patterns": [
+            "confuses_motional_emf_direction_with_current_direction",
+            "forgets_only_component_of_velocity_perpendicular_to_b_contributes",
+            "thinks_eddy_currents_assist_rather_than_oppose_motion",
+            "assumes_emf_requires_closed_circuit_to_exist"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "em_m06",
+      "title": "AC Circuits",
+      "order": 6,
+      "concepts": [
+        {
+          "id": "em_018",
+          "title": "AC Sources, Phasors, and Impedance",
+          "prerequisites": [
+            "em_016",
+            "em_010",
+            "trig_012"
+          ],
+          "learning_objectives": [
+            "Represent AC voltages and currents as phasors (complex exponentials)",
+            "Define impedance Z for resistors, capacitors, and inductors",
+            "Analyze series and parallel RLC circuits using complex impedance"
+          ],
+          "error_patterns": [
+            "confuses_impedance_with_resistance",
+            "forgets_capacitive_and_inductive_reactance_have_opposite_signs",
+            "adds_impedances_as_real_numbers_instead_of_complex",
+            "confuses_peak_and_rms_values_of_ac_quantities"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_019",
+          "title": "Power in AC Circuits and Resonance",
+          "prerequisites": [
+            "em_018",
+            "diffeq_016"
+          ],
+          "learning_objectives": [
+            "Calculate average power, reactive power, and power factor in AC circuits",
+            "Analyze series and parallel RLC resonance: resonant frequency, bandwidth, quality factor",
+            "Design filters (low-pass, high-pass, band-pass) using RLC combinations"
+          ],
+          "error_patterns": [
+            "confuses_average_power_with_instantaneous_power",
+            "forgets_power_factor_cos_phi_in_ac_power_calculation",
+            "thinks_resonant_frequency_depends_on_resistance",
+            "confuses_bandwidth_with_resonant_frequency"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "em_m07",
+      "title": "Maxwell's Equations",
+      "order": 7,
+      "concepts": [
+        {
+          "id": "em_020",
+          "title": "Displacement Current and Maxwell's Correction",
+          "prerequisites": [
+            "em_013",
+            "em_015"
+          ],
+          "learning_objectives": [
+            "Identify the inconsistency in Ampere's law for time-varying fields",
+            "Derive Maxwell's displacement current term J_d = ε₀ ∂E/∂t",
+            "Write the complete Ampere-Maxwell law: ∇ × B = μ₀J + μ₀ε₀ ∂E/∂t"
+          ],
+          "error_patterns": [
+            "thinks_displacement_current_involves_actual_charge_flow",
+            "forgets_displacement_current_term_in_ampere_maxwell_law",
+            "confuses_displacement_current_with_conduction_current",
+            "assumes_ampere_law_without_correction_is_always_valid"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_021",
+          "title": "Maxwell's Equations in Differential and Integral Form",
+          "prerequisites": [
+            "em_020",
+            "em_003"
+          ],
+          "learning_objectives": [
+            "State all four Maxwell's equations in both differential and integral form",
+            "Identify the physical content and experimental basis of each equation",
+            "Apply boundary conditions for E and B at interfaces between media"
+          ],
+          "error_patterns": [
+            "mixes_up_which_equation_involves_divergence_vs_curl",
+            "confuses_boundary_conditions_for_normal_vs_tangential_components",
+            "forgets_gauss_law_for_magnetism_means_no_magnetic_monopoles",
+            "omits_displacement_current_when_writing_ampere_maxwell_law"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_022",
+          "title": "The Electromagnetic Wave Equation",
+          "prerequisites": [
+            "em_021",
+            "diffeq_011"
+          ],
+          "learning_objectives": [
+            "Derive the wave equation for E and B from Maxwell's equations in free space",
+            "Identify the speed of electromagnetic waves as c = 1/√(μ₀ε₀)",
+            "Write plane wave solutions and identify wavelength, frequency, and polarization"
+          ],
+          "error_patterns": [
+            "confuses_wave_equation_derivation_steps_from_maxwell",
+            "forgets_e_and_b_waves_are_in_phase_in_free_space",
+            "mistakes_wave_speed_formula_with_wrong_constants",
+            "confuses_wavelength_frequency_speed_relation"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "em_m08",
+      "title": "Electromagnetic Waves",
+      "order": 8,
+      "concepts": [
+        {
+          "id": "em_023",
+          "title": "Properties of Electromagnetic Waves",
+          "prerequisites": [
+            "em_022"
+          ],
+          "learning_objectives": [
+            "Show that E and B in a plane wave are perpendicular to each other and to the propagation direction",
+            "Relate E and B amplitudes via E₀ = cB₀",
+            "Describe the electromagnetic spectrum and identify regions by wavelength and frequency"
+          ],
+          "error_patterns": [
+            "thinks_e_and_b_fields_can_be_parallel_in_em_wave",
+            "confuses_e_and_b_amplitude_ratio_with_energy_ratio",
+            "misorders_electromagnetic_spectrum_by_frequency",
+            "assumes_em_waves_require_medium_to_propagate"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "em_024",
+          "title": "Energy and Momentum in Electromagnetic Waves",
+          "prerequisites": [
+            "em_023",
+            "em_005"
+          ],
+          "learning_objectives": [
+            "Derive the Poynting vector S = (1/μ₀)(E × B) and interpret it as energy flux",
+            "Compute the intensity of an electromagnetic wave as the time-averaged Poynting vector",
+            "Calculate radiation pressure and the momentum carried by electromagnetic waves"
+          ],
+          "error_patterns": [
+            "confuses_poynting_vector_direction_with_e_or_b_direction",
+            "forgets_time_averaging_for_intensity_calculation",
+            "confuses_radiation_pressure_for_absorption_vs_reflection",
+            "omits_factor_of_mu_naught_in_poynting_vector"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_025",
+          "title": "Polarization",
+          "prerequisites": [
+            "em_023",
+            "linalg_002"
+          ],
+          "learning_objectives": [
+            "Describe linear, circular, and elliptical polarization of electromagnetic waves",
+            "Apply Malus's law to compute intensity through polarizing filters",
+            "Analyze polarization using Jones vectors and Jones matrices"
+          ],
+          "error_patterns": [
+            "confuses_left_and_right_circular_polarization_conventions",
+            "applies_malus_law_with_wrong_angle",
+            "thinks_unpolarized_light_has_zero_intensity_after_one_polarizer",
+            "forgets_intensity_goes_as_cosine_squared_in_malus_law"
+          ],
+          "difficulty_tier": 2
+        }
+      ]
+    },
+    {
+      "id": "em_m09",
+      "title": "Electromagnetic Waves in Matter",
+      "order": 9,
+      "concepts": [
+        {
+          "id": "em_026",
+          "title": "Reflection and Refraction",
+          "prerequisites": [
+            "em_023"
+          ],
+          "learning_objectives": [
+            "Derive the laws of reflection and refraction (Snell's law) from boundary conditions on E and B",
+            "Derive the Fresnel equations for reflection and transmission amplitudes",
+            "Compute reflectance and transmittance at dielectric interfaces"
+          ],
+          "error_patterns": [
+            "confuses_angle_of_incidence_measured_from_surface_vs_normal",
+            "swaps_refractive_indices_in_snell_law",
+            "confuses_fresnel_coefficients_for_s_and_p_polarization",
+            "forgets_total_internal_reflection_requires_going_from_high_to_low_index"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "em_027",
+          "title": "Dispersion and Absorption",
+          "prerequisites": [
+            "em_026",
+            "mech_021"
+          ],
+          "learning_objectives": [
+            "Model the frequency-dependent dielectric constant using the Lorentz oscillator model",
+            "Distinguish between phase velocity and group velocity in dispersive media",
+            "Analyze anomalous dispersion and absorption near resonance frequencies"
+          ],
+          "error_patterns": [
+            "confuses_phase_velocity_with_group_velocity",
+            "thinks_group_velocity_always_equals_energy_velocity",
+            "assumes_refractive_index_is_frequency_independent",
+            "confuses_normal_and_anomalous_dispersion_regimes"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "em_031",
+          "title": "Waveguides",
+          "prerequisites": [
+            "em_008",
+            "em_027"
+          ],
+          "learning_objectives": [
+            "Apply conducting-wall boundary conditions to E and B and classify guided waves as TE or TM modes",
+            "Derive the modes and cutoff frequencies ω_mn = cπ√((m/a)² + (n/b)²) of a rectangular waveguide",
+            "Compute phase and group velocities of a guided mode and explain why nothing propagates below cutoff"
+          ],
+          "error_patterns": [
+            "expects_tem_mode_in_a_hollow_conducting_waveguide",
+            "swaps_which_longitudinal_field_vanishes_in_te_and_tm_modes",
+            "treats_cutoff_frequency_as_an_upper_limit_on_propagation",
+            "interprets_phase_velocity_above_c_as_signal_speed"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "em_m10",
+      "title": "Electromagnetic Radiation",
+      "order": 10,
+      "concepts": [
+        {
+          "id": "em_028",
+          "title": "Retarded Potentials",
+          "prerequisites": [
+            "em_004",
+            "em_021"
+          ],
+          "learning_objectives": [
+            "Define the retarded potentials V(r,t) and A(r,t) accounting for the finite speed of light",
+            "Explain the physical significance of retarded time t_r = t − |r−r'|/c",
+            "Compute retarded potentials for simple time-varying source configurations"
+          ],
+          "error_patterns": [
+            "uses_current_time_instead_of_retarded_time_in_potentials",
+            "forgets_retarded_time_depends_on_source_point_position",
+            "confuses_retarded_and_advanced_potentials",
+            "neglects_vector_potential_and_only_considers_scalar_potential"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "em_029",
+          "title": "Radiation from Accelerating Charges",
+          "prerequisites": [
+            "em_028"
+          ],
+          "learning_objectives": [
+            "Derive the Larmor formula for radiated power from an accelerating point charge",
+            "Describe the radiation pattern of an oscillating electric dipole",
+            "Compute radiated power and radiation resistance for a short dipole antenna"
+          ],
+          "error_patterns": [
+            "thinks_constant_velocity_charge_radiates",
+            "confuses_near_field_and_far_field_radiation_patterns",
+            "forgets_larmor_formula_depends_on_acceleration_squared",
+            "assumes_radiation_pattern_is_isotropic_for_dipole"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "em_030",
+          "title": "Radiation Reaction and the Abraham-Lorentz Force",
+          "prerequisites": [
+            "em_029"
+          ],
+          "learning_objectives": [
+            "Derive the Abraham-Lorentz formula for radiation reaction force",
+            "Identify the problems of runaway solutions and preacceleration",
+            "Discuss the limitations of classical electrodynamics for radiating charges"
+          ],
+          "error_patterns": [
+            "thinks_radiation_reaction_is_always_a_friction_like_force",
+            "ignores_runaway_solution_as_unphysical",
+            "confuses_radiation_reaction_with_larmor_radiation",
+            "assumes_abraham_lorentz_force_is_valid_at_all_scales"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "em_m11",
+      "title": "Capstone",
+      "order": 11,
+      "concepts": [
+        {
+          "id": "em_032",
+          "title": "Electromagnetism Capstone",
+          "kind": "capstone",
+          "prerequisites": [
+            "em_007",
+            "em_014",
+            "em_017",
+            "em_019",
+            "em_024",
+            "em_025",
+            "em_031",
+            "em_030"
+          ],
+          "learning_objectives": [
+            "Choose and justify direct integration, Gauss's or Ampere's law, or a potential method for an unfamiliar problem",
+            "Combine electrostatics, magnetostatics, induction, and circuits with Maxwell's equations in a multi-step problem",
+            "Check a result using limiting cases, boundary conditions, and Poynting-vector energy balance, and interpret it"
+          ],
+          "error_patterns": [
+            "reaches_for_gauss_or_ampere_law_when_symmetry_is_insufficient",
+            "applies_static_field_formulas_to_time_varying_situations",
+            "joins_solutions_in_adjacent_regions_without_matching_boundary_conditions",
+            "omits_battery_work_or_poynting_flux_from_the_energy_balance"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "em_proj_01",
+      "title": "Designing an LC Band-Pass Filter",
+      "description": "Design, analyze, and simulate a band-pass filter for a target frequency range. Compute the transfer function, plot the frequency response, and determine the quality factor and bandwidth.",
+      "required_concepts": [
+        "em_018",
+        "em_019"
+      ],
+      "learning_objectives": [
+        "Apply complex impedance analysis to a multi-component circuit",
+        "Derive and plot the frequency response (Bode plot) of a filter",
+        "Relate quality factor to bandwidth and component values"
+      ]
+    },
+    {
+      "id": "em_proj_02",
+      "title": "Deriving the Radiation Pattern of a Half-Wave Antenna",
+      "description": "Compute the radiation pattern of a half-wave dipole antenna by integrating contributions from each infinitesimal current element using retarded potentials.",
+      "required_concepts": [
+        "em_029",
+        "em_012"
+      ],
+      "learning_objectives": [
+        "Set up the retarded potential integral for a current distribution",
+        "Evaluate the far-field approximation to obtain the radiation pattern",
+        "Plot the radiation pattern and compute the directivity"
+      ]
+    },
+    {
+      "id": "em_proj_03",
+      "title": "Verifying Maxwell's Equations for a Charging Capacitor",
+      "description": "Analyze a parallel-plate capacitor being charged by a current. Show that the displacement current between the plates equals the conduction current in the wire, and verify all four Maxwell's equations for this system.",
+      "required_concepts": [
+        "em_020",
+        "em_021",
+        "em_007"
+      ],
+      "learning_objectives": [
+        "Compute the time-varying electric field between capacitor plates",
+        "Calculate the displacement current and verify it equals the conduction current",
+        "Apply Ampere-Maxwell law to compute the magnetic field between the plates"
+      ]
+    }
+  ]
+}
