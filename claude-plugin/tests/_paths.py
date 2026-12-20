@@ -8,7 +8,7 @@ also be set with an environment variable of the same name prefixed ETTA_.
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_BASE = os.path.dirname(_HERE)            # .../skill today, .../claude-plugin after packaging
+_BASE = os.path.dirname(_HERE)            # .../claude-plugin (or .../skill in the layout before packaging)
 
 
 def _first_dir(*candidates):
@@ -33,6 +33,6 @@ DATA_DIR = _setting("DATA_DIR", os.path.join(SKILL_DIR, "data"))
 TOOLS_DIR = _setting("TOOLS_DIR", os.path.join(_BASE, "tools"))
 CURRICULUM_SRC_DIR = _setting("CURRICULUM_SRC_DIR", os.path.join(TOOLS_DIR, "curriculum_src"))
 FIXTURES_DIR = os.path.join(_HERE, "fixtures")
-# {"concepts": {id: subject}, "projects": {id: subject}} for the older desktop app:
-# learner records and imports are keyed by these ids, so they must never disappear.
+# {"concepts": {id: subject}, "projects": {id: subject}}: every id the curriculum has ever
+# shipped. Learner records are keyed by these ids, so none may disappear or change subject.
 LEGACY_IDS = os.path.join(FIXTURES_DIR, "legacy_ids.json")

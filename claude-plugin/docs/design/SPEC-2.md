@@ -35,8 +35,8 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
 ```
 That is where everything ends up. **While part 2 is being built the files stay where part 1 put
 them**, and the lead moves them at packaging time:
-`SKILL` = `/home/user/etta_app_update/skill/etta-tutor`, `TESTS` = `/home/user/etta_app_update/skill/tests`,
-`TOOLS` = `/home/user/etta_app_update/skill/tools`, docs in `/home/user/etta_app_update/skill/docs/design`,
+`SKILL` = `/home/user/etta_app_update/claude-plugin/etta/skills/etta-tutor`, `TESTS` = `/home/user/etta_app_update/claude-plugin/tests`,
+`TOOLS` = `/home/user/etta_app_update/claude-plugin/tools`, docs in `/home/user/etta_app_update/claude-plugin/docs/design`,
 plugin wrapper (commands, agents, README, manifest) already in `/home/user/etta_app_update/claude-plugin/etta`.
 To make the move a one-line change, every test finds the skill through one helper,
 `TESTS/_paths.py` (`SKILL_DIR`, `SCRIPTS_DIR`, `DATA_DIR`, `TOOLS_DIR`, `PLUGIN_DIR`, `CURRICULUM_SRC_DIR`,

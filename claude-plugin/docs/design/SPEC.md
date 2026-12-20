@@ -26,6 +26,8 @@ Priority order: 1 pedagogical quality, 2 correctness/durability of learner data,
 
 ## 0. Layout and ground rules
 
+(Since packaging, the skill lives at `claude-plugin/etta/skills/etta-tutor` inside the plugin, and the tests, tools and docs at `claude-plugin/tests`, `claude-plugin/tools` and `claude-plugin/docs`. The block below is the layout part 1 was built in.)
+
 ```
 /home/user/etta_app_update/skill/
   etta-tutor/                     THE SKILL (this folder is zipped and uploaded)
@@ -43,7 +45,7 @@ Priority order: 1 pedagogical quality, 2 correctness/durability of learner data,
     data/curriculum/index.json    script-only graph index
     data/curriculum/<domain>.json 12 files, authored text, minified
     data/placement.json
-  tests/test_*.py                 stdlib unittest; run: python3 -B -m unittest discover -s /home/user/etta_app_update/skill/tests -v
+  tests/test_*.py                 stdlib unittest; run: python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests -v
   tools/build_curriculum.py       converts the older app's curriculum into data/
 ```
 
