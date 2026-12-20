@@ -1,9 +1,9 @@
-"""sm2.py: the app's SM-2 fixtures (profile "exact") and every etta2 branch."""
+"""sm2.py: the app's SM-2 fixtures (profile "exact") and every etta2 branch (SPEC-2 2.2)."""
 
 import unittest
 from datetime import date
 
-import test_engine_support  # noqa: F401  (puts the package on sys.path)
+import test_engine_support  # noqa: F401  (puts the scripts folder on sys.path)
 from ettalib import constants as C
 from ettalib import sm2
 
@@ -272,6 +272,58 @@ class UpdateEtta2(unittest.TestCase):
     def test_interval_is_capped_at_180(self):
         fields, _ = self.update(row(interval=150, ease=3.0, streak=1), 8)
         self.assertEqual(fields["interval"], C.INTERVAL_MAX)
+
+    def test_expert_rule_pushes_a_solid_concept_out(self):
+        # A pass on a concept quizzed before, leaving mastery at EXPERT_MASTERY.
+        before = row(interval=6, streak=1, attempts=1, last_attempt="2026-12-14")
+        fields, quality = self.update(before, 8, mastery_after=C.EXPERT_MASTERY)
+        self.assertEqual(quality, "good")
+        self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)   # not 15
+        self.assertEqual(fields["due"], "2027-01-19")
+        self.assertEqual(fields["ease"], 2.5)          # the ease is the table's, untouched
+        # just under the line: the table's interval
+        fields, _ = self.update(before, 8, mastery_after=0.9499)
+        self.assertEqual(fields["interval"], 15)
+
+    def test_expert_rule_compares_the_rounded_mastery(self):
+        before = row(interval=6, streak=1, attempts=1)
+        fields, _ = self.update(before, 10, mastery_after=0.94995)
+        self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
+
+    def test_expert_rule_needs_a_quiz_before_this_one(self):
+        fields, _ = self.update(row(attempts=0), 10, mastery_after=1.0)
+        self.assertEqual(fields["interval"], C.FIRST_GROWTH_DAYS)
+
+    def test_expert_rule_needs_a_pass(self):
+        before = row(interval=6, streak=3, attempts=4)
+        fields, quality = self.update(before, 7, mastery_after=0.96)
+        self.assertEqual(quality, "hard")
+        self.assertEqual(fields["interval"], 3)
+
+    def test_expert_rule_never_shortens_a_longer_interval(self):
+        before = row(interval=40, ease=2.5, streak=1, attempts=5)
+        fields, _ = self.update(before, 8, mastery_after=1.0)
+        self.assertEqual(fields["interval"], 100)
+
+    def test_expert_rule_ignores_felt_hard(self):
+        # felt "hard" lowers the ease, but the concept is still pushed out
+        before = row(interval=6, streak=1, attempts=2)
+        fields, quality = self.update(before, 10, felt="hard", mastery_after=1.0)
+        self.assertEqual(quality, "hard")
+        self.assertAlmostEqual(fields["ease"], 2.3)
+        self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
+
+    def test_same_day_guard_still_wins_over_the_expert_rule(self):
+        before = row(interval=6, streak=2, attempts=3, last_attempt="2026-12-20")
+        fields, _ = self.update(before, 10, mastery_after=1.0)
+        self.assertEqual(fields["interval"], 6)
+
+    def test_expert_rule_respects_the_interval_cap(self):
+        # EXPERT_MIN_INTERVAL_DAYS is far below INTERVAL_MAX; the result never passes it
+        before = row(interval=170, ease=3.0, streak=1, attempts=9)
+        fields, _ = self.update(before, 10, mastery_after=1.0)
+        self.assertEqual(fields["interval"], C.INTERVAL_MAX)
+        self.assertLessEqual(C.EXPERT_MIN_INTERVAL_DAYS, C.INTERVAL_MAX)
 
     def test_row_is_not_mutated_and_sparse_rows_use_defaults(self):
         before = row()

@@ -13,6 +13,12 @@ Grammar (same as the app):
 Implicit multiplication is inserted only after a number or a ")": 2x, 2sin(x),
 (x+1)(x-1).
 
+Limits: SRC_MAX characters, TOKEN_MAX tokens, and brackets (a function call's
+brackets included) nested at most DEPTH_MAX deep. The app counted its depth
+once per grammar level, so only five brackets fitted; here the depth is the
+real bracket depth. Sign chains (---x) and power chains (2^3^2) are read with
+loops rather than recursion, so the character cap is all that bounds them.
+
 A bad expression raises ValueError when compiled. The compiled function itself
 never raises: a domain error (1/0, sqrt(-1), ln(-1)) returns NaN or +/-inf, as
 JavaScript does, and the chart renderer draws a gap there.
@@ -25,10 +31,12 @@ import math
 
 SRC_MAX = 256       # characters
 TOKEN_MAX = 512
-DEPTH_MAX = 32      # parser recursion; each bracket level costs 5, so 5 nested brackets fit
+DEPTH_MAX = 32      # brackets nested inside one another, e.g. sin(cos(x)) is 2 deep
 
 NAN = float("nan")
 INF = float("inf")
+
+NAME_SHOWN_MAX = 24   # characters of a bad name or number quoted back in an error
 
 _DIGITS = "0123456789"
 _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -126,6 +134,11 @@ CONSTS = {"pi": math.pi, "e": math.e}
 
 # --- tokens ----------------------------------------------------------------------
 
+def _short(text):
+    """A name or number as quoted in an error message: never the whole 256 characters."""
+    return text if len(text) <= NAME_SHOWN_MAX else text[:NAME_SHOWN_MAX - 1] + "\u2026"
+
+
 def _tokenize(src):
     """Split the source into (kind, value) pairs.
 
@@ -167,7 +180,7 @@ def _tokenize(src):
                     i = j
             value = float(src[start:i])
             if not math.isfinite(value):
-                raise ValueError("number is too large: %s" % src[start:i])
+                raise ValueError("number is too large: %s" % _short(src[start:i]))
             tokens.append(("num", value))
             continue
 
@@ -229,14 +242,22 @@ def _mul(a, b):
     return a * b
 
 
+def _negate(operand):
+    return lambda x: -operand(x)
+
+
 _END = ("end", "")
+_SIGNS = (("op", "-"), ("op", "+"))
 
 
 class _Parser:
+    """Recursive descent. Only brackets recurse, and they are counted, so the
+    parser's own nesting stays a small multiple of DEPTH_MAX."""
+
     def __init__(self, tokens):
         self.tokens = tokens
         self.pos = 0
-        self.depth = 0
+        self.depth = 0   # brackets currently open
 
     def peek(self):
         return self.tokens[self.pos] if self.pos < len(self.tokens) else _END
@@ -246,16 +267,6 @@ class _Parser:
         self.pos += 1
         return token
 
-    def enter(self):
-        # Counted exactly as the app counts (once per grammar level), so the
-        # same expressions are accepted and rejected.
-        self.depth += 1
-        if self.depth > DEPTH_MAX:
-            raise ValueError("expression is nested too deeply")
-
-    def leave(self):
-        self.depth -= 1
-
     def parse(self):
         fn = self.parse_add()
         if self.pos != len(self.tokens):
@@ -263,56 +274,49 @@ class _Parser:
         return fn
 
     def parse_add(self):
-        self.enter()
         left = self.parse_mul()
         while self.peek() in (("op", "+"), ("op", "-")):
             op = _add if self.take()[1] == "+" else _sub
             left = _binary(op, left, self.parse_mul())
-        self.leave()
         return left
 
     def parse_mul(self):
-        self.enter()
         left = self.parse_unary()
         while self.peek() in (("op", "*"), ("op", "/")):
             op = _mul if self.take()[1] == "*" else _div
             left = _binary(op, left, self.parse_unary())
-        self.leave()
         return left
 
+    def take_signs(self):
+        """Read a run of leading signs; True when they come to a minus (---x is -x)."""
+        negative = False
+        while self.peek() in _SIGNS:
+            if self.take()[1] == "-":
+                negative = not negative
+        return negative
+
     def parse_unary(self):
-        self.enter()
-        token = self.peek()
-        if token == ("op", "-"):
-            self.take()
-            operand = self.parse_unary()
-            fn = lambda x: -operand(x)
-        elif token == ("op", "+"):
-            self.take()
-            fn = self.parse_unary()
-        else:
-            fn = self.parse_power()
-        self.leave()
-        return fn
+        # The sign applies to the whole power, so -x^2 is -(x^2).
+        negative = self.take_signs()
+        fn = self.parse_power()
+        return _negate(fn) if negative else fn
 
     def parse_power(self):
         # The base has no leading sign, so -3^2 is -(3^2) while (-3)^2 is 9.
-        # The exponent is a unary, so 2^-3 works and 2^3^2 is 2^(3^2).
-        self.enter()
-        fn = self.parse_postfix()
-        if self.peek() == ("op", "^"):
+        # Each exponent is a unary, so 2^-3 works, and the chain groups to the
+        # right: 2^3^2 is 2^(3^2), 2^-3^2 is 2^(-(3^2)).
+        bases = [self.parse_postfix()]
+        exponent_signs = []    # exponent_signs[i] is the sign in front of bases[i + 1]
+        while self.peek() == ("op", "^"):
             self.take()
-            fn = _binary(_pow, fn, self.parse_unary())
-        self.leave()
+            exponent_signs.append(self.take_signs())
+            bases.append(self.parse_postfix())
+        fn = bases[-1]
+        for base, negative in zip(reversed(bases[:-1]), reversed(exponent_signs)):
+            fn = _binary(_pow, base, _negate(fn) if negative else fn)
         return fn
 
     def parse_postfix(self):
-        self.enter()
-        fn = self.parse_postfix_inner()
-        self.leave()
-        return fn
-
-    def parse_postfix_inner(self):
         kind, value = self.take()
         if kind == "num":
             return lambda x: value
@@ -321,7 +325,7 @@ class _Parser:
         if kind == "ident":
             if self.peek()[0] == "lparen":
                 if value not in FUNCS:
-                    raise ValueError("unknown function: %s" % value)
+                    raise ValueError("unknown function: %s" % _short(value))
                 self.take()
                 func = FUNCS[value]
                 argument = self.parse_bracketed()
@@ -333,16 +337,20 @@ class _Parser:
                 return lambda x: constant
             if value in FUNCS:
                 raise ValueError("%s needs brackets, e.g. %s(x)" % (value, value))
-            raise ValueError("unknown name: %s (the variable is x; write products with *)" % value)
+            raise ValueError("unknown name: %s (the variable is x; write products with *)" % _short(value))
         if kind == "end":
             raise ValueError("expression ends too early")
         raise ValueError("unexpected %r" % (value,))
 
     def parse_bracketed(self):
         """The inside of ( ... ) after the opening bracket has been taken."""
+        self.depth += 1
+        if self.depth > DEPTH_MAX:
+            raise ValueError("brackets are nested more than %d deep" % DEPTH_MAX)
         inner = self.parse_add()
         if self.take()[0] != "rparen":
             raise ValueError("missing closing bracket")
+        self.depth -= 1
         return inner
 
 

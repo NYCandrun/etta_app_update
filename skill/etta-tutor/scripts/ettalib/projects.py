@@ -12,7 +12,9 @@ submission.) What a project can add is XP, once, on the first pass, and
 "patterns to watch" on the concepts where the work showed a weakness.
 
 `record` validates the whole result before changing anything, writes the
-feedback file, then saves the state in one commit.
+feedback file, then saves the state in one commit. Each project keeps a short
+journal of its submissions (state["projects"][pid]["submissions"], newest
+first): date, score, "pass" or "revise", and a headline (the first strength).
 """
 
 import math
@@ -25,7 +27,9 @@ from .errors import EttaError
 PROJECTS_DIR = "projects"
 BRIEF_FILE = "BRIEF.md"
 MISSING_SHOWN = 3           # titles of unfinished required concepts listed per project
-LIST_MAX_ITEMS = 12         # strengths / improvements / files kept per record
+LIST_MAX_ITEMS = 12         # strengths / improvements / corrections / files kept per record
+NEXT_STEPS_MAX = 3          # next steps a result may carry
+HEADLINE_MAX_CHARS = 160    # the submission journal's headline (the first strength)
 LINE_MAX_CHARS = 400        # one strength or improvement
 SUMMARY_MAX_CHARS = 2000
 FILE_NAME_MAX_CHARS = 120
@@ -35,8 +39,10 @@ MISTAKE_ANSWER_MAX_CHARS = 160
 MISTAKE_NOTE_MAX_CHARS = 200
 
 RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "improvements": ["..."], '
+              '"next_steps": ["at most 3"], "corrections": [{"where": "...", "wrong": "...", "right": "..."}], '
               '"patterns": [{"concept_id": "alg_045", "pattern": "short_label", "note": "..."}], '
               '"files": ["names only"]} and record again. Nothing was saved.')
+PASS, REVISE = "pass", "revise"     # a submission's status in the journal
 
 
 # --- what is open ------------------------------------------------------------------
@@ -52,10 +58,14 @@ def listing(state, cur, today, profile=None):
     `n_missing` is how many there are in all.
     """
     records = _records(state)
+    entries = cur.projects()
+    required = []
+    for entry in entries.values():
+        required.extend(cid for cid in entry["req"] if cid not in required)
+    found = session.statuses(state, cur, today, profile, ids=required)
     out = []
-    for pid, entry in cur.projects().items():
-        missing = [cid for cid in entry["req"]
-                   if session.status(state, cur, cid, today, profile)["status"] != "completed"]
+    for pid, entry in entries.items():
+        missing = [cid for cid in entry["req"] if found[cid]["status"] != "completed"]
         record = records.get(pid)
         if record is None:
             status = "locked" if missing else "available"
@@ -76,6 +86,24 @@ def available(state, cur, today, profile=None):
     """Projects the learner can work on now: all required concepts completed, not yet passed."""
     return [item for item in listing(state, cur, today, profile)
             if item["status"] != "passed" and item["n_missing"] == 0]
+
+
+def available_ids(state, cur, today, profile=None):
+    """The ids of `available` projects, as a set: take it before a change, give it to unlocked_by."""
+    return set(item["id"] for item in available(state, cur, today, profile))
+
+
+def unlocked_by(before, state, cur, today, profile=None):
+    """Projects open now that were not open before a change: [{"id", "title"}] in curriculum order.
+
+    `before` is the set (or list) of project ids available before the change
+    (available_ids), or the state as it stood then.
+    """
+    if isinstance(before, dict):
+        before = available_ids(before, cur, today, profile)
+    before = set(before or ())
+    return [{"id": item["id"], "title": item["title"]} for item in available(state, cur, today, profile)
+            if item["id"] not in before]
 
 
 # --- the brief -----------------------------------------------------------------------
@@ -125,9 +153,10 @@ def _brief_text(cur, project, required, folder, today):
 def record(home, state, cur, pid, result, now):
     """Save the tutor's evaluation of a project submission.
 
-    Writes projects/<pid>/feedback-<date>.md, gives PROJECT_XP on the first
-    pass, and adds the named patterns to those concepts' mistakes. Mastery,
-    windows and schedules are never touched.
+    Writes projects/<pid>/feedback-<date>.md (with the corrections and next
+    steps when given), adds the submission to the project's journal, gives
+    PROJECT_XP on the first pass, adds the named patterns to those concepts'
+    mistakes and checks badges. Mastery, windows and schedules are never touched.
     """
     from . import gamify   # imported here so listing/brief work without it
 
@@ -151,25 +180,35 @@ def record(home, state, cur, pid, result, now):
     for entry in result["patterns"]:
         _add_mistake(state, entry, project["title"], name, date)
 
+    submission = {"date": date, "score": result["score"], "status": PASS if passed_now else REVISE,
+                  "feedback": name}
+    if result["strengths"]:
+        submission["headline"] = _clip(result["strengths"][0], HEADLINE_MAX_CHARS)
+    journal = [entry for entry in previous.get("submissions") or [] if isinstance(entry, dict)]
     state.setdefault("projects", {})[pid] = {
         "status": "passed" if passed else "submitted",
-        "score": best, "date": date, "attempts": attempts}
+        "score": best, "date": date, "attempts": attempts,
+        "submissions": ([submission] + journal)[:C.SUBMISSIONS_KEPT]}
 
     xp_state = state.setdefault("xp", {})
     level_before = gamify.level(xp_state.get("total", 0))
     xp = []
     rewarded = xp_state.setdefault("projects", [])
     if passed_now and pid not in rewarded:
-        given = gamify.award(state, C.PROJECT_XP, "Project passed: %s" % project["title"])
+        given = gamify.award(state, C.PROJECT_XP, "Project passed: %s" % project["title"], today)
         rewarded.append(pid)
         if given:
             xp.append(given)
     gamify.touch_streak(state, today)
     level_after = gamify.level(xp_state.get("total", 0))
+    profile = (state.get("settings") or {}).get("engine_profile")
+    badges = gamify.check_badges(state, cur, today, profile, event={"type": "project", "project": pid})
 
     payload = {"project": pid, "score": result["score"], "passed": passed_now, "attempt": attempts,
                "patterns": [{"concept_id": p["concept_id"], "pattern": p["pattern"]} for p in result["patterns"]],
                "files": result["files"]}
+    if badges:
+        payload["badges"] = [badge["id"] for badge in badges]
     saved = store.commit(home, state, "project_record", payload, now)
 
     out = {"project": {"id": pid, "title": project["title"]},
@@ -181,6 +220,8 @@ def record(home, state, cur, pid, result, now):
            "dirty": [feedback_path] + saved["dirty"]}
     if level_after != level_before:
         out["level"] = level_after
+    if badges:
+        out["badges"] = badges
     return out
 
 
@@ -203,6 +244,18 @@ def _feedback_text(cur, project, result, date, attempt, passed):
     for heading, items in (("Strengths", result["strengths"]), ("To improve", result["improvements"])):
         if items:
             lines += ["## " + heading, ""] + ["- " + text for text in items] + [""]
+    if result["corrections"]:
+        lines += ["## Corrections", ""]
+        for fix in result["corrections"]:
+            line = "- "
+            if fix["where"]:
+                line += "**%s:** " % fix["where"]
+            line += "you wrote %s; it should be %s" % (fix["wrong"], fix["right"])
+            lines.append(line)
+        lines.append("")
+    if result["next_steps"]:
+        lines += ["## Next steps", ""]
+        lines += ["%d. %s" % (n, text) for n, text in enumerate(result["next_steps"], 1)] + [""]
     if result["patterns"]:
         lines += ["## Patterns to watch", ""]
         for entry in result["patterns"]:
@@ -211,6 +264,10 @@ def _feedback_text(cur, project, result, date, attempt, passed):
                 line += " - " + entry["note"]
             lines.append(line)
         lines.append("")
+    required = project.get("required_concepts") or []
+    if required:
+        lines += ["## Earlier concepts this project used", ""]
+        lines += ["- %s" % cur.meta(cid)["title"] for cid in required if cur.has(cid)] + [""]
     if result["files"]:
         lines += ["## Files reviewed", ""] + ["- " + name for name in result["files"]] + [""]
     if not passed:
@@ -269,6 +326,36 @@ def _checked_result(cur, result):
     files = _lines([os.path.basename(name.replace("\\", "/").rstrip("/")) for name in lists["files"]],
                    FILE_NAME_MAX_CHARS)
 
+    next_steps = []
+    raw_steps = result.get("next_steps")
+    if raw_steps is not None:
+        if not isinstance(raw_steps, list) or not all(isinstance(item, str) for item in raw_steps):
+            problems.append("next_steps must be a list of strings")
+        else:
+            next_steps = _lines(raw_steps, LINE_MAX_CHARS)
+            if len(next_steps) > NEXT_STEPS_MAX:
+                problems.append("next_steps has %d entries; give at most %d" % (len(next_steps), NEXT_STEPS_MAX))
+
+    corrections = []
+    raw_fixes = result.get("corrections")
+    if raw_fixes is None:
+        raw_fixes = []
+    if not isinstance(raw_fixes, list):
+        problems.append("corrections must be a list")
+        raw_fixes = []
+    for n, entry in enumerate(raw_fixes, 1):
+        if not isinstance(entry, dict) or not all(entry.get(key) is None or isinstance(entry.get(key), str)
+                                                  for key in ("where", "wrong", "right")):
+            problems.append('corrections[%d] must be {"where", "wrong", "right"} (text)' % n)
+            continue
+        fix = {key: _clip(" ".join(str(entry.get(key) or "").split()), LINE_MAX_CHARS)
+               for key in ("where", "wrong", "right")}
+        if not fix["wrong"] or not fix["right"]:
+            problems.append("corrections[%d] needs both what was wrong and what is right" % n)
+            continue
+        corrections.append(fix)
+    corrections = corrections[:LIST_MAX_ITEMS]
+
     patterns = []
     raw_patterns = result.get("patterns")
     if raw_patterns is None:
@@ -293,7 +380,8 @@ def _checked_result(cur, result):
     if problems:
         raise EttaError("E_BAD_RESULT", "The project result has problems: " + "; ".join(problems) + ".", RESULT_FIX)
     return {"score": score, "summary": summary, "strengths": strengths,
-            "improvements": improvements, "patterns": patterns, "files": files}
+            "improvements": improvements, "next_steps": next_steps, "corrections": corrections,
+            "patterns": patterns, "files": files}
 
 
 def _one_paragraph(text, limit):

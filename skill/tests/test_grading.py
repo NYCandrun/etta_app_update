@@ -9,8 +9,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "etta-tutor", "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _paths  # noqa: E402
+
+sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants, grading, mathq  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -332,6 +334,76 @@ class FillInBlankTests(unittest.TestCase):
         self.assertIsNone(g["correct_answer"])
         final = grading.apply_judgement(free(), g, None)
         self.assertEqual((final["verdict"], final["score"]), ("incorrect", 0.0))
+
+
+class ToleranceTests(unittest.TestCase):
+    """SPEC-2 3.2: a fill-in question may accept numbers within a relative tolerance."""
+
+    def question(self, tolerance=0.01, blanks=("9.81",)):
+        q = fib()
+        q["blanks"] = list(blanks)
+        q["tolerance"] = tolerance
+        q["common_wrong"] = [{"answer": "-9.81", "misconception": "sign_error"}]
+        return q
+
+    def test_compare_within_and_beyond_the_tolerance(self):
+        self.assertEqual(mathq.compare("9.8", ["9.81"], 0.01), "correct")
+        self.assertEqual(mathq.compare("9.9", ["9.81"], 0.01), "correct")     # 0.09 <= 0.0981
+        self.assertEqual(mathq.compare("9.7", ["9.81"], 0.01), "incorrect")   # 0.11 > 0.0981
+        self.assertEqual(mathq.compare("9.8", ["9.81"]), "incorrect", "no tolerance: the exact rule")
+        self.assertEqual(mathq.compare("9.8", ["9.81"], None), "incorrect")
+        self.assertEqual(mathq.compare("98/10", ["9.81"], 0.01), "correct", "any readable number")
+
+    def test_the_allowance_is_relative_to_the_accepted_value_only(self):
+        # A floor of t itself (max(t*|b|, t)) would accept three times a small value.
+        self.assertEqual(mathq.compare("0.012", ["0.004"], 0.01), "incorrect")
+        self.assertEqual(mathq.compare("0.00404", ["0.004"], 0.01), "correct")
+        # With a tolerance the exact rule's absolute allowance near zero no longer applies:
+        g = "6.67*10^(-11)"
+        self.assertEqual(mathq.compare("0", [g]), "correct", "the exact rule, unchanged from part 1")
+        self.assertEqual(mathq.compare("0", [g], 0.01), "incorrect")
+        self.assertEqual(mathq.compare("6.7*10^(-11)", [g], 0.01), "correct")
+        self.assertEqual(mathq.compare("7*10^(-11)", [g], 0.01), "incorrect")
+        self.assertTrue(mathq.within_tolerance(101.0, 100.0, 0.01))
+        self.assertFalse(mathq.within_tolerance(101.5, 100.0, 0.01))
+        self.assertTrue(mathq.within_tolerance(-99.0, -100.0, 0.01))
+        self.assertEqual(mathq.compare("0", ["0"], 0.01), "correct")
+
+    def test_a_tolerance_above_the_maximum_is_held_to_it(self):
+        big = constants.TOLERANCE_MAX * 4
+        self.assertTrue(mathq.within_tolerance(100 * (1 + constants.TOLERANCE_MAX), 100.0, big))
+        self.assertFalse(mathq.within_tolerance(100 * (1 + 2 * constants.TOLERANCE_MAX), 100.0, big))
+
+    def test_unusable_tolerances_are_no_tolerance(self):
+        for bad in (0, -0.01, True, "0.01", float("nan"), float("inf"), None):
+            self.assertFalse(mathq.usable_tolerance(bad), bad)
+            self.assertEqual(mathq.compare("9.8", ["9.81"], bad), "incorrect", bad)
+        self.assertTrue(mathq.usable_tolerance(0.01))
+        self.assertTrue(mathq.usable_tolerance(1))
+
+    def test_text_answers_are_unaffected(self):
+        self.assertEqual(mathq.compare("2pi", ["2*pi"], 0.05), "uncertain")
+        self.assertEqual(mathq.compare("north", ["North"], 0.05), "correct")
+
+    def test_grading_uses_the_questions_tolerance(self):
+        g = grading.grade_objective(self.question(), "9.8")
+        self.assertEqual((g["verdict"], g["score"]), ("correct", 1.0))
+        self.assertEqual(g["correct_answer"], "9.81 (within 1%)")
+        g = grading.grade_objective(self.question(), "9.5")
+        self.assertEqual(g["verdict"], "incorrect")
+        self.assertEqual(g["correct_answer"], "9.81 (within 1%)")
+        self.assertEqual(grading.grade_objective(self.question(tolerance=None), "9.8")["verdict"], "incorrect")
+
+    def test_a_known_wrong_answer_is_recognised_within_the_tolerance(self):
+        g = grading.grade_objective(self.question(), "-9.8")
+        self.assertEqual(g["verdict"], "incorrect")
+        self.assertEqual(g["misconception"], "sign_error")
+
+    def test_accepted_text(self):
+        self.assertEqual(grading.accepted_text(self.question(blanks=("4", "4.0"), tolerance=None)), "4 or 4.0")
+        self.assertEqual(grading.accepted_text(self.question(tolerance=0.005)), "9.81 (within 0.5%)")
+        self.assertIsNone(grading.accepted_text(self.question(blanks=())))
+        self.assertEqual(grading.tolerance_text(0.02), "2%")
 
 
 # --- grading: the tutor's judgement --------------------------------------------

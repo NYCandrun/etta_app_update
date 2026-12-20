@@ -8,9 +8,10 @@ into the state dict (placement_seeded -> "seeded", last_attempt_at ->
 
 import unittest
 
-from test_engine_support import TODAY, FakeCurriculum, days_ago, make_state
+from test_engine_support import TODAY, FakeCurriculum, RankedCurriculum, days_ago, make_state
 from ettalib import constants as C
 from ettalib import session
+from ettalib.errors import EttaError
 
 
 def exact_state(concepts=None, goal=30, new_per_session=3, **more):
@@ -26,8 +27,8 @@ class RustSessionFixtures(unittest.TestCase):
     def test_load_all_round_trips_prerequisites(self):
         # Rust: load_all_round_trips_prerequisites_through_sqlite. There is no
         # SQL row mapper here; the equivalent is that prerequisites come from
-        # the curriculum, untouched concepts get default rows, and rows are
-        # processed in id order whatever order the curriculum lists them in.
+        # the curriculum and untouched concepts get default rows. (The app reads
+        # rows ORDER BY id; here that order is the curriculum's position.)
         cur = FakeCurriculum([("alg_002", "algebra", ["alg_001"]), ("alg_001", "algebra", [])])
         state = exact_state()
         row = session.learner_row(state, "alg_002")
@@ -158,14 +159,22 @@ class ExactGatingAndReview(unittest.TestCase):
         self.assertFalse(session.held(state, cur, "alg_001", TODAY))
         self.assertTrue(session.held(state, cur, "alg_003", TODAY))
 
-    def test_started_work_can_lock_again_when_a_prerequisite_fades(self):
-        # The app's behaviour that etta2 removes.
-        cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", ["alg_001"])])
+    def test_started_work_never_locks_even_when_a_prerequisite_fades(self):
+        # SPEC-2 2.3: the app could lock a quizzed concept again; neither profile does now.
+        # Concepts nobody has started still lock on a faded prerequisite, as in the app.
+        cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", ["alg_001"]),
+                              ("alg_003", "algebra", ["alg_001"])])
         state = exact_state({
             "alg_001": {"mastery": 0.9, "attempts": 3, "last_correct": days_ago(40)},
             "alg_002": {"mastery": 0.7, "attempts": 2, "last_attempt": days_ago(0)},
         })
-        self.assertEqual(session.status(state, cur, "alg_002", TODAY)["status"], "locked")
+        self.assertLess(session.effective(state, "alg_001", TODAY), C.GATE)
+        self.assertEqual(session.status(state, cur, "alg_002", TODAY),
+                         {"status": "in_progress", "review_due": True, "unverified": False,
+                          "blocked_by": []})
+        self.assertEqual(session.status(state, cur, "alg_003", TODAY)["status"], "locked")
+        state["concepts"]["alg_002"]["mastery"] = 0.95
+        self.assertEqual(session.status(state, cur, "alg_002", TODAY)["status"], "completed")
 
     def test_review_is_due_when_dated_forced_or_faded(self):
         state = exact_state({
@@ -264,6 +273,49 @@ class ExactPlanShape(unittest.TestCase):
         self.assertEqual(session.status(state, cur, "alg_002", TODAY, "exact")["status"], "locked")
         self.assertNotIn("interleaved_set", session.build(state, cur, TODAY))
         self.assertIn("interleaved_set", session.build(state, cur, TODAY, "exact"))
+
+    def test_new_concepts_and_reviews_follow_the_curriculum_position(self):
+        concepts = [("alg_001", "algebra", []), ("alg_002", "algebra", []),
+                    ("alg_003", "algebra", []), ("alg_004", "algebra", [])]
+        due = {"mastery": 0.5, "attempts": 2, "last_correct": days_ago(1), "due": days_ago(1)}
+        state = exact_state({"alg_001": dict(due), "alg_003": dict(due)}, goal=60)
+        plain = build(state, FakeCurriculum(concepts))
+        self.assertEqual(plain["concepts_new"], ["alg_002", "alg_004"])
+        self.assertEqual(plain["concepts_review"], ["alg_001", "alg_003"])
+        ranked = RankedCurriculum(concepts, ["alg_004", "alg_003", "alg_002", "alg_001"])
+        plan = build(state, ranked)
+        self.assertEqual(plan["concepts_new"], ["alg_004", "alg_002"])
+        self.assertEqual(plan["concepts_review"], ["alg_003", "alg_001"])
+        self.assertEqual(session.due_reviews(state, ranked, TODAY), ["alg_003", "alg_001"])
+
+    def test_goal_fields_and_maintenance_mode(self):
+        cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", [])])
+        fresh = {"mastery": 0.95, "attempts": 4, "last_correct": days_ago(0), "due": days_ago(-30)}
+        stale = dict(fresh, due=days_ago(0))
+        plan = build(exact_state({"alg_001": dict(fresh), "alg_002": stale}, goal=15), cur)
+        self.assertEqual(plan["mode"], "maintenance")
+        self.assertEqual([i["id"] for i in plan["queue"]], ["alg_002"])
+        self.assertEqual((plan["goal_minutes"], plan["over_goal_by"]), (15, 0))
+        self.assertNotIn("mixed_option", plan)
+        self.assertNotIn("milestone", plan)
+
+    def test_domain_filter_restricts_new_concepts(self):
+        cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", []),
+                              ("trig_001", "trigonometry", [])])
+        due = {"mastery": 0.5, "attempts": 2, "last_correct": days_ago(1), "due": days_ago(1)}
+        state = exact_state({"alg_001": due})
+        plan = session.build(state, cur, TODAY, domain="trigonometry")
+        self.assertEqual(plan["concepts_new"], ["trig_001"])
+        self.assertEqual(plan["concepts_review"], ["alg_001"])
+        with self.assertRaises(EttaError) as caught:
+            session.build(state, cur, TODAY, domain="alchemy")
+        self.assertEqual(caught.exception.code, "E_UNKNOWN_DOMAIN")
+
+    def test_struggling_uses_the_exact_threshold(self):
+        cur = FakeCurriculum([("alg_001", "algebra", [])])
+        row = {"attempts": 1, "mastery": 0.1, "streak": 0, "window": [0] * C.STRUGGLE_MIN_ANSWERS_EXACT}
+        self.assertTrue(session.struggling(exact_state({"alg_001": row}), cur, "alg_001", TODAY)["flag"])
+        self.assertFalse(session.struggling(make_state({"alg_001": row}), cur, "alg_001", TODAY)["flag"])
 
     def test_forecast_includes_concepts_that_fade_below_reentry(self):
         cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", [])])

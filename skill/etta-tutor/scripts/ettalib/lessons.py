@@ -2,9 +2,10 @@
 
 The tutor (Claude) teaches in chat; these functions record what happened:
   start     the learner began a lesson on a concept
-  done      the lesson finished: lesson XP (once per concept), the day streak,
-            how much re-explaining it took, and optionally a notes file the
-            learner can keep (lessons/<domain>/<id>-<title>.md)
+  done      the lesson finished: lesson XP (once per concept, and never for a
+            concept already completed: "teach me again" earns nothing), the
+            day streak, badges, how much re-explaining it took, and optionally
+            a notes file the learner can keep (lessons/<domain>/<id>-<title>.md)
   add_note  one short observation about the learner, kept for later briefs
 
 Each function changes the state and saves it with one store.commit.
@@ -41,13 +42,18 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     strategy that finally landed ("analogy", "scaffold", ...); they are stored
     only when rungs > 0. `notes_text` is the tutor's lesson summary: it is
     written to a notes file under a small header.
-    Returns {"concept", "xp", "notes_path", "dirty"}, plus "level" when the XP
-    reached a new level.
+    A lesson on a concept already quizzed and completed is a re-teach ("teach
+    me again"): it is recorded, but earns no lesson XP; "again" is true.
+    Returns {"concept", "xp", "notes_path", "dirty"}, plus "again", "level"
+    when the XP reached a new level, and "badges" newly earned.
     """
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
     meta = cur.meta(cid)
+    profile = (state.get("settings") or {}).get("engine_profile")
     row = store.row(state, cid)
+    again = (row["attempts"] > 0
+             and session.status(state, cur, cid, today, profile)["status"] == "completed")
     if not row.get("lesson_started"):
         # Finishing a lesson that was never started is fine, but not on a locked concept.
         _refuse_if_locked(state, cur, meta, today)
@@ -65,9 +71,12 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     store.set_row(state, cid, row)
 
     level_before = gamify.level(_xp_total(state))["level"]
-    grant = gamify.award_once_concept(state, cid, "l", C.LESSON_XP, "lesson:" + cid)
+    grant = None
+    if not again:
+        grant = gamify.award_once_concept(state, cid, "l", C.LESSON_XP, "lesson:" + cid, today)
     earned = [grant] if grant else []
     gamify.touch_streak(state, today)
+    badges = gamify.check_badges(state, cur, today, profile, event={"type": "lesson", "concept": cid})
 
     # The notes file goes first: if the save below fails, a stray notes file is harmless.
     notes_path = None
@@ -78,15 +87,23 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
 
     payload = {"concept": cid, "rungs": rungs, "worked": strategy or None,
                "xp": sum(item["amount"] for item in earned)}
+    if again:
+        payload["again"] = True
+    if badges:
+        payload["badges"] = [badge["id"] for badge in badges]
     saved = store.commit(home, state, "lesson_done", payload, now)
 
     out = {"concept": {"id": cid, "title": meta["title"]},
            "xp": earned,
            "notes_path": notes_path,
            "dirty": saved["dirty"] + ([notes_path] if notes_path else [])}
+    if again:
+        out["again"] = True
     level_now = gamify.level(_xp_total(state))
     if level_now["level"] != level_before:
         out["level"] = level_now
+    if badges:
+        out["badges"] = badges
     return out
 
 

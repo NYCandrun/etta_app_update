@@ -1,9 +1,8 @@
-"""Tests for ettalib.curriculum, the shipped curriculum data and tools/build_curriculum.py."""
+"""Tests for ettalib.curriculum: the API on a small curriculum written to a temporary
+folder (known shape, so exact answers), the rules `check` enforces, and properties
+of the shipped curriculum (its content is revised over time, so no counts and no
+titles are pinned here; see test_curriculum_build.py for the build tool)."""
 
-import contextlib
-import copy
-import importlib.util
-import io
 import json
 import os
 import shutil
@@ -11,54 +10,87 @@ import sys
 import tempfile
 import unittest
 
-SKILL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "etta-tutor")
-sys.path.insert(0, os.path.join(SKILL, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _paths  # noqa: E402
 
+sys.path.insert(0, _paths.SCRIPTS_DIR)
 from ettalib import constants, curriculum  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-DATA = os.path.join(SKILL, "data")
-OLD_APP_CURRICULUM = "/home/user/etta_app/src-tauri/resources/curriculum"
+
+# --- a small curriculum with known shape ---------------------------------------------
+
+def concept(cid, title, prerequisites=(), kind=None, objectives=None):
+    record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
+              "learning_objectives": objectives or ["Explain " + title],
+              "error_patterns": ["mixes_up_" + cid], "difficulty_tier": 1}
+    if kind:
+        record["kind"] = kind
+    return record
 
 
-def load_build_tool():
-    path = os.path.join(os.path.dirname(SKILL), "tools", "build_curriculum.py")
-    spec = importlib.util.spec_from_file_location("build_curriculum", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def small_files():
+    """Three subjects. Ids are deliberately not in canonical order: alg_009 sits
+    before alg_004 (a topic added to a module later), so id order != position.
 
-
-def concept(cid, title, prerequisites=()):
-    return {"id": cid, "title": title, "prerequisites": list(prerequisites),
-            "learning_objectives": ["Explain " + title], "error_patterns": ["mixes_up_" + cid],
-            "difficulty_tier": 1}
-
-
-def tiny_files():
-    """A sound two-domain curriculum small enough to reason about by eye:
-    alg_001 -> alg_002 -> alg_003 and trig_001 (needs alg_002) -> trig_002."""
+    algebra      alg_m01: alg_001 -> alg_002
+                 alg_m02: alg_003 (alg_002), alg_009 (alg_002), alg_004 (alg_009)
+                 alg_m03: alg_006 capstone (alg_003, alg_004)
+    trigonometry trig_m01: trig_001 (alg_002) -> trig_002 -> trig_003 bridge
+    calculus     calc1_m01: calc1_001 (trig_001) -> calc1_002 -> calc1_003, calc1_004;
+                            calc1_005 (alg_003)
+    """
     return [
         {"domain": "algebra", "display_name": "Algebra", "phase": 1, "description": "d",
+         "prerequisites": [],
          "modules": [
-             {"id": "alg_m01", "title": "Start", "order": 1, "concepts": [
-                 concept("alg_001", "Numbers"), concept("alg_002", "Applications", ["alg_001"])]},
-             {"id": "alg_m02", "title": "More", "order": 2, "concepts": [
-                 concept("alg_003", "Lines", ["alg_002"])]}],
-         "projects": [{"id": "alg_proj_01", "title": "Build", "description": "Do it",
-                       "required_concepts": ["alg_003"], "learning_objectives": ["Make"]}]},
+             {"id": "alg_m01", "title": "Numbers and Operations", "order": 1, "concepts": [
+                 concept("alg_001", "Real Numbers"),
+                 concept("alg_002", "Order of Operations", ["alg_001"],
+                         objectives=["Use applications of the order of operations",
+                                     "Evaluate nested brackets"])]},
+             {"id": "alg_m02", "title": "Lines and Factoring", "order": 2, "concepts": [
+                 concept("alg_003", "Slope-Intercept Form", ["alg_002"],
+                         objectives=["Identify the y-intercept of a line"]),
+                 concept("alg_009", "Factoring Trinomials (Leading Coefficient 1)", ["alg_002"]),
+                 concept("alg_004", "Factoring Trinomials (Leading Coefficient \u2260 1)",
+                         ["alg_009"])]},
+             {"id": "alg_m03", "title": "Capstone", "order": 3, "concepts": [
+                 concept("alg_006", "Algebra Capstone", ["alg_003", "alg_004"], kind="capstone")]}],
+         "projects": [{"id": "alg_proj_01", "title": "Build a Model", "description": "Model a line",
+                       "required_concepts": ["alg_003", "alg_004"],
+                       "learning_objectives": ["Model", "Check"]}]},
         {"domain": "trigonometry", "display_name": "Trigonometry", "phase": 1, "description": "d",
+         "prerequisites": ["algebra"],
          "modules": [
              {"id": "trig_m01", "title": "Angles", "order": 1, "concepts": [
                  concept("trig_001", "Applications", ["alg_002"]),
-                 concept("trig_002", "Unit Circle", ["trig_001"])]}],
+                 concept("trig_002", "Vectors in the Plane", ["trig_001"]),
+                 concept("trig_003", "Error Analysis", ["trig_002"], kind="bridge")]}],
          "projects": []},
+        {"domain": "single_variable_calculus", "display_name": "Single-Variable Calculus",
+         "phase": 2, "description": "d", "prerequisites": ["algebra", "trigonometry"],
+         "modules": [
+             {"id": "calc1_m01", "title": "Limits", "order": 1, "concepts": [
+                 concept("calc1_001", "Applications", ["trig_001"]),
+                 concept("calc1_002", "The Chain Rule", ["calc1_001"]),
+                 concept("calc1_003", "FTC Part 1: Derivatives of Integrals", ["calc1_002"]),
+                 concept("calc1_004", "The Chain Rule for Multivariable Functions", ["calc1_002"]),
+                 concept("calc1_005", "Eigenvalues and Eigenvectors", ["alg_003"])]}],
+         "projects": [{"id": "calc1_proj_01", "title": "Rates", "description": "Chain it",
+                       "required_concepts": ["calc1_002", "trig_002"],
+                       "learning_objectives": ["Differentiate"]}]},
     ]
 
 
+SMALL_IDS = ["alg_001", "alg_002", "alg_003", "alg_009", "alg_004", "alg_006",
+             "trig_001", "trig_002", "trig_003",
+             "calc1_001", "calc1_002", "calc1_003", "calc1_004", "calc1_005"]
+
+
 def problems_after(change):
-    """check() on the tiny curriculum after `change(files)` has damaged it."""
-    files = tiny_files()
+    """check() on the small curriculum after `change(files)` has damaged it."""
+    files = small_files()
     change(files)
     return curriculum.check(curriculum.build_index(files), files)
 
@@ -67,259 +99,221 @@ class TempDirCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-cur-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.data_dir = os.path.join(self.tmp, "data", "curriculum")
 
-    def write_tiny(self):
-        files = tiny_files()
+    def write_small(self, files=None):
+        files = files or small_files()
+        os.makedirs(self.data_dir, exist_ok=True)
         for data in files:
-            with open(os.path.join(self.tmp, data["domain"] + ".json"), "w", encoding="utf-8") as fh:
-                json.dump(data, fh)
-        with open(os.path.join(self.tmp, "index.json"), "w", encoding="utf-8") as fh:
-            json.dump(curriculum.build_index(files), fh)
-        return curriculum.Curriculum(self.tmp)
+            with open(os.path.join(self.data_dir, data["domain"] + ".json"), "w",
+                      encoding="utf-8") as handle:
+                json.dump(data, handle)
+        with open(os.path.join(self.data_dir, "index.json"), "w", encoding="utf-8") as handle:
+            json.dump(curriculum.build_index(files), handle)
+        return curriculum.Curriculum(self.data_dir)
 
 
-class ShippedCurriculum(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.cur = curriculum.Curriculum()
+# --- the API, on the small curriculum ---------------------------------------------------
 
-    def test_counts(self):
-        self.assertEqual(len(self.cur.ids()), 421)
-        self.assertEqual(len(set(self.cur.ids())), 421)
-        self.assertEqual(len(self.cur.projects()), 38)
-        domains = self.cur.domains()
-        self.assertEqual([d["domain"] for d in domains], list(constants.DOMAIN_ORDER))
-        self.assertEqual([d["rank"] for d in domains], list(range(1, 13)))
-        self.assertEqual(sum(d["n_concepts"] for d in domains), 421)
-        self.assertEqual(sum(len(d["modules"]) for d in domains), 122)
-        for d in domains:
-            self.assertEqual(sum(m["n"] for m in d["modules"]), d["n_concepts"])
-            self.assertEqual(len(self.cur.domain_concepts(d["domain"])), d["n_concepts"])
-            for m in d["modules"]:
-                self.assertEqual(len(self.cur.module_concepts(m["id"])), m["n"])
+class SmallCurriculum(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        self.cur = self.write_small()
 
-    def test_index_header_matches_constants(self):
-        with open(os.path.join(DATA, "curriculum", "index.json"), encoding="utf-8") as fh:
-            index = json.load(fh)
-        self.assertEqual(index["curriculum_id"], constants.CURRICULUM_ID)
-        self.assertEqual(index["version"], constants.CURRICULUM_VERSION)
-        self.assertEqual(set(index), {"curriculum_id", "version", "domains", "concepts", "projects"})
-        self.assertEqual(set(index["concepts"]["alg_002"]), {"d", "mod", "t", "tier", "pre"})
-        self.assertEqual(set(index["projects"]["alg_proj_01"]), {"d", "t", "req"})
+    def test_ids_and_position_follow_canonical_order_not_id_order(self):
+        self.assertEqual(self.cur.ids(), SMALL_IDS)
+        self.assertNotEqual(self.cur.ids(), sorted(self.cur.ids()))
+        self.assertEqual([self.cur.position(cid) for cid in SMALL_IDS], list(range(len(SMALL_IDS))))
+        self.assertLess(self.cur.position("alg_009"), self.cur.position("alg_004"))
+        self.assertEqual(sorted(["alg_004", "trig_001", "alg_009"], key=self.cur.position),
+                         ["alg_009", "alg_004", "trig_001"])
 
-    def test_every_id_matches_its_pattern(self):
-        for cid in self.cur.ids():
-            self.assertRegex(cid, r"^[a-z][a-z0-9]{1,7}_[0-9]{3}$")
-        for pid in self.cur.projects():
-            self.assertRegex(pid, r"^[a-z][a-z0-9]{1,7}_proj_[0-9]{2}$")
+    def test_position_of_an_unknown_id_sorts_last(self):
+        for unknown in ("alg_999", "", None, ["alg_001"]):
+            self.assertEqual(self.cur.position(unknown), len(SMALL_IDS))
+        ordered = sorted(["alg_999", "calc1_005", "alg_001"], key=self.cur.position)
+        self.assertEqual(ordered, ["alg_001", "calc1_005", "alg_999"])
 
-    def test_ids_are_kept_verbatim(self):
-        for cid in ("alg_001", "trig_007", "precalc_001", "calc1_010", "mvc_011", "linalg_015",
-                    "diffeq_010", "mech_039", "em_012", "thermo_001", "qm_018", "astro_047"):
-            self.assertTrue(self.cur.has(cid), cid)
-        self.assertFalse(self.cur.has("alg_999"))
-        self.assertFalse(self.cur.has(None))
-        self.assertFalse(self.cur.has(["alg_001"]))
-
-    def test_validate_is_clean(self):
-        self.assertEqual(self.cur.validate(), [])
-
-    def test_single_root(self):
-        roots = [cid for cid in self.cur.ids() if not self.cur.prereqs(cid)]
-        self.assertEqual(roots, ["alg_001"])
-        self.assertEqual(self.cur.ancestors("alg_001"), [])
-
-    def test_ancestors_known_cases(self):
-        self.assertEqual(len(self.cur.ancestors("precalc_001")), 13)
-        self.assertEqual(len(self.cur.ancestors("astro_001")), 25)
-        self.assertEqual(self.cur.ancestors("alg_004"), ["alg_001", "alg_002"])
-        self.assertEqual(self.cur.ancestors("alg_006"),
-                         ["alg_001", "alg_002", "alg_003", "alg_005"])
-
-    def test_ancestors_are_transitive_ordered_and_exclude_self(self):
-        ids = self.cur.ids()
-        position = {cid: n for n, cid in enumerate(ids)}
-        for cid in ids:
-            found = self.cur.ancestors(cid)
-            self.assertNotIn(cid, found)
-            self.assertEqual(found, sorted(found, key=position.get))
-            expected = set()
-            for pre in self.cur.prereqs(cid):
-                expected.add(pre)
-                expected.update(self.cur.ancestors(pre))
-            self.assertEqual(set(found), expected, cid)
-
-    def test_every_concept_descends_from_the_root(self):
-        for cid in self.cur.ids()[1:]:
-            self.assertIn("alg_001", self.cur.ancestors(cid))
-
-    def test_dependents_are_direct_and_mirror_prereqs(self):
-        self.assertEqual(self.cur.dependents("alg_001"),
-                         ["alg_002", "alg_003", "alg_005", "alg_019"])
-        self.assertNotIn("alg_004", self.cur.dependents("alg_001"))  # two steps away
-        for cid in self.cur.ids():
-            for dependent in self.cur.dependents(cid):
-                self.assertIn(cid, self.cur.prereqs(dependent))
-            for pre in self.cur.prereqs(cid):
-                self.assertIn(cid, self.cur.dependents(pre))
-
-    def test_closure(self):
-        algebra = self.cur.closure("algebra")
-        self.assertEqual(algebra, set(self.cur.domain_concepts("algebra")))
-        self.assertEqual(len(algebra), 56)
-
-        trig = self.cur.closure("trigonometry")
-        self.assertTrue(set(self.cur.domain_concepts("trigonometry")) <= trig)
-        self.assertEqual(len(trig), 49)
-        for cid in trig:
-            self.assertTrue(set(self.cur.prereqs(cid)) <= trig)   # closed under prerequisites
-            self.assertIn(self.cur.domain(cid), ("algebra", "trigonometry"))
-
-        astro = self.cur.closure("astrophysics")
-        self.assertEqual(len(astro), 258)
-        self.assertIn("alg_001", astro)
-        self.assertEqual(self.cur.closure("no_such_domain"), set())
-        self.assertEqual(self.cur.closure(None), set())
-
-    def test_canonical_order_has_no_forward_prerequisite(self):
-        seen = set()
-        for cid in self.cur.ids():
-            for pre in self.cur.prereqs(cid):
-                self.assertIn(pre, seen, "%s lists %s before it appears" % (cid, pre))
-            seen.add(cid)
-
-    def test_canonical_order_is_domain_then_module_then_file_order(self):
-        expected = []
-        for d in self.cur.domains():
-            self.assertEqual([m["order"] for m in d["modules"]],
-                             list(range(1, len(d["modules"]) + 1)))
-            for m in d["modules"]:
-                expected.extend(self.cur.module_concepts(m["id"]))
-        self.assertEqual(self.cur.ids(), expected)
-        ranks = [self.cur.domain_rank(cid) for cid in self.cur.ids()]
-        self.assertEqual(ranks, sorted(ranks))
-
-    def test_domain_and_rank(self):
-        self.assertEqual(self.cur.domain("calc1_010"), "single_variable_calculus")
-        self.assertEqual(self.cur.domain_rank("alg_001"), 1)
-        self.assertEqual(self.cur.domain_rank("calc1_010"), 4)
-        self.assertEqual(self.cur.domain_rank("astrophysics"), 12)
-        self.assertEqual(self.cur.domain_rank("nope"), 0)
-        self.assertEqual(self.cur.domain_rank(None), 0)
+    def test_has(self):
+        self.assertTrue(self.cur.has("alg_009"))
+        for value in ("alg_999", None, ["alg_001"], 7):
+            self.assertFalse(self.cur.has(value))
 
     def test_meta_shape(self):
-        self.assertEqual(self.cur.meta("trig_007"), {
-            "id": "trig_007", "title": "Trigonometric Functions of Special Angles",
-            "domain": "trigonometry", "module": "trig_m02",
-            "module_title": "Right Triangle Trigonometry", "tier": 1,
-            "prerequisites": ["trig_005", "alg_043"]})
+        self.assertEqual(self.cur.meta("alg_004"), {
+            "id": "alg_004", "title": "Factoring Trinomials (Leading Coefficient \u2260 1)",
+            "domain": "algebra", "module": "alg_m02", "module_title": "Lines and Factoring",
+            "tier": 1, "kind": "concept", "prerequisites": ["alg_009"]})
+        self.assertEqual(self.cur.meta("alg_006")["kind"], "capstone")
+        self.assertEqual(self.cur.meta("trig_003")["kind"], "bridge")
+
+    def test_kind(self):
+        kinds = {cid: self.cur.kind(cid) for cid in SMALL_IDS}
+        self.assertEqual(kinds["alg_006"], "capstone")
+        self.assertEqual(kinds["trig_003"], "bridge")
+        self.assertEqual(set(cid for cid, kind in kinds.items() if kind == "concept"),
+                         set(SMALL_IDS) - {"alg_006", "trig_003"})
+
+    def test_capstone(self):
+        self.assertEqual(self.cur.capstone("algebra"), "alg_006")
+        self.assertIsNone(self.cur.capstone("trigonometry"))
+        self.assertIsNone(self.cur.capstone("single_variable_calculus"))
+        for unknown in ("geometry", None, "Algebra"):
+            self.assertIsNone(self.cur.capstone(unknown))
+
+    def test_domain_prereqs(self):
+        self.assertEqual(self.cur.domain_prereqs("algebra"), [])
+        self.assertEqual(self.cur.domain_prereqs("trigonometry"), ["algebra"])
+        self.assertEqual(self.cur.domain_prereqs("single_variable_calculus"),
+                         ["algebra", "trigonometry"])
+        self.assertEqual(self.cur.domain_prereqs("geometry"), [])
+        self.assertEqual(self.cur.domain_prereqs(None), [])
+        self.cur.domain_prereqs("trigonometry").clear()          # a copy
+        self.assertEqual(self.cur.domain_prereqs("trigonometry"), ["algebra"])
+
+    def test_domains_carry_prerequisites_and_capstone(self):
+        domains = self.cur.domains()
+        self.assertEqual([d["domain"] for d in domains],
+                         ["algebra", "trigonometry", "single_variable_calculus"])
+        self.assertEqual([d["rank"] for d in domains], [1, 2, 4])
+        self.assertEqual([d["capstone"] for d in domains], ["alg_006", None, None])
+        self.assertEqual([d["prerequisites"] for d in domains],
+                         [[], ["algebra"], ["algebra", "trigonometry"]])
+        self.assertEqual([m["n"] for m in domains[0]["modules"]], [2, 3, 1])
 
     def test_unknown_concept_raises(self):
         for call in (self.cur.meta, self.cur.concept, self.cur.prereqs, self.cur.dependents,
-                     self.cur.ancestors, self.cur.domain):
+                     self.cur.ancestors, self.cur.domain, self.cur.kind):
             with self.assertRaises(EttaError) as caught:
                 call("alg_999")
             self.assertEqual(caught.exception.code, "E_UNKNOWN_CONCEPT")
             self.assertTrue(caught.exception.fix)
 
+    def test_prereqs_dependents_ancestors(self):
+        self.assertEqual(self.cur.prereqs("alg_004"), ["alg_009"])
+        self.assertEqual(self.cur.dependents("alg_002"), ["alg_003", "alg_009", "trig_001"])
+        self.assertNotIn("alg_004", self.cur.dependents("alg_002"))          # two steps away
+        self.assertEqual(self.cur.ancestors("alg_006"),
+                         ["alg_001", "alg_002", "alg_003", "alg_009", "alg_004"])   # canonical order
+        self.assertEqual(self.cur.ancestors("calc1_004"),
+                         ["alg_001", "alg_002", "trig_001", "calc1_001", "calc1_002"])
+        self.assertEqual(self.cur.ancestors("alg_001"), [])
+
+    def test_domain_and_rank(self):
+        self.assertEqual(self.cur.domain("calc1_003"), "single_variable_calculus")
+        self.assertEqual(self.cur.domain_rank("alg_001"), 1)
+        self.assertEqual(self.cur.domain_rank("calc1_001"), 4)
+        self.assertEqual(self.cur.domain_rank("astrophysics"), 12)
+        self.assertEqual(self.cur.domain_rank("nope"), 0)
+        self.assertEqual(self.cur.domain_rank(None), 0)
+
+    def test_module_and_domain_concepts_and_closure(self):
+        self.assertEqual(self.cur.module_concepts("alg_m02"), ["alg_003", "alg_009", "alg_004"])
+        self.assertEqual(self.cur.module_concepts("nope"), [])
+        self.assertEqual(self.cur.domain_concepts("trigonometry"), ["trig_001", "trig_002", "trig_003"])
+        self.assertEqual(self.cur.domain_concepts("nope"), [])
+        self.assertEqual(self.cur.closure("trigonometry"),
+                         {"alg_001", "alg_002", "trig_001", "trig_002", "trig_003"})
+        self.assertEqual(self.cur.closure("no_such_domain"), set())
+        self.assertEqual(self.cur.closure(None), set())
+
     def test_concept_opens_only_its_domain_file(self):
-        cur = curriculum.Curriculum()
+        cur = curriculum.Curriculum(self.data_dir)
         self.assertEqual(cur.files_read, ["index.json"])
-        record = cur.concept("alg_021")
+        record = cur.concept("alg_003")
         self.assertEqual(cur.files_read, ["index.json", "algebra.json"])
-        self.assertEqual(record["title"], "Slope-Intercept Form")
-        self.assertEqual(record["prerequisites"], ["alg_010", "alg_020"])
-        self.assertEqual(len(record["learning_objectives"]), 3)
-        self.assertIn("confuses_slope_and_y_intercept_in_y_equals_mx_plus_b",
-                      record["error_patterns"])
-        cur.concept("alg_001")                       # same file: not opened again
+        self.assertEqual(record["kind"], "concept")
+        self.assertEqual(record["learning_objectives"], ["Identify the y-intercept of a line"])
+        self.assertEqual(record["error_patterns"], ["mixes_up_alg_003"])
+        self.assertEqual(cur.concept("alg_006")["kind"], "capstone")      # same file: not reopened
         self.assertEqual(cur.files_read, ["index.json", "algebra.json"])
-        cur.concept("qm_018")
-        self.assertEqual(cur.files_read, ["index.json", "algebra.json", "quantum_mechanics.json"])
+        cur.concept("trig_003")
+        self.assertEqual(cur.files_read, ["index.json", "algebra.json", "trigonometry.json"])
 
     def test_graph_queries_open_no_domain_file(self):
-        cur = curriculum.Curriculum()
-        cur.ids(), cur.meta("astro_001"), cur.ancestors("astro_047"), cur.dependents("alg_001")
-        cur.closure("astrophysics"), cur.outline("algebra"), cur.projects(), cur.domains()
-        cur.resolve("The Quadratic Formula")
-        self.assertEqual(len(cur.search("of")), 8)     # enough title hits: objectives not read
+        cur = curriculum.Curriculum(self.data_dir)
+        cur.ids(), cur.meta("calc1_005"), cur.ancestors("calc1_004"), cur.dependents("alg_001")
+        cur.closure("single_variable_calculus"), cur.outline("algebra"), cur.projects(), cur.domains()
+        cur.kind("alg_006"), cur.capstone("algebra"), cur.position("trig_003")
+        cur.domain_prereqs("trigonometry"), cur.resolve("Slope-Intercept Form")
+        self.assertEqual(len(cur.search("chain", limit=2)), 2)     # enough title hits
         self.assertEqual(cur.files_read, ["index.json"])
 
-    def test_every_concept_has_authored_text(self):
-        for cid in self.cur.ids():
-            record = self.cur.concept(cid)
-            self.assertTrue(record["learning_objectives"], cid)
-            self.assertTrue(record["error_patterns"], cid)
-            self.assertIn(record["tier"], (1, 2, 3, 4, 5))
+    def test_outline(self):
+        outline = self.cur.outline("algebra")
+        self.assertEqual([m["module"] for m in outline], ["alg_m01", "alg_m02", "alg_m03"])
+        self.assertEqual(outline[0]["title"], "Numbers and Operations")
+        self.assertEqual(outline[0]["concepts"][0],
+                         {"id": "alg_001", "title": "Real Numbers", "tier": 1, "kind": "concept"})
+        self.assertEqual(outline[2]["concepts"][0]["kind"], "capstone")
+        listed = [c["id"] for module in outline for c in module["concepts"]]
+        self.assertEqual(listed, self.cur.domain_concepts("algebra"))
 
-    def test_returned_values_are_copies(self):
-        self.cur.ids().clear()
-        self.cur.prereqs("alg_002").clear()
-        self.cur.ancestors("alg_006").clear()
-        self.cur.dependents("alg_001").clear()
-        self.cur.closure("algebra").clear()
-        self.cur.meta("alg_002")["prerequisites"].clear()
-        self.cur.domains()[0]["modules"].clear()
-        self.cur.projects().clear()
-        self.cur.concept("alg_002")["learning_objectives"].clear()
-        self.assertEqual(len(self.cur.ids()), 421)
-        self.assertEqual(self.cur.prereqs("alg_002"), ["alg_001"])
-        self.assertEqual(len(self.cur.ancestors("alg_006")), 4)
-        self.assertEqual(len(self.cur.dependents("alg_001")), 4)
-        self.assertEqual(len(self.cur.closure("algebra")), 56)
-        self.assertEqual(len(self.cur.domains()[0]["modules"]), 12)
-        self.assertEqual(len(self.cur.projects()), 38)
-        self.assertTrue(self.cur.concept("alg_002")["learning_objectives"])
+        by_number = self.cur.outline("Algebra", 2)
+        self.assertEqual(len(by_number), 1)
+        self.assertEqual([c["id"] for c in by_number[0]["concepts"]], ["alg_003", "alg_009", "alg_004"])
+        self.assertEqual(self.cur.outline("algebra", "02"), by_number)
+        self.assertEqual(self.cur.outline("algebra", "alg_m02"), by_number)
+        self.assertEqual(self.cur.outline("Trigonometry")[0]["concepts"][2]["kind"], "bridge")
+
+    def test_outline_unknown(self):
+        with self.assertRaises(EttaError) as caught:
+            self.cur.outline("geometry")
+        self.assertEqual(caught.exception.code, "E_UNKNOWN_DOMAIN")
+        self.assertIn("algebra", caught.exception.fix)
+        for module in (4, 0, "trig_m01"):
+            with self.assertRaises(EttaError) as caught:
+                self.cur.outline("algebra", module)
+            self.assertEqual(caught.exception.code, "E_UNKNOWN_MODULE")
+
+    def test_resolve_domain(self):
+        self.assertEqual(self.cur.resolve_domain("trigonometry"), "trigonometry")
+        self.assertEqual(self.cur.resolve_domain("single variable calculus"), "single_variable_calculus")
+        self.assertEqual(self.cur.resolve_domain("Single-Variable Calculus"), "single_variable_calculus")
+        for text in ("calculus", "", None):
+            with self.assertRaises(EttaError):
+                self.cur.resolve_domain(text)
 
     # --- resolve ---
 
     def test_resolve_by_id(self):
-        self.assertEqual(self.cur.resolve("alg_021"), "alg_021")
-        self.assertEqual(self.cur.resolve("  ALG_021 "), "alg_021")
+        self.assertEqual(self.cur.resolve("alg_009"), "alg_009")
+        self.assertEqual(self.cur.resolve("  ALG_009 "), "alg_009")
 
-    def test_resolve_by_unique_title(self):
-        self.assertEqual(self.cur.resolve("Slope-Intercept Form"), "alg_021")
-        self.assertEqual(self.cur.resolve("slope-intercept form"), "alg_021")
-        self.assertEqual(self.cur.resolve("slope intercept form"), "alg_021")   # punctuation
-        self.assertEqual(self.cur.resolve("quadratic formula"), "alg_049")      # part of a title
-        self.assertEqual(self.cur.resolve("Spin-1/2 and the Pauli Matrices"), "qm_018")
+    def test_resolve_by_title(self):
+        self.assertEqual(self.cur.resolve("Slope-Intercept Form"), "alg_003")
+        self.assertEqual(self.cur.resolve("slope-intercept form"), "alg_003")
+        self.assertEqual(self.cur.resolve("slope intercept form"), "alg_003")    # punctuation
+        self.assertEqual(self.cur.resolve("intercept form"), "alg_003")          # part of a title
+        self.assertEqual(self.cur.resolve("the chain rule"), "calc1_002")        # exact beats part
 
     def test_resolve_prefers_the_exact_title(self):
-        # Without its "≠" the second title reads the same as the first.
-        self.assertEqual(self.cur.resolve("Factoring Trinomials (Leading Coefficient 1)"), "alg_035")
-        self.assertEqual(self.cur.resolve("Factoring Trinomials (Leading Coefficient ≠ 1)"), "alg_036")
-        self.assertEqual(self.cur.resolve("the chain rule"), "calc1_011")
+        # Without its "\u2260" the second title reads the same as the first.
+        self.assertEqual(self.cur.resolve("Factoring Trinomials (Leading Coefficient 1)"), "alg_009")
+        self.assertEqual(self.cur.resolve("Factoring Trinomials (Leading Coefficient \u2260 1)"),
+                         "alg_004")
 
     def test_resolve_title_containing_a_colon(self):
-        self.assertEqual(self.cur.resolve("FTC Part 1: Derivatives of Integrals"), "calc1_027")
+        self.assertEqual(self.cur.resolve("FTC Part 1: Derivatives of Integrals"), "calc1_003")
 
     def test_resolve_with_domain_prefix(self):
-        self.assertEqual(self.cur.resolve("algebra: Slope of a Line"), "alg_020")
-        self.assertEqual(self.cur.resolve("Pre-Calculus: limits at infinity"), "precalc_024")
-        self.assertEqual(self.cur.resolve("multivariable calculus: chain rule"), "mvc_011")
+        self.assertEqual(self.cur.resolve("trigonometry: Applications"), "trig_001")
+        self.assertEqual(self.cur.resolve("Single-Variable Calculus: applications"), "calc1_001")
 
     def test_resolve_ambiguous_title_lists_candidates(self):
-        with self.assertRaises(EttaError) as caught:
-            self.cur.resolve("chain rule")
-        error = caught.exception
-        self.assertEqual(error.code, "E_AMBIGUOUS_CONCEPT")
-        self.assertIn("calc1_011", error.message)
-        self.assertIn("mvc_011", error.message)
-        self.assertIn("The Chain Rule for Multivariable Functions", error.message)
-        self.assertTrue(error.fix)
-
-    def test_resolve_ambiguous_message_is_capped(self):
-        with self.assertRaises(EttaError) as caught:
-            self.cur.resolve("of")
-        self.assertEqual(caught.exception.code, "E_AMBIGUOUS_CONCEPT")
-        self.assertIn("more", caught.exception.message)
-        self.assertLess(len(caught.exception.message), 1000)
+        for text in ("applications", "chain rule"):
+            with self.assertRaises(EttaError) as caught:
+                self.cur.resolve(text)
+            self.assertEqual(caught.exception.code, "E_AMBIGUOUS_CONCEPT")
+            self.assertTrue(caught.exception.fix)
+        self.assertIn("calc1_002", caught.exception.message)
+        self.assertIn("calc1_004", caught.exception.message)
+        self.assertIn("The Chain Rule for Multivariable Functions", caught.exception.message)
 
     def test_resolve_matches_whole_words_only(self):
-        # "vectors" must not pick up "Eigenvalues and Eigenvectors".
-        with self.assertRaises(EttaError) as caught:
-            self.cur.resolve("vectors")
-        self.assertNotIn("linalg_015", caught.exception.message)
+        # "vectors" is part of one title and must not pick up "Eigenvalues and Eigenvectors".
+        self.assertEqual(self.cur.resolve("vectors"), "trig_002")
+        self.assertEqual(self.cur.resolve("eigenvectors"), "calc1_005")
 
     def test_resolve_unknown(self):
         for text in ("zzzz", "", "   ", None, "alg_999", "nonsense: more nonsense"):
@@ -330,139 +324,215 @@ class ShippedCurriculum(unittest.TestCase):
     def test_resolve_unknown_suggests_near_matches(self):
         with self.assertRaises(EttaError) as caught:
             self.cur.resolve("eigen")            # not a whole word of any title
-        self.assertEqual(caught.exception.code, "E_UNKNOWN_CONCEPT")
-        self.assertIn("linalg_015", caught.exception.message)
+        self.assertIn("calc1_005", caught.exception.message)
 
     # --- search ---
 
     def test_search_titles(self):
-        hits = self.cur.search("SLOPE")
-        self.assertEqual([h["id"] for h in hits[:3]], ["alg_020", "alg_021", "alg_022"])
-        self.assertEqual(hits[0], {"id": "alg_020", "title": "Slope of a Line", "domain": "algebra"})
+        hits = self.cur.search("FACTORING")
+        self.assertEqual([h["id"] for h in hits], ["alg_009", "alg_004"])     # canonical order
+        self.assertEqual(self.cur.search("slope")[0],
+                         {"id": "alg_003", "title": "Slope-Intercept Form", "domain": "algebra"})
 
     def test_search_needs_every_word(self):
-        ids = [h["id"] for h in self.cur.search("rule chain")]
-        self.assertEqual(ids[:2], ["calc1_011", "mvc_011"])
+        self.assertEqual([h["id"] for h in self.cur.search("rule chain")], ["calc1_002", "calc1_004"])
 
     def test_search_title_hits_come_before_objective_hits(self):
-        hits = self.cur.search("discriminant")
-        self.assertTrue(hits)
-        position = {cid: n for n, cid in enumerate(self.cur.ids())}
-        in_title = [h for h in hits if "discriminant" in h["title"].lower()]
-        self.assertEqual(hits[:len(in_title)], in_title)
-        for hit in hits[len(in_title):]:
-            text = " ".join(self.cur.concept(hit["id"])["learning_objectives"]).lower()
-            self.assertIn("discriminant", text)
-        rest = [position[h["id"]] for h in hits[len(in_title):]]
-        self.assertEqual(rest, sorted(rest))
+        ids = [h["id"] for h in self.cur.search("applications")]
+        self.assertEqual(ids, ["trig_001", "calc1_001", "alg_002"])
 
     def test_search_objectives_only(self):
-        # No title mentions the y-intercept; alg_021's objectives do.
-        self.assertFalse([cid for cid in self.cur.ids()
-                          if "y-intercept" in self.cur.meta(cid)["title"].lower()])
-        self.assertIn("alg_021", [h["id"] for h in self.cur.search("y-intercept")])
+        self.assertEqual([h["id"] for h in self.cur.search("y-intercept")], ["alg_003"])
 
     def test_search_domain_and_limit(self):
         hits = self.cur.search("applications", domain="Trigonometry")
-        self.assertTrue(hits)
-        self.assertEqual(set(h["domain"] for h in hits), {"trigonometry"})
-        self.assertEqual(len(self.cur.search("of", limit=3)), 3)
-        self.assertEqual(len(self.cur.search("of")), 8)
-        self.assertEqual(self.cur.search("of", limit=0), [])
-        self.assertEqual(self.cur.search(""), [])
-        self.assertEqual(self.cur.search("?!"), [])
-        self.assertEqual(self.cur.search("qqqqzzzz"), [])
+        self.assertEqual([h["id"] for h in hits], ["trig_001"])
+        self.assertEqual(len(self.cur.search("applications", limit=1)), 1)
+        self.assertEqual(self.cur.search("applications", limit=0), [])
+        for text in ("", "?!", "qqqqzzzz"):
+            self.assertEqual(self.cur.search(text), [])
         with self.assertRaises(EttaError) as caught:
             self.cur.search("slope", domain="geometry")
         self.assertEqual(caught.exception.code, "E_UNKNOWN_DOMAIN")
 
-    # --- outline, domains, projects ---
-
-    def test_outline_whole_domain(self):
-        outline = self.cur.outline("algebra")
-        self.assertEqual(len(outline), 12)
-        self.assertEqual(outline[0]["module"], "alg_m01")
-        self.assertEqual(outline[0]["title"], "Numbers and Operations")
-        self.assertEqual(outline[0]["concepts"][0],
-                         {"id": "alg_001", "title": "Real Number System", "tier": 1})
-        listed = [c["id"] for module in outline for c in module["concepts"]]
-        self.assertEqual(listed, self.cur.domain_concepts("algebra"))
-
-    def test_outline_one_module(self):
-        by_number = self.cur.outline("Algebra", 3)
-        self.assertEqual(len(by_number), 1)
-        self.assertEqual(by_number[0]["module"], "alg_m03")
-        self.assertEqual([c["id"] for c in by_number[0]["concepts"]],
-                         ["alg_010", "alg_011", "alg_012", "alg_013", "alg_014"])
-        self.assertEqual(self.cur.outline("algebra", "03"), by_number)
-        self.assertEqual(self.cur.outline("algebra", "alg_m03"), by_number)
-
-    def test_outline_unknown(self):
-        with self.assertRaises(EttaError) as caught:
-            self.cur.outline("geometry")
-        self.assertEqual(caught.exception.code, "E_UNKNOWN_DOMAIN")
-        self.assertIn("algebra", caught.exception.fix)
-        for module in (13, 0, "trig_m01"):
-            with self.assertRaises(EttaError) as caught:
-                self.cur.outline("algebra", module)
-            self.assertEqual(caught.exception.code, "E_UNKNOWN_MODULE")
-
-    def test_resolve_domain(self):
-        self.assertEqual(self.cur.resolve_domain("precalculus"), "precalculus")
-        self.assertEqual(self.cur.resolve_domain("Pre-Calculus"), "precalculus")
-        self.assertEqual(self.cur.resolve_domain("single variable calculus"),
-                         "single_variable_calculus")
-        self.assertEqual(self.cur.resolve_domain("Thermodynamics and Statistical Mechanics"),
-                         "thermodynamics")
-        for text in ("calculus", "", None):
-            with self.assertRaises(EttaError):
-                self.cur.resolve_domain(text)
+    # --- projects, copies ---
 
     def test_projects(self):
-        projects = self.cur.projects()
-        self.assertEqual(projects["alg_proj_01"],
-                         {"d": "algebra", "t": "Derive the Quadratic Formula",
-                          "req": ["alg_045", "alg_048", "alg_049"]})
-        for pid, entry in projects.items():
-            self.assertTrue(entry["req"], pid)
-            for cid in entry["req"]:
-                self.assertTrue(self.cur.has(cid), "%s requires %s" % (pid, cid))
+        self.assertEqual(self.cur.projects(), {
+            "alg_proj_01": {"d": "algebra", "t": "Build a Model", "req": ["alg_003", "alg_004"]},
+            "calc1_proj_01": {"d": "single_variable_calculus", "t": "Rates",
+                              "req": ["calc1_002", "trig_002"]}})
 
     def test_project_record(self):
-        cur = curriculum.Curriculum()
+        cur = curriculum.Curriculum(self.data_dir)
         project = cur.project("alg_proj_01")
         self.assertEqual(cur.files_read, ["index.json", "algebra.json"])
-        self.assertEqual(set(project), {"id", "title", "domain", "description",
-                                        "required_concepts", "learning_objectives"})
-        self.assertEqual(project["domain"], "algebra")
-        self.assertEqual(project["required_concepts"], ["alg_045", "alg_048", "alg_049"])
-        self.assertTrue(project["description"].startswith("Starting from the general quadratic"))
-        self.assertEqual(len(project["learning_objectives"]), 3)
+        self.assertEqual(project, {"id": "alg_proj_01", "title": "Build a Model", "domain": "algebra",
+                                   "description": "Model a line",
+                                   "required_concepts": ["alg_003", "alg_004"],
+                                   "learning_objectives": ["Model", "Check"]})
+        for unknown in ("alg_proj_99", None):
+            with self.assertRaises(EttaError) as caught:
+                cur.project(unknown)
+            self.assertEqual(caught.exception.code, "E_UNKNOWN_PROJECT")
+
+    def test_returned_values_are_copies(self):
+        self.cur.ids().clear()
+        self.cur.prereqs("alg_004").clear()
+        self.cur.ancestors("alg_006").clear()
+        self.cur.dependents("alg_002").clear()
+        self.cur.closure("trigonometry").clear()
+        self.cur.meta("alg_004")["prerequisites"].clear()
+        self.cur.domains()[0]["modules"].clear()
+        self.cur.domains()[1]["prerequisites"].clear()
+        self.cur.projects().clear()
+        self.cur.concept("alg_002")["learning_objectives"].clear()
+        self.cur.outline("algebra")[0]["concepts"].clear()
+        self.assertEqual(self.cur.ids(), SMALL_IDS)
+        self.assertEqual(self.cur.prereqs("alg_004"), ["alg_009"])
+        self.assertEqual(len(self.cur.ancestors("alg_006")), 5)
+        self.assertEqual(len(self.cur.dependents("alg_002")), 3)
+        self.assertEqual(len(self.cur.closure("trigonometry")), 5)
+        self.assertEqual(len(self.cur.domains()[0]["modules"]), 3)
+        self.assertEqual(self.cur.domains()[1]["prerequisites"], ["algebra"])
+        self.assertEqual(len(self.cur.projects()), 2)
+        self.assertTrue(self.cur.concept("alg_002")["learning_objectives"])
+        self.assertEqual(len(self.cur.outline("algebra")[0]["concepts"]), 2)
+
+    def test_validate(self):
+        self.assertEqual(self.cur.validate(), [])
+
+
+class DataFolder(TempDirCase):
+    """Curriculum pointed at a damaged, older or partial data folder."""
+
+    def test_validate_reports_damage_instead_of_raising(self):
+        self.write_small()
+        path = os.path.join(self.data_dir, "trigonometry.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["modules"][0]["concepts"][1]["learning_objectives"] = []
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        problems = curriculum.Curriculum(self.data_dir).validate()
+        self.assertTrue(any("trig_002: learning_objectives is empty" in p for p in problems))
+
+        os.remove(path)
+        problems = curriculum.Curriculum(self.data_dir).validate()
+        self.assertEqual(len(problems), 1)
+        self.assertIn("trigonometry.json", problems[0])
+
+    def test_missing_or_broken_index(self):
         with self.assertRaises(EttaError) as caught:
-            cur.project("alg_proj_99")
-        self.assertEqual(caught.exception.code, "E_UNKNOWN_PROJECT")
+            curriculum.Curriculum(self.tmp)
+        self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
+        self.assertTrue(caught.exception.fix)
+        for text in ("{not json", '{"concepts": {}}', "[]",
+                     '{"concepts":{"alg_001":{"d":"algebra","mod":"x","t":"T","tier":1,"pre":[]}},'
+                     '"domains":[],"projects":{}}'):
+            with open(os.path.join(self.tmp, "index.json"), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            with self.assertRaises(EttaError) as caught:
+                curriculum.Curriculum(self.tmp)
+            self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA", text)
 
-    def test_default_is_a_cached_singleton(self):
-        self.assertIs(curriculum.default(), curriculum.default())
-        self.assertEqual(len(curriculum.default().ids()), 421)
+    def test_missing_domain_file(self):
+        cur = self.write_small()
+        os.remove(os.path.join(self.data_dir, "algebra.json"))
+        self.assertEqual(cur.meta("alg_001")["title"], "Real Numbers")   # index is enough
+        with self.assertRaises(EttaError) as caught:
+            cur.concept("alg_001")
+        self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
 
-    def test_placement_file_refers_to_real_ids(self):
-        with open(os.path.join(DATA, "placement.json"), encoding="utf-8") as fh:
-            placement = json.load(fh)
-        self.assertEqual([step["probe"] for step in placement["ladder"]],
-                         ["alg_010", "alg_025", "alg_042", "alg_051"])
-        self.assertEqual(placement["side"], [{"probe": "precalc_001", "min_rung": 3},
-                                             {"probe": "trig_007", "min_rung": 2}])
-        for step in placement["ladder"]:
-            self.assertTrue(self.cur.has(step["probe"]))
-            for module_id in step["seed_modules"]:
-                self.assertTrue(self.cur.module_concepts(module_id), module_id)
-        for side in placement["side"]:
-            self.assertTrue(self.cur.has(side["probe"]))
+    def test_an_index_written_before_kinds_still_loads(self):
+        # Part 1 data: no "k", no subject "prerequisites" or "capstone".
+        files = small_files()
+        for data in files:
+            del data["prerequisites"]
+            for module in data["modules"]:
+                for record in module["concepts"]:
+                    record.pop("kind", None)
+        cur = self.write_small(files)
+        index_path = os.path.join(self.data_dir, "index.json")
+        with open(index_path, encoding="utf-8") as handle:
+            index = json.load(handle)
+        for domain in index["domains"]:
+            del domain["prerequisites"], domain["capstone"]
+        with open(index_path, "w", encoding="utf-8") as handle:
+            json.dump(index, handle)
+        cur = curriculum.Curriculum(self.data_dir)
+        self.assertEqual(cur.kind("alg_006"), "concept")
+        self.assertIsNone(cur.capstone("algebra"))
+        self.assertEqual(cur.domain_prereqs("trigonometry"), [])
+        self.assertEqual(cur.meta("alg_001")["kind"], "concept")
 
+    def test_capstone_found_from_the_kinds_when_the_index_does_not_name_it(self):
+        self.write_small()
+        index_path = os.path.join(self.data_dir, "index.json")
+        with open(index_path, encoding="utf-8") as handle:
+            index = json.load(handle)
+        for domain in index["domains"]:
+            del domain["capstone"]
+        with open(index_path, "w", encoding="utf-8") as handle:
+            json.dump(index, handle)
+        self.assertEqual(curriculum.Curriculum(self.data_dir).capstone("algebra"), "alg_006")
+
+    def write_map(self, mapping):
+        folder = os.path.join(self.tmp, "data", curriculum.IMPORT_DIR)
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, curriculum.IMPORT_MAP_FILE)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(mapping if isinstance(mapping, str) else json.dumps(mapping))
+        return path
+
+    def test_import_map(self):
+        cur = self.write_small()
+        self.assertEqual(cur.import_map_path(),
+                         os.path.join(self.tmp, "data", "import", "etta_v1_map.json"))
+        with self.assertRaises(EttaError) as caught:
+            cur.import_map()                     # no map in this data folder
+        self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
+        self.assertEqual(cur.validate(), [])     # ... which is not a problem in itself
+
+        good = {"x_001": {"title": "T", "match": "same", "plugin_ids": ["alg_001"]},
+                "x_002": {"title": "U", "match": "covered", "plugin_ids": ["alg_003", "alg_004"]}}
+        self.write_map(good)
+        self.assertEqual(cur.import_map(), good)
+        self.assertEqual(cur.validate(), [])
+
+        self.write_map(dict(good, x_003={"title": "V", "match": "added", "plugin_ids": ["alg_404"]}))
+        self.assertEqual(cur.validate(), ["import map: row x_003 names alg_404, which is not a concept"])
+
+        for text in ("{oops", "[1, 2]"):
+            self.write_map(text)
+            with self.assertRaises(EttaError) as caught:
+                cur.import_map()
+            self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
+            self.assertEqual(len(cur.validate()), 1)
+
+    def test_import_map_problems(self):
+        known = set(SMALL_IDS).__contains__
+        self.assertEqual(curriculum.import_map_problems({}, known), [])
+        self.assertEqual(curriculum.import_map_problems(
+            {"a": {"match": "dropped", "plugin_ids": []}}, known), [])
+        text = " | ".join(curriculum.import_map_problems({
+            "a": {"match": "same", "plugin_ids": []},
+            "b": {"match": "maybe", "plugin_ids": ["alg_001"]},
+            "c": {"match": "same", "plugin_ids": "alg_001"},
+            "d": "row",
+            "e": {"match": "covered", "plugin_ids": ["alg_001", "zz_001"]}}, known))
+        self.assertIn("row a (same) names no concept", text)
+        self.assertIn("row b has match 'maybe'", text)
+        self.assertIn("row c: plugin_ids must be a list", text)
+        self.assertIn("row d is not an object", text)
+        self.assertIn("row e names zz_001, which is not a concept", text)
+        self.assertEqual(len(curriculum.import_map_problems([], known)), 1)
+
+
+# --- the rules check() enforces ------------------------------------------------------
 
 class Check(unittest.TestCase):
-    """The rules the build enforces, one damaged curriculum at a time."""
+    """The rules the build and `curriculum validate` enforce, one damage at a time."""
 
     def assert_problem(self, change, expected):
         problems = problems_after(change)
@@ -473,6 +543,23 @@ class Check(unittest.TestCase):
 
     def test_sound_curriculum_has_no_problems(self):
         self.assertEqual(problems_after(lambda files: None), [])
+
+    def test_index_carries_kinds_subjects_and_capstones(self):
+        index = curriculum.build_index(small_files())
+        self.assertEqual(index["concepts"]["alg_006"]["k"], "capstone")
+        self.assertEqual(index["concepts"]["trig_003"]["k"], "bridge")
+        self.assertNotIn("k", index["concepts"]["alg_001"])          # omitted when ordinary
+        self.assertEqual(set(index["concepts"]["alg_001"]), {"d", "mod", "t", "tier", "pre"})
+        self.assertEqual([d["capstone"] for d in index["domains"]], ["alg_006", None, None])
+        self.assertEqual(index["domains"][2]["prerequisites"], ["algebra", "trigonometry"])
+        self.assertEqual((index["curriculum_id"], index["version"]),
+                         (constants.CURRICULUM_ID, constants.CURRICULUM_VERSION))
+
+    def test_files_without_subject_prerequisites_are_still_sound(self):
+        def change(files):
+            for data in files:
+                del data["prerequisites"]
+        self.assertEqual(problems_after(change), [])
 
     def test_bad_concept_id(self):
         for bad in ("Alg_001", "alg_01", "alg-001", "a_001", "algebraic1_001", "1alg_001", 7):
@@ -492,6 +579,11 @@ class Check(unittest.TestCase):
                     self.first(files)[field] = empty
                 self.assert_problem(change, "alg_001: %s is empty" % field)
 
+    def test_empty_title(self):
+        def change(files):
+            self.first(files)["title"] = "  "
+        self.assert_problem(change, "alg_001: title is empty")
+
     def test_tier_out_of_range(self):
         for tier in (0, 6, -1, 2.5, "2", None, True):
             def change(files, tier=tier):
@@ -506,8 +598,7 @@ class Check(unittest.TestCase):
     def test_cycle(self):
         def change(files):
             self.first(files)["prerequisites"] = ["alg_003"]
-        problems = problems_after(change)
-        cycle = [p for p in problems if "cycle" in p]
+        cycle = [p for p in problems_after(change) if "cycle" in p]
         self.assertEqual(len(cycle), 1)
         for cid in ("alg_001", "alg_002", "alg_003"):
             self.assertIn(cid, cycle[0])
@@ -516,6 +607,33 @@ class Check(unittest.TestCase):
         def change(files):
             self.first(files)["prerequisites"] = ["alg_001"]
         self.assert_problem(change, "cycle")
+
+    def test_kind_values(self):
+        for bad in ("topic", "concept", "Capstone", "", 1, ["bridge"]):
+            def change(files, bad=bad):
+                self.first(files)["kind"] = bad
+            self.assert_problem(change, 'alg_001: kind %r is not "bridge" or "capstone"' % (bad,))
+
+        def null(files):
+            self.first(files)["kind"] = None       # same as leaving it out
+        self.assertEqual(problems_after(null), [])
+
+    def test_at_most_one_capstone_per_subject(self):
+        def change(files):
+            self.first(files)["kind"] = "capstone"
+        problems = problems_after(change)
+        self.assertIn("algebra has 2 capstones (alg_001, alg_006); a subject has at most one", problems)
+
+        def other_subjects(files):
+            files[1]["modules"][0]["concepts"][2]["kind"] = "capstone"
+            files[2]["modules"][0]["concepts"][4]["kind"] = "capstone"
+        self.assertEqual(problems_after(other_subjects), [])     # one each is fine
+
+    def test_nothing_depends_on_a_capstone(self):
+        def change(files):
+            files[2]["modules"][0]["concepts"][4]["prerequisites"].append("alg_006")
+        self.assert_problem(change, "calc1_005: prerequisite alg_006 is a capstone; "
+                                    "nothing may depend on a capstone")
 
     def test_project_problems(self):
         def unknown(files):
@@ -531,7 +649,7 @@ class Check(unittest.TestCase):
         self.assert_problem(none_required, "requires no concepts")
 
         def duplicate(files):
-            files[1]["projects"].append(copy.deepcopy(files[0]["projects"][0]))
+            files[1]["projects"].append(dict(files[0]["projects"][0]))
         self.assert_problem(duplicate, "duplicate project id")
 
     def test_module_problems(self):
@@ -541,11 +659,19 @@ class Check(unittest.TestCase):
 
         def duplicate(files):
             files[1]["modules"][0]["id"] = "alg_m01"
-        self.assert_problem(duplicate, "duplicate module id")
+        self.assert_problem(duplicate, "duplicate module id: alg_m01")
 
-        def out_of_order(files):
+        def same_order(files):
             files[0]["modules"][1]["order"] = 1
-        self.assert_problem(out_of_order, "module order")
+        self.assert_problem(same_order, "alg_m02: module order 1 must be larger than 1 (alg_m01")
+
+        def listed_out_of_order(files):
+            files[0]["modules"].reverse()
+        self.assert_problem(listed_out_of_order, "list the modules in increasing order")
+
+        def not_a_number(files):
+            files[0]["modules"][0]["order"] = "1"
+        self.assert_problem(not_a_number, "alg_m01: module order '1' must be a whole number")
 
     def test_domain_problems(self):
         def unknown(files):
@@ -556,13 +682,31 @@ class Check(unittest.TestCase):
             files.reverse()
         self.assert_problem(out_of_order, "out of order")
 
+    def test_subject_prerequisites(self):
+        def change(files, value, index=1):
+            files[index]["prerequisites"] = value
+        cases = [
+            (["algebra", "algebra"], "trigonometry: prerequisite subject algebra is listed twice"),
+            (["geometry"], "trigonometry: prerequisite subject 'geometry' is not a subject"),
+            (["trigonometry"], "trigonometry: prerequisite subject trigonometry does not come before it"),
+            (["single_variable_calculus"], "prerequisite subject single_variable_calculus does not come"),
+            ("algebra", "trigonometry: prerequisites must be a list of subject names"),
+            ([["algebra"]], "trigonometry: prerequisites must be a list of subject names"),
+        ]
+        for value, expected in cases:
+            self.assert_problem(lambda files, value=value: change(files, value), expected)
+
     def test_stale_index_is_reported(self):
-        files = tiny_files()
-        index = curriculum.build_index(files)
-        index["concepts"]["alg_003"]["pre"] = []
-        self.assertEqual(curriculum.check(index, files),
-                         ["index.json does not match the domain files; "
-                          "rebuild it with tools/build_curriculum.py"])
+        files = small_files()
+        for damage in (lambda index: index["concepts"]["alg_004"].update(pre=[]),
+                       lambda index: index["concepts"]["alg_006"].pop("k"),
+                       lambda index: index["domains"][0].update(capstone=None),
+                       lambda index: index["domains"][1].update(prerequisites=[])):
+            index = curriculum.build_index(files)
+            damage(index)
+            self.assertEqual(curriculum.check(index, files),
+                             ["index.json does not match the domain files; "
+                              "rebuild it with tools/build_curriculum.py"])
 
     def test_cycle_members(self):
         graph = {"a": {"prerequisites": []}, "b": {"prerequisites": ["a", "d"]},
@@ -571,256 +715,200 @@ class Check(unittest.TestCase):
         self.assertEqual(curriculum._cycle_members(graph), ["b", "c", "d"])
 
 
-class TinyCurriculum(TempDirCase):
-    """Curriculum pointed at another data folder, incl. titles shared by two domains."""
+# --- the shipped curriculum: properties, never counts or titles ----------------------
 
-    def test_loads_and_validates(self):
-        cur = self.write_tiny()
-        self.assertEqual(cur.ids(), ["alg_001", "alg_002", "alg_003", "trig_001", "trig_002"])
-        self.assertEqual(cur.validate(), [])
-        self.assertEqual(cur.ancestors("trig_002"), ["alg_001", "alg_002", "trig_001"])
-        self.assertEqual(cur.dependents("alg_002"), ["alg_003", "trig_001"])
-        self.assertEqual(cur.closure("trigonometry"),
-                         {"alg_001", "alg_002", "trig_001", "trig_002"})
-        self.assertEqual(cur.domain_rank("trig_001"), 2)
-
-    def test_same_title_in_two_domains_is_ambiguous(self):
-        cur = self.write_tiny()
-        with self.assertRaises(EttaError) as caught:
-            cur.resolve("applications")
-        self.assertEqual(caught.exception.code, "E_AMBIGUOUS_CONCEPT")
-        self.assertIn("alg_002", caught.exception.message)
-        self.assertIn("trig_001", caught.exception.message)
-        self.assertEqual(cur.resolve("trigonometry: Applications"), "trig_001")
-        self.assertEqual(cur.resolve("Algebra: applications"), "alg_002")
-        self.assertEqual(cur.resolve("unit circle"), "trig_002")
-
-    def test_validate_reports_damage_instead_of_raising(self):
-        self.write_tiny()
-        path = os.path.join(self.tmp, "trigonometry.json")
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        data["modules"][0]["concepts"][1]["learning_objectives"] = []
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        problems = curriculum.Curriculum(self.tmp).validate()
-        self.assertTrue(any("trig_002: learning_objectives is empty" in p for p in problems))
-
-        os.remove(path)
-        problems = curriculum.Curriculum(self.tmp).validate()
-        self.assertEqual(len(problems), 1)
-        self.assertIn("trigonometry.json", problems[0])
-
-    def test_missing_or_broken_index(self):
-        with self.assertRaises(EttaError) as caught:
-            curriculum.Curriculum(self.tmp)
-        self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
-        self.assertTrue(caught.exception.fix)
-        for text in ("{not json", '{"concepts": {}}', "[]",
-                     '{"concepts":{"alg_001":{"d":"algebra","mod":"x","t":"T","tier":1,"pre":[]}},'
-                     '"domains":[],"projects":{}}'):
-            with open(os.path.join(self.tmp, "index.json"), "w", encoding="utf-8") as fh:
-                fh.write(text)
-            with self.assertRaises(EttaError) as caught:
-                curriculum.Curriculum(self.tmp)
-            self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA", text)
-
-    def test_missing_domain_file(self):
-        cur = self.write_tiny()
-        os.remove(os.path.join(self.tmp, "algebra.json"))
-        self.assertEqual(cur.meta("alg_001")["title"], "Numbers")   # index is enough
-        with self.assertRaises(EttaError) as caught:
-            cur.concept("alg_001")
-        self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
-
-
-class BuildTool(TempDirCase):
+class ShippedCurriculum(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tool = load_build_tool()
+        cls.cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))
+        cls.ids = cls.cur.ids()
+        with open(os.path.join(_paths.DATA_DIR, "curriculum", "index.json"), encoding="utf-8") as fh:
+            cls.index = json.load(fh)
 
-    def source_dir(self, change=None):
-        """A 12-domain source folder in the older app's layout: one concept per
-        domain, chained in order, with source-only fields the build must drop."""
-        src = os.path.join(self.tmp, "src")
-        os.makedirs(src)
-        previous = None
-        for n, name in enumerate(constants.DOMAIN_ORDER):
-            cid = "d%02d_001" % n
-            data = {"domain": name, "display_name": name.title(), "phase": 1,
-                    "description": "About " + name, "prerequisites": ["dropped"],
-                    "modules": [
-                        {"id": "d%02d_m02" % n, "title": "Second", "order": 2, "concepts": []},
-                        {"id": "d%02d_m01" % n, "title": "First", "order": 1, "extra": True,
-                         "concepts": [dict(concept(cid, "Topic θ %d" % n, [previous] if previous else []),
-                                           notes="dropped")]}],
-                    "projects": [{"id": "d%02d_proj_01" % n, "title": "P", "description": "D",
-                                  "required_concepts": [cid], "learning_objectives": ["L"]}]}
-            if change:
-                change(name, data)
-            with open(os.path.join(src, name + ".json"), "w", encoding="utf-8") as fh:
-                json.dump(data, fh)
-            previous = cid
-        with open(os.path.join(src, "curriculum.json"), "w", encoding="utf-8") as fh:
-            fh.write("this summary file is ignored")
-        return src
+    def test_validate_is_clean(self):
+        self.assertEqual(self.cur.validate(), [])
 
-    def test_build_writes_a_loadable_curriculum(self):
-        out = os.path.join(self.tmp, "data", "curriculum")
-        placement = copy.deepcopy(self.tool.PLACEMENT)
-        self.tool.PLACEMENT = {"ladder": [{"probe": "d00_001", "seed_modules": ["d00_m01"]}],
-                               "side": [{"probe": "d0%d_001" % n, "min_rung": 1} for n in range(1, 6)]}
-        try:
-            written = self.tool.build(self.source_dir(), out)
-        finally:
-            self.tool.PLACEMENT = placement
-        self.assertEqual(sorted(os.listdir(out)),
-                         sorted([name + ".json" for name in constants.DOMAIN_ORDER] + ["index.json"]))
-        self.assertTrue(os.path.isfile(os.path.join(self.tmp, "data", "placement.json")))
-        self.assertEqual(len(written), 14)
-        for path, size in written.items():
-            self.assertEqual(os.path.getsize(path), size)
+    def test_data_says_which_curriculum_it_is(self):
+        self.assertEqual((self.cur.curriculum_id, self.cur.version),
+                         (constants.CURRICULUM_ID, constants.CURRICULUM_VERSION))
 
-        cur = curriculum.Curriculum(out)
-        self.assertEqual(cur.validate(), [])
-        self.assertEqual(len(cur.ids()), 12)
-        self.assertEqual(len(cur.ancestors("d11_001")), 11)
-        self.assertEqual(cur.concept("d03_001")["title"], "Topic θ 3")
+    def test_index_header_and_shape(self):
+        self.assertEqual(set(self.index), {"curriculum_id", "version", "domains", "concepts", "projects"})
+        self.assertEqual(self.index["curriculum_id"], constants.CURRICULUM_ID)
+        self.assertEqual(self.index["version"], constants.CURRICULUM_VERSION)
+        for cid, entry in self.index["concepts"].items():
+            self.assertTrue({"d", "mod", "t", "tier", "pre"} <= set(entry) <= {"d", "mod", "t", "tier",
+                                                                               "pre", "k"}, cid)
+            if "k" in entry:
+                self.assertIn(entry["k"], ("bridge", "capstone"), cid)
+        for domain in self.index["domains"]:
+            self.assertEqual(set(domain), {"domain", "display_name", "phase", "rank", "n_concepts",
+                                           "prerequisites", "capstone", "modules"})
+        for pid, entry in self.index["projects"].items():
+            self.assertEqual(set(entry), {"d", "t", "req"}, pid)
 
-        with open(os.path.join(out, "algebra.json"), encoding="utf-8") as fh:
-            text = fh.read()
-        self.assertNotIn(": ", text.replace("About ", ""))        # minified
-        self.assertIn("θ", text)                                   # not \u-escaped
-        data = json.loads(text)
-        self.assertEqual(list(data), ["domain", "display_name", "phase", "description",
-                                      "modules", "projects"])
-        self.assertEqual([m["id"] for m in data["modules"]], ["d00_m01", "d00_m02"])  # by order
-        self.assertEqual(list(data["modules"][0]), ["id", "title", "order", "concepts"])
-        self.assertEqual(list(data["modules"][0]["concepts"][0]),
-                         ["id", "title", "prerequisites", "learning_objectives",
-                          "error_patterns", "difficulty_tier"])
-        self.assertEqual(list(data["projects"][0]),
-                         ["id", "title", "description", "required_concepts", "learning_objectives"])
+    def test_counts_agree_with_each_other(self):
+        self.assertTrue(self.ids)
+        self.assertEqual(len(set(self.ids)), len(self.ids))
+        domains = self.cur.domains()
+        self.assertEqual([d["domain"] for d in domains], list(constants.DOMAIN_ORDER))
+        self.assertEqual([d["rank"] for d in domains], list(range(1, len(constants.DOMAIN_ORDER) + 1)))
+        self.assertEqual(sum(d["n_concepts"] for d in domains), len(self.ids))
+        for d in domains:
+            self.assertEqual(sum(m["n"] for m in d["modules"]), d["n_concepts"])
+            self.assertEqual(len(self.cur.domain_concepts(d["domain"])), d["n_concepts"])
+            for m in d["modules"]:
+                self.assertEqual(len(self.cur.module_concepts(m["id"])), m["n"])
+                self.assertTrue(m["n"], m["id"])
 
-    def assert_build_fails(self, change, expected):
-        out = os.path.join(self.tmp, "out", "curriculum")
-        with self.assertRaises(self.tool.BuildError) as caught:
-            self.tool.build(self.source_dir(change), out)
-        self.assertTrue(any(expected in p for p in caught.exception.problems),
-                        caught.exception.problems)
-        self.assertFalse(os.path.exists(os.path.dirname(out)), "a failed build wrote files")
+    def test_every_id_matches_its_pattern(self):
+        for cid in self.ids:
+            self.assertRegex(cid, r"^[a-z][a-z0-9]{1,7}_[0-9]{3}$")
+        for pid in self.cur.projects():
+            self.assertRegex(pid, r"^[a-z][a-z0-9]{1,7}_proj_[0-9]{2}$")
 
-    def test_build_fails_on_invalid_curriculum(self):
-        def change(name, data):
-            if name == "algebra":
-                data["modules"][1]["concepts"][0]["difficulty_tier"] = 9
-        self.assert_build_fails(change, "difficulty_tier")
+    def test_canonical_order_is_domain_then_module_then_file_order(self):
+        expected = []
+        for d in self.cur.domains():
+            orders = [m["order"] for m in d["modules"]]
+            self.assertEqual(orders, sorted(set(orders)), d["domain"])
+            for m in d["modules"]:
+                expected.extend(self.cur.module_concepts(m["id"]))
+        self.assertEqual(self.ids, expected)
+        ranks = [self.cur.domain_rank(cid) for cid in self.ids]
+        self.assertEqual(ranks, sorted(ranks))
 
-    def test_build_fails_on_missing_field(self):
-        def change(name, data):
-            if name == "trigonometry":
-                del data["modules"][1]["concepts"][0]["error_patterns"]
-        self.assert_build_fails(change, "missing error_patterns")
+    def test_position_is_the_place_in_canonical_order(self):
+        self.assertEqual([self.cur.position(cid) for cid in self.ids], list(range(len(self.ids))))
+        self.assertEqual(self.cur.position("zz_999"), len(self.ids))
 
-    def test_build_fails_on_value_of_the_wrong_kind(self):
-        def change(name, data):
-            if name == "algebra":
-                data["modules"][1]["concepts"][0]["id"] = ["alg_001"]
-        self.assert_build_fails(change, "wrong kind")
+    def test_canonical_order_has_no_forward_prerequisite(self):
+        # The whole curriculum taken in order never asks for something not yet met.
+        seen = set()
+        for cid in self.ids:
+            for pre in self.cur.prereqs(cid):
+                self.assertIn(pre, seen, "%s lists %s, which comes after it" % (cid, pre))
+            seen.add(cid)
 
-    def test_build_fails_on_wrong_domain_name(self):
-        def change(name, data):
-            if name == "precalculus":
-                data["domain"] = "algebra"
-        self.assert_build_fails(change, "precalculus.json says its domain is")
+    def test_ancestors_are_transitive_ordered_and_exclude_self(self):
+        for cid in self.ids:
+            found = self.cur.ancestors(cid)
+            self.assertNotIn(cid, found)
+            self.assertEqual(found, sorted(found, key=self.cur.position))
+            expected = set()
+            for pre in self.cur.prereqs(cid):
+                expected.add(pre)
+                expected.update(self.cur.ancestors(pre))
+            self.assertEqual(set(found), expected, cid)
 
-    def test_build_fails_when_placement_ids_are_unknown(self):
-        # The real ladder (alg_010, ...) does not exist in this synthetic source.
-        self.assert_build_fails(None, "placement: probe alg_010 is not a concept")
+    def test_dependents_mirror_prereqs(self):
+        for cid in self.ids:
+            for dependent in self.cur.dependents(cid):
+                self.assertIn(cid, self.cur.prereqs(dependent))
+            for pre in self.cur.prereqs(cid):
+                self.assertIn(cid, self.cur.dependents(pre))
 
-    def test_build_fails_on_missing_source_file(self):
-        src = self.source_dir()
-        os.remove(os.path.join(src, "astrophysics.json"))
-        with self.assertRaises(self.tool.BuildError) as caught:
-            self.tool.build(src, os.path.join(self.tmp, "out"))
-        self.assertIn("astrophysics.json", caught.exception.problems[0])
+    def test_closure_is_closed_under_prerequisites(self):
+        for domain in constants.DOMAIN_ORDER:
+            members = self.cur.closure(domain)
+            self.assertTrue(set(self.cur.domain_concepts(domain)) <= members)
+            for cid in members:
+                self.assertTrue(set(self.cur.prereqs(cid)) <= members, cid)
+        self.assertEqual(self.cur.closure(constants.DOMAIN_ORDER[0]),
+                         set(self.cur.domain_concepts(constants.DOMAIN_ORDER[0])))
 
-    def test_placement_problems(self):
-        index = curriculum.build_index(tiny_files())
-        good = {"ladder": [{"probe": "alg_001", "seed_modules": ["alg_m01"]},
-                           {"probe": "alg_002", "seed_modules": ["alg_m02"]}],
-                "side": [{"probe": "alg_003", "min_rung": 2}, {"probe": "trig_001", "min_rung": 1},
-                         {"probe": "trig_002", "min_rung": 1}]}
-        only_count = self.tool.placement_problems(good, index)
-        self.assertEqual(len(only_count), 1)        # five probes here, a placement quiz has six
-        self.assertIn("6 questions", only_count[0])
+    def test_kinds_and_capstones(self):
+        capstones = {}
+        for cid in self.ids:
+            kind = self.cur.kind(cid)
+            self.assertIn(kind, ("concept", "bridge", "capstone"))
+            self.assertEqual(self.cur.meta(cid)["kind"], kind)
+            if kind == "capstone":
+                capstones.setdefault(self.cur.domain(cid), []).append(cid)
+                self.assertEqual(self.cur.dependents(cid), [], "%s is a capstone" % cid)
+        for domain in constants.DOMAIN_ORDER:
+            found = capstones.get(domain, [])
+            self.assertLessEqual(len(found), 1, domain)
+            self.assertEqual(self.cur.capstone(domain), found[0] if found else None)
+        for domain in constants.DOMAIN_ORDER:
+            for module in self.cur.outline(domain):
+                for row in module["concepts"]:
+                    self.assertEqual(row["kind"], self.cur.kind(row["id"]))
 
-        bad = copy.deepcopy(good)
-        bad["ladder"][0]["probe"] = "alg_404"
-        bad["ladder"][1]["seed_modules"] = ["alg_m09"]
-        bad["side"][0]["min_rung"] = 3
-        bad["side"][1]["probe"] = "trig_002"
-        text = " | ".join(self.tool.placement_problems(bad, index))
-        self.assertIn("probe alg_404 is not a concept", text)
-        self.assertIn("seed module alg_m09 does not exist", text)
-        self.assertIn("min_rung of alg_003", text)
-        self.assertIn("listed twice", text)
+    def test_subjects_build_only_on_earlier_subjects(self):
+        for entry in self.cur.domains():
+            prereqs = self.cur.domain_prereqs(entry["domain"])
+            self.assertEqual(prereqs, entry["prerequisites"])
+            self.assertEqual(len(set(prereqs)), len(prereqs))
+            for other in prereqs:
+                self.assertLess(self.cur.domain_rank(other), entry["rank"], entry["domain"])
 
-    def test_shipped_placement_fits_the_shipped_curriculum(self):
-        with open(os.path.join(DATA, "curriculum", "index.json"), encoding="utf-8") as fh:
-            index = json.load(fh)
-        with open(os.path.join(DATA, "placement.json"), encoding="utf-8") as fh:
-            placement = json.load(fh)
-        self.assertEqual(placement, self.tool.PLACEMENT)
-        self.assertEqual(self.tool.placement_problems(placement, index), [])
+    def test_every_concept_has_authored_text(self):
+        for cid in self.ids:
+            record = self.cur.concept(cid)
+            self.assertTrue(record["title"].strip(), cid)
+            self.assertTrue(record["learning_objectives"], cid)
+            self.assertTrue(record["error_patterns"], cid)
+            self.assertIn(record["tier"], (1, 2, 3, 4, 5))
 
-    def test_main_reports_failure(self):
-        src = self.source_dir()
-        errors = io.StringIO()
-        with contextlib.redirect_stderr(errors):
-            code = self.tool.main(["--src", src, "--out", os.path.join(self.tmp, "o", "c")])
-        self.assertEqual(code, 1)
-        self.assertIn("nothing was written", errors.getvalue())
-        self.assertIn("placement: probe alg_010 is not a concept", errors.getvalue())
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "o")))
+    def test_concept_opens_only_its_domain_file(self):
+        cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))
+        first, last = self.ids[0], self.ids[-1]
+        cur.concept(first)
+        cur.concept(cur.domain_concepts(cur.domain(first))[-1])
+        cur.concept(last)
+        self.assertEqual(cur.files_read, ["index.json", cur.domain(first) + ".json",
+                                          cur.domain(last) + ".json"])
 
-    @unittest.skipUnless(os.path.isdir(OLD_APP_CURRICULUM), "older app's curriculum not present")
-    def test_shipped_data_is_exactly_what_the_build_produces(self):
-        out = os.path.join(self.tmp, "data", "curriculum")
-        report = io.StringIO()
-        with contextlib.redirect_stdout(report):
-            self.assertEqual(self.tool.main(["--src", OLD_APP_CURRICULUM, "--out", out]), 0)
-        self.assertIn("421 concepts, 38 projects, 12 domains", report.getvalue())
-        fresh = os.path.join(self.tmp, "data")
-        for relative in ["placement.json"] + [os.path.join("curriculum", name)
-                                              for name in sorted(os.listdir(out))]:
-            with open(os.path.join(fresh, relative), "rb") as fh:
-                built = fh.read()
-            with open(os.path.join(DATA, relative), "rb") as fh:
-                shipped = fh.read()
-            self.assertEqual(built, shipped, relative)
-        self.assertEqual(sorted(os.listdir(out)), sorted(os.listdir(os.path.join(DATA, "curriculum"))))
+    def test_every_concept_resolves_by_id_and_by_title(self):
+        titles = {}
+        for cid in self.ids:
+            titles.setdefault(self.cur.meta(cid)["title"].lower(), []).append(cid)
+        for cid in self.ids:
+            self.assertEqual(self.cur.resolve(cid.upper()), cid)
+            title = self.cur.meta(cid)["title"]
+            if len(titles[title.lower()]) == 1:
+                self.assertEqual(self.cur.resolve(title), cid, title)
+            else:
+                with self.assertRaises(EttaError) as caught:
+                    self.cur.resolve(title)
+                self.assertIn(cid, caught.exception.message)
 
-    @unittest.skipUnless(os.path.isdir(OLD_APP_CURRICULUM), "older app's curriculum not present")
-    def test_nothing_authored_was_lost(self):
-        cur = curriculum.Curriculum()
-        for name in constants.DOMAIN_ORDER:
-            with open(os.path.join(OLD_APP_CURRICULUM, name + ".json"), encoding="utf-8") as fh:
-                source = json.load(fh)
-            for module in source["modules"]:
-                for original in module["concepts"]:
-                    ours = cur.concept(original["id"])
-                    self.assertEqual(ours["title"], original["title"])
-                    self.assertEqual(ours["prerequisites"], original["prerequisites"])
-                    self.assertEqual(ours["learning_objectives"], original["learning_objectives"])
-                    self.assertEqual(ours["error_patterns"], original["error_patterns"])
-                    self.assertEqual(ours["tier"], original["difficulty_tier"])
-                    self.assertEqual(ours["module"], module["id"])
-                    self.assertEqual(ours["domain"], name)
-            for original in source["projects"]:
-                ours = cur.project(original["id"])
-                for field in ("title", "description", "required_concepts", "learning_objectives"):
-                    self.assertEqual(ours[field], original[field])
+    def test_ambiguous_message_is_capped(self):
+        counts = {}
+        for cid in self.ids:
+            for word in set(curriculum._words(self.cur.meta(cid)["title"])):
+                counts[word] = counts.get(word, 0) + 1
+        common = [w for w, n in counts.items() if n > curriculum.CANDIDATES_LISTED + 2]
+        if not common:
+            self.skipTest("no title word is common enough")
+        with self.assertRaises(EttaError) as caught:
+            self.cur.resolve(common[0])
+        self.assertEqual(caught.exception.code, "E_AMBIGUOUS_CONCEPT")
+        self.assertIn("more", caught.exception.message)
+        self.assertLess(len(caught.exception.message), 1200)
+
+    def test_search_finds_every_concept_by_its_title(self):
+        for cid in self.ids:
+            meta = self.cur.meta(cid)
+            hits = self.cur.search(meta["title"], domain=meta["domain"], limit=len(self.ids))
+            self.assertIn(cid, [hit["id"] for hit in hits], meta["title"])
+
+    def test_projects_require_known_concepts(self):
+        projects = self.cur.projects()
+        self.assertTrue(projects)
+        for pid, entry in projects.items():
+            self.assertTrue(entry["req"], pid)
+            for cid in entry["req"]:
+                self.assertTrue(self.cur.has(cid), "%s requires %s" % (pid, cid))
+            record = self.cur.project(pid)
+            self.assertEqual((record["domain"], record["title"], record["required_concepts"]),
+                             (entry["d"], entry["t"], entry["req"]))
+            self.assertTrue(record["description"] and record["learning_objectives"], pid)
+
+    def test_default_is_a_cached_singleton(self):
+        self.assertIs(curriculum.default(), curriculum.default())
+        self.assertEqual(curriculum.default().ids(), self.ids)
 
 
 if __name__ == "__main__":

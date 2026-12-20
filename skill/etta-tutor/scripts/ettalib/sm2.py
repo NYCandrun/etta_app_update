@@ -13,6 +13,7 @@ import math
 
 from . import clock
 from . import constants as C
+from . import mastery as mastery_calc
 
 QUALITIES = ("failed", "hard", "good", "easy")
 
@@ -75,8 +76,15 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
     """One schedule update for a recorded quiz under the etta2 profile.
 
     `felt` is the learner's own report ("hard", "ok" or None). `mastery_after`
-    is the concept's mastery including this quiz.
-    Returns (fields to write onto the concept row, quality).
+    is the concept's mastery including this quiz; `row` is the concept as it
+    stood before the quiz. Returns (fields to write onto the concept row, quality).
+
+    Rules, in order: the quality from the fraction right (and `felt`); the
+    app's SM-2 table, or half the interval for a near miss; back tomorrow while
+    mastery is under the gate; the expert rule (a passed quiz on a concept
+    quizzed before, leaving mastery at EXPERT_MASTERY or more, waits at least
+    EXPERT_MIN_INTERVAL_DAYS); and last the same-day guard, so a second quiz on
+    one day never pushes the next review further out.
     """
     if n_total <= 0:
         raise ValueError("a quiz needs at least one question")
@@ -103,9 +111,15 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
     else:
         ease, interval = apply(quality, old_ease, old_interval)
 
-    if mastery_after < C.GATE:
+    if not mastery_calc.at_gate(mastery_after):
         # Not yet held, so it returns tomorrow for a short review.
         interval = C.INTERVAL_MIN
+
+    if (passed and row.get("attempts", 0) >= 1
+            and mastery_calc.round_mastery(mastery_after) >= C.EXPERT_MASTERY):
+        # The older app's expert rule, made honest: a concept this solid is not
+        # skipped, but its next review is pushed out at least this far.
+        interval = min(C.INTERVAL_MAX, max(interval, C.EXPERT_MIN_INTERVAL_DAYS))
 
     if row.get("last_attempt") == today_text:
         # A second quiz on the same day is cramming, not spaced recall: it may

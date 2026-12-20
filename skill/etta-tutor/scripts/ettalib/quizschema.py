@@ -3,34 +3,52 @@
 Port of the desktop app's `ai/quiz_schema.rs` (repair what has an obvious fix,
 reject the rest, never silently zero a question) plus authoring checks that
 matter for mastery: question counts per quiz kind, at least one transfer
-question, and answers the checker can actually compare.
+question, answers the checker can actually compare, figures that can be drawn,
+and, on sheets that cover several concepts, questions that match the plan.
 
 `validate` returns the canonical questions (ids q1..qN, with the answer key).
 `redact` is the only view of them that may be shown to the learner.
 """
 
 import collections
+import copy
 import hashlib
 import json
 import re
 
-from . import constants, mathq
+from . import chart, constants, mathq
 from .errors import EttaError
 
 QUESTION_TYPES = ("multiple_choice", "fill_in_blank", "free_response")
 FREE_TEXT_ALIASES = ("short_answer", "open_ended", "essay")  # repaired to free_response
 DEFAULT_RUBRIC = "Grade for correctness and completeness."
 KINDS_NEEDING_TRANSFER = ("standard", "review", "testout")
+# Kinds whose every question names the concept it tests ("concept_id").
+KINDS_WITH_CONCEPTS = ("placement", "mixed", "milestone")
+# Sheets that cover several planned concepts, with the questions each one gets:
+# the kind's per-concept target from constants, one either side of it.
+PER_CONCEPT_TARGET = {"mixed": constants.MIXED_QUESTIONS_PER_CONCEPT,
+                      "milestone": constants.MILESTONE_QUESTIONS_PER_CONCEPT}
+PER_CONCEPT_SLACK = 1
+# Curriculum phases of the physics subjects, where answers are measured
+# quantities and a numeric blank should say how close is close enough (SPEC-2 3.2).
+MEASURED_PHASES = (3, 4)
 USUAL_OPTION_COUNT = 4
+PUBLIC_KEYS = ("id", "type", "prompt", "options", "figure")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
 
 
-def validate(raw, kind, expect_concepts=None):
+def validate(raw, kind, expect_concepts=None, phase_of=None):
     """Check and repair a quiz. Returns (canonical questions, warnings).
 
     `raw` is the parsed quiz file: a list of questions or {"questions": [...]}
     (JSON text is accepted too). Raises EttaError E_BAD_QUIZ listing every
     problem found, so the quiz can be fixed in one pass.
+
+    `expect_concepts`: for placement, the probe ids (one question each); for a
+    mixed or milestone sheet, the planned concept ids. `phase_of(concept_id)`
+    gives the curriculum phase a question belongs to (concept_id is None on a
+    quiz about one concept); it is only used for authoring warnings.
     """
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
@@ -40,7 +58,7 @@ def validate(raw, kind, expect_concepts=None):
     if items is not None:
         for number, item in enumerate(items, start=1):
             qid = "q%d" % number
-            question, found, noticed = _repair_question(item, qid, kind)
+            question, found, noticed = _repair_question(item, qid, kind, phase_of)
             problems.extend("%s: %s" % (qid, text) for text in found)
             warnings.extend("%s: %s" % (qid, text) for text in noticed)
             if not found:
@@ -55,22 +73,35 @@ def validate(raw, kind, expect_concepts=None):
 
 
 def redact(questions):
-    """Learner-safe view: id, type, prompt and option id/text. Nothing from the key."""
+    """Learner-safe view: id, type, prompt, option id/text, and the drawn figure
+    ({"path", "table"}) once `quiz new` has added one. Nothing from the key."""
     safe = []
     for question in questions:
         item = {"id": question["id"], "type": question["type"], "prompt": question["prompt"]}
         if question.get("options") is not None:
             item["options"] = [{"id": option["id"], "text": option["text"]}
                                for option in question["options"]]
+        if isinstance(question.get("figure"), dict):
+            item["figure"] = {key: question["figure"][key] for key in ("path", "table")
+                              if key in question["figure"]}
         safe.append(item)
     return safe
 
 
 def content_hash(questions):
     """Fingerprint of a quiz's prompts, used to refuse serving the same quiz
-    twice. Question order, letter case and spacing do not change it."""
-    prompts = sorted(" ".join(str(q.get("prompt", "")).split()).lower() for q in questions)
+    twice. Question order, letter case and spacing do not change it. A question
+    with a figure is fingerprinted with its chart too, so "What is the slope of
+    the line shown?" over a new line is a new question."""
+    prompts = sorted(_hashed_text(q) for q in questions)
     return hashlib.sha256("\n".join(prompts).encode("utf-8")).hexdigest()
+
+
+def _hashed_text(question):
+    text = " ".join(str(question.get("prompt", "")).split()).lower()
+    if question.get("chart") is not None:
+        text += " " + json.dumps(question["chart"], sort_keys=True, separators=(",", ":"))
+    return text
 
 
 # --- reading the file ----------------------------------------------------------
@@ -102,7 +133,7 @@ def _without_code_fence(text):
 
 # --- one question --------------------------------------------------------------
 
-def _repair_question(item, qid, kind):
+def _repair_question(item, qid, kind, phase_of=None):
     """Returns (canonical question, problems, warnings) for one question."""
     problems, warnings = [], []
     if not isinstance(item, dict):
@@ -126,33 +157,84 @@ def _repair_question(item, qid, kind):
         explanation = ""
 
     question = {"id": qid, "type": qtype, "prompt": prompt.strip()}
+    if kind in KINDS_WITH_CONCEPTS:
+        concept_id = item.get("concept_id")
+        if isinstance(concept_id, str) and concept_id.strip():
+            question["concept_id"] = concept_id.strip()
+        else:
+            problems.append("%s question missing concept_id" % kind)
+
     if qtype == "multiple_choice":
         question["options"] = _repair_options(item.get("options"), problems, warnings)
     elif qtype == "fill_in_blank":
         question["blanks"] = _repair_blanks(item.get("blanks"), problems, warnings)
-        common_wrong = _repair_common_wrong(item.get("common_wrong"), question["blanks"], warnings)
+        tolerance = _repair_tolerance(item, question["blanks"], problems, warnings)
+        if tolerance is not None:
+            question["tolerance"] = tolerance
+        elif _measured(phase_of, question.get("concept_id")):
+            numbers = [blank for blank in question["blanks"] if mathq.numeric_value(blank) is not None]
+            if numbers:
+                warnings.append('blank "%s" is a measured quantity with no "tolerance": an answer '
+                                'rounded differently will be marked wrong; add "tolerance": 0.01 '
+                                "(1%%) or list the accepted forms" % numbers[0])
+        common_wrong = _repair_common_wrong(item.get("common_wrong"), question["blanks"],
+                                            warnings, question.get("tolerance"))
         if common_wrong:
             question["common_wrong"] = common_wrong
     elif qtype == "free_response":
         rubric = item.get("rubric")
         has_rubric = isinstance(rubric, str) and rubric.strip()
         question["rubric"] = rubric.strip() if has_rubric else DEFAULT_RUBRIC
+    if qtype != "fill_in_blank" and item.get("tolerance") is not None:
+        warnings.append('"tolerance" only applies to fill_in_blank questions; it was ignored')
     question["explanation"] = explanation
     question["difficulty"] = _difficulty(item.get("difficulty"))
     question["is_transfer"] = _is_transfer(item)
 
     shown = [prompt, explanation] + [o["text"] for o in question.get("options") or []]
     if any(_CHART_FENCE.search(text) for text in shown):
-        problems.append("contains an etta-chart block; charts belong in lessons and "
-                        "explanations, not in quiz questions")
-
-    if kind == "placement":
-        concept_id = item.get("concept_id")
-        if isinstance(concept_id, str) and concept_id.strip():
-            question["concept_id"] = concept_id.strip()
-        else:
-            problems.append("placement question missing concept_id")
+        problems.append('contains an etta-chart block; text is never drawn, so put the figure in '
+                        'the question\'s "chart" field (or keep charts for lessons)')
+    if item.get("chart") is not None:
+        figure = _repair_chart(item["chart"], problems, warnings)
+        if figure is not None:
+            question["chart"] = figure
     return question, problems, warnings
+
+
+def _measured(phase_of, concept_id):
+    """True when the question's subject is one where answers are measured quantities."""
+    if phase_of is None:
+        return False
+    return phase_of(concept_id) in MEASURED_PHASES
+
+
+def _repair_tolerance(item, blanks, problems, warnings):
+    """The question's relative tolerance, or None when it has none (or a bad one)."""
+    value = item.get("tolerance")
+    if value is None:
+        return None
+    if not mathq.usable_tolerance(value) or value > constants.TOLERANCE_MAX:
+        problems.append('"tolerance" must be a relative tolerance above 0 and at most %g '
+                        "(0.01 means within 1%% of the accepted value)" % constants.TOLERANCE_MAX)
+        return None
+    if not any(mathq.numeric_value(blank) is not None for blank in blanks):
+        warnings.append('"tolerance" only applies to numeric answers, and no accepted answer here '
+                        "is a number")
+    return float(value)
+
+
+def _repair_chart(raw, problems, warnings):
+    """The question's figure spec, checked as strictly as `quiz new` will draw it.
+
+    Kept as written (a copy): `quiz new` draws it into charts/<quiz_id>-<qid>.svg.
+    """
+    spec, found, noticed = chart.check(raw)
+    if spec is None or found:
+        problems.append("chart: " + ("; ".join(found) if found else "it cannot be drawn"))
+        return None
+    warnings.extend("chart: " + text for text in noticed)
+    return copy.deepcopy(raw)
 
 
 def _difficulty(value):
@@ -239,7 +321,7 @@ def _repair_blanks(raw_blanks, problems, warnings):
     return blanks
 
 
-def _repair_common_wrong(raw, blanks, warnings):
+def _repair_common_wrong(raw, blanks, warnings, tolerance=None):
     """Optional known wrong answers, each tagged with the misconception behind it."""
     kept = []
     if raw is None:
@@ -250,8 +332,9 @@ def _repair_common_wrong(raw, blanks, warnings):
         misconception = entry.get("misconception")
         if not answer or not isinstance(misconception, str) or not misconception.strip():
             warnings.append("ignored a common_wrong entry without an answer and a misconception")
-        elif blanks and mathq.compare(answer, blanks) == "correct":
-            warnings.append('ignored common_wrong answer "%s": it equals an accepted answer' % answer)
+        elif blanks and mathq.compare(answer, blanks, tolerance) == "correct":
+            warnings.append('ignored common_wrong answer "%s": it equals an accepted answer%s'
+                            % (answer, " within the tolerance" if tolerance else ""))
         else:
             kept.append({"answer": answer, "misconception": misconception.strip()})
     return kept
@@ -271,14 +354,20 @@ def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warning
             wanted = "%d to %d" % (minimum, maximum)
         problems.append("a %s quiz needs %s questions (found %d)" % (kind, wanted, count))
 
-    if kind in KINDS_NEEDING_TRANSFER:
-        if not any(isinstance(item, dict) and _is_transfer(item) for item in items):
-            problems.append('mastery needs transfer evidence: mark at least one question that '
-                            'applies the idea in a new setting with "is_transfer": true')
+    transfers = sum(1 for item in items if isinstance(item, dict) and _is_transfer(item))
+    if kind in KINDS_NEEDING_TRANSFER and not transfers:
+        problems.append('mastery needs transfer evidence: mark at least one question that '
+                        'applies the idea in a new setting with "is_transfer": true')
+    if kind == "check" and transfers > constants.CHECK_TRANSFER_MAX:
+        problems.append("a check measures what placement assumed, so it asks at most %d transfer "
+                        "question(s) (found %d)" % (constants.CHECK_TRANSFER_MAX, transfers))
 
     if kind == "standard" and len(set(q["type"] for q in questions)) == 1:
         warnings.append("every question is %s; mix at least two question types"
                         % questions[0]["type"])
+
+    if kind in PER_CONCEPT_TARGET and expect_concepts is not None:
+        _check_plan(items, kind, expect_concepts, problems)
 
     if kind == "placement" and expect_concepts is not None:
         expected = collections.Counter(expect_concepts)
@@ -291,3 +380,30 @@ def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warning
             if got - expected:
                 detail.append("not expected " + ", ".join(sorted((got - expected).elements())))
             problems.append("placement needs one question per probe concept: " + "; ".join(detail))
+
+
+def per_concept_range(kind):
+    """(fewest, most) questions each planned concept gets on a mixed or milestone sheet."""
+    target = PER_CONCEPT_TARGET[kind]
+    return max(1, target - PER_CONCEPT_SLACK), target + PER_CONCEPT_SLACK
+
+
+def _check_plan(items, kind, planned, problems):
+    """Every question of a mixed or milestone sheet tests a planned concept, and every
+    planned concept gets its share of questions."""
+    planned = list(planned)
+    counts = collections.Counter()
+    for number, item in enumerate(items, start=1):
+        cid = item.get("concept_id") if isinstance(item, dict) else None
+        if not isinstance(cid, str) or not cid.strip():
+            continue        # already reported as missing
+        cid = cid.strip()
+        if cid in planned:
+            counts[cid] += 1
+        else:
+            problems.append("q%d: concept_id %s is not in the plan (%s)" % (number, cid, ", ".join(planned)))
+    fewest, most = per_concept_range(kind)
+    for cid in planned:
+        if not fewest <= counts[cid] <= most:
+            problems.append("%s has %d question(s); a %s sheet asks %d to %d about each planned concept"
+                            % (cid, counts[cid], kind, fewest, most))

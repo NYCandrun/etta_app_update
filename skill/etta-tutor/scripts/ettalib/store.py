@@ -6,6 +6,8 @@ Layout of an Etta home:
   state.json.bak       the snapshot before the last write
   history/YYYY-MM/YYYY-MM-DD.jsonl   append-only log, one event per line
   backups/state-YYYY-MM-DD.json      the snapshot as it stood before each day's first write
+  archive/history.jsonl              history carried over from another device by an
+                                     import (a summary for reading; never replayed)
 
 How a change is saved (`commit`): the event is appended to history first, then
 the snapshot is replaced. Every event carries a patch, so the history alone can
@@ -13,6 +15,14 @@ rebuild the state. That gives `load` four places to recover from, tried in
 order: state.json, state.json.bak, the newest backup, the history. Whatever it
 starts from, `load` then replays any history events newer than the snapshot,
 which heals a crash that happened between the two writes.
+
+When the skill ships a different curriculum than the one the state was last
+saved with, `load` keeps every concept row (ids it does not know included) and
+marks the state; the next save records a "curriculum_upgrade" event first.
+
+Files a call deletes are reported, like the files it writes, so that a tutor
+working on a copy of the folder can repeat the deletion: the functions that
+delete return the paths, and `commit` returns them under "removed".
 
 Keys of `state` that start with "_" are working notes for the running script
 and are never written to disk.
@@ -36,7 +46,12 @@ HISTORY_DIR = "history"
 BACKUPS_DIR = "backups"
 QUIZZES_DIR = "quizzes"
 PENDING_FILE = "pending/quiz.json"
+ARCHIVE_DIR = "archive"
+ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
 SLUG_MAX_CHARS = 60
+# load() replays events newer than the snapshot from the newest day files, plus
+# any day file changed after the snapshot was written.
+TAIL_SCAN_DAY_FILES = 3
 
 # The two settings that are words rather than numbers (numbers live in constants.py).
 QUIZ_STYLE_DEFAULT = "sheet"
@@ -64,7 +79,7 @@ ROW_DEFAULTS = {
 _NOT_IN_PATCH = ("seq", "updated_at", "checksum")
 
 # write_text() is for learner-facing files; it may not touch what the engine owns.
-_ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKUPS_DIR, "pending")
+_ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKUPS_DIR, "pending", ARCHIVE_DIR)
 
 _QUIZ_ID = re.compile(r"^q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+$")
 _BACKUP_NAME = re.compile(r"^state-\d{4}-\d{2}-\d{2}\.json$")
@@ -78,19 +93,68 @@ def discover(roots):
     homes = []
     seen = set()
     for root in roots:
-        for folder in _candidate_folders(root):
-            real = os.path.realpath(folder)
-            if real in seen or not _is_home(folder):
-                continue
-            seen.add(real)
-            marker = _as_dict(_read_json(os.path.join(folder, constants.MARKER_FILE)))
-            state = _as_dict(_read_json(os.path.join(folder, STATE_FILE)))
-            homes.append({
-                "home": folder,
-                "learner": _as_dict(state.get("learner")).get("name"),
-                "last_active": _as_dict(state.get("streak")).get("last_active"),
-                "schema_version": marker.get("schema_version"),
-            })
+        homes.extend(_homes_among(_candidate_folders(root), seen))
+    return homes
+
+
+def find_homes(environ=None, cwd=None, user_home=None):
+    """Where the learner's record is when no folder was named (`open` with no --root/--home).
+
+    Looks, in this order, and stops at the first place that holds a home:
+      1 $ETTA_HOME (the folder itself, or its Etta subfolder),
+      2 the current folder: itself, its Etta subfolder and one level of subfolders,
+      3 ~/Etta.
+    Returns {"homes": [as discover()], "looked_in": [folders, in order],
+    "suggest_home": $ETTA_HOME when it is set, else ~/Etta}. Whether the
+    suggestion is a safe place to keep a record (it is not inside a sandbox
+    whose home folder is thrown away) is for the tutor to decide.
+    """
+    environ = os.environ if environ is None else environ
+    if cwd is None:
+        try:
+            cwd = os.getcwd()
+        except OSError:          # the current folder was deleted under us
+            cwd = None
+    user_home = os.path.expanduser("~") if user_home is None else user_home
+    default_home = os.path.abspath(os.path.join(user_home, constants.HOME_DIR_NAME))
+    named = str(environ.get(constants.DEFAULT_HOME_ENV) or "").strip()
+    named = os.path.abspath(os.path.expanduser(named)) if named else None
+
+    places = []
+    if named:
+        places.append((named, [named, os.path.join(named, constants.HOME_DIR_NAME)]))
+    if cwd:
+        cwd = os.path.abspath(cwd)
+        places.append((cwd, _candidate_folders(cwd)))
+    places.append((default_home, [default_home]))
+
+    looked_in, seen = [], set()
+    homes = []
+    for root, folders in places:
+        if root not in looked_in:
+            looked_in.append(root)
+        homes = _homes_among(folders, seen)
+        if homes:
+            break
+    return {"homes": homes, "looked_in": looked_in, "suggest_home": named or default_home}
+
+
+def _homes_among(folders, seen):
+    """discover() entries for the folders that are Etta homes, skipping any already in `seen`."""
+    homes = []
+    for folder in folders:
+        real = os.path.realpath(folder)
+        if real in seen or not _is_home(folder):
+            continue
+        seen.add(real)
+        marker = _as_dict(_read_json(os.path.join(folder, constants.MARKER_FILE)))
+        state = _as_dict(_read_json(os.path.join(folder, STATE_FILE)))
+        homes.append({
+            "home": folder,
+            "learner": _as_dict(state.get("learner")).get("name"),
+            "last_active": _as_dict(state.get("streak")).get("last_active"),
+            "schema_version": marker.get("schema_version"),
+        })
     return homes
 
 
@@ -281,7 +345,10 @@ def load(home):
 
     # Events newer than the snapshot mean the last save was cut short after the
     # history line was written. Their patches finish the job.
-    tail, last_logged_seq = _read_history(home, newer_than=state["seq"])
+    if source == "history":
+        tail, last_logged_seq = [], state["seq"]     # rebuild() has already read every event
+    else:
+        tail, last_logged_seq = _read_tail(home, state["seq"], _mtime(os.path.join(home, source)))
     for event in tail:
         _apply_event(state, event)
 
@@ -295,8 +362,27 @@ def load(home):
         # The log has lost events; the next commit records the whole state so
         # the history can rebuild everything again.
         state["_history_behind"] = True
+    changed = _curriculum_change(state)
+    if changed:
+        # Every row is kept, including ids this curriculum does not know; the
+        # next save records the change (see commit).
+        state["_curriculum_changed"] = changed
     state["_base"] = copy.deepcopy(_without_transient(state))
     return state
+
+
+def _current_curriculum():
+    return {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
+
+
+def _curriculum_change(state):
+    """{"from", "to"} when the state was last saved with another curriculum, else None."""
+    stored = state.get("curriculum")
+    current = _current_curriculum()
+    if isinstance(stored, dict) and stored.get("id") == current["id"] \
+            and stored.get("version") == current["version"]:
+        return None
+    return {"from": copy.deepcopy(stored) if isinstance(stored, dict) else None, "to": current}
 
 
 def rebuild(home):
@@ -390,41 +476,139 @@ def _history_files(home):
 
 def _read_events(path):
     """The usable events in one day file. A torn or damaged line is skipped."""
+    return list(_events_in(path))
+
+
+def _events_in(path):
+    """The usable events of one JSONL file, read a line at a time. A torn or damaged line is skipped."""
     try:
-        with open(path, "rb") as handle:
-            lines = handle.read().split(b"\n")
+        handle = open(path, "rb")
     except OSError:
-        return []
+        return
+    with handle:
+        for line in handle:
+            try:
+                event = json.loads(line.decode("utf-8"))
+            except ValueError:   # includes a line cut off part-way through a character
+                continue
+            if isinstance(event, dict) and type(event.get("seq")) is int:
+                yield event
+
+
+def _read_history(home):
+    """Returns (every event in seq order, highest seq seen; -1 if there are none)."""
     events = []
-    for line in lines:
-        try:
-            event = json.loads(line.decode("utf-8"))
-        except ValueError:
-            continue
-        if isinstance(event, dict) and type(event.get("seq")) is int:
-            events.append(event)
-    return events
-
-
-def _read_history(home, newer_than=None):
-    """Returns (events in seq order, highest seq seen; -1 if there are none).
-
-    With `newer_than`, only events after that seq are returned, and the day
-    files are read newest first, stopping at the first file that holds an event
-    that old. A normal load() therefore opens one file, not the whole log.
-    """
-    per_file = []
-    for path in reversed(_history_files(home)):
-        events = _read_events(path)
-        per_file.append(events)
-        if newer_than is not None and any(e["seq"] <= newer_than for e in events):
-            break
-    events = [event for file_events in reversed(per_file) for event in file_events]
+    for path in _history_files(home):
+        events.extend(_events_in(path))
     highest = max([e["seq"] for e in events], default=-1)
-    if newer_than is not None:
-        events = [e for e in events if e["seq"] > newer_than]
     events.sort(key=lambda e: e["seq"])
     return events, highest
+
+
+def _read_tail(home, newer_than, snapshot_mtime):
+    """Events after seq `newer_than` that a snapshot may lack: (events in seq order, highest seq seen).
+
+    Reads the newest TAIL_SCAN_DAY_FILES day files and any day file modified after
+    the snapshot was written (`snapshot_mtime`; None reads them all). Events are
+    normally appended to the newest file, but a local date that moved, or a synced
+    folder that delivered an older day's file late, can put one elsewhere.
+    """
+    files = _history_files(home)
+    chosen = set(files[-TAIL_SCAN_DAY_FILES:])
+    for path in files:
+        if snapshot_mtime is None or _mtime(path) > snapshot_mtime:
+            chosen.add(path)
+    events, highest = [], -1
+    for path in files:
+        if path not in chosen:
+            continue
+        for event in _events_in(path):
+            highest = max(highest, event["seq"])
+            if event["seq"] > newer_than:
+                events.append(event)
+    events.sort(key=lambda e: e["seq"])
+    return events, highest
+
+
+def _mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return None
+
+
+def iter_events(home, since=None):
+    """The learner's history, one event at a time, oldest first.
+
+    For reports that look back over time (the dashboard's progress series). Memory
+    stays bounded: one day file is read at a time, and a torn or damaged line is
+    skipped. Events carried over from another device by an import come first, from
+    archive/history.jsonl; they are marked "compact": true and their patches hold only
+    a summary of each concept row (see transfer.COMPACT_ROW_FIELDS). An event marked
+    "full": true carries the whole set of concept rows at that point.
+
+    After an import, this home's own log begins with its "init" event, which holds no
+    learning but is marked full; it is left out when an archive exists, so that a reader
+    resetting at full events does not wipe out what came from the archive.
+
+    `since` narrows the walk: a date (or "YYYY-MM-DD") yields events dated on or after
+    it; a whole number yields only this home's own events with a higher seq.
+    """
+    since_date, since_seq = _since(since)
+    archive = os.path.join(home, *ARCHIVE_FILE.split("/"))
+    archived = os.path.isfile(archive) and os.path.getsize(archive) > 0
+    if since_seq is None:
+        for event in _events_in(archive):
+            if since_date is None or str(event.get("date") or "") >= since_date:
+                yield event
+    last = None
+    for path in _history_files(home):
+        day = os.path.basename(path)[:10]
+        if since_date is not None and _DAY_FILE.match(os.path.basename(path)) and day < since_date:
+            continue         # a day file only holds events dated on or before its own date
+        events = sorted(_events_in(path), key=lambda e: e["seq"])
+        for event in events:
+            if last is not None and event["seq"] <= last:
+                continue     # a duplicated or out-of-place line: the log moves forward only
+            last = event["seq"]
+            if archived and event.get("type") == "init":
+                continue
+            if since_seq is not None and event["seq"] <= since_seq:
+                continue
+            if since_date is not None and str(event.get("date") or "") < since_date:
+                continue
+            yield event
+
+
+def _since(since):
+    """(date text or None, seq or None) for iter_events' `since`."""
+    if since is None:
+        return None, None
+    if isinstance(since, bool):
+        raise ValueError("since must be a date or a seq number")
+    if isinstance(since, int):
+        return None, since
+    text = since.isoformat()[:10] if hasattr(since, "isoformat") else str(since)
+    if clock.parse_date(text) is None:
+        raise ValueError("since must be a date or a seq number, not %r" % (since,))
+    return text[:10], None
+
+
+def write_archive(home, events):
+    """Replace archive/history.jsonl with `events` (oldest first). Returns the relative paths written.
+
+    Used by an import to keep the history the learner brought from another device
+    readable (iter_events) without mixing it into this home's own log, which alone
+    rebuilds the state.
+    """
+    lines = [json.dumps(event, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+             for event in events]
+    data = ("\n".join(lines) + "\n").encode("utf-8") if lines else b""
+    try:
+        _write_file(os.path.join(home, *ARCHIVE_FILE.split("/")), data)
+    except OSError as exc:
+        raise _write_failed(exc)
+    return [ARCHIVE_FILE]
 
 
 def _apply_event(state, event):
@@ -489,16 +673,98 @@ def _merge_entries(target, changes):
 def commit(home, state, event_type, payload, now=None):
     """Save an already-changed `state`. The only way state changes reach disk.
 
-    Returns {"seq": n, "dirty": [files written, relative to home]}. The safety
-    copies (state.json.bak, backups/) are not listed: they need not be copied
-    back from a sandbox.
+    Returns {"seq": n, "dirty": [files written], "removed": [files deleted]}, paths
+    relative to home. "removed" holds what clear_pending/remove_file deleted during
+    this call when they were given the state. The safety copies (state.json.bak,
+    backups/) are not listed: they need not be copied back from a sandbox.
+
+    When load() found the state saved with another curriculum, a
+    "curriculum_upgrade" event is logged first, with its own seq.
     """
     now = now or clock.now()
+    dirty = []
+    if state.get("_curriculum_changed"):
+        dirty.extend(_log_curriculum_upgrade(home, state, now))
     touch_activity(state, event_type, now)
     state["seq"] = int(state.get("seq") or 0) + 1
     state["updated_at"] = clock.iso(now)
-    dirty = _save(home, state, event_type, payload, now)
-    return {"seq": state["seq"], "dirty": dirty}
+    for rel in _save(home, state, event_type, payload, now):
+        if rel not in dirty:
+            dirty.append(rel)
+    return {"seq": state["seq"], "dirty": dirty, "removed": _take_removed(state, dirty)}
+
+
+def record_curriculum_upgrade(home, state, now=None):
+    """Save the curriculum change load() noticed, on its own (for `open`, which otherwise writes nothing).
+
+    Returns None when there is nothing to record, else {"seq", "dirty", "removed",
+    "from", "to", "concepts_kept"}.
+    """
+    if not state.get("_curriculum_changed"):
+        return None
+    now = now or clock.now()
+    payload = _take_curriculum_change(state)
+    state["seq"] = int(state.get("seq") or 0) + 1
+    state["updated_at"] = clock.iso(now)
+    dirty = _save(home, state, "curriculum_upgrade", payload, now)
+    dirty.extend(rel for rel in _update_marker(home) if rel not in dirty)
+    out = {"seq": state["seq"], "dirty": dirty, "removed": _take_removed(state, dirty)}
+    out.update(payload)
+    return out
+
+
+def _take_curriculum_change(state):
+    """Point the state at the current curriculum. Returns the event payload."""
+    change = state.pop("_curriculum_changed", None) or _curriculum_change(state) or {}
+    state["curriculum"] = _current_curriculum()
+    return {"from": change.get("from"), "to": _current_curriculum(),
+            "concepts_kept": len(_as_dict(state.get("concepts")))}
+
+
+def _log_curriculum_upgrade(home, state, now):
+    """Append the curriculum_upgrade event ahead of the event being committed. Returns paths written.
+
+    Only the history line is written here; the snapshot is saved by the commit that
+    follows. If that save fails, load() replays this line like any other.
+    """
+    payload = _take_curriculum_change(state)
+    state["seq"] = int(state.get("seq") or 0) + 1
+    local_date = clock.today(state.get("settings"), now).isoformat()
+    event = {"seq": state["seq"], "at": clock.iso(now), "date": local_date,
+             "type": "curriculum_upgrade", "payload": payload,
+             "patch": {"concepts": {}, "curriculum": _current_curriculum()}}
+    history_rel = _day_file(home, local_date)
+    try:
+        _append_line(os.path.join(home, history_rel),
+                     json.dumps(event, ensure_ascii=False, separators=(",", ":")))
+    except OSError as exc:
+        raise _write_failed(exc)
+    base = state.get("_base")
+    if isinstance(base, dict):
+        # The next event's patch is measured from the state as this event left it.
+        base["curriculum"] = _current_curriculum()
+        base["seq"] = state["seq"]
+    return [history_rel] + _update_marker(home)
+
+
+def _update_marker(home):
+    """Keep etta.json's curriculum note in step with the state. Best effort; returns paths written."""
+    path = os.path.join(home, constants.MARKER_FILE)
+    marker = _read_json(path)
+    if not isinstance(marker, dict) or marker.get("curriculum") == _current_curriculum():
+        return []
+    marker["curriculum"] = _current_curriculum()
+    try:
+        _write_file(path, _pretty_json(marker))
+    except OSError:
+        return []          # the marker's note is informational; the state is what counts
+    return [constants.MARKER_FILE]
+
+
+def _take_removed(state, dirty):
+    """The files deleted during this call (collected in state["_removed"]), minus any written again."""
+    removed = state.pop("_removed", None) or []
+    return [rel for rel in removed if rel not in dirty]
 
 
 def _save(home, state, event_type, payload, now):
@@ -727,8 +993,38 @@ def write_pending(home, obj):
     return PENDING_FILE
 
 
-def clear_pending(home):
-    _remove(os.path.join(home, PENDING_FILE))
+def clear_pending(home, state=None):
+    """Delete the pending quiz file. Returns the relative paths deleted ([] when there was none).
+
+    With `state`, the deletion is also noted there, and the next commit returns it
+    under "removed".
+    """
+    return _delete(home, PENDING_FILE, state)
+
+
+def remove_file(home, relpath, state=None):
+    """Delete a learner-facing file (same rules as write_text). Returns the relative paths deleted.
+
+    With `state`, the deletion is also noted there for the next commit's "removed".
+    """
+    return _delete(home, _learner_path(home, relpath), state)
+
+
+def _delete(home, rel, state):
+    path = os.path.join(home, *rel.split("/"))
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise EttaError("E_WRITE_FAILED", "Could not delete %s in the learner's folder: %s" % (rel, exc),
+                        "Check the folder is still connected and writable, then run `status` "
+                        "before repeating the last step.")
+    if state is not None:
+        noted = state.setdefault("_removed", [])
+        if rel not in noted:
+            noted.append(rel)
+    return [rel]
 
 
 def seal(obj):
@@ -784,6 +1080,16 @@ def write_text(home, relpath, text):
 
     Refuses any path that leaves the home, and the files the engine itself owns.
     """
+    rel = _learner_path(home, relpath)
+    try:
+        _write_file(os.path.join(home, *rel.split("/")), text.encode("utf-8"))
+    except OSError as exc:
+        raise _write_failed(exc)
+    return rel
+
+
+def _learner_path(home, relpath):
+    """The cleaned relative path of a learner-facing file, or E_BAD_PATH."""
     rel = str(relpath).replace("\\", "/")
     parts = [part for part in rel.split("/") if part not in ("", ".")]
     absolute = rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) is not None
@@ -794,10 +1100,6 @@ def write_text(home, relpath, text):
     real_home = os.path.realpath(home)
     if os.path.commonpath([real_home, os.path.realpath(target)]) != real_home:
         raise _bad_path(relpath)
-    try:
-        _write_file(target, text.encode("utf-8"))
-    except OSError as exc:
-        raise _write_failed(exc)
     return "/".join(parts)
 
 

@@ -1,4 +1,4 @@
-"""quizflow, part 2: recording a quiz - verdicts, mastery, the schedule, XP, the files written,
+"""quizflow: recording a quiz - verdicts, mastery, the schedule, XP, the files written,
 and the special kinds (review, retry, test-out, placement)."""
 
 import json
@@ -14,6 +14,15 @@ from ettalib import constants as C
 from ettalib import gamify, placement, quizflow, session, sm2, store
 
 REVIEW_KEYS = {"id", "prompt", "verdict", "your_answer", "correct_answer", "feedback", "pattern"}
+
+
+def badges_said(reply):
+    """How `say` ends when the quiz earned badges (the first quiz always earns one)."""
+    names = [badge["name"] for badge in reply["badges"]]
+    if not names:
+        return ""
+    return " Badge earned: %s." % (names[0] if len(names) == 1
+                                   else ", ".join(names[:-1]) + " and " + names[-1])
 
 
 class RecordRefusals(QuizCase):
@@ -78,7 +87,7 @@ class RecordRefusals(QuizCase):
         leftover = self.read("pending/quiz.json")
         self.record(judgements_for(self.quiz))
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
-            handle.write(leftover)                      # as if the closed marker was never copied back
+            handle.write(leftover)                      # as if the deletion never reached this copy
         error = self.assertRaisesCode("E_ALREADY_RECORDED", self.record, judgements_for(self.quiz))
         self.assertIn("quiz discard", error.fix)
         self.assertEqual(self.row()["attempts"], 1)
@@ -94,8 +103,9 @@ class PerfectStandardQuiz(QuizCase):
 
     def test_reply(self):
         reply = self.reply
-        self.assertEqual(list(reply), ["quiz_id", "kind", "concept", "score", "passed", "review", "mastery",
-                                       "schedule", "xp", "unlocked", "next_up", "say", "dirty"])
+        self.assertEqual(list(reply), ["quiz_id", "kind", "concept", "title", "score", "passed", "review",
+                                       "mastery", "schedule", "gate", "retry", "xp", "unlocked",
+                                       "projects_unlocked", "badges", "next_up", "say", "dirty", "removed"])
         self.assertEqual(reply["quiz_id"], "q-20261221-150000-alg_001")
         self.assertEqual(reply["kind"], "standard")
         self.assertEqual(reply["concept"], {"id": FIRST, "title": FIRST_TITLE})
@@ -105,16 +115,23 @@ class PerfectStandardQuiz(QuizCase):
                                             "status_before": "available", "status_after": "completed"})
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": C.FIRST_GROWTH_DAYS,
                                              "next_review": day(C.FIRST_GROWTH_DAYS)})
+        self.assertEqual(reply["gate"], {"cleared": True, "newly": True, "mastery": 1.0})
+        self.assertEqual(reply["retry"], {"available": False, "needs_transfer": False,
+                                          "n": C.QUIZ_KINDS["retry"][0]})
         self.assertEqual(reply["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:alg_001"},
                                        {"amount": C.MASTERED_XP, "reason": "mastered:alg_001"}])
+        self.assertEqual(reply["projects_unlocked"], [])
+        self.assertEqual(sorted(badge["id"] for badge in reply["badges"]), sorted(self.state["badges"]))
+        self.assertIn("perfect_quiz", self.state["badges"])
         self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
         self.assertEqual(reply["unlocked"][0], {"id": "alg_002", "title": "Order of Operations"})
         self.assertEqual(reply["next_up"]["id"], "alg_002")
         self.assertEqual(reply["next_up"]["kind"], "new")
-        self.assertEqual(reply["say"],
-                         "10 of 10 - a pass, and Real Number System is complete. Next review in 6 days "
-                         "(2026-12-27). Unlocked: Order of Operations, Absolute Value and Distance, "
-                         "The Coordinate Plane.")
+        self.assertTrue(reply["say"].startswith(
+            "10 of 10 - a pass, and Real Number System is now complete. Next review in 6 days "
+            "(2026-12-27). Unlocked: Order of Operations, Variables and Expressions and "
+            "The Coordinate Plane. Badge earned: "), reply["say"])
+        self.assertEqual(reply["removed"], ["pending/quiz.json"])
 
     def test_review_lists_every_question_without_the_key(self):
         review = self.reply["review"]
@@ -159,9 +176,11 @@ class PerfectStandardQuiz(QuizCase):
         self.assertEqual(self.reply["dirty"], [
             "quizzes/2026-12/q-20261221-150000-alg_001.json",
             "quizzes/2026-12/q-20261221-150000-alg_001.md",
-            "history/2026-12/2026-12-21.jsonl", "state.json", "pending/quiz.json"])
+            "history/2026-12/2026-12-21.jsonl", "state.json"])
+        # The pending quiz is deleted once the result is saved, and listed for a copy of the folder.
+        self.assertEqual(self.reply["removed"], ["pending/quiz.json"])
+        self.assertFalse(self.exists("pending/quiz.json"))
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
-        self.assertEqual(store.read_pending(self.home)["closed"]["how"], "recorded")
 
     def test_the_quiz_record(self):
         record = store.load_quiz_record(self.home, self.reply["quiz_id"])
@@ -178,11 +197,14 @@ class PerfectStandardQuiz(QuizCase):
         self.assertEqual(record["xp"], self.reply["xp"])
         self.assertEqual(record["quality"], "good")
         self.assertEqual(len(record["hash"]), 64)
+        self.assertEqual(record["after"]["recent"], [{"date": TODAY, "kind": "standard", "percent": 100}])
+        self.assertEqual(record["after"]["completed_on"], TODAY)
 
     def test_review_returns_the_stored_review(self):
         stored = quizflow.review(self.home, self.reply["quiz_id"])
         self.assertEqual(stored, {"quiz_id": self.reply["quiz_id"], "kind": "standard",
-                                  "concept": {"id": FIRST, "title": FIRST_TITLE}, "date": TODAY,
+                                  "concept": {"id": FIRST, "title": FIRST_TITLE}, "title": FIRST_TITLE,
+                                  "date": TODAY,
                                   "score": self.reply["score"], "passed": True,
                                   "review": self.reply["review"]})
         self.assertRaisesCode("E_UNKNOWN_QUIZ", quizflow.review, self.home, "q-20200101-000000-alg_001")
@@ -240,7 +262,8 @@ class Judgements(QuizCase):
             "feedback": KEY_EXPLANATION + " for A fill 6", "pattern": "estimates instead"})
         self.assertEqual(self.row()["mistakes"], [
             {"date": TODAY, "q": "A fill 6", "a": "about thirty thousand?", "correct": KEY_NUMBER,
-             "pattern": "estimates instead", "note": "gave a rough size, not the value"}])
+             "pattern": "estimates instead", "note": "gave a rough size, not the value",
+             "transfer": False}])
 
     def test_free_response_just_under_the_bar_fails(self):
         reply = self.record_with(answers_for(self.quiz), {"q8": {"score": 0.69, "feedback": "Nearly."}})
@@ -299,7 +322,8 @@ class Mistakes(QuizCase):
         reply = self.sit(wrong=("q1", "q9"), blank=("q2",))
         self.assertEqual([m["q"] for m in self.row()["mistakes"]], ["A choose 1", "A apply 9", "A choose 2"])
         self.assertEqual(self.row()["mistakes"][2], {"date": TODAY, "q": "A choose 2", "a": "(blank)",
-                                                     "correct": "second choice"})
+                                                     "correct": "second choice", "transfer": False})
+        self.assertIs(self.row()["mistakes"][1]["transfer"], True, "q9 is a transfer question")
         self.assertEqual(reply["review"][1]["your_answer"], "(blank)")
 
         quiz = choice_quiz("B", 4, 0)
@@ -394,46 +418,65 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(row["attempts"], 2)
         self.assertEqual(row["streak"], 2)
         self.assertEqual(len(row["window"]), 15)
-        self.assertEqual(row["interval"], sm2.grow(6, C.EASE_DEFAULT))      # 6 days -> 15 days
-        self.assertEqual(row["due"], day(6 + 15))
+        # 6 days would grow to 15, but a passed review at mastery 1.0 is an expert's: 30 at least.
+        expected = max(sm2.grow(6, C.EASE_DEFAULT), C.EXPERT_MIN_INTERVAL_DAYS)
+        self.assertEqual(row["interval"], expected)
+        self.assertEqual(row["due"], day(6 + expected))
         self.assertEqual(row["last_attempt"], day(6))
         self.assertEqual(len(self.events("quiz_record")), 2)
 
-    def test_nine_of_ten_with_a_transfer_miss_is_not_complete(self):
+    def test_nine_of_ten_with_a_transfer_miss_is_exactly_at_the_gate(self):
         reply = self.sit(wrong=("q10",))
         self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 90})
+        self.assertEqual(self.row()["mastery"], 0.8)          # 0.75 * 0.9 + 0.25 * 0.5, rounded
+        self.assertEqual(reply["mastery"]["status_after"], "completed")
+        self.assertEqual(reply["gate"], {"cleared": True, "newly": True, "mastery": 0.8})
+
+    def test_a_pass_under_the_gate_says_why_and_offers_the_retry(self):
+        reply = self.sit(wrong=("q1", "q10"))                 # 8 of 10, one transfer question missed
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
         self.assertIs(reply["passed"], True)
-        self.assertEqual(reply["mastery"], {"before": 0.0, "after": 0.74,
+        self.assertEqual(reply["mastery"], {"before": 0.0, "after": 0.73,
                                             "status_before": "available", "status_after": "in_progress"})
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(1)})
         self.assertEqual(reply["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:alg_001"}])
         self.assertEqual(reply["unlocked"], [])
         self.assertIsNone(reply["next_up"])
+        why = ("Mastery is 0.73 and 0.80 completes it: questions that use the idea in a new setting "
+               "are where it slips (1 of the last 2 right).")
+        self.assertEqual(reply["gate"], {"cleared": False, "newly": False, "mastery": 0.73, "why": why})
+        self.assertEqual(reply["retry"], {"available": True, "needs_transfer": True, "n": 4})
         self.assertEqual(reply["say"],
-                         "9 of 10 - a pass, but Real Number System is not complete yet: mastery is 0.74 "
-                         "and it needs 0.80 (a missed question that uses the idea in a new setting weighs "
-                         "heavily). It comes back for a short review tomorrow.")
+                         "8 of 10 - a pass, but Real Number System is not complete yet. " + why
+                         + " A short 4-question retry (one of them using the idea in a new setting) is "
+                         "available now, or Real Number System comes back for a short review tomorrow."
+                         + badges_said(reply))
+        self.assertNotIn("nothing to do", reply["say"])
         row = self.row()
-        self.assertAlmostEqual(row["mastery"], 0.735)
-        self.assertEqual(row["window"], [1] * 8 + [3, 2])
+        self.assertAlmostEqual(row["mastery"], 0.725)
+        self.assertEqual(row["window"], [0] + [1] * 7 + [3, 2])
         self.assertEqual(row["awards"], "q")
         self.assertEqual(row["streak"], 1)
+        self.assertNotIn("completed_on", row)
         self.assertEqual(session.status(self.state, CUR, SECOND, START.date())["status"], "locked")
 
     def test_nine_of_ten_with_both_transfer_questions_right_completes(self):
         reply = self.sit(wrong=("q3",))
         self.assertEqual(reply["mastery"]["status_after"], "completed")
-        self.assertEqual(reply["mastery"]["after"], 0.86)
+        self.assertEqual(reply["mastery"]["after"], 0.93)     # 0.925
         self.assertEqual(reply["schedule"]["interval_days"], 6)
-        self.assertNotIn("weighs heavily", reply["say"])
+        self.assertNotIn("slips", reply["say"])
 
     def test_a_failed_quiz(self):
         reply = self.sit(wrong=("q1", "q2", "q3", "q4", "q5"))
         self.assertEqual(reply["score"], {"correct": 5, "total": 10, "percent": 50})
         self.assertIs(reply["passed"], False)
         self.assertEqual(reply["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(1)})
-        self.assertEqual(reply["say"], "5 of 10 - not a pass yet (80% needed). Real Number System comes "
-                                       "back for a short review tomorrow.")
+        self.assertEqual(reply["say"], "5 of 10 - not a pass yet (80% needed). A short 4-question retry is "
+                                       "available now, or Real Number System comes back for a short "
+                                       "review tomorrow." + badges_said(reply))
+        self.assertEqual(reply["gate"]["why"], "Mastery is 0.63 and 0.80 completes it: 5 of the last 10 "
+                                               "answers were right.")
         row = self.row()
         self.assertEqual(row["streak"], 0)
         self.assertIsNone(row["last_correct"])
@@ -480,13 +523,13 @@ class ExactProfile(QuizCase):
         self.assertEqual(self.row()["last_correct"], TODAY, "exact: only a perfect quiz moves last_correct")
 
     def test_a_review_the_plan_serves_is_never_refused_as_locked(self):
-        # Under "exact" a faded prerequisite locks a concept the learner has already been
-        # quizzed on, and the plan still serves its review. That review must be sittable.
+        # Under "exact" a faded prerequisite no longer locks a concept the learner has
+        # already been quizzed on (SPEC-2 2.3), and the plan serves its review.
         self.sit(quiz=standard_quiz("A"))
         self.sit(cid=SECOND, quiz=standard_quiz("B"))
         back = later(days=30)
         today = back.date()
-        self.assertEqual(session.status(self.state, CUR, SECOND, today)["status"], "locked")
+        self.assertNotEqual(session.status(self.state, CUR, SECOND, today)["status"], "locked")
         queue = session.build(self.state, CUR, today)["queue"]
         self.assertIn((SECOND, "review"), [(item["id"], item["kind"]) for item in queue])
         reply = self.sit(cid=SECOND, kind="review", quiz=choice_quiz("C", 5), now=back)
@@ -499,7 +542,7 @@ class ExactProfile(QuizCase):
 class ExperiencePoints(QuizCase):
 
     def test_first_quiz_xp_is_given_exactly_once(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q10",))
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not completed
         self.assertEqual(self.xp(), C.QUIZ_XP)
         reply = self.sit(kind="retry", quiz=choice_quiz("B", 4, 0), wrong=("q1", "q2", "q3", "q4"))
         self.assertEqual(reply["xp"], [])
@@ -514,13 +557,13 @@ class ExperiencePoints(QuizCase):
         self.assertEqual(self.xp(), C.QUIZ_XP + C.MASTERED_XP)
 
     def test_mastered_xp_arrives_when_the_gate_is_first_reached(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q10",))                     # 0.735: not yet
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))               # 0.725: not yet
         reply = self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=1))
         self.assertEqual(reply["mastery"]["status_after"], "completed")
         self.assertEqual(reply["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_001"},
                                        {"amount": C.MASTERED_XP, "reason": "mastered:alg_001"}])
         self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
-        self.assertIn("is complete", reply["say"])
+        self.assertIn("is now complete", reply["say"])
         self.assertIn("Unlocked: Order of Operations", reply["say"])
 
     def test_review_xp_once_per_concept_per_day(self):
@@ -717,14 +760,18 @@ class Placement(QuizCase):
         self.assertEqual((reply["correct"], reply["total"], reply["rung"]), (2, 6, 2))
         seeded = [cid for cid, row in self.state["concepts"].items() if row.get("seeded")]
         self.assertEqual(reply["seeded"], len(seeded))
-        self.assertGreater(reply["seeded"], 10)
+        # Two rungs: both modules and everything beneath the two probes.
+        expected = set(CUR.module_concepts("alg_m01") + CUR.module_concepts("alg_m02"))
+        for probe in ("alg_010", "alg_011"):
+            expected.update(CUR.ancestors(probe) + [probe])
+        self.assertEqual(set(seeded), expected)
         self.assertEqual(reply["start"]["kind"], "new")
         self.assertIn("2 of 6", reply["say"])
         self.assertEqual(reply["review"][0]["concept_id"], "alg_010")
         self.assertEqual(reply["review"][2]["correct_answer"], "second choice")
 
         self.assertIs(self.state["onboarding"]["complete"], True)
-        self.assertEqual(self.state["onboarding"]["placement"]["passed"], ["alg_010", "alg_025"])
+        self.assertEqual(self.state["onboarding"]["placement"]["passed"], ["alg_010", "alg_011"])
         self.assertEqual(self.saved()["onboarding"], self.state["onboarding"])
         kinds = [event["type"] for event in self.events()]
         self.assertEqual(kinds, ["init", "quiz_new", "quiz_submit", "placement"])
@@ -737,22 +784,36 @@ class Placement(QuizCase):
         self.assertIn("quizzes/2026-12/q-20261221-150000-placement.md", reply["dirty"])
         self.assertIn("# Placement check", self.read("quizzes/2026-12/q-20261221-150000-placement.md"))
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
+        self.assertEqual(reply["removed"], ["pending/quiz.json"])
+        self.assertEqual(reply["projects_unlocked"], [{"id": "alg_proj_01", "title": "Order Matters"}])
 
     def test_placement_questions_must_match_the_probes(self):
         quiz = self.placement_quiz()
+        replaced = quiz[5]["concept_id"]
         quiz[5]["concept_id"] = "alg_001"
         error = self.assertRaisesCode("E_BAD_QUIZ", self.new, cid=None, kind="placement", quiz=quiz)
-        self.assertIn("trig_007", error.message)
+        self.assertIn(replaced, error.message)
 
     def test_a_concept_given_with_placement_is_ignored(self):
         started = self.new(cid=FIRST, kind="placement", quiz=self.placement_quiz())
         self.assertIsNone(started["concept"])
 
-    def test_placement_cannot_be_recorded_after_a_skip(self):
+    def test_placement_can_be_recorded_after_a_skip(self):
+        quiz = self.placement_quiz()
+        self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q2", "q3", "q4", "q5", "q6")))
+        placement.skip(self.home, self.state, CUR, START)
+        reply = self.record(None)
+        self.assertEqual(reply["rung"], 1)
+        self.assertIs(self.state["onboarding"]["placement"]["late"], True)
+        self.assertIn("alg_010", [cid for cid, row in self.state["concepts"].items() if row.get("seeded")])
+
+    def test_placement_cannot_be_recorded_once_a_real_placement_is_in(self):
         quiz = self.placement_quiz()
         self.new(cid=None, kind="placement", quiz=quiz)
         self.submit(answers_for(quiz))
-        placement.skip(self.home, self.state, CUR, START)
+        self.state["onboarding"] = {"complete": True, "placement": {
+            "date": TODAY, "correct": 1, "total": 6, "passed": [], "rung": 0, "seeded": 0, "skipped": False}}
         self.assertRaisesCode("E_ALREADY_PLACED", self.record, None)
         self.assertEqual(self.state["concepts"], {})
 

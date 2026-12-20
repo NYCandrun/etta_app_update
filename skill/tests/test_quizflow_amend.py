@@ -1,4 +1,5 @@
-"""quizflow, part 3: amending a recorded quiz after the learner (rightly) disputes a result."""
+"""quizflow: amending a recorded quiz after the learner (rightly) disputes a result.
+Amending a mixed or milestone sheet is tested in test_quizflow_part2.py."""
 
 import unittest
 
@@ -9,6 +10,7 @@ from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
 
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
+BOTH = {"q1": KEY_ERROR, "q10": KEY_ERROR}
 
 
 class AmendCase(QuizCase):
@@ -18,31 +20,33 @@ class AmendCase(QuizCase):
 
 
 class KeyError_(AmendCase):
-    """Nine of ten with the missed question a transfer one; then the key turns out to be wrong."""
+    """Eight of ten, one of the misses a transfer question (0.725, under the gate); then the
+    key turns out to be wrong."""
 
     def setUp(self):
         super().setUp()
-        self.first = self.sit(wrong=("q10",))
+        self.first = self.sit(wrong=("q1", "q10"))
         self.quiz_id = self.first["quiz_id"]
 
     def test_a_key_error_flips_the_verdict_and_everything_that_follows(self):
         self.assertEqual(self.first["mastery"]["status_after"], "in_progress")
-        reply = self.amend(self.quiz_id, {"q10": KEY_ERROR}, now=later(minutes=10))
-        self.assertEqual(reply["amended"], ["q10"])
+        reply = self.amend(self.quiz_id, BOTH, now=later(minutes=10))
+        self.assertEqual(reply["amended"], ["q1", "q10"])
         self.assertEqual(reply["quiz_id"], self.quiz_id)
         self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 100})
-        self.assertEqual(reply["mastery"], {"before": 0.74, "after": 1.0,
+        self.assertEqual(reply["mastery"], {"before": 0.73, "after": 1.0,
                                             "status_before": "in_progress", "status_after": "completed"})
+        self.assertEqual(reply["gate"], {"cleared": True, "newly": True, "mastery": 1.0})
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 6, "next_review": day(6)})
         self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
         self.assertEqual(reply["next_up"]["id"], "alg_002")
-        self.assertIn("is complete", reply["say"])
+        self.assertIn("is now complete", reply["say"])
         self.assertEqual(reply["review"][9], {"id": "q10", "prompt": "A apply 10", "verdict": "correct",
                                               "your_answer": "first choice"})
         self.assertDirtyExists(reply)
 
     def test_the_row_is_worked_out_again_from_before_the_quiz(self):
-        self.amend(self.quiz_id, {"q10": KEY_ERROR})
+        self.amend(self.quiz_id, BOTH)
         row = self.row()
         self.assertEqual(row["attempts"], 1, "an amended quiz is still one attempt")
         self.assertEqual(row["window"], [1] * 8 + [3, 3])
@@ -52,6 +56,9 @@ class KeyError_(AmendCase):
         self.assertEqual(row["due"], day(6))
         self.assertEqual(row["mistakes"], [])
         self.assertEqual(row["last_quiz"], self.quiz_id)
+        self.assertEqual(row["recent"], [{"date": TODAY, "kind": "standard", "percent": 100}],
+                         "the quiz is listed once, with its new score")
+        self.assertEqual(row["completed_on"], TODAY)
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
 
     def test_newly_earned_xp_is_granted_and_none_is_repeated(self):
@@ -64,7 +71,7 @@ class KeyError_(AmendCase):
         self.assertEqual([grant["reason"] for grant in record["xp"]], ["quiz:alg_001", "mastered:alg_001"])
 
     def test_one_quiz_amend_event(self):
-        self.amend(self.quiz_id, {"q10": KEY_ERROR})
+        self.amend(self.quiz_id, BOTH)
         events = self.events("quiz_amend")
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["payload"]["n_correct"], 10)
@@ -78,17 +85,18 @@ class KeyError_(AmendCase):
         record = store.load_quiz_record(self.home, self.quiz_id)
         self.assertEqual(record["amended"], {"q10": {"basis": "key_error", "at": "2026-12-21T15:10:00Z",
                                                      "was": {"verdict": "incorrect", "score": 0.0}}})
+        self.assertEqual(record["results"][0]["verdict"], "incorrect", "q1 was not amended")
         result = record["results"][9]
         self.assertEqual((result["verdict"], result["score"], result["overridden"]), ("correct", 1.0, True))
         self.assertIsNone(result["pattern"])
         self.assertEqual(record["before"]["attempts"], 0, "the before-row is kept for another amendment")
         self.assertEqual(record["after"], self.row())
         report = self.read("quizzes/2026-12/%s.md" % self.quiz_id)
-        self.assertIn("**Score: 10 of 10 (100%)** - Pass", report)
+        self.assertIn("**Score: 9 of 10 (90%)** - Pass", report)
         self.assertIn("## Question 10 - Correct", report)
         self.assertIn("**Feedback:** You were right: (a) is correct.", report)
         self.assertIn("**Amended:** result raised after a second look (the answer key was wrong).", report)
-        self.assertEqual(quizflow.review(self.home, self.quiz_id)["score"]["correct"], 10)
+        self.assertEqual(quizflow.review(self.home, self.quiz_id)["score"]["correct"], 9)
 
     def test_a_question_cannot_be_amended_twice(self):
         self.amend(self.quiz_id, {"q10": KEY_ERROR})
@@ -121,7 +129,7 @@ class KeyError_(AmendCase):
         project_note = {"date": day(1), "q": "Project: Number Line Art", "pattern": "mislabels_zero"}
         row["mistakes"] = [project_note] + row["mistakes"]
         store.set_row(self.state, FIRST, row)
-        self.amend(self.quiz_id, {"q10": KEY_ERROR}, now=later(days=1))
+        self.amend(self.quiz_id, BOTH, now=later(days=1))
         row = self.row()
         self.assertEqual(row["lesson_done"], TODAY)
         self.assertEqual(row["explain"], {"rungs": 2, "worked": "analogy"})

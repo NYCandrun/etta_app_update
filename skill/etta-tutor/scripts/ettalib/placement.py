@@ -1,4 +1,4 @@
-"""First-run placement: decide where a new learner starts.
+"""Placement: decide where a learner starts, and credit a whole subject after a capstone test-out.
 
 The tutor asks one question per probe concept (data/placement.json). The
 answers are turned into "seeds": concepts marked as already known, so the
@@ -9,7 +9,19 @@ learner does not have to begin at the first page of algebra.
           the probe depends on.
   side    probes outside the ladder (trigonometry, precalculus). One answered
           correctly counts only when the learner reached its `min_rung` on the
-          ladder; it seeds the probe and everything the probe depends on.
+          ladder; it seeds the probe, everything the probe depends on, and its
+          own `seed_modules` if it lists any.
+A step may list `except`: concepts inside its modules that its probe gives no
+evidence for; they are not seeded.
+
+Placement normally runs once, at the start. A learner who skipped it (or whose
+record came from an import) may take it later: it then only adds seeds, to
+concepts never quizzed and not already placed. Once a real placement has been
+recorded it is refused (E_ALREADY_PLACED).
+
+`credit_subject` is the other way in for a learner who starts above algebra:
+a passed test-out on a subject's capstone places the whole subject and
+everything beneath it.
 
 A seed is a placement decision, not a quiz result: the concept keeps
 attempts == 0, is shown as "Placed (unverified)", is never queued and does not
@@ -21,7 +33,7 @@ import os
 
 from . import clock
 from . import constants as C
-from . import curriculum, session, store
+from . import session, store
 from .errors import EttaError
 
 PLACEMENT_FILE = "placement.json"   # sits beside the curriculum folder in data/
@@ -39,15 +51,35 @@ def probes(cur):
     return out
 
 
+def placed(state):
+    """True once a real placement (not a skip, not an import) has been recorded."""
+    onboarding = state.get("onboarding") if isinstance(state.get("onboarding"), dict) else {}
+    record = onboarding.get("placement")
+    return (bool(onboarding.get("complete")) and isinstance(record, dict)
+            and not record.get("skipped") and int(record.get("total") or 0) > 0)
+
+
+def refuse_if_placed(state):
+    """Raise E_ALREADY_PLACED once a real placement has been recorded."""
+    if placed(state):
+        raise EttaError("E_ALREADY_PLACED", "This learner has already been placed.",
+                        "Placement runs once. To skip ahead, offer a test-out quiz "
+                        "(quiz new CONCEPT --kind testout); a subject's capstone test-out "
+                        "places the whole subject.")
+
+
 def apply_result(home, state, cur, results, now):
     """Seed the learner from the placement answers and finish onboarding.
 
     `results` is [{"concept_id", "correct"}], one per probe. A probe that is
-    missing, or answered both right and wrong, counts as wrong.
+    missing, or answered both right and wrong, counts as wrong. Taken after a
+    skip (or an import), it only adds seeds. Concepts already quizzed, already
+    placed or with a lesson begun are never changed by a placement.
     """
-    _refuse_if_placed(state)
+    refuse_if_placed(state)
     plan = _plan(cur)
     today = clock.today(state.get("settings"), now)
+    late = bool((state.get("onboarding") or {}).get("complete"))
 
     answered = {}
     for result in results or []:
@@ -74,22 +106,51 @@ def apply_result(home, state, cur, results, now):
     passed = [probe for probe in probe_ids if answered.get(probe)]
     record = {"date": today.isoformat(), "correct": len(passed), "total": len(probe_ids),
               "passed": passed, "rung": rung, "seeded": seeded, "skipped": False}
+    if late:
+        record["late"] = True       # taken after a skip or an import: seeds were only added
     state["onboarding"] = {"complete": True, "placement": record}
     saved = store.commit(home, state, "placement", dict(record), now)
 
-    start = session.next_up(state, cur, today)
+    start, check = _first_step(state, cur, today)
     say = "You answered %d of %d placement questions correctly." % (len(passed), len(probe_ids))
     if seeded:
-        say += (" %d earlier concepts are marked as placed (not yet verified by a quiz)."
-                % seeded)
-    say += _start_sentence(cur, start, from_the_top=not seeded)
-    return {"correct": len(passed), "total": len(probe_ids), "rung": rung, "seeded": seeded,
-            "start": start, "say": say, "dirty": saved["dirty"]}
+        say += (" %d %sconcepts are marked as placed (not yet verified by a quiz)."
+                % (seeded, "more " if late else "earlier "))
+    say += _start_sentence(cur, start, from_the_top=not seeded and not late)
+    out = {"correct": len(passed), "total": len(probe_ids), "rung": rung, "seeded": seeded,
+           "start": start, "say": say, "dirty": saved["dirty"]}
+    if check is not None:
+        out["check"] = check
+        out["say"] += (" First, a quick %d-question check of %s, which placement counted as known."
+                       % (C.QUIZ_KINDS["check"][0], check["title"]))
+    return out
+
+
+def _first_step(state, cur, today):
+    """(the first thing to study, the check of a placed concept that comes just before it or None).
+
+    A "check" (SPEC-2 3.6) measures a placed concept before something builds on it; it is
+    not where the learner starts, so the start is the item it comes before.
+    """
+    check = None
+    for item in session.build(state, cur, today)["queue"]:
+        if item["kind"] == "check":
+            check = item
+            continue
+        return item, (check if check is not None and check.get("for") == item["id"] else None)
+    return None, None
 
 
 def skip(home, state, cur, now):
-    """Finish onboarding without a placement quiz: nothing is seeded."""
-    _refuse_if_placed(state)
+    """Finish onboarding without a placement quiz: nothing is seeded.
+
+    Refused once onboarding is complete (a placement can still be taken later).
+    """
+    refuse_if_placed(state)
+    if (state.get("onboarding") or {}).get("complete"):
+        raise EttaError("E_ALREADY_PLACED", "Onboarding is already complete; there is nothing to skip.",
+                        "Carry on with the session. A placement quiz can still be taken later: "
+                        "quiz new --kind placement.")
     today = clock.today(state.get("settings"), now)
     record = {"date": today.isoformat(), "correct": 0, "total": 0, "passed": [],
               "rung": 0, "seeded": 0, "skipped": True}
@@ -101,18 +162,42 @@ def skip(home, state, cur, now):
             "start": start, "say": say, "dirty": saved["dirty"]}
 
 
+def credit_subject(state, cur, capstone_id, today):
+    """Place a whole subject after a passed test-out on its capstone. Changes `state` only.
+
+    Every concept of the capstone's subject, and every concept those build on
+    (in any subject), is marked as placed (unverified) when it has no attempts,
+    no lesson begun and is not already placed. Concepts the learner has started
+    are never touched, and neither is the capstone itself (its own quiz is the
+    evidence). Returns {"n": how many were placed, "by_domain": {subject: n}}.
+    The caller commits.
+    """
+    ids = subject_credit_ids(state, cur, capstone_id)
+    day = clock.parse_date(today if isinstance(today, str) else today.isoformat())
+    by_domain = {}
+    for cid in ids:
+        domain = cur.domain(cid)
+        by_domain[domain] = by_domain.get(domain, 0) + 1
+    _mark(state, ids, day)
+    return {"n": len(ids), "by_domain": by_domain}
+
+
+def subject_credit_ids(state, cur, capstone_id):
+    """What credit_subject would place, in canonical order (it reads only)."""
+    subject = cur.domain(capstone_id)
+    members = set(cur.domain_concepts(subject))
+    reach = set(members)
+    for cid in members:
+        reach.update(cur.ancestors(cid))
+    reach.discard(capstone_id)
+    return [cid for cid in cur.ids() if cid in reach and _untouched(store.row(state, cid))]
+
+
 # --- internals -------------------------------------------------------------------------
-
-def _refuse_if_placed(state):
-    if (state.get("onboarding") or {}).get("complete"):
-        raise EttaError("E_ALREADY_PLACED", "This learner has already been placed.",
-                        "Placement runs once. To skip ahead on one concept, offer a test-out quiz "
-                        "(quiz new CONCEPT --kind testout).")
-
 
 def _plan(cur):
     """The ladder and side probes, read from the placement file beside this curriculum's data."""
-    data_dir = getattr(cur, "data_dir", None) or curriculum.DATA_DIR
+    data_dir = cur.data_dir
     path = os.path.join(os.path.dirname(os.path.normpath(data_dir)), PLACEMENT_FILE)
     try:
         with open(path, encoding="utf-8") as handle:
@@ -121,9 +206,11 @@ def _plan(cur):
         for step in plan["ladder"] + plan["side"]:
             if not cur.has(step["probe"]):
                 raise ValueError("probe %r is not a concept" % (step["probe"],))
+            if not isinstance(step.get("except", []), list):
+                raise ValueError("'except' of probe %r is not a list" % (step["probe"],))
         for step in plan["side"]:
             int(step["min_rung"])
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise EttaError("E_CURRICULUM_DATA", "The placement data is unusable: %s." % exc,
                         "Reinstall the skill; its data/%s is missing or damaged." % PLACEMENT_FILE)
     return plan
@@ -131,30 +218,43 @@ def _plan(cur):
 
 def _seeds_for(cur, step):
     """The concepts one passed probe vouches for."""
-    seeds = set(cur.ancestors(step["probe"]))
-    seeds.add(step["probe"])
+    seeds = set()
     for module_id in step.get("seed_modules") or []:
         seeds.update(cur.module_concepts(module_id))
+    seeds.difference_update(step.get("except") or [])
+    seeds.update(cur.ancestors(step["probe"]))
+    seeds.add(step["probe"])
     return seeds
 
 
 def _seed(state, cur, seeds, today):
-    """Mark the never-attempted concepts in `seeds` as placed. Returns how many were marked."""
+    """Mark the concepts in `seeds` the learner has not started and that are not yet placed.
+    Returns how many were marked."""
+    chosen = [cid for cid in cur.ids()     # canonical order, so the saved state does not depend on set order
+              if cid in seeds and _untouched(store.row(state, cid))]
+    _mark(state, chosen, today)
+    return len(chosen)
+
+
+def _mark(state, ids, today):
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
-    marked = 0
-    for cid in cur.ids():   # canonical order, so the saved state does not depend on set order
-        if cid not in seeds:
-            continue
+    for cid in ids:
         row = store.row(state, cid)
-        if row["attempts"] > 0:
-            continue        # real quiz history is never overwritten by a placement
         row["seeded"] = True
         row["mastery"] = max(row["mastery"], C.SEED_MASTERY)
         row["last_correct"] = today.isoformat()
         row["due"] = due
         store.set_row(state, cid, row)
-        marked += 1
-    return marked
+
+
+def _unplaced(row):
+    """Never quizzed and not placed: real quiz history is never overwritten by a placement."""
+    return row["attempts"] <= 0 and not row["seeded"]
+
+
+def _untouched(row):
+    """_unplaced, and no lesson begun either: a subject credit leaves what the learner started alone."""
+    return _unplaced(row) and not row.get("lesson_started") and not row.get("lesson_done")
 
 
 def _start_sentence(cur, start, from_the_top):

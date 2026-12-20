@@ -1,18 +1,17 @@
 # How the engine works
 
-Read this when a learner asks why something is locked, why a concept came back, or how mastery is worked out, or when you need to interpret a number. You never compute these yourself; this is so you can explain them truthfully. The values below mirror `scripts/ettalib/constants.py`, which is the single source.
+Read this when a learner asks why something is locked, why a concept came back, why a pass did not complete a topic, or how long a sitting will take, or when you need to interpret a number. You never compute these yourself; this is so you can explain them truthfully. The values below mirror `scripts/ettalib/constants.py`, the single source, and a test checks that they agree. Everything here describes the default `etta2` profile unless it says otherwise.
 
-Contents: mastery · passing and completing · review schedule · unlocking · the daily plan · placement and test-outs · XP, levels, streaks · study time · engine profiles
+Contents: mastery · passing and completing · review schedule · unlocking · placed concepts and checks · the daily plan · mixed sheets and milestones · XP, levels, badges, streaks · study time · engine profiles
 
 ## Mastery
 
 Each concept has a mastery score from 0 to 1, recomputed after every quiz from the learner's **last 20 answers** on that concept:
 
-- 50% accuracy: the share answered correctly.
-- 25% consistency: high when results are steadily right, low when they are mixed (zero when under half are right).
+- 75% accuracy: the share of those answers that were right.
 - 25% transfer: accuracy on the transfer questions, the ones that use the idea in an unfamiliar setting. With fewer than 2 transfer answers on record, plain accuracy stands in.
 
-Free-response answers count as correct at a score of 0.7 or more. With fewer than 6 answers on record, mastery is capped at 0.79: one short quiz is not enough evidence to call a concept complete.
+The result is rounded to 4 decimal places before it is compared with anything, so a score that lands on the bar counts. Free-response answers count as right at a score of 0.7 or more. With fewer than 6 answers on record, mastery is capped at 0.79: one short quiz is not enough evidence to call a concept complete.
 
 Bands used to pitch lessons and quizzes: low under 0.3, mid up to 0.6, high above.
 
@@ -21,7 +20,9 @@ Bands used to pitch lessons and quizzes: low under 0.3, mid up to 0.6, high abov
 - A quiz is a **pass** at 80% correct.
 - A concept is **completed** when mastery reaches 0.8.
 
-These are different on purpose. On a first ten-question quiz, 10 of 10 completes the concept, and so does 9 of 10 if both transfer questions were right. 9 of 10 with a transfer question missed, or 8 of 10, is a pass that leaves the concept just short; a good five-question review the next day normally completes it. If a learner asks why a pass did not complete the topic: completion needs steady results including the unfamiliar-context questions, and one more short review will settle it.
+These differ on purpose, and the record result always says which happened (`gate`). A first ten-question quiz with two transfer questions completes the concept at 10 of 10, and at 9 of 10 when the miss was not a transfer question. When the miss was a transfer question, 9 of 10 lands exactly on 0.8 and completes it too. 8 of 10 completes it only if both transfer questions were right; with a transfer question missed it is a pass that leaves the concept short, and so is 7 of 10. The exact values for each score are in `quizzes.md` under "What the result means". When a pass does not complete the concept, a short retry the same day (one a day) or the next day's review normally finishes the job.
+
+If a learner asks why a pass did not complete the topic, `gate.why` has the reason in a sentence (usually that the unfamiliar-setting questions are where it slips).
 
 ## Review schedule
 
@@ -35,46 +36,70 @@ After each quiz the concept gets a next review date (spaced repetition, SM-2 fam
 | 90% or more on a third pass in a row | Easy: ease up 0.1, the interval grows faster |
 | Learner said it felt hard | Treated as Hard even when passed: ease down 0.2 |
 
-Ease stays between 1.3 and 3.5; intervals between 1 and 180 days. Two further rules: while mastery is below 0.8 the concept comes back the next day regardless (it is not yet held, and what depends on it is waiting); and a second quiz on the same day can shorten the schedule but never lengthen it, so cramming does not push a review out. Anything not answered correctly for 60 days is brought back for review whatever its date.
+Ease stays between 1.3 and 3.5; intervals between 1 and 180 days, and long intervals are honoured: a solid concept may not come back for months. Further rules:
+
+- While mastery is below 0.8 the concept comes back the next day whatever the score (it is not yet held, and what depends on it is waiting).
+- A second quiz on the same day can shorten the schedule but never lengthen it, so cramming does not push a review out.
+- **Expert rule:** a concept that had been quizzed before, passed again with mastery 95% or more, waits at least 30 days. The review still happens; it is just pushed out.
+- **One retry a day:** at most 1 retry quiz per concept per local day. After that the engine refuses with `E_RETRY_LIMIT`: "come back tomorrow for the short review".
 
 ## Unlocking
 
-A concept is available when every prerequisite is **held**. A prerequisite is held when it is completed (mastery at least 0.8) and its review is not more than 7 days overdue, or when it was credited by placement or a test-out and has not been attempted yet.
+A concept is available when every prerequisite is **held**. A prerequisite is held when it is completed (mastery at least 0.8) and its review is not more than 7 days overdue, or when it was placed (by placement or a test-out) and has not been quizzed yet.
 
-So a new topic can be blocked by an overdue review of something it rests on: the fix is to do that review, which the daily plan puts first for exactly this reason. Concepts the learner has started never lock again.
+So a new topic can be blocked by an overdue review of something it rests on; the fix is that review, which the daily plan puts first for this reason. **A concept the learner has quizzed never shows as locked again**, even when a newer curriculum adds prerequisites to it.
 
-Statuses: Completed, Placed (unverified), In progress, Available, Locked; any started concept may also show "review due".
+Statuses: Completed, Placed (unverified), In progress, Available, Locked; a started concept may also show "review due". Some concepts are marked **Bridge** (a short concept that carries a method from one subject into another) or **Capstone** (the one synthesis concept a subject ends with; nothing depends on it).
+
+## Placed concepts and checks
+
+Placement and test-outs credit many concepts from a few answers. Those show as "Placed (unverified)": they count as held, they never come due, and they keep a placed mastery of 0.85 until really tested.
+
+Because a learner who guessed well would otherwise meet a concept resting on something they never learned, the plan checks just in time: when today's first new concept builds directly on a placed concept that has never been quizzed, a `check` item for that placed concept goes just before it (at most 1 a sitting). A check is a 6-question quiz with at most 1 transfer question, recorded like a first quiz. Six answers are enough evidence, so 6 of 6 and 5 of 6 confirm the placement, and 4 of 6 or fewer do not: then whatever builds on it and has not been started is locked again (`relocked`) until it is learned.
 
 ## The daily plan
 
-Built fresh each time from the learner's daily minutes, with honest chat-time costs: about 6 minutes for a review and 20 for a new concept (lesson plus quiz).
+Built fresh each time from the learner's daily minutes, with honest chat-time costs:
 
-- Due reviews first, the ones blocking new material before the others, then the weakest.
-- Roughly half the time goes to reviews when there are enough due; the rest to new concepts, at least one, up to the learner's "new concepts per session" setting.
-- **Catch-up mode** after a week away or when reviews have piled up: reviews only, no new material, until the backlog is under control.
-- New concepts are offered in curriculum order, those leading to the learner's target subject first; a lesson started but not yet quizzed comes before anything new.
+| Item | Minutes | What it is |
+|---|---|---|
+| `review` | 6 | A short refresher and a review quiz |
+| `review` with `refresh: true` | 10 | The last quiz on it was not a pass: re-teach briefly first |
+| `relearn` | 15 | Mastery under 0.3: re-teach from the recorded mistakes, then quiz |
+| `check` | 6 | A placed concept measured before what builds on it |
+| `continue` | 20, or 10 if the lesson is done | A lesson already begun |
+| `new` | 20 | A lesson and its first quiz |
 
-## Placement and test-outs
+How it is filled: reviews that have already waited a sitting, or are 2 days or more overdue, go first; then the ones holding back new material, then the most faded. Up to half the goal goes to reviews, the rest to new concepts (up to the learner's "new concepts per session", and one anyway while reviews take no more than half). An estimate may run over the goal by at most 20 minutes, to serve reviews that already waited or to give a short-goal learner one new concept; `over_goal_by` says by how much.
 
-Placement asks six questions up a ladder of algebra, plus one each on functions and trigonometry. Each rung passed in order credits the modules beneath it. Credited concepts are "Placed (unverified)": they count as held and are never scheduled for review until the learner actually takes a quiz on them, at which point their record starts from that real evidence. If the learner later struggles, unverified prerequisites are the first place the engine suggests looking.
+- **Catch-up** (after 7 or more days away, or when due reviews would fill one and a half goals): reviews only.
+- **Consolidate** (`consolidate: true`): recent concepts are not yet secure enough to add more, so no new concept today; a lesson already begun may still be finished.
+- **Maintenance**: everything is completed and these reviews keep it fresh. **Finished**: everything completed, nothing due.
+- **Route.** With `route` "full" (the default) new concepts come in curriculum order, the whole course as the desktop apps did. With "direct" the concepts on the way to the learner's target subject come first and everything else afterwards.
+- **Subject.** `session --domain D` takes new concepts from subject D only; reviews still come first. `domain_blocked` names the first locked concept there and what it needs.
 
-A test-out is the same idea on request: pass an eight-question quiz on a concept not yet started (80%) and it is recorded normally while its untouched prerequisites are credited as placed. A failed test-out changes nothing.
+## Mixed sheets and milestones
 
-## XP, levels, streaks
+- **Mixed review:** when 3 or more plain reviews are in today's plan, up to 4 of them can be taken as one interleaved sheet, 3 questions each (2 to 4 allowed), priced at 4 minutes a concept. Interleaving makes the learner decide which idea a question needs, which is most of what a review should test. Each concept is scheduled on its own questions.
+- **Milestone review:** once a month (every 30 days) when at least 10 concepts are completed: up to 10 concepts, 2 questions each, the oldest-reviewed concept of every subject touched first. It is a look back, not a gate: all right nudges ease up 0.05 and leaves the date alone; anything wrong nudges ease down 0.1 and brings that concept back tomorrow. It earns 30 XP once.
+
+## XP, levels, badges, streaks
 
 Deliberately light, and granted by the engine exactly once per event:
 
-- 10 XP for finishing a lesson, 20 for a concept's first quiz, 20 when a concept is first completed, 5 for a review (once per concept per day).
-- 50 for completing a module, 100 for a subject, 50 for a passed project.
+- 10 XP for finishing a lesson (once per concept: a repeat lesson earns nothing), 20 for a concept's first quiz, 20 when a concept is first completed.
+- A passed review earns 5, plus 5 more when the concept had held for 7 days or more, or 10 more after 30 days or more; once per concept per day.
+- 50 for completing a module, 100 for a subject, 50 for a passed project, 30 for a milestone review.
 - Level N to N+1 costs N times 400 XP. Twelve titles, from Curious Novice to Etta Virtuoso.
+- Badges: the older desktop app's set (streaks, mastery counts, XP), a badge for each subject, the first project, a perfect quiz, the first capstone and the first milestone. `badges` lists earned ones with dates and locked ones with what earns them.
 - Day streak: consecutive local days with any study. Week streak: consecutive weeks meeting the learner's chosen study days per week (default 4). There are no streak freezes; do not promise any.
 
-Mention these when they change, briefly, at the end of a quiz review or a sitting. They are seasoning.
+Mention these when they change, briefly. They are seasoning.
 
 ## Study time
 
-There is no timer in a chat. Minutes are estimated from the gaps between engine calls on the same day, with long gaps capped (5 minutes normally, 12 after a lesson starts, 20 while a quiz sheet is out). Treat "minutes today" as approximate and say so if asked.
+There is no timer in a chat. Minutes are estimated from the gaps between engine calls on the same day, with long gaps capped (5 minutes normally, 12 after a lesson starts, 20 while a quiz sheet is out). Always say "about N minutes". After about 60 minutes in a day `break_suggested` turns true.
 
 ## Engine profiles
 
-`engine_profile` is `etta2` by default: everything described above. `exact` reproduces the original desktop app's rules instead (any wrong answer in a quiz counts as a failed review; unlocking uses mastery that decays continuously from the last attempt; fixed 8-minute concepts). It exists so the port can be checked against the app; `etta2` is the one to learn with.
+`engine_profile` is `etta2` by default: everything described above. `exact` reproduces the newer desktop app's rules instead (mastery 50% accuracy, 25% consistency, 25% transfer; any wrong answer counts as a failed review; unlocking uses mastery that decays from the last attempt; fixed 8-minute concepts). Mixed sheets, milestones and checks do not exist there (`E_NOT_IN_PROFILE`). It exists so the port can be checked against the app; `etta2` is the one to learn with.

@@ -1,22 +1,27 @@
 # Quizzes
 
-Contents: kinds · the quiz file · authoring rules · presenting the sheet · collecting answers · verifying and judging · the judgements file · reviewing results · amending · one-at-a-time style
+Read this before writing the first quiz of a sitting. A quiz is a measurement: the record it feeds decides what the learner is shown next, so a quiz that is unfair, leaky or mis-graded does lasting harm. That is why the key is sealed and nothing is said until every answer is in.
+
+Contents: kinds · the quiz file · authoring rules · numbers, units and tolerance · figures · presenting the sheet · collecting answers · verifying and judging · the judgements file · what the result means · reviewing results · checks · mixed and milestone sheets · amending · one-at-a-time style
 
 ## Kinds
 
 | Kind | When | Questions | Notes |
 |---|---|---|---|
-| `standard` | First quiz on a concept after its lesson, and any full re-quiz | 10 (8 to 12) | Mix below |
-| `review` | A concept that is due for spaced review | 5 (4 to 6) | Must include a transfer question |
-| `retry` | Same sitting, after a quiz that was not a pass and after you explained the misses | 4 (3 to 5) | Aimed at what they missed |
-| `testout` | The learner says they already know an unstarted concept | 8 (6 to 10) | Pass at 80%; a fail records nothing |
-| `placement` | First run only | exactly 6 | One per probe concept, see `onboarding.md` |
+| `standard` | First quiz after a lesson, or a full re-quiz | 10 (8 to 12) | Mix below; at least one transfer question |
+| `review` | A concept due for review | 5 (4 to 6) | At least one transfer question |
+| `retry` | Same day, after a quiz that did not complete the concept and after you went through the misses | 4 (3 to 5) | One a day per concept; aimed at the misses |
+| `testout` | The learner says they already know a concept never quizzed | 8 (6 to 10); a capstone 10 | Pass at 80%; a fail changes nothing |
+| `check` | A placed concept, before something that builds on it | exactly 6 | At most 1 transfer question; ask without teaching |
+| `placement` | First run, or later after a skip | exactly 6 | One per probe concept, see `onboarding.md` |
+| `mixed` | Three or more reviews due | 3 per concept (2 to 4) | Sheet: needs `quiz plan` first |
+| `milestone` | Monthly look back, when `session` shows it due | 2 per concept (1 to 3) | Sheet: needs `quiz plan` first |
 
-The brief's `plan` gives the count, the mix and the difficulty range for this learner. Standard mix for ten: four at the learner's level, two a little below (reinforcement), two a little above (stretch), two transfer questions that use the concept in an unfamiliar context. Transfer questions matter: a quarter of mastery comes from them, so every standard, review and test-out quiz needs at least one, and two where the count allows.
+The brief's `plan` gives the count, the mix and the difficulty range for this learner; follow it. Standard mix for ten: four at the learner's level, two a little below, two a little above, two transfer questions that use the concept in an unfamiliar setting. Transfer questions carry a quarter of mastery, so a standard, review or test-out quiz without one is rejected.
 
 ## The quiz file
 
-A JSON array of question objects. Three types.
+A JSON array of question objects (or `{"questions": [...]}`). Three types:
 
 ```json
 [
@@ -46,63 +51,81 @@ A JSON array of question objects. Three types.
 ]
 ```
 
-Fields: `prompt` (required), `explanation` (shown only after grading), `difficulty` 1 to 5, `is_transfer`. Ids are assigned by the engine (`q1`, `q2`, ...) in file order. `misconception` on a wrong option and `common_wrong` on a fill-in are optional but valuable: they let the engine name the misconception automatically when the learner picks that answer. Use labels from the brief's `error_patterns` where one fits; otherwise a short snake_case label of your own. Placement questions also carry `"concept_id"`.
+Fields: `prompt` (required), `explanation` (shown only after grading), `difficulty` 1 to 5, `is_transfer`. The engine numbers questions `q1`, `q2`, ... in file order. `misconception` on a wrong option and `common_wrong` on a fill-in are optional but valuable: they name the misconception automatically when the learner picks that answer. Use labels from the brief's `error_patterns` where one fits, otherwise a short snake_case label. Placement, mixed and milestone questions also carry `"concept_id"`. A fill-in may carry `"tolerance"`; any question may carry `"chart"` (both below).
+
+Write the file with a file-writing tool, not by echoing JSON through the shell.
 
 ## Authoring rules
 
 These protect fairness. A learner marked wrong by a badly built question loses trust in the whole record.
 
-- **Multiple choice:** four options, exactly one correct. Wrong options should each be what a specific misconception produces, not random numbers. Vary the position of the correct option.
-- **Fill in the blank:** only when the answer is a single number or a short unambiguous token. List every accepted form you can think of in `blanks` (`"1/2"` and `"0.5"` already match each other; a rounded decimal such as `"0.33"` does not match `"1/3"`, so list it if you would accept it). State the expected form or precision in the prompt ("round to two decimal places", "give an exact value"). If the answer is an expression, a pair, several roots, or could be written many ways, use `free_response` instead; the engine compares non-numeric blanks as text and will send anything it cannot read to you to judge.
-- **Free response:** for explanations, derivations, multi-part problems. Always write the rubric as enumerated points, as in the example: it keeps grading consistent over months and makes partial credit explainable. Suit it to the learner: at low mastery, avoid long proofs and multi-step derivations; answers should be achievable in one to three minutes.
-- **Difficulty by band:** low mastery, difficulty 1 to 2, more conceptual and definitional; mid, 2 to 3, procedural and applied; high, 3 to 5, analysis, proof and transfer.
-- **Type mix:** at least two different types in a standard quiz. Computational topics lean on fill-in and multiple choice; conceptual topics on multiple choice; derivations on free response.
-- **Aim at this learner:** if the brief has `mistakes`, include two or three questions probing those exact misunderstandings, worded differently from the originals.
-- **Fresh every time:** never reuse a previous quiz's questions. The last review revealed those answers; the engine rejects an identical set.
-- **No charts in questions** and no answer-revealing hints in prompts. Never require unreasonable precision.
-- **Check your own key** as you write: work each question before you seal it. Then `quiz new`. Warnings in its result are worth acting on (for example a blank the checker can only compare as text).
+- **Multiple choice:** four options, exactly one correct. Each wrong option should be what a specific misconception produces. Vary the position of the correct option.
+- **Fill in the blank:** only for a single number or a short unambiguous token. List every accepted form in `blanks` (`"1/2"` and `"0.5"` already match each other; `"0.33"` does not match `"1/3"`, so list it if you would accept it). State the expected form in the prompt ("exact value", "to two decimal places"). If the answer is an expression, a pair, several roots or could be written many ways, use `free_response`: the engine compares non-numeric blanks as text and hands anything it cannot read to you.
+- **Free response:** for explanations, derivations and multi-part problems. Always write the rubric as enumerated points; it keeps grading consistent over months and makes partial credit explainable. At low mastery keep answers to one to three minutes of work.
+- **Difficulty by band:** low 1 to 2, conceptual and definitional; mid 2 to 3, procedural and applied; high 3 to 5, analysis, proof and transfer.
+- **Type mix:** at least two types in a standard quiz.
+- **Aim at this learner:** if the brief has `mistakes`, include two or three questions probing those exact misunderstandings, worded differently.
+- **Fresh every time:** never reuse a previous quiz's questions (the review revealed those answers); the engine rejects an identical set with `E_STALE_QUIZ`.
+- **No answer-revealing hints** in prompts, and no unreasonable precision.
+- **Check your own key** as you write: work each question before you seal it. Act on the `warnings` that `quiz new` returns.
 
-Write the quiz file with a file-writing tool, not by echoing JSON through the shell.
+## Numbers, units and tolerance
+
+- Say in the prompt what form and precision you want, and the unit if the answer is a measured quantity ("in m/s, to 3 significant figures"). Do not mark a learner wrong for a unit they were not asked to give; do mark a wrong unit or an answer off by a power of ten.
+- For a measured quantity (the physics subjects especially), add `"tolerance": 0.01` to the fill-in: a relative tolerance above 0 and at most 0.05. The checker then accepts anything within that fraction of the key, so 9.8 and 9.81 both pass for g. `quiz new` warns when a physics blank has none.
+- Write numbers in blanks as `6.67*10^(-11)`; e-notation (`6.67e-11`) is not read by the checker. If the learner types e-notation the item comes to you to judge.
+- In `to_verify` and `to_judge` a toleranced key reads like "9.81 (within 1%)".
+
+## Figures
+
+A question may show a graph: put a chart spec (the format in `charts.md`) in the question's `"chart"` field, never as a fenced block in the prompt. `quiz new` draws it to `charts/<quiz_id>-<qid>.svg` and the question it returns carries `"figure": {"path", "table"}`. Show the learner the file where the host can display it, and the table where it cannot.
+
+- The chart is validated strictly: anything that cannot be drawn exactly as written is an error naming it.
+- Titles, labels and series names are shown, so they must not give the answer away: use neutral labels such as "A", "B", "curve 1".
+- The table lists values at round x, so a "read the value at x = 2" question can be answered from it. Prefer questions about shape, intercepts, comparison and trend.
 
 ## Presenting the sheet
 
-`quiz new` returns the learner-safe `questions` (ids, prompts, options). Present exactly those:
+`quiz new` returns the learner-safe `questions` (ids, prompts, options, figures). Present exactly those:
 
-- Number them 1 to N. For multiple choice, list the options with their letters.
-- Ten questions read best as two messages of five ("part 1 of 2"); wait for the answers to part 1 before sending part 2, **without commenting on part 1**. Five or fewer go in one message.
-- Say once: answer all of them in one reply, any clear format ("1. b, 2. 4, 3. ..."), working on paper is encouraged, and a blank is fine.
+- Number them 1 to N; list multiple-choice options with their letters.
+- Ten questions read best as two messages of five ("part 1 of 2"); wait for the answers to part 1 before sending part 2, without commenting on part 1.
+- Say once: answer all of them in one reply, any clear format ("1. b, 2. 4, 3. ..."), working on paper is encouraged, a photo of handwritten working is fine, and a blank is fine.
 - Do not reveal which questions are stretch or transfer, and do not show difficulty.
-- Between the sheet and the final submit, your replies contain no verdicts, no hints, no "nice", no "careful with number 3". A neutral "Got it, here is part 2" is right.
+- Between the sheet and the submit, say nothing that grades: no "nice", no "careful with number 3". A neutral "Got it, here is part 2" is right. If the learner asks for a hint: "I'll go through everything with you as soon as you've finished. If you're stuck, leave it blank and we'll look at it together afterwards."
 
 ## Collecting answers
 
-Map the learner's reply to ids and write the answers file with a file-writing tool:
+Map the reply to ids and write the answers file:
 
 ```json
 {"answers": {"q1": "b", "q2": "4", "q3": "Rate is 2 per km because ... so the fee is 5."}}
 ```
 
-- Multiple choice: the option letter.
-- Copy typed answers exactly as written, including their working for free response. Do not tidy, correct or complete them.
-- If an answer is unreadable or it is unclear which question it belongs to, ask once, neutrally.
-- If questions are missing, ask once whether they want to answer or leave them blank. Then `quiz submit --file <answers.json> --blank-rest`.
-- If the learner asks for a hint or whether something is right: "I'll go through everything with you as soon as you've finished. If you're stuck, leave it blank and we'll look at it together afterwards."
-- If the learner wants to stop mid-quiz, leave it pending; `quiz status` restores it next time (it expires after 48 hours with no penalty). `quiz discard` abandons it.
+- Multiple choice: the option letter. If the learner wrote "none of these" (or gave their own value), record exactly what they wrote; it will be marked wrong and come to you in `to_verify`, which is where you find out whether they caught a broken key.
+- Copy typed answers exactly as written, including working for free response. Do not tidy, correct or complete them.
+- **A photo is an answer.** Transcribe what the learner actually wrote, faithfully, including slips; do not read it charitably into the right answer. If something is illegible, ask once, neutrally, which they meant.
+- If an answer is unclear or it is unclear which question it belongs to, ask once.
+- If questions are missing, ask once whether they want to answer or leave them blank, then `quiz submit --file <answers.json> --blank-rest`. A blank counts as wrong.
+- If the learner wants to stop mid-quiz, leave it pending; `quiz status` shows it again next time (it expires after 48 hours with no penalty). `quiz discard` abandons it.
 
 ## Verifying and judging
 
-`quiz submit` returns three lists, for you only. Do this work silently, before telling the learner anything.
+`quiz submit` returns, for your eyes only, `auto_correct`, `blank`, `to_verify` and `to_judge`. Do this work silently, before telling the learner anything. (`quiz submit` with no file shows these lists again.)
 
-**`to_verify`** - objective answers the key marks wrong. For each, solve the question yourself from scratch, then compare:
+**`to_verify`** - objective answers the key marks wrong. Solve each from scratch, then:
 - The key is right and the learner is wrong: leave it, and diagnose the misconception.
-- Your key was wrong, or the question was ambiguous enough that the learner's reading is reasonable: override with basis `key_error`.
-- The learner's answer is mathematically equivalent to the key in a form the checker did not recognise: override with basis `equivalent_answer`.
+- Your key was wrong, or the question was ambiguous and the learner's reading is reasonable: override with basis `key_error`. This includes "none of these" when your re-derivation agrees that no option was right.
+- The learner's answer is equivalent in a form the checker did not recognise: override with basis `equivalent_answer`.
+
+If an `answer-checker` agent is available and you are unsure, give it the question and the learner's answer (not your key).
 
 **`to_judge`** - free responses and fill-ins the checker could not read.
-- Free response: score from 0 to 1 as the fraction of rubric points earned. Judge the mathematics, not the handwriting: accept any valid method, notation or level of formality that the question did not explicitly constrain. Do not give credit for a correct final answer with reasoning that is wrong where the rubric asks for reasoning. 0.7 or above counts as correct. Be consistent: the same answer should get the same score next month. If you genuinely cannot tell what they meant, score what is clearly demonstrated and say so in the feedback.
-- Uncertain fill-in: decide `correct` or `incorrect` by whether it matches an accepted answer in substance.
+- Free response: score 0 to 1 as the fraction of rubric points earned. Judge the mathematics, not the handwriting; accept any valid method or notation the question did not constrain. No credit for a right final answer reached by wrong reasoning where the rubric asks for reasoning. 0.7 or above counts as right. Be consistent: the same answer should get the same score next month.
+- Uncertain fill-in: `verdict` correct or incorrect, by whether it matches an accepted answer in substance (including within the stated tolerance and unit).
+- Items may carry `misconception` when the answer matched a `common_wrong` entry.
 
-**Every answer that ends up wrong** gets a diagnosis: an `error_pattern` (prefer a label from the concept's `error_patterns`; otherwise a short snake_case label) and a one-line `note` saying what they actually did ("divided only the first term by 2"). These become the `mistakes` in future briefs, so write the note for the tutor who teaches this learner next week. A blank answer needs no pattern.
+**Every answer that ends up wrong** gets an `error_pattern` (prefer a label from the concept's `error_patterns`) and a one-line `note` saying what they actually did ("divided only the first term by 2"). These become the `mistakes` in future briefs, so write the note for the tutor who teaches this learner next week. A blank needs no pattern.
 
 ## The judgements file
 
@@ -116,28 +139,58 @@ Map the learner's reply to ids and write the answers file with a file-writing to
  "felt": "hard"}
 ```
 
-- A free response needs `score` (and should have `feedback`).
-- An uncertain fill-in needs `verdict`.
-- An override needs `override: "correct"` and a `basis`.
-- A wrong objective answer may carry `error_pattern` and `note` (do supply them).
-- Items that were automatically correct need nothing.
-- `felt` is optional: `"hard"` if the learner said the quiz was a struggle or needed two or more extra explanations in the lesson. It makes the next review come a little sooner.
+A free response needs `score`; an uncertain fill-in needs `verdict`; an override needs `"override": "correct"` and a `basis`; a wrong objective answer should carry `error_pattern` and `note`. `felt` is optional: `"hard"` if the learner said it was a struggle (or pass `--felt hard`); it brings the next review a little sooner. Then `quiz record --file <judgements.json>`. When nothing needed judging, `quiz record` alone works.
 
-Then `quiz record --file <judgements.json>`.
+## What the result means
+
+The record result carries `score`, `passed`, `review`, `mastery`, `gate`, `retry`, `schedule`, `xp`, `unlocked`, `projects_unlocked`, `badges`, `next_up` and `say`. `say` is already true to the gate; relay it.
+
+- `gate.cleared` true: the concept is complete (`gate.newly` if this quiz did it).
+- `gate.cleared` false: not complete yet, and `gate.why` says why in one sentence. A pass that does not complete is common and normal.
+- `retry.available` true: offer the short retry now (`retry.n` questions, including one fresh transfer question when `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. When `retry.available` is false, today's retry is used or not needed.
+
+Reference values for a first ten-question quiz with two transfer questions (mastery is shown to two places):
+
+| Score | Mastery | Complete? |
+|---|---|---|
+| 10 of 10 | 1.0 | yes |
+| 9 of 10 | 0.925; exactly 0.8 if the miss was a transfer question | yes |
+| 8 of 10 | 0.85; 0.725 if a transfer question was missed | yes; no |
+| 7 of 10 | 0.775 | no |
+
+A perfect four-question retry then lifts 0.725 to about 0.81 and 0.775 to about 0.84, which completes both.
 
 ## Reviewing results
 
-The record result contains `score`, `passed`, `review` (one entry per question), `mastery`, `schedule`, `xp`, `unlocked`, `next_up` and `say`.
-
-1. Lead with the score, stated plainly.
-2. Go through the wrong answers only: the question, what they wrote, the correct answer (the result includes it for objective questions), and a short explanation aimed at the diagnosed misconception. For free responses, say what earned credit and what was missing. If the same misconception caused several misses, treat them together and name the pattern.
+1. Lead with the score, plainly.
+2. Go through the wrong answers: the question, what they wrote, the right answer, and a short explanation aimed at the diagnosed misconception. For free responses, say what earned credit and what was missing. If one misconception caused several misses, treat them together and name the pattern.
 3. One line on what they did well, if it is specific and true.
-4. Say what the result means, using `say`: whether the concept is complete, when it comes back, what opened up. Be straightforward about a non-pass: it is information, not failure, and the review tomorrow is how the method works.
-5. Mention XP or a level only if `xp` is non-empty, and briefly.
+4. What the result means, from `say` and `gate`; then the next step (`retry`, `unlocked`, `next_up`). Be straightforward about a non-pass: it is information, not failure.
+5. Offer, once, to go through any question they got right but were unsure of; a lucky guess is worth catching.
+6. Name the written report: the `.md` path under `quizzes/` in `dirty` (for example `quizzes/2026-12/q-20261220-153000-alg_026.md`), which they can reread.
+7. XP, a level or a badge only if present, briefly.
 
-The learner's `quizzes/` folder gets a written report of the same review, which they can reread.
+If the result has `struggle`, read "When a learner is stuck" in `teaching.md`. A test-out pass reports `credited` (`n`, `by_domain`): say how many concepts were placed and that they show as placed, not yet checked.
 
-A pass is 80% or better. Completing a concept needs a little more than a bare pass on the first quiz (for a ten-question quiz, nine right with both transfer questions among them, or a pass followed by a good review), because mastery also weighs consistency and transfer. `engine.md` has the details if a learner asks.
+## Checks
+
+A check measures whether a placed concept is really known, just before a lesson that builds on it. `brief <placed concept> --for check --before <the concept it unlocks>` gives the plan: 6 questions at the concept's own level, at most 1 transfer question.
+
+- Say what it is in one line ("placement counted this as known; six quick questions to confirm before we build on it"). The learner may skip it: the concept stays placed and the next sitting offers it again.
+- Ask without teaching first; it is a measurement. Teach afterwards from what the answers show.
+- `quiz new <placed concept> --kind check --file <quiz.json>`, then the usual protocol.
+- 5 or 6 right confirms it. 4 or fewer: `relocked` lists what now waits, and `say` explains it ("you'll want X first, because Y builds on it"). Then teach X properly: it is now an ordinary concept in progress.
+
+## Mixed and milestone sheets
+
+Both cover several concepts in one sheet, and the engine picks the concepts:
+
+1. `quiz plan --kind mixed` (or `milestone`). It returns `concepts` (each with `id`, `title`, `objectives`, `error_patterns` and the newest `mistakes`) and `questions` (`per_concept`, `per_concept_range`, `total`, `min`, `max`). The plan is stored with the pending quiz so the sheet can be checked against it.
+2. Write questions only for those concepts, `per_concept` each, every question with its `"concept_id"`. Mix the order so neighbouring questions need different ideas; that is the point of interleaving.
+3. `quiz new --kind mixed --file <sheet.json>`, with no concept. Then the usual protocol.
+4. The result has `concepts[]`, one entry per concept with its own score, mastery, gate, retry and schedule, and a `say` naming what held up and what needs another look.
+
+Offer a mixed sheet when `session` shows `mixed_option` (the plan's minutes already assume it); if the learner prefers separate reviews, the sitting runs longer. Offer the milestone when `session.milestone.due` is true, as a monthly look back; it is not a test they can fail, and a slip just brings that concept back tomorrow.
 
 ## Amending
 
@@ -147,8 +200,8 @@ If the learner disputes a result after the review, take it seriously and re-deri
 {"q4": {"verdict": "correct", "basis": "key_error"}}
 ```
 
-`ETTA quiz amend <quiz_id> --file <changes.json>` with basis `key_error`, `equivalent_answer`, or `regrade` (for a free response: add `"score": 0.8`). The engine recomputes the concept from before that quiz. Amending works only on the most recent quiz of a concept and only upwards. If they are not right, explain why with the working; do not amend to be agreeable, because an inflated record sends them into material they are not ready for.
+`quiz amend <quiz_id> --file <changes.json>` with basis `key_error`, `equivalent_answer` or `regrade` (a free response: add `"score": 0.8`). The engine recomputes from before that quiz. It works only on the most recent quiz of a concept (`E_AMEND_TOO_LATE` otherwise: explain the correction instead; the next quiz records where they stand), once per question, and only upwards. If the learner is not right, explain why with the working; do not amend to be agreeable, because an inflated record sends them into material they are not ready for.
 
 ## One-at-a-time style
 
-If `quiz_style` is `one` (the learner prefers a conversational quiz, or is on a phone), ask one question per message and collect each answer, still with no verdict or comment on any of them, and still submit them all together at the end in one `quiz submit`. Everything else is the same.
+If `quiz_style` is `one` (a conversational quiz, or a learner on a phone), ask one question per message and collect each answer, still with no verdict or comment, and submit them all together at the end in one `quiz submit`.

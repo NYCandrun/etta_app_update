@@ -1,6 +1,6 @@
 # Charts
 
-Use a chart in a lesson or explanation when seeing the shape does work that words cannot: a function's behaviour, a transformation, a relationship in data. Not in quizzes. A chart should earn its place; most lessons need none.
+Use a chart in a lesson or explanation when seeing the shape does work that words cannot: a function's behaviour, a transformation, a relationship in data. A chart should earn its place; most lessons need none. (Graphs inside quiz questions use the same spec in the question's `"chart"` field; see "Figures" in `quizzes.md`.)
 
 ## Making one
 
@@ -10,7 +10,7 @@ Write a spec file (JSON, one object), then:
 ETTA chart --file <spec.json> --name <short-name>
 ```
 
-The engine draws a self-contained SVG into the learner's `charts/` folder and returns its `path` and a small `table` of sample values. Tell the learner where the file is (or show it, if the host displays files), and include the table in your message, since images do not display everywhere. If the spec is invalid the error says what to fix.
+The engine draws a self-contained SVG into the learner's folder and returns `path` (`charts/<short-name>.svg`), a small `table` of sample values, and `warnings` when something was dropped, defaulted or simplified. Read the warnings: a dropped function means the picture is not what you meant. Tell the learner where the file is (or show it, if the host displays files), and include the table in your message, since images do not display everywhere. The same name overwrites, so give each chart its own `--name`. Without one, the title names the file, or `chart-<8 hex>.svg` when there is no usable title. `E_BAD_CHART` (with a fix) only when nothing can be drawn.
 
 ## Two forms
 
@@ -30,10 +30,14 @@ The engine draws a self-contained SVG into the learner's `charts/` folder and re
 
 Rules:
 
-- Function plot: `funcs` is a list of `{"expr", "label"}`. `domain` is `[xmin, xmax]` (default -10 to 10). `range` is `[ymin, ymax]`; leave it out to fit automatically, set it when an asymptote would otherwise flatten the interesting part.
-- Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories": ["Mon", "Tue", ...]` for the x labels.
-- Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colours or styles; series are distinguished automatically by colour and by dash or marker.
+- Function plot: `funcs` is a list of `{"expr", "label"}`. `domain` is `[xmin, xmax]` (default -10 to 10). `range` is `[ymin, ymax]`; leave it out to fit automatically, set it when an asymptote would flatten the interesting part.
+- Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories"` for the x labels; text or numbers (`[2019, 2020, 2021]`) both work.
+- Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colours or styles; series are told apart by colour and by dash or marker.
 - Keep it small: a few series, a clear title, labelled axes with units for physics.
+
+## Labels are plain text
+
+Titles, axis labels and series labels are drawn as plain text, not typeset, so write them that way: θ, x², m/s², v₀, "Cost ($)". If LaTeX slips in, the engine simplifies it (`$\theta$ (rad)` becomes θ (rad), `\frac{dv}{dt}` becomes dv/dt) and adds a warning; a plain `x^2` or `m s^-1` is shown as x² or m s⁻¹ without one. Expressions in `expr` are not labels: they use the grammar below.
 
 ## Expression grammar
 
@@ -43,5 +47,6 @@ Rules:
 - Constants: `pi`, `e`.
 - Write natural log as `ln`. A bare `log` means base 10 here, so prefer `log10` or `log2` to be explicit.
 - Write multiplication explicitly: `2*x`, `2*sin(x)`.
+- Brackets may nest deeply (up to 32 levels); expressions up to 256 characters.
 
 Where a function is undefined (square root of a negative, a vertical asymptote) the curve simply breaks there.

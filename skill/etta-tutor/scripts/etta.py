@@ -9,8 +9,9 @@ Every call prints exactly one JSON object:
   anything unexpected            {"ok": false, "code": "E_INTERNAL", ...}       exit 1
 
 Commands that change the learner's folder list the files they wrote under
-"dirty" (paths relative to the home), so a tutor working on a copy of the
-folder knows what to copy back.
+"dirty" and the files they deleted under "removed" (paths relative to the
+home), so a tutor working on a copy of the folder knows what to copy back
+and what to delete.
 
 This file only reads arguments and files, loads the learner's state and the
 curriculum, calls one function in ettalib and prints what it returns. The
@@ -43,7 +44,7 @@ NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to ad
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
-                "math_style", "engine_profile", "tz", "utc_offset_minutes")
+                "math_style", "engine_profile", "route", "tz", "utc_offset_minutes")
 LEARNER_KEYS = ("name", "goal", "target")
 
 
@@ -68,7 +69,7 @@ class Call:
     def home(self):
         if self._home is None:
             raise EttaError("E_NO_HOME", "This command needs --home, the learner's Etta folder.",
-                            "Find it with: open --root <the folder connected to the session>.")
+                            "Find it with: open (or open --root <the folder connected to the session>).")
         return self._home
 
     @property
@@ -170,6 +171,7 @@ def status_payload(call):
     learner = state.get("learner") or {}
     first_run = not (state.get("onboarding") or {}).get("complete")
     pending = quizflow.status(call.home, state, call.now)
+    resume = None if first_run else session.resume(state, cur, today, pending=pending)
     if pending["pending"]:
         pending["n"] = len(pending.pop("questions"))   # `quiz status` returns the questions themselves
     out = {
@@ -180,12 +182,20 @@ def status_payload(call):
         "settings": state.get("settings"),
         "gamification": gamify.summary(state, today),
         "session": session.build(state, cur, today),
+        "resume": resume,
         "pending_quiz": pending if pending["pending"] else None,
         "projects_available": [{"id": item["id"], "title": item["title"]}
                                for item in projects.available(state, cur, today)],
     }
-    reviews = [row["due"] for row in (state.get("concepts") or {}).values()
-               if row.get("attempts") and row.get("due")]
+    if not first_run:
+        out["standing"] = standing(state, cur, today)
+        if session_profile(state) == "etta2":
+            out["milestone"] = session.milestone(state, cur, today)
+    badges_new = recent_badges(state, today)
+    if badges_new:
+        out["badges_new"] = badges_new
+    reviews = [row["due"] for cid, row in (state.get("concepts") or {}).items()
+               if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")]
     if reviews:
         out["next_review"] = min(reviews)   # today or earlier means a review is due now
     if state.get("_recovered_from"):
@@ -195,22 +205,98 @@ def status_payload(call):
     return out
 
 
+def session_profile(state):
+    return (state.get("settings") or {}).get("engine_profile") or C.DEFAULT_PROFILE
+
+
+def standing(state, cur, today):
+    """Completed and "placed, not yet checked" counts, overall and per subject (SPEC-2 3.6).
+
+    `completed` includes the placed concepts; `placed` is how many of them no quiz
+    has checked yet. Subjects with nothing completed are left out of `by_subject`.
+    """
+    statuses = session.statuses(state, cur, today)
+    out = {"completed": 0, "placed": 0, "total": 0, "by_subject": []}
+    per = {}
+    for cid, info in statuses.items():
+        tally = per.setdefault(cur.domain(cid), [0, 0, 0])
+        tally[2] += 1
+        out["total"] += 1
+        if info["status"] == "completed":
+            tally[0] += 1
+            out["completed"] += 1
+            if info["unverified"]:
+                tally[1] += 1
+                out["placed"] += 1
+    for entry in cur.domains():
+        completed, placed, total = per.get(entry["domain"], (0, 0, 0))
+        if completed:
+            out["by_subject"].append({"domain": entry["domain"], "completed": completed,
+                                      "placed": placed, "total": total})
+    return out
+
+
+def recent_badges(state, today):
+    """Badges earned at the learner's last sitting or since: the last day Etta was used before today, and today.
+
+    Results that earn a badge already name it; this lets the next sitting's
+    greeting mention badges the learner may not have seen.
+    """
+    from ettalib import gamify
+    activity = state.get("activity") or {}
+    days = [day for day in (activity.get("seconds") or {}) if isinstance(day, str)]
+    last = clock.parse_iso(activity.get("last_event_at"))
+    if last is not None:
+        days.append(clock.today(state.get("settings"), last).isoformat())
+    days = [day for day in days if day < today.isoformat()]
+    since = max(days) if days else today.isoformat()
+    earned = [badge for badge in gamify.badges(state)
+              if isinstance(badge.get("earned"), str) and badge["earned"] >= since]
+    earned.sort(key=lambda badge: badge["earned"], reverse=True)
+    return [{"id": badge["id"], "name": badge["name"], "earned": badge["earned"]} for badge in earned]
+
+
+def with_upgrade(call, out):
+    """`open` records a curriculum change it finds (SPEC-2 6); the files it wrote are reported."""
+    saved = store.record_curriculum_upgrade(call.home, call.state, call.now)
+    if saved:
+        out["curriculum_upgrade"] = {key: saved[key] for key in ("from", "to", "concepts_kept")}
+        out["dirty"] = saved["dirty"]
+        out["removed"] = saved["removed"]
+    return out
+
+
 def cmd_open(call):
+    """Find the learner's record and report its status.
+
+    --home: that folder. --root (repeatable): those folders, their Etta subfolder
+    and one level of subfolders. Neither: $ETTA_HOME, then the current folder (the
+    same three places), then ~/Etta (store.find_homes).
+    """
     roots = call.args.root or []
-    if not roots:
-        return status_payload(call)
-    for root in roots:
-        if not os.path.isdir(root):
-            raise EttaError("E_NO_FOLDER", "%s is not a folder." % root,
-                            "Pass the path of a folder connected to this session.")
-    homes = store.discover(roots)
+    if call.has_home and not roots:
+        return with_upgrade(call, status_payload(call))
+    looked_in = None
+    if roots:
+        for root in roots:
+            if not os.path.isdir(root):
+                raise EttaError("E_NO_FOLDER", "%s is not a folder." % root,
+                                "Pass the path of a folder connected to this session.")
+        homes = store.discover(roots)
+        suggest = os.path.join(os.path.abspath(roots[0]), C.HOME_DIR_NAME)
+    else:
+        found = store.find_homes()
+        homes, looked_in, suggest = found["homes"], found["looked_in"], found["suggest_home"]
     if len(homes) == 1:
         call.use(os.path.abspath(homes[0]["home"]))
-        return dict({"found": 1}, **status_payload(call))
+        return with_upgrade(call, dict({"found": 1}, **status_payload(call)))
     if homes:
-        return {"found": len(homes), "homes": homes}
-    suggest = os.path.join(os.path.abspath(roots[0]), C.HOME_DIR_NAME)
-    return {"found": 0, "suggest_home": suggest, "probe": store.probe(suggest)}
+        out = {"found": len(homes), "homes": homes}
+    else:
+        out = {"found": 0, "suggest_home": suggest, "probe": store.probe(suggest)}
+    if looked_in is not None:
+        out["looked_in"] = looked_in
+    return out
 
 
 def cmd_init(call):
@@ -276,6 +362,8 @@ def clean_setting(cur, key, value):
         return one_of(key, text, MATH_STYLES)
     if key == "engine_profile":
         return one_of(key, text, C.PROFILES)
+    if key == "route":
+        return one_of(key, text, C.ROUTES)
     if key == "tz":
         if not unset and zone_offset_minutes(text, clock.now()) is None:
             raise bad_zone(text)
@@ -338,7 +426,7 @@ def cmd_set(call):
     if args.key == "tz" and value:
         state["settings"]["utc_offset_minutes"] = zone_offset_minutes(value, call.now)
     saved = store.commit(call.home, state, "setting", {"key": args.key, "value": value}, call.now)
-    return {"key": args.key, "value": value, "dirty": saved["dirty"]}
+    return {"key": args.key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]}
 
 
 # --- commands that only read ---------------------------------------------------------------
@@ -351,13 +439,16 @@ def cmd_session(call):
     minutes = call.args.minutes
     if minutes is not None and minutes < 1:
         raise usage_error("--minutes must be 1 or more")
-    return session.build(call.state, call.cur, call.today, minutes=minutes)
+    domain = call.cur.resolve_domain(call.args.domain) if call.args.domain else None
+    return session.build(call.state, call.cur, call.today, minutes=minutes, domain=domain)
 
 
 def cmd_brief(call):
     from ettalib import brief
     cid = call.concept(call.args.concept)
-    return brief.build(call.state, call.cur, cid, call.args.purpose, call.today, home=call.home)
+    before = call.cur.resolve(call.args.before) if call.args.before else None
+    return brief.build(call.state, call.cur, cid, call.args.purpose, call.today, home=call.home,
+                       for_concept=before)
 
 
 def cmd_concept(call):
@@ -373,20 +464,31 @@ def cmd_concept(call):
 
 
 def cmd_outline(call):
+    """A subject's modules and concepts. With a home, each concept's status in words, and
+    its mastery as a percentage once it has been quizzed ("✓ Completed · 85%")."""
     from ettalib import dashboard
     cur = call.cur
-    modules = cur.outline(call.args.domain, call.args.module)
+    domain = cur.resolve_domain(call.args.domain)
+    modules = cur.outline(domain, call.args.module)
+    for module in modules:
+        for concept in module["concepts"]:
+            if concept.get("kind") == "concept":
+                del concept["kind"]          # only bridge and capstone are worth the tokens
     if call.has_home:
         state, today = call.state, call.today
+        rows = state.get("concepts") or {}
+        ids = [concept["id"] for module in modules for concept in module["concepts"]]
+        statuses = session.statuses(state, cur, today, ids=ids)
         for module in modules:
             for concept in module["concepts"]:
-                info = session.status(state, cur, concept["id"], today)
-                placed = info["status"] == "completed" and info["unverified"]
-                mark, word = dashboard.STATUS_MARKS["placed" if placed else info["status"]]
+                info = statuses[concept["id"]]
+                mark, word = dashboard.concept_label(info, rows.get(concept["id"]))
                 if info["review_due"]:
                     word += ", " + dashboard.REVIEW_DUE
                 concept["status"] = "%s %s" % (mark, word)
-    return {"domain": cur.resolve_domain(call.args.domain), "modules": modules}
+    names = {entry["domain"]: entry["display_name"] for entry in cur.domains()}
+    return {"domain": domain, "builds_on": [names.get(d, d) for d in cur.domain_prereqs(domain)],
+            "modules": modules}
 
 
 def cmd_search(call):
@@ -395,7 +497,15 @@ def cmd_search(call):
 
 def cmd_progress(call):
     from ettalib import dashboard
-    return dashboard.progress_summary(call.state, call.cur, call.today)
+    return dashboard.progress_summary(call.state, call.cur, call.today, home=call.home)
+
+
+def cmd_badges(call):
+    """Every badge: earned ones with their date, the rest with what earns them."""
+    from ettalib import gamify
+    listed = gamify.badges(call.state)
+    return {"earned": sum(1 for badge in listed if badge["earned"]), "total": len(listed),
+            "badges": listed}
 
 
 def cmd_forecast(call):
@@ -406,6 +516,11 @@ def cmd_forecast(call):
 def cmd_placement_probes(call):
     from ettalib import placement
     return {"probes": placement.probes(call.cur)}
+
+
+def cmd_quiz_plan(call):
+    from ettalib import quizflow
+    return quizflow.plan(call.home, call.state, call.cur, call.args.kind, call.now)
 
 
 def cmd_quiz_status(call):
@@ -432,8 +547,15 @@ def cmd_project_list(call):
 
 def cmd_curriculum_validate(call):
     problems = call.cur.validate()
-    return {"valid": not problems, "problems": problems,
-            "concepts": len(call.cur.ids()), "projects": len(call.cur.projects())}
+    return dict({"valid": not problems, "problems": problems}, **curriculum_counts(call.cur))
+
+
+def curriculum_counts(cur):
+    """The shipped curriculum's identity and size, read from its data (never written in here)."""
+    kinds = [cur.kind(cid) for cid in cur.ids()]
+    return {"id": cur.curriculum_id, "version": cur.version, "subjects": len(cur.domains()),
+            "concepts": len(kinds), "bridges": kinds.count("bridge"), "capstones": kinds.count("capstone"),
+            "projects": len(cur.projects())}
 
 
 # --- commands that change the learner's folder ---------------------------------------------
@@ -503,7 +625,7 @@ def cmd_chart(call):
 
 def cmd_dashboard(call):
     from ettalib import dashboard
-    return dashboard.generate(call.home, call.state, call.cur, call.today)
+    return dashboard.generate(call.home, call.state, call.cur, call.today, now=call.now)
 
 
 def cmd_project_brief(call):
@@ -534,6 +656,12 @@ def cmd_import_astrolabe(call):
                                      apply=call.args.apply)
 
 
+def cmd_import_etta(call):
+    from ettalib import transfer
+    return transfer.import_etta(call.home, call.state, call.cur, call.args.path, call.now,
+                                apply=call.args.apply)
+
+
 def cmd_rebuild(call):
     """Work the state out again from the history log and compare it with the snapshot."""
     current = call.state
@@ -548,7 +676,10 @@ def cmd_rebuild(call):
                       if not key.startswith("_") and key not in skip
                       and current.get(key) != rebuilt.get(key))
     old_rows, new_rows = current.get("concepts") or {}, rebuilt.get("concepts") or {}
-    rows = sorted(cid for cid in set(old_rows) | set(new_rows) if old_rows.get(cid) != new_rows.get(cid))
+    cur = call.cur
+    # Curriculum order; ids this curriculum does not know (kept from an older one) last.
+    rows = sorted((cid for cid in set(old_rows) | set(new_rows) if old_rows.get(cid) != new_rows.get(cid)),
+                  key=lambda cid: (not cur.has(cid), cur.position(cid) if cur.has(cid) else 0, cid))
     out = {"identical": not sections and not rows, "sections_that_differ": sections,
            "concepts_that_differ": len(rows), "concept_ids": rows[:ROWS_SHOWN], "applied": False}
 
@@ -570,7 +701,8 @@ def cmd_rebuild(call):
                             "itself is wrong, restore a file from backups/ or an export instead.")
     if call.args.apply and not out["identical"]:
         payload = {"sections": sections, "concepts": len(rows)}
-        out["dirty"] = store.commit(call.home, rebuilt, "rebuild", payload, call.now)["dirty"]
+        saved = store.commit(call.home, rebuilt, "rebuild", payload, call.now)
+        out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
         out["applied"] = True
     return out
 
@@ -580,12 +712,17 @@ def cmd_rebuild(call):
 def cmd_doctor(call):
     """Is the environment able to run Etta, and is this learner's folder healthy?"""
     from ettalib import quizflow
+    cur = call.cur
+    shipped = curriculum_counts(cur)
+    shipped["problems"] = cur.validate()
+    shipped["matches_engine"] = (shipped["id"], shipped["version"]) == (C.CURRICULUM_ID, C.CURRICULUM_VERSION)
     out = {"python": "%d.%d.%d" % sys.version_info[:3],
            "python_ok": sys.version_info >= (3, 8),
            "skill_version": C.SKILL_VERSION,
            "modules": {name: can_import(name) for name in ("zoneinfo", "sqlite3", "zlib")},
            "time_zones_known": zone_offset_minutes("Europe/London", call.now) is not None,
-           "curriculum": {"concepts": len(call.cur.ids()), "problems": call.cur.validate()}}
+           "curriculum": shipped}
+    out["healthy"] = bool(out["python_ok"] and not shipped["problems"] and shipped["matches_engine"])
     if not call.has_home:
         return out
     home = call.home
@@ -597,6 +734,13 @@ def cmd_doctor(call):
         if state.get("_log_missing"):
             report["state"] += " (the log it was rebuilt from has lost %d change(s))" % state["_log_missing"]
         report["seq"] = state["seq"]
+        report["curriculum"] = state.get("curriculum")
+        if state.get("_curriculum_changed"):
+            report["curriculum_upgrade"] = "pending: the next saved change (or open) records it"
+        unknown = sorted(cid for cid in (state.get("concepts") or {}) if not cur.has(cid))
+        if unknown:
+            report["unknown_concepts"] = {"count": len(unknown), "ids": unknown[:ROWS_SHOWN],
+                                          "note": "kept from another curriculum version; ignored"}
         pending = quizflow.status(home, state, call.now)
         pending.pop("questions", None)
         report["pending_quiz"] = pending
@@ -610,6 +754,7 @@ def cmd_doctor(call):
                     lines += sum(1 for line in handle if line.strip())
     report["history_events"] = lines
     out["home"] = report
+    out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok")
     return out
 
 
@@ -692,9 +837,11 @@ def build_parser():
     add(commands, "status", cmd_status, "where the learner stands today")
     sub = add(commands, "session", cmd_session, "today's study plan")
     sub.add_argument("--minutes", type=int)
+    sub.add_argument("--domain", help="new concepts from this subject only (reviews still come first)")
     sub = add(commands, "brief", cmd_brief, "what to know before teaching or quizzing a concept")
     sub.add_argument("concept", nargs="+")
     sub.add_argument("--for", dest="purpose", required=True)
+    sub.add_argument("--before", help="with --for check: the concept the check comes before")
     sub = add(commands, "concept", cmd_concept, "a concept's curriculum record")
     sub.add_argument("concept", nargs="+")
     sub = add(commands, "outline", cmd_outline, "the modules and concepts of a domain")
@@ -719,7 +866,9 @@ def build_parser():
     add(placement, "probes", cmd_placement_probes, "the concepts to ask one question each about")
     add(placement, "skip", cmd_placement_skip, "start from the beginning")
 
-    quiz = group("quiz", "quiz new | status | submit | record | discard | review | amend")
+    quiz = group("quiz", "quiz plan | new | status | submit | record | discard | review | amend")
+    sub = add(quiz, "plan", cmd_quiz_plan, "choose the concepts of a mixed or milestone sheet")
+    sub.add_argument("--kind", required=True, choices=("mixed", "milestone"))
     sub = add(quiz, "new", cmd_quiz_new, "seal a quiz the tutor wrote")
     sub.add_argument("concept", nargs="*")
     sub.add_argument("--kind", required=True, choices=sorted(C.QUIZ_KINDS))
@@ -742,6 +891,7 @@ def build_parser():
     sub.add_argument("--file", required=True)
     sub.add_argument("--name")
     add(commands, "progress", cmd_progress, "progress numbers for chat")
+    add(commands, "badges", cmd_badges, "badges earned and still to earn")
     add(commands, "dashboard", cmd_dashboard, "write dashboard.html and PROGRESS.md")
     sub = add(commands, "forecast", cmd_forecast, "reviews coming up")
     sub.add_argument("--days", type=int, default=FORECAST_DEFAULT_DAYS)
@@ -763,8 +913,13 @@ def build_parser():
     sub = add(commands, "import", cmd_import, "restore an export file into a fresh home")
     sub.add_argument("file")
     sub.add_argument("--apply", action="store_true")
-    sub = add(commands, "import-astrolabe", cmd_import_astrolabe, "carry progress over from the desktop app")
+    sub = add(commands, "import-astrolabe", cmd_import_astrolabe,
+              "carry progress over from the older desktop app (its database or JSON export)")
     sub.add_argument("db")
+    sub.add_argument("--apply", action="store_true")
+    sub = add(commands, "import-etta", cmd_import_etta,
+              "carry progress over from the newer desktop app (its database or export file)")
+    sub.add_argument("path")
     sub.add_argument("--apply", action="store_true")
     sub = add(commands, "rebuild", cmd_rebuild, "rebuild the state from the history log")
     sub.add_argument("--apply", action="store_true")

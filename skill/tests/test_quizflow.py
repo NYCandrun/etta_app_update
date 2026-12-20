@@ -1,6 +1,7 @@
-"""quizflow, part 1: starting a quiz, the pending quiz, submitting answers, discarding.
+"""quizflow: starting a quiz, the pending quiz, submitting answers, discarding.
 
-Recording is in test_quizflow_record.py and amending in test_quizflow_amend.py.
+Recording is in test_quizflow_record.py, amending in test_quizflow_amend.py, and
+the part 2 additions (sheets, checks, figures, the gate) in test_quizflow_part2.py.
 """
 
 import json
@@ -183,7 +184,8 @@ class PendingQuiz(QuizCase):
         reply = self.new()
         status = quizflow.status(self.home, self.state, later(minutes=90))
         self.assertEqual(status, {"pending": True, "quiz_id": reply["quiz_id"], "kind": "standard",
-                                  "concept": {"id": FIRST, "title": FIRST_TITLE}, "age_hours": 1.5,
+                                  "concept": {"id": FIRST, "title": FIRST_TITLE}, "title": FIRST_TITLE,
+                                  "age_hours": 1.5,
                                   "phase": "awaiting_answers", "questions": reply["questions"],
                                   "answered": []})
         self.assertNoKey(status)
@@ -328,7 +330,9 @@ class Discard(QuizCase):
         reply = quizflow.discard(self.home, self.state, later(minutes=5))
         self.assertEqual(reply["discarded"], started["quiz_id"])
         self.assertDirtyExists(reply)
-        self.assertIn("pending/quiz.json", reply["dirty"])
+        self.assertNotIn("pending/quiz.json", reply["dirty"])
+        self.assertEqual(reply["removed"], ["pending/quiz.json"])
+        self.assertFalse(self.exists("pending/quiz.json"))
         self.assertEqual(quizflow.status(self.home, self.state, later(minutes=5)), {"pending": False})
         self.assertEqual(self.state["concepts"], {})
         self.assertEqual(self.state["xp"]["total"], 0)
@@ -336,14 +340,12 @@ class Discard(QuizCase):
                          {"quiz_id": started["quiz_id"], "kind": "standard", "concept": FIRST})
         self.assertEqual(self.saved()["concepts"], {})
 
-    def test_the_closed_marker_holds_no_quiz(self):
-        self.new()
-        quizflow.discard(self.home, self.state, START)
-        # The file is overwritten, not deleted, so a copy of the folder can be brought up to date.
-        marker = store.read_pending(self.home)
-        self.assertIsNone(marker["quiz_id"])
-        self.assertEqual(marker["closed"]["how"], "quiz_discard")
-        self.assertNotIn("sealed", marker)
+    def test_a_closed_marker_left_by_part_1_holds_no_quiz(self):
+        # Part 1 overwrote the file with a marker instead of deleting it.
+        store.write_pending(self.home, {"quiz_id": None, "closed": {"quiz_id": "q-x", "how": "recorded"}})
+        self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
+        self.assertRaisesCode("E_NO_PENDING_QUIZ", quizflow.discard, self.home, self.state, START)
+        self.assertEqual(self.new()["n"], 10)
 
     def test_nothing_to_discard(self):
         self.assertRaisesCode("E_NO_PENDING_QUIZ", quizflow.discard, self.home, self.state, START)
@@ -373,6 +375,8 @@ class OtherKindsStart(QuizCase):
             self.assertRaisesCode("E_BAD_QUIZ", self.new, kind=kind, quiz=choice_quiz("N", n))
 
     def test_placement_is_refused_once_placed(self):
+        self.state["onboarding"]["placement"] = {"date": "2026-12-01", "correct": 3, "total": 6,
+                                                 "passed": [], "rung": 1, "seeded": 4, "skipped": False}
         self.assertRaisesCode("E_ALREADY_PLACED", self.new, cid=None, kind="placement", quiz=[mc("p")] * 6)
 
     def test_free_response_only_quiz_starts(self):

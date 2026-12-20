@@ -7,14 +7,17 @@ src/components/Chart.test.tsx.
 import json
 import math
 import os
+import random
 import re
 import sys
 import tempfile
+import unicodedata
 import unittest
 import xml.etree.ElementTree as ET
 
-SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "etta-tutor", "scripts")
-sys.path.insert(0, os.path.normpath(SCRIPTS))
+import _paths
+
+sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import chart  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -135,10 +138,29 @@ class ParseDataSpecTests(unittest.TestCase):
         self.assertEqual(len(spec["data"]), 1)
 
     def test_keeps_text_categories(self):
-        spec = chart.parse_spec({"kind": "bar", "categories": ["A", 2, "B"], "data": [{"points": [[0, 3], [1, 5]]}]})
+        spec = chart.parse_spec({"kind": "bar", "categories": ["A", "B"], "data": [{"points": [[0, 3], [1, 5]]}]})
         self.assertEqual(spec["categories"], ["A", "B"])
-        spec = chart.parse_spec({"kind": "bar", "categories": [1, 2], "data": [{"points": [[0, 3]]}]})
-        self.assertNotIn("categories", spec)
+
+    def test_numeric_categories_become_text_instead_of_vanishing(self):
+        spec, problems, _ = chart.check({"kind": "bar", "categories": [2019, 2020.0, 2.5, -3, 1e20, "Q1"],
+                                         "data": [{"points": [[0, 3]]}]})
+        self.assertEqual(spec["categories"], ["2019", "2020", "2.5", "-3", "1e+20", "Q1"])
+        self.assertEqual(problems, [])
+
+    def test_other_categories_are_left_blank_in_place(self):
+        # Blank, not removed: the names after it must still sit under the right bars.
+        spec, problems, _ = chart.check({"kind": "bar", "categories": ["A", None, True, {"x": 1}, "E", 10 ** 400],
+                                         "data": [{"points": [[0, 3]]}]})
+        self.assertEqual(spec["categories"], ["A", "", "", "", "E", ""])
+        self.assertEqual(problems, ["categories 2, 3, 4, 6 left blank (each must be text or a number)"])
+        spec, problems, _ = chart.check({"kind": "bar", "categories": [None, " "], "data": [{"points": [[0, 3]]}]})
+        self.assertNotIn("categories", spec)   # nothing to show: the x values label the bars instead
+        self.assertEqual(problems, ["category 1 left blank (each must be text or a number)"])
+
+    def test_numeric_categories_label_the_bars(self):
+        _, root = render({"kind": "bar", "categories": [2019, 2020], "data": [{"points": [[0, 3], [1, 5]]}]})
+        self.assertIn("2019", texts(root))
+        self.assertIn("2020", texts(root))
 
 
 class ParseTotalityTests(unittest.TestCase):
@@ -654,6 +676,11 @@ class ValueTableTests(unittest.TestCase):
             "| B | 5 | 4 |",
         ])
 
+    def test_a_bar_group_without_a_name_is_shown_by_position(self):
+        spec = chart.parse_spec({"kind": "bar", "categories": [2019, None],
+                                 "data": [{"points": [[0, 3], [1, 5], [2, 4]]}]})
+        self.assertEqual(chart.value_table(spec).split("\n")[2:], ["| 2019 | 3 |", "| #2 | 5 |", "| #3 | 4 |"])
+
     def test_long_data_is_sampled_and_says_so(self):
         points = [[i, i * i] for i in range(30)]
         table = chart.value_table(chart.parse_spec({"kind": "scatter", "data": [{"points": points}]}))
@@ -687,7 +714,8 @@ class StubStore:
         self.written = {}
 
     def slug(self, text):
-        return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+        plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+        return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-") or "untitled"
 
     def write_text(self, home, relpath, text):
         self.written[(home, relpath)] = text
@@ -712,11 +740,31 @@ class MakeTests(unittest.TestCase):
                          "charts/alg-029-1.svg")
         self.assertEqual(chart.make("h", self.SPEC, name="  ", store=store)["path"], "charts/parabola-friends.svg")
 
-    def test_default_name(self):
+    def test_no_usable_name_or_title_gives_a_name_from_the_spec_hash(self):
         store = StubStore()
-        self.assertEqual(chart.make("h", {"funcs": [{"expr": "x"}]}, store=store)["path"], "charts/chart.svg")
-        self.assertEqual(chart.make("h", {"funcs": [{"expr": "x"}]}, name="???", store=store)["path"],
-                         "charts/chart.svg")
+        for spec in ({"funcs": [{"expr": "x"}]}, {"title": "θ", "funcs": [{"expr": "x"}]},
+                     {"title": "函数图像", "kind": "bar", "data": [{"points": [[0, 1]]}]},
+                     {"title": "$$", "funcs": [{"expr": "x"}]}):
+            with self.subTest(title=spec.get("title")):
+                expected = "charts/chart-%s.svg" % chart.spec_hash(chart.parse_spec(spec))[:8]
+                self.assertRegex(expected, r"^charts/chart-[0-9a-f]{8}\.svg$")
+                self.assertEqual(chart.make("h", spec, store=store)["path"], expected)
+                self.assertEqual(chart.make("h", spec, name="???", store=store)["path"], expected)
+                self.assertEqual(chart.make("h", spec, name="ψ.svg", store=store)["path"], expected)
+
+    def test_the_hash_name_is_stable_and_differs_between_specs(self):
+        store = StubStore()
+        one = chart.make("h", {"title": "θ", "domain": [-1, 1], "funcs": [{"expr": "x"}]}, store=store)["path"]
+        same = chart.make("h", '{"funcs": [{"expr": "x"}],  "domain": [-1.0, 1], "title": "θ"}', store=store)["path"]
+        other = chart.make("h", {"title": "θ", "domain": [-1, 1], "funcs": [{"expr": "-x"}]}, store=store)["path"]
+        self.assertEqual(one, same)
+        self.assertNotEqual(one, other)
+        self.assertEqual(len(store.written), 2)   # neither overwrote the other
+
+    def test_accented_titles_still_make_a_name(self):
+        store = StubStore()
+        self.assertEqual(chart.make("h", {"title": "Énergie", "funcs": [{"expr": "x"}]}, store=store)["path"],
+                         "charts/energie.svg")
 
     def test_accepts_json_text(self):
         store = StubStore()
@@ -752,12 +800,12 @@ class MakeTests(unittest.TestCase):
         self.assertIn('"domain" ignored', warnings)
         self.assertIn('"range" ignored', warnings)
         self.assertIn("LaTeX", warnings)
-        result = chart.make("h", {"kind": "bar", "categories": ["A", 1],
+        result = chart.make("h", {"kind": "bar", "categories": ["A", None],
                                   "data": [{"points": [[0, 1], [1, "x"]]}, {"points": []}]}, store=store)
         warnings = " | ".join(result["warnings"])
         self.assertIn("series 1: 1 point(s) skipped", warnings)
         self.assertIn("series 2 dropped", warnings)
-        self.assertIn("categories", warnings)
+        self.assertIn("category 2 left blank", warnings)
 
     def test_no_warnings_key_for_a_clean_spec(self):
         self.assertNotIn("warnings", chart.make("h", self.SPEC, store=StubStore()))
@@ -774,6 +822,298 @@ class MakeTests(unittest.TestCase):
             with open(os.path.join(home, "charts", "demo.svg"), encoding="utf-8") as handle:
                 self.assertEqual(ET.fromstring(handle.read()).tag, SVG_NS + "svg")
             self.assertTrue(store.slug("Demo"))
+
+
+# =============================================================================
+# labels: the light LaTeX clean-up
+# =============================================================================
+
+class PlainTextLabelTests(unittest.TestCase):
+    LATEX = [
+        (r"$\theta$ (rad)", "θ (rad)"),
+        (r"\(\omega\) (rad/s)", "ω (rad/s)"),
+        (r"$\Delta t$ (s)", "Δt (s)"),
+        (r"$2\pi r$", "2πr"),
+        (r"angle $\alpha$ in degrees", "angle α in degrees"),
+        (r"\theta in degrees", "θ in degrees"),
+        (r"$\Omega$, $\lambda$, $\mu$, $\hbar \omega$", "Ω, λ, μ, ħ ω"),
+        (r"$x^2$", "x²"),
+        (r"$x^3 - x$", "x³ - x"),
+        (r"$10^{-3}$ kg", "10⁻³ kg"),
+        (r"$\mathrm{kg\,m^{-3}}$", "kg m⁻³"),
+        (r"$x^{n+1}$", "xⁿ⁺¹"),
+        (r"$e^{-x}$", "e^(-x)"),
+        (r"$x^0.5$", "x^0.5"),
+        (r"$v_0$", "v₀"),
+        (r"$T_{\text{eff}}$ (K)", "T_eff (K)"),
+        (r"$30^\circ$", "30°"),
+        (r"$30^{\circ}$", "30°"),
+        (r"$\frac{dv}{dt}$", "dv/dt"),
+        (r"$\frac{x+1}{2}$", "(x+1)/2"),
+        (r"$\sqrt{x+1}$", "√(x+1)"),
+        (r"$\text{Energy (J)}$", "Energy (J)"),
+        (r"$a \cdot b$, $x \times 10^{3}$", "a · b, x × 10³"),
+        (r"$\sin(x)$", "sin(x)"),
+        (r"$\sin\theta$, $\log_{10} L$, $\ln x$", "sin θ, log₁₀ L, ln x"),
+        (r"$$E = mc^2$$", "E = mc²"),
+        (r"x^{2}", "x²"),
+        (r"\$5 off", "$5 off"),
+    ]
+
+    def test_latex_becomes_plain_text(self):
+        for raw, shown in self.LATEX:
+            with self.subTest(raw=raw):
+                self.assertEqual(chart.plain_text(raw), (shown, True))
+
+    def test_plain_labels_keep_their_text_but_powers_become_superscripts(self):
+        for raw, shown in (("x^2 + 1", "x² + 1"), ("a (m/s^2)", "a (m/s²)"), ("v (m s^-1)", "v (m s⁻¹)"),
+                           ("2^10", "2¹⁰"), ("x^0.5", "x^0.5"), ("x^n", "x^n"), ("Cost ($)", "Cost ($)"),
+                           ("costs $5 and $10", "costs $5 and $10"), ("set {1, 2}", "set {1, 2}"),
+                           ("beta decay", "beta decay"), ("", "")):
+            with self.subTest(raw=raw):
+                self.assertEqual(chart.plain_text(raw), (shown, False))
+
+    def test_a_dollar_unit_in_brackets_is_money(self):
+        self.assertEqual(chart.plain_text("Price ($) against cost ($)")[0], "Price ($) against cost ($)")
+
+    def test_never_fails_and_never_leaves_markup(self):
+        hostile = ["\\", "\\frac", "$\\sqrt$", "$x^$ y", "${x$ {y$ z$", "{" * 3000 + "x", "}" * 50,
+                   "\\frac" + "{1}{\\frac" * 40 + "}" * 40, "\\" * 4000, "$" * 3001, "^_" * 2000,
+                   "\x00\x01\x02$x$", "\\left.", "\\sqrt[3", "\\é"]
+        for raw in hostile:
+            with self.subTest(raw=raw[:30]):
+                shown, _ = chart.plain_text(raw)
+                self.assertIsInstance(shown, str)
+                self.assertFalse(set(shown) & {"\x00", "\x01", "\x02"})
+
+    def test_labels_titles_and_categories_are_cleaned_in_the_spec(self):
+        spec, problems, warnings = chart.check({
+            "title": r"Speed against $\theta$", "xlabel": r"$\theta$ (rad)", "ylabel": "v (m s^-1)",
+            "funcs": [{"expr": "sin(x)", "label": r"$\sin\theta$"}]})
+        self.assertEqual((spec["title"], spec["xlabel"], spec["ylabel"]),
+                         ("Speed against θ", "θ (rad)", "v (m s⁻¹)"))
+        self.assertEqual(spec["funcs"][0]["label"], "sin θ")
+        self.assertEqual(problems, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("LaTeX", warnings[0])
+        self.assertIn('("Speed against $\\theta$" is shown as "Speed against θ" and 2 more)', warnings[0])
+        spec, _, _ = chart.check({"kind": "bar", "categories": [r"$\alpha$", r"$\beta$"],
+                                  "data": [{"label": r"$\gamma$ rays", "points": [[0, 1], [1, 2]]}]})
+        self.assertEqual(spec["categories"], ["α", "β"])
+        self.assertEqual(spec["data"][0]["label"], "γ rays")
+
+    def test_no_warning_for_plain_labels(self):
+        _, problems, warnings = chart.check({"xlabel": "t (s)", "ylabel": "a (m/s^2)", "funcs": [{"expr": "x"}]})
+        self.assertEqual((problems, warnings), ([], []))
+
+    def test_the_picture_and_the_table_show_the_cleaned_text(self):
+        spec = chart.parse_spec({"title": r"$\lambda$ peak", "xlabel": r"$\lambda$ (nm)",
+                                 "kind": "line", "data": [{"label": r"$T = 5800$ K", "points": [[400, 1], [500, 2]]}]})
+        root = ET.fromstring(chart.render_svg(spec))
+        self.assertEqual(tags(root, "title")[0].text, "λ peak")
+        self.assertIn("λ (nm)", texts(root))
+        self.assertNotIn("$", chart.render_svg(spec))
+        self.assertTrue(chart.value_table(spec).startswith("| λ (nm) | T = 5800 K |"))
+
+
+# =============================================================================
+# untrusted specs: strict parsing, check(), hostile input
+# =============================================================================
+
+class StrictAndHostileInputTests(unittest.TestCase):
+    def test_check_separates_problems_from_warnings(self):
+        spec, problems, warnings = chart.check({"title": r"$\alpha$", "domain": [2, 1],
+                                                "funcs": [{"expr": "x"}, {"expr": "sec(x)"}]})
+        self.assertIsNotNone(spec)
+        self.assertEqual(len(problems), 2)
+        self.assertIn("function 2 dropped: unknown function: sec", problems[0])
+        self.assertIn('"domain" ignored', problems[1])
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(chart.check({"title": "nothing"})[0], None)
+        self.assertEqual(chart.check({"title": "nothing"})[2], [])
+
+    def test_strict_raises_bad_chart_naming_every_problem(self):
+        with self.assertRaises(EttaError) as caught:
+            chart.parse_spec({"domain": [2, 1], "funcs": [{"expr": "x"}, {"expr": "sec(x)"}]}, strict=True)
+        error = caught.exception
+        self.assertEqual(error.code, "E_BAD_CHART")
+        self.assertIn("sec", error.message)
+        self.assertIn('"domain" ignored', error.message)
+        self.assertIn('"funcs"', error.fix)
+        for bad in (None, "{", [1], {"funcs": []}, {"funcs": [{"expr": "x"}], "pad": "a" * 9000}):
+            with self.subTest(bad=str(bad)[:20]):
+                with self.assertRaises(EttaError) as caught:
+                    chart.parse_spec(bad, strict=True)
+                self.assertEqual(caught.exception.code, "E_BAD_CHART")
+
+    def test_strict_accepts_a_clean_spec_and_latex_labels(self):
+        spec = chart.parse_spec({"title": r"$\theta$", "funcs": [{"expr": "x"}]}, strict=True)
+        self.assertEqual(spec["title"], "θ")
+
+    def test_hostile_values_never_raise(self):
+        circular = {"funcs": [{"expr": "x"}]}
+        circular["self"] = circular
+        looped = []
+        looped.append(looped)
+        nested = []
+        for _ in range(100000):   # far deeper than Python could recurse
+            nested = [nested]
+        deep_dict = {"funcs": [{"expr": "x"}]}
+        for _ in range(100000):
+            deep_dict = {"funcs": [{"expr": "x"}], "inner": deep_dict}
+        hostile = [circular, looped, nested, deep_dict, {"funcs": [{"expr": "x"}], "n": 10 ** 5000},
+                   {"kind": "bar", "data": [{"points": [[10 ** 400, 1]]}]}, {"funcs": list(range(10 ** 6))},
+                   {"funcs": [{"expr": "x"}], "pad": "x" * 10 ** 6}, b"{}", {1: 2}, {(1, 2): 3}, {10 ** 5000: 1},
+                   {"funcs": [{"expr": "x", "label": {"nested": "label"}}]}, {"funcs": [{"expr": "(" * 40 + "x"}]},
+                   float("nan"), {"kind": "line", "data": [{"points": [[float("nan"), 1], [1, float("inf")]]}]},
+                   "[" * 100000, '{"funcs":[{"expr":"x"}],"n":' + "9" * 6000 + "}"]
+        for number, value in enumerate(hostile):
+            with self.subTest(case=number):
+                result = chart.parse_spec(value)
+                self.assertTrue(result is None or isinstance(result, dict))
+                with self.assertRaises(EttaError):
+                    if result is None:
+                        chart.parse_spec(value, strict=True)
+                    else:
+                        raise EttaError("E_SKIP", "drawable")
+
+    def test_random_specs_never_raise(self):
+        rng = random.Random(20261220)
+        atoms = [None, True, False, 0, -1, 2.5, 1e308, float("nan"), float("inf"), 10 ** 30, "", "x",
+                 "$\\theta$", "^{", "\\frac{", "sin(x)", "1/x", "(((x", "line", "bar", "\\", "$", "θ"]
+        keys = ["funcs", "data", "kind", "points", "expr", "label", "domain", "range", "title", "categories", "type"]
+
+        def generate(depth=0):
+            roll = rng.random()
+            if depth > 4 or roll < 0.35:
+                return rng.choice(atoms)
+            if roll < 0.65:
+                return [generate(depth + 1) for _ in range(rng.randint(0, 4))]
+            return {rng.choice(keys): generate(depth + 1) for _ in range(rng.randint(0, 5))}
+
+        for _ in range(600):
+            value = generate()
+            if not isinstance(value, dict):
+                kind = rng.choice(chart.CHART_KINDS)
+                value = {"funcs": value} if rng.random() < 0.5 else {"kind": kind, "data": value}
+            spec = chart.parse_spec(value)
+            if spec is not None:
+                ET.fromstring(chart.render_svg(spec))
+                chart.value_table(spec, hide_expressions=True)
+            try:
+                chart.parse_spec(value, strict=True)
+            except EttaError as error:
+                self.assertEqual(error.code, "E_BAD_CHART")
+
+    def test_size_is_counted_without_building_the_text(self):
+        self.assertEqual(chart._json_size({"a": [1, 2.5, None, True, False, "é"]}),
+                         len(json.dumps({"a": [1, 2.5, None, True, False, "é"]}, ensure_ascii=False,
+                                        separators=(",", ":")).encode("utf-8")))
+        self.assertEqual(chart._json_size({"a": [], "b": {}}), len('{"a":[],"b":{}}'))
+        self.assertEqual(chart._json_size(["x" * 100], limit=50), 51)
+        self.assertIsNone(chart._json_size({"f": len}))
+        self.assertIsNone(chart._json_size({(1, 2): 3}))
+        for keyed in ({1: 2, True: None}, {2.5: "a", None: []}):
+            self.assertEqual(chart._json_size(keyed), len(json.dumps(keyed, separators=(",", ":"))))
+        self.assertLess(chart._json_size({10 ** 5000: 1}), chart.BODY_MAX_BYTES)   # never printed
+
+
+# =============================================================================
+# figure (quiz questions)
+# =============================================================================
+
+class FigureTests(unittest.TestCase):
+    SPEC = {"title": "Which graph?", "domain": [-2, 2], "funcs": [{"expr": "x^2"}]}
+
+    def test_writes_the_stem_as_given_and_returns_path_and_table_only(self):
+        store = StubStore()
+        result = chart.figure("/home/etta", self.SPEC, "q-20261220-153000-alg_026-q3", store=store)
+        self.assertEqual(sorted(result), ["path", "table"])
+        self.assertEqual(result["path"], "charts/q-20261220-153000-alg_026-q3.svg")
+        svg = store.written[("/home/etta", "charts/q-20261220-153000-alg_026-q3.svg")]
+        self.assertEqual(ET.fromstring(svg).tag, SVG_NS + "svg")
+        self.assertEqual(chart.figure("h", self.SPEC, "q-1-q2.svg", store=store)["path"], "charts/q-1-q2.svg")
+
+    def test_the_table_never_prints_the_formula(self):
+        store = StubStore()
+        table = chart.figure("h", self.SPEC, "q1", store=store)["table"]
+        self.assertNotIn("x^2", table)
+        self.assertTrue(table.startswith("| x | f(x) |"))
+        self.assertIn("| 2 | 4 |", table)
+        two = {"funcs": [{"expr": "x^2"}, {"expr": "2^x", "label": "growth"}], "domain": [0, 2]}
+        self.assertTrue(chart.figure("h", two, "q2", store=store)["table"].startswith("| x | f1(x) | growth |"))
+        svg = store.written[("h", "charts/q2.svg")]
+        self.assertNotIn("x^2", svg)
+        self.assertNotIn("2^x", svg)
+        # The lesson table is unchanged: there the formula helps.
+        self.assertIn("`x^2`", chart.value_table(chart.parse_spec(self.SPEC)))
+
+    def test_a_data_figure_gets_the_lesson_table(self):
+        raw = {"kind": "bar", "categories": [2019, 2020], "data": [{"label": "sales", "points": [[0, 3], [1, 5]]}]}
+        result = chart.figure("h", raw, "q4", store=StubStore())
+        self.assertEqual(result["table"], chart.value_table(chart.parse_spec(raw)))
+
+    def test_accepts_a_parsed_spec_raw_json_text_or_a_dict(self):
+        store = StubStore()
+        expected = chart.figure("h", self.SPEC, "a", store=store)["table"]
+        self.assertEqual(chart.figure("h", chart.parse_spec(self.SPEC), "b", store=store)["table"], expected)
+        self.assertEqual(chart.figure("h", json.dumps(self.SPEC), "c", store=store)["table"], expected)
+        data = chart.parse_spec(ALL_KINDS["scatter"])
+        self.assertEqual(chart.figure("h", data, "d", store=store)["table"], chart.value_table(data))
+        self.assertEqual(len(set(store.written.values())), 1 + 1)   # the same picture three times, and the scatter
+
+    def test_a_parsed_spec_is_drawn_as_it_is(self):
+        store = StubStore()
+        spec = chart.parse_spec({"title": r"$\theta$", "kind": "line", "categories": ["a"],
+                                 "data": [{"points": [[0, 1], [1, 2]]}]})
+        chart.figure("h", spec, "q1", store=store)
+        self.assertIn(">θ</title>", store.written[("h", "charts/q1.svg")])
+
+    def test_raw_data_dressed_up_as_parsed_is_still_checked(self):
+        fake = {"type": "data", "kind": "line", "data": [{"points": [[0, 1], [1, "2"]]}]}
+        with self.assertRaises(EttaError) as caught:
+            chart.figure("h", fake, "q1", store=StubStore())
+        self.assertEqual(caught.exception.code, "E_BAD_CHART")
+        huge = {"type": "data", "kind": "line", "data": [{"points": [[float(i), 1.0] for i in range(3000)]}]}
+        with self.assertRaises(EttaError):
+            chart.figure("h", huge, "q1", store=StubStore())
+
+    def test_strict_about_anything_dropped(self):
+        cases = [({"funcs": [{"expr": "x"}, {"expr": "sec(x)"}]}, "function 2 dropped"),
+                 ({"domain": [1, 1], "funcs": [{"expr": "x"}]}, '"domain" ignored'),
+                 ({"kind": "line", "data": [{"points": [[0, 1], [1]]}]}, "1 point(s) skipped"),
+                 ({"kind": "bar", "categories": ["A", None], "data": [{"points": [[0, 1]]}]}, "category 2"),
+                 ({"funcs": [{"expr": "x"}], "pad": "a" * 9000}, "larger than 8192 bytes"),
+                 ({"title": "no chart"}, '"funcs"')]
+        for raw, reason in cases:
+            with self.subTest(reason=reason):
+                store = StubStore()
+                with self.assertRaises(EttaError) as caught:
+                    chart.figure("h", raw, "q1", store=store)
+                self.assertEqual(caught.exception.code, "E_BAD_CHART")
+                self.assertIn(reason, caught.exception.message)
+                self.assertEqual(store.written, {})
+
+    def test_bad_stems_are_refused(self):
+        for stem in ("", "../state", "a/b", "a\\b", ".hidden", "q 1", "x" * 200, None, 3, "..", "a..b", "-x"):
+            with self.subTest(stem=stem):
+                store = StubStore()
+                with self.assertRaises(EttaError) as caught:
+                    chart.figure("h", self.SPEC, stem, store=store)
+                self.assertEqual(caught.exception.code, "E_BAD_PATH")
+                self.assertEqual(store.written, {})
+
+    def test_with_the_real_store_module(self):
+        with tempfile.TemporaryDirectory() as home:
+            result = chart.figure(home, self.SPEC, "q-20261220-153000-alg_026-q1")
+            self.assertEqual(result["path"], "charts/q-20261220-153000-alg_026-q1.svg")
+            with open(os.path.join(home, "charts", "q-20261220-153000-alg_026-q1.svg"), encoding="utf-8") as handle:
+                self.assertEqual(ET.fromstring(handle.read()).tag, SVG_NS + "svg")
+
+    def test_deeply_bracketed_expressions_draw(self):
+        spec = chart.parse_spec({"funcs": [{"expr": "abs(" * 12 + "x" + ")" * 12}], "domain": [-1, 1]})
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec["funcs"][0]["fn"](-0.5), 0.5)
 
 
 if __name__ == "__main__":

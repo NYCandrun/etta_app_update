@@ -10,8 +10,10 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "etta-tutor", "scripts")
-sys.path.insert(0, os.path.abspath(SCRIPTS))
+import _paths
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -20,6 +22,7 @@ from ettalib.errors import EttaError  # noqa: E402
 SETTINGS = {"utc_offset_minutes": -300, "daily_goal_minutes": 45}
 LEARNER = {"name": "Ada", "goal": "physics", "target": "astrophysics"}
 START = "2026-12-20T15:00:00Z"
+FILE_TIME = 1797786000          # a fixed file timestamp (2026-12-20), so no test reads the real clock
 
 
 def at(text):
@@ -194,7 +197,8 @@ class Commit(StoreCase):
         os.environ["ETTA_NOW"] = "2026-12-20T15:03:00Z"
         result = store.commit(self.home, state, "quiz_record", {"quiz_id": "q-1"})
 
-        self.assertEqual(result, {"seq": 1, "dirty": ["history/2026-12/2026-12-20.jsonl", "state.json"]})
+        self.assertEqual(result, {"seq": 1, "dirty": ["history/2026-12/2026-12-20.jsonl", "state.json"],
+                                  "removed": []})
         event = read_events(self.home)[-1]
         self.assertEqual(list(event), ["seq", "at", "date", "type", "payload", "patch"])
         self.assertEqual((event["seq"], event["at"], event["date"], event["type"], event["payload"]),
@@ -544,13 +548,14 @@ class History(StoreCase):
         self.commit_row("2026-12-22T15:06:00Z", "alg_003", attempts=4)
         self.assertNotIn("full", read_events(self.home)[-1])
 
-    def test_load_reads_only_the_newest_day_file(self):
+    def test_load_reads_only_the_newest_day_files(self):
         self.init()
         for day in range(1, 6):
             self.commit_row((at(START) + timedelta(days=day)).isoformat(), attempts=day)
-        with mock.patch("ettalib.store._read_events", wraps=store._read_events) as read:
+        self.assertEqual(len(store._history_files(self.home)), 6)
+        with mock.patch("ettalib.store._events_in", wraps=store._events_in) as read:
             store.load(self.home)
-        self.assertEqual(read.call_count, 1)
+        self.assertEqual(read.call_count, store.TAIL_SCAN_DAY_FILES)
 
     def test_a_local_date_that_moves_back_never_writes_into_an_older_day_file(self):
         # 03:00Z on 22 December is still the 21st at UTC-5. The learner then turns out to be
@@ -865,6 +870,340 @@ class DiscoverAndProbe(StoreCase):
             result = store.probe(target)
             self.assertFalse(result["writable"], target)
             self.assertTrue(result["detail"])
+
+
+class DefaultSearch(StoreCase):
+    """open with no folder named: $ETTA_HOME, then the current folder, then ~/Etta."""
+
+    def setUp(self):
+        super().setUp()
+        self.user_home = os.path.join(self.tmp, "user")
+        self.cwd = os.path.join(self.tmp, "work")
+        os.makedirs(self.user_home)
+        os.makedirs(self.cwd)
+
+    def find(self, env=None):
+        return store.find_homes(environ=env or {}, cwd=self.cwd, user_home=self.user_home)
+
+    def test_nothing_found_suggests_the_home_folder(self):
+        found = self.find()
+        default = os.path.join(self.user_home, "Etta")
+        self.assertEqual(found, {"homes": [], "looked_in": [self.cwd, default], "suggest_home": default})
+        self.assertFalse(os.path.exists(default), "looking creates nothing")
+
+    def test_the_current_folder_itself_its_etta_folder_and_one_level_down(self):
+        for n, inside in enumerate(("", "Etta", "Study")):
+            self.cwd = os.path.join(self.tmp, "work%d" % n)
+            home = os.path.join(self.cwd, inside) if inside else self.cwd
+            store.init_home(home, SETTINGS, {"name": "Ada"})
+            found = self.find()
+            self.assertEqual([entry["home"] for entry in found["homes"]], [home], inside)
+            self.assertEqual(found["homes"][0]["learner"], "Ada")
+            self.assertEqual(found["looked_in"], [self.cwd], "stops where it found one")
+
+    def test_two_levels_down_is_too_deep(self):
+        store.init_home(os.path.join(self.cwd, "a", "b", "Etta"), SETTINGS, {})
+        self.assertEqual(self.find()["homes"], [])
+
+    def test_the_home_folder_comes_last(self):
+        default = os.path.join(self.user_home, "Etta")
+        store.init_home(default, SETTINGS, {"name": "Ben"})
+        found = self.find()
+        self.assertEqual([entry["home"] for entry in found["homes"]], [default])
+        self.assertEqual(found["looked_in"], [self.cwd, default])
+        store.init_home(os.path.join(self.cwd, "Etta"), SETTINGS, {"name": "Ada"})
+        self.assertEqual(self.find()["homes"][0]["learner"], "Ada", "the current folder wins")
+
+    def test_etta_home_comes_first_and_is_the_suggestion(self):
+        named = os.path.join(self.tmp, "Synced", "MyEtta")
+        store.init_home(os.path.join(self.cwd, "Etta"), SETTINGS, {"name": "Ada"})
+        empty = self.find({constants.DEFAULT_HOME_ENV: named})
+        self.assertEqual(empty["looked_in"][0], named)
+        self.assertEqual(empty["suggest_home"], named)
+        self.assertEqual(empty["homes"][0]["learner"], "Ada", "an empty $ETTA_HOME falls through")
+        store.init_home(named, SETTINGS, {"name": "Cy"})
+        found = self.find({constants.DEFAULT_HOME_ENV: named})
+        self.assertEqual(([entry["home"] for entry in found["homes"]], found["looked_in"]), ([named], [named]))
+
+    def test_etta_home_may_name_the_folder_that_holds_etta(self):
+        parent = os.path.join(self.tmp, "Synced")
+        store.init_home(os.path.join(parent, "Etta"), SETTINGS, {})
+        found = self.find({constants.DEFAULT_HOME_ENV: parent})
+        self.assertEqual([entry["home"] for entry in found["homes"]], [os.path.join(parent, "Etta")])
+
+    def test_the_same_folder_reached_twice_is_listed_once(self):
+        self.cwd = self.user_home                   # working in the home folder itself
+        store.init_home(os.path.join(self.user_home, "Etta"), SETTINGS, {})
+        found = self.find()
+        self.assertEqual(len(found["homes"]), 1)
+        self.assertEqual(found["looked_in"], [self.user_home])
+
+    def test_several_homes_in_the_current_folder_are_all_listed(self):
+        store.init_home(os.path.join(self.cwd, "Ada"), SETTINGS, {"name": "Ada"})
+        store.init_home(os.path.join(self.cwd, "Ben"), SETTINGS, {"name": "Ben"})
+        self.assertEqual([entry["learner"] for entry in self.find()["homes"]], ["Ada", "Ben"])
+
+
+class CurriculumChange(StoreCase):
+    """A state last saved with another curriculum loads whole and records the change once."""
+
+    OLD = {"id": "astrolabe-421", "version": 3}
+
+    def setUp(self):
+        super().setUp()
+        self.init()
+        self.commit_row("2026-12-20T15:01:00Z", "alg_001", attempts=2, mastery=0.9)
+        self.commit_row("2026-12-20T15:02:00Z", "zzz_999", attempts=1, mastery=0.4)   # an id no curriculum has
+        self.make_old()
+
+    def make_old(self, curriculum=OLD):
+        """Rewrite the snapshot and the marker as an older skill would have left them."""
+        with open(self.path("etta.json"), encoding="utf-8") as handle:
+            marker = json.load(handle)
+        marker["curriculum"] = dict(curriculum or self.OLD)
+        with open(self.path("etta.json"), "w", encoding="utf-8") as handle:
+            json.dump(marker, handle)
+        with open(self.path("state.json"), encoding="utf-8") as handle:
+            snapshot = json.load(handle)
+        if curriculum is None:
+            snapshot.pop("curriculum")
+        else:
+            snapshot["curriculum"] = dict(curriculum)
+        snapshot["checksum"] = store.checksum(snapshot)
+        with open(self.path("state.json"), "w", encoding="utf-8") as handle:
+            json.dump(snapshot, handle)
+
+    def test_load_keeps_every_row_and_notes_the_change(self):
+        state = store.load(self.home)
+        self.assertEqual(state["_curriculum_changed"], {
+            "from": self.OLD, "to": {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}})
+        self.assertEqual(sorted(state["concepts"]), ["alg_001", "zzz_999"])
+        self.assertNotIn("_recovered_from", state)
+        with open(self.path("state.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["curriculum"], self.OLD, "loading writes nothing")
+
+    def test_the_next_commit_records_the_upgrade_first(self):
+        state = store.load(self.home)
+        row = store.row(state, "alg_002")
+        row["attempts"] = 1
+        store.set_row(state, "alg_002", row)
+        result = store.commit(self.home, state, "quiz_record", {"quiz_id": "q"}, now=at("2026-12-20T15:05:00Z"))
+        self.assertEqual(result["seq"], 4)
+        self.assertIn("etta.json", result["dirty"])
+        events = read_events(self.home)
+        self.assertEqual([(e["seq"], e["type"]) for e in events[-2:]], [(3, "curriculum_upgrade"), (4, "quiz_record")])
+        upgrade = events[-2]
+        current = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
+        self.assertEqual(upgrade["payload"], {"from": self.OLD, "to": current, "concepts_kept": 3})
+        self.assertEqual(upgrade["patch"], {"concepts": {}, "curriculum": current})
+        self.assertNotIn("curriculum", events[-1]["patch"], "the change is recorded once")
+        self.assertEqual(sorted(events[-1]["patch"]["concepts"]), ["alg_002"])
+
+        again = store.load(self.home)
+        self.assertNotIn("_curriculum_changed", again)
+        self.assertEqual(again["curriculum"], current)
+        self.assertEqual(sorted(again["concepts"]), ["alg_001", "alg_002", "zzz_999"], "no row dropped")
+        with open(self.path("etta.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["curriculum"], current)
+        self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(again))
+        store.commit(self.home, again, "test", {}, now=at("2026-12-20T15:06:00Z"))
+        self.assertEqual([e["type"] for e in read_events(self.home)].count("curriculum_upgrade"), 1)
+
+    def test_open_can_record_it_on_its_own(self):
+        state = store.load(self.home)
+        out = store.record_curriculum_upgrade(self.home, state, now=at("2026-12-20T15:05:00Z"))
+        self.assertEqual((out["seq"], out["from"], out["concepts_kept"]), (3, self.OLD, 2))
+        self.assertEqual(out["dirty"], ["history/2026-12/2026-12-20.jsonl", "state.json", "etta.json"])
+        self.assertEqual(read_events(self.home)[-1]["type"], "curriculum_upgrade")
+        before = state["activity"]
+        self.assertEqual(before["last_event_kind"], "test", "not counted as study")
+        self.assertIsNone(store.record_curriculum_upgrade(self.home, state))
+        self.assertIsNone(store.record_curriculum_upgrade(self.home, store.load(self.home)))
+
+    def test_a_state_with_no_curriculum_note_is_upgraded_too(self):
+        self.make_old(None)
+        state = store.load(self.home)
+        self.assertIsNone(state["_curriculum_changed"]["from"])
+        store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:05:00Z"))
+        self.assertEqual(store.load(self.home)["curriculum"]["id"], constants.CURRICULUM_ID)
+
+    def test_a_save_cut_short_after_the_upgrade_line_is_healed(self):
+        state = store.load(self.home)
+        state["xp"]["total"] = 30
+        real_write = store._write_file
+
+        def refuse_state(path, data):
+            if path.endswith("state.json"):
+                raise OSError("disk went away")
+            real_write(path, data)
+
+        with mock.patch("ettalib.store._write_file", side_effect=refuse_state):
+            with self.assertRaises(EttaError):
+                store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:05:00Z"))
+        healed = store.load(self.home)
+        self.assertEqual((healed["seq"], healed["xp"]["total"]), (4, 30))
+        self.assertEqual(healed["curriculum"]["id"], constants.CURRICULUM_ID)
+        self.assertNotIn("_curriculum_changed", healed)
+
+
+class TailScan(StoreCase):
+    """load() must not miss events written to an older day's file."""
+
+    def setUp(self):
+        super().setUp()
+        self.init()
+        for day in range(1, 6):
+            self.commit_row((at(START) + timedelta(days=day)).isoformat(), attempts=day)
+        self.files = store._history_files(self.home)
+
+    def crash_into(self, target):
+        """One more save whose history line ends up in `target` and whose snapshot write was lost."""
+        with open(self.path("state.json"), "rb") as handle:
+            before = handle.read()
+        after, _ = self.commit_row((at(START) + timedelta(days=5, minutes=5)).isoformat(), "alg_009", attempts=1)
+        newest = self.files[-1]
+        with open(newest, "rb") as handle:
+            lines = handle.read().splitlines(True)
+        with open(newest, "wb") as handle:
+            handle.writelines(lines[:-1])
+        with open(target, "ab") as handle:
+            handle.write(lines[-1])
+        with open(self.path("state.json"), "wb") as handle:
+            handle.write(before)
+        return after
+
+    def stamp(self, paths, offset=0):
+        """Give files a fixed modification time (no real clock), `offset` seconds after FILE_TIME."""
+        for path in paths:
+            os.utime(path, (FILE_TIME + offset, FILE_TIME + offset))
+
+    def test_an_event_in_an_older_file_changed_after_the_snapshot_is_replayed(self):
+        after = self.crash_into(self.files[0])          # the init day's file, five files back
+        self.stamp(self.files + [self.path("state.json")])
+        self.stamp([self.files[0]], 60)
+        healed = store.load(self.home)
+        self.assertEqual(healed["_recovered_from"], "history-tail")
+        self.assertEqual(saved_part(healed), saved_part(after))
+
+    def test_an_event_in_one_of_the_newest_files_is_replayed_whatever_the_times(self):
+        after = self.crash_into(self.files[-3])
+        self.stamp(self.files + [self.path("state.json")])
+        healed = store.load(self.home)
+        self.assertEqual(saved_part(healed), saved_part(after))
+
+    def test_old_files_untouched_since_the_snapshot_are_not_read(self):
+        self.stamp(self.files)
+        self.stamp([self.path("state.json")], 60)
+        with mock.patch("ettalib.store._events_in", wraps=store._events_in) as read:
+            store.load(self.home)
+        self.assertEqual(sorted(call[0][0] for call in read.call_args_list),
+                         sorted(self.files[-store.TAIL_SCAN_DAY_FILES:]))
+
+
+class Removed(StoreCase):
+    def test_clearing_the_pending_quiz_is_reported(self):
+        self.init()
+        state = store.load(self.home)
+        store.write_pending(self.home, {"quiz_id": "q-1"})
+        self.assertEqual(store.clear_pending(self.home, state), ["pending/quiz.json"])
+        self.assertEqual(store.clear_pending(self.home, state), [], "nothing left to delete")
+        self.assertFalse(os.path.exists(self.path("pending", "quiz.json")))
+        result = store.commit(self.home, state, "quiz_discard", {}, now=at("2026-12-20T15:01:00Z"))
+        self.assertEqual(result["removed"], ["pending/quiz.json"])
+        self.assertNotIn("_removed", state)
+        again = store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:02:00Z"))
+        self.assertEqual(again["removed"], [], "reported once")
+        self.assertEqual(store.clear_pending(self.home), [], "works without a state too")
+
+    def test_a_file_written_again_after_it_was_removed_is_only_dirty(self):
+        self.init()
+        state = store.load(self.home)
+        store.write_text(self.home, "charts/plot.svg", "<svg/>")
+        self.assertEqual(store.remove_file(self.home, "charts/plot.svg", state), ["charts/plot.svg"])
+        self.assertEqual(store.remove_file(self.home, "./charts/plot.svg"), [])
+        state["_removed"].append("state.json")      # as if a caller noted a file the commit then wrote
+        result = store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:01:00Z"))
+        self.assertEqual(result["removed"], ["charts/plot.svg"])
+
+    def test_remove_file_keeps_to_learner_files(self):
+        self.init()
+        for bad in ("state.json", "etta.json", "history/2026-12/2026-12-20.jsonl", "pending/quiz.json",
+                    "archive/history.jsonl", "../x", "/etc/hosts"):
+            with self.assertRaises(EttaError) as caught:
+                store.remove_file(self.home, bad)
+            self.assertEqual(caught.exception.code, "E_BAD_PATH", bad)
+        self.assertTrue(os.path.exists(self.path("state.json")))
+
+    def test_a_deletion_that_fails_is_an_error(self):
+        self.init()
+        store.write_text(self.home, "charts/plot.svg", "<svg/>")
+        with mock.patch("ettalib.store.os.remove", side_effect=PermissionError("read-only")):
+            with self.assertRaises(EttaError) as caught:
+                store.remove_file(self.home, "charts/plot.svg")
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        self.assertTrue(caught.exception.fix)
+
+
+class IterEvents(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.init()
+        stamps = ["2026-12-20T15:01:00Z", "2026-12-31T15:00:00Z", "2027-01-02T15:00:00Z", "2027-02-01T15:00:00Z"]
+        for n, stamp in enumerate(stamps, 1):
+            self.commit_row(stamp, "alg_%03d" % n, attempts=1, mastery=0.5 + n / 10.0)
+
+    def test_every_event_oldest_first(self):
+        events = list(store.iter_events(self.home))
+        self.assertEqual([e["seq"] for e in events], [0, 1, 2, 3, 4])
+        self.assertEqual([e["type"] for e in events], ["init"] + ["test"] * 4)
+        self.assertEqual(events[3]["patch"]["concepts"]["alg_003"]["mastery"], 0.8)
+        self.assertGreater(len(os.listdir(self.path("history"))), 1)
+
+    def test_it_reads_one_file_at_a_time(self):
+        walk = store.iter_events(self.home)
+        with mock.patch("ettalib.store._events_in", wraps=store._events_in) as read:
+            first = next(walk)
+            opened = read.call_count
+        self.assertEqual(first["seq"], 0)
+        self.assertLessEqual(opened, 2, "the archive (absent) and the first day file")
+
+    def test_a_torn_last_line_and_a_repeated_line_are_skipped(self):
+        newest = store._history_files(self.home)[-1]
+        with open(newest, "rb") as handle:
+            line = handle.read().splitlines(True)[-1]
+        with open(newest, "ab") as handle:
+            handle.write(line)                                  # written twice (a sync glitch)
+            handle.write(b'{"seq": 5, "at": "2027-02-01T15:01:00Z", "pat')
+        self.assertEqual([e["seq"] for e in store.iter_events(self.home)], [0, 1, 2, 3, 4])
+
+    def test_since_a_date_or_a_seq(self):
+        self.assertEqual([e["seq"] for e in store.iter_events(self.home, since="2027-01-01")], [3, 4])
+        self.assertEqual([e["seq"] for e in store.iter_events(self.home, since=at(START).date()
+                                                              + timedelta(days=11))], [2, 3, 4])
+        self.assertEqual([e["seq"] for e in store.iter_events(self.home, since=2)], [3, 4])
+        for bad in ("yesterday", True, 2.5):
+            with self.assertRaises(ValueError):
+                list(store.iter_events(self.home, since=bad))
+
+    def test_nothing_to_read(self):
+        self.assertEqual(list(store.iter_events(os.path.join(self.tmp, "nowhere"))), [])
+
+    def test_carried_history_comes_first_and_the_fresh_init_is_left_out(self):
+        carried = [{"seq": 1, "at": "2026-10-01T10:00:00Z", "date": "2026-10-01", "type": "quiz_record",
+                    "compact": True, "patch": {"concepts": {"alg_001": {"attempts": 1, "mastery": 0.9}}}},
+                   {"seq": 2, "at": "2026-11-01T10:00:00Z", "date": "2026-11-01", "type": "quiz_record",
+                    "compact": True, "patch": {"concepts": {"alg_002": {"attempts": 1, "mastery": 0.8}}}}]
+        self.assertEqual(store.write_archive(self.home, carried), ["archive/history.jsonl"])
+        events = list(store.iter_events(self.home))
+        self.assertEqual([(e.get("compact", False), e["seq"]) for e in events],
+                         [(True, 1), (True, 2), (False, 1), (False, 2), (False, 3), (False, 4)])
+        self.assertEqual([e["date"] for e in store.iter_events(self.home, since="2026-10-15")][:2],
+                         ["2026-11-01", "2026-12-20"])
+        self.assertEqual([e["seq"] for e in store.iter_events(self.home, since=3)], [4], "own events only")
+        # The archive is the engine's: no learner-file call may write over it, and load ignores it.
+        with self.assertRaises(EttaError):
+            store.write_text(self.home, "archive/history.jsonl", "x")
+        self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
 
 
 if __name__ == "__main__":

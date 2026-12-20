@@ -1,4 +1,4 @@
-"""Charts for lessons: a small JSON chart spec in, a static SVG picture and a value table out.
+"""Charts for lessons and quiz figures: a small JSON chart spec in, a static SVG picture and a value table out.
 
 Port of the desktop app's chart code:
   parse_spec   <- src/lib/chartSpec.ts   (what a valid spec is, what gets dropped)
@@ -8,7 +8,17 @@ Two kinds of spec:
   function plot  {"funcs": [{"expr": "x^2", "label": "parabola"}], "domain": [-4, 4], "range": [0, 10]}
   data chart     {"kind": "line" | "scatter" | "bar", "data": [{"label": "...", "points": [[x, y], ...]}],
                   "categories": ["A", "B"]}
-Both accept "title", "xlabel", "ylabel".
+Both accept "title", "xlabel", "ylabel". Labels are drawn as plain text: LaTeX
+in them is simplified ("$\\theta$" -> "θ"), with a warning; a plain power such
+as x^2 or m s^-1 is shown as x² or m s⁻¹.
+
+Public entry points:
+  parse_spec, check    validate a spec, lesson or quiz question alike (bounded
+                       size; parse_spec(..., strict=True) raises E_BAD_CHART)
+  render_svg           the picture; value_table: the same values as text
+  make                 a lesson chart: charts/<name>.svg in the learner's folder
+  figure               a quiz question's figure: charts/<quiz_id>-<qid>.svg
+  plain_text           the label clean-up; spec_hash: names charts with no usable title
 
 The SVG is one self-contained file: no script, no links, no web fonts, fixed
 colours on its own white background so it reads the same in light and dark
@@ -19,19 +29,39 @@ The constants below belong to the chart renderer only, so they live here rather
 than in constants.py.
 """
 
+import hashlib
 import json
 import math
 import re
+import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
-from xml.sax.saxutils import escape, quoteattr
 
 from . import plotexpr
 from .errors import EttaError
+
+
+# XML escaping, as xml.sax.saxutils does it. That module is not imported: it loads
+# urllib.request and with it the socket and ssl modules, and the engine loads nothing
+# that can talk to a network.
+def escape(data):
+    """Escape &, < and > in text content."""
+    return data.replace("&", "&amp;").replace(">", "&gt;").replace("<", "&lt;")
+
+
+def quoteattr(data):
+    """An attribute value, escaped and quoted (saxutils.quoteattr's rules)."""
+    data = escape(data).replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;")
+    if '"' in data:
+        if "'" in data:
+            return '"%s"' % data.replace('"', "&quot;")
+        return "'%s'" % data
+    return '"%s"' % data
 
 # --- spec limits and defaults (chartSpec.ts) -----------------------------------
 BODY_MAX_BYTES = 8 * 1024
 DEFAULT_DOMAIN = (-10.0, 10.0)
 CHART_KINDS = ("line", "scatter", "bar")
+STEM_MAX_CHARS = 120        # a quiz figure's file name, without .svg
 
 # --- canvas and sampling (Chart.tsx) ---------------------------------------------
 W = 640
@@ -74,46 +104,136 @@ FIX = ('Send one JSON object. Function plot: {"funcs":[{"expr":"x^2","label":"pa
 # =============================================================================
 # 1. Spec validation
 # =============================================================================
+#
+# A spec may come from a lesson (`etta chart`) or from a quiz question the
+# tutor wrote, so it is treated as untrusted: its size is measured before
+# anything else looks at it, nothing in it is ever run, and every way it can
+# be wrong ends in None (or, when asked for, one EttaError) - never a crash.
 
-def parse_spec(obj):
-    """Normalise a chart spec (a dict, or its JSON text). Returns None when nothing can be drawn."""
-    return _parse(obj)[0]
+def parse_spec(obj, strict=False):
+    """Normalise a chart spec (a dict, or its JSON text).
+
+    Returns the spec to draw, or None when nothing can be drawn. With
+    strict=True it raises EttaError E_BAD_CHART instead of returning None, and
+    also when any part of the spec would be dropped or replaced by a default
+    (a quiz figure must show exactly what its question talks about). Never
+    raises anything else, whatever `obj` holds.
+    """
+    spec, problems, _ = check(obj)
+    if strict and (spec is None or problems):
+        raise _bad_chart(problems)
+    return spec
 
 
-def _parse(obj):
-    """(spec or None, notes). The notes say in plain words what was wrong, dropped or defaulted."""
-    notes = []
-    too_big = "the spec is larger than %d bytes" % BODY_MAX_BYTES
+def check(obj):
+    """(spec or None, problems, warnings), each list in plain words.
+
+    problems: parts of the spec that cannot be drawn as written (dropped,
+    skipped or replaced by a default); with spec None they say why nothing can
+    be drawn. warnings: parts drawn differently from how they were written
+    (LaTeX simplified to plain text).
+    """
+    problems, simplified = [], []
     if isinstance(obj, str):
-        if len(obj.encode("utf-8", "replace")) > BODY_MAX_BYTES:
-            return None, [too_big]
+        # Characters first: every character is at least one byte, and a huge
+        # string is never encoded just to be measured.
+        if len(obj) > BODY_MAX_BYTES or len(obj.encode("utf-8", "replace")) > BODY_MAX_BYTES:
+            return None, [_TOO_BIG], []
         try:
             obj = json.loads(obj)
         except (ValueError, RecursionError):
-            return None, ["the spec is not valid JSON"]
-    elif _json_size(obj) > BODY_MAX_BYTES:
-        return None, [too_big]
+            return None, ["the spec is not valid JSON"], []
+    else:
+        size = _json_size(obj)
+        if size is None:
+            return None, ["the spec holds something that is not JSON data"], []
+        if size > BODY_MAX_BYTES:
+            return None, [_TOO_BIG], []
     if not isinstance(obj, dict):
-        return None, ["the spec must be one JSON object"]
+        return None, ["the spec must be one JSON object"], []
 
     # "funcs" wins when both are present, as in the app.
     if "funcs" in obj:
-        spec = _parse_function(obj, notes)
+        parse = _parse_function
     elif "data" in obj:
-        spec = _parse_data(obj, notes)
+        parse = _parse_data
     else:
-        return None, ['the spec needs "funcs" (a function plot) or "data" (a data chart)']
-    if spec is not None and any("$" in text or "\\" in text for text in _visible_texts(spec)):
-        notes.append("labels are drawn as plain text, so LaTeX will not render in the picture; "
-                     "write x^2 or x² instead of $x^2$")
-    return spec, notes
+        return None, ['the spec needs "funcs" (a function plot) or "data" (a data chart)'], []
+    headings = {}
+    for key in ("title", "xlabel", "ylabel"):
+        if isinstance(obj.get(key), str):
+            headings[key] = _text(obj[key], simplified)
+    spec = parse(obj, problems, simplified)
+    if spec is None:
+        return None, problems, []
+    spec.update(headings)
+    warnings = []
+    if simplified:
+        before, after = simplified[0]
+        warnings.append('labels are drawn as plain text, so LaTeX was simplified ("%s" is shown as "%s"%s); '
+                        "write labels as plain text, e.g. θ, x², m/s²"
+                        % (_clip(before, 40), _clip(after, 40),
+                           " and %d more" % (len(simplified) - 1) if len(simplified) > 1 else ""))
+    return spec, problems, warnings
 
 
-def _json_size(obj):
-    try:
-        return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
-    except (TypeError, ValueError, RecursionError):
-        return BODY_MAX_BYTES + 1
+_TOO_BIG = "the spec is larger than %d bytes" % BODY_MAX_BYTES
+
+
+def _bad_chart(problems):
+    reason = "; ".join(problems) if problems else "it is not a chart spec"
+    return EttaError("E_BAD_CHART", "The chart spec cannot be drawn as written: " + reason + ".", FIX)
+
+
+def _json_size(obj, limit=BODY_MAX_BYTES):
+    """Bytes `obj` takes as compact JSON (UTF-8), counting no further than
+    limit + 1; None when it holds something that is not JSON data.
+
+    Walks the data with a list instead of recursion and stops as soon as the
+    count passes the limit, so deeply nested, enormous or circular input costs
+    no more than a small spec does.
+    """
+    total = 0
+    pending = [obj]
+    while pending:
+        if total > limit:
+            return limit + 1
+        item = pending.pop()
+        if isinstance(item, str):
+            if len(item) > limit:
+                return limit + 1
+            total += len(json.dumps(item, ensure_ascii=False).encode("utf-8", "replace"))
+        elif item is None or isinstance(item, bool):
+            total += 5 if item is False else 4                   # null, true, false
+        elif isinstance(item, int):
+            total += _int_width(item)
+        elif isinstance(item, float):
+            total += len(json.dumps(item))
+        elif isinstance(item, dict):
+            total += 2 + 2 * len(item) - (1 if item else 0)      # braces; a colon per entry, commas between
+            if total <= limit:
+                for key, value in item.items():
+                    if not isinstance(key, (str, int, float, bool)) and key is not None:
+                        return None
+                    if not isinstance(key, str):
+                        total += 2      # JSON quotes a number, true or null used as a key
+                    pending.append(key)
+                    pending.append(value)
+        elif isinstance(item, (list, tuple)):
+            total += 1 + max(1, len(item))                       # brackets and commas
+            if total <= limit:
+                pending.extend(item)
+        else:
+            return None
+    return total if total <= limit else limit + 1
+
+
+def _int_width(value):
+    """Digits in an integer, without turning a huge one into text (Python
+    refuses to print integers of more than a few thousand digits)."""
+    if -10 ** 18 < value < 10 ** 18:
+        return len(str(value))
+    return int(value.bit_length() * 0.30103) + 2
 
 
 def _number(value):
@@ -137,31 +257,33 @@ def _finite_pair(value):
     return [low, high]
 
 
-def _copy_text_fields(obj, spec):
-    for key in ("title", "xlabel", "ylabel"):
-        if isinstance(obj.get(key), str):
-            spec[key] = obj[key]
+def _text(value, simplified):
+    """A label as it will be drawn: the light LaTeX clean-up, noting each change."""
+    shown, was_latex = plain_text(value)
+    if was_latex and shown != value:
+        simplified.append((value, shown))
+    return shown
 
 
-def _parse_function(obj, notes):
+def _parse_function(obj, problems, simplified):
     raw = obj["funcs"]
     if not isinstance(raw, list) or not raw:
-        notes.append('"funcs" must be a non-empty list of {"expr": "..."}')
+        problems.append('"funcs" must be a non-empty list of {"expr": "..."}')
         return None
     funcs = []
     for number, item in enumerate(raw, 1):
         expr = item.get("expr") if isinstance(item, dict) else None
         if not isinstance(expr, str):
-            notes.append('function %d dropped: it needs an "expr" string' % number)
+            problems.append('function %d dropped: it needs an "expr" string' % number)
             continue
         try:
             fn = plotexpr.compile(expr)
         except ValueError as err:
-            notes.append("function %d dropped: %s" % (number, err))
+            problems.append("function %d dropped: %s" % (number, err))
             continue
         func = {"expr": expr, "fn": fn}
         if isinstance(item.get("label"), str):
-            func["label"] = item["label"]
+            func["label"] = _text(item["label"], simplified)
         funcs.append(func)
     if not funcs:
         return None
@@ -170,13 +292,12 @@ def _parse_function(obj, notes):
     if spec["domain"] is None:
         spec["domain"] = list(DEFAULT_DOMAIN)
         if "domain" in obj:
-            notes.append('"domain" ignored (it must be [low, high] with low < high); using -10 to 10')
-    _copy_text_fields(obj, spec)
+            problems.append('"domain" ignored (it must be [low, high] with low < high); using -10 to 10')
     y_range = _finite_pair(obj.get("range"))
     if y_range is not None:
         spec["range"] = y_range
     elif "range" in obj:
-        notes.append('"range" ignored (it must be [low, high] with low < high); the y-axis was fitted automatically')
+        problems.append('"range" ignored (it must be [low, high] with low < high); the y-axis was fitted automatically')
     return spec
 
 
@@ -195,45 +316,283 @@ def _parse_points(raw):
     return points, len(raw) - len(points)
 
 
-def _parse_data(obj, notes):
+def _parse_data(obj, problems, simplified):
     kind = obj.get("kind")
     if not isinstance(kind, str) or kind not in CHART_KINDS:
-        notes.append('"kind" must be "line", "scatter" or "bar"')
+        problems.append('"kind" must be "line", "scatter" or "bar"')
         return None
     raw = obj["data"]
     if not isinstance(raw, list) or not raw:
-        notes.append('"data" must be a non-empty list of {"points": [[x, y], ...]}')
+        problems.append('"data" must be a non-empty list of {"points": [[x, y], ...]}')
         return None
     data = []
     for number, item in enumerate(raw, 1):
         points, skipped = _parse_points(item.get("points") if isinstance(item, dict) else None)
         if not points:
-            notes.append("series %d dropped: it has no [x, y] points with finite numbers" % number)
+            problems.append("series %d dropped: it has no [x, y] points with finite numbers" % number)
             continue
         if skipped:
-            notes.append("series %d: %d point(s) skipped (each must be [x, y] with finite numbers)" % (number, skipped))
+            problems.append("series %d: %d point(s) skipped (each must be [x, y] with finite numbers)"
+                            % (number, skipped))
         series = {"points": points}
         if isinstance(item.get("label"), str):
-            series["label"] = item["label"]
+            series["label"] = _text(item["label"], simplified)
         data.append(series)
     if not data:
         return None
 
     spec = {"type": "data", "kind": kind, "data": data}
-    _copy_text_fields(obj, spec)
     if isinstance(obj.get("categories"), list):
-        categories = [c for c in obj["categories"] if isinstance(c, str)]
-        if len(categories) < len(obj["categories"]):
-            notes.append("categories that are not text were ignored (write numbers in quotes)")
-        if categories:
+        categories = _parse_categories(obj["categories"], problems, simplified)
+        if any(category.strip() for category in categories):
             spec["categories"] = categories
     return spec
 
 
-def _visible_texts(spec):
-    texts = [spec.get(key, "") for key in ("title", "xlabel", "ylabel")]
-    texts += [series.get("label", "") for series in spec.get("funcs", []) + spec.get("data", [])]
-    return texts + spec.get("categories", [])
+def _parse_categories(raw, problems, simplified):
+    """Category names, one per bar group, in order. Numbers become text (2019
+    -> "2019"); anything else is left blank in its place, so the names after
+    it still sit under the right bars."""
+    categories, blank = [], []
+    for number, value in enumerate(raw, 1):
+        if isinstance(value, str):
+            categories.append(_text(value, simplified))
+            continue
+        amount = _number(value)
+        if amount is None:
+            categories.append("")
+            blank.append(str(number))
+        elif amount == math.floor(amount) and abs(amount) < 1e15:
+            categories.append(str(int(amount)))      # 2019, not 2019.0
+        else:
+            categories.append(repr(amount))          # 2.5, 1e+20
+    if blank:
+        listed = ", ".join(blank[:5]) + (", ..." if len(blank) > 5 else "")
+        problems.append("categor%s %s left blank (each must be text or a number)"
+                        % ("y" if len(blank) == 1 else "ies", listed))
+    return categories
+
+
+# =============================================================================
+# 1b. Labels are plain text: a light LaTeX clean-up
+# =============================================================================
+#
+# SVG text is drawn literally, so "$\theta$ (rad)" would show its dollar signs
+# and backslash. Labels that carry LaTeX markup are converted to the plain
+# text a reader expects ("θ (rad)"); plain labels keep their text, except that
+# a power written x^2 or m s^-1 is shown with superscripts (x², m s⁻¹).
+
+_SUPERSCRIPT = dict(zip("0123456789+-−=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿⁱ"))
+_SUBSCRIPT = dict(zip("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎"))
+
+# Symbols that sit next to what follows them in maths: "$\Delta t$" is Δt.
+_ORDINARY = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε",
+    "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "θ", "iota": "ι", "kappa": "κ",
+    "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "omicron": "ο", "pi": "π", "varpi": "π",
+    "rho": "ρ", "varrho": "ρ", "sigma": "σ", "varsigma": "ς", "tau": "τ", "upsilon": "υ",
+    "phi": "φ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
+    "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ",
+    "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+    "hbar": "ħ", "ell": "ℓ", "partial": "∂", "nabla": "∇", "infty": "∞", "degree": "°",
+    "odot": "⊙", "oplus": "⊕", "angle": "∠", "prime": "′", "AA": "Å",
+}
+# Operators, relations and the rest: spacing is kept as written.
+_OPERATORS = {
+    "cdot": "·", "times": "×", "div": "÷", "pm": "±", "mp": "∓", "circ": "∘",
+    "approx": "≈", "sim": "~", "simeq": "≃", "propto": "∝", "equiv": "≡",
+    "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠", "ll": "≪", "gg": "≫",
+    "to": "→", "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒", "leftrightarrow": "↔",
+    "perp": "⊥", "parallel": "∥", "int": "∫", "sum": "Σ", "prod": "Π",
+    "dots": "…", "ldots": "…", "cdots": "…", "langle": "⟨", "rangle": "⟩",
+}
+_SPACES = (",", ";", ":", " ", "quad", "qquad", "enspace", "thinspace", "\\")
+_INVISIBLE = ("!", "left", "right", "big", "Big", "bigl", "bigr", "Bigl", "Bigr",
+              "displaystyle", "textstyle", "limits")
+_TEXT_WRAPPERS = ("text", "textrm", "textit", "textbf", "textsf", "texttt", "mbox", "emph")
+_MATH_WRAPPERS = ("mathrm", "mathit", "mathbf", "mathsf", "mathtt", "mathcal", "mathbb", "mathfrak",
+                  "operatorname", "boldsymbol", "bm", "unit")
+_ACCENTS = {"vec": "\u20d7", "hat": "\u0302", "bar": "\u0304", "overline": "\u0305", "dot": "\u0307",
+            "ddot": "\u0308", "tilde": "\u0303"}
+_FRACTIONS = ("frac", "dfrac", "tfrac")
+_OPERATOR_NAMES = ("sin", "cos", "tan", "sec", "csc", "cot", "arcsin", "arccos", "arctan", "sinh", "cosh",
+                   "tanh", "log", "ln", "lg", "exp", "lim", "max", "min", "det", "arg")
+LATEX_DEPTH_MAX = 8         # braces inside braces this deep are flattened, not read further
+
+# $...$ the way Markdown maths reads it: no space just inside either dollar,
+# and no digit straight after the closing one, so "$5 and $10" is money.
+_MATH_SPAN = re.compile(r"\$\$(.+?)\$\$|\$(?=\S)([^$]*?\S)\$(?!\d)", re.DOTALL)
+_PLAIN_POWER = re.compile(r"\^([+-]?\d+)(?![.\d])")
+_SCRIPT_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
+# Private markers while reading (removed from the text first, so they cannot clash).
+_DOLLAR, _MATH_ON, _MATH_OFF = "\x00", "\x01", "\x02"
+
+
+def plain_text(text):
+    """(text as it will be drawn, True when it carried LaTeX markup)."""
+    has_markup = "\\" in text or "^{" in text or "_{" in text or _MATH_SPAN.search(text)
+    if not has_markup:
+        return _PLAIN_POWER.sub(lambda m: _script(m.group(1), True), text), False
+    work = re.sub("[\x00-\x02]", "", text)
+    # A real dollar sign: escaped (\$) or a unit in brackets, "Cost ($)".
+    work = work.replace("\\$", _DOLLAR).replace("($)", "(%s)" % _DOLLAR)
+    work = _MATH_SPAN.sub(lambda m: _MATH_ON + (m.group(1) if m.group(1) is not None else m.group(2)) + _MATH_OFF,
+                          work)
+    shown = re.sub("[\x01\x02]", "", _Latex(work).read()).replace(_DOLLAR, "$")
+    return " ".join(shown.split()), True
+
+
+class _Latex:
+    """Reads LaTeX source left to right and writes the plain text it stands for."""
+
+    def __init__(self, src, depth=0, in_math=False):
+        self.src = src
+        self.i = 0
+        self.depth = depth
+        self.in_math = in_math
+        self.out = []
+
+    def read(self):
+        while self.i < len(self.src):
+            c = self.src[self.i]
+            self.i += 1
+            if c == "\\":
+                self.command(self.command_name())
+            elif c in "^_":
+                self.out.append(self.script(c == "^"))
+            elif c in (_MATH_ON, _MATH_OFF):
+                self.in_math = c == _MATH_ON
+            elif c not in "{}":    # grouping braces are not drawn
+                self.out.append(c)
+        return "".join(self.out)
+
+    def peek(self):
+        return self.src[self.i] if self.i < len(self.src) else ""
+
+    def command_name(self):
+        """The name after a backslash: a run of ASCII letters, or one other character."""
+        start = self.i
+        while self.i < len(self.src) and self.src[self.i].isalpha() and self.src[self.i].isascii():
+            self.i += 1
+        if self.i == start and self.i < len(self.src):
+            self.i += 1
+        return self.src[start:self.i]
+
+    def command(self, name):
+        out = self.out
+        if name in _ORDINARY:
+            out.append(_ORDINARY[name])
+            if self.in_math:   # "\Delta t" is Δt
+                j = self.i
+                while j < len(self.src) and self.src[j] == " ":
+                    j += 1
+                if j > self.i and j < len(self.src) and self.src[j].isascii() and self.src[j].isalnum():
+                    self.i = j
+        elif name in _OPERATORS:
+            out.append(_OPERATORS[name])
+        elif name in _SPACES:
+            out.append(" ")
+        elif name in ("(", "["):
+            self.in_math = True
+        elif name in (")", "]"):
+            self.in_math = False
+        elif name in _INVISIBLE:
+            if name in ("left", "right") and self.peek() == ".":
+                self.i += 1    # \left. is an invisible bracket
+        elif name and name in "$%&#_{}":
+            out.append(_DOLLAR if name == "$" else name)   # an escaped character stands for itself
+        elif name in _FRACTIONS:
+            top, bottom = self.argument(), self.argument()
+            out.append("%s/%s" % (_grouped(top), _grouped(bottom)))
+        elif name == "sqrt":
+            root = ""
+            if self.peek() == "[" and "]" in self.src[self.i:]:
+                close = self.src.index("]", self.i)
+                root, self.i = self.src[self.i + 1:close].strip(), close + 1
+            inside = self.argument()
+            out.append({"3": "∛", "4": "∜"}.get(root, "√") + (inside if len(inside) <= 1 else _grouped(inside)))
+        elif name in _TEXT_WRAPPERS:
+            out.append(self.argument(in_math=False))
+        elif name in _MATH_WRAPPERS:
+            out.append(self.argument())
+        elif name in _ACCENTS:
+            inside = self.argument()
+            out.append(inside + _ACCENTS[name] if len(inside) == 1 else inside)
+        elif name in _OPERATOR_NAMES:
+            # \sin\theta is "sin θ"; \sin(x) stays "sin(x)".
+            follows = self.peek()
+            out.append(name + (" " if follows == "\\" or follows.isalpha() else ""))
+        elif self.peek() == "{":
+            out.append(self.argument())   # an unknown wrapper: keep what it wraps
+        else:
+            out.append(name)   # any other command is read as its name
+
+    def argument(self, in_math=None):
+        """Plain text of one argument: a {group}, a command, or one character."""
+        while self.peek() == " ":
+            self.i += 1
+        c = self.peek()
+        if not c or c in (_MATH_ON, _MATH_OFF):
+            return ""
+        in_math = self.in_math if in_math is None else in_math
+        if c == "{":
+            close = _matching_brace(self.src, self.i)
+            inner = self.src[self.i + 1:close]
+            self.i = close + 1
+            if self.depth >= LATEX_DEPTH_MAX:
+                return re.sub("[{}\\\\\x01\x02]", "", inner)
+            return " ".join(_Latex(inner, self.depth + 1, in_math).read().split())
+        self.i += 1
+        if c == "\\":
+            name = self.command_name()
+            return _Latex("\\" + name, self.depth + 1, in_math).read()   # the command alone
+        return c
+
+    def script(self, superscript):
+        """What a ^ or _ applies to, as superscript or subscript. A bare number
+        counts whole (x^10, m s^-1), as a reader would take it."""
+        number = _SCRIPT_NUMBER.match(self.src, self.i)
+        if number:
+            self.i = number.end()
+            if number.group(1):   # x^0.5: a decimal power has no superscript form
+                return ("^" if superscript else "_") + number.group(0)
+            return _script(number.group(0), superscript)
+        return _script(self.argument(), superscript)
+
+
+def _matching_brace(src, i):
+    """Index of the } closing the { at i (the end of the text when it is never closed)."""
+    level = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            level += 1
+        elif src[j] == "}":
+            level -= 1
+            if level == 0:
+                return j
+    return len(src)
+
+
+def _script(text, superscript):
+    """Superscript or subscript characters when every character has one;
+    otherwise a readable ^(...) or _..."""
+    if not text:
+        return ""
+    if superscript and text in ("∘", "°"):
+        return "°"        # 30^\circ is thirty degrees
+    if superscript and text == "′":
+        return text
+    table = _SUPERSCRIPT if superscript else _SUBSCRIPT
+    if all(ch in table for ch in text):
+        return "".join(table[ch] for ch in text)
+    if superscript:
+        return "^" + (text if len(text) == 1 else "(%s)" % text)
+    return "_" + (text if " " not in text else "(%s)" % text)
+
+
+def _grouped(text):
+    """`text`, in brackets when it has more than one term (a fraction's top or bottom)."""
+    return "(%s)" % text if any(ch in text for ch in " +-−*/·×") else text
 
 
 # =============================================================================
@@ -801,7 +1160,7 @@ def _markdown_table(header, lines, total=None):
     return "\n".join(out)
 
 
-def _function_table(spec, rows):
+def _function_table(spec, rows, hide_expressions):
     low, high = spec["domain"]
     # Round x values (-4, -2, 0, 2, 4) read better than evenly cut ones (-3.33).
     xs = []
@@ -810,7 +1169,13 @@ def _function_table(spec, rows):
         if len(xs) <= rows:
             break
     header = [_md(spec.get("xlabel") or "x")]
-    header += [_md(f["label"]) if f.get("label") else "`%s`" % _md(f["expr"]) for f in spec["funcs"]]
+    for number, func in enumerate(spec["funcs"], 1):
+        if func.get("label"):
+            header.append(_md(func["label"]))
+        elif hide_expressions:   # the name the legend uses
+            header.append("f(x)" if len(spec["funcs"]) == 1 else "f%d(x)" % number)
+        else:
+            header.append("`%s`" % _md(func["expr"]))
     lines = [[_cell(x)] + [_cell(f["fn"](x)) for f in spec["funcs"]] for x in xs[:max(1, rows)]]
     return _markdown_table(header, lines)
 
@@ -823,7 +1188,8 @@ def _data_table(spec, rows):
         lines = []
         for gi in _pick(groups, rows):
             ys = [s["points"][gi][1] if gi < len(s["points"]) else None for s in spec["data"]]
-            lines.append([_md(_bar_group_label(spec, gi) or str(gi + 1))] + [_cell(y) for y in ys])
+            # A group with no name is shown by its position, marked so it cannot pass for a value.
+            lines.append([_md(_bar_group_label(spec, gi) or "#%d" % (gi + 1))] + [_cell(y) for y in ys])
         return _markdown_table(header, lines, groups)
 
     xs = sorted(set(x for s in spec["data"] for x, _ in s["points"]))
@@ -836,10 +1202,15 @@ def _data_table(spec, rows):
     return _markdown_table(header, lines, len(xs))
 
 
-def value_table(spec, rows=7):
-    """A small markdown table of the chart's values. `spec` must come from parse_spec."""
+def value_table(spec, rows=7, hide_expressions=False):
+    """A small markdown table of the chart's values. `spec` must come from parse_spec.
+
+    An unlabelled function's column is headed by its expression, which helps in
+    a lesson; hide_expressions=True heads it f(x) instead (a quiz figure must
+    not print the formula a question may ask the learner to recognise).
+    """
     if spec["type"] == "function":
-        return _function_table(spec, rows)
+        return _function_table(spec, rows, hide_expressions)
     return _data_table(spec, rows)
 
 
@@ -848,21 +1219,129 @@ def value_table(spec, rows=7):
 # =============================================================================
 
 def make(home, spec_obj, name=None, store=None):
-    """Validate `spec_obj`, write charts/<slug>.svg in the learner home, and
-    return {"path", "table", "dirty"} (plus "warnings" when parts of the spec
-    were dropped or defaulted). `store` is only passed by tests."""
-    spec, notes = _parse(spec_obj)
+    """A lesson chart: validate `spec_obj` (a dict or JSON text), write
+    charts/<file name>.svg in the learner home and return {"path", "table",
+    "dirty"}, plus "warnings" when parts of the spec were dropped, defaulted or
+    simplified. Whatever can be drawn is drawn; E_BAD_CHART when nothing can.
+
+    The file name comes from `name`, else the title; when neither has a letter
+    or digit to make a file name from (a title such as "θ", or none at all) it
+    is chart-<first 8 hex digits of the spec's hash>.svg, so charts without a
+    usable name never overwrite one another. `store` is only passed by tests.
+    """
+    spec, problems, warnings = check(spec_obj)
     if spec is None:
-        raise EttaError("E_BAD_CHART", "The chart spec cannot be drawn: " + "; ".join(notes) + ".", FIX)
+        raise _bad_chart(problems)
     if store is None:
         from . import store   # imported late: charts can be rendered without a learner folder
-    wanted = name if isinstance(name, str) and name.strip() else spec.get("title", "")
-    if wanted.lower().endswith(".svg"):
-        wanted = wanted[:-4]
-    slug = store.slug(wanted) if wanted.strip() else ""
-    relpath = "charts/%s.svg" % (slug or "chart")
+    relpath = "charts/%s.svg" % _file_stem(spec, name, store)
     written = store.write_text(home, relpath, render_svg(spec))
     result = {"path": written, "table": value_table(spec), "dirty": [written]}
-    if notes:
-        result["warnings"] = notes
+    if problems or warnings:
+        result["warnings"] = problems + warnings
     return result
+
+
+def figure(home, spec, stem, store=None):
+    """A quiz question's figure: draw `spec` into charts/<stem>.svg in the
+    learner home and return {"path", "table"} (the same value table a lesson
+    chart gets, except that an unlabelled curve is headed f(x), never by its
+    formula). The path is the only file written; the caller adds it to "dirty".
+
+    `spec` is the question's raw chart (a dict or JSON text), or what
+    parse_spec returned for it. A raw spec goes through the same checks as a
+    lesson chart, strictly: E_BAD_CHART when any part of it cannot be drawn as
+    written, because a question about a curve that is not drawn cannot be
+    answered. `stem` is used as given (no slug), e.g. "<quiz_id>-q3"; letters,
+    digits, "-", "_" and "." only, else E_BAD_PATH. `store` is only passed by tests.
+    """
+    stem = _checked_stem(stem)
+    parsed = spec if _is_parsed(spec) else parse_spec(spec, strict=True)
+    if store is None:
+        from . import store
+    written = store.write_text(home, "charts/%s.svg" % stem, render_svg(parsed))
+    return {"path": written, "table": value_table(parsed, hide_expressions=True)}
+
+
+_STEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+def _checked_stem(stem):
+    if isinstance(stem, str) and stem.lower().endswith(".svg"):
+        stem = stem[:-4]
+    if not isinstance(stem, str) or not _STEM.match(stem) or ".." in stem or len(stem) > STEM_MAX_CHARS:
+        raise EttaError("E_BAD_PATH", "%r is not a usable chart file name." % (str(stem)[:80],),
+                        "Use up to %d letters, digits, '-', '_' or '.', e.g. q-20261220-153000-alg_026-q3."
+                        % STEM_MAX_CHARS)
+    return stem
+
+
+def _file_stem(spec, name, store):
+    """The lesson chart's file name, without .svg (see make)."""
+    for wanted in (name, spec.get("title")):
+        if not isinstance(wanted, str):
+            continue
+        if wanted.lower().endswith(".svg"):
+            wanted = wanted[:-4]
+        if _nameable(wanted):
+            return store.slug(wanted)
+    return "chart-" + spec_hash(spec)[:8]
+
+
+def _nameable(text):
+    """True when `text` has a letter or digit that survives as a file name
+    (store.slug keeps ASCII letters and digits after folding accents)."""
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.search(r"[A-Za-z0-9]", folded) is not None
+
+
+def spec_hash(spec):
+    """sha256 hex of a parsed spec as drawn (expressions, points, labels, ranges),
+    independent of key order and spacing in the file it came from."""
+    canonical = {key: spec[key] for key in ("type", "kind", "domain", "range", "title", "xlabel", "ylabel",
+                                            "categories") if key in spec}
+    if spec["type"] == "function":
+        canonical["funcs"] = [{key: f[key] for key in ("expr", "label") if key in f} for f in spec["funcs"]]
+    else:
+        canonical["data"] = spec["data"]
+    text = json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def _is_parsed(obj):
+    """True for a spec parse_spec produced, which can be drawn as it is.
+
+    A function plot holds compiled functions, which JSON cannot carry, so it
+    cannot be forged by question data. A data chart is plain data; it is taken
+    as parsed only when every value already has its parsed form (float points,
+    text labels and categories) and it is within twice the spec size limit
+    (parsing can lengthen a spec a little: 2 -> 2.0, "^-1" -> "⁻¹").
+    """
+    if not isinstance(obj, dict) or obj.get("type") not in ("function", "data"):
+        return False
+    texts = [obj.get(key) for key in ("title", "xlabel", "ylabel") if key in obj]
+    if obj["type"] == "function":
+        funcs = obj.get("funcs")
+        return (isinstance(funcs, list) and bool(funcs) and _finite_pair(obj.get("domain")) is not None
+                and ("range" not in obj or _finite_pair(obj["range"]) is not None)
+                and all(isinstance(f, dict) and callable(f.get("fn")) and isinstance(f.get("expr"), str)
+                        and isinstance(f.get("label", ""), str) for f in funcs)
+                and all(isinstance(text, str) for text in texts))
+    data = obj.get("data")
+    if obj.get("kind") not in CHART_KINDS or not isinstance(data, list) or not data:
+        return False
+    size = _json_size(obj, 2 * BODY_MAX_BYTES)
+    if size is None or size > 2 * BODY_MAX_BYTES:
+        return False
+    if "categories" in obj:
+        categories = obj["categories"]
+        texts += categories if isinstance(categories, list) else [None]
+    for series in data:
+        if not isinstance(series, dict) or not isinstance(series.get("points"), list) or not series["points"]:
+            return False
+        texts.append(series.get("label", ""))
+        for point in series["points"]:
+            if not (isinstance(point, list) and len(point) == 2
+                    and all(isinstance(v, float) and math.isfinite(v) for v in point)):
+                return False
+    return all(isinstance(text, str) for text in texts)

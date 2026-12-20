@@ -239,7 +239,7 @@ def numeric_value(text):
     return evaluate(text)
 
 
-def compare(answer, accepted):
+def compare(answer, accepted, tolerance=None):
     """Grade `answer` against the accepted answers.
 
     "correct"   - equivalent to one of them
@@ -247,13 +247,23 @@ def compare(answer, accepted):
                   are both numbers and they differ (a real numeric mismatch)
     "uncertain" - the parser could not read one side (e.g. "2pi", "(1, 2)",
                   "2x+1"); the tutor decides before any verdict is shown
+
+    `tolerance` is a fill-in question's relative tolerance (0 < t <= TOLERANCE_MAX):
+    a number within t * |accepted| of an accepted number is correct, so a learner
+    who rounds 9.81 to 9.8 is not marked wrong. It replaces the exact rule for
+    numbers, whose absolute allowance near zero (MATH_TOLERANCE) would otherwise
+    accept 0 for G = 6.67*10^(-11). None keeps the exact rule.
     """
     answer = "" if answer is None else str(answer)
     value = numeric_value(answer)
     accepted_values = [numeric_value(item) for item in accepted]
+    relative = usable_tolerance(tolerance)
     for item, item_value in zip(accepted, accepted_values):
         if value is not None and item_value is not None:
-            if _close(value, item_value):
+            if relative:
+                if value == item_value or within_tolerance(value, item_value, tolerance):
+                    return "correct"
+            elif _close(value, item_value):
                 return "correct"
         elif normalise(answer) == normalise(item):
             return "correct"
@@ -262,3 +272,27 @@ def compare(answer, accepted):
     if value is not None and any(v is not None for v in accepted_values):
         return "incorrect"
     return "uncertain"
+
+
+def within_tolerance(value, accepted, tolerance):
+    """True when `value` lies within the relative `tolerance` of `accepted`.
+
+    The allowance scales with the accepted value only (tolerance * |accepted|).
+    It has no absolute floor: a floor of `tolerance` itself would accept 0 for
+    G = 6.67e-11. Near zero the exact rule of `_close` still applies. A
+    tolerance that is not a positive number is no tolerance; one above
+    TOLERANCE_MAX is held to TOLERANCE_MAX.
+    """
+    if not usable_tolerance(tolerance):
+        return False
+    allowed = min(float(tolerance), constants.TOLERANCE_MAX) * abs(accepted)
+    # Exactly at the edge counts, whatever floating point makes of the subtraction.
+    crumb = constants.MATH_TOLERANCE * max(abs(value), abs(accepted))
+    return abs(value - accepted) <= allowed + crumb
+
+
+def usable_tolerance(tolerance):
+    """True for a tolerance a question may carry: a finite number above 0 (not a bool)."""
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
+        return False
+    return math.isfinite(tolerance) and tolerance > 0

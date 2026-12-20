@@ -10,8 +10,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "etta-tutor", "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _paths  # noqa: E402
+
+sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants, grading, quizschema  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -54,6 +56,23 @@ def quiz(n, transfer=1):
     for question in questions[n - transfer:]:
         question["is_transfer"] = True
     return questions
+
+
+def sized(kind, n):
+    """A valid quiz of `kind` with `n` questions, and the concepts it expects: one probe per
+    question for a placement, and for a sheet as few planned concepts as the per-concept
+    limits allow, the questions shared out in turn."""
+    raw = quiz(n)
+    if kind == "placement":
+        expect = ["alg_%03d" % (i + 1) for i in range(n)]
+    elif kind in quizschema.PER_CONCEPT_TARGET:
+        _fewest, most = quizschema.per_concept_range(kind)
+        expect = ["alg_%03d" % (i + 1) for i in range(max(1, -(-n // most)))]
+    else:
+        return raw, None
+    for i, question in enumerate(raw):
+        question["concept_id"] = expect[i % len(expect)]
+    return raw, expect
 
 
 class Base(unittest.TestCase):
@@ -295,33 +314,27 @@ class QuestionRuleTests(Base):
             mc(options=[{"text": fence, "isCorrect": True}, {"text": "y"}]),
         ]
         for question in with_chart:
-            self.assertIn("q1: contains an etta-chart block",
-                          self.problems([question, free("b"), free("c")]))
+            message = self.problems([question, free("b"), free("c")])
+            self.assertIn("q1: contains an etta-chart block", message)
+            self.assertIn('"chart" field', message, "the message says where a figure goes")
         # Mentioning the word, or another fenced block, is fine.
         self.one(free("What does an etta-chart show?\n```python\nprint(1)\n```"))
 
 
 class WholeQuizRuleTests(Base):
     def test_count_limits_per_kind(self):
-        self.assertEqual(sorted(constants.QUIZ_KINDS),
-                         ["placement", "retry", "review", "standard", "testout"])
+        # The limits come from constants; every kind the quiz flow serves has them.
+        self.assertLessEqual({"placement", "retry", "review", "standard", "testout",
+                              "mixed", "milestone", "check"}, set(constants.QUIZ_KINDS))
         for kind, (_target, minimum, maximum) in constants.QUIZ_KINDS.items():
-            concepts = ["alg_%03d" % i for i in range(1, 30)]
-
-            def build(n):
-                questions = quiz(n)
-                for question, concept_id in zip(questions, concepts):
-                    question["concept_id"] = concept_id
-                return questions, concepts[:n]
-
             for n in (minimum, maximum):
-                raw, expect = build(n)
-                questions, _ = quizschema.validate(raw, kind, expect if kind == "placement" else None)
+                raw, expect = sized(kind, n)
+                questions, _ = quizschema.validate(raw, kind, expect)
                 self.assertEqual(len(questions), n, kind)
                 self.assertEqual([q["id"] for q in questions], ["q%d" % i for i in range(1, n + 1)])
             for n in (minimum - 1, maximum + 1):
-                raw, expect = build(n)
-                message = self.problems(raw, kind, expect if kind == "placement" else None)
+                raw, expect = sized(kind, n)
+                message = self.problems(raw, kind, expect)
                 if n < constants.MIN_QUESTIONS:
                     self.assertIn("too few questions", message)
                 else:
@@ -494,7 +507,7 @@ class RedactTests(Base):
     def test_redact_allows_only_known_keys(self):
         questions, _ = quizschema.validate(quiz(10, transfer=2), "standard")
         for item in quizschema.redact(questions):
-            self.assertLessEqual(set(item), {"id", "type", "prompt", "options"})
+            self.assertLessEqual(set(item), {"id", "type", "prompt", "options", "figure"})
             for option in item.get("options", []):
                 self.assertEqual(set(option), {"id", "text"})
 
@@ -540,6 +553,167 @@ class ContentHashTests(Base):
     def test_answers_do_not_affect_the_hash(self):
         self.assertEqual(quizschema.content_hash([fib(blanks=["4"])]),
                          quizschema.content_hash([fib(blanks=["5"])]))
+
+
+
+# --- part 2: tolerance, figures, checks, sheets ---------------------------------------
+
+LINE = {"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]}
+
+
+class ToleranceSchemaTests(Base):
+    def one(self, question, kind="retry", phase_of=None):
+        questions, warnings = quizschema.validate([question, free("b"), free("c")], kind,
+                                                  phase_of=phase_of)
+        return questions[0], warnings
+
+    def test_a_tolerance_is_kept_on_a_numeric_fill_in(self):
+        question, warnings = self.one(fib(blanks=["9.81"], tolerance=0.01, common_wrong=None))
+        self.assertEqual(question["tolerance"], 0.01)
+        self.assertEqual(warnings, [])
+        question, _ = self.one(fib(blanks=["9.81"], tolerance=constants.TOLERANCE_MAX))
+        self.assertEqual(question["tolerance"], constants.TOLERANCE_MAX)
+
+    def test_a_tolerance_out_of_range_is_an_error(self):
+        for bad in (0, -0.01, constants.TOLERANCE_MAX * 2, True, "0.01", float("nan")):
+            message = self.problems([fib(blanks=["9.81"], tolerance=bad), free("b"), free("c")])
+            self.assertIn('q1: "tolerance" must be a relative tolerance above 0 and at most', message)
+
+    def test_a_tolerance_where_it_cannot_apply_is_noted(self):
+        _, warnings = self.one(fib(blanks=["north"], tolerance=0.01, common_wrong=None))
+        self.assertIn("no accepted answer here is a number", " ".join(warnings))
+        question, warnings = self.one(mc(tolerance=0.01))
+        self.assertNotIn("tolerance", question)
+        self.assertIn('"tolerance" only applies to fill_in_blank questions', " ".join(warnings))
+
+    def test_a_common_wrong_answer_within_the_tolerance_is_dropped(self):
+        question, warnings = self.one(fib(blanks=["9.81"], tolerance=0.01, common_wrong=[
+            {"answer": "9.8", "misconception": "rounded"}, {"answer": "-9.81", "misconception": "sign"}]))
+        self.assertEqual(question["common_wrong"], [{"answer": "-9.81", "misconception": "sign"}])
+        self.assertIn("within the tolerance", " ".join(warnings))
+
+    def test_measured_quantities_in_physics_subjects_are_warned_about(self):
+        physics = lambda concept_id: 3     # noqa: E731
+        algebra = lambda concept_id: 1     # noqa: E731
+        _, warnings = self.one(fib(blanks=["9.81"], common_wrong=None), phase_of=physics)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('blank "9.81" is a measured quantity with no "tolerance"', warnings[0])
+        self.assertEqual(self.one(fib(blanks=["9.81"], common_wrong=None), phase_of=algebra)[1], [])
+        self.assertEqual(self.one(fib(blanks=["9.81"], tolerance=0.01, common_wrong=None),
+                                  phase_of=physics)[1], [])
+        self.assertEqual(self.one(fib(blanks=["north"], common_wrong=None), phase_of=physics)[1], [])
+        # Phase 4 too; on a sheet each question's own concept decides.
+        seen = []
+        raw = [dict(fib(blanks=["1.5"], common_wrong=None), concept_id="astro_001"),
+               dict(fib(prompt="y = ____", blanks=["2.5"], common_wrong=None), concept_id="alg_001")]
+        raw += [dict(mc(prompt="m%d" % i), concept_id=cid) for i, cid in enumerate(["astro_001", "alg_001"] * 2)]
+
+        def phase_of(concept_id):
+            seen.append(concept_id)
+            return 4 if concept_id.startswith("astro") else 1
+        _, warnings = quizschema.validate(raw, "mixed", ["astro_001", "alg_001"], phase_of)
+        self.assertEqual([w[:3] for w in warnings], ["q1:"])
+        self.assertIn("astro_001", seen)
+
+
+class FigureSchemaTests(Base):
+    def test_a_chart_is_validated_and_kept_as_written(self):
+        raw = [mc(prompt="What is the slope of the line shown?", chart=LINE), free("b"), free("c")]
+        questions, warnings = quizschema.validate(raw, "retry")
+        self.assertEqual(questions[0]["chart"], LINE)
+        self.assertIsNot(questions[0]["chart"], LINE, "a copy")
+        self.assertEqual(warnings, [])
+
+    def test_a_chart_that_cannot_be_drawn_exactly_is_an_error(self):
+        broken = {"funcs": [{"expr": "2*x"}, {"expr": "sin(((x"}]}
+        message = self.problems([mc(chart=broken), free("b"), free("c")])
+        self.assertIn("q1: chart: function 2 dropped", message)
+        message = self.problems([mc(chart={"funcs": []}), free("b"), free("c")])
+        self.assertIn("q1: chart:", message)
+        message = self.problems([mc(chart="not json"), free("b"), free("c")])
+        self.assertIn("q1: chart:", message)
+
+    def test_chart_warnings_are_passed_on(self):
+        spec = dict(LINE, title="$y = 2x + 1$")
+        _, warnings = quizschema.validate([mc(chart=spec), free("b"), free("c")], "retry")
+        self.assertEqual(len(warnings), 1)
+        self.assertTrue(warnings[0].startswith("q1: chart: labels are drawn as plain text"))
+
+    def test_redact_shows_the_figure_and_never_the_spec(self):
+        questions, _ = quizschema.validate([mc(chart=LINE), free("b"), free("c")], "retry")
+        self.assertNotIn("figure", quizschema.redact(questions)[0])
+        self.assertNotIn("chart", quizschema.redact(questions)[0])
+        questions[0]["figure"] = {"path": "charts/q-1-q1.svg", "table": "| x | f(x) |", "extra": 1}
+        self.assertEqual(quizschema.redact(questions)[0]["figure"],
+                         {"path": "charts/q-1-q1.svg", "table": "| x | f(x) |"})
+        self.assertNotIn("2*x", json.dumps(quizschema.redact(questions)))
+
+    def test_the_hash_tells_two_figures_apart(self):
+        a = [mc(prompt="What is the slope of the line shown?", chart=LINE)]
+        b = [mc(prompt="What is the slope of the line shown?",
+                chart=dict(LINE, funcs=[{"expr": "3*x + 1", "label": "f"}]))]
+        self.assertNotEqual(quizschema.content_hash(a), quizschema.content_hash(b))
+        self.assertEqual(quizschema.content_hash(a), quizschema.content_hash(copy.deepcopy(a)))
+
+
+class CheckKindTests(Base):
+    def test_a_check_asks_six_questions_with_at_most_one_transfer(self):
+        self.assertEqual(constants.QUIZ_KINDS["check"][1:], (6, 6))
+        quizschema.validate(quiz(6, transfer=0), "check")
+        quizschema.validate(quiz(6, transfer=constants.CHECK_TRANSFER_MAX), "check")
+        message = self.problems(quiz(6, transfer=constants.CHECK_TRANSFER_MAX + 1), "check")
+        self.assertIn("a check measures what placement assumed, so it asks at most %d transfer"
+                      % constants.CHECK_TRANSFER_MAX, message)
+
+
+class SheetTests(Base):
+    PLAN = ["alg_001", "alg_002", "alg_003"]
+
+    def sheet(self, counts):
+        raw = []
+        for cid, n in counts:
+            raw += [dict(mc(prompt="%s %d" % (cid, i)), concept_id=cid) for i in range(n)]
+        return raw
+
+    def test_per_concept_ranges_follow_the_constants(self):
+        self.assertEqual(quizschema.per_concept_range("mixed"),
+                         (constants.MIXED_QUESTIONS_PER_CONCEPT - 1, constants.MIXED_QUESTIONS_PER_CONCEPT + 1))
+        self.assertEqual(quizschema.per_concept_range("milestone"),
+                         (max(1, constants.MILESTONE_QUESTIONS_PER_CONCEPT - 1),
+                          constants.MILESTONE_QUESTIONS_PER_CONCEPT + 1))
+
+    def test_a_sheet_that_follows_the_plan(self):
+        raw = self.sheet([(cid, constants.MIXED_QUESTIONS_PER_CONCEPT) for cid in self.PLAN])
+        questions, _ = quizschema.validate(raw, "mixed", self.PLAN)
+        self.assertEqual([q["concept_id"] for q in questions][:2], ["alg_001", "alg_001"])
+        self.assertNotIn("concept_id", quizschema.redact(questions)[0])
+
+    def test_every_question_names_a_planned_concept(self):
+        raw = self.sheet([(cid, 3) for cid in self.PLAN])
+        del raw[0]["concept_id"]
+        raw[1]["concept_id"] = "alg_099"
+        message = self.problems(raw, "mixed", self.PLAN)
+        self.assertIn("q1: mixed question missing concept_id", message)
+        self.assertIn("q2: concept_id alg_099 is not in the plan (alg_001, alg_002, alg_003)", message)
+        self.assertIn("alg_001 has 1 question(s); a mixed sheet asks 2 to 4 about each planned concept",
+                      message)
+
+    def test_every_planned_concept_gets_its_share(self):
+        fewest, most = quizschema.per_concept_range("mixed")
+        message = self.problems(self.sheet([("alg_001", most + 1), ("alg_002", fewest),
+                                            ("alg_003", fewest - 1)]), "mixed", self.PLAN)
+        self.assertIn("alg_001 has %d question(s)" % (most + 1), message)
+        self.assertIn("alg_003 has %d question(s)" % (fewest - 1), message)
+        self.assertNotIn("alg_002 has", message)
+        plan = ["alg_%03d" % i for i in range(1, 11)]
+        raw = self.sheet([(cid, constants.MILESTONE_QUESTIONS_PER_CONCEPT) for cid in plan])
+        quizschema.validate(raw, "milestone", plan)
+        message = self.problems(raw[:-constants.MILESTONE_QUESTIONS_PER_CONCEPT], "milestone", plan)
+        self.assertIn("alg_010 has 0 question(s); a milestone sheet asks", message)
+
+    def test_sheets_need_no_transfer_question(self):
+        raw = self.sheet([(cid, 3) for cid in self.PLAN])
+        self.assertFalse(any(q["is_transfer"] for q in quizschema.validate(raw, "mixed", self.PLAN)[0]))
 
 
 if __name__ == "__main__":

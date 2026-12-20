@@ -4,13 +4,14 @@ The cases marked "app" are carried over from src/lib/plotExpr.test.ts.
 """
 
 import ast
+import inspect
 import math
-import os
 import sys
 import unittest
 
-SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "etta-tutor", "scripts")
-sys.path.insert(0, os.path.normpath(SCRIPTS))
+import _paths
+
+sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import plotexpr  # noqa: E402
 
@@ -205,27 +206,64 @@ class SafetyBoundTests(Rejects):
     def test_source_longer_than_the_cap(self):
         self.assert_rejected("x" * 10000, "1+" * 256, "(" * 10000)
         self.assertEqual(at("1+" * 127 + "1", 0), 128)   # 255 characters: allowed
+        self.assertEqual(at("1+" * 127 + "11", 0), 138)  # 256 characters: allowed
 
     def test_deep_nesting(self):
         deep = "(" * 60 + "x" + ")" * 60
         self.assertLess(len(deep), plotexpr.SRC_MAX)
         self.assert_rejected(deep)
 
-    def test_bracket_depth_matches_the_app(self):
-        # The app counts five levels per bracket, so five nested brackets fit and six do not.
-        self.assertEqual(at("(((((x)))))", 7), 7)
-        self.assertEqual(at("sin(cos(tan(abs(sqrt(x)))))", 0), math.sin(1))
-        self.assert_rejected("((((((x))))))", "sin(cos(tan(abs(sqrt(ln(x))))))")
+    def test_brackets_nest_to_a_real_depth_of_32(self):
+        # The app counted five levels per bracket, so only five brackets fitted.
+        self.assertEqual(at("(" * 32 + "x" + ")" * 32, 7), 7)
+        self.assertEqual(at("sin(cos(tan(abs(sqrt(ln(x))))))", math.e), math.sin(math.cos(math.tan(1))))
+        self.assertEqual(at("abs(" * 32 + "x" + ")" * 32, -3), 3)
+        self.assertEqual(at("(x+1)^(" * 31 + "1" + ")" * 31, 0), 1)
+        self.assert_rejected("(" * 33 + "x" + ")" * 33, "abs(" * 33 + "x" + ")" * 33,
+                             "(" * 16 + "sin(" * 17 + "x" + ")" * 33)
 
-    def test_sign_chain_is_bounded(self):
-        self.assert_rejected("-" * 100 + "x")
+    def test_too_deep_says_so(self):
+        with self.assertRaises(ValueError) as caught:
+            plotexpr.compile("(" * 33 + "x" + ")" * 33)
+        self.assertIn("nested more than 32 deep", str(caught.exception))
+
+    def test_depth_is_nesting_not_the_number_of_brackets(self):
+        flat = "+".join(["(x)"] * 60)
+        self.assertLessEqual(len(flat), plotexpr.SRC_MAX)
+        self.assertEqual(at(flat, 1), 60)
+
+    def test_sign_chains_up_to_the_character_cap(self):
         self.assertEqual(at("-" * 27 + "x", 2), -2)
-        self.assert_rejected("-" * 28 + "x")
+        self.assertEqual(at("-" * 28 + "x", 2), 2)
+        self.assertEqual(at("-" * 255 + "x", 2), -2)
+        self.assertEqual(at("+-" * 127 + "x", 2), -2)    # 127 minus signs
+        self.assertEqual(at("-+" * 126 + "x", 2), 2)
+        self.assertEqual(at("-" * 101 + "x^2", 3), -9)    # still -(x^2)
+        self.assert_rejected("-" * 256 + "x")             # over the cap
 
-    def test_power_chain_is_bounded(self):
-        self.assert_rejected("^".join(["2"] * 100))
-        self.assertEqual(at("^".join(["1"] * 14), 0), 1)
-        self.assert_rejected("^".join(["1"] * 15))
+    def test_power_chains_group_to_the_right_up_to_the_character_cap(self):
+        self.assertEqual(at("^".join(["1"] * 128), 0), 1)
+        self.assertEqual(at("^".join(["2"] * 100), 0), math.inf)
+        self.assertEqual(at("2^-3^2", 0), 2 ** -9)
+        self.assertEqual(at("2^--3^2", 0), 2 ** 9)
+        self.assertEqual(at("-2^-1^-2", 0), -(2 ** -(1 ** -2)))
+        self.assertEqual(at("(-2)^3^2", 0), (-2) ** 9)
+
+    def test_worst_case_input_stays_far_from_the_recursion_limit(self):
+        worst = ["(" * 32 + "-1^" * 20 + "x" + ")" * 32, "-1^" * 85 + "x", "+".join(["1"] * 128),
+                 "(x)" * 85, "sin(" * 32 + "x" + ")" * 32, "(" * 32 + "1+" * 90 + "1" + ")" * 32]
+        old = sys.getrecursionlimit()
+        sys.setrecursionlimit(len(inspect.stack()) + 400)
+        try:
+            for expr in worst:
+                plotexpr.compile(expr[:plotexpr.SRC_MAX])(0.5)
+        finally:
+            sys.setrecursionlimit(old)
+
+    def test_long_names_are_cut_in_messages(self):
+        with self.assertRaises(ValueError) as caught:
+            plotexpr.compile("x" * 200)
+        self.assertLess(len(str(caught.exception)), 100)
 
 
 class NoDynamicCodeTests(Rejects):

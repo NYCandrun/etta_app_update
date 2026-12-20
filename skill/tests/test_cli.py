@@ -3,10 +3,17 @@ against throwaway learner folders, with the clock set by --now.
 
 Every call made through `CliCase.etta` is also checked for the promises every command makes:
 exactly one line of compact JSON on stdout, nothing on stderr, "ok" true with exit 0 or an
-error object with a code and a fix with exit 2, and every path under "dirty" really written.
+error object with a code and a fix with exit 2, every path under "dirty" really written and
+every path under "removed" really gone.
+
+
+The commands run on the shipped curriculum, whose content is revised over time: what a
+test needs to know about it (titles, prerequisites, counts) is read from the curriculum
+here, never written in. Only ids of the older app's original concepts are named.
 """
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -14,12 +21,20 @@ import sys
 import tempfile
 import unittest
 
-from test_quizflow_support import (
-    SCRIPTS, answers_for, choice_quiz, judgements_for, mc, standard_quiz)
-from ettalib import clock, store
+import _paths
+from test_quizflow_support import answers_for, choice_quiz, judgements_for, mc, sheet, standard_quiz
+from ettalib import clock, curriculum, session, store
 from ettalib import constants as C
 
+SCRIPTS = _paths.SCRIPTS_DIR
 ETTA = os.path.join(SCRIPTS, "etta.py")
+CUR = curriculum.default()
+FIRST = CUR.ids()[0]                                        # the first concept of the course
+AFTER_FIRST = [cid for cid in CUR.dependents(FIRST) if CUR.prereqs(cid) == [FIRST]]
+
+
+def title(cid):
+    return CUR.meta(cid)["title"]
 NOW = "2026-12-21T15:00:00Z"            # a Monday
 SIZE_LIMIT = 6 * 1024                   # status, session and brief must stay small
 
@@ -50,17 +65,21 @@ class CliCase(unittest.TestCase):
         self.root = os.path.join(self.tmp, "Documents")       # the folder the learner connected
         self.home = os.path.join(self.root, "Etta")
         self.scratch = os.path.join(self.tmp, "scratch")      # where the tutor writes its files
-        os.makedirs(self.root)
-        os.makedirs(self.scratch)
+        self.user_home = os.path.join(self.tmp, "userhome")    # $HOME while the engine runs
+        for folder in (self.root, self.scratch, self.user_home):
+            os.makedirs(folder)
+        self.env = {key: value for key, value in os.environ.items()
+                    if key not in ("ETTA_NOW", C.DEFAULT_HOME_ENV)}
+        self.env["HOME"] = self.user_home
 
-    def etta(self, *args, now=NOW, home=True, stdin=None, code=0):
+    def etta(self, *args, now=NOW, home=True, stdin=None, code=0, env=None, cwd=None):
         """Run one command. Returns the printed object after checking the promises above."""
         command = [sys.executable, "-B", ETTA]
         if home:
             command += ["--home", self.home if home is True else home]
         command += ["--now", now] + [str(arg) for arg in args]
         done = subprocess.run(command, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              cwd=self.scratch, timeout=120)
+                              cwd=cwd or self.scratch, env=dict(self.env, **(env or {})), timeout=120)
         out = done.stdout.decode("utf-8")
         context = "%s\nstdout: %s\nstderr: %s" % (" ".join(command), out, done.stderr.decode("utf-8", "replace"))
         self.assertEqual(done.returncode, code, context)
@@ -71,9 +90,14 @@ class CliCase(unittest.TestCase):
         if code == 0:
             self.assertIs(obj["ok"], True, context)
             self.assertEqual(next(iter(obj)), "ok")
+            folder = home if isinstance(home, str) else self.home
             for relpath in obj.get("dirty", []):
-                self.assertTrue(os.path.isfile(os.path.join(home if isinstance(home, str) else self.home, relpath)),
+                self.assertTrue(os.path.isfile(os.path.join(folder, relpath)),
                                 "dirty path was not written: %s\n%s" % (relpath, context))
+            for relpath in obj.get("removed", []):
+                self.assertFalse(os.path.exists(os.path.join(folder, relpath)),
+                                 "removed path is still there: %s\n%s" % (relpath, context))
+                self.assertNotIn(relpath, obj.get("dirty", []))
         else:
             self.assertIs(obj["ok"], False, context)
             self.assertRegex(obj["code"], r"^E_[A-Z_]+$")
@@ -104,7 +128,7 @@ class CliCase(unittest.TestCase):
         return self.etta("init", "--goal-minutes", "30", "--utc-offset", "0", *extra, **kwargs)
 
     def placed(self):
-        """A home past onboarding with nothing seeded: alg_001 is the only open concept."""
+        """A home past onboarding with nothing seeded: only concepts with no prerequisites are open."""
         self.init()
         return self.etta("placement", "skip")
 
@@ -165,10 +189,58 @@ class Open(CliCase):
         # The connected folder itself is accepted in place of its Etta subfolder.
         self.assertEqual(self.etta("status", home=self.root)["home"], self.home)
 
-    def test_open_needs_a_root_or_a_home(self):
-        self.fails("E_NO_HOME", "open", home=False)
+    def test_open_with_no_folder_looks_in_the_usual_places(self):
+        # Nothing anywhere: ETTA_HOME (unset), the current folder, then ~/Etta.
+        empty = self.etta("open", home=False)
+        self.assertEqual(empty["found"], 0)
+        self.assertEqual(empty["suggest_home"], os.path.join(self.user_home, "Etta"))
+        self.assertEqual(empty["looked_in"], [self.scratch, os.path.join(self.user_home, "Etta")])
+        self.assertEqual(os.listdir(self.user_home), [], "looking leaves nothing behind")
+        # The current folder (the connected one) holds the home.
+        self.init()
+        here = self.etta("open", home=False, cwd=self.root)
+        self.assertEqual((here["found"], here["home"]), (1, self.home))
+        self.assertIn("session", here)
+        # $ETTA_HOME wins over the current folder and is what gets suggested.
+        elsewhere = os.path.join(self.tmp, "Elsewhere")
+        named = self.etta("open", home=False, cwd=self.root, env={C.DEFAULT_HOME_ENV: elsewhere})
+        self.assertEqual(named["found"], 1, "nothing in $ETTA_HOME, so the current folder is next")
+        nothing = self.etta("open", home=False, env={C.DEFAULT_HOME_ENV: elsewhere})
+        self.assertEqual((nothing["found"], nothing["suggest_home"]), (0, elsewhere))
+        found = self.etta("open", home=False, env={C.DEFAULT_HOME_ENV: self.home})
+        self.assertEqual((found["found"], found["home"]), (1, self.home))
+        # ~/Etta is the last place looked.
+        shutil.move(self.home, os.path.join(self.user_home, "Etta"))
+        moved = self.etta("open", home=False)
+        self.assertEqual((moved["found"], moved["home"]), (1, os.path.join(self.user_home, "Etta")))
+
+    def test_open_needs_a_real_folder(self):
         self.fails("E_NO_FOLDER", "open", "--root", os.path.join(self.tmp, "missing"), home=False)
         self.fails("E_NO_HOME", "status", home=os.path.join(self.tmp, "missing"))
+        self.fails("E_NO_HOME", "status", home=False)
+
+    def test_open_records_a_curriculum_change_once(self):
+        self.placed()
+        state = self.state()
+        state["curriculum"] = {"id": "astrolabe-421", "version": 3}      # as part 1 wrote it
+        state["concepts"]["zzz_001"] = {"attempts": 1, "mastery": 0.9}   # a concept no longer taught
+        store.commit(self.home, state, "test_setup", {})
+        marker = json.loads(self.read("etta.json"))
+        marker["curriculum"] = {"id": "astrolabe-421", "version": 3}
+        self.write(os.path.join(self.home, "etta.json"), marker)
+        opened = self.etta("open")
+        self.assertEqual(opened["curriculum_upgrade"]["to"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
+        self.assertEqual(opened["curriculum_upgrade"]["from"]["id"], "astrolabe-421")
+        self.assertIn("etta.json", opened["dirty"])
+        self.assertEqual(json.loads(self.read("etta.json"))["curriculum"]["id"], C.CURRICULUM_ID)
+        state = self.state()
+        self.assertEqual(state["curriculum"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
+        self.assertIn("zzz_001", state["concepts"], "no row is lost")
+        again = self.etta("open")
+        self.assertNotIn("curriculum_upgrade", again)
+        self.assertNotIn("dirty", again)
+        doctor = self.etta("doctor")
+        self.assertEqual(doctor["home"]["unknown_concepts"]["ids"], ["zzz_001"])
 
 
 class Init(CliCase):
@@ -288,18 +360,26 @@ class FirstDay(CliCase):
         self.assertGreater(placed["seeded"], 10)
         self.assertIn("2 of 6", placed["say"])
         start = placed["start"]["id"]
-        self.assertIn("pending/quiz.json", placed["dirty"])
+        self.assertEqual(placed["removed"], ["pending/quiz.json"])
+        self.assertNotIn("pending/quiz.json", placed["dirty"])
 
         # --- the plan, and the brief for the first concept --------------------------------
-        session = self.etta("session", now=at(12))
-        self.assertEqual(session["mode"], "normal")
-        self.assertEqual(session["queue"][0]["id"], start)
-        self.assertEqual(session["n_review"], 0, "placed concepts are never queued for review")
-        self.assertSmall(session)
+        plan = self.etta("session", now=at(12))
+        self.assertEqual(plan["mode"], "normal")
+        first_new = [item for item in plan["queue"] if item["kind"] != "check"][0]
+        self.assertEqual(first_new["id"], start)
+        if plan["queue"][0]["kind"] == "check":     # a placed concept it builds on is checked first
+            self.assertEqual((plan["queue"][0]["for"], placed["check"]["id"]), (start, plan["queue"][0]["id"]))
+        self.assertEqual(sum(1 for item in plan["queue"] if item["kind"] in ("review", "relearn")), 0,
+                         "placed concepts are never queued for review")
+        self.assertSmall(plan)
         status = self.etta("status", now=at(12))
         self.assertIs(status["first_run"], False)
-        self.assertEqual(dict(status["session"], ok=True), session)
+        self.assertEqual(dict(status["session"], ok=True), plan)
         self.assertIsNone(status["pending_quiz"])
+        self.assertIsNone(status["resume"], "nothing is half-finished yet")
+        self.assertEqual((status["standing"]["completed"], status["standing"]["placed"]),
+                         (placed["seeded"], placed["seeded"]))
         self.assertSmall(status)
         brief = self.etta("brief", start, "--for", "lesson", now=at(13))
         self.assertEqual(brief["concept"]["id"], start)
@@ -321,7 +401,10 @@ class FirstDay(CliCase):
         self.assertIn("# " + title, self.read(done["notes_path"]))
         self.etta("note", "--file", self.write("note.json", {"text": "Cycling examples land well."}), now=at(31))
 
-        # --- the quiz: nine of ten, the miss a transfer question ---------------------------
+        status = self.etta("status", now=at(31))
+        self.assertEqual((status["resume"]["id"], status["resume"]["step"]), (start, "take_quiz"))
+
+        # --- the quiz: eight of ten, one miss a transfer question --------------------------
         brief = self.etta("brief", title, "--for", "quiz", now=at(32))        # by title this time
         self.assertEqual(brief["concept"]["id"], start)
         self.assertEqual(brief["plan"]["kind"], "standard")
@@ -336,21 +419,27 @@ class FirstDay(CliCase):
         self.assertEqual(len(sheet["questions"]), 10)
         waiting = self.etta("quiz", "status", now=at(34))
         self.assertEqual(waiting["questions"], sheet["questions"])
-        submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q10",))),
-                              now=at(50))
-        self.assertEqual([item["id"] for item in submitted["to_verify"]], ["q10"])
+        submitted = self.etta("quiz", "submit",
+                              "--file", self.write("answers.json", answers_for(quiz, ("q3", "q10"))), now=at(50))
+        self.assertEqual([item["id"] for item in submitted["to_verify"]], ["q3", "q10"])
         self.assertEqual([item["id"] for item in submitted["to_judge"]], ["q8"])
         self.assertEqual(self.etta("quiz", "submit", now=at(51))["to_judge"], submitted["to_judge"])
         judgements = {"judgements": {"q8": {"score": 0.9, "feedback": "Clear reasoning."},
                                      "q10": {"error_pattern": "misapplies_in_context", "note": "used the wrong unit"}},
                       "felt": "ok"}
         result = self.etta("quiz", "record", "--file", self.write("judgements.json", judgements), now=at(55))
-        self.assertEqual(result["score"], {"correct": 9, "total": 10, "percent": 89})
+        self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 79})
         self.assertIs(result["passed"], True)
-        self.assertEqual(result["mastery"]["status_after"], "in_progress")
+        # SPEC-2 2.1: 0.75 * 8/10 + 0.25 * (1 of 2 transfer) = 0.725, under the gate.
+        self.assertEqual((result["mastery"]["after"], result["mastery"]["status_after"]), (0.73, "in_progress"))
+        self.assertEqual(result["gate"]["cleared"], False)
+        self.assertEqual(result["retry"], {"available": True, "needs_transfer": True, "n": 4})
         self.assertEqual(result["schedule"]["next_review"], "2026-12-22")
         self.assertEqual(result["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:" + start}])
-        self.assertIn("9 of 10 - a pass, but", result["say"])
+        self.assertIn("8 of 10 - a pass, but %s is not complete yet." % title, result["say"])
+        self.assertIn("retry", result["say"])
+        self.assertNotIn("nothing to do", result["say"].lower())
+        self.assertEqual(result["removed"], ["pending/quiz.json"])
         self.assertEqual(result["review"][9]["pattern"], "misapplies_in_context")
         report = [path for path in result["dirty"] if path.endswith(".md")][0]
         self.assertIn("**Pattern to watch:** misapplies in context - used the wrong unit", self.read(report))
@@ -359,9 +448,13 @@ class FirstDay(CliCase):
         # --- the learner was right about q10 after all ---------------------------------------
         changes = self.write("changes.json", {"q10": {"verdict": "correct", "basis": "key_error"}})
         amended = self.etta("quiz", "amend", result["quiz_id"], "--file", changes, now=at(57))
-        self.assertEqual(amended["score"]["correct"], 10)
-        self.assertEqual(amended["mastery"]["status_after"], "completed")
-        self.assertTrue(amended["unlocked"])
+        self.assertEqual(amended["score"]["correct"], 9)
+        self.assertEqual((amended["mastery"]["after"], amended["mastery"]["status_after"]), (0.93, "completed"))
+        self.assertEqual(amended["gate"]["cleared"], True)
+        state = self.state()
+        opened = [d for d in CUR.dependents(start)
+                  if session.status(state, CUR, d, clock.parse_date("2026-12-21"))["status"] == "available"]
+        self.assertEqual(sorted(item["id"] for item in amended["unlocked"]), sorted(opened))
 
         # --- how did it go -------------------------------------------------------------------
         progress = self.etta("progress", now=at(58))
@@ -370,6 +463,7 @@ class FirstDay(CliCase):
         self.assertEqual(progress["gamification"]["xp"], C.LESSON_XP + C.QUIZ_XP + C.MASTERED_XP)
         self.assertEqual(progress["gamification"]["streak"]["current"], 1)
         self.assertGreater(progress["gamification"]["minutes_today"], 20)
+        self.assertIn("weekly", progress)
         dashboard = self.etta("dashboard", now=at(59))
         self.assertEqual(sorted(dashboard["dirty"]), ["PROGRESS.md", "dashboard.html"])
         self.assertIn(title, self.read("dashboard.html"))
@@ -378,8 +472,9 @@ class FirstDay(CliCase):
         self.assertEqual(status["next_review"], "2026-12-27")
         self.assertEqual(status["gamification"]["xp"], progress["gamification"]["xp"])
         self.assertNotEqual(status["session"]["queue"][0]["id"], start)
+        self.assertIn("first_step", [badge["id"] for badge in status["badges_new"]])
         self.assertSmall(status)
-        for purpose in ("lesson", "quiz", "review", "retry", "explain", "testout"):
+        for purpose in ("lesson", "quiz", "review", "retry", "explain", "testout", "check"):
             self.assertSmall(self.etta("brief", start, "--for", purpose, now=at(61)))
         forecast = self.etta("forecast", "--days", "7", now=at(62))["forecast"]
         self.assertEqual(len(forecast), 7)
@@ -392,20 +487,24 @@ class FirstDay(CliCase):
         self.assertEqual(doctor["home"]["state"], "ok")
         self.assertEqual(doctor["home"]["history_events"], doctor["home"]["seq"] + 1)
         self.assertEqual(doctor["home"]["pending_quiz"], {"pending": False})
-        self.assertEqual(sorted(os.listdir(self.home)),
+        self.assertTrue(doctor["healthy"])
+        self.assertEqual(sorted(name for name in os.listdir(self.home) if name != "pending"),
                          ["PROGRESS.md", "backups", "dashboard.html", "etta.json", "history", "lessons",
-                          "pending", "quizzes", "state.json", "state.json.bak"])
+                          "quizzes", "state.json", "state.json.bak"])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "pending", "quiz.json")))
 
     def test_status_with_history_and_a_pending_quiz_stays_small(self):
         self.placed()
-        self.sit("alg_001", "standard", standard_quiz("A"), 0)
-        self.etta("lesson", "start", "alg_002", now=at(10))
-        quiz = [mc("A long question about order of operations, number %d: " % n + "words " * 60,
+        nxt = AFTER_FIRST[0]
+        self.sit(FIRST, "standard", standard_quiz("A"), 0)
+        self.etta("lesson", "start", nxt, now=at(10))
+        quiz = [mc("A long question about this concept, number %d: " % n + "words " * 60,
                    transfer=n > 8) for n in range(1, 11)]
-        self.etta("quiz", "new", "alg_002", "--kind", "standard", "--file", self.write("long.json", quiz),
+        self.etta("quiz", "new", nxt, "--kind", "standard", "--file", self.write("long.json", quiz),
                   now=at(20))
         status = self.etta("status", now=at(21))
-        self.assertEqual(status["pending_quiz"]["concept"]["id"], "alg_002")
+        self.assertEqual(status["pending_quiz"]["concept"]["id"], nxt)
+        self.assertEqual((status["resume"]["step"], status["resume"]["id"]), ("finish_quiz", nxt))
         self.assertSmall(status)
         self.assertGreater(len(json.dumps(self.etta("quiz", "status", now=at(21)))), SIZE_LIMIT / 2)
         self.assertSmall(self.etta("session", "--minutes", "60", now=at(22)))
@@ -429,6 +528,7 @@ class Settings(CliCase):
         good = {"daily_goal_minutes": ("15", 15), "new_concepts_per_session": ("10", 10),
                 "days_per_week": ("7", 7), "quiz_style": ("one", "one"), "math_style": ("plain", "plain"),
                 "engine_profile": ("exact", "exact"), "utc_offset_minutes": ("-300", -300),
+                "route": ("direct", "direct"),
                 "target": ("Linear Algebra", "linear_algebra"),
                 "goal": ("calculus for work", "calculus for work"), "name": ("none", None)}
         for key, (typed, stored) in good.items():
@@ -445,6 +545,7 @@ class Settings(CliCase):
         bad = {"daily_goal_minutes": ("20", "soon", "0"), "new_concepts_per_session": ("0", "11", "2.5"),
                "days_per_week": ("0", "8"), "quiz_style": ("oral",), "math_style": ("mathml",),
                "engine_profile": ("etta3",), "utc_offset_minutes": ("900", "east"), "tz": ("Mars/Olympus",),
+               "route": ("shortest", ""),
                "streak": ("100",), "xp": ("9999",)}
         for key, values in bad.items():
             for value in values:
@@ -484,7 +585,7 @@ class Errors(CliCase):
         self.fails("E_UNKNOWN_CONCEPT", "brief", "alg_999", "--for", "lesson")
         self.fails("E_AMBIGUOUS_CONCEPT", "brief", "chain", "rule", "--for", "lesson")
         self.fails("E_BAD_PURPOSE", "brief", "alg_001", "--for", "fun")
-        self.fails("E_LOCKED", "lesson", "start", "alg_002")
+        self.fails("E_LOCKED", "lesson", "start", AFTER_FIRST[0])
         self.fails("E_UNKNOWN_DOMAIN", "outline", "alchemy")
         self.fails("E_UNKNOWN_QUIZ", "quiz", "review", "q-20200101-000000-alg_001")
         self.fails("E_NO_PENDING_QUIZ", "quiz", "discard")
@@ -516,13 +617,16 @@ class Errors(CliCase):
         self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", good)
         reply = self.fails("E_QUIZ_PENDING", "quiz", "new", "alg_001", "--kind", "standard", "--file", good)
         self.assertIn("quiz discard", reply["fix"])
+        self.fails("E_QUIZ_PENDING", "quiz", "plan", "--kind", "mixed")
         self.fails("E_NOT_SUBMITTED", "quiz", "record")
         self.fails("E_NOT_SUBMITTED", "quiz", "submit")                 # no file: nothing to show again yet
         reply = self.fails("E_INCOMPLETE", "quiz", "submit", "--file", self.write("a.json", {"q1": "b"}))
         self.assertIn("q2", reply["message"])
         blanked = self.etta("quiz", "submit", "--file", self.write("a.json", {"q1": "b"}), "--blank-rest")
         self.assertEqual(len(blanked["blank"]), 9)
-        self.assertEqual(self.etta("quiz", "discard")["discarded"], "q-20261221-150000-alg_001")
+        dropped = self.etta("quiz", "discard")
+        self.assertEqual(dropped["discarded"], "q-20261221-150000-alg_001")
+        self.assertEqual(dropped["removed"], ["pending/quiz.json"])
 
     def test_a_bug_is_reported_as_one_json_object_with_exit_1(self):
         self.placed()
@@ -621,30 +725,44 @@ class LearnerText(CliCase):
         self.assertNotIn("status", outline["modules"][0]["concepts"][0])
         self.placed()
         command = [sys.executable, "-B", ETTA, "--home", self.home, "--now", NOW, "outline", "algebra", "--module", "1"]
-        environment = dict(os.environ, LC_ALL="C", LANG="C", PYTHONIOENCODING="ascii")
+        environment = dict(self.env, LC_ALL="C", LANG="C", PYTHONIOENCODING="ascii")
         raw = subprocess.run(command, stdout=subprocess.PIPE, env=environment, timeout=120).stdout
         self.assertIn("\u25cb Available".encode("utf-8"), raw)          # even under an ASCII locale
         concepts = json.loads(raw.decode("utf-8"))["modules"][0]["concepts"]
-        self.assertEqual(concepts[0], {"id": "alg_001", "title": "Real Number System", "tier": 1,
+        self.assertEqual(concepts[0], {"id": FIRST, "title": title(FIRST), "tier": CUR.meta(FIRST)["tier"],
                                        "status": "\u25cb Available"})
-        self.assertEqual(concepts[1]["status"], "\U0001f512 Locked")
+        locked = [c for c in concepts if CUR.prereqs(c["id"])]
+        self.assertTrue(locked and all(c["status"] == "\U0001f512 Locked" for c in locked))
 
 
 class OtherCommands(CliCase):
 
     def test_curriculum_lookups_need_no_home(self):
-        concept = self.etta("concept", "alg_002", home=False)["concept"]
-        self.assertEqual(concept["title"], "Order of Operations")
-        self.assertEqual(concept["prerequisites"], [{"id": "alg_001", "title": "Real Number System"}])
-        self.assertTrue(concept["learning_objectives"] and concept["error_patterns"] and concept["unlocks"])
-        self.assertEqual(self.etta("concept", "Order", "of", "Operations", home=False)["concept"]["id"], "alg_002")
-        hits = self.etta("search", "slope", "--domain", "algebra", home=False)["results"]
-        self.assertIn({"id": "alg_021", "title": "Slope-Intercept Form", "domain": "algebra"}, hits)
+        cid = AFTER_FIRST[0]
+        concept = self.etta("concept", cid, home=False)["concept"]
+        self.assertEqual(concept["title"], title(cid))
+        self.assertEqual(concept["prerequisites"], [{"id": FIRST, "title": title(FIRST)}])
+        self.assertEqual(concept["kind"], CUR.kind(cid))
+        self.assertTrue(concept["learning_objectives"] and concept["error_patterns"])
+        self.assertEqual(self.etta("concept", *title(cid).split(), home=False)["concept"]["id"], cid)
+        word = title(cid).split()[0]
+        hits = self.etta("search", word, "--domain", "algebra", home=False)["results"]
+        self.assertIn({"id": cid, "title": title(cid), "domain": "algebra"}, hits)
+        self.assertTrue(all(hit["domain"] == "algebra" for hit in hits))
         outline = self.etta("outline", "Trigonometry", home=False)
         self.assertEqual(outline["domain"], "trigonometry")
-        self.assertEqual(sum(len(module["concepts"]) for module in outline["modules"]), 28)
+        self.assertEqual(sum(len(module["concepts"]) for module in outline["modules"]),
+                         len(CUR.domain_concepts("trigonometry")))
+        names = {entry["domain"]: entry["display_name"] for entry in CUR.domains()}
+        self.assertEqual(outline["builds_on"], [names[d] for d in CUR.domain_prereqs("trigonometry")])
+        rows = [concept for module in outline["modules"] for concept in module["concepts"]]
+        self.assertEqual({row["id"]: row.get("kind", "concept") for row in rows},
+                         {c: CUR.kind(c) for c in CUR.domain_concepts("trigonometry")})
+        self.assertNotIn("concept", [row.get("kind") for row in rows], "ordinary concepts carry no kind")
         valid = self.etta("curriculum", "validate", home=False)
-        self.assertEqual((valid["valid"], valid["problems"], valid["concepts"]), (True, [], 421))
+        self.assertEqual((valid["valid"], valid["problems"], valid["concepts"], valid["projects"]),
+                         (True, [], len(CUR.ids()), len(CUR.projects())))
+        self.assertEqual((valid["id"], valid["version"]), (C.CURRICULUM_ID, C.CURRICULUM_VERSION))
         check = self.etta("selfcheck", home=False)
         self.assertIs(check["passed"], True)
         self.assertGreaterEqual(len(check["checks"]), 6)
@@ -652,24 +770,45 @@ class OtherCommands(CliCase):
         self.assertIs(doctor["python_ok"], True)
         self.assertEqual(sorted(doctor["modules"]), ["sqlite3", "zlib", "zoneinfo"])
         self.assertNotIn("home", doctor)
+        shipped = doctor["curriculum"]
+        self.assertEqual((shipped["id"], shipped["version"], shipped["matches_engine"], shipped["problems"]),
+                         (C.CURRICULUM_ID, C.CURRICULUM_VERSION, True, []))
+        self.assertEqual((shipped["concepts"], shipped["subjects"], shipped["projects"]),
+                         (len(CUR.ids()), len(CUR.domains()), len(CUR.projects())))
+        self.assertEqual(shipped["capstones"], sum(1 for c in CUR.ids() if CUR.kind(c) == "capstone"))
+        self.assertIs(doctor["healthy"], True)
 
     def test_home_may_come_after_the_command(self):
         self.placed()
         command = [sys.executable, "-B", ETTA, "session", "--now", NOW, "--home", self.home]
-        after = json.loads(subprocess.run(command, stdout=subprocess.PIPE, timeout=120).stdout.decode("utf-8"))
+        after = json.loads(subprocess.run(command, stdout=subprocess.PIPE, env=self.env,
+                                          timeout=120).stdout.decode("utf-8"))
         self.assertEqual(after, self.etta("session"))
-        self.assertEqual(after["queue"][0]["id"], "alg_001")
+        self.assertEqual(after["queue"][0]["id"], FIRST)
 
     def test_outline_shows_this_learners_status_in_words(self):
         self.placed()
-        self.sit("alg_001", "standard", standard_quiz("A"), 0)
-        self.etta("lesson", "start", "alg_002", now=at(10))
-        concepts = self.etta("outline", "algebra", "--module", "alg_m01", now=at(11))["modules"][0]["concepts"]
-        self.assertEqual([concept["status"] for concept in concepts],
-                         ["\u2713 Completed", "\u2022 In progress", "\u25cb Available",
-                          "\U0001f512 Locked", "\U0001f512 Locked"])
+        self.sit(FIRST, "standard", standard_quiz("A"), 0)
+        begun = AFTER_FIRST[0]
+        self.etta("lesson", "start", begun, now=at(10))
+        module = CUR.meta(FIRST)["module"]
+        concepts = self.etta("outline", "algebra", "--module", module, now=at(11))["modules"][0]["concepts"]
+
+        def expected(cid):
+            if cid == FIRST:
+                return "\u2713 Completed \u00b7 100%"
+            if cid == begun:
+                return "\u2022 In progress"
+            return "\u25cb Available" if set(CUR.prereqs(cid)) <= {FIRST} else "\U0001f512 Locked"
+
+        self.assertEqual([concept["status"] for concept in concepts], [expected(c["id"]) for c in concepts])
         week_later = self.etta("outline", "algebra", "--module", "1", now="2026-12-28T15:00:00Z")
-        self.assertEqual(week_later["modules"][0]["concepts"][0]["status"], "\u2713 Completed, review due")
+        self.assertEqual(week_later["modules"][0]["concepts"][0]["status"],
+                         "\u2713 Completed \u00b7 100%, review due")
+        capstone = CUR.capstone("algebra")
+        if capstone:
+            rows = [c for m in self.etta("outline", "algebra")["modules"] for c in m["concepts"]]
+            self.assertEqual([c["id"] for c in rows if c.get("kind") == "capstone"], [capstone])
 
     def test_chart(self):
         self.placed()
@@ -684,21 +823,22 @@ class OtherCommands(CliCase):
 
     def test_projects(self):
         self.placed()
+        n_projects = len(CUR.projects())
         listing = self.etta("project", "list")
-        self.assertEqual((listing["projects"], listing["locked"]), ([], 38))
+        self.assertEqual((listing["projects"], listing["locked"]), ([], n_projects))
         self.assertEqual(len(listing["nearest_locked"]), 5)
         self.assertLess(len(json.dumps(listing)), SIZE_LIMIT)
-        self.assertEqual(len(self.etta("project", "list", "--all")["projects"]), 38)
+        self.assertEqual(len(self.etta("project", "list", "--all")["projects"]), n_projects)
         self.fails("E_PROJECT_LOCKED", "project", "brief", "alg_proj_03")
 
         state = self.state()
-        for cid in ("alg_054", "alg_055"):                       # what alg_proj_03 draws on
+        for cid in CUR.projects()["alg_proj_03"]["req"]:          # what alg_proj_03 draws on
             store.set_row(state, cid, dict(store.row(state, cid), attempts=1, mastery=0.9,
                                            due="2027-01-20", last_attempt="2026-12-20", last_correct="2026-12-20"))
         store.commit(self.home, state, "test_setup", {})
-        self.assertEqual(self.etta("status")["projects_available"],
-                         [{"id": "alg_proj_03", "title": "Cryptography with Function Composition"}])
-        self.assertEqual([item["id"] for item in self.etta("project", "list")["projects"]], ["alg_proj_03"])
+        project = {"id": "alg_proj_03", "title": CUR.projects()["alg_proj_03"]["t"]}
+        self.assertIn(project, self.etta("status")["projects_available"])
+        self.assertIn("alg_proj_03", [item["id"] for item in self.etta("project", "list")["projects"]])
         brief = self.etta("project", "brief", "alg_proj_03")
         self.assertEqual(brief["dirty"], ["projects/alg_proj_03/BRIEF.md"])
         result = {"score": 82, "summary": "Works, and " + TRICKY, "strengths": ["clear"], "improvements": ["test more"],
@@ -707,7 +847,10 @@ class OtherCommands(CliCase):
         self.assertIs(recorded["passed"], True)
         self.assertEqual(recorded["xp"][0]["amount"], C.PROJECT_XP)
         self.assertIn(TRICKY, self.read(recorded["feedback_path"]))
-        self.assertEqual(self.etta("project", "list")["projects"][0]["status"], "passed")
+        statuses = {item["id"]: item["status"] for item in self.etta("project", "list")["projects"]}
+        self.assertEqual(statuses["alg_proj_03"], "passed")
+        self.assertEqual(recorded["submissions"][0]["status"] if "submissions" in recorded
+                         else self.state()["projects"]["alg_proj_03"]["submissions"][0]["status"], "pass")
 
     def test_export_and_import_into_a_fresh_home(self):
         self.placed()
@@ -751,8 +894,49 @@ class OtherCommands(CliCase):
         self.assertEqual(self.state()["concepts"], {})
         applied = self.etta("import-astrolabe", db, "--apply")
         self.assertEqual((applied["applied"], applied["imported"]), (True, 1))
-        self.assertEqual(self.state()["concepts"]["alg_001"]["attempts"], 3)
+        row = self.state()["concepts"]["alg_001"]
+        # SPEC-2 6: the app counted answers, the plugin counts quizzes.
+        self.assertEqual((row["attempts"], row["streak"]), (max(1, math.ceil(3 / 10)), min(2, C.EASY_STREAK - 1)))
+        self.assertIn("summary", applied)
         self.fails("E_BAD_IMPORT", "import-astrolabe", os.path.join(self.scratch, "missing.db"))
+
+    def test_import_astrolabe_reads_the_apps_json_export(self):
+        self.placed()
+        export = {"concepts": [{"id": "alg_001", "masteryScore": 0.9, "easeFactor": 2.6, "intervalDays": 15,
+                                "nextReview": "2027-01-02", "lastCorrect": "2026-12-18", "attemptCount": 25,
+                                "streakCorrect": 9}],
+                  "settings": [{"key": "daily_goal_minutes", "value": "30"}]}
+        path = self.write("astrolabe-export.json", export)
+        dry = self.etta("import-astrolabe", path)
+        self.assertEqual((dry["applied"], dry["would_import"]), (False, 1))
+        applied = self.etta("import-astrolabe", path, "--apply")
+        row = self.state()["concepts"]["alg_001"]
+        self.assertEqual((applied["applied"], row["attempts"], row["streak"]), (True, 3, C.EASY_STREAK - 1))
+
+    def test_import_etta_carries_standing_through_the_map(self):
+        self.placed()
+        mapping = CUR.import_map()
+        rows = mapping.get("concepts", mapping) if isinstance(mapping, dict) else {}
+        key = next(k for k, row in sorted(rows.items())
+                   if isinstance(row, dict) and row.get("match") == "same" and len(row.get("plugin_ids", [])) == 1
+                   and not CUR.prereqs(row["plugin_ids"][0]))
+        target = rows[key]["plugin_ids"][0]
+        export = {"app": "Etta", "exportVersion": 1, "exportedAt": "2026-12-19T20:00:00Z",
+                  "concepts": [{"id": key, "domain": "algebra", "module": "m", "title": key, "prerequisites": [],
+                                "learningObjectives": [], "difficultyTier": 1, "errorPatterns": [],
+                                "masteryScore": 0.9, "easeFactor": 2.5, "intervalDays": 6,
+                                "nextReview": "2026-12-27", "lastCorrect": "2026-12-19", "lastLatencyMs": None,
+                                "attemptCount": 2, "streakCorrect": 1}],
+                  "quizAnswers": [], "xpEvents": [], "masterySnapshots": [], "sessionMinutes": [],
+                  "settings": {}}
+        path = self.write("etta-export.json", export)
+        dry = self.etta("import-etta", path)
+        self.assertIs(dry["applied"], False)
+        self.assertEqual(self.state()["concepts"], {}, "a dry run changes nothing")
+        applied = self.etta("import-etta", path, "--apply")
+        self.assertIs(applied["applied"], True)
+        self.assertGreater(self.state()["concepts"][target]["attempts"], 0)
+        self.fails("E_BAD_IMPORT", "import-etta", os.path.join(self.scratch, "missing.db"))
 
     def test_rebuild_reports_and_repairs_a_snapshot_that_drifted(self):
         self.placed()
@@ -859,9 +1043,11 @@ class OtherCommands(CliCase):
     def test_testout_and_review_through_the_command_line(self):
         self.placed()
         passed = self.sit("alg_010", "testout", choice_quiz("T", 8, 2), 0)
-        self.assertEqual(passed["seeded"], 7)
+        ancestors = CUR.ancestors("alg_010")
+        self.assertEqual(passed["seeded"], len(ancestors))
+        self.assertEqual(passed["credited"]["n"], len(ancestors))
         self.assertEqual(passed["mastery"]["status_after"], "completed")
-        self.fails("E_NOT_ATTEMPTED", "quiz", "new", "alg_008", "--kind", "review",
+        self.fails("E_NOT_ATTEMPTED", "quiz", "new", ancestors[-1], "--kind", "review",
                    "--file", self.write("r.json", choice_quiz("R", 5)), now=at(10))
         review_file = self.write("r.json", choice_quiz("R", 5))
         self.etta("quiz", "new", "alg_010", "--kind", "review", "--file", review_file, now="2026-12-27T15:00:00Z")
@@ -870,6 +1056,165 @@ class OtherCommands(CliCase):
         reviewed = self.etta("quiz", "record", "--felt", "hard", now="2026-12-27T15:06:00Z")
         self.assertEqual(reviewed["schedule"]["quality"], "hard")
         self.assertEqual(reviewed["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_010"}])
+
+
+class Part2Commands(CliCase):
+    """The commands and fields part 2 added (SPEC-2 section 6, last bullet)."""
+
+    @staticmethod
+    def opening(n):
+        """The first `n` concepts in course order whose prerequisites come before them in the list."""
+        chosen = []
+        for cid in CUR.ids():
+            if len(chosen) == n:
+                break
+            if all(pid in chosen for pid in CUR.prereqs(cid)):
+                chosen.append(cid)
+        return chosen
+
+    def completed_rows(self, ids, due="2026-12-21", last="2026-12-15"):
+        """Make `ids` quizzed and completed, with a review due on `due`."""
+        state = self.state()
+        for cid in ids:
+            store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=0.9, streak=1,
+                                           window=[1] * 8 + [3, 3], interval=6, due=due,
+                                           last_attempt=last, last_correct=last, awards="qm"))
+        store.commit(self.home, state, "test_setup", {})
+
+    def test_session_for_one_subject(self):
+        self.placed()
+        plan = self.etta("session", "--domain", "Algebra")
+        self.assertEqual(plan["domain"], "algebra")
+        self.assertTrue(all(item["domain"] == "algebra" for item in plan["queue"] if item["kind"] == "new"))
+        other = next(entry["domain"] for entry in CUR.domains()[1:] if CUR.domain_prereqs(entry["domain"]))
+        blocked = self.etta("session", "--domain", other)
+        self.assertEqual([item for item in blocked["queue"] if item["kind"] == "new"], [])
+        self.assertIn("needs", blocked["domain_blocked"])
+        self.fails("E_UNKNOWN_DOMAIN", "session", "--domain", "alchemy")
+
+    def test_route_changes_what_comes_first(self):
+        self.init("--profile-file", self.write("p.json", {"target": "trigonometry"}))
+        self.etta("placement", "skip")
+        self.assertEqual(self.state()["settings"].get("route", C.ROUTE_DEFAULT), "full")
+        self.assertEqual(self.etta("set", "route", "direct")["value"], "direct")
+        closure = CUR.closure("trigonometry")
+        first = self.etta("session")["queue"][0]
+        self.assertIn(first["id"], closure)
+        self.fails("E_BAD_SETTING", "set", "route", "fastest")
+
+    def test_badges(self):
+        self.placed()
+        listed = self.etta("badges")
+        self.assertEqual((listed["earned"], listed["total"]), (0, len(listed["badges"])))
+        self.assertTrue(all(badge["requirement"] and badge["earned"] is None for badge in listed["badges"]))
+        record = self.sit(FIRST, "standard", standard_quiz("A"), 0)
+        self.assertIn("first_step", [badge["id"] for badge in record["badges"]])
+        self.assertIn("Badge earned", record["say"])
+        listed = self.etta("badges", now=at(20))
+        earned = {badge["id"]: badge["earned"] for badge in listed["badges"] if badge["earned"]}
+        self.assertEqual(earned["first_step"], "2026-12-21")
+        self.assertEqual(listed["earned"], len(earned))
+        # The next sitting's status names what was earned last time; the one after does not.
+        tomorrow = self.etta("status", now="2026-12-22T15:00:00Z")
+        self.assertIn("first_step", [badge["id"] for badge in tomorrow["badges_new"]])
+        self.etta("lesson", "start", AFTER_FIRST[0], now="2026-12-22T15:10:00Z")
+        later = self.etta("status", now="2026-12-24T15:00:00Z")
+        self.assertNotIn("badges_new", later)
+
+    def test_a_mixed_sheet_through_the_command_line(self):
+        self.placed()
+        roots = self.opening(C.MIXED_MAX_CONCEPTS)
+        self.completed_rows(roots)
+        plan = self.etta("session")
+        self.assertGreaterEqual(len(plan["mixed_option"]["concepts"]), C.MIXED_MIN_DUE)
+        self.assertLessEqual(set(plan["mixed_option"]["concepts"]), set(roots))
+        self.assertEqual(plan["mixed_option"]["est_minutes"],
+                         len(plan["mixed_option"]["concepts"]) * C.MIXED_MINUTES_PER_CONCEPT)
+        self.fails("E_NO_PLAN", "quiz", "new", "--kind", "mixed",
+                   "--file", self.write("mixed.json", sheet("M", roots, 3)))
+        planned = self.etta("quiz", "plan", "--kind", "mixed")
+        chosen = [item["id"] for item in planned["concepts"]]
+        self.assertEqual(chosen, plan["mixed_option"]["concepts"])
+        self.assertEqual(planned["questions"]["per_concept"], C.MIXED_QUESTIONS_PER_CONCEPT)
+        self.assertTrue(all(item["objectives"] and item["title"] for item in planned["concepts"]))
+        quiz = sheet("M", chosen, C.MIXED_QUESTIONS_PER_CONCEPT, transfer_first=True)
+        self.fails("E_USAGE", "quiz", "new", chosen[0], "--kind", "mixed", "--file", self.write("mixed.json", quiz))
+        made = self.etta("quiz", "new", "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=at(1))
+        self.assertEqual(made["n"], len(quiz))
+        status = self.etta("status", now=at(2))
+        self.assertEqual((status["resume"]["step"], status["resume"]["title"]), ("finish_quiz", "Mixed review"))
+        wrong = ("q%d" % (C.MIXED_QUESTIONS_PER_CONCEPT + 1),)       # one slip on the second concept
+        self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz, wrong)), now=at(10))
+        result = self.etta("quiz", "record", now=at(11))
+        self.assertEqual([item["id"] for item in result["concepts"]], chosen)
+        self.assertIn("on the mixed review", result["say"])
+        self.assertIn(title(chosen[1]), result["say"])
+        self.assertEqual(result["removed"], ["pending/quiz.json"])
+        for cid in chosen:
+            self.assertEqual(self.state()["concepts"][cid]["attempts"], 3)
+
+    def test_a_milestone_through_the_command_line(self):
+        self.placed()
+        ten = self.opening(C.MILESTONE_MIN_COMPLETED)
+        self.completed_rows(ten, due="2027-01-20")
+        self.assertIs(self.etta("status")["milestone"]["due"], True)
+        self.assertIs(self.etta("session")["milestone"]["due"], True)
+        planned = self.etta("quiz", "plan", "--kind", "milestone")
+        chosen = [item["id"] for item in planned["concepts"]]
+        self.assertLessEqual(len(chosen), C.MILESTONE_MAX_CONCEPTS)
+        quiz = sheet("Mile", chosen, C.MILESTONE_QUESTIONS_PER_CONCEPT)
+        self.etta("quiz", "new", "--kind", "milestone", "--file", self.write("m.json", quiz), now=at(1))
+        self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz)), now=at(20))
+        result = self.etta("quiz", "record", now=at(21))
+        self.assertIn("Everything held up", result["say"])
+        self.assertEqual(self.state()["milestones"], {"last": "2026-12-21", "count": 1})
+        self.assertIn({"amount": C.MILESTONE_XP, "reason": "milestone"}, result["xp"])
+        refused = self.fails("E_MILESTONE_NOT_DUE", "quiz", "plan", "--kind", "milestone", now=at(30))
+        self.assertTrue(refused["fix"])
+        self.assertIs(self.etta("status", now=at(31))["milestone"]["due"], False)
+
+    def test_sheets_and_checks_need_the_etta2_profile(self):
+        self.placed()
+        self.etta("set", "engine_profile", "exact")
+        self.fails("E_NOT_IN_PROFILE", "quiz", "plan", "--kind", "mixed")
+        self.assertNotIn("milestone", self.etta("status"))
+
+    def test_a_check_before_what_builds_on_a_placed_concept(self):
+        self.placed()
+        state = self.state()
+        store.set_row(state, FIRST, dict(store.row(state, FIRST), seeded=True, mastery=C.SEED_MASTERY,
+                                         due="2027-02-19", last_correct="2026-12-21"))
+        store.commit(self.home, state, "test_setup", {})
+        plan = self.etta("session")
+        check = plan["queue"][0]
+        self.assertEqual((check["kind"], check["id"]), ("check", FIRST))
+        self.assertEqual(plan["queue"][1]["id"], check["for"])
+        brief = self.etta("brief", FIRST, "--for", "check", "--before", check["for"])
+        self.assertEqual((brief["plan"]["kind"], brief["plan"]["n_questions"]), ("check", C.QUIZ_KINDS["check"][0]))
+        self.assertEqual(brief["plan"]["for"]["id"], check["for"])
+        self.assertTrue(any("without teaching" in note for note in brief["plan"]["notes"]))
+        self.fails("E_NOT_PLACED", "quiz", "new", AFTER_FIRST[0], "--kind", "check",
+                   "--file", self.write("c.json", choice_quiz("C", 6)))
+        quiz = choice_quiz("Check", 6)
+        self.etta("quiz", "new", FIRST, "--kind", "check", "--file", self.write("c.json", quiz), now=at(1))
+        self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz, ("q1", "q2", "q3"))),
+                  now=at(8))
+        result = self.etta("quiz", "record", now=at(9))
+        self.assertIs(result["gate"]["cleared"], False)
+        self.assertIn("placement counted it as known", result["say"])
+        self.assertIn("relocked", result)
+        self.assertIn(check["for"], [item["id"] for item in result["relocked"]])
+        statuses = self.etta("outline", "algebra", "--module", CUR.meta(check["for"])["module"], now=at(10))
+        row = [c for m in statuses["modules"] for c in m["concepts"] if c["id"] == check["for"]][0]
+        self.assertEqual(row["status"], "\U0001f512 Locked")
+
+    def test_status_stays_small_with_everything_part_2_adds(self):
+        self.placed()
+        self.completed_rows(self.opening(C.MILESTONE_MIN_COMPLETED + 2))
+        status = self.etta("status")
+        for key in ("resume", "standing", "milestone"):
+            self.assertIn(key, status)
+        self.assertLess(len(json.dumps(status, ensure_ascii=False).encode("utf-8")), SIZE_LIMIT)
 
 
 class SkillFolderStaysClean(CliCase):

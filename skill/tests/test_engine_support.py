@@ -1,18 +1,18 @@
 """Shared fakes for the engine tests (this file holds no tests itself).
 
 FakeCurriculum is the smallest object session.py accepts in place of the real
-curriculum; make_state builds a learner state dict in the shape of spec
-section 2, with only the parts the engine reads.
+curriculum (it has no position(), so session falls back to the order of
+ids()); RankedCurriculum adds a position() that differs from that order.
+make_state builds a learner state dict with only the parts the engine reads.
 """
 
-import os
 import sys
 from datetime import date, timedelta
 
-SCRIPTS = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "etta-tutor", "scripts"))
-if SCRIPTS not in sys.path:
-    sys.path.insert(0, SCRIPTS)
+import _paths
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
 
@@ -67,15 +67,37 @@ class FakeCurriculum:
                 out.update(self.ancestors(cid))
         return out
 
+    def position(self, cid):
+        """Canonical position: the order the concepts were listed in."""
+        return self._order.index(cid) if cid in self._order else len(self._order)
+
+    def kind(self, cid):
+        return "concept"
+
+    def domain_prereqs(self, domain):
+        return []
+
     def meta(self, cid):
         return {"id": cid, "title": "Title of " + cid, "domain": self._domain[cid],
                 "module": "m1", "module_title": "Module", "tier": 1,
                 "prerequisites": self.prereqs(cid)}
 
 
+class RankedCurriculum(FakeCurriculum):
+    """A FakeCurriculum whose position() follows `ranking` (a list of ids), not ids()."""
+
+    def __init__(self, concepts, ranking):
+        FakeCurriculum.__init__(self, concepts)
+        self._rank = {cid: n for n, cid in enumerate(ranking)}
+
+    def position(self, cid):
+        return self._rank.get(cid, len(self._rank))
+
+
 def make_state(concepts=None, profile="etta2", goal=30, new_per_session=3,
-               target=None, last_active=None, onboarded=True):
-    return {
+               target=None, last_active=None, onboarded=True, **settings):
+    """A learner state; extra keyword arguments go into settings (route, days_per_week...)."""
+    out = {
         "settings": {"engine_profile": profile, "daily_goal_minutes": goal,
                      "new_concepts_per_session": new_per_session},
         "learner": {"target": target},
@@ -83,3 +105,5 @@ def make_state(concepts=None, profile="etta2", goal=30, new_per_session=3,
         "concepts": dict(concepts or {}),
         "streak": {"current": 0, "longest": 0, "last_active": last_active},
     }
+    out["settings"].update(settings)
+    return out

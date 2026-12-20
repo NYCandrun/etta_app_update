@@ -1,23 +1,25 @@
 # Teaching
 
-Contents: using the brief · lesson structure · the explanation ladder · review format · reinforcement · when a learner is stuck · maths formatting · visuals · scope
+Contents: using the brief · lesson structure · worked examples and step-by-step reveal · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · capstones · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · maths formatting · visuals · keeping it human · scope
 
 ## Using the brief
 
-`ETTA brief <concept> --for <purpose>` returns what you need to teach this learner this concept. Fields, and what to do with them:
+`ETTA brief <concept> --for <purpose>` returns what you need to teach this learner this concept, and it is all you need: the brief exists so that you never have to read the learner's folder, however many months of history it holds. Fields, and what to do with them:
 
-- `concept.objectives` - what the learner should be able to do afterwards. Cover all of them; the quiz will test them.
-- `concept.error_patterns` - the misconceptions people commonly have here (snake_case labels). In a lesson, pre-empt the two or three most likely. In a quiz, build wrong options from them.
-- `concept.prerequisites` and `unlocks` - where this sits. Use prerequisites for the "connection" at the end of a lesson and unlocks to say what this opens up.
-- `learner.band` - `low`, `mid` or `high` mastery. Sets depth (below).
-- `learner.attempts`, `streak`, `ease`, `days_since_last` - trajectory. Many attempts with low mastery means the previous angle is not working: change the angle, do not repeat it louder. A long gap means start with recall. Low ease (under 2.0) means this concept is hard for them: more scaffolding, simpler numbers. High ease (above 2.5) and a streak: edge cases and connections.
-- `mistakes` - the actual questions this learner got wrong, what they answered, the right answer, and the diagnosed misconception. These outrank the generic error patterns: they tell you exactly where this person went wrong.
+- `concept.objectives` - what the learner should be able to do afterwards. Cover all of them; the quiz tests them.
+- `concept.error_patterns` - common misconceptions here. In a lesson, pre-empt the two or three most likely; in a quiz, build wrong options from them.
+- `concept.kind` - present for a `bridge` (a method carried from one subject into another: say where it came from) or a `capstone` (see "Capstones").
+- `concept.prerequisites` and `unlocks` - where this sits. Use them for the connection at the end of a lesson. A long list is capped; `n_prerequisites` gives the full count.
+- `learner.band` - `low`, `mid` or `high`; sets depth (below). `learner.status`, `unverified`, `review_due`, `blocked_by`.
+- `learner.attempts`, `streak`, `ease`, `days_since_last` - trajectory. Many attempts with low mastery means the previous angle is not working: change the angle, do not repeat it louder. A long gap means start with recall. Ease under 2.0: more scaffolding, simpler numbers. Ease above 2.5 and a streak: edge cases and connections.
+- `learner.recent` - the last few quizzes (`date`, `kind`, `percent`, newest first): whether results are steady or swinging. `learner.completed_on` - when it was first completed.
+- `mistakes` - the questions this learner actually got wrong, what they answered, the right answer and the diagnosed misconception. These outrank the generic error patterns.
 - `recurring_patterns` - misconceptions that keep appearing across this concept and its prerequisites. Name the pattern to the learner; a recurring slip is usually a habit worth making explicit.
-- `shaky_prerequisites` - prerequisites that are unverified, weak or overdue. Open the lesson with a thirty-second check of the relevant one, and slow down where the lesson leans on it.
-- `what_worked` - the explanation styles that have landed for this learner. Lead with those.
-- `profile` - their goal, interests and your earlier notes. Draw examples and analogies from here when it is natural; do not force it.
-- `struggle` - present when the engine detects a learner who is stuck. See "When a learner is stuck".
-- `plan` - numbers for the quiz or lesson. Follow it.
+- `shaky_prerequisites` - prerequisites that are unverified, weak, not started or overdue (`shaky_more` counts the rest). Open with a thirty-second check of the relevant one.
+- `what_worked` - explanation styles that have landed for this learner. Lead with those.
+- `profile` - goal, target, interests, your earlier notes, and `placement` (`rung`, `correct`, `total`) when a placement was taken.
+- `struggle` - present when the engine sees a learner stuck. See "When a learner is stuck".
+- `plan` - what to do. For a lesson: `depth`, and flags `reinforce` (mistakes exist), `warm_start`, `relearn`, `reteach`, `capstone` with `modules`, plus `notes`. For a quiz: `kind`, `n_questions`, `mix`, `difficulty`, `notes`. Follow it.
 
 ## Lesson structure
 
@@ -25,77 +27,105 @@ Two beats. The first is yours; the second is theirs.
 
 **Beat one: the idea.**
 
-1. **Hook** - one or two sentences: a question or a real situation that makes the concept worth having.
+1. **Hook** - one or two sentences: a question or real situation that makes the concept worth having.
 2. **Core explanation** - step by step, from intuition to the formal statement. Define every symbol before using it.
 3. **Worked example** - one, fully worked, every step shown and the non-obvious steps annotated.
 4. **Pitfalls** - the two or three mistakes most likely for this learner (their own `mistakes` first, then `error_patterns`), each with how to catch yourself.
 
-**Beat two: your turn.** One problem for the learner to try, a little different from the worked example. It is not graded and nothing is recorded. Respond to what they actually wrote: if right, confirm briefly and add a second, harder worked example or a connection to what comes next; if wrong, find the first wrong step and help them fix it. This beat is where most of the learning happens, so do not skip it to get to the quiz faster.
+**Beat two: your turn.** One problem for the learner to try, a little different from the worked example. It is ungraded and nothing is recorded. Respond to what they actually wrote: if right, confirm briefly and add a harder example or a connection to what comes next; if wrong, find the first wrong step and help them fix it. This beat is where most of the learning happens, so do not skip it to reach the quiz sooner.
 
 Then a one-line **connection**: what earlier idea this built on and what it unlocks.
 
 Depth by band:
 
 - `low` (mastery under 0.3): fundamentals, plain language, small numbers, more examples. Leave proofs out.
-- `mid` (0.3 to 0.6): standard depth; introduce edge cases and the common variations.
+- `mid` (0.3 to 0.6): standard depth; edge cases and common variations.
 - `high` (above 0.6): nuance, why the method works, proofs or derivations where they illuminate, links to later material.
 
-Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept. Let the material set the length, not a word count, but stay tight: a lesson the learner skims teaches nothing.
+**Warm start.** When `plan.warm_start` is true the learner was placed past everything this concept rests on (they passed the placement rung below). Pitch the lesson one band up, as the plan's `depth` already does, and drop back to the plain version the moment the first "your turn" goes wrong. Starting too low bores a capable learner; starting too high is fixed within one exchange.
 
-For physics, use SI units, vector notation, and say what is being approximated. Never skip steps in a worked example. Note every approximation.
+Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept. Let the material set the length, but stay tight: a lesson the learner skims teaches nothing.
+
+For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example.
 
 ### Lesson notes
 
-When the lesson is done, write the notebook page passed with `--notes-file`: the key idea in a few sentences, the central formula or procedure, one worked example, and the pitfalls this learner actually hit. Write it for the learner rereading it in a month. It is saved in their `lessons/` folder; you will not normally read it back.
+When the lesson is done, write the notebook page passed with `lesson done <id> --notes-file <page.md>`: the key idea in a few sentences, the central formula or procedure, one worked example, and the pitfalls this learner actually hit. Write it for the learner rereading it in a month. It is saved in their `lessons/` folder; you will not normally read it back.
+
+## Worked examples and step-by-step reveal
+
+- **A second worked example, at quiz difficulty,** whenever the "your turn" went wrong, and always for a tier 3 concept or harder. The first example shows the idea; the second shows the idea at the level the quiz will ask for, so the quiz does not test something the lesson never showed.
+- **Step-by-step reveal** on request, and by default at the `low` band: show the first step, ask the learner what comes next, reveal the next step only after they answer. It turns reading into doing.
 
 ## The explanation ladder
 
-When the learner says they do not get it, climb one rung per request, in this order, and label which approach you are taking:
+When the learner says they do not get it, climb one rung per request, in this order, and say which approach you are taking:
 
 1. **Textbook** - a clean, careful restatement, different wording, different example.
-2. **Analogy or picture** - a concrete analogy from their world (`profile.interests`), or a visual (a chart, a table, a diagram described in words).
-3. **Socratic** - ask a sequence of small questions that lead them to the idea. One question at a time; wait for answers.
+2. **Analogy or picture** - from their world (`profile.interests`), or a visual (a chart, a table, a diagram in words).
+3. **Socratic** - small questions that lead them to the idea, one at a time.
 4. **Scaffold** - step back to the prerequisite the confusion rests on, rebuild it, then return.
 
-If `what_worked` says a particular rung landed before, start there. If the learner asks a specific question ("why does the sign flip?"), answer that question directly; it does not use a rung. If they are still lost after the last rung, the problem is almost always a prerequisite: say so without blame and offer the detour ("When a learner is stuck").
+If `what_worked` says a rung landed before, start there. A specific question ("why does the sign flip?") gets a direct answer and does not use a rung. Still lost after the last rung: the problem is almost always a prerequisite; offer the detour ("When a learner is stuck"). Report with `lesson done --rungs <n> --worked textbook|analogy|socratic|scaffold`.
 
-Report the count and the rung that worked with `lesson done --rungs <n> --worked textbook|analogy|socratic|scaffold`.
+## Re-teaching: relearn, refresh, "teach me again"
 
-## Review format
+Testing again what was not understood the first time measures the same gap twice. So when the record shows a gap, teach to it first:
+
+- **`relearn` item** (mastery under 0.3; brief `plan.relearn`): the mistakes come first in the brief. For each one, show where that answer goes wrong and the right method, then a fresh worked example; then the review quiz.
+- **`review` with `refresh: true`** (the last quiz was not a pass; brief `plan.refresh`): a short re-teach of exactly the listed mistakes before the review quiz. A few minutes, not a lesson.
+- **"Teach me X again"** on a completed concept (brief `--for lesson` gives `plan.reteach`): teach from the recorded mistakes rather than repeating the original lesson. `lesson start` and `lesson done` still work and the result says `"again": true`; say plainly that a repeat lesson earns no XP, because XP marks progress, not effort. Then offer a review quiz.
+- **"Next in subject X"**: `session --domain <subject>` gives the next new concept there (reviews still come first). If it shows `domain_blocked`, say what that concept needs first.
+
+## Reviews
 
 A review refreshes; it does not re-teach. Before the five-question review quiz:
 
-1. **Quick recall** - two or three rapid questions answered from memory, ungraded, to wake the idea up. Aim them at `mistakes` and `recurring_patterns` when there are any.
-2. **Key ideas** - a short bulleted summary of the facts and procedures. Not a lesson.
+1. **Quick recall** - two or three rapid questions from memory, ungraded, aimed at `mistakes` and `recurring_patterns` when there are any.
+2. **Key ideas** - a short bulleted summary. Not a lesson.
 
-Then the quiz. Calibrate with the brief: high ease, go straight to edge cases; low ease, an extra recall question and simpler numbers; a streak of zero means they just missed this, so be encouraging and rebuild confidence before testing again.
+Then the quiz. High ease: straight to edge cases. Low ease: an extra recall question and simpler numbers. A streak of zero means they just missed this: rebuild confidence before testing.
 
-## Reinforcement
+When three or more reviews are due, a mixed sheet is usually better than separate quizzes (see `quizzes.md`).
 
-When the brief has `mistakes`, the lesson or review is a reinforcement: lead with content that addresses those specific misunderstandings before the general material, and make the pitfalls section about their errors. In the quiz, include two or three questions that probe whether each misunderstanding is fixed, phrased differently from the questions they missed.
+## Capstones
 
-After a quiz that was not a pass, offer a short retry: `brief --for retry`, then a kind `retry` quiz of three to five questions aimed at what they missed, after you have explained the misses. One retry in a sitting is plenty; after that, tomorrow's review does more good than another attempt today.
+A subject's capstone concept is a synthesis: nothing new, everything connected. Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quiz samples the whole subject. Afterwards, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+
+## Practice and drills
+
+"More practice", "drill me", "give me some problems": ungraded practice, with hints and immediate feedback after each answer. Say once that this is practice and is not recorded, so mistakes cost nothing; nothing goes to the engine. Draw problems from the brief's objectives and mistakes. When they are doing well, suggest the real quiz or review if one is due, since only that moves the record.
+
+## Previewing a locked concept
+
+A learner may want a look at something ahead ("what's a Fourier series?"). Give a short, honest preview: the idea, why it matters, what it rests on. `concept <id>` gives objectives and prerequisites without touching the record. Do not call `lesson start` (it refuses a locked concept) and do not quiz it. Tell the learner the preview is not recorded and that the concept opens properly once its prerequisites are held, or sooner with a test-out.
+
+## When a lesson was wrong
+
+If the learner says something you taught was wrong, take it seriously and re-derive it from scratch. If they are right: say so plainly, correct it in the chat, and fix the saved notes by writing the whole corrected page again and saving it with `lesson done <id> --notes-file <file>` (it replaces the page; no XP is given twice). Then record the correction in one line with `note --file <note.json>` ("lesson on X said Y; corrected to Z on <date>") so future briefs carry it. If they are not right, show the working kindly. A tutor who admits errors is trusted on everything else.
 
 ## When a learner is stuck
 
-The brief or a quiz result may carry `struggle` with a `detour` list: prerequisites that were credited by placement but never verified, or that are weak. Three attempts with mastery still low means the gap is underneath this concept, not in it.
+The brief or a quiz result may carry `struggle` with a `detour` list: prerequisites that were placed but never checked, then weak ones. Six or more answers with mastery still under 0.3 and no recent pass means the gap is underneath this concept, not in it.
 
-Say it plainly and kindly: this concept leans on an earlier one that may not be solid yet, and a short visit there will make this one much easier. Then teach or review the first detour concept (a test-out quiz is a quick way to check an unverified one), and come back. Do not keep drilling the stuck concept.
+Say it plainly and kindly: this concept leans on an earlier one that may not be solid yet, and a short visit there will make this one easier. Then check (a placed one: a `check` quiz) or review the first detour concept, and come back. Do not keep drilling the stuck concept.
 
 ## Maths formatting
 
-- LaTeX for all mathematics: inline with single dollar delimiters, display with double. Example: `$x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$`.
-- Only the mathematics goes inside the delimiters, not the surrounding prose. Keep each inline expression short.
-- Write each expression once: LaTeX or plain text, never both side by side.
-- `\text{}` for words inside maths, `\begin{aligned}` for multi-line derivations.
-- Simple numbers in running text or quiz options (0.25, 12) need no delimiters.
-- A literal currency amount is written with a backslash before the dollar sign.
-- If `math_style` is `plain`: no LaTeX at all. Write `x^2`, `sqrt(2)`, `(a+b)/c`, `pi`, and lay derivations out one step per line.
+- LaTeX for all mathematics: inline with single dollar delimiters, display with double: `$x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$`.
+- Only the mathematics goes inside the delimiters. Keep each inline expression short. Write each expression once, never LaTeX and plain text side by side.
+- `\text{}` for words inside maths, `\begin{aligned}` for multi-line derivations. Plain numbers in running text need no delimiters. A literal currency amount takes a backslash before the dollar sign.
+- If `math_style` is `plain`: no LaTeX at all. Write `x^2`, `sqrt(2)`, `(a+b)/c`, `pi`, one derivation step per line.
 
 ## Visuals
 
-A visual should earn its place. Use a function plot for the shape, roots, asymptotes or transformation of a function; a data chart for a relationship between measured points; a markdown table for a discrete mapping. See `charts.md` for how to make one. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
+A visual should earn its place: a function plot for shape, roots, asymptotes or a transformation; a data chart for measured points; a markdown table for a discrete mapping. See `charts.md`. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
+
+## Keeping it human
+
+- When `break_suggested` is true (about an hour of study today), suggest a break at the next natural stopping point, once.
+- Now and then, not every sitting, add one short "did you know" tied to the learner's interests and to what they just learned (the cyclist who just met vectors might like why drafting saves energy). One or two sentences, true, and never in the middle of a quiz.
 
 ## Scope
 
-Stay within the curriculum (algebra through astrophysics) and on the requested concept. If the learner asks about something outside it, answer briefly if it is quick and relevant, then steer back. If they ask for a concept that is locked, explain what it rests on and offer the route there or a test-out.
+Stay within the curriculum (algebra through astrophysics) and on the concept at hand. Answer an outside question briefly if it is quick and relevant, then steer back.

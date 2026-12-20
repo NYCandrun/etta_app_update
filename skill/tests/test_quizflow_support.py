@@ -1,7 +1,23 @@
 """Shared fixtures for the test_quizflow_* files (no tests of its own).
 
-The quiz flow is tested against the REAL curriculum and the REAL store, in a
-throwaway learner home, with every time passed in explicitly.
+The quiz flow is tested against a SMALL curriculum of known shape, written once
+per test run to a temporary folder (the shipped curriculum is revised over
+time, so nothing here depends on its content), with the REAL store in a
+throwaway learner home and every time passed in explicitly.
+
+    algebra (phase 1)
+      alg_m01 Numbers and Operations: alg_001 -> alg_002, alg_003 ; alg_004 (alg_003) ;
+                                      alg_005 (alg_002, alg_003)
+      alg_m02 Linear Equations:       alg_006, alg_007 (alg_005) ; alg_008 (alg_006, alg_007) ;
+                                      alg_010 (alg_008) ; alg_011 (alg_010)
+      alg_m03 Graphs:                 alg_019 (alg_001) ; alg_020 (alg_019)
+      alg_m04 Algebra Capstone:       alg_030 capstone (alg_004, alg_011, alg_020)
+    trigonometry (phase 1)
+      trig_m01 Angles:                trig_001 (alg_002) -> trig_002 -> trig_007
+      trig_m02 Trigonometry Capstone: trig_010 capstone (trig_007)
+    classical_mechanics (phase 3)
+      mech_m01 Motion:                mech_001 (alg_010) -> mech_002
+    projects: alg_proj_01 needs alg_001 and alg_002 ; trig_proj_01 needs trig_002
 
 The quizzes built here are easy to answer on purpose: every multiple-choice
 question has the right answer at "b" (and a diagnosed wrong answer at "a"),
@@ -9,6 +25,7 @@ every fill-in accepts KEY_NUMBER, and free responses need a tutor's score.
 The key carries marker strings (KEY_*) that must never reach the learner.
 """
 
+import atexit
 import json
 import os
 import shutil
@@ -17,8 +34,10 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 
-SCRIPTS = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "etta-tutor", "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _paths  # noqa: E402
+
+SCRIPTS = _paths.SCRIPTS_DIR   # test_cli imports it from here
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
@@ -26,14 +45,16 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, quizflow, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-CUR = curriculum.default()
 START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)   # a Monday
 TODAY = "2026-12-21"
 
-FIRST = "alg_001"            # Real Number System: no prerequisites
+FIRST = "alg_001"            # no prerequisites
 FIRST_TITLE = "Real Number System"
-SECOND = "alg_002"           # Order of Operations: needs alg_001
+SECOND = "alg_002"           # needs alg_001
 OPENED_BY_FIRST = ["alg_002", "alg_003", "alg_019"]   # each needs only alg_001
+TESTOUT_TARGET = "alg_010"   # seven prerequisites, none of them alg_004
+CAPSTONE = "alg_030"
+PHYSICS = "mech_001"         # a concept in a phase 3 subject
 
 KEY_NUMBER = "31337"
 KEY_EXPLANATION = "KEY-EXPLANATION"
@@ -43,16 +64,110 @@ KEY_MARKERS = (KEY_NUMBER, KEY_EXPLANATION, KEY_RUBRIC, KEY_MISCONCEPTION,
                "isCorrect", "is_transfer", "difficulty", "blanks", "rubric")
 
 
+# --- the small curriculum ----------------------------------------------------------------
+
+def _concept(cid, title, prerequisites=(), kind=None):
+    record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
+              "learning_objectives": ["Explain " + title, "Use " + title],
+              "error_patterns": ["mixes_up_" + cid], "difficulty_tier": 1}
+    if kind:
+        record["kind"] = kind
+    return record
+
+
+def _module(mid, title, order, concepts):
+    return {"id": mid, "title": title, "order": order, "concepts": concepts}
+
+
+def small_files():
+    return [
+        {"domain": "algebra", "display_name": "Algebra", "phase": 1, "description": "d",
+         "prerequisites": [],
+         "modules": [
+             _module("alg_m01", "Numbers and Operations", 1, [
+                 _concept("alg_001", FIRST_TITLE),
+                 _concept("alg_002", "Order of Operations", ["alg_001"]),
+                 _concept("alg_003", "Variables and Expressions", ["alg_001"]),
+                 _concept("alg_004", "Properties of Operations", ["alg_003"]),
+                 _concept("alg_005", "Combining Like Terms", ["alg_002", "alg_003"])]),
+             _module("alg_m02", "Linear Equations", 2, [
+                 _concept("alg_006", "One-Step Equations", ["alg_005"]),
+                 _concept("alg_007", "Two-Step Equations", ["alg_005"]),
+                 _concept("alg_008", "Multi-Step Equations", ["alg_006", "alg_007"]),
+                 _concept("alg_010", "Solving One-Variable Linear Equations", ["alg_008"]),
+                 _concept("alg_011", "Literal Equations", ["alg_010"])]),
+             _module("alg_m03", "Graphs", 3, [
+                 _concept("alg_019", "The Coordinate Plane", ["alg_001"]),
+                 _concept("alg_020", "Graphing Lines", ["alg_019"])]),
+             _module("alg_m04", "Algebra Capstone", 4, [
+                 _concept("alg_030", "Algebra Capstone", ["alg_004", "alg_011", "alg_020"],
+                          kind="capstone")])],
+         "projects": [{"id": "alg_proj_01", "title": "Order Matters", "description": "Evaluate",
+                       "required_concepts": ["alg_001", "alg_002"],
+                       "learning_objectives": ["Evaluate", "Explain"]}]},
+        {"domain": "trigonometry", "display_name": "Trigonometry", "phase": 1, "description": "d",
+         "prerequisites": ["algebra"],
+         "modules": [
+             _module("trig_m01", "Angles", 1, [
+                 _concept("trig_001", "Angle Measure", ["alg_002"]),
+                 _concept("trig_002", "Right-Triangle Ratios", ["trig_001"]),
+                 _concept("trig_007", "The Unit Circle", ["trig_002"])]),
+             _module("trig_m02", "Trigonometry Capstone", 2, [
+                 _concept("trig_010", "Trigonometry Capstone", ["trig_007"], kind="capstone")])],
+         "projects": [{"id": "trig_proj_01", "title": "Measure a Tree", "description": "Ratios",
+                       "required_concepts": ["trig_002"], "learning_objectives": ["Measure"]}]},
+        {"domain": "classical_mechanics", "display_name": "Classical Mechanics", "phase": 3,
+         "description": "d", "prerequisites": ["algebra"],
+         "modules": [
+             _module("mech_m01", "Motion", 1, [
+                 _concept("mech_001", "Kinematics in One Dimension", ["alg_010"]),
+                 _concept("mech_002", "Free Fall", ["mech_001"])])],
+         "projects": []},
+    ]
+
+
+PLACEMENT = {
+    "ladder": [{"probe": "alg_010", "seed_modules": ["alg_m01"]},
+               {"probe": "alg_011", "seed_modules": ["alg_m02"]},
+               {"probe": "alg_020", "seed_modules": ["alg_m03"]},
+               {"probe": "alg_030", "seed_modules": ["alg_m04"]}],
+    "side": [{"probe": "trig_007", "min_rung": 2},
+             {"probe": "mech_001", "min_rung": 3}],
+}
+
+
+def _write_curriculum():
+    root = tempfile.mkdtemp(prefix="etta-quiz-cur-")
+    atexit.register(shutil.rmtree, root, True)
+    data_dir = os.path.join(root, "data", "curriculum")
+    os.makedirs(data_dir)
+    files = small_files()
+    for data in files:
+        with open(os.path.join(data_dir, data["domain"] + ".json"), "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+    with open(os.path.join(data_dir, "index.json"), "w", encoding="utf-8") as handle:
+        json.dump(curriculum.build_index(files), handle)
+    with open(os.path.join(root, "data", "placement.json"), "w", encoding="utf-8") as handle:
+        json.dump(PLACEMENT, handle)
+    return curriculum.Curriculum(data_dir)
+
+
+CUR = _write_curriculum()
+
+
 # --- building quiz files -----------------------------------------------------------------
 
-def mc(prompt, transfer=False):
-    return {"type": "multiple_choice", "prompt": prompt,
-            "options": [{"id": "a", "text": "first choice", "isCorrect": False,
-                         "misconception": KEY_MISCONCEPTION},
-                        {"id": "b", "text": "second choice", "isCorrect": True},
-                        {"id": "c", "text": "third choice", "isCorrect": False},
-                        {"id": "d", "text": "fourth choice", "isCorrect": False}],
-            "explanation": KEY_EXPLANATION + " for " + prompt, "difficulty": 2, "is_transfer": transfer}
+def mc(prompt, transfer=False, concept_id=None):
+    question = {"type": "multiple_choice", "prompt": prompt,
+                "options": [{"id": "a", "text": "first choice", "isCorrect": False,
+                             "misconception": KEY_MISCONCEPTION},
+                            {"id": "b", "text": "second choice", "isCorrect": True},
+                            {"id": "c", "text": "third choice", "isCorrect": False},
+                            {"id": "d", "text": "fourth choice", "isCorrect": False}],
+                "explanation": KEY_EXPLANATION + " for " + prompt, "difficulty": 2, "is_transfer": transfer}
+    if concept_id:
+        question["concept_id"] = concept_id
+    return question
 
 
 def fib(prompt, transfer=False):
@@ -77,6 +192,13 @@ def standard_quiz(tag="A"):
 def choice_quiz(tag, n, transfers=1):
     """`n` multiple-choice questions, the last `transfers` of them transfer questions."""
     return [mc("%s item %d" % (tag, i), transfer=i > n - transfers) for i in range(1, n + 1)]
+
+
+def sheet(tag, concepts, per_concept, transfer_first=False):
+    """A mixed or milestone sheet: `per_concept` multiple-choice questions on each concept,
+    concept by concept. With `transfer_first` the first question on each is a transfer one."""
+    return [mc("%s %s item %d" % (tag, cid, n), transfer=transfer_first and n == 1, concept_id=cid)
+            for cid in concepts for n in range(1, per_concept + 1)]
 
 
 def answers_for(quiz, wrong=(), blank=()):
@@ -105,6 +227,14 @@ def judgements_for(quiz, wrong=(), blank=()):
         if question["type"] == "free_response" and qid not in blank:
             out[qid] = {"score": 0.0 if qid in wrong else 1.0}
     return {"judgements": out}
+
+
+def completed_row(**changes):
+    """A concept row that is quizzed and comfortably completed, last quizzed yesterday."""
+    row = {"attempts": 2, "mastery": 0.9, "window": [1] * 8 + [3, 3], "ease": 2.5, "interval": 6,
+           "streak": 2, "due": day(5), "last_attempt": day(-1), "last_correct": day(-1), "awards": "qm"}
+    row.update(changes)
+    return row
 
 
 # --- the test case -----------------------------------------------------------------------
@@ -154,6 +284,14 @@ class QuizCase(unittest.TestCase):
         self.submit(answers_for(quiz, wrong, blank), now)
         return self.record(judgements_for(quiz, wrong, blank), felt, now)
 
+    def set_rows(self, rows):
+        """Put concept rows in place (and save them) before a test drives the flow."""
+        for cid, values in rows.items():
+            row = store.row(self.state, cid)
+            row.update(values)
+            store.set_row(self.state, cid, row)
+        store.commit(self.home, self.state, "test_setup", {}, START)
+
     def assertRaisesCode(self, code, call, *args, **kwargs):
         with self.assertRaises(EttaError) as caught:
             call(*args, **kwargs)
@@ -167,7 +305,7 @@ class QuizCase(unittest.TestCase):
         return store.row(self.state, cid)
 
     def xp(self):
-        return self.state["xp"]["total"]
+        return (self.state.get("xp") or {}).get("total") or 0
 
     def saved(self):
         """The state as a fresh load reads it from disk, without working keys."""
@@ -178,6 +316,8 @@ class QuizCase(unittest.TestCase):
         out = []
         for folder, _, names in sorted(os.walk(os.path.join(self.home, "history"))):
             for name in sorted(names):
+                if not name.endswith(".jsonl"):
+                    continue
                 with open(os.path.join(folder, name), encoding="utf-8") as handle:
                     out.extend(json.loads(line) for line in handle if line.strip())
         out.sort(key=lambda event: event["seq"])
@@ -186,6 +326,9 @@ class QuizCase(unittest.TestCase):
     def read(self, relpath):
         with open(os.path.join(self.home, relpath), encoding="utf-8") as handle:
             return handle.read()
+
+    def exists(self, relpath):
+        return os.path.isfile(os.path.join(self.home, relpath))
 
     def history_text(self):
         return "".join(self.read(os.path.relpath(os.path.join(folder, name), self.home))

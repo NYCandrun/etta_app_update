@@ -1,65 +1,83 @@
 # First run
 
-Use this when `open` finds no Etta home. The aim is to get the learner to their first real lesson within a few minutes, starting at the right level, with a folder that will hold their progress for months.
+Use this when `open` finds no Etta home. The aim: the learner reaches their first real lesson within a few minutes, starting at the right level, with a record that will still be there in a year.
 
-## 1. Welcome and three questions
+## 1. Have they used Etta before?
 
-Introduce Etta in two or three sentences: a course from algebra to astrophysics, taught a concept at a time, with short quizzes and spaced reviews, and progress saved in a folder on their computer. Then ask, in one message:
+Ask this before creating anything. A learner who already has a record would otherwise end up with two, and progress split across them is progress half lost. If they have:
 
-1. **What they are aiming for.** Offer the four the app offered, and accept anything else in their own words:
+- **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`.
+- **An export file** (`etta-export-<date>.json`): create the home (step 3), then `import <file>` (a dry run) and `import <file> --apply`.
+- **One of the desktop apps** (Astrolabe, or the Etta desktop app): create the home, then follow "Bringing progress from the desktop apps" in `storage.md`.
+
+## 2. Where the record will live
+
+The record must outlive the session, so it goes in a folder on the learner's own device:
+
+- **Cowork, or claude.ai chat with code execution:** the sandbox's own home folder is wiped when the session ends. Use a folder the learner has connected (`<connected folder>/Etta`). If none is connected, ask them to connect one; without it, read "Folder modes" in `storage.md` before teaching.
+- **Claude Code** (running on the learner's computer): a normal folder is fine. `open` with no flags already looked in the current folder and `~/Etta` (`looked_in` lists where); `suggest_home` is a sensible default. Confirm it with the learner.
+
+Never create the home in the sandbox's home folder, the skill's folder, or a temporary directory.
+
+## 3. Welcome, three questions, and the route
+
+Introduce Etta in two or three sentences: a course from algebra to astrophysics, a concept at a time, with short quizzes and spaced reviews, and progress saved in a folder on their device. Then ask, in one message:
+
+1. **What they are aiming for.** Offer these, and accept anything in their own words:
    - solid foundations (algebra, trigonometry, precalculus)
    - calculus
    - physics, up to astrophysics
    - curiosity, no fixed destination
-2. **How much time on a study day**: 15, 30, 45 or 60 minutes. Suggest 30 for foundations, 45 for calculus, 60 for physics, 15 for curiosity, and say it can be changed any time.
-3. **What they do or enjoy** (work, hobbies), optional. This is what lets analogies land later.
+2. **How much time on a study day**: 15, 30, 45 or 60 minutes. Suggest 30 for foundations, 45 for calculus, 60 for physics, 15 for curiosity; it can be changed any time.
+3. **What they do or enjoy** (optional). This is what lets analogies land later.
 
-If the host offers a multiple-choice widget, questions 1 and 2 suit it. Typed answers are always fine.
+If the host offers a multiple-choice widget, questions 1 and 2 suit it. Find out their time zone if it is not evident (a city is enough); due dates and streaks follow their local day.
 
-Also find out their time zone if it is not evident (a city is enough). Due dates and streaks follow their local day.
+**The route** (when they named a target): ask whether they want the whole curriculum in order, as the desktop apps taught it (the default, `route full`), or the direct route: what their target needs first, everything else afterwards (`route direct`). The whole curriculum builds broader foundations; the direct route gets to the target sooner. Either can be changed later.
 
-## 2. Create the home
+## 4. Create the home
 
 ```
-ETTA init --home <connected folder>/Etta --goal-minutes 30 --tz Europe/London --profile-file <profile.json>
+ETTA init --home <folder>/Etta --goal-minutes 30 --tz Europe/London --profile-file <profile.json>
 ```
 
 `profile.json`: `{"name": "Sam", "goal": "physics", "target": "astrophysics", "interests": ["cycling", "works as a nurse"]}`
 
-- `target` is a subject name (`algebra`, `trigonometry`, `precalculus`, `single_variable_calculus`, `multivariable_calculus`, `linear_algebra`, `differential_equations`, `classical_mechanics`, `electromagnetism`, `thermodynamics`, `quantum_mechanics`, `astrophysics`) or `null`. Map the goal: foundations to `precalculus`, calculus to `single_variable_calculus`, physics to `astrophysics`, curiosity to `null`. With a target, new concepts that lead to it are offered first.
-- If you do not know an IANA zone name, pass `--utc-offset <minutes east of UTC>` instead.
+- `target` is a subject id (`algebra`, `trigonometry`, `precalculus`, `single_variable_calculus`, `multivariable_calculus`, `linear_algebra`, `differential_equations`, `classical_mechanics`, `electromagnetism`, `thermodynamics`, `quantum_mechanics`, `astrophysics`) or `null`. Map the goal: foundations to `precalculus`, calculus to `single_variable_calculus`, physics to `astrophysics`, curiosity to `null`.
+- With no IANA zone name, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300). `--days-per-week N` sets the weekly target (default 4).
 - `name` is optional; ask only if it comes up naturally.
+- Then, if they chose the direct route: `ETTA set route direct`.
 
-Tell the learner, once and briefly: their progress lives in the `Etta` folder on their computer; they can open `dashboard.html` there any time; and the folder's contents are processed by Claude during a session like any file they share.
+Tell the learner, once and briefly: their progress lives in that `Etta` folder; `dashboard.html` there shows it any time; and the folder's contents are processed by Claude during a session like any file they share.
 
-## 3. Placement
+## 5. Where to start
 
-Offer the choice: a six-question placement check (about ten minutes) or start from the beginning. Someone who says they are rusty at algebra should usually just start from the beginning; placement is for people who would otherwise sit through material they know.
+Three ways in. Offer the first two to most people, and the third to anyone who says they are past algebra.
 
-**If they take it:**
+**Placement check** (six questions, about ten minutes), for someone who would otherwise sit through algebra they know:
 
-1. `ETTA placement probes` returns six concepts in order, each with its objectives.
-2. Write exactly one question per probe concept, in that order, as a quiz file (format in `quizzes.md`) with `"concept_id"` set on each question. Make each question a fair test of that concept's core skill at its own tier: a person who has the skill should get it, a person who does not should not be able to guess. Prefer `fill_in_blank` with a single numeric answer or `multiple_choice` with distractors from the concept's error patterns. No free response.
-3. `ETTA quiz new --kind placement --file <quiz.json>`, present the sheet, collect, `quiz submit`, verify, `quiz record` exactly as for any quiz.
-4. The record result has `say` and `start`. Tell them the result without making it feel like a grade: what they clearly have, and where the course will begin. Concepts credited by placement show as "Placed (unverified)": the engine treats them as known but checks them first if the learner later struggles.
+1. `ETTA placement probes` returns six concepts in order, with objectives (the status payload's `placement_probes` holds the same list on a first run).
+2. Write exactly one question per probe, in that order, each with `"concept_id"`. Make each a fair test of that concept's core skill at its own tier: someone with the skill gets it, someone without cannot guess it. Prefer a single-number `fill_in_blank` or a `multiple_choice` with distractors from the error patterns. No free response.
+3. `ETTA quiz new --kind placement --file <quiz.json>`, present, collect, `quiz submit`, verify, `quiz record`, as for any quiz (`quizzes.md`).
+4. The result has `say`, `rung`, `seeded`, `start`, and `check` when a quick check of a placed concept comes first. Tell them the result without making it feel like a grade: what they clearly have, and where the course begins. Placed concepts show as "Placed (unverified)"; they are checked just before anything builds on them.
 
-Before the sheet, give the one-time primer on typing maths answers (below).
+Placement covers algebra (plus one probe each in functions and trigonometry). Its seeds can leave an algebra topic that no probe tested; if the start is such a concept, say so honestly ("placement doesn't test this one").
 
-**If they skip:** `ETTA placement skip`. They start at the first concept. Mention that at any point they can say they already know something and take a short test-out to move past it.
+**Start from the beginning:** `ETTA placement skip`. Someone rusty at algebra usually should. Mention that they can say "I already know this" at any point and take a test-out, and that the placement check can still be taken later (`quiz new --kind placement --file <quiz.json>`; it only adds, never overwrites quiz results).
 
-## 4. Typing maths answers (say this once, before the first quiz)
+**Starting above algebra** (a returning student, an engineer brushing up on physics): test out of whole subjects through their capstones. `ETTA brief <subject> Capstone --for testout` (for example `brief "Algebra Capstone" --for testout`) gives a ten-question plan sampling every module of the subject. A pass places the whole subject and everything beneath it as unverified (`credited` says how many); a fail changes nothing. Work upward subject by subject (algebra, trigonometry, precalculus, ...) until one is not passed, then start there. The checks catch anything that was placed too generously.
 
-Keep it to a few lines:
+Before the first sheet, give the one-time primer on typing maths answers (below).
+
+## 6. Typing maths answers (say this once, before the first quiz)
 
 - Numbers, fractions and decimals are all fine: `1/2`, `0.5`.
 - Powers with `^`, roots as `sqrt(2)`, pi as `pi`: `sqrt(2)/2`, `2*pi`, `3^2`.
-- For anything that is not a single number (an expression, several solutions, a point), just write it clearly; it will be read by a person, not a machine.
+- Anything that is not a single number (an expression, several solutions, a point): just write it clearly, or send a photo of handwritten working; a person reads it, not a machine.
 - A blank is allowed. Guessing is not required.
 
-The engine checks single numeric answers itself and hands anything else to you to judge, so the learner is never marked wrong for notation.
+## 7. First lesson
 
-## 5. First lesson
+Run `ETTA status` (or use `start` from placement) and begin straight away; if the plan starts with a `check`, do that first (see `quizzes.md`). First lessons after placement are often marked `warm_start` in the brief: pitch them one band up (`teaching.md`). The first sitting should end with one concept learned and quizzed; that is what makes a second sitting likely.
 
-Run `ETTA status` (or use the `start` from placement) and begin the first concept straight away. The first sitting should end with one concept learned and quizzed; that is what makes a second sitting likely.
-
-Check once, early in the first lesson, that mathematics displays properly: write one short formula and ask if it looks right. If the learner sees raw dollar signs and backslashes, run `ETTA set math_style plain` and write maths in plain text from then on.
+Early in the first lesson, write one short formula and ask if it looks right. If the learner sees raw dollar signs and backslashes, run `ETTA set math_style plain` and write maths in plain text from then on.

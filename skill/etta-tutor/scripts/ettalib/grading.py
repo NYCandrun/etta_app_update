@@ -96,14 +96,36 @@ def _fold(text):
 
 def _grade_fill_in_blank(question, text):
     blanks = question.get("blanks") or []
-    verdict = mathq.compare(text, blanks)
+    tolerance = question.get("tolerance")
+    verdict = mathq.compare(text, blanks, tolerance)
     misconception = None
     if text and verdict != "correct":
+        # A known wrong answer is recognised within the same tolerance, and its
+        # misconception travels with the result whether the verdict is
+        # "incorrect" (a number) or "uncertain" (text the tutor must judge).
         for wrong in question.get("common_wrong") or []:
-            if mathq.compare(text, [wrong.get("answer", "")]) == "correct":
+            if mathq.compare(text, [wrong.get("answer", "")], tolerance) == "correct":
                 misconception = wrong.get("misconception")
                 break
-    return _result(verdict, " or ".join(blanks) or None, text, misconception)
+    return _result(verdict, accepted_text(question), text, misconception)
+
+
+def accepted_text(question):
+    """The accepted answers of a fill-in question as the learner will read them:
+    "4 or 4.0", with the tolerance spelled out when there is one ("9.81 (within 1%)")."""
+    blanks = question.get("blanks") or []
+    if not blanks:
+        return None
+    text = " or ".join(blanks)
+    tolerance = question.get("tolerance")
+    if mathq.usable_tolerance(tolerance):
+        text += " (within %s)" % tolerance_text(tolerance)
+    return text
+
+
+def tolerance_text(tolerance):
+    """A relative tolerance as a percentage: 0.01 -> "1%", 0.005 -> "0.5%"."""
+    return "%g%%" % (float(tolerance) * 100)
 
 
 def explanation_feedback(question):

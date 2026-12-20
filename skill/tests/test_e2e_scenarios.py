@@ -1,0 +1,798 @@
+"""Whole learners, start to finish, under both engine profiles, on the shipped curriculum.
+
+Each scenario drives the command line in process (`etta.run`, the function the script's
+`main` calls) the way the tutor would: read the plan, teach, write a quiz file, submit the
+learner's answers, record. The clock is always given with --now and moves forward a minute
+per command; no test reads the real clock. Learner text only ever travels in files.
+
+The curriculum is the real one and is still growing, so nothing here pins a concept count,
+a module's contents or an id the older app did not have: scenarios find what they need
+(the first concepts in course order, a subject's capstone, a project's requirements) from
+the curriculum itself and assert properties and what the learner is told ("say").
+
+Scenarios:
+  - a new learner's first six weeks: open, init, placement, lessons, a pass that does not
+    complete (gate and retry), the retry, reviews coming due, a mixed review sheet, a failed
+    quiz and the relearn it brings, a milestone a month in, a two-week break and the
+    catch-up, then export and import into a fresh folder
+  - a learner who starts above algebra: subject test-outs through the capstones, a project
+  - a learner who skipped placement and takes it a few days later
+  - a record written by part 1 (built by hand from SPEC.md section 2) loads and continues
+  - a curriculum upgrade in the middle of a course (a temporary data folder with extra
+    concepts and extra prerequisites): nothing started becomes locked and no row is lost
+"""
+
+import json
+import math
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+
+import _paths
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+import etta  # noqa: E402
+from ettalib import constants as C  # noqa: E402
+from ettalib import curriculum, session, store  # noqa: E402
+from test_quizflow_support import answers_for, choice_quiz, judgements_for, mc, sheet, standard_quiz  # noqa: E402
+
+CUR = curriculum.default()
+START = datetime(2027, 1, 4, 15, 0, tzinfo=timezone.utc)      # a Monday
+PROFILES = ("etta2", "exact")
+REVIEW_KINDS = ("review", "relearn")
+
+
+def title(cid):
+    return CUR.meta(cid)["title"]
+
+
+def subject_name(domain):
+    return next(entry["display_name"] for entry in CUR.domains() if entry["domain"] == domain)
+
+
+def opening(n):
+    """The first `n` concepts in course order whose prerequisites all come before them."""
+    chosen = []
+    for cid in CUR.ids():
+        if len(chosen) == n:
+            break
+        if all(pid in chosen for pid in CUR.prereqs(cid)):
+            chosen.append(cid)
+    return chosen
+
+
+def iso(moment):
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Tutor:
+    """One learner's folder, driven through the command line on a fake clock."""
+
+    def __init__(self, case, home, profile, start=START):
+        self.case = case
+        self.home = home
+        self.profile = profile
+        self.clock = start
+        self.scratch = os.path.join(case.tmp, "scratch-" + os.path.basename(os.path.dirname(home)))
+        os.makedirs(self.scratch, exist_ok=True)
+        self.files = 0
+        self.log = []                 # every command run: (argv, reply)
+
+    # --- time -------------------------------------------------------------------------------
+
+    def day(self, n, hour=15):
+        """Move the clock to day `n` (counted from START)."""
+        moment = START.replace(hour=hour) + timedelta(days=n)
+        self.case.assertGreater(moment, self.clock, "the clock only moves forward")
+        self.clock = moment
+
+    @property
+    def today(self):
+        return self.clock.date().isoformat()
+
+    def on(self, n):
+        return (START + timedelta(days=n)).date().isoformat()
+
+    # --- commands ---------------------------------------------------------------------------
+
+    def write(self, content):
+        self.files += 1
+        path = os.path.join(self.scratch, "f%03d.json" % self.files)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(content, handle, ensure_ascii=False)
+        return path
+
+    def call(self, *args, code=0, home=None):
+        """One command, a minute after the last. Checks the reply's promises; returns it."""
+        self.clock += timedelta(minutes=1)
+        argv = [] if home is False else ["--home", home or self.home]
+        argv += ["--now", iso(self.clock)] + [str(arg) for arg in args]
+        saved = os.environ.get("ETTA_NOW")
+        try:
+            got, reply = etta.run(argv)
+        finally:
+            if saved is None:
+                os.environ.pop("ETTA_NOW", None)
+            else:
+                os.environ["ETTA_NOW"] = saved
+        self.log.append((argv, reply))
+        context = "%s\n%s" % (" ".join(argv), json.dumps(reply, ensure_ascii=False)[:3000])
+        self.case.assertEqual(got, code, context)
+        json.dumps(reply, ensure_ascii=False)          # always one JSON object
+        if code == 0:
+            folder = home or self.home
+            for relpath in reply.get("dirty", []):
+                self.case.assertTrue(os.path.isfile(os.path.join(folder, relpath)), context)
+            for relpath in reply.get("removed", []):
+                self.case.assertFalse(os.path.exists(os.path.join(folder, relpath)), context)
+                self.case.assertNotIn(relpath, reply.get("dirty", []), context)
+        else:
+            self.case.assertTrue(reply["code"].startswith("E_") and reply["message"] and reply["fix"], context)
+        return reply
+
+    def fails(self, code, *args, **kwargs):
+        reply = self.call(*args, code=2, **kwargs)
+        self.case.assertEqual(reply["code"], code, reply)
+        return reply
+
+    def state(self):
+        return store.load(self.home)
+
+    def row(self, cid):
+        return store.row(self.state(), cid)
+
+    # --- teaching ---------------------------------------------------------------------------
+
+    def sit(self, cid, kind, quiz, wrong=(), felt=None):
+        """quiz new, submit, record. Returns the record reply."""
+        args = ["quiz", "new"] + ([cid] if cid else []) + ["--kind", kind, "--file", self.write(quiz)]
+        made = self.call(*args)
+        self.case.assertEqual(made["n"], len(quiz))
+        self.call("quiz", "submit", "--file", self.write(answers_for(quiz, wrong)))
+        record = ["quiz", "record", "--file", self.write(judgements_for(quiz, wrong))]
+        if felt:
+            record += ["--felt", felt]
+        reply = self.call(*record)
+        self.case.assertEqual(reply["removed"], ["pending/quiz.json"])
+        self.case.assertTrue(reply["say"])
+        return reply
+
+    def learn(self, cid, wrong=()):
+        """A lesson and its first quiz."""
+        self.call("brief", cid, "--for", "lesson")
+        self.call("lesson", "start", cid)
+        self.call("lesson", "done", cid)
+        return self.sit(cid, "standard", standard_quiz("Q%d" % self.files), wrong)
+
+    def review(self, cid, wrong=()):
+        self.call("brief", cid, "--for", "review")
+        n = C.QUIZ_KINDS["review"][0]
+        return self.sit(cid, "review", choice_quiz("R%d" % self.files, n, transfers=1), wrong)
+
+    def check(self, cid):
+        n = C.QUIZ_KINDS["check"][0]
+        return self.sit(cid, "check", choice_quiz("C%d" % self.files, n, transfers=C.CHECK_TRANSFER_MAX))
+
+    def mixed(self):
+        """Take today's mixed review sheet, every answer right."""
+        planned = self.call("quiz", "plan", "--kind", "mixed")
+        chosen = [item["id"] for item in planned["concepts"]]
+        quiz = sheet("M%d" % self.files, chosen, planned["questions"]["per_concept"], transfer_first=True)
+        return chosen, self.sit(None, "mixed", quiz)
+
+    def study(self, new_limit, fail=None, mixed=True):
+        """Work through today's plan as the tutor would. Returns {concept id: record reply}.
+
+        At most `new_limit` new concepts are started. `fail` names a concept whose first quiz
+        goes badly (eight of ten wrong). A mixed sheet is taken when offered and `mixed`.
+        """
+        done, started = {}, 0
+        for _ in range(200):
+            plan = self.call("session")
+            if mixed and plan.get("mixed_option"):
+                chosen, reply = self.mixed()
+                for cid in chosen:
+                    done[cid] = reply
+                continue
+            todo = [item for item in plan["queue"] if item["id"] not in done]
+            if not todo:
+                break
+            item = todo[0]
+            if item["kind"] in ("new", "continue") and started >= new_limit:
+                rest = [other for other in todo if other["kind"] not in ("new", "continue")]
+                if not rest:
+                    break
+                item = rest[0]
+            if item["kind"] in REVIEW_KINDS:
+                done[item["id"]] = self.review(item["id"])
+            elif item["kind"] == "check":
+                done[item["id"]] = self.check(item["id"])
+            elif started < new_limit:
+                started += 1
+                wrong = ("q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9") if item["id"] == fail else ()
+                done[item["id"]] = self.learn(item["id"], wrong)
+            else:
+                break
+        return done
+
+
+class Scenario(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-scenario-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        saved = {key: os.environ.get(key) for key in ("ETTA_NOW", "ETTA_HOME", "HOME")}
+
+        def restore():
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        self.addCleanup(restore)
+        os.environ.pop("ETTA_NOW", None)
+        os.environ.pop("ETTA_HOME", None)
+        os.environ["HOME"] = os.path.join(self.tmp, "userhome")
+        os.makedirs(os.environ["HOME"])
+
+    def tutor(self, name, profile, start=START):
+        return Tutor(self, os.path.join(self.tmp, name, "Etta"), profile, start)
+
+    def begin(self, name, profile, target=None, place=False):
+        """init (and the engine profile); placement skipped unless `place`."""
+        tutor = self.tutor(name, profile)
+        profile_file = tutor.write({"name": "Learner " + name, "target": target} if target else {})
+        tutor.call("init", "--goal-minutes", 30, "--days-per-week", 5, "--utc-offset", 0,
+                   "--profile-file", profile_file)
+        if profile != C.DEFAULT_PROFILE:
+            self.assertEqual(tutor.call("set", "engine_profile", profile)["value"], profile)
+        if not place:
+            tutor.call("placement", "skip")
+        return tutor
+
+    def assertStanding(self, tutor):
+        """What the status reports agrees with the engine's own view of every concept."""
+        state = tutor.state()
+        today = tutor.clock.date()
+        status = tutor.call("status")
+        for cid, row in state["concepts"].items():
+            self.assertTrue(CUR.has(cid), cid)
+            info = session.status(state, CUR, cid, today, tutor.profile)
+            if row.get("attempts"):
+                self.assertNotEqual(info["status"], "locked", "a started concept never locks: " + cid)
+        self.assertLess(len(json.dumps(status, ensure_ascii=False).encode("utf-8")), 6 * 1024)
+        return status
+
+
+class NewLearner(Scenario):
+    """Six weeks of a learner who starts at the beginning."""
+
+    def test_six_weeks_etta2(self):
+        self.six_weeks("etta2")
+
+    def test_six_weeks_exact(self):
+        self.six_weeks("exact")
+
+    def six_weeks(self, profile):
+        etta2 = profile == "etta2"
+        root = os.path.join(self.tmp, "Documents")
+        os.makedirs(root)
+        tutor = Tutor(self, os.path.join(root, "Etta"), profile)
+
+        # Day 0: nothing yet. `open` looks, finds nothing, and suggests a home.
+        looked = tutor.call("open", "--root", root, home=False)
+        self.assertEqual((looked["found"], looked["suggest_home"]), (0, tutor.home))
+        tutor.call("init", "--goal-minutes", 30, "--days-per-week", 5, "--utc-offset", 0,
+                   "--profile-file", tutor.write({"name": "Ada", "target": "trigonometry",
+                                                  "interests": ["gardening"]}))
+        if not etta2:
+            tutor.call("set", "engine_profile", "exact")
+        os.environ["ETTA_HOME"] = tutor.home
+        found = tutor.call("open", home=False)
+        self.assertEqual((found["found"], found["home"], found["first_run"]), (1, tutor.home, True))
+        os.environ.pop("ETTA_HOME")
+
+        # Placement: every probe missed. Nothing is marked as known; the course starts at the top.
+        probes = tutor.call("placement", "probes")["probes"]
+        quiz = [mc("Placement " + probe["title"], concept_id=probe["id"]) for probe in probes]
+        placed = tutor.sit(None, "placement", quiz, wrong=tuple("q%d" % n for n in range(1, len(quiz) + 1)))
+        first = CUR.ids()[0]
+        self.assertEqual((placed["seeded"], placed["start"]["id"]), (0, first))
+        self.assertIn("0 of %d" % len(quiz), placed["say"])
+        self.assertIn(title(first), placed["say"])
+        self.assertEqual(tutor.state()["concepts"], {})
+
+        # The first lesson and quiz: eight of ten, one transfer question missed.
+        record = tutor.learn(first, wrong=("q3", "q10"))
+        self.assertIs(record["passed"], True)
+        self.assertEqual(record["mastery"]["status_after"], "in_progress")
+        if etta2:
+            # 0.75 x 0.8 + 0.25 x 1/2 = 0.725: a pass, but under the gate.
+            self.assertEqual(record["mastery"]["after"], 0.73)
+            self.assertIs(record["gate"]["cleared"], False)
+            self.assertEqual((record["retry"]["available"], record["retry"]["needs_transfer"]), (True, True))
+            self.assertIn("8 of 10 - a pass, but %s is not complete yet." % title(first), record["say"])
+            self.assertIn("retry", record["say"])
+        else:
+            # The desktop app's formula: 0.5 x 0.8 + 0.25 x 0.36 + 0.25 x 1/2 = 0.615.
+            self.assertEqual(record["mastery"]["after"], 0.62)
+        status = tutor.call("status")
+        self.assertEqual(status["resume"]["id"], first)
+        self.assertIn("first_step", [badge["id"] for badge in status.get("badges_new", [])])
+
+        # The retry, now: four questions, one of them a transfer question, all right.
+        brief = tutor.call("brief", first, "--for", "retry")
+        self.assertEqual((brief["plan"]["kind"], brief["plan"]["n_questions"]), ("retry", C.QUIZ_KINDS["retry"][0]))
+        retried = tutor.sit(first, "retry", choice_quiz("Retry", C.QUIZ_KINDS["retry"][0], transfers=1))
+        if etta2:
+            # All fourteen answers: 12 right, transfer 2 of 3 -> 0.75 x 12/14 + 0.25 x 2/3 = 0.81, complete.
+            self.assertEqual((retried["mastery"]["after"], retried["mastery"]["status_after"]), (0.81, "completed"))
+            self.assertIn("now complete", retried["say"])
+            self.assertTrue(retried["unlocked"])
+            refused = tutor.fails("E_RETRY_LIMIT", "quiz", "new", first, "--kind", "retry",
+                                  "--file", tutor.write(choice_quiz("Again", C.QUIZ_KINDS["retry"][0])))
+            self.assertIn("tomorrow", refused["fix"])
+        self.assertStanding(tutor)
+
+        # Days 1-29: whatever the plan says, two new concepts a day at most. On day 3 the first
+        # new concept goes badly; the next day it comes back to be re-taught (a relearn).
+        failed, mixed_days, relearned = None, [], None
+        for n in range(1, 30):
+            tutor.day(n)
+            plan = tutor.call("session")
+            if failed and relearned is None:
+                item = next(item for item in plan["queue"] if item["id"] == failed)
+                brief = tutor.call("brief", failed, "--for", "review")
+                if etta2:
+                    # 2 of 10, no transfer right: 0.75 x 0.2 = 0.15, under BAND_LOW.
+                    self.assertIs(brief["plan"]["relearn"], True)
+                    self.assertEqual(item["kind"], "relearn")
+                    self.assertIn("re-teach from the mistakes first", item["why"])
+                else:
+                    self.assertEqual(item["kind"], "review", "the desktop app's plan has reviews only")
+                relearned = n
+            if plan.get("mixed_option"):
+                self.assertTrue(etta2, "mixed sheets are part 2's")
+                mixed_days.append(n)
+                self.assertGreaterEqual(len(plan["mixed_option"]["concepts"]), C.MIXED_MIN_DUE)
+            fail = None
+            if n == 3:
+                fail = next(item["id"] for item in plan["queue"] if item["kind"] == "new")
+            done = tutor.study(2, fail=fail, mixed=etta2)
+            if fail:
+                failed = fail
+                self.assertIs(done[fail]["passed"], False)
+                self.assertIn("not a pass yet", done[fail]["say"])
+                self.assertEqual(done[fail]["mastery"]["status_after"], "in_progress")
+            for cid, reply in done.items():
+                if reply.get("quiz_kind") == "mixed" or "concepts" in reply:
+                    self.assertIn("on the mixed review", reply["say"])
+            if n % 7 == 0:
+                self.assertStanding(tutor)
+        self.assertIsNotNone(relearned, "the failed concept came back to be re-taught")
+        self.assertEqual(relearned, 4)
+        completed = [cid for cid, row in tutor.state()["concepts"].items()
+                     if row.get("attempts") and session.status(tutor.state(), CUR, cid, tutor.clock.date(),
+                                                               profile)["status"] == "completed"]
+        self.assertGreaterEqual(len(completed), C.MILESTONE_MIN_COMPLETED)
+        if etta2:
+            self.assertTrue(mixed_days, "reviews came due three at a time at least once")
+        else:
+            tutor.fails("E_NOT_IN_PROFILE", "quiz", "plan", "--kind", "mixed")
+
+        # Day 30: a month in, the milestone review.
+        tutor.day(30)
+        status = tutor.call("status")
+        if etta2:
+            self.assertIs(status["milestone"]["due"], True)
+            planned = tutor.call("quiz", "plan", "--kind", "milestone")
+            chosen = [item["id"] for item in planned["concepts"]]
+            self.assertLessEqual(len(chosen), C.MILESTONE_MAX_CONCEPTS)
+            self.assertTrue(set(chosen) <= set(completed))
+            quiz = sheet("Milestone", chosen, C.MILESTONE_QUESTIONS_PER_CONCEPT)
+            held = tutor.sit(None, "milestone", quiz)
+            self.assertIn("Everything held up", held["say"])
+            self.assertIn({"amount": C.MILESTONE_XP, "reason": "milestone"}, held["xp"])
+            self.assertEqual(tutor.state()["milestones"], {"last": tutor.on(30), "count": 1})
+            self.assertIn("milestone_1", [badge["id"] for badge in held["badges"]])
+            tutor.fails("E_MILESTONE_NOT_DUE", "quiz", "plan", "--kind", "milestone")
+        else:
+            self.assertNotIn("milestone", status)
+            tutor.fails("E_NOT_IN_PROFILE", "quiz", "plan", "--kind", "milestone")
+        tutor.study(2, mixed=etta2)
+
+        # Two weeks away. The plan is reviews only until the learner has caught up.
+        tutor.day(44)
+        plan = tutor.call("session")
+        self.assertEqual(plan["days_away"], 14)
+        self.assertGreater(plan["n_due_total"], 0)
+        if etta2:
+            self.assertEqual((plan["mode"], plan["n_new"]), ("catch_up", 0))
+            self.assertTrue(all(item["kind"] in REVIEW_KINDS for item in plan["queue"]))
+        status = tutor.call("status")
+        self.assertEqual(status["gamification"]["streak"]["current"], 0)
+        tutor.study(0, mixed=etta2)
+        self.assertEqual(tutor.call("status")["gamification"]["streak"]["current"], 1)
+        caught_up = tutor.call("session")
+        self.assertEqual([item for item in caught_up["queue"] if item["kind"] in REVIEW_KINDS], [])
+        self.assertNotEqual(caught_up["mode"], "catch_up")
+
+        # Everything the log says, the snapshot says.
+        self.assertIs(tutor.call("rebuild")["identical"], True)
+        self.assertIs(tutor.call("doctor")["healthy"], True)
+        self.carry_to_a_new_folder(tutor)
+
+    def carry_to_a_new_folder(self, tutor):
+        """Export, then import into a fresh folder: the learner continues there unchanged."""
+        exported = tutor.call("export")
+        bundle = os.path.join(tutor.home, exported["path"])
+        laptop = Tutor(self, os.path.join(self.tmp, "Laptop", "Etta"), tutor.profile, tutor.clock)
+        laptop.call("init", "--goal-minutes", 15)
+        self.assertIs(laptop.call("import", bundle)["applied"], False)
+        self.assertIs(laptop.call("import", bundle, "--apply")["applied"], True)
+        here, there = tutor.state(), laptop.state()
+        for section in ("settings", "learner", "onboarding", "concepts", "xp", "streak", "projects"):
+            self.assertEqual(there[section], here[section], section)
+        laptop.clock = tutor.clock
+        a, b = tutor.call("status"), laptop.call("status")
+        for key in ("session", "standing", "next_review"):
+            self.assertEqual(a.get(key), b.get(key), key)
+        self.assertEqual(a["gamification"]["xp"], b["gamification"]["xp"])
+        # Quiz records travel too: an old quiz can still be read back on the new folder.
+        quiz_id = tutor.state()["concepts"][CUR.ids()[0]]["last_quiz"]
+        self.assertEqual(laptop.call("quiz", "review", quiz_id)["quiz_id"], quiz_id)
+
+
+class AboveAlgebra(Scenario):
+    """A learner who already knows algebra and trigonometry tests out of both subjects."""
+
+    def test_etta2(self):
+        self.out_of_two_subjects("etta2")
+
+    def test_exact(self):
+        self.out_of_two_subjects("exact")
+
+    def out_of_two_subjects(self, profile):
+        tutor = self.begin("Above-" + profile, profile, target="precalculus")
+        for n, domain in enumerate(("algebra", "trigonometry")):
+            capstone = CUR.capstone(domain)
+            self.assertEqual(CUR.kind(capstone), "capstone")
+            tutor.day(n + 1)
+            if n:
+                # Before the test-out the subject is closed: its first concept waits on algebra
+                # only if algebra is not done, so it is open now.
+                plan = tutor.call("session", "--domain", domain)
+                self.assertNotIn("domain_blocked", plan)
+            before = set(tutor.state()["concepts"])
+            brief = tutor.call("brief", capstone, "--for", "testout")
+            self.assertEqual(brief["plan"]["kind"], "testout")
+            n_questions = C.QUIZ_KINDS["testout"][0]
+            passed = tutor.sit(capstone, "testout", choice_quiz("T" + domain, n_questions, transfers=2), ("q4",))
+            self.assertIs(passed["passed"], True)
+            # SPEC-2 3.5: the whole subject and everything beneath it, except what was touched.
+            reach = set(CUR.domain_concepts(domain))
+            for cid in CUR.domain_concepts(domain):
+                reach.update(CUR.ancestors(cid))
+            credited = [cid for cid in reach if cid not in before and cid != capstone]
+            self.assertEqual((passed["seeded"], passed["credited"]["n"]), (len(credited), len(credited)))
+            self.assertIn("The rest of %s and everything it builds on - %d concepts - are now marked as placed"
+                          % (subject_name(domain), len(credited)), passed["say"])
+            self.assertEqual(passed["mastery"]["status_after"], "completed")
+            self.assertTrue(set(CUR.domain_concepts(domain)) <= set(tutor.state()["concepts"]),
+                            "a capstone's test-out vouches for the whole subject")
+            statuses = session.statuses(tutor.state(), CUR, tutor.clock.date(), profile, ids=CUR.domain_concepts(domain))
+            self.assertEqual({info["status"] for info in statuses.values()}, {"completed"})
+        status = tutor.call("status")
+        by_subject = {entry["domain"]: entry for entry in status["standing"]["by_subject"]}
+        self.assertEqual(by_subject["algebra"]["total"], len(CUR.domain_concepts("algebra")))
+        self.assertEqual(by_subject["algebra"]["completed"], len(CUR.domain_concepts("algebra")))
+        self.assertEqual(by_subject["algebra"]["placed"], len(CUR.domain_concepts("algebra")) - 1)
+        # What comes next is in precalculus (or what it builds on), not algebra or trigonometry.
+        plan = tutor.call("session")
+        new = [item for item in plan["queue"] if item["kind"] == "new"]
+        self.assertTrue(new)
+        self.assertTrue(all(item["domain"] not in ("algebra", "trigonometry") for item in new))
+        if profile == "etta2":
+            # Placed concepts are checked just in time, before what builds on them.
+            for item in plan["queue"]:
+                if item["kind"] == "check":
+                    self.assertIn(item["id"], CUR.prereqs(item["for"]))
+
+        # A project the test-outs opened: a first draft, then a pass.
+        listing = tutor.call("project", "list")
+        open_projects = [item["id"] for item in listing["projects"] if item["status"] == "available"]
+        self.assertTrue(open_projects)
+        pid = open_projects[0]
+        self.assertTrue(all(tutor.state()["concepts"].get(cid) for cid in CUR.projects()[pid]["req"]))
+        tutor.call("project", "brief", pid)
+        result = {"score": 55, "summary": "A first draft.", "strengths": ["clear set-up"],
+                  "improvements": ["finish the algebra"], "next_steps": ["check units"],
+                  "corrections": [{"where": "step 2", "wrong": "x = 3", "right": "x = -3"}]}
+        draft = tutor.call("project", "record", pid, "--file", tutor.write(result))
+        self.assertEqual((draft["passed"], draft["status"]), (False, "submitted"))
+        final = tutor.call("project", "record", pid, "--file", tutor.write(dict(result, score=85)))
+        self.assertIs(final["passed"], True)
+        self.assertIn("first_project", [badge["id"] for badge in final.get("badges", [])])
+        with open(os.path.join(tutor.home, final["feedback_path"]), encoding="utf-8") as handle:
+            feedback = handle.read()
+        self.assertIn("x = -3", feedback)
+        self.assertIn("check units", feedback)
+        self.assertEqual([entry["status"] for entry in tutor.state()["projects"][pid]["submissions"]],
+                         ["pass", "revise"])
+        badges = tutor.call("badges")
+        earned = {badge["id"] for badge in badges["badges"] if badge["earned"]}
+        self.assertIn("first_project", earned)
+        self.assertIs(tutor.call("rebuild")["identical"], True)
+
+
+class PlacementAfterSkipping(Scenario):
+
+    def test_etta2(self):
+        self.later_placement("etta2")
+
+    def test_exact(self):
+        self.later_placement("exact")
+
+    def later_placement(self, profile):
+        tutor = self.begin("Later-" + profile, profile)
+        self.assertIs(tutor.state()["onboarding"]["placement"]["skipped"], True)
+        tutor.day(3)
+        tutor.learn(CUR.ids()[0])
+        probes = tutor.call("placement", "probes")["probes"]
+        self.assertTrue(probes)
+        quiz = [mc("Placement " + probe["title"], concept_id=probe["id"]) for probe in probes]
+        placed = tutor.sit(None, "placement", quiz, wrong=("q%d" % len(quiz),))
+        self.assertGreater(placed["seeded"], 0)
+        record = tutor.state()["onboarding"]["placement"]
+        self.assertEqual((record["skipped"], record["correct"], record["date"]), (False, len(quiz) - 1, tutor.today))
+        # The concept already studied keeps its own record; placement only marks the untouched.
+        row = tutor.row(CUR.ids()[0])
+        self.assertEqual((row["attempts"], row["seeded"]), (1, False))
+        start = placed["start"]["id"]
+        self.assertIn(title(start), placed["say"])
+        self.assertNotIn(start, tutor.state()["concepts"], "placement starts with something not yet known")
+        tutor.fails("E_ALREADY_PLACED", "placement", "skip")
+        self.assertStanding(tutor)
+
+
+class PartOneRecord(Scenario):
+    """A folder written by part 1 of the plugin, built by hand from SPEC.md section 2."""
+
+    def test_etta2(self):
+        self.continues("etta2")
+
+    def test_exact(self):
+        self.continues("exact")
+
+    def write_part_one_home(self, home, profile):
+        first, second, third = CUR.ids()[:3]
+        os.makedirs(os.path.join(home, "history", "2026-12"))
+        state = {
+            "schema_version": 1, "skill_version": "1.0.0", "curriculum": {"id": "astrolabe-421", "version": 3},
+            "created_at": "2026-12-20T15:00:00Z", "updated_at": "2026-12-28T15:40:00Z", "seq": 0,
+            "settings": {"engine_profile": profile, "daily_goal_minutes": 30, "new_concepts_per_session": 3,
+                         "days_per_week": 4, "tz": None, "utc_offset_minutes": 0, "quiz_style": "sheet",
+                         "math_style": "latex"},
+            "learner": {"name": "Pat", "goal": "physics", "target": "trigonometry", "interests": [],
+                        "notes": [{"date": "2026-12-20", "text": "likes worked examples"}]},
+            "onboarding": {"complete": True, "placement": {"date": "2026-12-20", "correct": 0, "total": 0,
+                                                           "passed": [], "rung": 0, "seeded": 0, "skipped": True}},
+            "concepts": {
+                first: {"mastery": 0.86, "ease": 2.5, "interval": 6, "due": "2027-01-03",
+                        "last_correct": "2026-12-28", "last_attempt": "2026-12-28", "attempts": 2, "streak": 2,
+                        "window": [1, 1, 1, 1, 1, 0, 1, 1, 3, 3, 1, 1, 1, 1, 3],
+                        "mistakes": [{"date": "2026-12-21", "q": "A question", "a": "4", "correct": "5",
+                                      "pattern": "off_by_one", "note": "counted the fence posts"}],
+                        "awards": "lqm", "lesson_started": "2026-12-21", "lesson_done": "2026-12-21",
+                        "explain": {"rungs": 2, "worked": "analogy"}, "review_xp_date": "2026-12-28",
+                        "last_quiz": "q-20261228-153000-" + first},
+                second: {"mastery": 0.5, "interval": 1, "due": "2026-12-29", "last_attempt": "2026-12-28",
+                         "attempts": 1, "window": [1, 0, 1, 0, 1, 0, 1, 1, 0, 3], "awards": "lq",
+                         "lesson_started": "2026-12-28", "lesson_done": "2026-12-28",
+                         "last_quiz": "q-20261228-160000-" + second},
+                third: {"lesson_started": "2026-12-28"},
+            },
+            "xp": {"total": 130, "modules": [], "domains": [], "projects": []},
+            "streak": {"current": 2, "longest": 5, "last_active": "2026-12-28"},
+            "activity": {"seconds": {"2026-12-28": 1620}, "last_event_at": "2026-12-28T15:40:00Z",
+                         "last_event_kind": "quiz_record"},
+            "projects": {},
+        }
+        state["checksum"] = store.checksum(state)
+        with open(os.path.join(home, "state.json"), "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=2, sort_keys=True)
+        marker = {"app": "Etta", "kind": "learner-home", "schema_version": 1,
+                  "curriculum": {"id": "astrolabe-421", "version": 3}, "created_at": "2026-12-20T15:00:00Z"}
+        with open(os.path.join(home, C.MARKER_FILE), "w", encoding="utf-8") as handle:
+            json.dump(marker, handle)
+        # One event that carries the whole state, as part 1 wrote after a rebuild or an import.
+        patch = {key: value for key, value in state.items() if key not in ("checksum", "seq", "updated_at")}
+        event = {"seq": 0, "at": "2026-12-28T15:40:00Z", "date": "2026-12-28", "type": "init",
+                 "payload": {}, "patch": patch, "full": True}
+        with open(os.path.join(home, "history", "2026-12", "2026-12-28.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(event) + "\n")
+        return state
+
+    def continues(self, profile):
+        tutor = self.tutor("PartOne-" + profile, profile)
+        old = self.write_part_one_home(tutor.home, profile)
+        first, second, third = CUR.ids()[:3]
+        tutor.day(1)       # 2027-01-05: the first concept's review and the second's are overdue
+
+        opened = tutor.call("open")
+        self.assertEqual(opened["curriculum_upgrade"]["from"], {"id": "astrolabe-421", "version": 3})
+        self.assertEqual(opened["curriculum_upgrade"]["to"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
+        self.assertEqual(opened["curriculum_upgrade"]["concepts_kept"], 3)
+        self.assertNotIn("curriculum_upgrade", tutor.call("open"), "recorded once")
+        state = tutor.state()
+        self.assertEqual(state["curriculum"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
+        self.assertEqual(set(state["concepts"]), set(old["concepts"]), "no row lost")
+        for cid in (first, second):
+            for key, value in old["concepts"][cid].items():
+                self.assertEqual(state["concepts"][cid][key], value, (cid, key))
+        self.assertEqual(state["xp"]["total"], old["xp"]["total"])
+        self.assertEqual(state["learner"]["notes"], old["learner"]["notes"])
+
+        status = tutor.call("status")
+        self.assertEqual(status["learner"]["name"], "Pat")
+        self.assertEqual(status["settings"]["engine_profile"], profile)
+        self.assertIsNotNone(status["resume"])
+        plan = status["session"]
+        due = [item["id"] for item in plan["queue"] if item["kind"] in REVIEW_KINDS]
+        self.assertEqual(sorted(due), sorted([first, second]))
+        brief = tutor.call("brief", first, "--for", "review")
+        self.assertEqual([m["pattern"] for m in brief["mistakes"]], ["off_by_one"])
+
+        # And the learner carries on: both reviews, then the lesson already begun.
+        reviewed = tutor.review(first)
+        self.assertIs(reviewed["passed"], True)
+        self.assertEqual(tutor.row(first)["attempts"], 3)
+        self.assertEqual(len(tutor.row(first)["window"]), min(C.WINDOW, 15 + C.QUIZ_KINDS["review"][0]))
+        tutor.review(second)
+        plan = tutor.call("session")
+        self.assertEqual(plan["queue"][0]["id"], third)
+        self.assertEqual(plan["queue"][0]["kind"], "continue")
+        done = tutor.learn(third)
+        self.assertEqual(done["mastery"]["status_after"], "completed")
+        self.assertIs(tutor.call("rebuild")["identical"], True)
+        doctor = tutor.call("doctor")
+        self.assertIs(doctor["healthy"], True)
+        self.assertNotIn("unknown_concepts", doctor["home"])
+
+
+class CurriculumUpgrade(Scenario):
+    """The curriculum gains concepts and prerequisites while a learner is part-way through."""
+
+    def test_etta2(self):
+        self.upgrade("etta2")
+
+    def test_exact(self):
+        self.upgrade("exact")
+
+    def grown_curriculum(self, studied, started, untouched):
+        """A copy of the shipped data with two new concepts: one new prerequisite of a concept
+        the learner has studied and of one they have only started, and one more of a concept
+        they have not touched."""
+        data = os.path.join(self.tmp, "data")
+        shutil.copytree(_paths.DATA_DIR, data)
+        folder = os.path.join(data, "curriculum")
+        with open(os.path.join(folder, "index.json"), encoding="utf-8") as handle:
+            index = json.load(handle)
+        domain = index["concepts"][studied]["d"]
+        module = index["concepts"][studied]["mod"]
+        with open(os.path.join(folder, domain + ".json"), encoding="utf-8") as handle:
+            subject = json.load(handle)
+        new_ids = ["%s_upgrade_%d" % (domain[:3], n) for n in (1, 2)]
+        concepts = {}
+        for cid, entry in index["concepts"].items():
+            if cid == studied:
+                for new in new_ids:
+                    concepts[new] = {"d": domain, "mod": module, "t": "Upgrade concept " + new[-1], "tier": 1,
+                                     "pre": []}
+            entry = dict(entry)
+            if cid in (studied, started):
+                entry["pre"] = list(entry["pre"]) + [new_ids[0]]
+            if cid == untouched:
+                entry["pre"] = list(entry["pre"]) + [new_ids[1]]
+            concepts[cid] = entry
+        index["concepts"] = concepts
+        for module_record in subject["modules"]:
+            records = []
+            for record in module_record.get("concepts", []):
+                if record["id"] == studied:
+                    for new in new_ids:
+                        records.append({"id": new, "title": "Upgrade concept " + new[-1], "prerequisites": [],
+                                        "learning_objectives": ["State the new idea"],
+                                        "error_patterns": ["confuses_the_new_idea"], "difficulty_tier": 1})
+                record = dict(record)
+                if record["id"] in (studied, started, untouched):
+                    record["prerequisites"] = concepts[record["id"]]["pre"]
+                records.append(record)
+            module_record["concepts"] = records
+        with open(os.path.join(folder, "index.json"), "w", encoding="utf-8") as handle:
+            json.dump(index, handle)
+        with open(os.path.join(folder, domain + ".json"), "w", encoding="utf-8") as handle:
+            json.dump(subject, handle)
+        return folder, new_ids
+
+    def upgrade(self, profile):
+        # "Started" is quizzed (SPEC-2 2.3): one concept completed, one quizzed and not yet held,
+        # one not touched (locked behind the second).
+        tutor = self.begin("Upgrade-" + profile, profile)
+        studied = CUR.ids()[0]
+        started = next(cid for cid in CUR.dependents(studied) if CUR.prereqs(cid) == [studied])
+        untouched = next(cid for cid in CUR.dependents(started) if CUR.prereqs(cid) == [started])
+        tutor.learn(studied)
+        self.assertIs(tutor.learn(started, wrong=("q1", "q2", "q3", "q4", "q5", "q9"))["passed"], False)
+        tutor.day(1)
+        self.assertIn(untouched, CUR.dependents(started))
+        before = tutor.state()
+        statuses_before = session.statuses(before, CUR, tutor.clock.date(), profile)
+        self.assertEqual([statuses_before[cid]["status"] for cid in (studied, started, untouched)],
+                         ["completed", "in_progress", "locked"])
+
+        folder, new_ids = self.grown_curriculum(studied, started, untouched)
+        grown = curriculum.Curriculum(folder)
+        self.assertEqual(len(grown.ids()), len(CUR.ids()) + 2)
+        # Ship it: a new release of the skill reads the grown data. The learner's record says
+        # it was written against the previous release.
+        saved = curriculum._default
+        curriculum._default = grown
+        self.addCleanup(setattr, curriculum, "_default", saved)
+        path = os.path.join(tutor.home, "state.json")
+        with open(path, encoding="utf-8") as handle:
+            raw = json.load(handle)
+        raw["curriculum"] = {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION - 1}
+        raw.pop("checksum")
+        raw["checksum"] = store.checksum(raw)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(raw, handle)
+
+        status = tutor.call("status")
+        state = tutor.state()
+        self.assertEqual(set(state["concepts"]), set(before["concepts"]), "no row lost")
+        for cid, row in before["concepts"].items():
+            self.assertEqual(state["concepts"][cid], row, cid)
+        after = {cid: info["status"] for cid, info in session.statuses(state, grown, tutor.clock.date(),
+                                                                       profile).items()}
+        self.assertEqual([after[cid] for cid in (studied, started, new_ids[0], new_ids[1], untouched)],
+                         ["completed", "in_progress", "available", "available", "locked"],
+                         "started work never locks; what is new is open; untouched work waits")
+        self.assertEqual(status["standing"]["total"], len(grown.ids()))
+        self.assertTrue(all(cid in state["concepts"] or after[cid] != "in_progress" for cid in grown.ids()))
+
+        # The next committing command records the upgrade once, and the learner carries on:
+        # the relearn of the concept not yet held, then what the new curriculum added.
+        plan = tutor.call("session")
+        self.assertTrue(session.status(tutor.state(), grown, started, tutor.clock.date(), profile)["review_due"])
+        if profile == "etta2":
+            # (The exact profile plans the way the desktop app did, new concepts first.)
+            self.assertIn(started, [item["id"] for item in plan["queue"] if item["kind"] in REVIEW_KINDS])
+        self.assertIn(new_ids[0], [item["id"] for item in plan["queue"] if item["kind"] == "new"])
+        tutor.review(started)
+        events = []
+        for base, _, names in os.walk(os.path.join(tutor.home, "history")):
+            for name in names:
+                with open(os.path.join(base, name), encoding="utf-8") as handle:
+                    events += [json.loads(line) for line in handle]
+        upgrades = [event for event in events if event["type"] == "curriculum_upgrade"]
+        self.assertEqual(len(upgrades), 1)
+        self.assertEqual(tutor.state()["curriculum"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
+        done = tutor.learn(new_ids[0])
+        self.assertEqual(done["mastery"]["status_after"], "completed")
+        self.assertIn("Upgrade concept 1", done["say"])
+        outline = tutor.call("outline", CUR.domain(studied), "--module", CUR.meta(studied)["module"])
+        shown = [row["id"] for module in outline["modules"] for row in module["concepts"]]
+        self.assertLess(shown.index(new_ids[0]), shown.index(studied))
+        self.assertIs(tutor.call("rebuild")["identical"], True)
+        self.assertNotIn("unknown_concepts", tutor.call("doctor")["home"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -35,7 +35,10 @@
   "side": [
     {
       "probe": "precalc_001",
-      "min_rung": 3
+      "min_rung": 3,
+      "seed_modules": [
+        "alg_m12"
+      ]
     },
     {
       "probe": "trig_007",
