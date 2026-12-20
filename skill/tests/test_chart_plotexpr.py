@@ -1,0 +1,253 @@
+"""Tests for ettalib.plotexpr - the expression compiler behind function plots.
+
+The cases marked "app" are carried over from src/lib/plotExpr.test.ts.
+"""
+
+import ast
+import math
+import os
+import sys
+import unittest
+
+SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "etta-tutor", "scripts")
+sys.path.insert(0, os.path.normpath(SCRIPTS))
+
+from ettalib import plotexpr  # noqa: E402
+
+
+def at(expr, x):
+    return plotexpr.compile(expr)(x)
+
+
+class Rejects(unittest.TestCase):
+    def assert_rejected(self, *exprs):
+        for expr in exprs:
+            with self.subTest(expr=expr[:40]):
+                with self.assertRaises(ValueError):
+                    plotexpr.compile(expr)
+
+
+class PrecedenceTests(unittest.TestCase):
+    """app: precedence & associativity"""
+
+    def test_power_binds_tighter_than_leading_minus(self):
+        self.assertEqual(at("-x^2", 3), -9)
+        self.assertEqual(at("-x^2", -3), -9)
+        self.assertEqual(at("-3^2", 0), -9)
+
+    def test_bracketed_negative_base(self):
+        self.assertEqual(at("(-3)^2", 0), 9)
+
+    def test_power_is_right_associative(self):
+        self.assertEqual(at("2^3^2", 0), 512)
+
+    def test_times_and_divide_before_plus_and_minus(self):
+        self.assertEqual(at("2+3*4", 0), 14)
+        self.assertEqual(at("10-6/2", 0), 7)
+
+    def test_negative_exponent(self):
+        self.assertEqual(at("2^-2", 0), 0.25)
+
+    def test_sign_chains(self):
+        self.assertEqual(at("---x", 2), -2)
+        self.assertEqual(at("+x", 2), 2)
+        self.assertEqual(at("x--x", 2), 4)
+
+
+class FunctionsAndNumbersTests(unittest.TestCase):
+    """app: functions, constants, numbers"""
+
+    def test_variable_and_arithmetic(self):
+        self.assertEqual(at("x+1", 4), 5)
+
+    def test_function_allowlist(self):
+        self.assertEqual(at("sin(x)", 0), 0)
+        self.assertEqual(at("cos(x)", 0), 1)
+        self.assertEqual(at("sqrt(x)", 9), 3)
+        self.assertEqual(at("abs(x)", -5), 5)
+        self.assertEqual(at("exp(x)", 0), 1)
+        self.assertEqual(at("floor(x)", 2.7), 2)
+        self.assertEqual(at("ceil(x)", 2.1), 3)
+        self.assertEqual(at("round(x)", 2.5), 3)
+
+    def test_every_listed_function_compiles(self):
+        names = "sin cos tan asin acos atan sinh cosh tanh exp ln log log10 log2 sqrt abs floor ceil round".split()
+        self.assertEqual(sorted(names), sorted(plotexpr.FUNCS))
+        for name in names:
+            self.assertTrue(math.isfinite(at("%s(x)" % name, 0.5)), name)
+
+    def test_logarithms(self):
+        self.assertAlmostEqual(at("ln(e)", 0), 1, places=12)
+        self.assertAlmostEqual(at("log10(x)", 1000), 3, places=12)
+        self.assertAlmostEqual(at("log2(x)", 8), 3, places=12)
+        self.assertAlmostEqual(at("log(x)", 100), 2, places=12)   # bare log is base 10
+
+    def test_constants(self):
+        self.assertAlmostEqual(at("pi", 0), math.pi, places=12)
+        self.assertAlmostEqual(at("e", 0), math.e, places=12)
+        self.assertAlmostEqual(at("sin(pi)", 0), 0, places=12)
+        self.assertAlmostEqual(at("e^x", 2), math.e ** 2, places=12)
+
+    def test_decimals_and_scientific_notation(self):
+        self.assertEqual(at("1.5", 0), 1.5)
+        self.assertAlmostEqual(at("1.5e-3", 0), 0.0015, places=12)
+        self.assertEqual(at("2e3", 0), 2000)
+        self.assertEqual(at(".5+x", 0), 0.5)
+        self.assertAlmostEqual(at("2e", 0), 2 * math.e, places=12)   # no digits after e: the constant
+
+    def test_javascript_rounding(self):
+        self.assertEqual(at("round(x)", -2.5), -2)
+        self.assertEqual(at("round(x)", -0.5), 0)
+        self.assertEqual(at("round(x)", 0.49999999999999994), 0)
+
+    def test_accepts_integer_x(self):
+        self.assertEqual(at("x/2", 3), 1.5)
+
+
+class ImplicitMultiplicationTests(Rejects):
+    """app: implicit multiplication (only the two allowed forms)"""
+
+    def test_number_then_operand(self):
+        self.assertEqual(at("2x", 3), 6)
+        self.assertEqual(at("2sin(x)", 0), 0)
+        self.assertEqual(at("2(x+1)", 3), 8)
+        self.assertAlmostEqual(at("2pi", 0), 2 * math.pi, places=12)
+
+    def test_closing_bracket_then_operand(self):
+        self.assertEqual(at("(x+1)(x-1)", 3), 8)
+        self.assertEqual(at("(x+1)2", 3), 8)
+        self.assertEqual(at("(x+1)x", 3), 12)
+
+    def test_adjacent_letters_are_one_name(self):
+        self.assert_rejected("xy", "pix", "x y", "x(x+1)", "x2")
+
+
+class TotalityTests(unittest.TestCase):
+    """app: domain errors give non-finite values, never an exception"""
+
+    def test_division_by_zero(self):
+        fn = plotexpr.compile("1/x")
+        self.assertEqual(fn(0), math.inf)
+        self.assertEqual(fn(2), 0.5)
+        self.assertEqual(at("-1/x", 0), -math.inf)
+        self.assertTrue(math.isnan(at("x/x", 0)))
+
+    def test_square_root_and_logs_outside_their_domain(self):
+        self.assertTrue(math.isnan(at("sqrt(x)", -4)))
+        self.assertTrue(math.isnan(at("ln(x)", -1)))
+        self.assertEqual(at("ln(x)", 0), -math.inf)
+        self.assertEqual(at("log(x)", 0), -math.inf)
+        self.assertTrue(math.isnan(at("asin(x)", 2)))
+
+    def test_tan_at_its_pole_does_not_raise(self):
+        at("tan(x)", math.pi / 2)
+
+    def test_powers(self):
+        self.assertTrue(math.isnan(at("(-8)^(1/3)", 0)))   # no real value, as in JavaScript
+        self.assertEqual(at("x^-1", 0), math.inf)
+        self.assertEqual(at("x^0", 0), 1)
+        self.assertEqual(at("10^400", 0), math.inf)
+        self.assertEqual(at("(-10)^401", 0), -math.inf)
+        self.assertTrue(math.isnan(at("1^(1/x)", 0)))      # JavaScript: 1^Infinity is NaN
+
+    def test_overflow(self):
+        self.assertEqual(at("exp(x)", 1000), math.inf)
+        self.assertEqual(at("sinh(x)", -1000), -math.inf)
+        self.assertEqual(at("cosh(x)", 1000), math.inf)
+
+    def test_never_raises_for_awkward_inputs(self):
+        exprs = ["1/x", "ln(x)", "sqrt(x)", "tan(x)", "x^x", "x^0.5", "exp(x^2)", "sin(1/x)", "floor(1/x)",
+                 "round(x/0)", "ceil(ln(x))", "asin(x)+acos(x)", "sinh(x)/cosh(x)", "log2(x)^x", "abs(x)^-x",
+                 "(x-1)/(x-1)", "10^x", "(-x)^x", "atan(1/x)", "tanh(1/x)"]
+        xs = [0, -0.0, 1, -1, 0.5, 1e-300, 1e308, -1e308, math.inf, -math.inf, math.nan]
+        for expr in exprs:
+            fn = plotexpr.compile(expr)
+            for x in xs:
+                with self.subTest(expr=expr, x=x):
+                    self.assertIsInstance(fn(x), float)
+
+
+class ParseFailureTests(Rejects):
+    """app: parse failures (the app returns null; here ValueError)"""
+
+    def test_unknown_function(self):
+        self.assert_rejected("foo(x)", "sec(x)", "Sin(x)")
+
+    def test_syntax_errors(self):
+        self.assert_rejected("", "   ", "x+", "(x+1", "x)", "*x", "2 3", "$#@", "()", "sin()", "1.2.3", "x**2")
+
+    def test_function_name_without_brackets(self):
+        self.assert_rejected("sin", "sin x")
+
+    def test_only_the_variable_x(self):
+        self.assert_rejected("y", "t+1", "X")
+
+    def test_number_too_large(self):
+        self.assert_rejected("1e999")
+
+    def test_not_text(self):
+        for bad in (None, 3, ["x"], b"x"):
+            with self.assertRaises(ValueError):
+                plotexpr.compile(bad)
+
+    def test_message_names_the_problem(self):
+        with self.assertRaises(ValueError) as caught:
+            plotexpr.compile("2*sec(x)")
+        self.assertIn("sec", str(caught.exception))
+
+
+class SafetyBoundTests(Rejects):
+    """app: safety bounds"""
+
+    def test_limits_match_the_app(self):
+        self.assertEqual((plotexpr.SRC_MAX, plotexpr.TOKEN_MAX, plotexpr.DEPTH_MAX), (256, 512, 32))
+
+    def test_source_longer_than_the_cap(self):
+        self.assert_rejected("x" * 10000, "1+" * 256, "(" * 10000)
+        self.assertEqual(at("1+" * 127 + "1", 0), 128)   # 255 characters: allowed
+
+    def test_deep_nesting(self):
+        deep = "(" * 60 + "x" + ")" * 60
+        self.assertLess(len(deep), plotexpr.SRC_MAX)
+        self.assert_rejected(deep)
+
+    def test_bracket_depth_matches_the_app(self):
+        # The app counts five levels per bracket, so five nested brackets fit and six do not.
+        self.assertEqual(at("(((((x)))))", 7), 7)
+        self.assertEqual(at("sin(cos(tan(abs(sqrt(x)))))", 0), math.sin(1))
+        self.assert_rejected("((((((x))))))", "sin(cos(tan(abs(sqrt(ln(x))))))")
+
+    def test_sign_chain_is_bounded(self):
+        self.assert_rejected("-" * 100 + "x")
+        self.assertEqual(at("-" * 27 + "x", 2), -2)
+        self.assert_rejected("-" * 28 + "x")
+
+    def test_power_chain_is_bounded(self):
+        self.assert_rejected("^".join(["2"] * 100))
+        self.assertEqual(at("^".join(["1"] * 14), 0), 1)
+        self.assert_rejected("^".join(["1"] * 15))
+
+
+class NoDynamicCodeTests(Rejects):
+    """app: prototype-pollution names and the no-eval gate, in their Python form"""
+
+    def test_python_internals_cannot_be_named(self):
+        self.assert_rejected("__import__(x)", "__class__", "eval(x)", "exec(x)", "open(x)", "os(x)",
+                             "x.real", "x[0]", "lambda", "constructor(x)", "__proto__(x)")
+
+    def test_module_never_evaluates_text_as_code(self):
+        with open(plotexpr.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+        self.assertFalse(names & {"eval", "exec", "__import__", "getattr", "globals", "locals"})
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                imported.add(node.module)
+        self.assertEqual(imported, {"math"})
+
+
+if __name__ == "__main__":
+    unittest.main()

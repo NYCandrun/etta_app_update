@@ -1,0 +1,45 @@
+{
+  "ladder": [
+    {
+      "probe": "alg_010",
+      "seed_modules": [
+        "alg_m01",
+        "alg_m02"
+      ]
+    },
+    {
+      "probe": "alg_025",
+      "seed_modules": [
+        "alg_m03",
+        "alg_m04",
+        "alg_m05"
+      ]
+    },
+    {
+      "probe": "alg_042",
+      "seed_modules": [
+        "alg_m06",
+        "alg_m07",
+        "alg_m08",
+        "alg_m09"
+      ]
+    },
+    {
+      "probe": "alg_051",
+      "seed_modules": [
+        "alg_m10",
+        "alg_m11"
+      ]
+    }
+  ],
+  "side": [
+    {
+      "probe": "precalc_001",
+      "min_rung": 3
+    },
+    {
+      "probe": "trig_007",
+      "min_rung": 2
+    }
+  ]
+}

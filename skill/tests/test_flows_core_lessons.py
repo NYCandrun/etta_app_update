@@ -1,0 +1,315 @@
+"""lessons.py: lesson start / done bookkeeping and tutor notes, on a real home."""
+
+import copy
+import os
+import unittest
+from datetime import timedelta
+
+from test_flows_core_support import CUR, HomeCase, NOW, TODAY, days_from_today, quizzed, seeded
+
+from ettalib import constants as C
+from ettalib import lessons, session, store
+from ettalib.errors import EttaError
+
+OPEN = "alg_001"        # no prerequisites: open to a brand-new learner
+LOCKED = "alg_002"      # needs alg_001
+
+
+class LessonStartTests(HomeCase):
+    def test_start_marks_the_lesson_and_saves_it(self):
+        state = self.new_state()
+        out = lessons.start(self.home, state, CUR, OPEN, NOW)
+        self.assertEqual(out["concept"], {"id": OPEN, "title": "Real Number System"})
+        self.assertEqual(out["dirty"], ["history/2026-12/2026-12-21.jsonl", "state.json"])
+        self.assertEqual(self.reload()["concepts"][OPEN], {"lesson_started": "2026-12-21"})
+        last = self.events()[-1]
+        self.assertEqual((last["type"], last["payload"]), ("lesson_start", {"concept": OPEN}))
+
+    def test_started_date_is_set_the_first_time_only(self):
+        state = self.new_state()
+        lessons.start(self.home, state, CUR, OPEN, NOW)
+        lessons.start(self.home, state, CUR, OPEN, NOW + timedelta(days=3))
+        self.assertEqual(self.reload()["concepts"][OPEN]["lesson_started"], "2026-12-21")
+        self.assertEqual([e["type"] for e in self.events()][-2:], ["lesson_start", "lesson_start"])
+
+    def test_a_started_lesson_shows_as_in_progress_and_is_offered_first(self):
+        state = self.new_state()
+        self.assertEqual(session.status(state, CUR, OPEN, TODAY)["status"], "available")
+        lessons.start(self.home, state, CUR, OPEN, NOW)
+        self.assertEqual(session.status(state, CUR, OPEN, TODAY)["status"], "in_progress")
+        first = session.build(state, CUR, TODAY)["queue"][0]
+        self.assertEqual((first["id"], first["kind"]), (OPEN, "continue"))
+
+    def test_locked_concept_is_refused_and_nothing_is_saved(self):
+        state = self.new_state()
+        before = copy.deepcopy(state["concepts"])
+        seq = state["seq"]
+        with self.assertRaises(EttaError) as caught:
+            lessons.start(self.home, state, CUR, LOCKED, NOW)
+        error = caught.exception
+        self.assertEqual(error.code, "E_LOCKED")
+        self.assertIn("Real Number System", error.message)     # the prerequisite, by title
+        self.assertIn("testout", error.fix)
+        self.assertEqual(state["concepts"], before)
+        self.assertEqual(self.reload()["seq"], seq)
+
+    def test_concept_opens_once_its_prerequisite_is_held(self):
+        state = self.new_state()
+        quizzed(state, OPEN, mastery=0.9)
+        out = lessons.start(self.home, state, CUR, LOCKED, NOW)
+        self.assertEqual(out["concept"]["id"], LOCKED)
+
+    def test_placed_prerequisite_also_opens_it(self):
+        state = self.new_state()
+        seeded(state, OPEN)
+        lessons.start(self.home, state, CUR, LOCKED, NOW)
+        self.assertEqual(state["concepts"][LOCKED]["lesson_started"], "2026-12-21")
+
+    def test_unknown_concept(self):
+        state = self.new_state()
+        with self.assertRaises(EttaError) as caught:
+            lessons.start(self.home, state, CUR, "alg_999", NOW)
+        self.assertEqual(caught.exception.code, "E_UNKNOWN_CONCEPT")
+
+
+class LessonDoneTests(HomeCase):
+    def test_xp_is_given_exactly_once_across_repeated_calls(self):
+        state = self.new_state()
+        lessons.start(self.home, state, CUR, OPEN, NOW)
+        first = lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(minutes=10))
+        self.assertEqual(first["xp"], [{"amount": C.LESSON_XP, "reason": "lesson:" + OPEN}])
+        self.assertEqual(state["xp"]["total"], C.LESSON_XP)
+
+        again = lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(minutes=11))
+        self.assertEqual(again["xp"], [])
+        # ... also from a fresh load (a new script run), and on a later day
+        state = self.reload()
+        later = lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(days=2))
+        self.assertEqual(later["xp"], [])
+        lessons.start(self.home, state, CUR, OPEN, NOW + timedelta(days=2, minutes=1))
+        lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(days=2, minutes=5))
+
+        saved = self.reload()
+        self.assertEqual(saved["xp"]["total"], C.LESSON_XP)
+        self.assertEqual(saved["concepts"][OPEN]["awards"], "l")
+        self.assertEqual([e["payload"]["xp"] for e in self.events() if e["type"] == "lesson_done"],
+                         [C.LESSON_XP, 0, 0, 0])
+
+    def test_done_records_dates_and_touches_the_streak(self):
+        state = self.new_state()
+        lessons.start(self.home, state, CUR, OPEN, NOW)
+        out = lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(minutes=10))
+        self.assertEqual(out["concept"], {"id": OPEN, "title": "Real Number System"})
+        self.assertIsNone(out["notes_path"])
+        self.assertEqual(out["dirty"], ["history/2026-12/2026-12-21.jsonl", "state.json"])
+        self.assertNotIn("level", out)
+        saved = self.reload()
+        self.assertEqual(saved["concepts"][OPEN],
+                         {"lesson_started": "2026-12-21", "lesson_done": "2026-12-21", "awards": "l"})
+        self.assertEqual(saved["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21"})
+        self.assertFalse(os.path.exists(os.path.join(self.home, "lessons")))
+
+        # the next day the streak grows and lesson_done moves to the latest lesson
+        lessons.done(self.home, saved, CUR, OPEN, NOW + timedelta(days=1))
+        saved = self.reload()
+        self.assertEqual(saved["streak"]["current"], 2)
+        self.assertEqual(saved["concepts"][OPEN]["lesson_done"], "2026-12-22")
+        self.assertEqual(saved["concepts"][OPEN]["lesson_started"], "2026-12-21")
+
+    def test_done_never_touches_mastery_or_the_schedule(self):
+        state = self.new_state()
+        quizzed(state, OPEN, mastery=0.5, attempts=2, due_in=1)
+        before = store.row(state, OPEN)
+        lessons.done(self.home, state, CUR, OPEN, NOW)
+        after = store.row(state, OPEN)
+        for key in ("mastery", "ease", "interval", "due", "attempts", "streak", "window",
+                    "last_attempt", "last_correct", "mistakes"):
+            self.assertEqual(after[key], before[key], key)
+
+    def test_notes_file_is_written_with_a_header(self):
+        state = self.new_state()
+        lessons.start(self.home, state, CUR, OPEN, NOW)
+        notes = "## Key idea\n\nEvery integer is a rational number.\n\n- naturals \u2282 integers\n"
+        out = lessons.done(self.home, state, CUR, OPEN, NOW, notes_text=notes)
+        path = "lessons/algebra/alg_001-real-number-system.md"
+        self.assertEqual(out["notes_path"], path)
+        self.assertEqual(out["dirty"], ["history/2026-12/2026-12-21.jsonl", "state.json", path])
+
+        text = self.read(path)
+        lines = text.split("\n")
+        self.assertEqual(lines[0], "# Real Number System")
+        self.assertIn("Algebra", lines[2])
+        self.assertIn("Numbers and Operations", lines[2])      # the module
+        self.assertIn("alg_001", lines[2])
+        self.assertIn("2026-12-21", lines[2])
+        objectives = CUR.concept(OPEN)["learning_objectives"]
+        self.assertTrue(objectives)
+        for objective in objectives:
+            self.assertIn("- " + objective, lines)
+        header, body = text.split("\n---\n", 1)
+        self.assertNotIn("Key idea", header)
+        self.assertEqual(body.strip(), notes.strip())
+        self.assertTrue(text.endswith("\n"))
+
+    def test_notes_file_is_replaced_by_a_later_lesson(self):
+        state = self.new_state()
+        lessons.done(self.home, state, CUR, OPEN, NOW, notes_text="first version")
+        out = lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(days=1), notes_text="second version")
+        text = self.read(out["notes_path"])
+        self.assertIn("second version", text)
+        self.assertNotIn("first version", text)
+        self.assertIn("2026-12-22", text)
+        self.assertEqual(os.listdir(os.path.join(self.home, "lessons", "algebra")),
+                         ["alg_001-real-number-system.md"])
+
+    def test_blank_notes_write_no_file(self):
+        state = self.new_state()
+        out = lessons.done(self.home, state, CUR, OPEN, NOW, notes_text="  \n ")
+        self.assertIsNone(out["notes_path"])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "lessons")))
+
+    def test_explain_info_is_stored_when_rungs_were_used(self):
+        state = self.new_state()
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=2, worked="analogy")
+        self.assertEqual(self.reload()["concepts"][OPEN]["explain"], {"rungs": 2, "worked": "analogy"})
+        event = self.events()[-1]
+        self.assertEqual((event["payload"]["rungs"], event["payload"]["worked"]), (2, "analogy"))
+
+    def test_no_explain_info_without_rungs(self):
+        state = self.new_state()
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=0, worked="analogy")
+        self.assertNotIn("explain", self.reload()["concepts"][OPEN])
+
+    def test_later_lesson_updates_rungs_and_keeps_the_strategy_unless_a_new_one_is_given(self):
+        state = self.new_state()
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=3, worked="analogy")
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=1)
+        self.assertEqual(state["concepts"][OPEN]["explain"], {"rungs": 1, "worked": "analogy"})
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=0)
+        self.assertEqual(state["concepts"][OPEN]["explain"], {"rungs": 1, "worked": "analogy"})
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=2, worked="scaffold")
+        self.assertEqual(self.reload()["concepts"][OPEN]["explain"], {"rungs": 2, "worked": "scaffold"})
+
+    def test_explain_values_are_bounded(self):
+        state = self.new_state()
+        lessons.done(self.home, state, CUR, OPEN, NOW, rungs=500, worked="  Worked   EXAMPLE " + "x" * 200)
+        explain = state["concepts"][OPEN]["explain"]
+        self.assertEqual(explain["rungs"], lessons.EXPLAIN_RUNGS_MAX)
+        self.assertTrue(explain["worked"].startswith("worked example x"))
+        self.assertEqual(len(explain["worked"]), lessons.STRATEGY_MAX_CHARS)
+        self.assertTrue(explain["worked"].endswith(lessons.ELLIPSIS))
+
+        lessons.done(self.home, state, CUR, "alg_001", NOW, rungs=-4, worked="x")
+        self.assertEqual(state["concepts"][OPEN]["explain"]["rungs"], lessons.EXPLAIN_RUNGS_MAX,
+                         "a negative count is treated as none, so nothing changes")
+
+    def test_done_without_start_marks_both(self):
+        state = self.new_state()
+        lessons.done(self.home, state, CUR, OPEN, NOW)
+        row = self.reload()["concepts"][OPEN]
+        self.assertEqual((row["lesson_started"], row["lesson_done"]), ("2026-12-21", "2026-12-21"))
+
+    def test_done_on_a_locked_concept_is_refused_with_no_xp(self):
+        state = self.new_state()
+        seq = state["seq"]
+        with self.assertRaises(EttaError) as caught:
+            lessons.done(self.home, state, CUR, LOCKED, NOW, notes_text="should not be written")
+        self.assertEqual(caught.exception.code, "E_LOCKED")
+        saved = self.reload()
+        self.assertEqual((saved["seq"], saved["xp"]["total"], saved["concepts"]), (seq, 0, {}))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "lessons")))
+
+    def test_level_is_reported_only_when_it_changes(self):
+        state = self.new_state()
+        state["xp"]["total"] = C.LEVEL_STEP - C.LESSON_XP
+        out = lessons.done(self.home, state, CUR, OPEN, NOW)
+        self.assertEqual(out["level"]["level"], 2)
+        self.assertEqual(out["level"]["title"], C.LEVEL_TITLES[1])
+        self.assertNotIn("level", lessons.done(self.home, state, CUR, OPEN, NOW))
+
+    def test_lesson_time_is_credited_between_start_and_done(self):
+        state = self.new_state()
+        lessons.start(self.home, state, CUR, OPEN, NOW)
+        lessons.done(self.home, state, CUR, OPEN, NOW + timedelta(minutes=9))
+        self.assertEqual(store.minutes_on(self.reload(), "2026-12-21"), 9)
+
+
+class AddNoteTests(HomeCase):
+    def test_note_is_stored_newest_first_with_its_date(self):
+        state = self.new_state()
+        lessons.add_note(self.home, state, "Prefers worked examples before theory", NOW)
+        out = lessons.add_note(self.home, state, "Works in short evening sessions", NOW + timedelta(days=1))
+        self.assertEqual(out["note"], {"date": "2026-12-22", "text": "Works in short evening sessions"})
+        self.assertEqual(out["notes"], 2)
+        self.assertEqual(out["dirty"], ["history/2026-12/2026-12-22.jsonl", "state.json"])
+        self.assertEqual(self.reload()["learner"]["notes"], [
+            {"date": "2026-12-22", "text": "Works in short evening sessions"},
+            {"date": "2026-12-21", "text": "Prefers worked examples before theory"},
+        ])
+        last = self.events()[-1]
+        self.assertEqual((last["type"], last["payload"]), ("note", {"text": "Works in short evening sessions"}))
+
+    def test_only_the_newest_notes_are_kept(self):
+        state = self.new_state()
+        for n in range(C.NOTES_KEPT + 3):
+            out = lessons.add_note(self.home, state, "observation %d" % n, NOW)
+        self.assertEqual(out["notes"], C.NOTES_KEPT)
+        texts = [note["text"] for note in self.reload()["learner"]["notes"]]
+        self.assertEqual(len(texts), C.NOTES_KEPT)
+        self.assertEqual(texts[0], "observation %d" % (C.NOTES_KEPT + 2))
+        self.assertEqual(texts[-1], "observation 3")
+
+    def test_long_note_is_cut_with_an_ellipsis(self):
+        state = self.new_state()
+        exactly = "a" * C.NOTE_MAX_CHARS
+        self.assertEqual(lessons.add_note(self.home, state, exactly, NOW)["note"]["text"], exactly)
+        out = lessons.add_note(self.home, state, "b" * (C.NOTE_MAX_CHARS + 1), NOW)
+        text = out["note"]["text"]
+        self.assertEqual(len(text), C.NOTE_MAX_CHARS)
+        self.assertEqual(text, "b" * (C.NOTE_MAX_CHARS - 1) + "\u2026")
+
+    def test_whitespace_is_collapsed_to_one_line(self):
+        state = self.new_state()
+        out = lessons.add_note(self.home, state, "  mixes up\n\n sine   and\tcosine  ", NOW)
+        self.assertEqual(out["note"]["text"], "mixes up sine and cosine")
+
+    def test_empty_note_is_refused(self):
+        state = self.new_state()
+        seq = state["seq"]
+        for text in ("", "   \n\t ", None):
+            with self.assertRaises(EttaError) as caught:
+                lessons.add_note(self.home, state, text, NOW)
+            self.assertEqual(caught.exception.code, "E_EMPTY_NOTE")
+            self.assertTrue(caught.exception.fix)
+        self.assertEqual(self.reload()["seq"], seq)
+        self.assertEqual(self.reload()["learner"]["notes"], [])
+
+    def test_repeating_a_note_moves_it_to_the_top(self):
+        state = self.new_state()
+        lessons.add_note(self.home, state, "likes astronomy examples", NOW)
+        lessons.add_note(self.home, state, "rushes sign changes", NOW)
+        out = lessons.add_note(self.home, state, "likes astronomy examples", NOW + timedelta(days=5))
+        self.assertEqual(out["notes"], 2)
+        self.assertEqual(state["learner"]["notes"], [
+            {"date": "2026-12-26", "text": "likes astronomy examples"},
+            {"date": "2026-12-21", "text": "rushes sign changes"},
+        ])
+
+    def test_notes_do_not_touch_xp_or_streak(self):
+        state = self.new_state()
+        lessons.add_note(self.home, state, "anything", NOW)
+        saved = self.reload()
+        self.assertEqual(saved["xp"]["total"], 0)
+        self.assertIsNone(saved["streak"]["last_active"])
+
+
+class ClipTests(unittest.TestCase):
+    def test_clip(self):
+        self.assertEqual(lessons.clip("short", 10), "short")
+        self.assertEqual(lessons.clip("exactly10!", 10), "exactly10!")
+        self.assertEqual(lessons.clip("one two three", 8), "one two\u2026")
+        self.assertEqual(lessons.clip("one two three", 9), "one two\u2026")   # no space before the ellipsis
+
+
+if __name__ == "__main__":
+    unittest.main()

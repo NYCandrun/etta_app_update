@@ -1,0 +1,5 @@
+---
+description: Browse, start or submit an Etta project
+---
+
+Use the etta-tutor skill for projects. If I typed a project name or id after the command, open that project: write its brief into my folder and walk me through it, or if I say I have finished, review what I submitted and record the result. Otherwise list the projects that are available to me now and the nearest locked ones with what they still need.

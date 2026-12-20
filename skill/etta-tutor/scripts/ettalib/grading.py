@@ -1,0 +1,241 @@
+"""Turns a learner's answers into verdicts.
+
+Port of the desktop app's `grading/mod.rs`, in two steps:
+
+1. `grade_objective` checks multiple-choice and fill-in-the-blank answers
+   against the answer key. A typed answer the checker cannot read comes back
+   "uncertain" rather than wrong.
+2. `apply_judgement` merges in the tutor's judgement: a score for free
+   responses, a decision on "uncertain" answers, and (only in the learner's
+   favour) an override when the key was wrong or the answer was equivalent.
+
+Correctness always comes from the canonical question, never from the caller.
+"""
+
+import math
+
+from . import constants, mathq
+from .errors import EttaError
+
+BLANK = "(blank)"
+OVERRIDE_BASES = ("key_error", "equivalent_answer")
+
+
+# --- step 1: the answer key --------------------------------------------------
+
+def grade_objective(question, answer):
+    """Grade one answer against the key.
+
+    Returns {"verdict", "score", "correct_answer", "learner_answer",
+    "misconception"}. A free response returns None (the tutor scores it),
+    unless it was left blank, which is simply incorrect.
+    """
+    text = "" if answer is None else str(answer).strip()
+    kind = question.get("type")
+    if kind == "multiple_choice":
+        result = _grade_multiple_choice(question, text)
+    elif kind == "fill_in_blank":
+        result = _grade_fill_in_blank(question, text)
+    elif text:
+        return None
+    else:
+        result = _result("incorrect", None, text)
+    if not text:
+        result["learner_answer"] = BLANK
+    return result
+
+
+def _result(verdict, correct_answer, learner_answer, misconception=None):
+    score = {"correct": 1.0, "incorrect": 0.0}.get(verdict)  # None while uncertain
+    return {
+        "verdict": verdict,
+        "score": score,
+        "correct_answer": correct_answer,
+        "learner_answer": learner_answer,
+        "misconception": misconception,
+    }
+
+
+def _grade_multiple_choice(question, text):
+    options = question.get("options") or []
+    correct = next((option for option in options if option.get("isCorrect")), None)
+    chosen = _chosen_option(options, text)
+    is_correct = chosen is not None and chosen is correct
+    misconception = None
+    if chosen is not None and not is_correct:
+        misconception = chosen.get("misconception")
+    return _result(
+        "correct" if is_correct else "incorrect",
+        # The option's TEXT, not its id: reviews show the human-readable answer.
+        correct["text"] if correct else None,
+        chosen["text"] if chosen else text,
+        misconception,
+    )
+
+
+def _chosen_option(options, text):
+    """The option the learner meant: its id ("b", "B", "(b)", "b)", "B.") or,
+    failing that, its exact text. Ids win when both could match."""
+    if not text:
+        return None
+    typed = text.lower()
+    bare = typed.lstrip("(").rstrip(").:").strip()
+    for candidate in (typed, bare):
+        for option in options:
+            if candidate and str(option.get("id", "")).lower() == candidate:
+                return option
+    for option in options:
+        if _fold(option.get("text", "")) == _fold(text):
+            return option
+    return None
+
+
+def _fold(text):
+    return " ".join(str(text).split()).lower()
+
+
+def _grade_fill_in_blank(question, text):
+    blanks = question.get("blanks") or []
+    verdict = mathq.compare(text, blanks)
+    misconception = None
+    if text and verdict != "correct":
+        for wrong in question.get("common_wrong") or []:
+            if mathq.compare(text, [wrong.get("answer", "")]) == "correct":
+                misconception = wrong.get("misconception")
+                break
+    return _result(verdict, " or ".join(blanks) or None, text, misconception)
+
+
+def explanation_feedback(question):
+    """The question's explanation, or None when it is empty. Only safe to show
+    after grading: it usually spells out the answer."""
+    return _clean(question.get("explanation"))
+
+
+# --- step 2: the tutor's judgement -------------------------------------------
+
+def judgement_problem(question, objective, judgement):
+    """Why `judgement` cannot settle this question, or None when it can.
+
+    A free response needs {"score": 0..1}; an "uncertain" fill-in-the-blank
+    needs {"verdict": "correct" | "incorrect"}. Everything else is already
+    settled by the key.
+    """
+    judgement = judgement if isinstance(judgement, dict) else {}
+    qid = question.get("id", "?")
+    if objective is None:
+        if _usable_score(judgement.get("score")):
+            return None
+        return '%s is a free response and needs {"score": a number from 0 to 1}' % qid
+    if objective.get("verdict") == "uncertain":
+        if _adjudicated_verdict(judgement) is not None:
+            return None
+        return ('%s could not be checked automatically and needs '
+                '{"verdict": "correct" or "incorrect"}' % qid)
+    return None
+
+
+def apply_judgement(question, objective, judgement):
+    """Final result for one question: {"verdict", "score", "feedback",
+    "pattern", "note", "overridden"}.
+
+    `objective` is what `grade_objective` returned (None for a free response).
+    """
+    judgement = judgement if isinstance(judgement, dict) else {}
+    missing = judgement_problem(question, objective, judgement)
+    if missing:
+        raise EttaError("E_MISSING_JUDGEMENT", missing,
+                        "Add a judgement for this question and call quiz record again.")
+
+    overridden = False
+    if objective is None:
+        score = min(1.0, max(0.0, float(judgement["score"])))
+        verdict = "correct" if score >= constants.FREE_RESPONSE_PASS else "incorrect"
+    elif objective["verdict"] == "uncertain":
+        verdict = _adjudicated_verdict(judgement)
+        score = 1.0 if verdict == "correct" else 0.0
+    else:
+        verdict, score = objective["verdict"], objective["score"]
+        if _override_to_correct(question, objective, judgement):
+            verdict, score, overridden = "correct", 1.0, True
+
+    pattern = note = None
+    if verdict == "incorrect":
+        pattern = (sanitize_pattern(judgement.get("error_pattern"))
+                   or sanitize_pattern((objective or {}).get("misconception")))
+        note = _clean(judgement.get("note"), one_line=True)
+    return {
+        "verdict": verdict,
+        "score": score,
+        "feedback": _clean(judgement.get("feedback")),
+        "pattern": pattern,
+        "note": note,
+        "overridden": overridden,
+    }
+
+
+def _usable_score(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return not math.isnan(value)
+
+
+def _adjudicated_verdict(judgement):
+    """The tutor's decision on an uncertain answer. {"override": "correct"} is
+    read as the same decision, since nothing was decided yet to override."""
+    for key in ("verdict", "override"):
+        if judgement.get(key) in ("correct", "incorrect"):
+            return judgement[key]
+    return None
+
+
+def _override_to_correct(question, objective, judgement):
+    """True when the tutor validly overrides a keyed "incorrect" to "correct".
+
+    Overrides only ever help the learner: an answer the key marked correct
+    stays correct, so a wrong key can never cost the learner a mark.
+    """
+    qid = question.get("id", "?")
+    override = judgement.get("override")
+    fix = ('To change a keyed verdict use {"override": "correct", "basis": "key_error" or '
+           '"equivalent_answer"}; otherwise remove "override"/"verdict" from this judgement.')
+    if objective["verdict"] == "correct":
+        if "incorrect" in (override, judgement.get("verdict")):
+            raise EttaError(
+                "E_BAD_JUDGEMENT",
+                "%s matched the answer key; a correct answer cannot be overridden to incorrect." % qid,
+                "Remove the override for this question and call quiz record again.")
+        return False
+    if override is None:
+        if judgement.get("verdict") == "correct":
+            raise EttaError(
+                "E_BAD_JUDGEMENT",
+                '%s was marked incorrect by the answer key; "verdict" alone cannot change that.' % qid,
+                fix)
+        return False
+    if override == "incorrect":
+        return False
+    if override != "correct" or judgement.get("basis") not in OVERRIDE_BASES:
+        raise EttaError(
+            "E_BAD_JUDGEMENT",
+            "%s has an override without a valid basis." % qid,
+            fix)
+    return True
+
+
+def sanitize_pattern(text):
+    """A stored error-pattern label: no < > or backticks, single spaces, capped
+    in length. These labels are fed back into later lessons, so anything that
+    looks like markup is dropped. Empty -> None."""
+    if not isinstance(text, str):
+        return None
+    kept = "".join(ch for ch in text if ch not in "<>`")
+    collapsed = " ".join(kept.split())
+    return collapsed[:constants.ERROR_PATTERN_MAX_CHARS] or None
+
+
+def _clean(text, one_line=False):
+    if not isinstance(text, str):
+        return None
+    text = " ".join(text.split()) if one_line else text.strip()
+    return text or None

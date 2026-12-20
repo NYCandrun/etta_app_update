@@ -1,0 +1,362 @@
+"""Safe maths-expression compiler for function plots (port of src/lib/plotExpr.ts).
+
+`compile("x^2 - 1")` turns tutor-written text into a Python function of x. It
+is a small hand-written parser: nothing is ever passed to eval/exec, and only
+the functions and constants listed below can be named.
+
+Grammar (same as the app):
+    add     := mul (("+" | "-") mul)*
+    mul     := unary (("*" | "/") unary)*
+    unary   := ("-" | "+") unary | power
+    power   := postfix ("^" unary)?        right-associative; -x^2 is -(x^2)
+    postfix := number | x | pi | e | func "(" add ")" | "(" add ")"
+Implicit multiplication is inserted only after a number or a ")": 2x, 2sin(x),
+(x+1)(x-1).
+
+A bad expression raises ValueError when compiled. The compiled function itself
+never raises: a domain error (1/0, sqrt(-1), ln(-1)) returns NaN or +/-inf, as
+JavaScript does, and the chart renderer draws a gap there.
+
+This parser is deliberately separate from `mathq` (answer checking), which has
+the opposite unary-minus rule.
+"""
+
+import math
+
+SRC_MAX = 256       # characters
+TOKEN_MAX = 512
+DEPTH_MAX = 32      # parser recursion; each bracket level costs 5, so 5 nested brackets fit
+
+NAN = float("nan")
+INF = float("inf")
+
+_DIGITS = "0123456789"
+_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+# --- arithmetic that behaves like JavaScript instead of raising ----------------
+
+def _or_nan(fn, overflow=INF):
+    """Wrap a math.* function: a domain error gives NaN, an overflow gives `overflow`."""
+    def safe(v):
+        try:
+            return fn(v)
+        except ValueError:
+            return NAN
+        except OverflowError:
+            return overflow
+    return safe
+
+
+def _log(fn):
+    safe = _or_nan(fn)
+    return lambda v: -INF if v == 0 else safe(v)
+
+
+def _sinh(v):
+    try:
+        return math.sinh(v)
+    except OverflowError:
+        return math.copysign(INF, v)
+
+
+def _floor(v):
+    return float(math.floor(v)) if math.isfinite(v) else v
+
+
+def _ceil(v):
+    return float(math.ceil(v)) if math.isfinite(v) else v
+
+
+def _round(v):
+    """JavaScript Math.round: halves go up (2.5 -> 3, -2.5 -> -2)."""
+    if not math.isfinite(v):
+        return v
+    low = math.floor(v)
+    return float(low + 1 if v - low >= 0.5 else low)
+
+
+def _div(a, b):
+    try:
+        return a / b
+    except ZeroDivisionError:
+        if a == 0 or a != a:
+            return NAN
+        return math.copysign(INF, a) * math.copysign(1.0, b)
+
+
+def _pow(base, exponent):
+    # JavaScript gives NaN where C (and so math.pow) gives 1: 1^inf, 1^NaN.
+    if exponent != exponent or (abs(base) == 1 and math.isinf(exponent)):
+        return NAN
+    try:
+        return math.pow(base, exponent)
+    except ValueError:
+        # 0 to a negative power is infinite; a negative base with a
+        # fractional power has no real value.
+        return INF if base == 0 else NAN
+    except OverflowError:
+        return -INF if base < 0 and exponent % 2 == 1 else INF
+
+
+FUNCS = {
+    "sin": _or_nan(math.sin),
+    "cos": _or_nan(math.cos),
+    "tan": _or_nan(math.tan),
+    "asin": _or_nan(math.asin),
+    "acos": _or_nan(math.acos),
+    "atan": math.atan,
+    "sinh": _sinh,
+    "cosh": _or_nan(math.cosh),
+    "tanh": math.tanh,
+    "exp": _or_nan(math.exp),
+    "ln": _log(math.log),
+    "log": _log(math.log10),     # bare log is base 10, as in the app
+    "log10": _log(math.log10),
+    "log2": _log(math.log2),
+    "sqrt": _or_nan(math.sqrt),
+    "abs": math.fabs,
+    "floor": _floor,
+    "ceil": _ceil,
+    "round": _round,
+}
+
+CONSTS = {"pi": math.pi, "e": math.e}
+
+
+# --- tokens ----------------------------------------------------------------------
+
+def _tokenize(src):
+    """Split the source into (kind, value) pairs.
+
+    Kinds: "num" (value is a float), "ident", "op", "lparen", "rparen".
+    """
+    tokens = []
+    i = 0
+    n = len(src)
+    while i < n:
+        c = src[i]
+        if c in " \t\n\r":
+            i += 1
+            continue
+        if len(tokens) >= TOKEN_MAX:
+            raise ValueError("expression has too many terms")
+
+        nxt = src[i + 1] if i + 1 < n else ""
+        if c in _DIGITS or (c == "." and nxt != "" and nxt in _DIGITS):
+            start = i
+            seen_dot = False
+            while i < n:
+                d = src[i]
+                if d in _DIGITS:
+                    i += 1
+                elif d == "." and not seen_dot:
+                    seen_dot = True
+                    i += 1
+                else:
+                    break
+            # Optional exponent (1e3, 1.5e-3). With no digits after the "e",
+            # the "e" is left alone and read next as the constant e.
+            if i < n and src[i] in "eE":
+                j = i + 1
+                if j < n and src[j] in "+-":
+                    j += 1
+                if j < n and src[j] in _DIGITS:
+                    while j < n and src[j] in _DIGITS:
+                        j += 1
+                    i = j
+            value = float(src[start:i])
+            if not math.isfinite(value):
+                raise ValueError("number is too large: %s" % src[start:i])
+            tokens.append(("num", value))
+            continue
+
+        if c in _LETTERS:
+            # A run of letters and digits is ONE name ("log10", "xy"); it is
+            # never split into x*y.
+            start = i
+            i += 1
+            while i < n and (src[i] in _LETTERS or src[i] in _DIGITS):
+                i += 1
+            tokens.append(("ident", src[start:i]))
+            continue
+
+        if c == "(":
+            tokens.append(("lparen", c))
+        elif c == ")":
+            tokens.append(("rparen", c))
+        elif c in "+-*/^":
+            tokens.append(("op", c))
+        else:
+            raise ValueError("character not allowed in an expression: %r" % c)
+        i += 1
+    return tokens
+
+
+def _insert_implicit_mul(tokens):
+    """2x -> 2*x, 2(x+1) -> 2*(x+1), (x+1)(x-1) -> (x+1)*(x-1). Nothing else."""
+    out = []
+    for token in tokens:
+        if out:
+            prev_kind = out[-1][0]
+            kind = token[0]
+            prev_ends_operand = prev_kind in ("num", "rparen")
+            starts_operand = kind in ("num", "ident", "lparen")
+            num_then_num = prev_kind == "num" and kind == "num"   # "2 3" stays an error
+            if prev_ends_operand and starts_operand and not num_then_num:
+                out.append(("op", "*"))
+        out.append(token)
+    return out
+
+
+# --- parser ----------------------------------------------------------------------
+# Each parse step returns a function of x; the finished tree of small functions
+# is the compiled expression.
+
+def _binary(op, left, right):
+    return lambda x: op(left(x), right(x))
+
+
+def _add(a, b):
+    return a + b
+
+
+def _sub(a, b):
+    return a - b
+
+
+def _mul(a, b):
+    return a * b
+
+
+_END = ("end", "")
+
+
+class _Parser:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.pos = 0
+        self.depth = 0
+
+    def peek(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else _END
+
+    def take(self):
+        token = self.peek()
+        self.pos += 1
+        return token
+
+    def enter(self):
+        # Counted exactly as the app counts (once per grammar level), so the
+        # same expressions are accepted and rejected.
+        self.depth += 1
+        if self.depth > DEPTH_MAX:
+            raise ValueError("expression is nested too deeply")
+
+    def leave(self):
+        self.depth -= 1
+
+    def parse(self):
+        fn = self.parse_add()
+        if self.pos != len(self.tokens):
+            raise ValueError("unexpected %r" % (self.peek()[1],))
+        return fn
+
+    def parse_add(self):
+        self.enter()
+        left = self.parse_mul()
+        while self.peek() in (("op", "+"), ("op", "-")):
+            op = _add if self.take()[1] == "+" else _sub
+            left = _binary(op, left, self.parse_mul())
+        self.leave()
+        return left
+
+    def parse_mul(self):
+        self.enter()
+        left = self.parse_unary()
+        while self.peek() in (("op", "*"), ("op", "/")):
+            op = _mul if self.take()[1] == "*" else _div
+            left = _binary(op, left, self.parse_unary())
+        self.leave()
+        return left
+
+    def parse_unary(self):
+        self.enter()
+        token = self.peek()
+        if token == ("op", "-"):
+            self.take()
+            operand = self.parse_unary()
+            fn = lambda x: -operand(x)
+        elif token == ("op", "+"):
+            self.take()
+            fn = self.parse_unary()
+        else:
+            fn = self.parse_power()
+        self.leave()
+        return fn
+
+    def parse_power(self):
+        # The base has no leading sign, so -3^2 is -(3^2) while (-3)^2 is 9.
+        # The exponent is a unary, so 2^-3 works and 2^3^2 is 2^(3^2).
+        self.enter()
+        fn = self.parse_postfix()
+        if self.peek() == ("op", "^"):
+            self.take()
+            fn = _binary(_pow, fn, self.parse_unary())
+        self.leave()
+        return fn
+
+    def parse_postfix(self):
+        self.enter()
+        fn = self.parse_postfix_inner()
+        self.leave()
+        return fn
+
+    def parse_postfix_inner(self):
+        kind, value = self.take()
+        if kind == "num":
+            return lambda x: value
+        if kind == "lparen":
+            return self.parse_bracketed()
+        if kind == "ident":
+            if self.peek()[0] == "lparen":
+                if value not in FUNCS:
+                    raise ValueError("unknown function: %s" % value)
+                self.take()
+                func = FUNCS[value]
+                argument = self.parse_bracketed()
+                return lambda x: func(argument(x))
+            if value == "x":
+                return lambda x: x
+            if value in CONSTS:
+                constant = CONSTS[value]
+                return lambda x: constant
+            if value in FUNCS:
+                raise ValueError("%s needs brackets, e.g. %s(x)" % (value, value))
+            raise ValueError("unknown name: %s (the variable is x; write products with *)" % value)
+        if kind == "end":
+            raise ValueError("expression ends too early")
+        raise ValueError("unexpected %r" % (value,))
+
+    def parse_bracketed(self):
+        """The inside of ( ... ) after the opening bracket has been taken."""
+        inner = self.parse_add()
+        if self.take()[0] != "rparen":
+            raise ValueError("missing closing bracket")
+        return inner
+
+
+def compile(expr):
+    """Compile an expression in x to a function float -> float, or raise ValueError."""
+    if not isinstance(expr, str):
+        raise ValueError("expression must be text")
+    if len(expr) == 0 or len(expr) > SRC_MAX:
+        raise ValueError("expression must be 1 to %d characters long" % SRC_MAX)
+    tokens = _tokenize(expr)
+    if not tokens:
+        raise ValueError("expression is empty")
+    tokens = _insert_implicit_mul(tokens)
+    if len(tokens) > TOKEN_MAX:
+        raise ValueError("expression has too many terms")
+    root = _Parser(tokens).parse()
+    return lambda x: root(float(x))

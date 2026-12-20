@@ -1,0 +1,12 @@
+{
+  "name": "etta-plugins",
+  "description": "The Etta adaptive maths and physics tutor for Claude",
+  "owner": { "name": "NYCandrun" },
+  "plugins": [
+    {
+      "name": "etta",
+      "source": "./claude-plugin/etta",
+      "description": "An adaptive maths and physics tutor that takes you from algebra to astrophysics, with your progress kept in a folder on your own computer."
+    }
+  ]
+}
