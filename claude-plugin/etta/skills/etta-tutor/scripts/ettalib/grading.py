@@ -237,6 +237,12 @@ def _override_to_correct(question, objective, judgement):
         return False
     if override == "incorrect":
         return False
+    if objective.get("learner_answer") == BLANK:
+        # Mastery comes only from the learner's own answers: a non-answer has nothing to credit.
+        raise EttaError(
+            "E_BAD_JUDGEMENT",
+            "%s was left blank; there is nothing to credit." % qid,
+            "Remove the override for this question and call quiz record again.")
     if override != "correct" or judgement.get("basis") not in OVERRIDE_BASES:
         raise EttaError(
             "E_BAD_JUDGEMENT",

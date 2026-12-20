@@ -616,8 +616,13 @@ class ShippedPlacementTests(HomeCase):
                 credited = set(state["concepts"])
                 self.assertEqual(out["n"], len(credited))
                 self.assertEqual(sum(out["by_domain"].values()), out["n"])
-                self.assertTrue(set(self.cur.domain_concepts(entry["domain"])) - {capstone} <= credited)
+                left = set(placement.subject_left_out(self.cur, capstone)["ids"])
+                self.assertTrue(set(self.cur.domain_concepts(entry["domain"])) - {capstone} - left <= credited)
                 self.assertNotIn(capstone, credited)
+                self.assertFalse(left & credited, "nothing resting on a later subject is credited")
+                later = [d["domain"] for d in self.cur.domains()
+                         if self.cur.domain_rank(d["domain"]) > self.cur.domain_rank(entry["domain"])]
+                self.assertFalse([cid for cid in credited if self.cur.domain(cid) in later])
                 assert_closed(self, self.cur, credited)
 
 

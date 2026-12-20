@@ -375,8 +375,17 @@ def _target(state, cur, today, statuses):
     finish, note = _projection(state, ids, statuses, completed, today)
     return {"domain": domain, "display_name": name,
             "held": sum(1 for cid in ids if session.held(state, cur, cid, today)),
-            "completed": completed, "total": len(ids),
+            "completed": completed, "placed": _n_placed(ids, statuses), "total": len(ids),
             "projected_finish": finish, "projection_note": note}
+
+
+def _path_sentence(target):
+    """"N of M concepts completed (P%)", with how many of them are only placed."""
+    done, total = target["completed"], target["total"]
+    sentence = "%d of %d concepts completed (%d%%" % (done, total, _percent(done, total))
+    if target.get("placed"):
+        sentence += "; %d of them %s" % (target["placed"], PLACED_NOT_CHECKED)
+    return sentence + ")."
 
 
 def _projection(state, ids, statuses, completed, today):
@@ -441,7 +450,8 @@ def _patterns(state, cur):
             if not label:
                 continue
             entry = tally.setdefault(label, {"pattern": label, "count": 0, "last_seen": "", "ids": []})
-            entry["count"] += 1
+            seen = mistake.get("count")
+            entry["count"] += seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
             entry["last_seen"] = max(entry["last_seen"], str(mistake.get("date") or ""))
             if cid not in entry["ids"]:
                 entry["ids"].append(cid)
@@ -878,7 +888,7 @@ def _html_path(view):
     target = view["summary"]["target"]
     done, total = target["completed"], target["total"]
     heading = "Path to %s" % target["display_name"] if target["domain"] else "Path through the whole curriculum"
-    sentence = "%d of %d concepts completed (%d%%)." % (done, total, _percent(done, total))
+    sentence = _path_sentence(target)
     placed = view["summary"]["counts"].get("unverified", 0)
     out = ['<section class="card">', "<h2>%s</h2>" % _e(heading), _bar(done, total, sentence),
            "<p>%s</p>" % _e(sentence)]
@@ -1527,8 +1537,7 @@ def _md_path(view):
     target = view["summary"]["target"]
     heading = "Path to %s" % target["display_name"] if target["domain"] else "Path through the whole curriculum"
     return ["## " + heading, "",
-            "%d of %d concepts completed (%d%%)." % (target["completed"], target["total"],
-                                                     _percent(target["completed"], target["total"])),
+            _path_sentence(target),
             "Projected finish: " + target["projection_note"]]
 
 

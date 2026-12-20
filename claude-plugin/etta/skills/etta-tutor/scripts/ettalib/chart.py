@@ -159,6 +159,7 @@ def check(obj):
         parse = _parse_data
     else:
         return None, ['the spec needs "funcs" (a function plot) or "data" (a data chart)'], []
+    _unknown_keys(obj, SPEC_KEYS, "the spec", problems)
     headings = {}
     for key in ("title", "xlabel", "ylabel"):
         if isinstance(obj.get(key), str):
@@ -178,6 +179,22 @@ def check(obj):
 
 
 _TOO_BIG = "the spec is larger than %d bytes" % BODY_MAX_BYTES
+
+# Every key a spec may use; anything else is reported, so a misspelt "domian" is not
+# silently drawn with the default range.
+SPEC_KEYS = ("funcs", "domain", "range", "kind", "data", "categories", "title", "xlabel", "ylabel")
+FUNC_KEYS = ("expr", "label")
+SERIES_KEYS = ("label", "points")
+
+
+def _unknown_keys(obj, known, where, problems):
+    unknown = sorted(str(key) for key in obj if key not in known)
+    if unknown:
+        problems.append("%s: unknown key%s %s ignored (known keys: %s)"
+                        % (where, "s" if len(unknown) > 1 else "",
+                           ", ".join('"%s"' % _clip(key, 40) for key in unknown[:5])
+                           + (" and %d more" % (len(unknown) - 5) if len(unknown) > 5 else ""),
+                           ", ".join(known)))
 
 
 def _bad_chart(problems):
@@ -281,6 +298,7 @@ def _parse_function(obj, problems, simplified):
         except ValueError as err:
             problems.append("function %d dropped: %s" % (number, err))
             continue
+        _unknown_keys(item, FUNC_KEYS, "function %d" % number, problems)
         func = {"expr": expr, "fn": fn}
         if isinstance(item.get("label"), str):
             func["label"] = _text(item["label"], simplified)
@@ -334,6 +352,7 @@ def _parse_data(obj, problems, simplified):
         if skipped:
             problems.append("series %d: %d point(s) skipped (each must be [x, y] with finite numbers)"
                             % (number, skipped))
+        _unknown_keys(item, SERIES_KEYS, "series %d" % number, problems)
         series = {"points": points}
         if isinstance(item.get("label"), str):
             series["label"] = _text(item["label"], simplified)

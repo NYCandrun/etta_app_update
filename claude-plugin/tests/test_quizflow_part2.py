@@ -54,10 +54,12 @@ class GateAndRetry(SheetCase):
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
         self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0), now=later(days=1))["kind"], "retry")
 
-    def test_the_retry_limit_counts_retries_only(self):
+    def test_the_daily_limit_counts_any_second_quiz_on_a_concept_not_complete(self):
+        # Review ENG-2: a same-day review is as much a second go as a retry.
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
         self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q5",))
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("R", 4, 0))["kind"], "retry")
+        self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("R", 4, 0))
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(days=1))["kind"], "retry")
 
     def test_recent_keeps_the_newest_quizzes(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
@@ -225,7 +227,8 @@ class Figures(QuizCase):
     def test_the_same_prompt_over_a_new_figure_is_not_stale(self):
         quiz = self.quiz()
         self.sit(quiz=quiz)
-        other = self.quiz()
+        other = standard_quiz("G")       # fresh questions, but q1's prompt is the same over a new line
+        other[0] = dict(mc("What is the slope of the line shown?"), chart=LINE)
         other[0]["chart"] = dict(LINE, funcs=[{"expr": "3*x - 2", "label": "f"}])
         self.assertEqual(self.new(quiz=other, now=later(days=6))["n"], 10)
 
@@ -268,6 +271,9 @@ class Tolerance(QuizCase):
         self.assertEqual(judged["q6"]["accepted"], ["9.81"])
 
     def test_physics_quizzes_are_warned_about_numbers_without_a_tolerance(self):
+        # The algebra under mech_001 is placed: a test-out vouches only for its own subject.
+        self.set_rows({cid: {"seeded": True, "mastery": C.SEED_MASTERY}
+                       for cid in CUR.ancestors(PHYSICS) if CUR.domain(cid) == "algebra"})
         quiz = choice_quiz("P", 7, 2) + [fib("v = ____ m/s")]
         reply = self.new(cid=PHYSICS, kind="testout", quiz=quiz)
         self.assertEqual(len(reply["warnings"]), 1)
@@ -331,8 +337,9 @@ class Check(QuizCase):
                          "4 of 6 - Variables and Expressions needs some work: placement counted it as known, "
                          "but this check says otherwise. You'll want Variables and Expressions first, because "
                          "Properties of Operations and Combining Like Terms build on it, so those wait until "
-                         "it is learned. A short 4-question retry is available now, or Variables and "
-                         "Expressions comes back for a short review tomorrow.")
+                         "it is learned. Next, a proper lesson on Variables and Expressions, starting from "
+                         "what this check showed. A short 4-question retry is available now, or Variables "
+                         "and Expressions comes back for a short review tomorrow.")
         self.assertEqual(reply["xp"], [], "no review XP for a check that was not passed")
         self.assertEqual(session.status(self.state, CUR, "alg_004", START.date())["status"], "locked")
 
@@ -548,10 +555,12 @@ class Mixed(SheetCase):
             self.assertEqual(self.row(cid)["last_quiz"], reply["quiz_id"])
             self.assertEqual(len(self.row(cid)["window"]), len(rows_before[cid]["window"]) + 3)
             self.assertEqual(self.row(cid)["recent"][0],
-                             {"date": TODAY, "kind": "mixed", "percent": 33 if cid == weak else 100})
+                             {"date": TODAY, "kind": "mixed", "percent": 33 if cid == weak else 100,
+                      "passed": cid != weak})
             self.assertIn("gate", outcomes[cid])
             self.assertIn("retry", outcomes[cid])
-        self.assertEqual(len(self.row(weak)["mistakes"]), 2)
+        self.assertEqual(len(self.row(weak)["mistakes"]), 1, "two misses, one diagnosed misconception")
+        self.assertEqual(self.row(weak)["mistakes"][0]["count"], 2)
         self.assertTrue(all(m["transfer"] is False for m in self.row(weak)["mistakes"]))
         # Review XP for each concept passed, none for the one missed.
         self.assertEqual(sorted(grant["reason"] for grant in reply["xp"]),
@@ -581,7 +590,8 @@ class Mixed(SheetCase):
         expected, _ = sm2.update_etta2(rows_before[planned[0]], 3, 3, None, TODAY, self.row(planned[0])["mastery"])
         for field, value in expected.items():
             self.assertEqual(self.row(planned[0])[field], value, field)
-        self.assertEqual(self.row(planned[0])["recent"][0], {"date": TODAY, "kind": "mixed", "percent": 100})
+        self.assertEqual(self.row(planned[0])["recent"][0],
+                         {"date": TODAY, "kind": "mixed", "percent": 100, "passed": True})
         self.assertEqual(len(self.row(planned[0])["recent"]), 2, "listed once")
         self.assertEqual(self.row(planned[0])["mistakes"], [])
         for cid, row in untouched.items():
@@ -641,7 +651,10 @@ class Milestone(SheetCase):
         row = self.row(slipped)
         self.assertAlmostEqual(row["ease"], before[slipped]["ease"] - C.MILESTONE_EASE_DOWN)
         self.assertEqual(row["due"], day(1))
-        for field in ("attempts", "interval", "streak"):
+        # Review ENG-6: the interval matches the due date, so the review that follows grows
+        # from the day it waited, not from the long interval just slipped on.
+        self.assertEqual(row["interval"], C.INTERVAL_MIN)
+        for field in ("attempts", "streak"):
             self.assertEqual(row[field], before[slipped][field], field)
         for cid in held:
             row = self.row(cid)

@@ -141,11 +141,19 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
                 self.assertEqual(got["mistakes"][1], MISTAKES[1])
                 self.assertEqual(got["mistakes"][2], {k: v for k, v in MISTAKES[2].items() if v != ""})
                 self.assertEqual(list(got["mistakes"][0]), ["date", "q", "a", "correct", "pattern", "note"])
-                self.assertEqual(len(got["mistakes"]), C.MISTAKES_IN_BRIEF)
                 text = compact(got).decode("utf-8")
                 self.assertIn("x = -6 +- sqrt(34)", text)
                 self.assertIn("added 36 instead of 9 to both sides", text)
-                self.assertNotIn("Find the vertex", text, "the fourth mistake stays out")
+                if purpose in ("lesson", "explain", "review"):
+                    # a re-teach (mastery under BAND_LOW) works from every distinct mistake kept:
+                    # the older ones by their pattern alone
+                    self.assertEqual(len(got["mistakes"]), len(MISTAKES))
+                    self.assertEqual(got["mistakes"][3], {"date": MISTAKES[3]["date"],
+                                                          "pattern": MISTAKES[3]["pattern"]})
+                    self.assertNotIn("Find the vertex", text)
+                else:
+                    self.assertEqual(len(got["mistakes"]), C.MISTAKES_IN_BRIEF)
+                    self.assertNotIn("Find the vertex", text, "the fourth mistake stays out")
                 for section in ("concept", "learner", "mistakes", "recurring_patterns",
                                 "shaky_prerequisites", "what_worked", "profile", "struggle", "plan"):
                     self.assertIn(section, got)
@@ -337,7 +345,7 @@ class PlanTests(LearnerWithHistory):
         self.assertEqual(plan["notes"], [
             "Re-test the listed mistakes with fresh numbers.",
             "Aim the 'below' questions at the shaky prerequisites.",
-            "Write new questions: a repeat of the last quiz is rejected.",
+            "Write new questions: questions from the last quiz are rejected.",
         ])
 
     def test_review_plan_relearns_when_mastery_is_low(self):
@@ -404,6 +412,14 @@ class PlanTests(LearnerWithHistory):
         self.assertIn("No mistakes on record to target. Use a review instead.", notes)
 
     def test_testout_plan(self):
+        # alg_007 and alg_008 are not held yet: a trigonometry test-out is no evidence for them
+        notes = self.build("testout", cid=NEXT)["plan"]["notes"]
+        self.assertTrue(notes[0].startswith("quiz new refuses this test-out (E_TESTOUT_TOO_FAR)"), notes)
+        self.assertIn("quiz new alg_012 --kind testout", notes[0])
+        self.assertNotIn("A pass (80% or more) also marks", " ".join(notes))
+        # once algebra is held, the test-out is planned
+        for cid in ("alg_007", "alg_008"):
+            self.set_row(cid, mastery=0.9)
         plan = self.build("testout", cid=NEXT)["plan"]
         self.assertEqual((plan["kind"], plan["n_questions"]), ("testout", C.QUIZ_KINDS["testout"][0]))
         self.assertEqual(plan["mix"], {"at_level": 3, "above": 2, "below": 1, "transfer": 2})
@@ -604,9 +620,9 @@ class FreshLearnerTests(HomeCase):
         state = self.new_state()
         seeded(state, "alg_001")
         learner = brief.build(state, self.cur, "alg_001", "quiz", TODAY)["learner"]
+        # a placed concept never comes due, so no review date is shown (L4)
         self.assertEqual(learner, {"status": "completed", "unverified": True,
-                                   "mastery": round(C.SEED_MASTERY, 2), "band": "high", "attempts": 0,
-                                   "next_review": days_from_today(C.SEED_REVIEW_DAYS)})
+                                   "mastery": round(C.SEED_MASTERY, 2), "band": "high", "attempts": 0})
 
     def test_unstarted_prerequisite_is_reported_for_a_testout(self):
         state = self.new_state()
@@ -687,7 +703,15 @@ class ShippedCurriculumTests(HomeCase):
                 titles = [module["title"] for module in entry["modules"]]
                 self.assertTrue(set(plan["modules"]) <= set(titles))
                 lesson = brief.build(state, self.cur, capstone, "lesson", TODAY)["plan"]
-                self.assertEqual(lesson["modules"], plan["modules"])
+                left = placement.subject_left_out(self.cur, capstone)
+                if left["ids"]:
+                    # a module resting on a later subject is not credited, so the test-out leaves it out
+                    self.assertTrue(set(plan["modules"]) < set(lesson["modules"]))
+                    self.assertEqual(plan["leave_out"],
+                                     [t for i, t in zip(left["ids"], left["titles"]) if i != capstone])
+                else:
+                    self.assertEqual(lesson["modules"], plan["modules"])
+                    self.assertNotIn("leave_out", plan)
 
     def test_worst_case_brief_stays_bounded(self):
         # every stored text at its maximum length, on the wordiest concept in the curriculum

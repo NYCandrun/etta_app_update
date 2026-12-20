@@ -34,14 +34,15 @@ After each quiz the concept gets a next review date (spaced repetition, SM-2 fam
 | 60% to under 80% | Hard: ease down 0.2, the interval is halved |
 | 80% or more | Good: the interval grows: 1 day, then 6, then multiplied by the ease (2.5 to start) each time |
 | 90% or more on a third pass in a row | Easy: ease up 0.1, the interval grows faster |
-| Learner said it felt hard | Treated as Hard even when passed: ease down 0.2 |
+| Learner said it felt hard | Treated as Hard even when passed: ease down 0.2, so later intervals grow more slowly (the interval is halved only after a quiz that was not a pass) |
 
 Ease stays between 1.3 and 3.5; intervals between 1 and 180 days, and long intervals are honoured: a solid concept may not come back for months. Further rules:
 
 - While mastery is below 0.8 the concept comes back the next day whatever the score (it is not yet held, and what depends on it is waiting).
-- A second quiz on the same day can shorten the schedule but never lengthen it, so cramming does not push a review out.
-- **Expert rule:** a concept that had been quizzed before, passed again with mastery 95% or more, waits at least 30 days. The review still happens; it is just pushed out. Not when the learner said the quiz felt hard: then the ease still drops and the interval grows the ordinary way.
-- **One retry a day:** at most 1 retry quiz per concept per local day, counted in the concept's record (`retries`). After that the engine refuses with `E_RETRY_LIMIT`: "come back tomorrow for the short review".
+- A second quiz on the same day can shorten the schedule but never lengthen it, and a second pass that day does not add to the pass streak, so cramming neither pushes a review out nor earns an "easy" later.
+- A review taken before its due date (a re-teach the learner asked for, say) grows from the days the concept had actually been held, not from the whole interval.
+- **Expert rule:** a concept that had been quizzed before, passed again on or after its due date with mastery 95% or more, waits at least 30 days. The review still happens; it is just pushed out. Not when the learner said the quiz felt hard: then the ease still drops and the interval grows the ordinary way.
+- **One more quiz a day:** while a concept is not complete, its first quiz of the day may be followed by 1 more that day, of any kind (normally the retry), counted in the concept's record (`retries`). After that the engine refuses with `E_RETRY_LIMIT`: "come back tomorrow for the short review".
 
 ## Unlocking
 
@@ -57,7 +58,15 @@ Subjects come in a fixed order, and a concept's prerequisites almost always sit 
 
 Placement and test-outs credit many concepts from a few answers. Those show as "Placed (unverified)": they count as held, they never come due, and they keep a placed mastery of 0.85 until really tested.
 
-Because a learner who guessed well would otherwise meet a concept resting on something they never learned, the plan checks just in time: when today's first new concept builds directly on a placed concept that has never been quizzed, a `check` item for that placed concept goes just before it (at most 1 a sitting). A check is a 6-question quiz with at most 1 transfer question, recorded like a first quiz. Six answers are enough evidence, so 6 of 6 and 5 of 6 confirm the placement, and 4 of 6 or fewer do not: then whatever builds on it and has not been started is locked again (`relocked`) until it is learned.
+Because a learner who guessed well would otherwise meet a concept resting on something they never learned, the plan checks just in time, and never offers a new concept without the check:
+
+- When a new concept builds directly on a placed concept that has never been quizzed, a `check` item for that placed concept goes just before it, priced as a review. A lesson begun before its check gets the check before it continues.
+- When the check and the new concept do not both fit, the check comes alone (`"alone": true`) and the new concept follows at the next sitting.
+- At most 1 check a day, counting checks already recorded today. A new concept one of whose direct prerequisites was checked today needs no second check; one resting on a different unchecked placement waits for the next day.
+- A check is a 6-question quiz with at most 1 transfer question, recorded like a first quiz. Six answers are enough evidence, so 6 of 6 and 5 of 6 confirm the placement, and 4 of 6 or fewer do not: then whatever builds on it and has not been started is locked again (`relocked`) until it is learned. The checked concept comes back as a `relearn` item (marked `after_check`): a first lesson built from the check's mistakes, then a quiz.
+- A misconception a project revealed on a placed concept shows in that concept's check brief, so the check can probe it.
+
+**Test-outs.** A test-out on one concept credits it and its unstarted prerequisites in its own subject, and is refused (`E_TESTOUT_TOO_FAR`) while the concept rests on another subject the learner does not hold. A subject's capstone test-out credits the subject and the earlier subjects beneath it, but never a concept that rests on a later subject, nor anything built on one: thermodynamics' quantum-statistics concepts, and so its capstone, wait for quantum mechanics. At most 1 test-out per concept per local day (`E_TESTOUT_LIMIT`). A failed test-out changes no mastery or schedule; the concept's record keeps a count, the quiz (its questions may not be asked again) and, except on a capstone, its mistakes.
 
 ## The daily plan
 
@@ -67,16 +76,16 @@ Built fresh each time from the learner's daily minutes, with honest chat-time co
 |---|---|---|
 | `review` | 6 | A short refresher and a review quiz |
 | `review` with `refresh: true` | 10 | The last quiz on it was not a pass: re-teach briefly first |
-| `relearn` | 15 | Mastery under 0.3: re-teach from the recorded mistakes, then quiz |
+| `relearn` | 15 | Mastery under 0.3, or a placed concept whose check failed: re-teach from the recorded mistakes, then quiz |
 | `check` | 6 | A placed concept measured before what builds on it |
 | `continue` | 20, or 10 if the lesson is done | A lesson already begun |
 | `new` | 20 | A lesson and its first quiz |
 
-Mixed-sheet pricing: once 3 or more plain reviews are chosen, up to 4 of them are counted at 4 minutes each instead of 6, because they can be taken as one mixed sheet (below). The plan's total therefore assumes the tutor offers that sheet; taken one by one the reviews cost the full 6 minutes each.
+Mixed-sheet pricing: once 3 or more plain reviews are chosen, up to 4 of them are counted at 4 minutes each instead of 6, because they can be taken as one mixed sheet (below). The plan's total therefore assumes the tutor offers that sheet; taken one by one the reviews cost the full 6 minutes each. On the sheet, each concept is judged on its own share: a share of 3 or more questions passes with 1 wrong answer (scheduled as a "good" review, never an "easy" one), since a short share would otherwise demand perfection where a five-question review allows a slip.
 
-How it is filled: a lesson the learner has begun and not yet been quizzed on always keeps its slot (`continue`), in every mode, priced like a review that has waited; abandoning a half-taught concept for a day costs more than it saves. Then reviews that have already waited a sitting, or are 2 days or more overdue; then the ones holding back new material, then the most faded. Up to half the goal goes to reviews, the rest to new concepts (up to the learner's "new concepts per session", and one anyway while reviews take no more than half). An estimate may run over the goal by at most 20 minutes, to serve reviews that already waited, to keep a begun lesson or to give a short-goal learner one new concept; `over_goal_by` says by how much.
+How it is filled: a lesson the learner has begun and not yet been quizzed on always keeps its slot (`continue`), in every mode, priced like a review that has waited; abandoning a half-taught concept for a day costs more than it saves. Then reviews that have already waited a sitting, or are 2 days or more overdue; then the ones holding back new material, then the most faded. Up to half the goal goes to reviews, the rest to new concepts (up to the learner's "new concepts per session", and one anyway while reviews take no more than half). When nothing new is on offer and the reviews take no more than half the goal, one more due review comes too, as long as the estimate stays within the goal plus 6 minutes. An estimate may run over the goal by at most 20 minutes, to serve reviews that already waited, to keep a begun lesson or to give a short-goal learner one new concept; `over_goal_by` says by how much.
 
-- **Catch-up** (after 7 or more days away, or when due reviews would fill one and a half goals): reviews only, apart from a lesson already begun.
+- **Catch-up** (after 7 or more days away with more than half the goal's worth of reviews due, or whenever due reviews would fill one and a half goals): reviews only, apart from a lesson already begun. Time away alone is not a backlog: a learner who studies weekly with a review or two due gets an ordinary sitting.
 - **Consolidate** (`consolidate: true`): recent concepts are not yet secure enough to add more, so no new concept today; a lesson already begun is still finished. The throttles hold back new concepts only.
 - **Maintenance**: everything is completed and these reviews keep it fresh. **Finished**: everything completed, nothing due.
 - **Route.** With `route` "full" (the default) new concepts come in curriculum order, the whole course. With "direct" the concepts on the way to the learner's target subject come first and everything else afterwards.
@@ -85,7 +94,7 @@ How it is filled: a lesson the learner has begun and not yet been quizzed on alw
 ## Mixed sheets and milestones
 
 - **Mixed review:** when 3 or more plain reviews are in today's plan, up to 4 of them can be taken as one interleaved sheet, 3 questions each (2 to 4 allowed), priced at 4 minutes a concept. Interleaving makes the learner decide which idea a question needs, which is most of what a review should test. Each concept is scheduled on its own questions.
-- **Milestone review:** once a month (every 30 days) when at least 10 concepts are completed: up to 10 concepts, 2 questions each, the oldest-reviewed concept of every subject touched first. It is a look back, not a gate: all right nudges ease up 0.05 and leaves the date alone; anything wrong nudges ease down 0.1 and brings that concept back tomorrow. It earns 30 XP once.
+- **Milestone review:** once a month (every 30 days) when at least 10 concepts have been completed by a quiz (placed concepts do not count): up to 10 concepts, 2 questions each, the oldest-reviewed concept of every subject touched first. It is a look back, not a gate: all right nudges ease up 0.05 and leaves the date alone; anything wrong nudges ease down 0.1 and brings that concept back tomorrow, its interval starting again from 1 day. It earns 30 XP once.
 
 ## XP, levels, badges, streaks
 

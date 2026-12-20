@@ -1,7 +1,8 @@
 """SPEC-2 2.3: the session rule's five promises, simulated on the real curriculum.
 
 For goals of 15, 30, 45 and 60 minutes, studying every day or four days a week,
-two learners do everything in each day's plan for at least MIN_DAYS days:
+two learners do everything in each day's plan for at least MIN_DAYS days
+(SparseWeeks: also once and twice a week, for MIN_DAYS days):
 
   always right   every answer correct; runs on until the whole curriculum is done
   80% right      each answer correct with probability 0.8 (a fixed seed per run)
@@ -42,6 +43,8 @@ MAX_DAYS_PER_CONCEPT = 8
 GOALS = (15, 30, 45, 60)
 EVERY_DAY = (0, 1, 2, 3, 4, 5, 6)
 FOUR_DAYS_A_WEEK = (0, 1, 3, 5)       # Mon, Tue, Thu, Sat
+TWICE_A_WEEK = (1, 4)                 # Tue, Fri
+ONCE_A_WEEK = (5,)                    # Sat
 PASSING = 0.8                         # the imperfect learner's chance of a right answer
 
 # (questions, of which transfer questions) per quiz the learner takes
@@ -72,7 +75,7 @@ def record(state, cid, today, kind, given):
         window = mastery.push_window(window, correct, transfer)
     score = mastery.composite(window)
     n_correct = sum(1 for correct, _ in given if correct)
-    fields, _ = sm2.update_etta2(row, n_correct, len(given), None, today, score)
+    fields, _ = sm2.update_etta2(row, n_correct, len(given), None, today, score, share=kind == "mixed")
     row.update(fields)
     row["window"] = window
     row["mastery"] = score
@@ -87,15 +90,16 @@ def started(state):
             if row.get("attempts", 0) > 0 or row.get("lesson_started") or row.get("lesson_done")]
 
 
-def simulate(cur, goal, weekdays, p_right, seed):
+def simulate(cur, goal, weekdays, p_right, seed, max_days=None):
     rng = random.Random(seed)
     state = make_state(goal=goal, new_per_session=C.NEW_PER_SESSION_DEFAULT,
                        days_per_week=len(weekdays))
     total = len(cur.ids())
-    max_days = max(MIN_DAYS, MAX_DAYS_PER_CONCEPT * total)
+    max_days = max_days or max(MIN_DAYS, MAX_DAYS_PER_CONCEPT * total)
     first_due = {}          # concept -> index of the first sitting at which it was due
     log = {"longest_wait": 0, "no_review": [], "over_limit": [], "locked": [], "bad_count": [],
-           "finished_on_day": None, "sittings": 0, "reviews": 0, "days": 0}
+           "finished_on_day": None, "sittings": 0, "reviews": 0, "days": 0, "catch_up": 0,
+           "new": 0}
 
     for n in range(max_days):
         if n >= MIN_DAYS and (p_right < 1.0 or log["finished_on_day"] is not None):
@@ -120,6 +124,8 @@ def simulate(cur, goal, weekdays, p_right, seed):
         for cid, info in session.statuses(state, cur, today, ids=started(state)).items():
             if info["status"] == "locked":                                  # (e)
                 log["locked"].append((today.isoformat(), cid))
+        log["catch_up"] += plan["mode"] == "catch_up"
+        log["new"] += plan["n_new"]
         if log["finished_on_day"] is None and plan["mode"] in ("finished", "maintenance"):
             log["finished_on_day"] = n                                      # (c)
 
@@ -174,6 +180,37 @@ class Properties(unittest.TestCase):
         return log
 
 
+class SparseWeeks(unittest.TestCase):
+    """Once or twice a week (days_per_week 1 and 2, accepted settings): the same promises
+    (a), (b), (d), (e) over MIN_DAYS, and a learner keeping that rhythm is not treated as
+    returning from a break: the always-right learner starts new material at least every
+    other sitting, and from 30 minutes up is never in catch-up and starts something new
+    every sitting. (c) is not asserted: the whole curriculum takes years."""
+
+    def check(self, goal, weekdays, p_right):
+        cur = real_curriculum()
+        seed = goal * 10 + len(weekdays)
+        log = simulate(cur, goal, weekdays, p_right, seed, max_days=MIN_DAYS)
+        label = "goal %d, %d days a week, %d%% right (seed %d)" % (
+            goal, len(weekdays), int(p_right * 100), seed)
+        self.assertLessEqual(log["longest_wait"], WAIT_LIMIT[p_right],
+                             label + ": (a) a due review waited too many sittings")
+        self.assertEqual(log["no_review"], [], label + ": (b) sittings with reviews due but none served")
+        self.assertEqual(log["over_limit"], [], label + ": (d) plans longer than goal + NEW_MINUTES")
+        self.assertEqual(log["locked"], [], label + ": (e) started concepts shown as locked")
+        self.assertEqual(log["bad_count"], [], label + ": plan counts disagree with the due list")
+        if p_right >= 1.0:
+            # at 15 minutes two reviews are a real backlog; from 30 minutes up, a week's
+            # reviews never are for this learner
+            self.assertGreaterEqual(log["new"], log["sittings"] // 2, label + ": too little new material")
+            if goal >= 30:
+                self.assertEqual(log["catch_up"], 0, label + ": catch-up while keeping the chosen rhythm")
+                self.assertGreaterEqual(log["new"], log["sittings"], label + ": too little new material")
+        else:
+            self.assertGreater(log["completed"], 0, label + ": learned nothing")
+        return log
+
+
 def _add_tests():
     for goal in GOALS:
         for weekdays, week in ((EVERY_DAY, "daily"), (FOUR_DAYS_A_WEEK, "four_days_a_week")):
@@ -183,6 +220,13 @@ def _add_tests():
                 name = "test_%s_goal_%d_%s" % (who, goal, week)
                 test.__name__ = name
                 setattr(Properties, name, test)
+        for weekdays, week in ((TWICE_A_WEEK, "twice_a_week"), (ONCE_A_WEEK, "once_a_week")):
+            for p_right, who in ((1.0, "always_right"), (PASSING, "eighty_percent")):
+                def test(self, goal=goal, weekdays=weekdays, p_right=p_right):
+                    self.check(goal, weekdays, p_right)
+                name = "test_%s_goal_%d_%s" % (who, goal, week)
+                test.__name__ = name
+                setattr(SparseWeeks, name, test)
 
 
 _add_tests()

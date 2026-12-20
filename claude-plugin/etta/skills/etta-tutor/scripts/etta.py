@@ -25,6 +25,11 @@ import sys
 import traceback
 
 sys.dont_write_bytecode = True   # with or without -B, never write into the skill folder
+# ettalib sits next to this file. Python normally puts the script's folder on the path, but
+# not under -I or PYTHONSAFEPATH=1, so it is added here before anything is imported from it.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 from ettalib import clock, curriculum, session, store  # noqa: E402
 from ettalib import constants as C  # noqa: E402
@@ -94,8 +99,7 @@ def find_home(path):
     that one holds the marker file."""
     path = os.path.abspath(path)
     inner = os.path.join(path, C.HOME_DIR_NAME)
-    here = os.path.isfile(os.path.join(path, C.MARKER_FILE))
-    if not here and os.path.isfile(os.path.join(inner, C.MARKER_FILE)):
+    if not store.is_home(path) and store.is_home(inner):
         return inner
     return path
 
@@ -193,12 +197,18 @@ def status_payload(call):
     badges_new = recent_badges(state, today)
     if badges_new:
         out["badges_new"] = badges_new
-    reviews = [row["due"] for cid, row in (state.get("concepts") or {}).items()
+    reviews = [str(row["due"]) for cid, row in (state.get("concepts") or {}).items()
                if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")]
-    if reviews:
-        out["next_review"] = min(reviews)   # today or earlier means a review is due now
+    later = [due for due in reviews if due > today.isoformat()]
+    if later:
+        out["next_review"] = min(later)     # the first day after today with a review due
+    waiting = sum(1 for due in reviews if due <= today.isoformat())
+    if waiting:
+        out["due_now"] = waiting            # reviews due today or earlier, not yet taken
     if state.get("_recovered_from"):
         out["recovered_from"] = state["_recovered_from"]
+    if state.get("_log_gap"):
+        out["log_gap"] = state["_log_gap"]     # changes the history holds but could not be applied
     if first_run:
         out["placement_probes"] = placement.probes(cur)
     return out
@@ -402,13 +412,33 @@ def zone_offset_minutes(name, now):
 
 
 def bad_zone(name):
+    if not zone_data():
+        # No zone names work here at all (Python 3.8 has no zoneinfo; some systems have no tz data).
+        return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
+                         "Pass --utc-offset <minutes east of UTC> instead (New York in winter is -300; "
+                         "daylight saving will not be followed).")
     return EttaError("E_BAD_SETTING", "The time zone %r is not known on this machine." % name,
                      "Use an IANA name such as Europe/London, or give the offset instead: "
                      "minutes east of UTC (New York in winter is -300).")
 
 
+def zone_data():
+    """Can any IANA zone be looked up here? (UTC is in every copy of the data.)"""
+    if clock.ZoneInfo is None:
+        return False
+    try:
+        clock.ZoneInfo("UTC")
+        return True
+    except Exception:
+        return False
+
+
 def cmd_set(call):
     args = call.args
+    if args.key in ("name", "goal") and args.value is not None:
+        # Learner-typed text never goes on the command line (L5).
+        raise usage_error("set %s takes its text from a file, never the command line" % args.key,
+                          "Write the learner's words to a file, then: set %s --file <file>." % args.key)
     if (args.value is None) == (args.file is None):
         raise usage_error("set needs KEY and either VALUE or --file (learner-typed text goes in a file)")
     raw = saveable(args.value) if args.file is None else read_words(args.file)
@@ -714,6 +744,10 @@ def cmd_doctor(call):
         report["state"] = "recovered from " + recovered if recovered else "ok"
         if state.get("_log_missing"):
             report["state"] += " (the log it was rebuilt from has lost %d change(s))" % state["_log_missing"]
+        if state.get("_log_gap"):
+            gap = state["_log_gap"]
+            report["state"] = ("recovered with a hole in the history log: %d change(s) after seq %d "
+                               "could not be applied" % (gap["unapplied"], gap["after_seq"]))
         report["seq"] = state["seq"]
         report["curriculum"] = state.get("curriculum")
         if state.get("_curriculum_changed"):
@@ -734,8 +768,13 @@ def cmd_doctor(call):
                 with open(os.path.join(folder, name), "rb") as handle:
                     lines += sum(1 for line in handle if line.strip())
     report["history_events"] = lines
+    repeated = store.repeated_seqs(home)
+    if repeated:
+        # Two commands saved at once: the second may have lost the first one's change.
+        report["duplicate_seqs"] = repeated[:ROWS_SHOWN]
     out["home"] = report
-    out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok")
+    out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
+                          and not report.get("duplicate_seqs"))
     return out
 
 
@@ -916,7 +955,8 @@ def run(argv):
                 year = None
             if year is None or not NOW_YEARS[0] <= year <= NOW_YEARS[1]:   # date arithmetic needs room
                 raise usage_error("--now must be an ISO date-time such as 2026-12-20T15:00:00Z")
-        return 0, dict({"ok": True}, **args.handler(Call(args)))
+        call = Call(args)
+        return 0, finish(call, dict({"ok": True}, **args.handler(call)))
     except EttaError as exc:
         return 2, exc.to_dict()
     except Exception as exc:   # a bug: still one JSON object, so the tutor can report it
@@ -926,6 +966,24 @@ def run(argv):
                    "where": "%s:%d in %s" % (os.path.basename(frame.filename), frame.lineno, frame.name),
                    "fix": "This is a bug in the skill's scripts. Run doctor and tell the learner; "
                           "do not invent what the engine would have said."}
+
+
+def finish(call, out):
+    """What loading or saving noticed on the way, added to any command's reply: a restored
+    marker (a file written, so it is listed in dirty) and warnings."""
+    state = call._state
+    if not isinstance(state, dict):
+        return out
+    if state.pop("_marker_restored", None):
+        out["marker_restored"] = True
+        dirty = list(out.get("dirty") or [])
+        if C.MARKER_FILE not in dirty:
+            dirty.insert(0, C.MARKER_FILE)
+        out["dirty"] = dirty
+    notes = state.pop("_warnings", None)
+    if notes:
+        out["warnings"] = list(out.get("warnings") or []) + notes
+    return out
 
 
 def main(argv=None):

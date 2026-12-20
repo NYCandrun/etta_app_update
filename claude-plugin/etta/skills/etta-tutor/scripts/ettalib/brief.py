@@ -9,11 +9,14 @@ and a plan for the lesson or quiz that fits their level.
 The brief is what the tutor reads instead of the learner's files, so it is
 kept bounded: lists are capped and empty fields are left out.
 
-Lessons that re-teach put the recorded mistakes (the newest MISTAKES_IN_BRIEF)
-first, before everything else:
+Lessons that re-teach put the recorded mistakes first, before everything else:
+the newest MISTAKES_IN_BRIEF in full, and every older one kept (up to
+MISTAKES_KEPT) as its date, pattern and count. These are:
   relearn   a quizzed concept whose mastery fell under BAND_LOW
   reteach   "teach me again" on a concept already completed
   refresh   a review whose last quiz was not a pass
+  after_check  a lesson or review on a placed concept whose check showed it was
+            never learned (taught as a first lesson, pitched no higher than mid)
 A lesson on a concept the learner was placed past (every prerequisite placed)
 is a warm start: pitched one band up. A capstone lesson or test-out lists the
 subject's modules, and its test-out samples across them at the kind's maximum
@@ -52,7 +55,7 @@ BANDS = ("low", "mid", "high")
 DIFFICULTY_BY_BAND = {"low": [1, 2], "mid": [2, 3], "high": [3, 5]}
 DEPTH_BY_BAND = {"low": "fundamentals", "mid": "standard", "high": "advanced"}
 
-MISTAKE_FIELDS = ("date", "q", "a", "correct", "pattern", "note")
+MISTAKE_FIELDS = ("date", "q", "a", "correct", "pattern", "note", "count")
 RECURRING_SHOWN = 5
 UNLOCKS_SHOWN = 6
 PREREQS_SHOWN = 8           # prerequisites listed with their standing
@@ -77,6 +80,11 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     row = store.row(state, cid)
     info = session.status(state, cur, cid, today)
     band = mastery.band(row["mastery"])
+    after_check = session.failed_check(row)
+    if after_check and band == "high":
+        # Never taught, and just measured below the gate at a mid level: pitch it there,
+        # not one band above what the check found.
+        band = "mid"
     capstone = _kind(cur, cid) == "capstone"
     last = _last_quiz(home, row, cid)
 
@@ -86,18 +94,22 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     reteach = (attempted and not relearn and purpose in LESSON_PURPOSES
                and info["status"] == "completed")
     refresh = (attempted and not relearn and purpose == "review" and not _last_quiz_passed(row))
-    lead = relearn or reteach or refresh
+    lead = relearn or reteach or refresh or (after_check and purpose in LESSON_PURPOSES + ("review",))
 
     # Rebuilt key by key so the question reads before the answer (saved JSON is alphabetical).
-    mistakes = [{field: mistake.get(field) for field in MISTAKE_FIELDS}
-                for mistake in row["mistakes"][:C.MISTAKES_IN_BRIEF]]
+    mistakes = [_mistake(mistake) for mistake in row["mistakes"][:C.MISTAKES_IN_BRIEF]]
+    if lead:
+        # A re-teach works from every distinct mistake kept, not only the newest few;
+        # the older ones come as their pattern alone, to keep the brief small.
+        mistakes += [_mistake(mistake, short=True)
+                     for mistake in row["mistakes"][C.MISTAKES_IN_BRIEF:C.MISTAKES_KEPT]]
     # A prerequisite never started that keeps this concept locked is already
     # named under learner.blocked_by; it is not listed twice.
     shaky = [item for item in _shaky_prerequisites(state, cur, cid, today)
              if not (item["reason"] == "not started" and item["id"] in info["blocked_by"])]
     struggle = session.struggling(state, cur, cid, today)
     situation = {"relearn": relearn, "reteach": reteach, "refresh": refresh, "capstone": capstone,
-                 "last": last, "for": for_concept, "today": today}
+                 "last": last, "for": for_concept, "today": today, "after_check": after_check}
 
     sections = [
         ("purpose", purpose),
@@ -117,6 +129,18 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
         order = ["purpose", "mistakes", "recurring_patterns"]
         sections.sort(key=lambda item: order.index(item[0]) if item[0] in order else len(order))
     return _without_empty(dict(sections))
+
+
+def _mistake(mistake, short=False):
+    """One stored mistake for the brief, fields in reading order. `short` keeps only the
+    date, the pattern (the question when no pattern was named) and the count."""
+    out = {field: mistake.get(field) for field in MISTAKE_FIELDS}
+    if short:
+        keep = ("date", "pattern", "count") if out.get("pattern") else ("date", "q", "count")
+        out = {field: out[field] for field in keep}
+    if not (isinstance(out.get("count"), int) and out["count"] > 1):
+        out.pop("count", None)
+    return out
 
 
 # --- sections --------------------------------------------------------------------------
@@ -163,7 +187,8 @@ def _learner(state, cur, row, info, band, today, last):
         out["streak"] = row["streak"]
         out["ease"] = _two_places(row["ease"])
         out["days_since_last"] = clock.days_between(row["last_attempt"], today)
-    if attempted or row["seeded"]:
+    if attempted:
+        # A placed concept never comes due, so its stored date would only mislead.
         out["next_review"] = row["due"]
     if last is not None:
         out["last_quiz"] = {key: last[key] for key in ("date", "percent") if key in last}
@@ -234,8 +259,10 @@ def _recurring_patterns(state, cur, cid):
         for mistake in store.row(state, rid)["mistakes"]:
             pattern = " ".join(str(mistake.get("pattern") or "").split())
             if pattern:
-                key = pattern.lower()
-                counts[key] = counts.get(key, 0) + 1
+                key = pattern.replace("_", " ").lower()
+                seen = mistake.get("count")
+                seen = seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
+                counts[key] = counts.get(key, 0) + seen
                 shown.setdefault(key, pattern)
     often = [key for key in counts if counts[key] >= C.RECURRING_MISTAKE_MIN]
     often.sort(key=lambda key: -counts[key])     # most frequent first; ties keep first-seen order
@@ -297,7 +324,8 @@ def _profile(state):
 def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation):
     notes = []
     if info["status"] == "locked" and purpose not in ("testout",):
-        notes.append("Locked: teach or review the prerequisites under blocked_by first, or offer a test-out.")
+        notes.append("Locked: teach or review the prerequisites under blocked_by first"
+                     + session.testout_offer(state, cur, cid, situation["today"]))
     if purpose in LESSON_PURPOSES:
         return _lesson_plan(state, cur, cid, purpose, band, row, mistakes, notes, situation)
 
@@ -320,16 +348,27 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
             n_questions = C.QUIZ_KINDS["testout"][2]
             transfer = QUIZ_MIX["testout"]["transfer"]
             mix = {"across_modules": n_questions - transfer, "transfer": transfer}
-            plan["modules"] = _module_titles(cur, cur.domain(cid))
+            left = placement.subject_left_out(cur, cid)
+            plan["modules"] = _module_titles(cur, cur.domain(cid), skip=left["ids"])
             credited = len(placement.subject_credit_ids(state, cur, cid))
             notes.append("Sample across the modules listed, one question each where you can; "
                          "the transfer questions should combine modules.")
+            leave = [title for each, title in zip(left["ids"], left["titles"]) if each != cid]
+            if leave:
+                plan["leave_out"] = leave
+                notes.append("Ask nothing about the topics under leave_out: they rest on %s, so a pass does not "
+                             "credit them, and they are taught once that is in place."
+                             % ", ".join(_domain_name(cur, d) for d in left["waits_for"]))
             if credited:
                 notes.append("A pass (%d%% or more) places %d concepts (the rest of the subject and what it "
                              "builds on) as placed, unverified." % (_percent(C.PASS_FRACTION), credited))
+        elif session.testout_outside(state, cur, cid, situation["today"]):
+            notes.append("quiz new refuses this test-out (E_TESTOUT_TOO_FAR)"
+                         + session.testout_offer(state, cur, cid, situation["today"]))
         else:
             unstarted = [aid for aid in cur.ancestors(cid)
-                         if store.row(state, aid)["attempts"] == 0 and not store.row(state, aid)["seeded"]]
+                         if store.row(state, aid)["attempts"] == 0 and not store.row(state, aid)["seeded"]
+                         and cur.domain(aid) == cur.domain(cid)]
             if unstarted:
                 notes.append("A pass (%d%% or more) also marks %d unstarted prerequisites as placed, unverified."
                              % (_percent(C.PASS_FRACTION), len(unstarted)))
@@ -354,6 +393,10 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
             notes.append("No mistakes on record to target. Use a review instead.")
         if attempted:
             notes.extend(_retry_limits(state, cid, info, situation["today"]))
+    elif purpose == "review" and situation["after_check"]:
+        plan["after_check"] = True
+        notes.append("Placed, then its check showed it was never learned: teach it as a first lesson from "
+                     "the listed mistakes (brief --for lesson), then quiz.")
     elif purpose == "review" and situation["relearn"]:
         plan["relearn"] = True
         notes.append("Mastery is low: re-teach from the listed mistakes first, then quiz.")
@@ -364,8 +407,8 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
         notes.append("Re-test the listed mistakes with fresh numbers.")
     if shaky and "below" in mix:
         notes.append("Aim the 'below' questions at the shaky prerequisites.")
-    if row.get("last_quiz"):
-        notes.append("Write new questions: a repeat of the last quiz is rejected.")
+    if row.get("last_quiz") or row.get("last_testout"):
+        notes.append("Write new questions: questions from the last quiz are rejected.")
     plan.update({"n_questions": n_questions, "mix": mix, "difficulty": list(difficulty), "notes": notes})
     return plan
 
@@ -373,6 +416,10 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
 def _lesson_plan(state, cur, cid, purpose, band, row, mistakes, notes, situation):
     depth_band = band
     plan = {}
+    if situation["after_check"]:
+        plan["after_check"] = True
+        notes.append("Placed, but its check showed it was never learned: teach it as a first lesson, "
+                     "starting from the mistakes the check recorded, at standard depth; then a quiz.")
     if situation["relearn"]:
         plan["relearn"] = True
         notes.append("Re-teach from the recorded mistakes first: for each one, show where it goes wrong "
@@ -381,13 +428,14 @@ def _lesson_plan(state, cur, cid, purpose, band, row, mistakes, notes, situation
         plan["reteach"] = True
         notes.append("Already completed: teach it again from the recorded mistakes (a repeat lesson earns "
                      "no XP), then offer a review quiz.")
-    elif _warm_start(state, cur, cid, row):
+    elif _warm_start(state, cur, cid, row) and not situation["after_check"]:
         # Placed past everything this builds on: start one band up, and drop back
         # if the first "your turn" goes wrong.
         plan["warm_start"] = True
         depth_band = BANDS[min(len(BANDS) - 1, BANDS.index(band) + 1)]
     plan["depth"] = DEPTH_BY_BAND[depth_band]
-    plan["reinforce"] = True if mistakes and not (situation["relearn"] or situation["reteach"]) else None
+    plan["reinforce"] = True if mistakes and not (situation["relearn"] or situation["reteach"]
+                                                  or situation["after_check"]) else None
     if situation["capstone"]:
         plan["capstone"] = True
         plan["modules"] = _module_titles(cur, cur.domain(cid))
@@ -465,28 +513,39 @@ def _retry_limits(state, cid, info, today):
     return []
 
 
-def _module_titles(cur, domain):
-    """The subject's module titles in order, leaving out a module that holds only its capstone."""
+def _module_titles(cur, domain, skip=()):
+    """The subject's module titles in order, leaving out a module that holds only its capstone
+    (or only concepts in `skip`)."""
     titles = []
     for entry in cur.domains():
         if entry["domain"] != domain:
             continue
         for module in entry["modules"]:
             ids = cur.module_concepts(module["id"])
-            if ids and all(_kind(cur, each) == "capstone" for each in ids):
+            if ids and all(_kind(cur, each) == "capstone" or each in skip for each in ids):
                 continue
             titles.append(module["title"])
     return titles
 
 
+def _domain_name(cur, domain):
+    for entry in cur.domains():
+        if entry["domain"] == domain:
+            return entry.get("display_name") or domain
+    return domain
+
+
 # --- helpers ---------------------------------------------------------------------------
 
 def _last_quiz_passed(row):
-    """Was the last quiz on this concept a pass? (streak 0 means it was not; a newest
-    `recent` entry under PASS_FRACTION cannot have been one either)."""
+    """Was the last quiz on this concept a pass? The newest `recent` entry says so when it
+    carries "passed" (a mixed sheet's share may pass with one slip); otherwise streak 0
+    means it was not, and neither was a newest entry under PASS_FRACTION."""
+    recent = row.get("recent") or []
+    if recent and isinstance(recent[0], dict) and isinstance(recent[0].get("passed"), bool):
+        return recent[0]["passed"]
     if row["streak"] == 0:
         return False
-    recent = row.get("recent") or []
     if recent and isinstance(recent[0], dict):
         percent = recent[0].get("percent")
         if isinstance(percent, (int, float)) and percent < C.PASS_FRACTION * PERCENT:

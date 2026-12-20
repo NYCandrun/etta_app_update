@@ -7,7 +7,26 @@ Claude does the teaching. A bundled engine (plain Python, standard library only,
 ## What you need
 
 - Claude with code execution turned on (Cowork, Claude Code, or chat).
-- A folder on your own device for your record. In Cowork and chat, connect a folder to the session: the sandbox's own files do not last beyond the session. In Claude Code an ordinary folder such as `~/Etta` works. Etta keeps everything in an `Etta` folder there: your progress, a full history, daily backups, lesson notes, charts, project work, and `dashboard.html`. Without a folder Etta still teaches, but progress is kept only if you save the export file it offers.
+- A folder on your own device for your record. In Cowork and chat, connect a folder to the session: the sandbox's own files do not last beyond the session. In Claude Code on your own computer an ordinary folder such as `~/Etta` works; Claude Code on the web, like any cloud session, runs in a sandbox that does not last, so treat it like chat. Etta keeps everything in an `Etta` folder there: your progress, a full history, daily backups, lesson notes, charts, project work, and `dashboard.html`. Without a folder Etta still teaches, but progress is kept only if you save the export file it offers.
+
+## Installing
+
+Etta comes as three files: `etta.plugin` (the whole plugin), `etta-plugin.zip` (the same file under a `.zip` name, for upload forms that accept only `.zip`) and `etta-tutor.skill` (the tutor skill alone). Whichever you use, "Code execution and file creation" must be on under Settings > Capabilities; on Team and Enterprise plans an administrator must also allow plugins and skills, and user-created skills, for the organisation.
+
+Steps marked *(unverified)* are how these products are expected to work but have not been checked against their current documentation; if a menu or command differs, follow what the product shows.
+
+**Cowork.** Upload `etta.plugin` or `etta-plugin.zip` under Customize > Plugins (Add, then upload), then turn it on. Cowork loads the plugins enabled on your Claude account when a session starts, so start a new session afterwards. The commands below are typed with the plugin's name in front, for example `/etta:today`. Re-uploading saves a new version. Alternatively, add this project's GitHub repository (`NYCandrun/etta_app_update`, which holds a plugin marketplace called `etta-plugins`) as a marketplace, so updates are picked up from it. Where Cowork's menus offer adding a marketplace is *(unverified)*.
+
+**Claude Code.** Add the marketplace and install the plugin from it *(unverified: command syntax)*:
+
+```
+/plugin marketplace add NYCandrun/etta_app_update
+/plugin install etta@etta-plugins
+```
+
+Cowork does not read Claude Code's own folder (`~/.claude`), so installing Etta in Claude Code does not by itself make it appear in Cowork.
+
+**claude.ai (chat).** Upload `etta-tutor.skill` where skills are managed: Customize > Skills, Add, Upload skill (or claude.ai/customize/skills/yours), then turn it on. This is the tutor on its own: the `/etta:` commands and the two helper agents come only with the plugin. Ask for Etta in plain words ("teach me calculus"), or type `/` and pick the skill. On Team and Enterprise plans a skill can also be shared or published to the organisation.
 
 ## Using it
 

@@ -326,7 +326,6 @@ class Discard(QuizCase):
     def test_discard_drops_the_quiz_without_penalty(self):
         quiz = standard_quiz()
         started = self.new(quiz=quiz)
-        self.submit(answers_for(quiz, wrong=("q1", "q2", "q3", "q4", "q5")))
         reply = quizflow.discard(self.home, self.state, later(minutes=5))
         self.assertEqual(reply["discarded"], started["quiz_id"])
         self.assertDirtyExists(reply)

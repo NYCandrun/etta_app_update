@@ -105,7 +105,8 @@ class PerfectStandardQuiz(QuizCase):
         reply = self.reply
         self.assertEqual(list(reply), ["quiz_id", "kind", "concept", "title", "score", "passed", "review",
                                        "mastery", "schedule", "gate", "retry", "xp", "unlocked",
-                                       "projects_unlocked", "badges", "next_up", "say", "dirty", "removed"])
+                                       "projects_unlocked", "badges", "next_up", "minutes_today", "goal_met",
+                                       "say", "dirty", "removed"])
         self.assertEqual(reply["quiz_id"], "q-20261221-150000-alg_001")
         self.assertEqual(reply["kind"], "standard")
         self.assertEqual(reply["concept"], {"id": FIRST, "title": FIRST_TITLE})
@@ -136,8 +137,8 @@ class PerfectStandardQuiz(QuizCase):
     def test_review_lists_every_question_without_the_key(self):
         review = self.reply["review"]
         self.assertEqual([entry["id"] for entry in review], ["q%d" % n for n in range(1, 11)])
-        self.assertEqual(review[0], {"id": "q1", "prompt": "A choose 1", "verdict": "correct",
-                                     "your_answer": "second choice"})
+        # Review ENG-12: a question the key marked right is listed by id and verdict only.
+        self.assertEqual(review[0], {"id": "q1", "verdict": "correct"})
         self.assertEqual(review[7], {"id": "q8", "prompt": "A explain 8", "verdict": "correct",
                                      "your_answer": "my reasoning for q8"})
 
@@ -206,7 +207,10 @@ class PerfectStandardQuiz(QuizCase):
                                   "concept": {"id": FIRST, "title": FIRST_TITLE}, "title": FIRST_TITLE,
                                   "date": TODAY,
                                   "score": self.reply["score"], "passed": True,
-                                  "review": self.reply["review"]})
+                                  "review": store.load_quiz_record(self.home, self.reply["quiz_id"])["review"]})
+        # The stored review is whole; the record reply shortens what the key marked right.
+        self.assertEqual(stored["review"][0], {"id": "q1", "prompt": "A choose 1", "verdict": "correct",
+                                               "your_answer": "second choice"})
         self.assertRaisesCode("E_UNKNOWN_QUIZ", quizflow.review, self.home, "q-20200101-000000-alg_001")
 
 
@@ -319,19 +323,26 @@ class Judgements(QuizCase):
 class Mistakes(QuizCase):
 
     def test_answered_mistakes_come_before_blanks_and_the_list_is_capped(self):
+        # q1 and q9 show the same diagnosed misconception: one entry, counted twice, with
+        # the transfer miss as its example (review ENG-4 of the tutor run).
         reply = self.sit(wrong=("q1", "q9"), blank=("q2",))
-        self.assertEqual([m["q"] for m in self.row()["mistakes"]], ["A choose 1", "A apply 9", "A choose 2"])
-        self.assertEqual(self.row()["mistakes"][2], {"date": TODAY, "q": "A choose 2", "a": "(blank)",
-                                                     "correct": "second choice", "transfer": False})
-        self.assertIs(self.row()["mistakes"][1]["transfer"], True, "q9 is a transfer question")
+        mistakes = self.row()["mistakes"]
+        self.assertEqual([m["q"] for m in mistakes], ["A apply 9", "A choose 2"])
+        self.assertEqual(mistakes[0]["count"], 2)
+        self.assertIs(mistakes[0]["transfer"], True, "q9 is a transfer question")
+        self.assertEqual(mistakes[1], {"date": TODAY, "q": "A choose 2", "a": "(blank)",
+                                       "correct": "second choice", "transfer": False})
         self.assertEqual(reply["review"][1]["your_answer"], "(blank)")
 
         quiz = choice_quiz("B", 4, 0)
-        self.sit(kind="retry", quiz=quiz, wrong=("q1", "q2", "q3", "q4"), now=later(days=1))
+        tomorrow = later(days=1)
+        self.new(kind="retry", quiz=quiz, now=tomorrow)
+        self.submit(answers_for(quiz, wrong=("q1", "q2", "q3", "q4")), now=tomorrow)
+        self.record({"q%d" % n: {"error_pattern": "habit_%d" % n} for n in range(1, 5)}, now=tomorrow)
         mistakes = self.row()["mistakes"]
         self.assertEqual(len(mistakes), C.MISTAKES_KEPT)
         self.assertEqual([m["q"] for m in mistakes],
-                         ["B item 1", "B item 2", "B item 3", "B item 4", "A choose 1"])   # newest first
+                         ["B item 1", "B item 2", "B item 3", "B item 4", "A apply 9"])   # newest first
         self.assertEqual(mistakes[0]["date"], day(1))
 
     def test_long_texts_are_clipped(self):
@@ -383,7 +394,7 @@ class WhatTheLearnerSees(QuizCase):
         for entry in self.reply["review"]:
             self.assertLessEqual(set(entry), REVIEW_KEYS)
         for qid in ("q2", "q3", "q4", "q5", "q6", "q9", "q10"):
-            self.assertEqual(set(by_id[qid]), {"id", "prompt", "verdict", "your_answer"}, qid)
+            self.assertEqual(by_id[qid], {"id": qid, "verdict": "correct"}, qid)
             self.assertNoKey({k: v for k, v in by_id[qid].items() if k != "your_answer"})
         # Wrong objective answers show what the key holds.
         self.assertEqual(by_id["q1"]["correct_answer"], "second choice")
@@ -703,8 +714,17 @@ class TestOut(QuizCase):
         self.assertEqual(reply["say"], "5 of 8 - not enough to test out of Solving One-Variable Linear "
                                        "Equations (80% needed). Nothing has changed: it stays where it "
                                        "was in the course.")
-        self.assertEqual(self.state["concepts"], {})
-        self.assertEqual(self.saved()["concepts"], {})
+        # What the test-out showed is kept (review ENG-10 of the tutor run): the diagnosed
+        # mistakes, the day's count and the quiz's id. Nothing about where it stands changes.
+        self.assertEqual(set(self.state["concepts"]), {self.TARGET})
+        row = self.row(self.TARGET)
+        self.assertEqual((row["attempts"], row["mastery"], row["window"], row["due"], row["seeded"]),
+                         (0, 0.0, [], None, False))
+        self.assertEqual(row["mistakes"][0]["pattern"], KEY_MISCONCEPTION)
+        self.assertEqual(row["mistakes"][0]["count"], 3)
+        self.assertEqual(row["testouts"], {"date": TODAY, "n": 1})
+        self.assertEqual(row["last_testout"], reply["quiz_id"])
+        self.assertEqual(self.saved()["concepts"], self.state["concepts"])
         self.assertEqual(self.xp(), 0)
         self.assertEqual(self.events("quiz_record"), [])
         failed = self.events("testout_failed")
@@ -714,8 +734,14 @@ class TestOut(QuizCase):
         self.assertDirtyExists(reply)
         self.assertIn("Incorrect", self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]))
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
-        # Another attempt is allowed.
-        self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("U", 8, 2))["n"], 8)
+        # Another attempt is allowed, but not the same day (review QZ-4), and not with these questions.
+        error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.TARGET, kind="testout",
+                                      quiz=choice_quiz("U", 8, 2))
+        self.assertIn("tomorrow", error.fix)
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, cid=self.TARGET, kind="testout",
+                              quiz=choice_quiz("T", 8, 2), now=later(days=1))
+        self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("U", 8, 2),
+                                  now=later(days=1))["n"], 8)
 
     def test_a_pass_under_the_gate_still_seeds_and_comes_back_tomorrow(self):
         reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q8",))

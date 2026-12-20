@@ -141,8 +141,8 @@ def _refuse_if_locked(state, cur, meta, today):
     raise EttaError(
         "E_LOCKED",
         "%s is locked: the learner does not yet hold %s." % (meta["title"], needs),
-        "Teach or review the prerequisite first (session shows what is next), "
-        "or offer a test-out quiz: quiz new %s --kind testout." % meta["id"])
+        "Teach or review the prerequisite first (session shows what is next)"
+        + session.testout_offer(state, cur, meta["id"], today))
 
 
 def _notes_header(cur, cid, today_text):

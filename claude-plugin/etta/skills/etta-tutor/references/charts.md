@@ -34,6 +34,7 @@ Rules:
 - Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories"` for the x labels; text or numbers (`[2019, 2020, 2021]`) both work.
 - Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colours or styles; series are told apart by colour and by dash or marker.
 - Keep it small: a few series, a clear title, labelled axes with units for physics.
+- Use only the keys above. An unknown key (a misspelt `xlabel`, a `color`) is named in a warning with the keys that are known, because it was ignored and the picture may not be what you meant; in a quiz figure it is an error.
 
 ## Labels are plain text
 

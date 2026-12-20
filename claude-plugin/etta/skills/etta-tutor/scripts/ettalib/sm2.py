@@ -41,12 +41,37 @@ def apply(quality, ease, interval):
     return new_ease, grow(interval, new_ease)
 
 
-def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
+def share_passed(n_correct, n_total):
+    """Did the learner pass one concept's share of a mixed sheet?
+
+    A share is small (2 to 4 questions), so PASS_FRACTION alone would demand
+    perfection where a five-question review allows one slip. On a share of
+    MIXED_SHARE_MIN_QUESTIONS or more, MIXED_SHARE_SLIPS wrong answer still
+    passes; a smaller share must be all right.
+    """
+    if n_total <= 0:
+        return False
+    if n_total >= C.MIXED_SHARE_MIN_QUESTIONS:
+        return n_total - n_correct <= C.MIXED_SHARE_SLIPS
+    return n_correct == n_total
+
+
+def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=False):
     """One schedule update for a recorded quiz.
 
     `felt` is the learner's own report ("hard", "ok" or None). `mastery_after`
     is the concept's mastery including this quiz; `row` is the concept as it
-    stood before the quiz. Returns (fields to write onto the concept row, quality).
+    stood before the quiz. `share` marks one concept's share of a mixed sheet,
+    judged by `share_passed` (a slip that still passes is "good", never "easy").
+    Returns (fields to write onto the concept row, quality).
+
+    Growth starts from the days actually held: the stored interval, or the part
+    of it that has passed when the review comes before its due date. A review
+    taken early (a re-teach the learner asked for) therefore grows from the
+    time it was really held, not from a wait that never happened, and the
+    expert rule's push applies only to a review taken on or after its due date. A second
+    pass on the same day does not add to the streak, so cramming cannot earn
+    an "easy" later.
 
     Rules, in order: the quality from the fraction right (and `felt`); the
     app's SM-2 table, or half the interval for a near miss; back tomorrow while
@@ -61,31 +86,46 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
     old_ease = row.get("ease", C.EASE_DEFAULT)
     old_interval = row.get("interval", 1)
     today_text = _iso(today)
+    same_day = row.get("last_attempt") == today_text
 
     fraction = n_correct / n_total
-    passed = fraction >= C.PASS_FRACTION
-    new_streak = row.get("streak", 0) + 1 if passed else 0
+    slipped_share = False
+    if share:
+        passed = share_passed(n_correct, n_total)
+        slipped_share = passed and n_correct < n_total
+    else:
+        passed = fraction >= C.PASS_FRACTION
+    old_streak = row.get("streak", 0)
+    if not passed:
+        new_streak = 0
+    elif same_day:
+        new_streak = max(1, old_streak)     # one sitting: the streak counts days of spaced recall
+    else:
+        new_streak = old_streak + 1
 
-    if fraction < C.FAIL_FRACTION:
+    if fraction < C.FAIL_FRACTION and not passed:
         quality = "failed"
     elif not passed or felt == "hard":
         quality = "hard"
-    elif new_streak >= C.EASY_STREAK and fraction >= C.EASY_FRACTION:
+    elif (not slipped_share and new_streak >= C.EASY_STREAK
+          and fraction >= C.EASY_FRACTION):
         quality = "easy"
     else:
         quality = "good"
 
+    base = _held_interval(row, old_interval, today)
+    early = _early(row, today)
     if quality == "hard" and not passed:
         # A near miss: do not start over, but come back in half the time.
-        ease, interval = _ease_down(old_ease), max(C.INTERVAL_MIN, old_interval // 2)
+        ease, interval = _ease_down(old_ease), max(C.INTERVAL_MIN, base // 2)
     else:
-        ease, interval = apply(quality, old_ease, old_interval)
+        ease, interval = apply(quality, old_ease, base)
 
     if not mastery_calc.at_gate(mastery_after):
         # Not yet held, so it returns tomorrow for a short review.
         interval = C.INTERVAL_MIN
 
-    if (passed and felt != "hard" and row.get("attempts", 0) >= 1
+    if (passed and felt != "hard" and row.get("attempts", 0) >= 1 and not early
             and mastery_calc.round_mastery(mastery_after) >= C.EXPERT_MASTERY):
         # The older app's expert rule, made honest: a concept this solid is not
         # skipped, but its next review is pushed out at least this far.
@@ -98,6 +138,24 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after):
         ease = min(ease, old_ease)
 
     return _fields(row, ease, interval, new_streak, today, passed), quality
+
+
+def _held_interval(row, old_interval, today):
+    """The interval to grow from: the stored one, or, when the review comes before its
+    due date, the part of it that has actually passed (due - interval is when it began).
+    A second quiz on the same day keeps the stored one (the same-day guard rules there)."""
+    due = clock.parse_date(row.get("due"))
+    if due is None or row.get("last_attempt") == _iso(today):
+        return old_interval
+    began = clock.add_days(due, -old_interval)
+    passed = clock.days_between(began, today)
+    return max(C.INTERVAL_MIN, min(old_interval, passed))
+
+
+def _early(row, today):
+    """True when the concept had a review date still ahead of `today`."""
+    due = clock.parse_date(row.get("due"))
+    return due is not None and clock.parse_date(_iso(today)) < due
 
 
 def _ease_down(ease):

@@ -93,6 +93,11 @@ def export_bundle(home, state, now):
     latest = set(row.get("last_quiz") for row in _as_dict(state.get("concepts")).values()
                  if isinstance(row, dict))
     first = [qid for qid in recorded if qid in latest]
+    # What the state names but this folder does not hold (a working copy made without
+    # quizzes/ and history/): counted, so the export never claims to be whole.
+    left["missing_quiz_records"] += sum(1 for qid in latest
+                                        if isinstance(qid, str) and _QUIZ_ID.match(qid) and qid not in recorded)
+    left["missing_history_events"] += _missing_own_events(home, state)
     carried_ids = [qid for qid in first if add_quiz(qid)]
     for rel in _files_under(home, "lessons", ".md"):
         add_file(rel, "lesson_notes")
@@ -124,7 +129,24 @@ def export_bundle(home, state, now):
     pending = store.read_pending(home)
     if pending and pending.get("quiz_id"):
         out["pending_quiz"] = pending["quiz_id"]
+    if left["missing_quiz_records"] or left["missing_history_events"]:
+        out["warnings"] = ["This folder lacks %d quiz record(s) and %d history event(s) the record refers "
+                           "to, so the export is incomplete. If this is a working copy, copy the learner's "
+                           "quizzes/ and history/ folders into it and export again, or export where the "
+                           "learner's whole folder is reachable." % (left["missing_quiz_records"],
+                                                                      left["missing_history_events"])]
     return out
+
+
+def _missing_own_events(home, state):
+    """How many of this home's own changes (seq 1 to the state's seq) have no line in its history."""
+    last = int(state.get("seq") or 0)
+    held = set()
+    for path in store.history_paths(home):
+        for event in store.events_in(path):
+            if 1 <= event["seq"] <= last:
+                held.add(event["seq"])
+    return last - len(held)
 
 
 def _state_body(state):

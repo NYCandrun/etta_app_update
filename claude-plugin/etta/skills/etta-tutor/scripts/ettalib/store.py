@@ -171,13 +171,51 @@ def _candidate_folders(root):
     return folders
 
 
+def is_home(folder):
+    """Does this folder hold an Etta record? Its etta.json marker says so, or, when the
+    marker went missing, a state.json whose checksum is good (load() then restores the marker)."""
+    return _is_home(folder)
+
+
 def _is_home(folder):
     path = os.path.join(folder, constants.MARKER_FILE)
     if not os.path.isfile(path):
-        return False
+        return _record_without_marker(folder) is not None
     marker = _read_json(path)
     # A damaged marker still counts; a readable one must say it is Etta's.
     return not isinstance(marker, dict) or marker.get("app") == "Etta"
+
+
+def _record_without_marker(folder):
+    """The intact snapshot of a folder whose marker is missing (state.json, else its .bak), or None."""
+    for rel in (STATE_FILE, BAK_FILE):
+        snapshot = _read_snapshot(os.path.join(folder, rel))
+        if snapshot is not None and isinstance(snapshot.get("schema_version"), int):
+            return snapshot
+    return None
+
+
+def _marker_for(state):
+    return {
+        "app": "Etta",
+        "kind": "learner-home",
+        "schema_version": constants.SCHEMA_VERSION,
+        "curriculum": state.get("curriculum") if isinstance(state.get("curriculum"), dict)
+        else _current_curriculum(),
+        "created_at": state.get("created_at"),
+    }
+
+
+def _restore_marker(home):
+    """Write a missing etta.json from the intact snapshot. Returns True when it was written."""
+    snapshot = _record_without_marker(home)
+    if snapshot is None:
+        return False
+    try:
+        _write_file(os.path.join(home, constants.MARKER_FILE), _pretty_json(_marker_for(snapshot)))
+    except OSError as exc:
+        raise _write_failed(exc)
+    return True
 
 
 def probe(home):
@@ -266,18 +304,13 @@ def init_home(home, settings, learner, now=None):
         # Never start over on top of someone's progress just because the marker went missing.
         raise EttaError("E_ALREADY_INITIALISED",
                         "This folder holds Etta learner data but its %s marker is missing." % constants.MARKER_FILE,
-                        "Choose a different folder, or move the old state.json and history folder away first.")
+                        "Open it with: open --home %s (the engine restores the marker). Never run init "
+                        "over an existing record." % home)
     state = new_state(settings, learner, now)
     touch_activity(state, "init", now)
     payload = {"skill_version": state["skill_version"], "curriculum": state["curriculum"]}
     dirty = _save(home, state, "init", payload, now)
-    marker = {
-        "app": "Etta",
-        "kind": "learner-home",
-        "schema_version": constants.SCHEMA_VERSION,
-        "curriculum": state["curriculum"],
-        "created_at": state["created_at"],
-    }
+    marker = _marker_for(state)
     # The marker goes last: a folder only counts as a home once its data is in place.
     try:
         _write_file(marker_path, _pretty_json(marker))
@@ -310,14 +343,53 @@ def set_row(state, cid, row):
         concepts.pop(cid, None)
 
 
+def merge_mistakes(new, old):
+    """A concept's stored mistakes after adding `new` (newest first) to `old`.
+
+    One entry per error pattern: the newest example is kept, with "count" (when
+    above 1) adding up every time the pattern was seen. A mistake without a
+    pattern is its own entry. The first of a pattern among `new` is the example
+    kept (the caller orders `new`). At most MISTAKES_KEPT entries,
+    newest first: distinct patterns are kept before repeats of one habit crowd them out.
+    """
+    fresh = [dict(m) for m in new if isinstance(m, dict)]
+    out, index = [], {}
+    for mistake in fresh + [dict(m) for m in old if isinstance(m, dict)]:
+        key = _mistake_key(mistake)
+        if key in index:
+            kept = out[index[key]]
+            kept["count"] = _seen(kept) + _seen(mistake)
+            continue
+        index[key] = len(out)
+        out.append(mistake)
+    return out[:constants.MISTAKES_KEPT]
+
+
+def _mistake_key(mistake):
+    pattern = " ".join(str(mistake.get("pattern") or "").replace("_", " ").lower().split())
+    return ("pattern", pattern) if pattern else ("question", mistake.get("q"), mistake.get("date"))
+
+
+def _seen(mistake):
+    count = mistake.get("count")
+    return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1
+
+
 # --- loading and recovery -------------------------------------------------------
 
 def load(home):
     """Read the learner's state, recovering from the best surviving copy if needed."""
     marker_path = os.path.join(home, constants.MARKER_FILE)
+    restored = False
     if not os.path.isfile(marker_path):
-        raise EttaError("E_NO_HOME", "There is no Etta home at %s." % home,
-                        "Run `open` to find the learner's folder, or `init` to create one.")
+        # A record whose marker went missing is still the learner's record: the marker is
+        # written again from the intact snapshot (reported as "marker_restored").
+        if _record_without_marker(home) is not None:
+            _refuse_newer_schema(_record_without_marker(home))
+            restored = _restore_marker(home)
+        if not restored:
+            raise EttaError("E_NO_HOME", "There is no Etta home at %s." % home,
+                            "Run `open` to find the learner's folder, or `init` to create one.")
     _refuse_newer_schema(_read_json(marker_path))
 
     state = None
@@ -335,9 +407,10 @@ def load(home):
             raise EttaError("E_STATE_UNRECOVERABLE",
                             "state.json and its backups are missing or damaged, and the history log "
                             "here does not reach back to a point the record can be rebuilt from.",
-                            "If this is a working copy, copy state.json from the learner's folder "
-                            "again. Otherwise restore the Etta folder from the learner's own backup "
-                            "or an export file.")
+                            "If this is a working copy, copy the learner's whole history/ folder (and "
+                            "state.json.bak and backups/ if present) into it and run the command again; "
+                            "never init over an existing record. Otherwise restore the Etta folder from "
+                            "the learner's own backup or an export file.")
     _refuse_newer_schema(state)
     state.pop("checksum", None)
     state["seq"] = int(state.get("seq") or 0)
@@ -348,8 +421,19 @@ def load(home):
         tail, last_logged_seq = [], state["seq"]     # rebuild() has already read every event
     else:
         tail, last_logged_seq = _read_tail(home, state["seq"], _mtime(os.path.join(home, source)))
+        if _first_gap(tail, state["seq"]) is not None:
+            # The newest day files skip some changes: they may sit in an older file
+            # (a restored backup, a copy that reset the files' times). Read every file.
+            tail, last_logged_seq = _read_tail(home, state["seq"], None)
+        tail = _replayable(state, tail)
     for event in tail:
         _apply_event(state, event)
+    if last_logged_seq > state["seq"]:
+        # Changes after a hole in the log cannot be folded onto this snapshot. They are
+        # reported, and the next save records the whole state after the highest seq used.
+        state["_log_gap"] = {"after_seq": state["seq"], "unapplied": last_logged_seq - state["seq"]}
+        state["seq"] = last_logged_seq
+        state["_history_behind"] = True
 
     if source != STATE_FILE:
         state["_recovered_from"] = source
@@ -366,8 +450,33 @@ def load(home):
         # Every row is kept, including ids this curriculum does not know; the
         # next save records the change (see commit).
         state["_curriculum_changed"] = changed
+    if restored:
+        state["_marker_restored"] = True
     state["_base"] = copy.deepcopy(_without_transient(state))
     return state
+
+
+def _first_gap(events, after):
+    """The seq just after which `events` (seq order) stop following on from `after`, or None
+    when they run on without a hole. A repeated seq (two commands at once) is not a hole."""
+    expected = after + 1
+    for event in events:
+        if event["seq"] > expected:
+            return expected - 1
+        expected = max(expected, event["seq"] + 1)
+    return None
+
+
+def _replayable(state, events):
+    """The events that can be folded onto the snapshot at state["seq"]: those up to the first
+    hole, or, past a hole, from the last whole-state ("full") event on, when one comes after it."""
+    gap = _first_gap(events, state["seq"])
+    if gap is None:
+        return events
+    fulls = [index for index, event in enumerate(events) if event.get("full") and event["seq"] > gap]
+    if fulls and _first_gap(events[fulls[-1] + 1:], events[fulls[-1]]["seq"]) is None:
+        return events[fulls[-1]:]
+    return [event for event in events if event["seq"] <= gap]
 
 
 def _current_curriculum():
@@ -390,8 +499,10 @@ def rebuild(home):
     if not events:
         raise EttaError("E_STATE_UNRECOVERABLE",
                         "state.json, its backups and the history log are all missing or damaged.",
-                        "Restore the Etta folder from the learner's own backup or an export file; "
-                        "otherwise start again in a new folder with init.")
+                        "If this is a working copy, copy the learner's whole history/ folder (and "
+                        "state.json.bak and backups/ if present) into it and run the command again; "
+                        "never init over an existing record. Otherwise restore the Etta folder from "
+                        "the learner's own backup or an export file.")
     state = new_state({}, {}, clock.parse_iso(events[0].get("at")) or clock.now())
     for event in events:
         _apply_event(state, event)
@@ -455,6 +566,16 @@ def _backup_paths(home):
 
 
 # --- history ----------------------------------------------------------------------
+
+def history_paths(home):
+    """Every history day file, oldest first."""
+    return _history_files(home)
+
+
+def events_in(path):
+    """The usable events of one history file (a torn or damaged line is skipped)."""
+    return _events_in(path)
+
 
 def _history_files(home):
     """Every day file, oldest first (the names sort by date)."""
@@ -797,6 +918,22 @@ def _save(home, state, event_type, payload, now):
 
     history_rel = _day_file(home, local_date)
     state_path = os.path.join(home, STATE_FILE)
+    before = _as_dict(_as_dict(base).get("activity")).get("last_event_at") if isinstance(base, dict) else None
+    last_day = clock.parse_iso(before)
+    if (last_day is not None and not os.path.exists(os.path.join(home, history_rel))
+            and clock.today(snapshot.get("settings"), last_day).isoformat() == history_rel[-16:-6]):
+        # The record changed earlier today, yet today's day file is not here: most likely
+        # a working copy made without it. Copying this new file back would replace them.
+        state.setdefault("_warnings", []).append(
+            "%s was started new, but the record already changed earlier on %s: if this is a working "
+            "copy, add this file's new lines to the end of the learner's own %s instead of copying "
+            "it over (that file holds the day's earlier events)." % (history_rel, history_rel[-16:-6],
+                                                                     history_rel))
+    if _last_logged_seq(home) >= snapshot["seq"]:
+        # Another command saved since this one loaded: writing now would lose its change.
+        raise EttaError("E_BUSY", "Another Etta command changed the learner's record while this one "
+                        "was running, so nothing was saved.",
+                        "Run one Etta command at a time; run status, then repeat the last step.")
     try:
         _append_line(os.path.join(home, history_rel), line)
         _keep_safety_copies(home, local_date, data)
@@ -810,6 +947,25 @@ def _save(home, state, event_type, payload, now):
     state["_base"] = snapshot
     state.pop("_history_behind", None)
     return [history_rel, STATE_FILE]
+
+
+def repeated_seqs(home):
+    """Seqs that more than one history event carries, in order (two commands saved at once)."""
+    seen, repeated = set(), []
+    for path in _history_files(home):
+        for event in _events_in(path):
+            if event["seq"] in seen and event["seq"] not in repeated:
+                repeated.append(event["seq"])
+            seen.add(event["seq"])
+    return sorted(repeated)
+
+
+def _last_logged_seq(home):
+    """The highest seq in the newest day file (-1 when there is none)."""
+    files = [path for path in _history_files(home) if _DAY_FILE.match(os.path.basename(path))]
+    if not files:
+        return -1
+    return max((event["seq"] for event in _events_in(files[-1])), default=-1)
 
 
 def _day_file(home, local_date):
@@ -979,9 +1135,19 @@ def minutes_on(state, date_str):
 # --- the pending quiz and quiz records ----------------------------------------------
 
 def read_pending(home):
-    """The in-flight quiz, or None when there is none (or its file is unreadable)."""
+    """The in-flight quiz, or None when there is none (or its file is unreadable:
+    pending_damaged tells the two apart)."""
     pending = _read_json(os.path.join(home, PENDING_FILE))
     return pending if isinstance(pending, dict) else None
+
+
+def pending_damaged(home):
+    """True when a pending quiz file exists but cannot be read as a quiz (a torn write,
+    a sync conflict). Its answers are lost; the caller must say so, not report "no quiz"."""
+    path = os.path.join(home, PENDING_FILE)
+    if not os.path.isfile(path):
+        return False
+    return not isinstance(_read_json(path), dict)
 
 
 def write_pending(home, obj):
@@ -1057,8 +1223,9 @@ def save_quiz_record(home, record):
 def load_quiz_record(home, quiz_id):
     record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
     if not isinstance(record, dict):
-        raise EttaError("E_UNKNOWN_QUIZ", "No recorded quiz with the id %s." % quiz_id,
-                        "Use the quiz_id returned by `quiz record`.")
+        raise EttaError("E_UNKNOWN_QUIZ", "No recorded quiz with the id %s in this folder." % quiz_id,
+                        "Use the quiz_id returned by `quiz record`; if you are working on a copy, copy "
+                        "that quiz's record (%s) from the learner's folder first." % _quiz_record_path(quiz_id))
     return record
 
 

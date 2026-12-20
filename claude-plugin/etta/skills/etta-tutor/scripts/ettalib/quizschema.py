@@ -36,6 +36,11 @@ MEASURED_PHASES = (3, 4)
 USUAL_OPTION_COUNT = 4
 PUBLIC_KEYS = ("id", "type", "prompt", "options", "figure")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
+# A fill-in is compared by VALUE, so "sqrt(50)" is accepted for 5*sqrt(2) and 45000
+# for 4.5*10^4. A prompt that asks for a form is testing the form: warn.
+_FORM_WORDS = re.compile(r"\b(simplif\w*|simplest|lowest terms|reduce|rationali[sz]\w*|"
+                         r"scientific notation|standard form|exact form|expand|factori[sz]\w*|"
+                         r"in the form)\b", re.IGNORECASE)
 
 
 def validate(raw, kind, expect_concepts=None, phase_of=None):
@@ -95,6 +100,22 @@ def content_hash(questions):
     the line shown?" over a new line is a new question."""
     prompts = sorted(_hashed_text(q) for q in questions)
     return hashlib.sha256("\n".join(prompts).encode("utf-8")).hexdigest()
+
+
+def question_fingerprints(questions):
+    """One fingerprint per question, in order: its prompt (case and spacing ignored) with
+    what it offers or accepts (option texts, blanks, chart). A prompt reused with new
+    options or a new figure is a new question; the same question in another order or
+    with its options shuffled is not."""
+    out = []
+    for question in questions:
+        parts = [_hashed_text(question)]
+        options = question.get("options") or []
+        parts.append("|".join(sorted(" ".join(str(o.get("text", "")).split()).lower()
+                                     for o in options if isinstance(o, dict))))
+        parts.append("|".join(sorted(" ".join(str(b).split()).lower() for b in question.get("blanks") or [])))
+        out.append(hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest())
+    return out
 
 
 def _hashed_text(question):
@@ -177,6 +198,11 @@ def _repair_question(item, qid, kind, phase_of=None):
                 warnings.append('blank "%s" is a measured quantity with no "tolerance": an answer '
                                 'rounded differently will be marked wrong; add "tolerance": 0.01 '
                                 "(1%%) or list the accepted forms" % numbers[0])
+        form = _FORM_WORDS.search(question["prompt"])
+        if form:
+            warnings.append('the prompt asks for a form ("%s"), but a fill-in is compared by value, so the '
+                            "unsimplified or unconverted answer is marked correct too; use "
+                            "multiple_choice or free_response for a question about the form" % form.group(0))
         common_wrong = _repair_common_wrong(item.get("common_wrong"), question["blanks"],
                                             warnings, question.get("tolerance"))
         if common_wrong:

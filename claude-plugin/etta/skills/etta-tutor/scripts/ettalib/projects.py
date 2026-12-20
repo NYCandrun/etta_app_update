@@ -283,7 +283,7 @@ def _add_mistake(state, entry, project_title, feedback_name, date):
                "correct": _clip("(see %s)" % feedback_name, MISTAKE_ANSWER_MAX_CHARS),
                "pattern": entry["pattern"],
                "note": entry["note"] or None}
-    row["mistakes"] = ([mistake] + list(row["mistakes"]))[:C.MISTAKES_KEPT]
+    row["mistakes"] = store.merge_mistakes([mistake], row["mistakes"])
     store.set_row(state, entry["concept_id"], row)
 
 

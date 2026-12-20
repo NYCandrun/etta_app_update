@@ -139,11 +139,39 @@ class NormaliseAndToleranceTests(unittest.TestCase):
         self.assertTrue(mathq.equivalent("0.0000000001", "0"))          # absolute near zero
 
 
+class SmallNumbersAndCase(unittest.TestCase):
+    """Review QZ-1 and QZ-9: a slip the key cannot see is never auto-marked correct."""
+
+    def test_a_power_of_ten_slip_on_a_small_value_is_incorrect(self):
+        for answer, key in (("4.5*10^(-11)", "4.5*10^(-10)"), ("4.5*10^(-12)", "4.5*10^(-10)"),
+                            ("6.67*10^(-10)", "6.67*10^(-11)"), ("6.63*10^(-33)", "6.63*10^(-34)"),
+                            ("9.11*10^(-31)", "1.67*10^(-27)"), ("0", "8.85*10^(-12)"),
+                            ("6.0*10^(-10)", "6*10^(-11)")):
+            self.assertEqual(mathq.compare(answer, [key]), "incorrect", (answer, key))
+            self.assertFalse(mathq.equivalent(answer, key), (answer, key))
+
+    def test_equal_small_values_still_match(self):
+        self.assertEqual(mathq.compare("45*10^(-11)", ["4.5*10^(-10)"]), "correct")
+        self.assertEqual(mathq.compare("6.67e-11", ["6.67*10^(-11)"]) in ("correct", "uncertain"), True)
+        self.assertEqual(mathq.compare("6.67*10^(-11)", ["6.67*10^(-11)"]), "correct")
+
+    def test_float_residue_still_matches_a_key_of_zero(self):
+        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "correct")
+        self.assertTrue(mathq.equivalent("0.0000000001", "0"))
+
+    def test_unit_prefixes_that_differ_only_in_case_go_to_the_tutor(self):
+        for answer, key in (("5 mW", "5 MW"), ("2 ms", "2 Ms"), ("3 mm", "3 Mm"), ("M", "m")):
+            self.assertEqual(mathq.compare(answer, [key]), "uncertain", (answer, key))
+        self.assertEqual(mathq.compare("5 MW", ["5 MW"]), "correct")
+        self.assertEqual(mathq.compare("5MW", ["5 MW"]), "correct")
+
+
 class CompareTests(unittest.TestCase):
     def test_correct(self):
         self.assertEqual(mathq.compare("0.5", ["1/2"]), "correct")
         self.assertEqual(mathq.compare("x = 4", ["7", "4"]), "correct")
-        self.assertEqual(mathq.compare("Undefined", ["undefined"]), "correct")
+        self.assertEqual(mathq.compare("undefined", ["undefined"]), "correct")
+        self.assertEqual(mathq.compare("No Solution", ["No solution"]), "uncertain", "case-only match")
         self.assertEqual(mathq.compare("2x + 1", ["2x+1"]), "correct")
         self.assertEqual(mathq.compare("1,000", ["1000"]), "correct")
 
@@ -360,7 +388,7 @@ class ToleranceTests(unittest.TestCase):
         self.assertEqual(mathq.compare("0.00404", ["0.004"], 0.01), "correct")
         # With a tolerance the exact rule's absolute allowance near zero no longer applies:
         g = "6.67*10^(-11)"
-        self.assertEqual(mathq.compare("0", [g]), "correct", "the exact rule, unchanged from part 1")
+        self.assertEqual(mathq.compare("0", [g]), "incorrect", "no absolute allowance away from a key of 0")
         self.assertEqual(mathq.compare("0", [g], 0.01), "incorrect")
         self.assertEqual(mathq.compare("6.7*10^(-11)", [g], 0.01), "correct")
         self.assertEqual(mathq.compare("7*10^(-11)", [g], 0.01), "incorrect")
@@ -383,7 +411,8 @@ class ToleranceTests(unittest.TestCase):
 
     def test_text_answers_are_unaffected(self):
         self.assertEqual(mathq.compare("2pi", ["2*pi"], 0.05), "uncertain")
-        self.assertEqual(mathq.compare("north", ["North"], 0.05), "correct")
+        self.assertEqual(mathq.compare("North", ["North"], 0.05), "correct")
+        self.assertEqual(mathq.compare("north", ["North"], 0.05), "uncertain", "a case-only match is judged")
 
     def test_grading_uses_the_questions_tolerance(self):
         g = grading.grade_objective(self.question(), "9.8")

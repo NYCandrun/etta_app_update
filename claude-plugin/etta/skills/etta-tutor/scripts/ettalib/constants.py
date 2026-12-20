@@ -44,7 +44,9 @@ OVERDUE_GRACE_DAYS = 7      # a completed prerequisite still unlocks this long a
 AGED_REVIEW_DAYS = 2        # a review overdue this long is served before anything else
 EXPERT_MASTERY = 0.95       # passed review at or above this mastery (not felt hard) ...
 EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
-RETRIES_PER_DAY = 1         # retry quizzes per concept per local day
+RETRIES_PER_DAY = 1         # retry quizzes per concept per local day; also the quizzes of any kind
+                            # after the day's first on a concept not yet complete
+TESTOUTS_PER_DAY = 1        # test-outs per concept per local day
 
 # --- grading -----------------------------------------------------------------
 FREE_RESPONSE_PASS = 0.7
@@ -72,6 +74,8 @@ MIXED_MIN_DUE = 3
 MIXED_MAX_CONCEPTS = 4
 MIXED_QUESTIONS_PER_CONCEPT = 3
 MIXED_MINUTES_PER_CONCEPT = 4
+MIXED_SHARE_MIN_QUESTIONS = 3   # on a concept's share of a mixed sheet this long or longer ...
+MIXED_SHARE_SLIPS = 1           # ... this many wrong answers still pass (a "good", never "easy")
 MILESTONE_EVERY_DAYS = 30
 MILESTONE_MIN_COMPLETED = 10
 MILESTONE_MAX_CONCEPTS = 10

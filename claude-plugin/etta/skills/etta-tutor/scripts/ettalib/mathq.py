@@ -4,10 +4,14 @@ Port of the desktop app's `grading/math_eq.rs`. Both sides are EVALUATED to a
 number and compared within a tolerance, so "1/2", "0.5" and "$0.50$" all agree.
 Anything the small parser cannot read falls back to a text comparison.
 
-`evaluate`, `normalise` and `equivalent` reproduce the Rust behaviour exactly,
-quirks included. `compare` is what grading uses: it adds a third outcome,
-"uncertain", for answers the parser could not read, so the tutor adjudicates
-them instead of the learner being marked wrong by a parser limitation.
+`evaluate` and `normalise` reproduce the Rust behaviour exactly, quirks
+included. Two of the app's quirks are not kept, because each credited a wrong
+answer: its absolute allowance of MATH_TOLERANCE near zero (any small number
+matched any other: a power-of-ten slip on G was "correct"), now kept only for
+a key of exactly 0; and its case-blind text match (mW for MW). `compare` is
+what grading uses: it adds a third outcome, "uncertain", for answers the
+parser could not read and for texts that match only when case is ignored, so
+the tutor adjudicates them instead of the key deciding.
 
 This parser is deliberately separate from `plotexpr` (the chart grammar): here
 unary minus binds tighter than ^, so -2^2 is 4, exactly as in the app.
@@ -202,17 +206,32 @@ def _power(base, exponent):
 def normalise(text):
     """Text form used when a side is not numeric: trimmed, no trailing '=',
     no '$' or spaces, ASCII lower case."""
+    return _text_form(text).translate(_ASCII_LOWER)
+
+
+def _text_form(text):
+    """normalise() without the lower-casing: what `compare` matches text on.
+
+    Case carries meaning in a unit or symbol (mW and MW differ by 10^9), so
+    `compare` treats a match that needs the case ignored as uncertain."""
     out = str(text).strip().rstrip("=").strip()
-    return out.replace("$", "").replace(" ", "").translate(_ASCII_LOWER)
+    return out.replace("$", "").replace(" ", "")
 
 
 def _close(x, y):
-    """Absolute tolerance near zero, relative tolerance otherwise."""
+    """Relative tolerance; an absolute allowance (MATH_TOLERANCE) only when `y`,
+    the accepted value, is exactly 0, so float residue such as 0.1+0.2-0.3 still
+    matches a key of 0.
+
+    There is no absolute allowance otherwise: it would accept any small number
+    for any other small number (4.5*10^(-11) for 4.5*10^(-10), 0 for G)."""
     if x == y:
         return True
     diff = abs(x - y)
     tolerance = constants.MATH_TOLERANCE
-    return diff <= tolerance or diff <= tolerance * max(abs(x), abs(y))
+    if y == 0:
+        return diff <= tolerance
+    return diff <= tolerance * max(abs(x), abs(y))
 
 
 def equivalent(a, b):
@@ -246,18 +265,20 @@ def compare(answer, accepted, tolerance=None):
     "incorrect" - the answer is empty, or it and at least one accepted answer
                   are both numbers and they differ (a real numeric mismatch)
     "uncertain" - the parser could not read one side (e.g. "2pi", "(1, 2)",
-                  "2x+1"); the tutor decides before any verdict is shown
+                  "2x+1"), or the texts match only when case is ignored
+                  ("5 mW" for "5 MW"); the tutor decides before any verdict is shown
 
     `tolerance` is a fill-in question's relative tolerance (0 < t <= TOLERANCE_MAX):
     a number within t * |accepted| of an accepted number is correct, so a learner
-    who rounds 9.81 to 9.8 is not marked wrong. It replaces the exact rule for
-    numbers, whose absolute allowance near zero (MATH_TOLERANCE) would otherwise
-    accept 0 for G = 6.67*10^(-11). None keeps the exact rule.
+    who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule
+    (`_close`: equal to about one part in 10^9, so a power-of-ten slip on a
+    small value is never accepted).
     """
     answer = "" if answer is None else str(answer)
     value = numeric_value(answer)
     accepted_values = [numeric_value(item) for item in accepted]
     relative = usable_tolerance(tolerance)
+    case_only = False
     for item, item_value in zip(accepted, accepted_values):
         if value is not None and item_value is not None:
             if relative:
@@ -265,10 +286,14 @@ def compare(answer, accepted, tolerance=None):
                     return "correct"
             elif _close(value, item_value):
                 return "correct"
-        elif normalise(answer) == normalise(item):
+        elif _text_form(answer) == _text_form(item):
             return "correct"
+        elif normalise(answer) == normalise(item):
+            case_only = True
     if not answer.strip():
         return "incorrect"
+    if case_only:
+        return "uncertain"
     if value is not None and any(v is not None for v in accepted_values):
         return "incorrect"
     return "uncertain"
@@ -279,7 +304,7 @@ def within_tolerance(value, accepted, tolerance):
 
     The allowance scales with the accepted value only (tolerance * |accepted|).
     It has no absolute floor: a floor of `tolerance` itself would accept 0 for
-    G = 6.67e-11. Near zero the exact rule of `_close` still applies. A
+    G = 6.67e-11. A
     tolerance that is not a positive number is no tolerance; one above
     TOLERANCE_MAX is held to TOLERANCE_MAX.
     """

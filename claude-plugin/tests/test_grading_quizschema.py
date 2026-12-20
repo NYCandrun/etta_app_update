@@ -462,6 +462,23 @@ class WarningTests(Base):
         self.assertIn('option text "b" is also another option\'s id', found[0])
 
 
+class FormQuestionWarningTests(Base):
+    """Review QZ-2: a fill-in is compared by value, so one that asks for a form is flagged."""
+
+    def test_a_fill_in_that_asks_for_a_form_warns(self):
+        for prompt in ("Simplify sqrt(50) to simplest radical form.", "Write 6/16 in lowest terms.",
+                       "Write 45000 in scientific notation.", "Rationalise 1/sqrt(2).",
+                       "Expand (x+1)^2 and give the constant term."):
+            found = quizschema.validate([fib(prompt=prompt), free("b"), free("c")], "retry")[1]
+            self.assertEqual(len(found), 1, prompt)
+            self.assertIn("compared by value", found[0])
+            self.assertTrue(found[0].startswith("q1: "))
+
+    def test_the_same_words_in_other_question_types_and_ordinary_prompts_do_not(self):
+        self.assertEqual(quizschema.validate([mc(prompt="Simplify sqrt(50)."), free("Simplify it."),
+                                              fib(prompt="Solve 2x = 8. x = ____")], "retry")[1], [])
+
+
 class RedactTests(Base):
     KEY_MATERIAL = ["isCorrect", "is_correct", "blanks", "rubric", "explanation",
                     "misconception", "common_wrong", "difficulty", "is_transfer",

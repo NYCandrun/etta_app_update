@@ -6,15 +6,15 @@ Use this when `open` finds no Etta home. The aim: the learner reaches their firs
 
 Ask this before creating anything. A learner who already has a record would otherwise end up with two, and progress split across them is progress half lost. If they have:
 
-- **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`.
-- **An export file** (`etta-export-<date>.json`): create the home (step 3), then `import <file>` (a dry run) and `import <file> --apply`.
+- **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`. That finds a record even when its `etta.json` marker went missing, and writes the marker again. Never `init` over an existing record.
+- **An export file** (`etta-export-<date>.json`): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterwards.
 
 ## 2. Where the record will live
 
 The record must outlive the session, so it goes in a folder on the learner's own device:
 
-- **Cowork, or claude.ai chat with code execution:** the sandbox's own home folder is wiped when the session ends. Use a folder the learner has connected (`<connected folder>/Etta`). If none is connected, ask them to connect one; without it, read "Folder modes" in `storage.md` before teaching.
-- **Claude Code** (running on the learner's computer): a normal folder is fine. `open` with no flags already looked in the current folder and `~/Etta` (`looked_in` lists where); `suggest_home` is a sensible default. Confirm it with the learner.
+- **Cowork, claude.ai chat with code execution, or Claude Code on the web or in any cloud session:** these run in a sandbox whose own folders are wiped when the session ends. Use a folder the learner has connected (`<connected folder>/Etta`). If none is connected, ask them to connect one; without it, read "Folder modes" in `storage.md` before teaching.
+- **Claude Code running on the learner's own computer:** a normal folder is fine. `open` with no flags already looked in the current folder and `~/Etta` (`looked_in` lists where); `suggest_home` is a sensible default. Confirm with the learner that the path is on their own computer and that it suits them.
 
 Never create the home in the sandbox's home folder, the skill's folder, or a temporary directory.
 
@@ -45,7 +45,7 @@ ETTA init --home <folder>/Etta --goal-minutes 30 --tz Europe/London --profile-fi
 `profile.json`: `{"name": "Sam", "goal": "physics", "target": "astrophysics", "interests": ["cycling", "works as a nurse"]}`
 
 - `target` is a subject id (`algebra`, `trigonometry`, `precalculus`, `single_variable_calculus`, `multivariable_calculus`, `linear_algebra`, `differential_equations`, `classical_mechanics`, `electromagnetism`, `thermodynamics`, `quantum_mechanics`, `astrophysics`) or `null`. Map the goal: foundations to `precalculus`, calculus to `single_variable_calculus`, physics to `astrophysics`, curiosity to `null`.
-- With no IANA zone name, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300). Pass `--days-per-week N` from question 2 (default 4): the plan uses it to judge how much review load a sitting must carry, and the week streak counts those days.
+- With no IANA zone name, or when `init` replies that this machine has no time-zone data, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300); daylight saving is then not followed, so the offset may need changing in spring and autumn (`set utc_offset_minutes <n>`). Pass `--days-per-week N` from question 2 (default 4): the plan uses it to judge how much review load a sitting must carry, and the week streak counts those days.
 - `name` is optional; ask only if it comes up naturally.
 - Then, if they chose the direct route: `ETTA set route direct`.
 
@@ -66,7 +66,7 @@ Placement covers algebra (plus one probe each in functions and trigonometry). A 
 
 **Start from the beginning:** `ETTA placement skip`. Someone rusty at algebra usually should. Mention that they can say "I already know this" at any point and take a test-out, and that the placement check can still be taken later (`quiz new --kind placement --file <quiz.json>`; it only adds, never overwrites quiz results).
 
-**Starting above algebra** (a returning student, an engineer brushing up on physics): test out of whole subjects through their capstones. `ETTA brief "<Subject> Capstone" --for testout` (for example `brief "Algebra Capstone" --for testout`) gives a ten-question plan sampling every module of the subject, and a note saying how many concepts a pass would place; tell the learner that number first. A pass places the whole subject and everything beneath it as unverified (`credited` says how many); a fail changes nothing. Work upward subject by subject (algebra, trigonometry, precalculus, ...) until one is not passed, then start there. Checks catch a placement that was too generous, just before a new lesson builds on it. Thermodynamics is the one subject whose capstone reaches forward into quantum mechanics (see "A capstone test-out" under "Kinds" in `quizzes.md`).
+**Starting above algebra** (a returning student, an engineer brushing up on physics): test out of whole subjects through their capstones. `ETTA search capstone --domain <subject>` gives the capstone's id; `ETTA brief <id> --for testout` (for example `brief "Algebra Capstone" --for testout`) gives a ten-question plan sampling every module of the subject, and a note saying how many concepts a pass would place; tell the learner that number first. A pass places the subject and everything beneath it as unverified (`credited` says how many); a fail changes no mastery or schedule. Work upward subject by subject (algebra, trigonometry, precalculus, ...) until one is not passed, then start there. Checks catch a placement that was too generous, just before a new lesson builds on it. Thermodynamics is the one subject part of which rests on a later one: its quantum-statistics topics need quantum mechanics, so its capstone test-out lists them under `plan.leave_out`. Ask nothing about them; a pass credits the rest of thermodynamics, and those topics and the capstone are taught after quantum mechanics (see "A capstone test-out" under "Kinds" in `quizzes.md`).
 
 Before the first sheet, give the one-time primer on typing maths answers (below).
 
@@ -76,6 +76,7 @@ Before the first sheet, give the one-time primer on typing maths answers (below)
 - Powers with `^`, roots as `sqrt(2)`, pi as `pi`: `sqrt(2)/2`, `2*pi`, `3^2`.
 - Anything that is not a single number (an expression, several solutions, a point): just write it clearly, or send a photo of handwritten working; a person reads it, not a machine.
 - A blank is allowed. Guessing is not required.
+- Each quiz is saved with its answers to a scratch file for the engine to seal before the sheet appears. If your app shows that file or asks to approve it, approve it without reading it, so the quiz stays a fair measure.
 
 ## 7. First lesson
 

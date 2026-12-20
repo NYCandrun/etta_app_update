@@ -180,11 +180,12 @@ class UpdateEngine(unittest.TestCase):
         before = row(ease=2.5, interval=6, streak=2, attempts=3, last_attempt="2026-12-20",
                      last_correct="2026-12-20")
         fields, quality = self.update(before, 10)
-        self.assertEqual(quality, "easy")
+        # a second quiz the same day adds no spacing evidence: the streak does not climb
+        self.assertEqual(quality, "good")
         self.assertEqual(fields["interval"], 6)   # not 16
         self.assertEqual(fields["ease"], 2.5)     # not 2.6
         self.assertEqual(fields["due"], "2026-12-26")
-        self.assertEqual(fields["streak"], 3)
+        self.assertEqual(fields["streak"], 2)
         self.assertEqual(fields["attempts"], 4)
 
     def test_same_day_guard_still_lets_a_bad_quiz_shorten_it(self):

@@ -442,7 +442,14 @@ class FirstDay(CliCase):
         self.assertEqual(result["review"][9]["pattern"], "misapplies_in_context")
         report = [path for path in result["dirty"] if path.endswith(".md")][0]
         self.assertIn("**Pattern to watch:** misapplies in context - used the wrong unit", self.read(report))
-        self.assertEqual(self.etta("quiz", "review", result["quiz_id"], now=at(56))["review"], result["review"])
+        # the reply's review is compact: a right objective answer is just its verdict;
+        # quiz review gives every entry in full
+        full = self.etta("quiz", "review", result["quiz_id"], now=at(56))["review"]
+        self.assertEqual([item["id"] for item in full], [item["id"] for item in result["review"]])
+        self.assertEqual(result["review"][0], {"id": "q1", "verdict": "correct"})
+        self.assertIn("prompt", full[0])
+        for short, entry in zip(result["review"], full):
+            self.assertEqual({key: entry[key] for key in short}, short)
 
         # --- the learner was right about q10 after all ---------------------------------------
         changes = self.write("changes.json", {"q10": {"verdict": "correct", "basis": "key_error"}})
@@ -528,10 +535,14 @@ class Settings(CliCase):
                 "days_per_week": ("7", 7), "quiz_style": ("one", "one"), "math_style": ("plain", "plain"),
                 "utc_offset_minutes": ("-300", -300),
                 "route": ("direct", "direct"),
-                "target": ("Linear Algebra", "linear_algebra"),
-                "goal": ("calculus for work", "calculus for work"), "name": ("none", None)}
+                "target": ("Linear Algebra", "linear_algebra")}
         for key, (typed, stored) in good.items():
             self.assertEqual(self.etta("set", key, typed)["value"], stored, key)
+        # name and goal are the learner's own words: from a file only (L5)
+        for key, (typed, stored) in {"goal": ("calculus for work", "calculus for work"),
+                                     "name": ("none", None)}.items():
+            self.assertEqual(self.etta("set", key, "--file", self.write(key + ".txt", typed))["value"],
+                             stored, key)
         state = self.state()
         self.assertEqual(state["settings"]["utc_offset_minutes"], -300)
         self.assertEqual(state["learner"]["target"], "linear_algebra")
@@ -552,6 +563,10 @@ class Settings(CliCase):
         self.fails("E_UNKNOWN_DOMAIN", "set", "target", "alchemy")
         self.fails("E_USAGE", "set", "name")
         self.fails("E_USAGE", "set", "name", "Sam", "--file", self.write("n.json", "Sam"))
+        # learner text is never taken from the command line (L5)
+        for key in ("name", "goal"):
+            reply = self.fails("E_USAGE", "set", key, "Sam")
+            self.assertIn("set %s --file" % key, reply["fix"])
         self.assertEqual(self.read("state.json"), before)
 
     def test_learner_text_can_be_set_from_a_file(self):
@@ -623,8 +638,16 @@ class Errors(CliCase):
         self.assertIn("q2", reply["message"])
         blanked = self.etta("quiz", "submit", "--file", self.write("a.json", {"q1": "b"}), "--blank-rest")
         self.assertEqual(len(blanked["blank"]), 9)
-        dropped = self.etta("quiz", "discard")
-        self.assertEqual(dropped["discarded"], "q-20261221-150000-alg_001")
+        # the answers are in: a taken measurement is recorded, not thrown away
+        reply = self.fails("E_ANSWERS_IN", "quiz", "discard")
+        self.assertIn("quiz record", reply["fix"])
+        self.etta("quiz", "record")
+        review = standard_quiz("Next")[:5]
+        review[4]["is_transfer"] = True
+        good = self.write("quiz.json", review)
+        self.etta("quiz", "new", "alg_001", "--kind", "review", "--file", good, now=at(20))
+        dropped = self.etta("quiz", "discard", now=at(21))
+        self.assertEqual(dropped["discarded"], "q-20261221-152000-alg_001")
         self.assertEqual(dropped["removed"], ["pending/quiz.json"])
 
     def test_a_bug_is_reported_as_one_json_object_with_exit_1(self):
@@ -695,7 +718,14 @@ class LearnerText(CliCase):
         self.assertEqual(note["note"]["text"], "likes rockets ? a lot")
         goal = self.etta("set", "goal", "--file", self.write("goal.json", '"physics \\udc00"'))
         self.assertEqual(goal["value"], "physics ?")
-        name = self.etta("set", "name", os.fsdecode(b"Zo\xff"))        # an odd byte in an argument
+        # an odd byte in an argument is refused cleanly (learner text never goes in argv, L5),
+        # and a file that is not UTF-8 says how to write it
+        self.fails("E_USAGE", "set", "name", os.fsdecode(b"Zo\xff"))
+        path = os.path.join(self.scratch, "name.txt")
+        with open(path, "wb") as handle:
+            handle.write(b"Zo\xff")
+        self.assertIn("UTF-8", self.fails("E_BAD_FILE", "set", "name", "--file", path)["fix"])
+        name = self.etta("set", "name", "--file", self.write("name.json", '"Zo\\udcff"'))
         self.assertEqual(name["value"], "Zo?")
 
         quiz = standard_quiz()
@@ -1081,7 +1111,8 @@ class Part2Commands(CliCase):
         result = self.etta("quiz", "record", now=at(11))
         self.assertEqual([item["id"] for item in result["concepts"]], chosen)
         self.assertIn("on the mixed review", result["say"])
-        self.assertIn(title(chosen[1]), result["say"])
+        # one slip in a share of three still passes (MIXED_SHARE_SLIPS), and is named
+        self.assertIn("Everything held up (one slip on %s)." % title(chosen[1]), result["say"])
         self.assertEqual(result["removed"], ["pending/quiz.json"])
         for cid in chosen:
             self.assertEqual(self.state()["concepts"][cid]["attempts"], 3)

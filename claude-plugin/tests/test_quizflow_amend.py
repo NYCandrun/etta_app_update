@@ -250,7 +250,8 @@ class AmendSpecialKinds(AmendCase):
     def test_a_failed_testout_can_be_amended_into_a_pass(self):
         failed = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2"))
         self.assertIs(failed["passed"], False)
-        self.assertEqual(self.state["concepts"], {})
+        self.assertEqual(set(self.state["concepts"]), {"alg_010"})
+        self.assertEqual(self.row("alg_010")["attempts"], 0, "a failed test-out keeps only what it showed")
         reply = self.amend(failed["quiz_id"], {"q1": KEY_ERROR})
         self.assertEqual(reply["score"], {"correct": 7, "total": 8, "percent": 88})
         self.assertIs(reply["passed"], True)
@@ -260,6 +261,8 @@ class AmendSpecialKinds(AmendCase):
         self.assertEqual(self.row("alg_010")["attempts"], 1)
         self.assertEqual(self.row("alg_010")["last_quiz"], failed["quiz_id"])
         self.assertIs(self.row("alg_008")["seeded"], True)
+        self.assertEqual([m["q"] for m in self.row("alg_010")["mistakes"]], ["T item 2"],
+                         "the failed test-out's mistakes are replaced by the amended result's")
         self.assertEqual([grant["reason"] for grant in reply["xp"]], ["quiz:alg_010", "mastered:alg_010"])
         self.assertEqual([event["type"] for event in self.events()][-2:], ["testout_failed", "quiz_amend"])
 
@@ -268,7 +271,11 @@ class AmendSpecialKinds(AmendCase):
         reply = self.amend(failed["quiz_id"], {"q1": KEY_ERROR})
         self.assertEqual(reply["score"]["correct"], 6)
         self.assertIs(reply["passed"], False)
-        self.assertEqual(self.state["concepts"], {})
+        row = self.row("alg_010")
+        self.assertEqual((row["attempts"], row["mastery"], row["window"], row["due"]), (0, 0.0, [], None))
+        self.assertEqual([m["q"] for m in row["mistakes"]], ["T item 2"], "q2 and q3 share a pattern")
+        self.assertEqual(row["mistakes"][0]["count"], 2)
+        self.assertEqual(row["testouts"], {"date": TODAY, "n": 1}, "an amend is not another test-out")
         self.assertIn("Nothing has changed", reply["say"])
 
     def test_a_failed_testout_cannot_be_amended_once_the_concept_was_quizzed(self):

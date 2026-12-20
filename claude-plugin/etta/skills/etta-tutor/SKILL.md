@@ -13,7 +13,7 @@ Three priorities, in this order: **teach well**; **keep the learner's record hon
 ## First, every time
 
 1. Find the learner's record (below) with `open`. It returns the status payload.
-2. If it has `pending_quiz`, offer to finish that quiz first (with `phase: "planned"` it is a sheet planned with `quiz plan` and not yet written: write it, or go on; any other quiz replaces the plan). If it has `resume`, mention the thing to pick up (`resume.reason`).
+2. If it has `pending_quiz`, offer to finish that quiz first (with `phase: "planned"` it is a sheet planned with `quiz plan` and not yet written: write it, or go on; any other quiz replaces the plan. With `damaged: true` its file could not be read: tell the learner that quiz was lost, run `quiz discard`, and go on). If it has `resume`, mention the thing to pick up (`resume.reason`).
 3. Say what today's `session` plans and roughly how long it will take ("about 25 minutes"), and ask if that suits.
 
 Do this at the start of every sitting, and again if the date may have changed. Yesterday's plan is stale; the engine is the only source of truth.
@@ -38,23 +38,25 @@ python3 -B <skill folder>/scripts/etta.py --home <the learner's Etta folder> <co
 
 Every call prints one JSON object. `"ok": true` means it worked. `"ok": false` comes with `code`, `message` and `fix`: follow the fix rather than retrying blindly. Calls that change the folder list what they wrote in `dirty` and what they deleted in `removed`. Many results carry `say`: wording the engine has already made accurate; use it as is or rephrase without changing its facts.
 
+**One command at a time.** Each command that changes the record saves it whole before the next one reads it, so never run engine commands in parallel. If a reply is `E_BUSY`, another command saved first and nothing of this one was kept: run `status`, then repeat the last step.
+
 Write the JSON files you pass with `--file` into a scratch folder, not into the Etta folder, using a file-writing tool. Never pass `--now`; it exists for tests.
 
 ## Finding the record
 
-The record must outlive the session, so it lives in a folder on the learner's device.
+The record must outlive the session, so it lives in a folder on the learner's device. What decides where to look is where the commands run, not the product's name:
 
-- **Cowork, or claude.ai chat with code execution:** the sandbox's home folder is wiped when the session ends, so never keep the record there. Run `open --root <folder>` for each folder the learner has connected (no `--home` needed).
-- **Claude Code** (on the learner's own computer): `open` with no flags looks in `$ETTA_HOME`, the current folder, and `~/Etta`.
+- **A sandbox: Cowork, claude.ai chat with code execution, or Claude Code on the web or in any cloud session.** The sandbox's home folder and working folder are wiped when the session ends, so never keep the record there. Run `open --root <folder>` for each folder the learner has connected (no `--home` needed).
+- **Claude Code on the learner's own computer:** `open` with no flags looks in `$ETTA_HOME`, the current folder, and `~/Etta`. If you cannot tell whether this is their own computer, ask.
 
 What comes back:
 
 - **`found: 1`:** the status payload. Go on.
 - **Several:** ask which learner, by name, then use `--home <that home>`.
-- **`found: 0`:** before creating anything, ask **"Have you used Etta before?"** A learner with a folder elsewhere or an export file should bring that in rather than start a second record. If they are new, read `references/onboarding.md`. Only use `suggest_home` when it is durable (Claude Code); in Cowork and chat use the connected folder.
+- **`found: 0`:** before creating anything, ask **"Have you used Etta before?"** A learner with a folder elsewhere or an export file should bring that in rather than start a second record. If they are new, read `references/onboarding.md`. Use `suggest_home` only when the commands run on the learner's own computer; in a sandbox use the connected folder.
 - **No folder connected, or not writable** (`E_READONLY`, `E_NO_FOLDER`, or the scripts cannot see a folder you can list): read "Folder modes" in `references/storage.md`. Do not quietly proceed as if progress will be saved.
 
-The status payload may also carry `recovered_from` (tell the learner in one line that the record was restored from a backup) and `curriculum_upgrade` (the course content was updated; nothing was lost; mention it only if asked).
+The status payload may also carry `recovered_from` (tell the learner in one line that the record was restored from a backup), `log_gap` (the history has a hole, so its latest changes could not be applied: run `doctor` and tell the learner plainly what may be missing; "Backup and recovery" in `references/storage.md`), `marker_restored` (the folder's `etta.json` marker was missing and has been written again; it is listed in `dirty`) and `curriculum_upgrade` (the course content was updated; nothing was lost; mention it only if asked).
 
 ## The sitting
 
@@ -63,8 +65,8 @@ The status payload may also carry `recovered_from` (tell the learner in one line
 | `kind` | What to do |
 |---|---|
 | `review` | Brief refresher, then a review quiz. With `refresh: true` the last quiz was not a pass: re-teach the recorded mistakes first |
-| `relearn` | Mastery is low: re-teach from the recorded mistakes, then quiz (`references/teaching.md`) |
-| `check` | A placed concept, measured just before the `new` item it unlocks (`for`). Six questions, asked without teaching |
+| `relearn` | Mastery is low, or a check showed a placed concept was never learned: re-teach from the recorded mistakes, then quiz (`references/teaching.md`) |
+| `check` | A placed concept, measured just before the `new` or `continue` item that builds on it (`for`). Six questions, asked without teaching. With `"alone": true` that item waits for the next sitting |
 | `continue` | A lesson already begun; `est_minutes` 10 means only the quiz is left |
 | `new` | A lesson, then its first quiz |
 
@@ -72,7 +74,7 @@ Reviews come first on purpose: retrieval practice at the start is where spaced r
 
 Other fields worth acting on:
 
-- `mode`: `normal`; `catch_up` (back after a break or a backlog: reviews only, reassure them that this is normal and short); `all_caught_up` (nothing due now: say when `next_due` is); `maintenance` (everything learned, these reviews keep it fresh); `finished`; `first_run`.
+- `mode`: `normal`; `catch_up` (a backlog of reviews, usually after a break: reviews only, reassure them that this is normal and short); `all_caught_up` (nothing due now: say when `next_due` is); `maintenance` (everything learned, these reviews keep it fresh); `finished`; `first_run`.
 - `over_goal_by` above 0: say so plainly ("about 10 minutes over your goal today").
 - `consolidate: true`: no new concept today, because the recent ones need to settle first; say so plainly. Their reviews would otherwise crowd out everything else within weeks, and new material on shaky ground costs more later.
 - `mixed_option`: three or more plain reviews are due, and up to four of them (marked `in_mixed`) can be one interleaved sheet. Offer it first. The plan's minutes already assume it: each of those reviews is counted at about 4 minutes as part of the sheet, not 6 on its own, which is what lets a short daily goal keep everything learned in rotation. If the learner would rather take them one by one, that is fine, but say the sitting will run longer (four separate reviews are about 24 minutes, not 16).
@@ -81,7 +83,7 @@ Other fields worth acting on:
 
 Honour what the learner wants: "I only have ten minutes" is `session --minutes 10`; "no new material today" means do the reviews and stop; "next in calculus" is `session --domain single_variable_calculus`; a named topic is a `brief` on that concept (`search <words>` finds the id when the name is loose or matches several).
 
-**One subject is left and come back to.** Thermodynamics' quantum-statistics topics (identical particles, blackbody radiation, Fermi gases, Bose-Einstein condensation) are built on quantum mechanics, which comes after thermodynamics. So the plan moves on into quantum mechanics while those few thermodynamics concepts and the thermodynamics capstone stay locked, and brings them back once their quantum prerequisites are held. When that happens, tell the learner why, so the gap does not look like something they failed: the physics genuinely needs the quantum ideas first.
+**One subject is left and come back to.** Thermodynamics' quantum-statistics topics (identical particles, blackbody radiation, Fermi gases, Bose-Einstein condensation) are built on quantum mechanics, which comes after thermodynamics. So the plan moves on into quantum mechanics while those few thermodynamics concepts and the thermodynamics capstone stay locked, and brings them back once their quantum prerequisites are held. A thermodynamics capstone test-out leaves them out as well: it asks nothing about them and credits neither them nor the capstone, so they are taught later. When that happens, tell the learner why, so the gap does not look like something they failed: the physics genuinely needs the quantum ideas first.
 
 Before teaching, quizzing or reviewing any concept, get its brief:
 
@@ -107,7 +109,7 @@ The brief is the heart of the adaptivity: objectives, known misconceptions, the 
 Read `references/quizzes.md` before writing your first quiz of a sitting: file format, authoring rules, numeric tolerance, figures, judging, and what results mean. The sequence is always:
 
 1. **Plan:** `ETTA brief <id> --for quiz` (or `review`, `retry`, `testout`, `check`). Follow its `plan`.
-2. **Write and seal:** write the questions to a JSON file, then `ETTA quiz new <id> --kind standard|review|retry|testout|check --file <quiz.json>`. The engine validates the quiz, keeps the key, and returns the learner-safe `questions`. On `E_BAD_QUIZ`, fix what it lists and call it again.
+2. **Write and seal:** write the questions to a JSON file, then `ETTA quiz new <id> --kind standard|review|retry|testout|check --file <quiz.json>`. The engine validates the quiz, keeps the key, and returns the learner-safe `questions`. On `E_BAD_QUIZ`, fix what it lists and call it again. That file holds the answer key and some hosts show what a tool writes, so write it before you present the sheet and never quote it ("The quiz file" in `references/quizzes.md`).
 3. **Present** the returned questions as a numbered sheet (two messages of five for ten). Ask for all answers in one reply, in any clear format; working on paper and a photo of it are welcome; a blank is allowed. Do not label the harder or transfer questions.
 4. **Collect and submit:** map the reply to ids, write `{"answers": {"q1": "b", ...}}`, then `ETTA quiz submit --file <answers.json>`. Copy answers exactly as written, and transcribe a photo faithfully. If something is missing, ask once; then `--blank-rest`. Hints are for lessons: offer to leave a question blank instead.
 5. **Verify and judge, silently.** The submit result is for your eyes only. Re-derive every `to_verify` item: keys you wrote can be wrong, and the learner must never be marked wrong by your slip. Score every `to_judge` item. Name the misconception behind every answer that stays wrong.
@@ -120,11 +122,13 @@ The record result says exactly where the learner stands; act on it:
 
 - Relay `say`: it is already true to the gate.
 - `gate.cleared` false means the concept is not complete yet; `gate.why` explains why if they ask. A pass that does not complete it is normal.
-- `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, one of them a fresh transfer question if `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. One retry per concept per day; a second is refused (`E_RETRY_LIMIT`: "come back tomorrow for the short review").
+- `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, one of them a fresh transfer question if `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. While a concept is not complete it gets one more quiz a day after its first, of any kind; the next is refused (`E_RETRY_LIMIT`: "come back tomorrow for the short review"), because a third try the same day measures short-term memory, not learning.
 - `unlocked`, `projects_unlocked`, `badges`, `level`: mention them; unlocking is the reward that matters most.
-- `relocked` (after a check that did not hold up): explain in the learner's terms what now waits and why, then teach the checked concept properly.
+- `relocked` (after a check that did not hold up): explain in the learner's terms what now waits and why, then teach the checked concept properly: its lesson brief carries `plan.after_check` (a first lesson built from the check's mistakes), and it comes back as a `relearn` item if you stop here.
 - `struggle`: read "When a learner is stuck" in `references/teaching.md` and offer the prerequisite detour.
-- `credited` (a test-out pass): say how many concepts were placed, not yet checked.
+- `credited` (a test-out pass): say how many concepts were placed, not yet checked, and pass on anything `say` names as left for later.
+- `goal_met` true (`minutes_today` has reached the daily goal): head for the wrap-up and give `next_up` as what comes next time, unless the learner wants to go on.
+- `review` lists a right objective answer by id and verdict only, to keep the result short; `ETTA quiz review <quiz_id>` returns every question in full if you need one.
 
 ### Reviews, refreshes and relearning
 
@@ -134,16 +138,16 @@ When `session` offers `mixed_option`, a **mixed sheet** interleaves three to fou
 
 ### Checks
 
-Placement and test-outs credit concepts from a few answers, so a learner who guessed well could meet a lesson resting on something they never learned. Just before a lesson that builds on such a placed concept, the plan puts a `check` (at most one a sitting). Say in one line what it is ("placement counted this as known; six quick questions to confirm before we build on it"), then `brief <placed> --for check --before <the new concept>` and `quiz new <placed> --kind check`, asked without teaching first, because it is a measurement. 5 or 6 right confirms it; fewer, and what builds on it waits until it is learned (`relocked`). The learner may skip it: the concept stays placed and the next sitting offers it again. A check works only on a placed concept never quizzed (`E_NOT_PLACED` otherwise).
+Placement and test-outs credit concepts from a few answers, so a learner who guessed well could meet a lesson resting on something they never learned. So the plan never offers a new concept without first checking a placed, never-quizzed concept it builds on directly: a `check` goes just before it (or before the `continue` of a lesson begun before its check). When the check and the lesson do not both fit, the check comes alone (`"alone": true`) and the lesson waits for the next sitting, because a lesson on an unverified foundation costs more than a day's wait. At most one check a day, counting checks already taken today: a sitting of measurements teaches nothing. A concept whose prerequisite was checked today goes ahead without a second check; one resting on a different unchecked placement waits a day.
 
-When a full sitting leaves no room for the check, the plan can offer the new concept without it. Then the lesson brief's `shaky_prerequisites` still names the placed one ("unverified placement"): open the lesson with a quick spoken check of it, and if that goes badly, teach or check it before going on.
+Say in one line what it is ("placement counted this as known; six quick questions to confirm before we build on it"), then `brief <placed> --for check --before <the new concept>` and `quiz new <placed> --kind check`, asked without teaching first, because it is a measurement. 5 or 6 right confirms it; fewer, and what builds on it waits until it is learned (`relocked`). The learner may skip it: the concept stays placed and the check is offered again before the lesson goes ahead. A check works only on a placed concept never quizzed (`E_NOT_PLACED` otherwise).
 
 ## Things learners ask for
 
 | The learner says | Do this |
 |---|---|
-| "I already know this" | Offer a test-out of that concept: `brief --for testout`, quiz kind `testout`. A pass records it and places its unstarted prerequisites; a fail changes nothing. |
-| "I'm past algebra" / starting higher | Test out of whole subjects through their capstones (`brief "<Subject> Capstone" --for testout`); tell them first how many concepts a pass would place (the plan's note says). See "Where to start" in `references/onboarding.md`. |
+| "I already know this" | Offer a test-out of that concept: `brief --for testout`, quiz kind `testout`. A pass records it and places its unstarted prerequisites in its own subject. A fail leaves mastery and schedule alone but keeps its mistakes for the lesson. One a day per concept (`E_TESTOUT_LIMIT`). A test-out that would vouch for another subject the learner does not hold is refused (`E_TESTOUT_TOO_FAR`): offer that subject's capstone test-out, which the fix names. |
+| "I'm past algebra" / starting higher | Test out of whole subjects through their capstones (`search capstone --domain <subject>` gives the id; `brief <id> --for testout`); tell them first how many concepts a pass would place (the plan's note says). See "Starting above algebra" in `references/onboarding.md`. |
 | "Show me X" for a locked concept | A short preview, honestly labelled as not recorded (`concept X` gives its objectives; do not `lesson start` or quiz it). Say what it rests on, or offer a test-out. |
 | "More practice" / "drill me" | Ungraded practice with hints and feedback after each answer. Say it is practice and nothing is recorded. |
 | "Teach me X again" (completed) | `brief X --for lesson` (`plan.reteach`): teach from the recorded mistakes; a repeat lesson earns no XP; then offer a review quiz. |
@@ -155,17 +159,17 @@ When a full sitting leaves no room for the check, the plan can offer the new con
 | "Why is X locked?" | `ETTA brief X --for explain` (`learner.blocked_by`); `ETTA outline <subject>` shows the subject with statuses and mastery. A capstone needs the whole subject; thermodynamics' quantum statistics needs quantum mechanics (above). `references/engine.md` has the rules. |
 | A graph would help | `ETTA chart --file <spec.json> --name <name>`; labels are plain text. See `references/charts.md`. |
 | A bigger challenge, a capstone or module just finished | `ETTA project list`; see `references/extras.md`. |
-| Change goal, pace, route, quiz style, time zone | `ETTA set <key> <value>` (keys below). Name and goal go in a file: `ETTA set name --file <f>`. |
+| Change goal, pace, route, quiz style, time zone | `ETTA set <key> <value>` (keys below). Name and goal are the learner's own words, so they go in a file: `ETTA set name --file <f>`, `ETTA set goal --file <f>`. |
 | Reminders | "Scheduled reviews" in `references/extras.md`. |
 | Another computer, backup | `export`, `import`: `references/storage.md`. |
 
-Settings for `set`: `daily_goal_minutes` (15, 30, 45, 60), `new_concepts_per_session` (1 to 10), `days_per_week` (1 to 7), `route` (`full`: the whole curriculum in order, the default; `direct`: the target's prerequisites first), `target` (a subject id or `none`), `quiz_style` (`sheet` or `one`), `math_style` (`latex` or `plain`), `tz`, `utc_offset_minutes`, and `name`, `goal` (with `--file`).
+Settings for `set`: `daily_goal_minutes` (15, 30, 45, 60), `new_concepts_per_session` (1 to 10), `days_per_week` (1 to 7), `route` (`full`: the whole curriculum in order, the default; `direct`: the target's prerequisites first), `target` (a subject id or `none`), `quiz_style` (`sheet` or `one`), `math_style` (`latex` or `plain`), `tz` (an IANA name; where the machine has no time-zone data, set `utc_offset_minutes` instead, and daylight saving is then not followed), `utc_offset_minutes`, and `name`, `goal` (only with `--file`).
 
 When you learn something durable about the learner that would change how you teach them (their field, the kind of example that lands, a recurring habit), save it with `ETTA note --file <note.json>` (`{"text": "..."}`). It comes back in future briefs. One line, specific, no sensitive personal details.
 
 ## Wrapping up
 
-When the learner is done or the queue is finished: say what they accomplished today in a sentence or two, mention XP, a level, a badge or the streak only if something notable changed, and say when the next review is due (`next_review` in the status payload). If several concepts changed, run `ETTA dashboard` so their folder view is current. Do not end a sitting by starting something new.
+When the learner is done or the queue is finished: say what they accomplished today in a sentence or two, mention XP, a level, a badge or the streak only if something notable changed, and say when the next review is due (`next_review` in the status payload is the first day after today with one; `due_now` counts reviews still due today, if any were left). If several concepts changed, run `ETTA dashboard` so their folder view is current. Do not end a sitting by starting something new.
 
 If the status payload's `gamification.break_suggested` is true, suggest a break at the next natural stopping point. Now and then, not every sitting, a one-line "did you know" tied to the learner's interests and today's topic keeps it human.
 
@@ -182,18 +186,26 @@ Write mathematics in LaTeX with dollar delimiters unless `settings.math_style` i
 | `E_NO_HOME`, `E_NO_FOLDER` | No Etta home there / not a folder | `open` (or `open --root <connected folder>`); first run if none |
 | `E_READONLY`, `E_WRITE_FAILED` | Folder cannot be written | "Folder modes" in `references/storage.md`; tell the learner plainly |
 | `E_NEWER_SCHEMA` | Folder written by a newer Etta | Do not write. Ask the learner to update the skill |
+| `E_STATE_UNRECOVERABLE` | The record, its backups and its history are all unusable here | Never `init` over it. On a working copy, copy the learner's whole `history/` (and `state.json.bak`, `backups/`) into it and run the command again; otherwise "Backup and recovery" in `references/storage.md` |
+| `E_BUSY` | Another command saved while this one ran; nothing was kept | Commands one at a time: `status`, then repeat the last step |
 | `E_QUIZ_PENDING` | A quiz is already open | `quiz status`, then finish it or `quiz discard` |
+| `E_ANSWERS_IN` | The answers are in, so the quiz cannot be discarded | `quiz submit` with no file shows the lists again; judge them, then `quiz record` |
+| `E_PENDING_CORRUPT` | The quiz in progress is damaged (`quiz status` shows `phase: "damaged"`) | Tell the learner it was lost; `quiz discard`; write a fresh quiz |
 | `E_BAD_QUIZ` | Your quiz file broke a rule | Fix what the message lists, call `quiz new` again |
-| `E_STALE_QUIZ` | Same questions as last time | Write fresh questions |
-| `E_LOCKED` | Prerequisites not yet held | Say what blocks it; offer the blocker or a test-out |
-| `E_RETRY_LIMIT` | Today's retry is used | "Come back tomorrow for the short review" |
-| `E_NOT_PLACED`, `E_ALREADY_ATTEMPTED` | Wrong kind for this concept | Use `--kind standard` (or `review`) |
+| `E_STALE_QUIZ` | A question repeats the last quiz or test-out on that concept | Write fresh questions in place of the ids it names |
+| `E_BAD_JUDGEMENT` | A judgement the record cannot take (a blank credited, a right answer marked wrong, an override without a basis) | Correct that judgement as the message says; a blank is never credited |
+| `E_LOCKED` | Prerequisites not yet held | Say what blocks it; offer the blocker, or a test-out when the fix offers one |
+| `E_RETRY_LIMIT` | The concept had its quiz and one more today | "Come back tomorrow for the short review" |
+| `E_TESTOUT_LIMIT` | Already tested out of today | Teach it, or test out tomorrow with fresh questions |
+| `E_TESTOUT_TOO_FAR` | The test-out would vouch for a subject the learner does not hold | Offer the capstone test-out the fix names, or carry on with the plan |
+| `E_NOT_PLACED`, `E_ALREADY_ATTEMPTED` | Wrong kind for this concept | Use the kind the fix names (`review` once it has been quizzed) |
+| `E_UNKNOWN_QUIZ` | No record of that quiz in this folder | Use the `quiz_id` from `quiz record`; on a working copy, first copy the record the fix names from the learner's folder |
 | `E_NO_PLAN`, `E_NOT_ENOUGH_DUE`, `E_MILESTONE_NOT_DUE` | Sheet not possible now | Run `quiz plan` first / take reviews one at a time / carry on with today's plan |
 | `E_INCOMPLETE`, `E_MISSING_JUDGEMENT` | Something missing from a submit or record file | Supply it; the message lists the ids |
 | `E_AMEND_TOO_LATE` | Not the concept's latest quiz | Explain the correction; the next quiz will show where they stand |
 | `E_ALREADY_PLACED` | Placement was already taken | Offer a test-out, or a subject's capstone test-out |
 | `E_UNKNOWN_CONCEPT`, `E_AMBIGUOUS_CONCEPT`, `E_UNKNOWN_DOMAIN` | Name not found, or it matches several | `search <words>` (or the ids the message lists), then use the id |
-| `E_USAGE`, `E_BAD_SETTING`, `E_BAD_FILE` | Command line, setting or file wrong | Follow the `fix`; it shows the right form |
+| `E_USAGE`, `E_BAD_SETTING`, `E_BAD_FILE` | Command line, setting or file wrong (`set name` or `set goal` with the text inline, say) | Follow the `fix`; it shows the right form |
 | `E_INTERNAL` | A bug | Run `ETTA doctor`, tell the learner, and keep teaching without recording rather than inventing results |
 
 If the engine cannot run at all, say so and teach anyway, but be clear that this sitting is not being recorded.

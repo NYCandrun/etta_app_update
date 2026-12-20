@@ -25,7 +25,7 @@ Projects are longer, open-ended pieces of work that combine several concepts (de
  "files": ["derivation.pdf"]}
 ```
 
-`ETTA project record <id> --file <result.json>` writes `projects/<id>/feedback-<date>.md` (`feedback_path`) with the summary, strengths, corrections, next steps, the patterns, and the earlier concepts the project drew on; name the file to the learner. In the chat, say which earlier concepts the project used, then the corrections and next steps. A pass earns XP once and may earn a badge. A project never changes mastery or review dates; the misconceptions it reveals go into those concepts' briefs, so the next lesson or review addresses them. A project that falls short can be revised and resubmitted as often as they like; every submission is kept in the journal.
+`ETTA project record <id> --file <result.json>` writes `projects/<id>/feedback-<date>.md` (`feedback_path`) with the summary, strengths, corrections, next steps, the patterns, and the earlier concepts the project drew on; name the file to the learner. In the chat, say which earlier concepts the project used, then the corrections and next steps. A pass earns XP once and may earn a badge. A project never changes mastery or review dates; the misconceptions it reveals go into those concepts' briefs (merged with the quiz mistakes of the same pattern, and in a placed concept's check brief too), so the next lesson, review or check addresses them. A project that falls short can be revised and resubmitted as often as they like; every submission is kept in the journal.
 
 ## Badges
 

@@ -24,7 +24,7 @@ recorded it is refused (E_ALREADY_PLACED).
 
 `credit_subject` is the other way in for a learner who starts above algebra:
 a passed test-out on a subject's capstone places the whole subject and
-everything beneath it.
+everything beneath it, except what rests on a later subject (subject_left_out).
 
 A seed is a placement decision, not a quiz result: the concept keeps
 attempts == 0, is shown as "Placed (unverified)", is never queued and does not
@@ -189,14 +189,41 @@ def credit_subject(state, cur, capstone_id, today):
 
 
 def subject_credit_ids(state, cur, capstone_id):
-    """What credit_subject would place, in canonical order (it reads only)."""
-    subject = cur.domain(capstone_id)
-    members = set(cur.domain_concepts(subject))
+    """What credit_subject would place, in canonical order (it reads only).
+
+    Only honest evidence is credited: never a concept of a subject that comes
+    later in DOMAIN_ORDER, nor one whose prerequisites reach such a subject
+    (subject_left_out), nor anything only those concepts build on. The test-out
+    asked nothing about them.
+    """
+    left = set(subject_left_out(cur, capstone_id)["ids"])
+    members = [cid for cid in cur.domain_concepts(cur.domain(capstone_id)) if cid not in left]
     reach = set(members)
     for cid in members:
         reach.update(cur.ancestors(cid))
     reach.discard(capstone_id)
-    return [cid for cid in cur.ids() if cid in reach and _untouched(store.row(state, cid))]
+    rank = cur.domain_rank(capstone_id)
+    return [cid for cid in cur.ids() if cid in reach and cur.domain_rank(cid) <= rank
+            and _untouched(store.row(state, cid))]
+
+
+def subject_left_out(cur, capstone_id):
+    """The concepts of a capstone's subject that rest on a LATER subject (DOMAIN_ORDER), the
+    capstone among them when it does: a test-out on the capstone credits none of them, and
+    they are taught once those subjects are in place.
+
+    {"ids": [...] in canonical order, "titles": [...], "waits_for": [later subjects, in order]}.
+    """
+    rank = cur.domain_rank(capstone_id)
+    ids, waits = [], []
+    for cid in cur.domain_concepts(cur.domain(capstone_id)):
+        later = [cur.domain(aid) for aid in cur.ancestors(cid) if cur.domain_rank(aid) > rank]
+        if later:
+            ids.append(cid)
+            waits.extend(domain for domain in later if domain not in waits)
+    ids.sort(key=cur.position)
+    waits.sort(key=cur.domain_rank)
+    return {"ids": ids, "titles": [cur.meta(cid)["title"] for cid in ids], "waits_for": waits}
 
 
 # --- internals -------------------------------------------------------------------------
