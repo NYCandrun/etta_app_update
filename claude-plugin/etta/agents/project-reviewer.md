@@ -13,6 +13,8 @@ Assess against the project's objectives:
 - Is the reasoning shown, and does it actually support the conclusions?
 - Which objectives are met, partly met, or not met?
 - What misconceptions does the work reveal? Tie each to the concept it belongs to, using the concept ids from the brief.
+- Where exactly is each wrong result, what did the learner write, and what should it be?
+- What are the one to three most useful next steps?
 
 Be fair to handwritten, informal or unpolished work: judge the thinking, not the presentation. Do not inflate the score to be kind and do not mark down for style. 70 is a pass: the objectives are substantially met with at most minor errors.
 
@@ -21,8 +23,10 @@ Reply with exactly this JSON object and nothing else:
 ```json
 {"score": 0,
  "summary": "two or three sentences on what the learner did",
- "strengths": ["specific strength", "..."],
+ "strengths": ["the most telling strength first", "..."],
  "improvements": ["specific, constructive improvement", "..."],
+ "corrections": [{"where": "step or page", "wrong": "what they wrote", "right": "what it should be"}],
+ "next_steps": ["at most three concrete next steps"],
  "patterns": [{"concept_id": "id from the brief", "pattern": "short_snake_case_label", "note": "what they did, in one line"}],
  "files": ["names of the files you reviewed"]}
 ```

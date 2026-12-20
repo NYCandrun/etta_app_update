@@ -1,5 +1,5 @@
 ---
-description: Learn a specific Etta topic by name (or the next one if no topic is given)
+description: Learn a specific Etta topic by name, the next one in a subject, or the next one in the plan
 ---
 
-Use the etta-tutor skill to teach me one concept. The topic is whatever I typed after the command; if I typed nothing, use the next new concept in my plan. Look the concept up with the engine. If it is locked, tell me what it rests on and offer either the blocking concept or a test-out. Otherwise get the lesson brief, teach it, and then give me its quiz.
+Use the etta-tutor skill to teach me one concept. The topic is whatever I typed after the command: a concept, or a subject (then the next new concept in that subject). If I typed nothing, use the next new concept in my plan. If it is locked, tell me what it rests on and offer that concept, a test-out, or a short preview that is not recorded. If I have already completed it, teach it again from my recorded mistakes and offer a review quiz. Otherwise get the lesson brief, teach it, and then give me its quiz.
