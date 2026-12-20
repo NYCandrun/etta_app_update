@@ -2,9 +2,13 @@
   "domain": "linear_algebra",
   "display_name": "Linear Algebra",
   "phase": 2,
-  "description": "Study of vector spaces, linear transformations, matrices, and their applications. Covers systems of linear equations, determinants, eigenvalues, orthogonality, and diagonalization.",
+  "description": "Study of vector spaces, linear transformations, matrices, and their applications. Covers systems of linear equations, determinants, eigenvalues, orthogonality, diagonalization, the singular value decomposition, complex Hermitian and unitary matrices, and index notation for tensors.",
   "prerequisites": [
-    "single_variable_calculus"
+    "algebra",
+    "trigonometry",
+    "precalculus",
+    "single_variable_calculus",
+    "multivariable_calculus"
   ],
   "modules": [
     {
@@ -465,7 +469,8 @@
           "title": "Data Vectors and the Covariance Matrix",
           "kind": "bridge",
           "prerequisites": [
-            "linalg_019"
+            "linalg_019",
+            "precalc_030"
           ],
           "learning_objectives": [
             "Represent a data set as a matrix of observation vectors and compute its mean vector and mean-centered form",
@@ -762,11 +767,12 @@
           "kind": "capstone",
           "prerequisites": [
             "linalg_031",
+            "linalg_006",
             "linalg_007",
-            "linalg_011",
             "linalg_034",
             "linalg_018",
-            "linalg_021",
+            "linalg_032",
+            "linalg_035",
             "linalg_023",
             "linalg_025",
             "linalg_027",
@@ -774,7 +780,7 @@
           ],
           "learning_objectives": [
             "Formulate an unfamiliar problem as a linear system, least squares fit, linear transformation, or eigenvalue problem and justify the formulation",
-            "Select and combine factorizations (LU, QR, diagonalization, orthogonal diagonalization, SVD) according to a matrix's shape, rank, and symmetry",
+            "Select and combine factorizations (LU, QR, diagonalization, orthogonal or unitary diagonalization, SVD) according to a matrix's shape, rank, and symmetry",
             "Check and interpret results using rank and dimension counts, residuals and orthogonality, and the geometry of eigenvalues and singular values"
           ],
           "error_patterns": [
@@ -792,13 +798,13 @@
     {
       "id": "linalg_proj_01",
       "title": "Image Compression with the SVD",
-      "description": "Represent a grayscale image as a matrix, compute its SVD, and reconstruct the image using rank-k approximations for various values of k. Analyze the trade-off between compression ratio and image quality.",
+      "description": "Represent a small grayscale image (for example 32×32 pixels, exported as a table of brightness values) as a matrix, compute its SVD with a matrix calculator or an optional short script, and rebuild the image in a spreadsheet from rank-k approximations for several values of k. Analyze the trade-off between compression ratio and image quality.",
       "required_concepts": [
         "linalg_024",
         "linalg_025"
       ],
       "learning_objectives": [
-        "Compute the SVD of a large matrix and extract singular values",
+        "Compute the SVD of an image matrix and extract its singular values",
         "Reconstruct low-rank approximations and measure information retained",
         "Quantify the compression ratio and quality trade-off"
       ]

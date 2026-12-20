@@ -73,7 +73,7 @@
           ],
           "learning_objectives": [
             "Evaluate expressions with positive, negative, and zero exponents",
-            "Explain why a⁰ = 1 and a⁻ⁿ = 1/aⁿ from the pattern of repeated division, and distinguish −aⁿ from (−a)ⁿ",
+            "Explain why a⁰ = 1 and a⁻ⁿ = 1/aⁿ for a ≠ 0 from the pattern of repeated division, and distinguish −aⁿ from (−a)ⁿ",
             "Convert between standard notation and scientific notation"
           ],
           "error_patterns": [
@@ -1060,7 +1060,8 @@
           "id": "alg_053",
           "title": "Domain and Range",
           "prerequisites": [
-            "alg_052"
+            "alg_052",
+            "alg_043"
           ],
           "learning_objectives": [
             "Determine the domain and range of a function from its equation",
@@ -1279,24 +1280,22 @@
           "title": "Algebra Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "alg_005",
-            "alg_009",
-            "alg_014",
+            "alg_013",
             "alg_018",
             "alg_023",
+            "alg_027",
             "alg_028",
-            "alg_033",
-            "alg_047",
             "alg_042",
             "alg_046",
             "alg_061",
             "alg_055",
+            "alg_057",
             "alg_051",
             "alg_058"
           ],
           "learning_objectives": [
-            "Model an unfamiliar multi-step problem with a linear, quadratic, rational, or radical equation, an inequality, a system, a function, or a right-triangle relationship, and justify the choice of model",
-            "Combine factoring, substitution or elimination, the quadratic formula, and operations on rational and radical expressions to carry a multi-step solution to completion",
+            "Model an unfamiliar multi-step problem with a linear, quadratic, rational, or radical equation, an inequality, a system, a function and its inverse, or a right-triangle or coordinate-distance relationship, and justify the choice of model",
+            "Combine factoring, substitution or elimination, the quadratic formula with real or complex roots, and operations on rational and radical expressions to carry a multi-step solution to completion, proving any general pattern found along the way by induction",
             "Check each candidate solution in the original problem and against a graph of the model, reject extraneous or out-of-domain values, and interpret the result in context"
           ],
           "error_patterns": [

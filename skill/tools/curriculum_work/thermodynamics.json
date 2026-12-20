@@ -4,6 +4,9 @@
   "phase": 3,
   "description": "The physics of heat, temperature, energy, and entropy. Covers the laws of thermodynamics, thermodynamic potentials, kinetic theory, and an introduction to statistical mechanics.",
   "prerequisites": [
+    "algebra",
+    "precalculus",
+    "single_variable_calculus",
     "multivariable_calculus",
     "differential_equations",
     "classical_mechanics"
@@ -82,7 +85,7 @@
           ],
           "learning_objectives": [
             "Apply Fourier's law of conduction and combine thermal resistances R = L/(kA) for layered walls in series and in parallel",
-            "Model convective heat loss with a heat-transfer coefficient and solve Newton's law of cooling for the temperature of a cooling object",
+            "Model convective heat loss as P = hA(T − T_env) and express the time constant mc/(hA) of Newton's law of cooling in terms of the heat-transfer coefficient and the object's heat capacity",
             "Compute net radiative heat exchange with the Stefan-Boltzmann law P = εσA(T⁴ − T_env⁴), including emissivity"
           ],
           "error_patterns": [
@@ -495,12 +498,13 @@
           "kind": "bridge",
           "prerequisites": [
             "thermo_006",
-            "thermo_018"
+            "thermo_018",
+            "mvc_035"
           ],
           "learning_objectives": [
             "Derive the canonical energy variance σ_E² = k_BT²Cᵥ from derivatives of ln Z",
             "Compute relative fluctuations for the ideal gas and two-state paramagnet and show they scale as 1/√N",
-            "Use additivity of independent variances to derive the standard error σ/√N and combine uncertainties in quadrature"
+            "Derive the standard error σ/√N of a mean of N independent measurements from the additivity of variances, and estimate how many measurements a target precision needs"
           ],
           "error_patterns": [
             "thinks_relative_fluctuations_grow_with_system_size",
@@ -660,17 +664,19 @@
           "kind": "capstone",
           "prerequisites": [
             "thermo_026",
-            "thermo_005",
             "thermo_010",
-            "thermo_027",
+            "thermo_012",
+            "thermo_015",
             "thermo_030",
             "thermo_024",
+            "thermo_020",
             "thermo_029",
+            "thermo_022",
             "thermo_023"
           ],
           "learning_objectives": [
             "Choose and justify a first- and second-law, free-energy, chemical-potential, or partition-function approach to an unfamiliar problem",
-            "Combine first-law process analysis, entropy accounting, and Boltzmann or quantum statistics in a multi-step problem",
+            "Combine first-law process analysis, entropy accounting, kinetic theory, and Boltzmann or quantum statistics in a multi-step problem",
             "Check a result against the second law, the Carnot limit, and the classical limit, and interpret it"
           ],
           "error_patterns": [

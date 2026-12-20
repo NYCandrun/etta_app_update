@@ -2,8 +2,11 @@
   "domain": "multivariable_calculus",
   "display_name": "Multivariable Calculus",
   "phase": 2,
-  "description": "Extension of calculus to functions of several variables. Covers partial derivatives, multiple integrals, vector calculus, and the fundamental theorems of Green, Stokes, and the Divergence Theorem.",
+  "description": "Extension of calculus to functions of several variables. Covers partial derivatives, multiple integrals, vector calculus, and the fundamental theorems of Green, Stokes, and the Divergence Theorem, with the Laplacian and vector operators in cylindrical and spherical coordinates.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
+    "precalculus",
     "single_variable_calculus"
   ],
   "modules": [
@@ -76,8 +79,6 @@
           "id": "mvc_003",
           "title": "The Cross Product",
           "prerequisites": [
-            "mvc_002",
-            "trig_027",
             "mvc_037"
           ],
           "learning_objectives": [
@@ -883,8 +884,8 @@
             "mvc_022"
           ],
           "learning_objectives": [
-            "Write the gradient and divergence in cylindrical (s, φ, z) and spherical (r, θ, φ) coordinates from the scale factors 1, s, 1 and 1, r, r sin θ, using the physics convention with θ the polar angle",
-            "Apply the spherical Laplacian to radial functions, ∇²f = (1/r²) d/dr(r² df/dr), and show that ∇²(1/r) = 0 for r ≠ 0",
+            "Write the gradient, divergence and curl in cylindrical (s, φ, z) and spherical (r, θ, φ) coordinates from the scale factors 1, s, 1 and 1, r, r sin θ, using the physics convention with θ the polar angle",
+            "Write the Laplacian in cylindrical and spherical coordinates, including its angular terms, and apply it to radial functions, ∇²f = (1/r²) d/dr(r² df/dr), showing that ∇²(1/r) = 0 for r ≠ 0",
             "Compute the divergence and curl of radial and azimuthal fields such as r̂/r² and φ̂/s, and show that they vanish away from the origin or the axis"
           ],
           "error_patterns": [
@@ -909,19 +910,18 @@
           "prerequisites": [
             "mvc_034",
             "mvc_042",
-            "mvc_012",
+            "mvc_035",
             "mvc_015",
+            "mvc_019",
             "mvc_039",
             "mvc_023",
-            "mvc_026",
             "mvc_028",
-            "mvc_030",
             "mvc_033",
             "mvc_041"
           ],
           "learning_objectives": [
             "Select and justify a strategy for an unfamiliar multi-step problem, choosing among gradients, Lagrange multipliers, multiple integrals, vector operators, and the integral theorems",
-            "Set up integrals over regions bounded by planes and quadric surfaces, and write vector operators, in the coordinate system or change of variables that fits their symmetry",
+            "Set up integrals for volume, mass, moments or probability over regions bounded by planes and quadric surfaces, and write vector operators, in the coordinate system or change of variables that fits their symmetry",
             "Verify a line or surface integral by a second method (parameterization versus an integral theorem) and interpret it as work, circulation, or flux"
           ],
           "error_patterns": [
@@ -970,6 +970,7 @@
       "title": "Center of Mass of a Variable-Density Solid",
       "description": "Compute the center of mass of a solid with non-uniform density using triple integrals in multiple coordinate systems. Compare the efficiency of Cartesian, cylindrical, and spherical approaches.",
       "required_concepts": [
+        "mvc_019",
         "mvc_020",
         "mvc_021",
         "mvc_022"

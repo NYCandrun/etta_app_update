@@ -127,7 +127,7 @@
             "confuses_angle_of_elevation_with_angle_of_depression",
             "uses_sin_instead_of_inverse_sin_to_find_angle",
             "applies_pythagorean_theorem_with_leg_as_hypotenuse",
-            "computes_sin_inverse_as_one_over_sin"
+            "uses_radian_mode_when_finding_an_angle_in_degrees"
           ],
           "difficulty_tier": 1
         },
@@ -136,7 +136,7 @@
           "title": "Trigonometric Functions of Special Angles",
           "prerequisites": [
             "trig_005",
-            "alg_043"
+            "alg_045"
           ],
           "learning_objectives": [
             "Evaluate exact trigonometric values for 30°, 45°, and 60° angles",
@@ -328,7 +328,8 @@
           "id": "trig_015",
           "title": "Fundamental Identities",
           "prerequisites": [
-            "trig_011"
+            "trig_011",
+            "alg_041"
           ],
           "learning_objectives": [
             "State and apply the Pythagorean identities: sin²θ + cos²θ = 1 and its variants",
@@ -656,7 +657,7 @@
             "Raise a complex number to a power with De Moivre's theorem and find all n of its nth roots, including the nth roots of unity"
           ],
           "error_patterns": [
-            "takes_the_argument_as_arctan_of_b_over_a_without_checking_the_quadrant",
+            "raises_the_real_and_imaginary_parts_to_the_power_separately",
             "multiplies_the_arguments_instead_of_adding_them_when_multiplying",
             "multiplies_the_modulus_by_n_instead_of_raising_it_to_the_nth_power",
             "finds_only_one_nth_root_and_omits_the_others_spaced_2pi_over_n_apart"
@@ -741,16 +742,18 @@
           "prerequisites": [
             "trig_004",
             "trig_008",
-            "trig_011",
+            "trig_013",
             "trig_014",
-            "trig_030",
+            "trig_016",
             "trig_021",
+            "trig_024",
             "trig_035",
+            "trig_033",
             "trig_034",
             "trig_028"
           ],
           "learning_objectives": [
-            "Decide whether an unfamiliar problem calls for right-triangle ratios, the law of sines or cosines, the spherical law of cosines, a sinusoidal model, vector components, or the trigonometric form of a complex number, and justify the choice",
+            "Decide whether an unfamiliar problem calls for right-triangle ratios, the law of sines or cosines, the spherical law of cosines, a sinusoidal model, polar coordinates, vector components, or the trigonometric form of a complex number, and justify the choice",
             "Combine identities, inverse trigonometric functions, and triangle or vector methods to solve a multi-step problem, finding every solution in the required interval",
             "Check results for angle units, quadrant, and the ambiguous case, and interpret them in the context of the problem"
           ],

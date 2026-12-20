@@ -4,9 +4,10 @@
   "phase": 3,
   "description": "The physics of the very small. Covers wave-particle duality, the Schrodinger equation, quantum states in Hilbert space, angular momentum, spin, identical particles, perturbation theory, entanglement, and an introduction to nuclear physics.",
   "prerequisites": [
+    "single_variable_calculus",
     "multivariable_calculus",
-    "differential_equations",
     "linear_algebra",
+    "differential_equations",
     "classical_mechanics",
     "electromagnetism",
     "thermodynamics"
@@ -1013,20 +1014,19 @@
           "title": "Quantum Mechanics Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "qm_003",
+            "qm_037",
             "qm_033",
-            "qm_039",
-            "qm_014",
-            "qm_017",
-            "qm_020",
-            "qm_023",
+            "qm_009",
+            "qm_034",
+            "qm_041",
             "qm_042",
             "qm_029",
             "qm_032",
+            "qm_045",
             "qm_046"
           ],
           "learning_objectives": [
-            "Choose and justify an exact, operator, perturbative, or semiclassical (WKB) method for an unfamiliar quantum system",
+            "Choose and justify an exact, operator, perturbative, variational, or semiclassical (WKB) method for an unfamiliar quantum system",
             "Combine wave mechanics, angular momentum algebra, exchange symmetry and tunnelling to predict energies, probabilities and decay or reaction rates",
             "Check a result against normalization, selection rules, and the classical limit, and interpret it"
           ],
@@ -1062,7 +1062,7 @@
     {
       "id": "qm_proj_02",
       "title": "Computing the Hydrogen Spectrum with Perturbation Theory",
-      "description": "Calculate the fine structure corrections to hydrogen energy levels using perturbation theory. Compute the Lamb shift qualitatively, and compare theoretical predictions to observed spectral lines.",
+      "description": "Calculate the fine-structure corrections (relativistic, spin-orbit and Darwin terms) to the n = 1, 2 and 3 levels of hydrogen with perturbation theory, predict how the Balmer-alpha line splits into components, and compare the predicted splittings with observed spectral data. Identify the measured splitting of the 2S₁/₂ and 2P₁/₂ levels (the Lamb shift, about 1058 MHz), which the fine-structure formula predicts to be zero, as an effect beyond this theory.",
       "required_concepts": [
         "qm_017",
         "qm_026",

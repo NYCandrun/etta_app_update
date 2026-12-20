@@ -2,7 +2,7 @@
   "domain": "precalculus",
   "display_name": "Pre-Calculus",
   "phase": 1,
-  "description": "Bridge between algebra/trigonometry and calculus. Covers advanced function analysis, polynomial and rational functions, exponential, logarithmic, and logistic functions, sequences and series, counting and probability, conic sections, parametric equations, and an informal introduction to limits.",
+  "description": "Bridge between algebra/trigonometry and calculus. Covers advanced function analysis, polynomial and rational functions, exponential, logarithmic, and logistic functions, sequences and series, counting and probability, conic sections, parametric equations, nonlinear systems, and an informal introduction to limits.",
   "prerequisites": [
     "algebra",
     "trigonometry"
@@ -272,7 +272,8 @@
           "id": "precalc_013",
           "title": "Exponential and Logarithmic Equations",
           "prerequisites": [
-            "precalc_012"
+            "precalc_012",
+            "alg_047"
           ],
           "learning_objectives": [
             "Solve exponential equations by taking logarithms of both sides",
@@ -397,7 +398,8 @@
           "title": "Probability and Discrete Random Variables",
           "prerequisites": [
             "precalc_026",
-            "precalc_015"
+            "precalc_015",
+            "alg_043"
           ],
           "learning_objectives": [
             "Compute probabilities of events in a finite sample space of equally likely outcomes, using counting and the addition rule P(A or B) = P(A) + P(B) − P(A and B)",
@@ -408,7 +410,7 @@
             "adds_probabilities_of_overlapping_events_without_subtracting_the_intersection",
             "confuses_p_of_a_given_b_with_p_of_b_given_a",
             "multiplies_probabilities_of_dependent_events_as_if_they_were_independent",
-            "computes_variance_as_the_mean_of_x_squared_without_subtracting_the_squared_mean"
+            "averages_the_squared_deviations_without_weighting_them_by_their_probabilities"
           ],
           "difficulty_tier": 2
         },
@@ -436,7 +438,7 @@
     },
     {
       "id": "precalc_m05",
-      "title": "Conic Sections",
+      "title": "Conic Sections, Parametric Equations, and Nonlinear Systems",
       "order": 5,
       "concepts": [
         {
@@ -583,7 +585,7 @@
           "title": "Nonlinear Systems of Equations",
           "prerequisites": [
             "precalc_027",
-            "precalc_021",
+            "precalc_020",
             "alg_026"
           ],
           "learning_objectives": [
@@ -676,13 +678,13 @@
           ],
           "learning_objectives": [
             "State the three conditions for continuity at a point",
-            "Determine intervals on which a function is continuous",
-            "Find the value of a parameter that makes a piecewise-defined function continuous at its boundary point"
+            "Determine intervals on which a function is continuous, using the continuity of polynomial, rational, root, exponential, and logarithmic functions on their domains",
+            "Decide from a graph, a table of values, or a formula whether a function is continuous at a point, and name which of the three conditions fails where it is not"
           ],
           "error_patterns": [
             "checks_only_that_limit_exists_without_verifying_it_equals_function_value",
-            "equates_the_slopes_of_the_pieces_instead_of_their_values_at_the_boundary",
-            "confuses_removable_and_nonremovable_discontinuity_types",
+            "includes_points_outside_the_domain_in_an_interval_of_continuity",
+            "thinks_a_graph_with_a_sharp_corner_is_discontinuous",
             "assumes_function_defined_at_point_implies_continuity_at_that_point"
           ],
           "difficulty_tier": 2
@@ -702,13 +704,17 @@
             "precalc_004",
             "precalc_009",
             "precalc_014",
+            "precalc_016",
             "precalc_033",
+            "precalc_031",
+            "precalc_028",
             "precalc_032",
+            "precalc_024",
             "precalc_025"
           ],
           "learning_objectives": [
-            "Choose a polynomial, rational, exponential or logistic, logarithmic, or conic model, or a probability distribution, for an unfamiliar situation and justify the choice from its growth, asymptotes, symmetry, or structure",
-            "Combine function analysis, logarithmic equation solving, arithmetic series, counting and probability, systems of equations, and limit reasoning to solve a multi-step problem",
+            "Choose a polynomial, rational, exponential, logistic, logarithmic, conic, or parametric model, or a probability distribution, for an unfamiliar situation and justify the choice from its growth, asymptotes, symmetry, or structure",
+            "Combine function analysis, logarithmic equation solving, sequence and series formulas, counting and probability, systems of equations, and informal limit reasoning to solve a multi-step problem",
             "Verify results against domain restrictions and end behavior, and interpret limits, asymptotes, and rates of change in context"
           ],
           "error_patterns": [
@@ -760,7 +766,8 @@
       "description": "Investigate Zeno's paradox, the Koch snowflake, and Sierpinski triangle using geometric series. Prove convergence or divergence and compute exact values for perimeter and area.",
       "required_concepts": [
         "precalc_016",
-        "precalc_022"
+        "precalc_022",
+        "alg_060"
       ],
       "learning_objectives": [
         "Apply infinite geometric series to classical paradoxes",

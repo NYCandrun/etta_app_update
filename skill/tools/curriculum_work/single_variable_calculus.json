@@ -2,8 +2,10 @@
   "domain": "single_variable_calculus",
   "display_name": "Single-Variable Calculus",
   "phase": 2,
-  "description": "The mathematics of change. Covers limits, derivatives, integrals, and their applications — from rates of change and optimization to area, volume, and the Fundamental Theorem of Calculus.",
+  "description": "The mathematics of change. Covers limits, derivatives, integrals, and their applications — from rates of change and optimization to area, volume, and the Fundamental Theorem of Calculus — together with parametric and polar curves, probability densities, infinite series, and Taylor series.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
     "precalculus"
   ],
   "modules": [
@@ -14,14 +16,14 @@
       "concepts": [
         {
           "id": "calc1_002",
-          "title": "Limit Techniques: Squeeze Theorem and Trigonometric Limits",
+          "title": "Limit Laws, the Squeeze Theorem and Trigonometric Limits",
           "prerequisites": [
             "precalc_023",
             "precalc_001",
             "trig_015"
           ],
           "learning_objectives": [
-            "Evaluate limits involving absolute value and piecewise functions by computing one-sided limits algebraically",
+            "Apply the limit laws for sums, products, quotients and powers, and evaluate limits of absolute-value and piecewise functions from their one-sided limits",
             "Apply the Squeeze Theorem to evaluate limits such as x² sin(1/x) as x → 0",
             "Evaluate trigonometric limits such as sin(5x)/x and (1 − cos x)/x as x → 0 by reducing them to lim sin θ/θ = 1"
           ],
@@ -42,13 +44,13 @@
           ],
           "learning_objectives": [
             "Classify discontinuities as removable, jump, or infinite, and redefine a function to remove a removable discontinuity",
-            "Use the continuity of compositions, lim f(g(x)) = f(lim g(x)), to evaluate limits, and choose constants that make a piecewise function continuous",
+            "Use the continuity of sums, products, quotients and compositions of continuous functions, including lim f(g(x)) = f(lim g(x)), to decide where a function is continuous and to evaluate limits",
             "Apply the Intermediate Value Theorem to show that an equation such as cos x = x has a solution and narrow it to a given interval by bisection"
           ],
           "error_patterns": [
-            "confuses_removable_and_jump_discontinuities",
+            "tries_to_remove_a_jump_or_infinite_discontinuity_by_redefining_one_value",
             "moves_limit_inside_a_function_that_is_discontinuous_at_the_inner_limit",
-            "applies_ivt_to_one_side_of_an_equation_instead_of_the_difference_function",
+            "applies_ivt_without_verifying_continuity_on_the_interval",
             "assumes_ivt_guarantees_uniqueness_of_root"
           ],
           "difficulty_tier": 2
@@ -87,9 +89,9 @@
             "Explain why the formal definition is needed beyond intuitive limit evaluation"
           ],
           "error_patterns": [
-            "confuses_limit_value_with_function_value",
+            "chooses_a_delta_that_depends_on_x_instead_of_only_on_epsilon",
             "swaps_epsilon_and_delta_roles",
-            "assumes_limit_requires_function_defined_at_point",
+            "requires_the_inequality_at_x_equals_a_by_dropping_the_zero_less_than_condition",
             "uses_specific_epsilon_instead_of_arbitrary_epsilon"
           ],
           "difficulty_tier": 2
@@ -229,7 +231,7 @@
           "title": "The Chain Rule",
           "prerequisites": [
             "calc1_009",
-            "alg_054"
+            "precalc_004"
           ],
           "learning_objectives": [
             "State and apply the chain rule for composite functions",
@@ -891,7 +893,7 @@
           "error_patterns": [
             "treats_density_value_as_the_probability_of_that_value",
             "forgets_to_normalise_density_before_computing_probabilities",
-            "takes_mean_of_x_squared_as_variance_without_subtracting_mean_squared",
+            "takes_the_peak_of_the_density_as_its_mean",
             "confuses_cumulative_distribution_function_with_density"
           ],
           "difficulty_tier": 2
@@ -1168,7 +1170,6 @@
           "id": "calc1_047",
           "title": "Alternating Series and Absolute Convergence",
           "prerequisites": [
-            "calc1_046",
             "calc1_060"
           ],
           "learning_objectives": [
@@ -1188,7 +1189,8 @@
           "id": "calc1_061",
           "title": "The Ratio and Root Tests",
           "prerequisites": [
-            "calc1_047"
+            "calc1_047",
+            "precalc_017"
           ],
           "learning_objectives": [
             "Apply the ratio test to series whose terms involve factorials and exponentials",
@@ -1318,23 +1320,29 @@
           "title": "Single-Variable Calculus Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "calc1_004",
+            "calc1_001",
             "calc1_008",
-            "calc1_013",
-            "calc1_054",
-            "calc1_018",
+            "calc1_016",
+            "calc1_055",
+            "calc1_020",
+            "calc1_022",
             "calc1_023",
-            "calc1_026",
             "calc1_029",
             "calc1_033",
+            "calc1_034",
             "calc1_036",
+            "calc1_056",
+            "calc1_039",
             "calc1_040",
+            "calc1_058",
+            "calc1_042",
+            "calc1_043",
             "calc1_044",
-            "calc1_061",
+            "calc1_062",
             "calc1_051"
           ],
           "learning_objectives": [
-            "Formulate an unfamiliar multi-step problem as a related-rates, optimization, net-change, or geometric integral problem and justify the model",
+            "Formulate an unfamiliar multi-step problem as a related-rates, optimization, net-change, geometric or probability integral problem, with curves given as graphs, parametrically or in polar form, and justify the model",
             "Combine differentiation rules with integration techniques (substitution, parts, partial fractions) or a power series when no elementary antiderivative exists",
             "Check and interpret results using units, limiting cases, convergence tests, and error bounds from Taylor's inequality or Simpson's Rule"
           ],
@@ -1353,7 +1361,7 @@
     {
       "id": "calc1_proj_01",
       "title": "The Brachistochrone Problem",
-      "description": "Compare the time a bead takes to slide without friction from rest at the origin to the point (π, 2) m, with y measured downward, along three paths: the straight line, the circular arc through both points that starts vertically downward, and one arch of the cycloid x = t − sin t, y = 1 − cos t. Taking the speed after a drop y as v = √(2gy) (energy conservation), write each time as T = ∫ ds/v, an improper integral because v = 0 at the start. Evaluate T exactly for the line and the cycloid, estimate it for the arc with Simpson's Rule after a substitution that removes the singularity at the start, and present the three times in a table with a short explanation of the trade-off between path length and early speed that makes the cycloid fastest.",
+      "description": "Compare the time a bead takes to slide without friction from rest at the origin to the point (π, 2) m, with y measured downward, along three paths: the straight line, the circular arc through both points that starts vertically downward, and the half-arch of the cycloid x = t − sin t, y = 1 − cos t for 0 ≤ t ≤ π. Taking the speed after a drop y as v = √(2gy) (energy conservation), write each time as T = ∫ ds/v, an improper integral because v = 0 at the start. Evaluate T exactly for the line and the cycloid, estimate it for the arc with Simpson's Rule after a substitution that removes the singularity at the start, and present the three times in a table with a short explanation of the trade-off between path length and early speed that makes the cycloid fastest.",
       "required_concepts": [
         "calc1_057",
         "calc1_041",
@@ -1383,7 +1391,7 @@
     {
       "id": "calc1_proj_03",
       "title": "Computing π with Infinite Series",
-      "description": "Explore three different series representations of π (Leibniz, Nilakantha, Machin's formula). Prove convergence, compute partial sums, and compare convergence rates.",
+      "description": "Explore three series for π: the Leibniz series, the Nilakantha series π = 3 + 4/(2·3·4) − 4/(4·5·6) + 4/(6·7·8) − …, and the series obtained from Machin's formula π/4 = 4 arctan(1/5) − arctan(1/239), taken as given. Prove that each converges, compute partial sums in a spreadsheet, and compare convergence rates.",
       "required_concepts": [
         "calc1_047",
         "calc1_048",

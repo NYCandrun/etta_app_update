@@ -4,9 +4,13 @@
   "phase": 3,
   "description": "The physics of motion and forces. Covers Newtonian mechanics, energy, momentum, rotational dynamics, oscillations, fluids, waves, gravitation, the Lagrangian and Hamiltonian formulations, and special relativity.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
+    "precalculus",
+    "single_variable_calculus",
     "multivariable_calculus",
-    "differential_equations",
-    "linear_algebra"
+    "linear_algebra",
+    "differential_equations"
   ],
   "modules": [
     {
@@ -102,7 +106,8 @@
           "title": "Curvilinear Motion and Polar Coordinates",
           "prerequisites": [
             "mech_002",
-            "mvc_007"
+            "mvc_007",
+            "trig_025"
           ],
           "learning_objectives": [
             "Express position and velocity in polar coordinates and compute the time derivatives of the unit vectors r̂ and θ̂",
@@ -826,7 +831,8 @@
           "title": "Kepler's Laws",
           "prerequisites": [
             "mech_043",
-            "precalc_031"
+            "precalc_031",
+            "diffeq_011"
           ],
           "learning_objectives": [
             "Solve the orbit equation for an inverse-square force and show that orbits are conics r = p/(1 + e cos θ) with the attracting body at a focus (Kepler's first law)",
@@ -871,7 +877,7 @@
           "learning_objectives": [
             "Derive the virial theorem 2⟨K⟩ + ⟨U⟩ = 0 for a bound system of gravitating particles from the time average of d/dt(Σ pᵢ·rᵢ)",
             "Show that a bound gravitating system has total energy E = −⟨K⟩ = ⟨U⟩/2 and explain why it speeds up as it loses energy",
-            "Use the virial theorem to estimate the mass of a star cluster or galaxy from its size and the spread of its stars' velocities"
+            "Use the virial theorem to estimate the mass of a bound system, such as a star cluster, from its size and the spread of its members' velocities"
           ],
           "error_patterns": [
             "drops_the_factor_of_two_and_writes_k_plus_u_equals_zero",
@@ -1270,24 +1276,24 @@
           "title": "Classical Mechanics Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "mech_004",
             "mech_008",
             "mech_040",
             "mech_047",
             "mech_041",
             "mech_042",
             "mech_050",
-            "mech_053",
+            "mech_052",
+            "mech_055",
             "mech_054",
             "mech_027",
-            "mech_029",
+            "mech_032",
             "mech_057",
             "mech_035",
             "mech_039"
           ],
           "learning_objectives": [
             "Choose and justify a Newtonian, conservation-law, Lagrangian, or Hamiltonian method for an unfamiliar problem",
-            "Combine rotational dynamics, oscillations and waves, fluids, gravitation, and non-inertial frames in a multi-step solution",
+            "Combine rotational dynamics, oscillations and waves, fluids, gravitation, non-inertial frames, and special relativity in a multi-step solution",
             "Check a solution with limiting cases, dimensional analysis, and conserved quantities, and interpret the result"
           ],
           "error_patterns": [

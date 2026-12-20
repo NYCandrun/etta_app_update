@@ -4,6 +4,12 @@
   "phase": 4,
   "description": "The physics of the universe. Covers stellar structure and evolution, compact objects, galaxies, cosmology, and the application of all prior physics and mathematics to understanding celestial phenomena.",
   "prerequisites": [
+    "trigonometry",
+    "precalculus",
+    "single_variable_calculus",
+    "multivariable_calculus",
+    "linear_algebra",
+    "differential_equations",
     "classical_mechanics",
     "electromagnetism",
     "thermodynamics",
@@ -53,7 +59,6 @@
             "reverses_sign_convention_brighter_is_lower_magnitude",
             "confuses_apparent_and_absolute_magnitude",
             "uses_wrong_base_in_pogson_equation_log_vs_ln",
-            "forgets_factor_of_five_in_magnitude_flux_ratio",
             "forgets_ten_parsec_reference_in_distance_modulus"
           ],
           "difficulty_tier": 1
@@ -173,10 +178,32 @@
           "difficulty_tier": 1
         },
         {
+          "id": "astro_006",
+          "title": "Atomic Spectra and Spectral Line Formation",
+          "prerequisites": [
+            "qm_017",
+            "qm_029",
+            "qm_037"
+          ],
+          "learning_objectives": [
+            "Explain the formation of absorption and emission lines from atomic energy transitions",
+            "Apply selection rules to determine which transitions produce spectral lines",
+            "Describe line broadening mechanisms: natural, thermal (Doppler), and pressure broadening"
+          ],
+          "error_patterns": [
+            "confuses_absorption_and_emission_line_formation_conditions",
+            "attributes_all_line_broadening_to_doppler_effect",
+            "allows_delta_l_equals_zero_transitions_as_electric_dipole_lines",
+            "thinks_thermal_doppler_width_is_independent_of_atomic_mass"
+          ],
+          "difficulty_tier": 2
+        },
+        {
           "id": "astro_053",
           "title": "Radiative Transfer and Stellar Atmospheres",
           "prerequisites": [
             "astro_005",
+            "astro_006",
             "diffeq_005"
           ],
           "learning_objectives": [
@@ -191,26 +218,6 @@
             "confuses_equivalent_width_with_line_depth"
           ],
           "difficulty_tier": 3
-        },
-        {
-          "id": "astro_006",
-          "title": "Atomic Spectra and Spectral Line Formation",
-          "prerequisites": [
-            "qm_017",
-            "qm_029"
-          ],
-          "learning_objectives": [
-            "Explain the formation of absorption and emission lines from atomic energy transitions",
-            "Apply selection rules to determine which transitions produce spectral lines",
-            "Describe line broadening mechanisms: natural, thermal (Doppler), and pressure broadening"
-          ],
-          "error_patterns": [
-            "confuses_absorption_and_emission_line_formation_conditions",
-            "attributes_all_line_broadening_to_doppler_effect",
-            "allows_delta_l_equals_zero_transitions_as_electric_dipole_lines",
-            "thinks_thermal_doppler_width_is_independent_of_atomic_mass"
-          ],
-          "difficulty_tier": 2
         },
         {
           "id": "astro_054",
@@ -408,7 +415,6 @@
             "thinks_entire_stellar_mass_converts_to_energy",
             "confuses_which_cycle_dominates_in_low_vs_high_mass_stars",
             "forgets_neutrino_energy_losses_in_pp_chain",
-            "confuses_binding_energy_per_nucleon_with_total_binding_energy",
             "thinks_core_protons_must_classically_surmount_the_coulomb_barrier"
           ],
           "difficulty_tier": 2
@@ -664,7 +670,7 @@
           "learning_objectives": [
             "Raise and lower indices with the metric tensor and compute line elements and invariants in curved coordinates",
             "Compute the Christoffel symbols of a given metric, such as plane polar coordinates or the surface of a sphere",
-            "Derive the geodesic equation from extremal proper time and interpret the Riemann tensor as measuring the tidal divergence of nearby geodesics"
+            "Derive the geodesic equation from extremal proper time and interpret the Riemann tensor and its contraction, the Ricci tensor, as measures of the tidal divergence of nearby geodesics"
           ],
           "error_patterns": [
             "treats_christoffel_symbols_as_tensor_components",
@@ -681,7 +687,7 @@
             "astro_061"
           ],
           "learning_objectives": [
-            "State Einstein's field equations G_μν = (8πG/c⁴)T_μν and interpret them as spacetime curvature sourced by energy and momentum",
+            "State Einstein's field equations G_μν = R_μν − ½Rg_μν = (8πG/c⁴)T_μν and interpret them as spacetime curvature sourced by energy and momentum",
             "Write the Schwarzschild metric as the vacuum solution outside a spherical mass and compute proper times and proper radial distances from it",
             "Distinguish the coordinate singularity at r = 2GM/c² from the physical singularity at r = 0"
           ],
@@ -701,7 +707,7 @@
             "mech_043"
           ],
           "learning_objectives": [
-            "Compute the gravitational redshift and the Shapiro delay of signals passing near the Sun from the Schwarzschild metric",
+            "Compute the gravitational redshift of light leaving the Sun's surface and the Shapiro delay of radar signals passing near the Sun from the Schwarzschild metric",
             "Compute the deflection of starlight grazing the Sun, 4GM/(c²R) ≈ 1.75″, and explain why it is twice the Newtonian value",
             "Compute Mercury's perihelion advance of about 43″ per century from the relativistic term in the effective potential"
           ],
@@ -772,7 +778,7 @@
             "mech_046"
           ],
           "learning_objectives": [
-            "Estimate a pulsar's spin-down luminosity, characteristic age P/(2Ṗ), and surface magnetic field from its period and period derivative",
+            "Estimate a pulsar's spin-down luminosity −IΩΩ̇, characteristic age P/(2Ṗ), and surface magnetic field (by equating spin-down to magnetic-dipole radiation) from its period and period derivative",
             "Explain the pulsar mechanism as a rotating magnetic dipole emitting beamed radiation",
             "Apply conservation of angular momentum and magnetic flux to predict neutron star properties"
           ],
@@ -799,29 +805,8 @@
           "error_patterns": [
             "thinks_black_hole_is_a_physical_surface",
             "confuses_event_horizon_with_singularity",
-            "assumes_tidal_forces_are_always_extreme_at_event_horizon",
+            "thinks_a_distant_observer_sees_infalling_matter_cross_the_horizon",
             "forgets_schwarzschild_metric_is_only_for_non_rotating_case"
-          ],
-          "difficulty_tier": 3
-        },
-        {
-          "id": "astro_065",
-          "title": "Bremsstrahlung and Inverse Compton Scattering",
-          "prerequisites": [
-            "em_042",
-            "em_043",
-            "thermo_014"
-          ],
-          "learning_objectives": [
-            "Explain thermal bremsstrahlung from hot ionized gas, with emissivity ∝ n²T^(1/2) and an exponential cutoff at hν ≈ kT that gives the gas temperature",
-            "Compute the boost of photon energies by about (4/3)γ² when relativistic electrons inverse-Compton scatter them in the Thomson limit",
-            "Compare inverse Compton and synchrotron losses of the same electrons through the ratio P_IC/P_sync = U_rad/U_B"
-          ],
-          "error_patterns": [
-            "treats_optically_thin_bremsstrahlung_as_a_blackbody_spectrum",
-            "scales_bremsstrahlung_emissivity_with_density_instead_of_density_squared",
-            "thinks_compton_scattering_always_takes_energy_from_the_photon",
-            "boosts_photon_energy_by_gamma_instead_of_gamma_squared"
           ],
           "difficulty_tier": 3
         },
@@ -970,6 +955,28 @@
           "difficulty_tier": 1
         },
         {
+          "id": "astro_065",
+          "title": "Bremsstrahlung and Inverse Compton Scattering",
+          "prerequisites": [
+            "em_042",
+            "em_043",
+            "qm_001",
+            "thermo_014"
+          ],
+          "learning_objectives": [
+            "Explain thermal bremsstrahlung from hot ionized gas, with emissivity ∝ n²T^(1/2) and an exponential cutoff at hν ≈ kT that gives the gas temperature",
+            "Compute the boost of photon energies by about (4/3)γ² when relativistic electrons inverse-Compton scatter them in the Thomson limit",
+            "Compare inverse Compton and synchrotron losses of the same electrons through the ratio P_IC/P_sync = U_rad/U_B"
+          ],
+          "error_patterns": [
+            "treats_optically_thin_bremsstrahlung_as_a_blackbody_spectrum",
+            "scales_bremsstrahlung_emissivity_with_density_instead_of_density_squared",
+            "thinks_compton_scattering_always_takes_energy_from_the_photon",
+            "boosts_photon_energy_by_gamma_instead_of_gamma_squared"
+          ],
+          "difficulty_tier": 3
+        },
+        {
           "id": "astro_029",
           "title": "Active Galactic Nuclei and Quasars",
           "prerequisites": [
@@ -1110,7 +1117,7 @@
           "learning_objectives": [
             "Compute the comoving distance D_C = c∫dz/H(z) to a source at redshift z in a flat universe",
             "Relate the luminosity distance D_L = (1 + z)D_C and angular-diameter distance D_A = D_C/(1 + z), and show both approach cz/H₀ at low redshift",
-            "Measure distances with standard candles through D_L and standard rulers through D_A, and explain why a ruler's angular size is smallest near z ≈ 1.6"
+            "Measure distances with standard candles through D_L and standard rulers through D_A, and explain why a ruler's angular size is smallest near z ≈ 1.6 in a flat universe with Ω_m ≈ 0.3"
           ],
           "error_patterns": [
             "computes_flux_from_comoving_distance_without_the_one_plus_z_factors",
@@ -1398,7 +1405,6 @@
           "title": "Open Problems: Dark Energy and Quantum Gravity",
           "prerequisites": [
             "astro_037",
-            "astro_040",
             "astro_042"
           ],
           "learning_objectives": [
@@ -1449,17 +1455,15 @@
           "kind": "capstone",
           "prerequisites": [
             "astro_055",
-            "astro_008",
-            "astro_011",
             "astro_056",
+            "astro_059",
             "astro_060",
-            "astro_033",
-            "astro_023",
             "astro_025",
-            "astro_027",
+            "astro_029",
             "astro_049",
             "astro_050",
-            "astro_040",
+            "astro_039",
+            "astro_030",
             "astro_043",
             "astro_052"
           ],
@@ -1537,7 +1541,7 @@
     {
       "id": "astro_proj_04",
       "title": "Extracting Cosmological Parameters from the CMB Power Spectrum",
-      "description": "Analyze a simplified CMB angular power spectrum. Identify the positions and heights of acoustic peaks and use them to estimate the baryon density, matter density, and spatial curvature of the universe.",
+      "description": "Analyze a simplified CMB angular power spectrum in a spreadsheet and identify the positions and heights of its acoustic peaks. From a supplied sound horizon at decoupling (z ≈ 1100) and the angular-diameter distance of a flat ΛCDM model, predict the acoustic angular scale and compare it with the spacing of the peaks. Then use supplied approximate scaling relations to estimate the baryon density from the odd-to-even peak heights and the spatial curvature from the first-peak position.",
       "required_concepts": [
         "astro_035",
         "astro_038",
@@ -1601,7 +1605,7 @@
     {
       "id": "astro_proj_08",
       "title": "Characterizing an Exoplanet from Radial-Velocity and Transit Data",
-      "description": "Fit a sinusoid to radial-velocity measurements of a transiting planet's host star by chi-squared to find the orbital period and velocity semi-amplitude, and measure the transit depth from its light curve. With the star's mass and radius given, compute the planet's mass, radius, and mean density, and decide whether it is rocky, an ice giant, or a gas giant by comparing it with Earth, Neptune, and Jupiter.",
+      "description": "Fit a sinusoid (circular orbit) to radial-velocity measurements of a transiting planet's host star by chi-squared to find the orbital period and velocity semi-amplitude, and measure the transit depth from its light curve. With the star's mass and radius given, and the orbit seen nearly edge-on because the planet transits, compute the planet's true mass, radius, and mean density, and decide whether it is rocky, an ice giant, or a gas giant by comparing it with Earth, Neptune, and Jupiter.",
       "required_concepts": [
         "astro_010",
         "astro_044",

@@ -4,9 +4,12 @@
   "phase": 3,
   "description": "The physics of electric and magnetic fields and their interactions with matter. Covers electrostatics, magnetostatics, fields in matter, electromagnetic induction, circuits, Maxwell's equations, electromagnetic waves, optics, and radiation.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
+    "single_variable_calculus",
     "multivariable_calculus",
-    "differential_equations",
     "linear_algebra",
+    "differential_equations",
     "classical_mechanics"
   ],
   "modules": [
@@ -614,10 +617,11 @@
           "title": "Energy and Momentum in Electromagnetic Waves",
           "prerequisites": [
             "em_023",
-            "em_005"
+            "em_005",
+            "mech_012"
           ],
           "learning_objectives": [
-            "Derive the Poynting vector S = (1/μ₀)(E × B) and interpret it as energy flux",
+            "State the field energy densities u_E = ε₀E²/2 and u_B = B²/(2μ₀), derive the Poynting vector S = (1/μ₀)(E × B), and interpret it as energy flux",
             "Compute the intensity of an electromagnetic wave as the time-averaged Poynting vector",
             "Calculate radiation pressure and the momentum carried by electromagnetic waves"
           ],
@@ -680,7 +684,8 @@
           "id": "em_037",
           "title": "The Fresnel Equations and Brewster's Angle",
           "prerequisites": [
-            "em_026"
+            "em_026",
+            "em_025"
           ],
           "learning_objectives": [
             "Derive the Fresnel amplitude coefficients for reflection and transmission of s- and p-polarized light from the boundary conditions at a dielectric interface",
@@ -940,21 +945,18 @@
           "title": "Electromagnetism Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "em_033",
-            "em_008",
-            "em_010",
-            "em_035",
             "em_017",
             "em_036",
-            "em_022",
-            "em_025",
+            "em_037",
             "em_031",
+            "em_040",
             "em_039",
+            "em_043",
             "em_030"
           ],
           "learning_objectives": [
             "Choose and justify direct integration, Gauss's or Ampere's law, or a potential method for an unfamiliar problem",
-            "Combine electrostatics, magnetostatics, induction, circuits, fields in matter, and waves with Maxwell's equations in a multi-step problem",
+            "Combine electrostatics, magnetostatics, induction, circuits, fields in matter, waves, optics, and radiation with Maxwell's equations in a multi-step problem",
             "Check a result using limiting cases, boundary conditions, and Poynting-vector energy balance, and interpret it"
           ],
           "error_patterns": [

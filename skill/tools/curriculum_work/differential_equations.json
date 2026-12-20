@@ -2,8 +2,11 @@
   "domain": "differential_equations",
   "display_name": "Differential Equations",
   "phase": 2,
-  "description": "Study of equations involving derivatives. Covers first-order and second-order ODEs, systems of differential equations, Laplace transforms, and series solutions, with applications to science and engineering.",
+  "description": "Study of equations involving derivatives. Covers first-order and second-order ODEs, systems of differential equations, Laplace transforms, series solutions, Fourier series and transforms, and the heat, wave, and Laplace equations, with applications to science and engineering.",
   "prerequisites": [
+    "algebra",
+    "trigonometry",
+    "precalculus",
     "single_variable_calculus",
     "multivariable_calculus",
     "linear_algebra"
@@ -251,7 +254,8 @@
           "kind": "bridge",
           "prerequisites": [
             "diffeq_008",
-            "diffeq_010"
+            "diffeq_010",
+            "calc1_056"
           ],
           "learning_objectives": [
             "Identify the drift and diffusion terms of a stochastic differential equation dX = a(X, t) dt + b(X, t) dW",
@@ -830,7 +834,7 @@
           "title": "The Fourier Transform",
           "prerequisites": [
             "diffeq_029",
-            "calc1_056",
+            "mvc_039",
             "calc1_062"
           ],
           "learning_objectives": [
@@ -859,13 +863,23 @@
           "kind": "capstone",
           "prerequisites": [
             "diffeq_003",
+            "diffeq_006",
             "diffeq_007",
+            "diffeq_009",
+            "diffeq_028",
             "diffeq_033",
             "diffeq_014",
+            "diffeq_016",
             "diffeq_017",
             "diffeq_021",
+            "diffeq_039",
+            "diffeq_024",
             "diffeq_040",
+            "diffeq_035",
             "diffeq_027",
+            "diffeq_032",
+            "diffeq_036",
+            "diffeq_037",
             "diffeq_038"
           ],
           "learning_objectives": [
