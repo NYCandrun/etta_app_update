@@ -2,7 +2,7 @@
   "domain": "precalculus",
   "display_name": "Pre-Calculus",
   "phase": 1,
-  "description": "Bridge between algebra/trigonometry and calculus. Covers advanced function analysis, polynomial and rational functions, exponential and logarithmic functions, sequences, series, and limits.",
+  "description": "Bridge between algebra/trigonometry and calculus. Covers advanced function analysis, polynomial and rational functions, exponential, logarithmic, and logistic functions, sequences and series, counting and probability, conic sections, parametric equations, and an informal introduction to limits.",
   "prerequisites": [
     "algebra",
     "trigonometry"
@@ -22,12 +22,12 @@
           ],
           "learning_objectives": [
             "Evaluate and graph piecewise-defined functions",
-            "Determine continuity at the boundary points of a piecewise function",
+            "Decide whether the pieces of a piecewise function meet at each boundary point or leave a jump",
             "Model real-world scenarios using piecewise functions (tax brackets, shipping rates)"
           ],
           "error_patterns": [
             "uses_wrong_piece_of_function_for_boundary_value",
-            "forgets_to_check_continuity_at_transition_points",
+            "draws_a_connecting_segment_across_a_jump_between_pieces",
             "graphs_pieces_beyond_their_defined_intervals",
             "confuses_open_and_closed_circles_at_boundary_points"
           ],
@@ -58,7 +58,9 @@
           "title": "Rates of Change and the Difference Quotient",
           "prerequisites": [
             "alg_054",
-            "alg_020"
+            "alg_033",
+            "alg_041",
+            "alg_045"
           ],
           "learning_objectives": [
             "Calculate the average rate of change of a function over an interval",
@@ -69,27 +71,27 @@
             "expands_f_of_x_plus_h_without_distributing_to_all_terms",
             "forgets_to_subtract_entire_f_of_x_dropping_negative_sign",
             "fails_to_cancel_h_after_simplifying_numerator",
-            "confuses_average_rate_of_change_with_average_value"
+            "adds_h_to_f_of_x_instead_of_substituting_x_plus_h"
           ],
           "difficulty_tier": 2
         },
         {
           "id": "precalc_004",
-          "title": "Combining Transformations and Building Functions",
+          "title": "Combined Transformations and Decomposing Functions",
           "prerequisites": [
             "alg_056",
             "alg_054"
           ],
           "learning_objectives": [
-            "Apply sequences of transformations to any parent function",
-            "Build complex functions from simpler ones using arithmetic and composition",
-            "Determine the domain of the resulting combined function"
+            "Graph a function that combines several transformations by applying them in a correct order, distinguishing f(2x + 3) from f(2(x + 3))",
+            "Write the equation of a function whose graph is obtained from a parent graph by a given sequence of stretches, reflections, and shifts",
+            "Decompose a function into an inner and an outer function, h(x) = f(g(x)), in more than one way"
           ],
           "error_patterns": [
             "applies_horizontal_transformations_in_wrong_order",
-            "neglects_domain_restriction_from_inner_function_in_composition",
-            "reflects_over_wrong_axis_for_negative_sign_placement",
-            "applies_horizontal_shift_in_wrong_direction"
+            "shifts_vertically_before_stretching_when_writing_a_times_f_of_x_plus_k",
+            "reverses_inner_and_outer_functions_when_decomposing_a_composition",
+            "treats_a_product_of_functions_as_a_composition"
           ],
           "difficulty_tier": 2
         }
@@ -144,11 +146,11 @@
           "title": "Zeros of Polynomial Functions",
           "prerequisites": [
             "precalc_006",
-            "alg_049"
+            "alg_057"
           ],
           "learning_objectives": [
-            "Apply the Rational Zero Theorem to list possible rational zeros",
-            "Use Descartes' Rule of Signs to predict the number of positive and negative real zeros",
+            "Use the Rational Zero Theorem and Descartes' Rule of Signs to list candidate rational zeros and predict the number of positive and negative real zeros",
+            "Apply the Fundamental Theorem of Algebra and the Conjugate Pairs Theorem to count the complex zeros of a polynomial and to write a polynomial with given zeros",
             "Find all zeros of a polynomial using a combination of theorems and synthetic division"
           ],
           "error_patterns": [
@@ -164,7 +166,7 @@
           "title": "Rational Functions and Asymptotes",
           "prerequisites": [
             "alg_039",
-            "precalc_005"
+            "precalc_006"
           ],
           "learning_objectives": [
             "Identify vertical, horizontal, and oblique asymptotes of a rational function",
@@ -211,18 +213,19 @@
           "id": "precalc_010",
           "title": "Exponential Functions and Their Graphs",
           "prerequisites": [
-            "alg_029",
-            "alg_056"
+            "alg_056",
+            "alg_043"
           ],
           "learning_objectives": [
-            "Graph exponential functions of the form f(x) = a·bˣ and identify key features",
-            "Distinguish between exponential growth and decay based on the base",
+            "Graph exponential functions of the form f(x) = a·bˣ, identify key features, and decide from the base whether they show growth or decay",
+            "Define the number e through continuous compounding, comparing A = P(1 + r/n)^(nt) with A = Pe^(rt), and graph y = eˣ",
             "Apply transformations to exponential parent functions"
           ],
           "error_patterns": [
             "confuses_base_between_0_and_1_as_growth_instead_of_decay",
             "assumes_horizontal_asymptote_is_always_y_equals_0_after_vertical_shift",
-            "treats_exponential_growth_as_linear_for_large_x_values"
+            "treats_exponential_growth_as_linear_for_large_x_values",
+            "uses_wrong_compounding_formula_continuous_vs_discrete"
           ],
           "difficulty_tier": 1
         },
@@ -234,7 +237,7 @@
             "alg_055"
           ],
           "learning_objectives": [
-            "Define a logarithm as the inverse of an exponential function",
+            "Define the logarithm log_b x as the inverse of bˣ, including the natural logarithm ln x (base e) and the common logarithm log x (base 10)",
             "Evaluate logarithms and convert between logarithmic and exponential forms",
             "Graph logarithmic functions and identify domain, range, and asymptotes"
           ],
@@ -293,11 +296,11 @@
           "learning_objectives": [
             "Model population growth, radioactive decay, and compound interest with exponential functions",
             "Solve for time, rate, or initial amount in exponential models",
-            "Compare continuous growth (Pert) with discrete compounding models"
+            "Model bounded growth with a logistic function P(t) = K/(1 + Ae^(−rt)) and interpret its carrying capacity K and S-shaped graph"
           ],
           "error_patterns": [
             "confuses_rate_and_growth_factor_using_r_instead_of_1_plus_r",
-            "uses_wrong_compounding_formula_continuous_vs_discrete",
+            "expects_logistic_growth_to_be_fastest_at_the_start_instead_of_at_half_the_carrying_capacity",
             "plugs_percentage_as_whole_number_instead_of_decimal_for_rate",
             "confuses_half_life_with_doubling_time_formula"
           ],
@@ -307,7 +310,7 @@
     },
     {
       "id": "precalc_m04",
-      "title": "Sequences and Series",
+      "title": "Sequences, Series, Counting, and Probability",
       "order": 4,
       "concepts": [
         {
@@ -320,13 +323,14 @@
           "learning_objectives": [
             "Identify an arithmetic sequence and find its common difference",
             "Write the explicit and recursive formulas for an arithmetic sequence",
-            "Compute the sum of the first n terms of an arithmetic series"
+            "Read and write sums in sigma notation, shifting the index and splitting sums by linearity, and evaluate the sum Sₙ = n(a₁ + aₙ)/2 of an arithmetic series"
           ],
           "error_patterns": [
             "uses_first_term_index_as_0_instead_of_1_in_explicit_formula",
             "confuses_common_difference_with_common_ratio",
             "uses_last_term_instead_of_number_of_terms_in_sum_formula",
-            "off_by_one_error_when_counting_number_of_terms"
+            "off_by_one_error_when_counting_number_of_terms",
+            "evaluates_the_sum_of_a_constant_as_the_constant_instead_of_n_times_it"
           ],
           "difficulty_tier": 1
         },
@@ -354,7 +358,6 @@
           "id": "precalc_017",
           "title": "The Binomial Theorem",
           "prerequisites": [
-            "precalc_016",
             "alg_033"
           ],
           "learning_objectives": [
@@ -386,6 +389,46 @@
             "adds_choices_across_stages_instead_of_multiplying",
             "counts_selections_with_repetition_when_items_cannot_repeat",
             "simplifies_ratio_of_factorials_as_factorial_of_the_ratio"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "precalc_030",
+          "title": "Probability and Discrete Random Variables",
+          "prerequisites": [
+            "precalc_026",
+            "precalc_015"
+          ],
+          "learning_objectives": [
+            "Compute probabilities of events in a finite sample space of equally likely outcomes, using counting and the addition rule P(A or B) = P(A) + P(B) − P(A and B)",
+            "Compute conditional probabilities, apply the multiplication rule, and decide whether two events are independent",
+            "Find the expected value, variance, and standard deviation of a discrete random variable from its probability distribution"
+          ],
+          "error_patterns": [
+            "adds_probabilities_of_overlapping_events_without_subtracting_the_intersection",
+            "confuses_p_of_a_given_b_with_p_of_b_given_a",
+            "multiplies_probabilities_of_dependent_events_as_if_they_were_independent",
+            "computes_variance_as_the_mean_of_x_squared_without_subtracting_the_squared_mean"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "precalc_033",
+          "title": "The Binomial and Poisson Distributions",
+          "prerequisites": [
+            "precalc_030",
+            "precalc_010"
+          ],
+          "learning_objectives": [
+            "Compute binomial probabilities P(X = k) = C(n, k)pᵏ(1 − p)ⁿ⁻ᵏ for n independent two-outcome trials, and use the mean np and variance np(1 − p)",
+            "Compute Poisson probabilities P(X = k) = λᵏe^(−λ)/k! for counts of rare independent events, treating the Poisson distribution as the binomial with large n, small p, and λ = np",
+            "Use the equality of the mean and variance of a Poisson count to estimate the uncertainty √N of a measured count N and its fractional uncertainty 1/√N"
+          ],
+          "error_patterns": [
+            "omits_the_binomial_coefficient_from_a_binomial_probability",
+            "applies_the_binomial_model_to_trials_that_are_dependent_or_have_changing_p",
+            "takes_lambda_instead_of_its_square_root_as_the_poisson_standard_deviation",
+            "uses_a_rate_per_unit_time_as_lambda_without_scaling_it_to_the_counting_interval"
           ],
           "difficulty_tier": 2
         }
@@ -420,7 +463,7 @@
           "id": "precalc_027",
           "title": "Circles",
           "prerequisites": [
-            "alg_019",
+            "alg_061",
             "alg_048"
           ],
           "learning_objectives": [
@@ -441,7 +484,7 @@
           "title": "Ellipses",
           "prerequisites": [
             "precalc_018",
-            "alg_019"
+            "alg_061"
           ],
           "learning_objectives": [
             "Write the standard form equation of an ellipse centered at the origin or (h, k)",
@@ -495,6 +538,26 @@
           "difficulty_tier": 3
         },
         {
+          "id": "precalc_031",
+          "title": "Conics in Polar Form and Eccentricity",
+          "prerequisites": [
+            "precalc_021",
+            "trig_025"
+          ],
+          "learning_objectives": [
+            "Define a conic as the set of points whose distance from a focus is e times their distance from a directrix, and classify it as an ellipse, a parabola, or a hyperbola from e",
+            "Graph a conic given in polar form r = ed/(1 ± e cos θ) or r = ed/(1 ± e sin θ), locating its focus at the pole, its directrix, and its vertices",
+            "Find the periapsis and apoapsis distances and the semi-major axis of an elliptical orbit from its polar equation, written in the orbital form r = a(1 − e²)/(1 + e cos θ)"
+          ],
+          "error_patterns": [
+            "reads_e_before_rescaling_the_denominator_so_its_constant_term_is_1",
+            "places_the_center_instead_of_a_focus_at_the_pole",
+            "locates_the_periapsis_where_the_denominator_is_smallest",
+            "takes_the_semi_major_axis_as_ed_instead_of_ed_over_1_minus_e_squared"
+          ],
+          "difficulty_tier": 3
+        },
+        {
           "id": "precalc_028",
           "title": "Parametric Equations",
           "prerequisites": [
@@ -512,6 +575,27 @@
             "reverses_orientation_by_ignoring_direction_of_increasing_parameter",
             "drops_restriction_on_x_and_y_after_eliminating_parameter",
             "applies_pythagorean_identity_without_first_isolating_cos_t_and_sin_t"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "precalc_032",
+          "title": "Nonlinear Systems of Equations",
+          "prerequisites": [
+            "precalc_027",
+            "precalc_021",
+            "alg_026"
+          ],
+          "learning_objectives": [
+            "Solve a system of a line and a parabola, circle, or ellipse by substitution, and interpret the number of real solutions as the number of intersection points",
+            "Solve a system of two conics, such as a circle and a hyperbola, by eliminating x² or y²",
+            "Sketch both curves to predict how many intersection points to expect, and check each algebraic solution in both original equations"
+          ],
+          "error_patterns": [
+            "keeps_only_the_positive_root_after_solving_for_x_squared",
+            "pairs_x_and_y_values_without_checking_them_in_both_equations",
+            "divides_by_the_variable_and_loses_the_solution_x_equals_0",
+            "reports_intersection_points_when_the_resulting_quadratic_has_a_negative_discriminant"
           ],
           "difficulty_tier": 2
         }
@@ -547,17 +631,18 @@
           "title": "Computing Limits Algebraically",
           "prerequisites": [
             "precalc_022",
-            "alg_039"
+            "alg_039",
+            "alg_045"
           ],
           "learning_objectives": [
             "Evaluate limits using direct substitution",
             "Resolve 0/0 indeterminate forms by factoring, rationalizing, or simplifying",
-            "Apply the limit laws (sum, product, quotient, power) to evaluate limits"
+            "Confirm an algebraically computed limit with a table of values or a graph, and explain why cancelling a common factor does not change the limit"
           ],
           "error_patterns": [
             "declares_limit_does_not_exist_upon_getting_0_over_0_without_simplifying",
             "cancels_common_factor_but_forgets_to_resubstitute",
-            "applies_quotient_limit_law_when_denominator_limit_is_zero",
+            "claims_the_original_function_is_defined_at_the_point_after_cancelling",
             "rationalizes_wrong_part_of_expression_numerator_vs_denominator"
           ],
           "difficulty_tier": 2
@@ -571,11 +656,11 @@
           ],
           "learning_objectives": [
             "Evaluate limits of rational functions as x → ±∞ by comparing degrees",
-            "Determine horizontal asymptotes from limits at infinity",
+            "Estimate a limit at infinity from a table of values or a graph, and recognize when a function grows without bound or oscillates instead of approaching a value",
             "Evaluate limits at infinity for functions involving radicals"
           ],
           "error_patterns": [
-            "states_limit_is_always_zero_when_denominator_degree_is_higher",
+            "gives_limit_zero_when_the_numerator_degree_is_higher",
             "forgets_to_consider_sign_of_leading_coefficients_for_equal_degree",
             "incorrectly_simplifies_radical_expressions_when_dividing_by_x",
             "confuses_limit_at_infinity_with_infinite_limit_at_finite_point"
@@ -592,11 +677,11 @@
           "learning_objectives": [
             "State the three conditions for continuity at a point",
             "Determine intervals on which a function is continuous",
-            "Apply the Intermediate Value Theorem to show the existence of zeros"
+            "Find the value of a parameter that makes a piecewise-defined function continuous at its boundary point"
           ],
           "error_patterns": [
             "checks_only_that_limit_exists_without_verifying_it_equals_function_value",
-            "applies_ivt_without_confirming_function_is_continuous_on_interval",
+            "equates_the_slopes_of_the_pieces_instead_of_their_values_at_the_boundary",
             "confuses_removable_and_nonremovable_discontinuity_types",
             "assumes_function_defined_at_point_implies_continuity_at_that_point"
           ],
@@ -617,15 +702,13 @@
             "precalc_004",
             "precalc_009",
             "precalc_014",
-            "precalc_021",
-            "precalc_024",
-            "precalc_025",
-            "precalc_026",
-            "precalc_028"
+            "precalc_033",
+            "precalc_032",
+            "precalc_025"
           ],
           "learning_objectives": [
-            "Choose a polynomial, rational, exponential, logarithmic, or conic model for an unfamiliar situation and justify the choice from its growth, asymptotes, or symmetry",
-            "Combine function analysis, logarithmic equation solving, sequence and series formulas, and limit techniques to solve a multi-step problem",
+            "Choose a polynomial, rational, exponential or logistic, logarithmic, or conic model, or a probability distribution, for an unfamiliar situation and justify the choice from its growth, asymptotes, symmetry, or structure",
+            "Combine function analysis, logarithmic equation solving, arithmetic series, counting and probability, systems of equations, and limit reasoning to solve a multi-step problem",
             "Verify results against domain restrictions and end behavior, and interpret limits, asymptotes, and rates of change in context"
           ],
           "error_patterns": [
@@ -643,13 +726,13 @@
     {
       "id": "precalc_proj_01",
       "title": "Modeling Epidemics with Exponential and Logistic Growth",
-      "description": "Compare exponential and logistic models for the spread of an infectious disease. Fit both models to simulated data, analyze their predictions, and discuss when each model is appropriate.",
+      "description": "Given a table of simulated cumulative case counts for an outbreak, fit an exponential model to the early weeks and a logistic model to the whole table, estimating the carrying capacity from the plateau. Use each model to predict when the count reaches a chosen level by solving for time, and write a one-page comparison of the two models and of when each is appropriate. A spreadsheet helps, but both fits can be done by hand with logarithms.",
       "required_concepts": [
         "precalc_014",
-        "precalc_008"
+        "precalc_013"
       ],
       "learning_objectives": [
-        "Build exponential and rational function models from data",
+        "Build exponential and logistic models from data",
         "Compare model predictions to identify strengths and limitations",
         "Interpret horizontal asymptotes as carrying capacity in a logistic model"
       ]
@@ -657,15 +740,17 @@
     {
       "id": "precalc_proj_02",
       "title": "Conic Sections in Orbital Mechanics",
-      "description": "Explore how the eccentricity of a conic section determines the shape of a planetary orbit. Plot elliptical and hyperbolic paths and relate their parameters to orbital energy.",
+      "description": "Explore how eccentricity sets the shape of an orbit. Using the polar equation r = q(1 + e)/(1 + e cos θ), which keeps the same closest-approach distance q for every e, plot the paths for e = 0, 0.5, 0.9, 1, and 1.5 around the same focus, and find the apoapsis and semi-major axis wherever they exist. Explain from the shapes alone which paths are closed and return to periapsis and which escape to infinity.",
       "required_concepts": [
+        "precalc_018",
         "precalc_019",
         "precalc_020",
-        "precalc_021"
+        "precalc_021",
+        "precalc_031"
       ],
       "learning_objectives": [
         "Classify orbits by eccentricity (circular, elliptical, parabolic, hyperbolic)",
-        "Relate geometric parameters of conics to physical properties of orbits",
+        "Compute the periapsis, apoapsis, and semi-major axis of an orbit from its polar equation",
         "Graph conic sections with specified eccentricities and foci"
       ]
     },
@@ -675,7 +760,7 @@
       "description": "Investigate Zeno's paradox, the Koch snowflake, and Sierpinski triangle using geometric series. Prove convergence or divergence and compute exact values for perimeter and area.",
       "required_concepts": [
         "precalc_016",
-        "precalc_017"
+        "precalc_022"
       ],
       "learning_objectives": [
         "Apply infinite geometric series to classical paradoxes",

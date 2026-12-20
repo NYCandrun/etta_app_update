@@ -6,7 +6,7 @@
   "prerequisites": [
     "multivariable_calculus",
     "differential_equations",
-    "linear_algebra"
+    "classical_mechanics"
   ],
   "modules": [
     {
@@ -18,7 +18,7 @@
           "id": "thermo_001",
           "title": "Thermal Equilibrium and the Zeroth Law",
           "prerequisites": [
-            "mvc_010"
+            "alg_012"
           ],
           "learning_objectives": [
             "State the zeroth law of thermodynamics and define thermal equilibrium",
@@ -38,7 +38,8 @@
           "title": "Equations of State",
           "prerequisites": [
             "thermo_001",
-            "alg_012"
+            "alg_012",
+            "mech_049"
           ],
           "learning_objectives": [
             "State the ideal gas law PV = nRT and identify its assumptions",
@@ -71,6 +72,26 @@
             "uses_volumetric_expansion_coefficient_for_linear_expansion"
           ],
           "difficulty_tier": 1
+        },
+        {
+          "id": "thermo_026",
+          "title": "Heat Transfer: Conduction, Convection and Radiation",
+          "prerequisites": [
+            "thermo_003",
+            "diffeq_009"
+          ],
+          "learning_objectives": [
+            "Apply Fourier's law of conduction and combine thermal resistances R = L/(kA) for layered walls in series and in parallel",
+            "Model convective heat loss with a heat-transfer coefficient and solve Newton's law of cooling for the temperature of a cooling object",
+            "Compute net radiative heat exchange with the Stefan-Boltzmann law P = εσA(T⁴ − T_env⁴), including emissivity"
+          ],
+          "error_patterns": [
+            "adds_conductances_instead_of_resistances_for_layers_in_series",
+            "thinks_metal_feels_colder_because_it_is_at_a_lower_temperature",
+            "uses_temperature_difference_to_the_fourth_instead_of_difference_of_fourth_powers",
+            "uses_celsius_temperatures_in_stefan_boltzmann_law"
+          ],
+          "difficulty_tier": 2
         }
       ]
     },
@@ -84,7 +105,8 @@
           "title": "Work, Heat, and Internal Energy",
           "prerequisites": [
             "thermo_002",
-            "calc1_028"
+            "calc1_028",
+            "mech_009"
           ],
           "learning_objectives": [
             "Define thermodynamic work as W = ∫P dV and compute it for quasi-static processes",
@@ -100,29 +122,10 @@
           "difficulty_tier": 1
         },
         {
-          "id": "thermo_005",
-          "title": "Thermodynamic Processes for Ideal Gases",
-          "prerequisites": [
-            "thermo_004"
-          ],
-          "learning_objectives": [
-            "Analyze isothermal, isobaric, isochoric, and adiabatic processes for ideal gases",
-            "Derive the adiabatic relation PVᵞ = constant from the first law",
-            "Compute Q, W, and ΔU for each type of process"
-          ],
-          "error_patterns": [
-            "confuses_isothermal_with_adiabatic_processes",
-            "assumes_q_equals_zero_for_isothermal_instead_of_adiabatic",
-            "uses_wrong_gamma_exponent_in_adiabatic_relation",
-            "forgets_delta_u_is_zero_for_isothermal_ideal_gas_process"
-          ],
-          "difficulty_tier": 2
-        },
-        {
           "id": "thermo_006",
           "title": "Heat Capacity and Equipartition",
           "prerequisites": [
-            "thermo_005"
+            "thermo_004"
           ],
           "learning_objectives": [
             "Derive Cᵥ and Cₚ for an ideal gas and show Cₚ − Cᵥ = nR",
@@ -134,6 +137,26 @@
             "miscounts_degrees_of_freedom_for_polyatomic_molecules",
             "forgets_cp_is_always_greater_than_cv",
             "applies_equipartition_at_temperatures_where_modes_are_frozen_out"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "thermo_005",
+          "title": "Thermodynamic Processes for Ideal Gases",
+          "prerequisites": [
+            "thermo_004",
+            "thermo_006"
+          ],
+          "learning_objectives": [
+            "Analyze isothermal, isobaric, isochoric, and adiabatic processes for ideal gases",
+            "Derive the adiabatic relation PVᵞ = constant from the first law",
+            "Compute Q, W, and ΔU for each type of process"
+          ],
+          "error_patterns": [
+            "confuses_isothermal_with_adiabatic_processes",
+            "assumes_q_equals_zero_for_isothermal_instead_of_adiabatic",
+            "uses_wrong_gamma_exponent_in_adiabatic_relation",
+            "forgets_delta_u_is_zero_for_isothermal_ideal_gas_process"
           ],
           "difficulty_tier": 2
         }
@@ -153,13 +176,13 @@
           "learning_objectives": [
             "State the Kelvin-Planck and Clausius formulations of the second law",
             "Define and compute the efficiency of a heat engine and the coefficient of performance of a refrigerator",
-            "Prove that no engine operating between two reservoirs can exceed Carnot efficiency"
+            "Distinguish reversible, quasi-static and irreversible processes and identify the sources of irreversibility in a given process"
           ],
           "error_patterns": [
             "confuses_efficiency_with_coefficient_of_performance",
             "thinks_100_percent_efficiency_is_theoretically_possible",
             "confuses_kelvin_planck_and_clausius_statements",
-            "uses_celsius_temperatures_in_efficiency_formulas"
+            "assumes_every_quasi_static_process_is_reversible"
           ],
           "difficulty_tier": 2
         },
@@ -172,12 +195,13 @@
           "learning_objectives": [
             "Describe the four steps of the Carnot cycle on a P-V diagram",
             "Derive the Carnot efficiency η = 1 − Tᶜ/Tₕ",
-            "Explain the significance of the Carnot cycle as the most efficient cycle between two temperatures"
+            "Prove Carnot's theorem: no engine operating between two reservoirs is more efficient than a reversible one, and all reversible engines share the Carnot efficiency"
           ],
           "error_patterns": [
             "confuses_order_of_isothermal_and_adiabatic_steps_in_carnot_cycle",
             "inverts_temperature_ratio_in_carnot_efficiency",
-            "thinks_carnot_engine_is_a_practical_engine_design",
+            "uses_celsius_temperatures_in_carnot_efficiency",
+            "thinks_carnot_efficiency_depends_on_the_working_substance",
             "forgets_carnot_cycle_is_reversible"
           ],
           "difficulty_tier": 2
@@ -263,7 +287,7 @@
             "derives_maxwell_relation_from_wrong_potential",
             "forgets_sign_in_maxwell_relation",
             "confuses_which_variables_are_held_constant_in_partial_derivatives",
-            "applies_maxwell_relation_to_irreversible_process"
+            "assumes_cyclic_triple_product_of_partial_derivatives_equals_plus_one"
           ],
           "difficulty_tier": 3
         },
@@ -285,6 +309,26 @@
             "assumes_boiling_point_is_always_100_celsius_regardless_of_pressure"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "thermo_027",
+          "title": "Chemical Potential and Diffusive Equilibrium",
+          "prerequisites": [
+            "thermo_011",
+            "thermo_013"
+          ],
+          "learning_objectives": [
+            "Define the chemical potential as μ = (∂G/∂N)_T,P = −T(∂S/∂N)_U,V and add the μ dN term to the thermodynamic identity",
+            "Show that particles diffuse from higher to lower chemical potential and state the conditions for thermal, mechanical and diffusive equilibrium",
+            "Apply equality of chemical potentials to phase coexistence and the condition Σνᵢμᵢ = 0 to chemical-reaction equilibrium"
+          ],
+          "error_patterns": [
+            "thinks_particles_flow_toward_higher_chemical_potential",
+            "equates_chemical_potential_with_potential_energy_per_particle",
+            "thinks_diffusive_equilibrium_means_equal_particle_densities",
+            "forgets_stoichiometric_coefficients_in_reaction_equilibrium_condition"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
@@ -298,7 +342,9 @@
           "title": "Molecular Speed Distributions",
           "prerequisites": [
             "thermo_002",
-            "mvc_022"
+            "mvc_022",
+            "mech_012",
+            "mvc_039"
           ],
           "learning_objectives": [
             "Derive the Maxwell-Boltzmann speed distribution from probability arguments",
@@ -308,8 +354,8 @@
           "error_patterns": [
             "confuses_most_probable_mean_and_rms_speeds",
             "thinks_most_probable_speed_equals_mean_speed",
-            "forgets_maxwell_boltzmann_distribution_is_for_speed_not_velocity",
-            "uses_wrong_power_of_velocity_in_distribution_function"
+            "omits_4_pi_v_squared_factor_when_converting_velocity_to_speed_distribution",
+            "forgets_factor_of_two_in_momentum_change_per_wall_collision"
           ],
           "difficulty_tier": 2
         },
@@ -327,8 +373,29 @@
           "error_patterns": [
             "forgets_sqrt_2_factor_in_mean_free_path_formula",
             "confuses_collision_cross_section_with_molecular_radius",
-            "assumes_mean_free_path_is_independent_of_temperature",
+            "assumes_mean_free_path_is_independent_of_temperature_at_fixed_pressure",
             "confuses_diffusion_coefficient_with_thermal_conductivity"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "thermo_030",
+          "title": "Sound Speed and Shock Waves in Gases",
+          "prerequisites": [
+            "thermo_005",
+            "mech_050",
+            "mech_053"
+          ],
+          "learning_objectives": [
+            "Derive the sound speed of an ideal gas c = √(γP/ρ) = √(γk_BT/m) from the adiabatic bulk modulus γP",
+            "Compute Mach numbers and explain why a source moving faster than sound drives a Mach cone and a shock",
+            "Apply the Rankine-Hugoniot jump conditions to find the compression and heating across a shock, including the strong-shock limit ρ₂/ρ₁ = (γ + 1)/(γ − 1) = 4 for γ = 5/3"
+          ],
+          "error_patterns": [
+            "uses_isothermal_bulk_modulus_and_gets_newtons_sound_speed",
+            "thinks_sound_speed_in_an_ideal_gas_rises_with_pressure_at_fixed_temperature",
+            "thinks_a_shock_can_compress_gas_without_limit",
+            "treats_shock_compression_as_reversible_adiabatic"
           ],
           "difficulty_tier": 3
         }
@@ -344,18 +411,20 @@
           "title": "Microstates, Macrostates, and the Boltzmann Entropy",
           "prerequisites": [
             "thermo_009",
-            "precalc_017"
+            "precalc_033",
+            "mvc_010"
           ],
           "learning_objectives": [
-            "Define microstates and macrostates for a thermodynamic system",
-            "State the Boltzmann entropy formula S = k_B ln Ω",
+            "Define microstates and macrostates and state the Boltzmann entropy S = k_B ln Ω",
+            "Use Stirling's approximation to find S(U) for a two-state system or Einstein solid and define temperature by 1/T = (∂S/∂U)_V,N",
             "Calculate the number of microstates for simple systems (two-state, Einstein solid)"
           ],
           "error_patterns": [
             "confuses_microstates_with_macrostates",
             "forgets_logarithm_in_boltzmann_entropy_formula",
             "uses_log_base_10_instead_of_natural_log_in_entropy",
-            "miscounts_microstates_by_treating_identical_particles_as_distinguishable"
+            "miscounts_microstates_by_treating_identical_particles_as_distinguishable",
+            "writes_temperature_as_dS_dU_instead_of_its_reciprocal"
           ],
           "difficulty_tier": 2
         },
@@ -383,18 +452,40 @@
           "id": "thermo_018",
           "title": "Applications of the Partition Function",
           "prerequisites": [
-            "thermo_017"
+            "thermo_017",
+            "thermo_014"
           ],
           "learning_objectives": [
-            "Compute the partition function and thermodynamic properties of the ideal gas",
+            "Compute the ideal-gas partition function Z₁ = V/λ_th³ from a phase-space integral, taking h³ as the volume of one state, and derive PV = Nk_BT and U = (3/2)Nk_BT from it",
             "Analyze the two-state paramagnet using the partition function",
-            "Derive the Planck distribution for blackbody radiation from the partition function (preview)"
+            "Derive the equipartition theorem from the partition function for any energy term quadratic in a coordinate or momentum"
           ],
           "error_patterns": [
-            "forgets_gibbs_factor_for_indistinguishable_particles_in_ideal_gas",
+            "forgets_n_factorial_for_indistinguishable_particles_in_ideal_gas",
             "confuses_single_particle_and_system_partition_functions",
             "makes_errors_in_energy_level_spacing_for_two_state_system",
-            "assumes_partition_function_is_always_dimensionless"
+            "omits_h_cubed_factor_leaving_partition_function_with_dimensions",
+            "applies_equipartition_to_energy_terms_that_are_not_quadratic"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "thermo_028",
+          "title": "The Grand Canonical Ensemble and the Gibbs Factor",
+          "prerequisites": [
+            "thermo_018",
+            "thermo_027"
+          ],
+          "learning_objectives": [
+            "Derive the Gibbs factor e^(−(E − μN)/k_BT) for a system exchanging energy and particles with a reservoir and normalize it with the grand partition function",
+            "Compute mean occupancies from the grand partition function for adsorption sites and for a single quantum state that holds zero or one particle",
+            "Derive the ideal-gas chemical potential μ = k_BT ln(nλ_th³) and show that it is large and negative for a dilute classical gas"
+          ],
+          "error_patterns": [
+            "drops_the_mu_n_term_and_uses_the_boltzmann_factor_when_particle_number_varies",
+            "uses_the_wrong_sign_of_mu_in_the_gibbs_factor",
+            "omits_the_empty_state_from_the_grand_partition_function",
+            "expects_the_chemical_potential_of_a_dilute_classical_gas_to_be_positive"
           ],
           "difficulty_tier": 3
         },
@@ -430,11 +521,13 @@
           "id": "thermo_019",
           "title": "Identical Particles and Quantum Statistics",
           "prerequisites": [
-            "thermo_017"
+            "qm_021",
+            "qm_007",
+            "thermo_028"
           ],
           "learning_objectives": [
-            "Distinguish between bosons and fermions based on spin and symmetry requirements",
-            "Derive the Bose-Einstein and Fermi-Dirac distribution functions",
+            "Relate the exchange symmetry of bosons and fermions to the occupation numbers allowed in a single-particle state",
+            "Derive the Bose-Einstein and Fermi-Dirac distribution functions from the Gibbs factor for a single-particle state",
             "Recover the classical Maxwell-Boltzmann distribution as a high-temperature limit"
           ],
           "error_patterns": [
@@ -449,18 +542,21 @@
           "id": "thermo_020",
           "title": "Blackbody Radiation and the Planck Distribution",
           "prerequisites": [
-            "thermo_019"
+            "thermo_019",
+            "qm_001",
+            "qm_040"
           ],
           "learning_objectives": [
             "Derive the Planck spectral energy density from Bose-Einstein statistics for photons",
             "Derive the Stefan-Boltzmann law and Wien's displacement law from the Planck distribution",
-            "Explain how Planck's distribution resolves the ultraviolet catastrophe"
+            "Explain why the photon gas has zero chemical potential and show that its pressure is P = u/3"
           ],
           "error_patterns": [
             "confuses_wien_displacement_law_with_wien_approximation",
             "thinks_blackbody_peak_wavelength_increases_with_temperature",
             "forgets_stefan_boltzmann_law_goes_as_t_to_fourth_power",
-            "confuses_spectral_energy_density_per_frequency_vs_per_wavelength"
+            "confuses_spectral_energy_density_per_frequency_vs_per_wavelength",
+            "treats_photon_number_as_conserved_and_gives_photons_a_chemical_potential"
           ],
           "difficulty_tier": 3
         },
@@ -468,11 +564,12 @@
           "id": "thermo_021",
           "title": "The Fermi Gas and Degenerate Matter",
           "prerequisites": [
-            "thermo_019"
+            "thermo_019",
+            "qm_040"
           ],
           "learning_objectives": [
             "Define the Fermi energy and Fermi temperature for a free electron gas",
-            "Compute the density of states and total energy of a degenerate Fermi gas at T = 0",
+            "Use the density of states g(E) to compute the total energy and degeneracy pressure P = (2/5)nE_F of a Fermi gas at T = 0",
             "Apply Fermi gas theory to electrons in metals and degenerate stellar matter (white dwarfs)"
           ],
           "error_patterns": [
@@ -480,6 +577,27 @@
             "forgets_factor_of_two_for_spin_degeneracy_in_density_of_states",
             "assumes_all_electrons_have_energy_equal_to_fermi_energy",
             "thinks_fermi_temperature_is_actual_temperature_of_electron_gas"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "thermo_029",
+          "title": "The Relativistic Degenerate Fermi Gas",
+          "prerequisites": [
+            "thermo_021",
+            "mech_038",
+            "mech_054"
+          ],
+          "learning_objectives": [
+            "Compute the Fermi momentum p_F = ℏ(3π²n)^(1/3) and decide whether degenerate electrons are relativistic by comparing p_F with m_e c",
+            "Derive the ultra-relativistic degeneracy pressure P = (ℏc/4)(3π²)^(1/3) n^(4/3) and contrast it with the non-relativistic P ∝ n^(5/3)",
+            "Explain, by comparing how degeneracy and gravitational energy scale with radius, why a P ∝ ρ^(4/3) star has a maximum (Chandrasekhar) mass"
+          ],
+          "error_patterns": [
+            "uses_nonrelativistic_kinetic_energy_when_fermi_momentum_exceeds_m_e_c",
+            "thinks_relativistic_degeneracy_stiffens_the_equation_of_state",
+            "forgets_electrons_per_nucleon_when_converting_mass_density_to_electron_density",
+            "assumes_a_degenerate_star_can_always_contract_to_a_new_equilibrium"
           ],
           "difficulty_tier": 3
         }
@@ -505,7 +623,7 @@
             "thinks_absolute_zero_can_be_reached_in_finite_steps",
             "confuses_nernst_and_planck_statements_of_third_law",
             "assumes_entropy_at_absolute_zero_is_always_exactly_zero",
-            "forgets_residual_entropy_exists_for_some_substances"
+            "thinks_heat_capacity_stays_constant_as_temperature_approaches_zero"
           ],
           "difficulty_tier": 2
         },
@@ -513,7 +631,8 @@
           "id": "thermo_023",
           "title": "Bose-Einstein Condensation",
           "prerequisites": [
-            "thermo_019"
+            "thermo_019",
+            "qm_040"
           ],
           "learning_objectives": [
             "Derive the critical temperature for Bose-Einstein condensation in an ideal gas",
@@ -524,7 +643,7 @@
             "thinks_bec_occurs_for_fermions",
             "confuses_bec_with_ordinary_gas_to_liquid_phase_transition",
             "assumes_all_particles_are_in_ground_state_below_critical_temperature",
-            "forgets_bec_requires_non_interacting_or_weakly_interacting_bosons"
+            "thinks_condensation_requires_cooling_to_absolute_zero_rather_than_below_t_c"
           ],
           "difficulty_tier": 3
         }
@@ -540,17 +659,17 @@
           "title": "Thermodynamics and Statistical Mechanics Capstone",
           "kind": "capstone",
           "prerequisites": [
-            "thermo_003",
-            "thermo_006",
+            "thermo_026",
+            "thermo_005",
             "thermo_010",
-            "thermo_013",
-            "thermo_015",
+            "thermo_027",
+            "thermo_030",
             "thermo_024",
-            "thermo_021",
+            "thermo_029",
             "thermo_023"
           ],
           "learning_objectives": [
-            "Choose and justify a first- and second-law, free-energy, or partition-function approach to an unfamiliar problem",
+            "Choose and justify a first- and second-law, free-energy, chemical-potential, or partition-function approach to an unfamiliar problem",
             "Combine first-law process analysis, entropy accounting, and Boltzmann or quantum statistics in a multi-step problem",
             "Check a result against the second law, the Carnot limit, and the classical limit, and interpret it"
           ],
@@ -584,29 +703,31 @@
     {
       "id": "thermo_proj_02",
       "title": "Monte Carlo Simulation of the Ising Model",
-      "description": "Simulate a 2D Ising model using the Metropolis algorithm. Measure magnetization and energy as functions of temperature and observe the phase transition near the critical temperature.",
+      "description": "Spins s = ±1 on a square lattice have energy E = −J Σ sᵢsⱼ summed over nearest-neighbour pairs. In a spreadsheet, list the 16 states of a 2 × 2 lattice (four bonds around the square), compute Z, ⟨E⟩ and ⟨|M|⟩ exactly as functions of k_BT/J, then reproduce them by Metropolis sampling: pick a spin, flip it if ΔE ≤ 0, otherwise flip it with probability e^(−ΔE/k_BT), using a column of random numbers. To locate the phase transition of a large lattice, treat each spin as a paramagnet in the mean field of its four neighbours, solve m = tanh(4Jm/k_BT) by iteration to get k_BT_c = 4J, and compare with Onsager's exact k_BT_c ≈ 2.27J (optionally, code a 20 × 20 Metropolis simulation to watch ⟨|M|⟩ collapse there); deliver tables and plots of ⟨E⟩ and ⟨|M|⟩ against temperature.",
       "required_concepts": [
         "thermo_016",
-        "thermo_017"
+        "thermo_017",
+        "thermo_013",
+        "thermo_018"
       ],
       "learning_objectives": [
-        "Implement the Metropolis algorithm for statistical sampling",
-        "Measure thermodynamic observables from simulation data",
-        "Identify the critical temperature and characterize the phase transition"
+        "Compute the partition function, mean energy and mean magnetization of a small Ising lattice exactly from its list of states",
+        "Apply the Metropolis acceptance rule to sample states with Boltzmann probabilities and check the averages against the exact results",
+        "Estimate the critical temperature with mean-field theory and explain why it overestimates Onsager's exact value"
       ]
     },
     {
       "id": "thermo_proj_03",
-      "title": "Deriving the Stefan-Boltzmann Law from Planck's Distribution",
-      "description": "Starting from the Planck spectral energy density, integrate over all frequencies to derive the Stefan-Boltzmann law. Compute the Stefan-Boltzmann constant in terms of fundamental constants.",
+      "title": "The Stefan-Boltzmann Law from Planck's Distribution, Applied to the Sun and the CMB",
+      "description": "Integrate the Planck spectral energy density over all frequencies, using ∫₀^∞ x³/(eˣ − 1) dx = π⁴/15, to obtain σ = 2π⁵k_B⁴/(15h³c²), and check it against the tabulated 5.67 × 10⁻⁸ W m⁻² K⁻⁴. Use Wien's law on the Sun's spectrum (peak near 500 nm) and the measured solar constant, 1361 W m⁻² at 1 AU, to find the Sun's surface temperature, luminosity and radius, and compare the radius with the accepted 6.96 × 10⁸ m. Apply the same relations to the cosmic microwave background, whose spectrum peaks at a wavelength of 1.06 mm, to find its temperature and its energy density u = aT⁴ with a = 4σ/c. Deliver a one-page worked calculation and a table comparing each result with its accepted value.",
       "required_concepts": [
         "thermo_020",
         "calc1_035"
       ],
       "learning_objectives": [
-        "Set up and evaluate the integral of the Planck distribution over all frequencies",
-        "Evaluate the integral using standard results for ∫x³/(eˣ−1) dx",
-        "Express the Stefan-Boltzmann constant in terms of k_B, ℏ, and c"
+        "Evaluate the Planck integral to express σ in terms of k_B, h and c and check its numerical value",
+        "Combine Wien's law, the inverse-square law and L = 4πR²σT⁴ to infer the Sun's temperature, luminosity and radius from its spectrum and flux",
+        "Apply the blackbody relations to the CMB spectrum to find its temperature and radiation energy density"
       ]
     }
   ]

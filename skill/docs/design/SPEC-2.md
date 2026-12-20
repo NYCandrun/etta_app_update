@@ -228,6 +228,30 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   for a `relearn` item sets `"relearn": true`; capstone lesson plan sets `"capstone": true` with the
   module titles; `learner.recent` = the row's `recent`.
 
+### 3.6 Checking placed concepts (added after review of an outside design note)
+Placement and subject test-outs credit many concepts from a few answers. Part 1 marks them
+"placed (unverified)" (attempts 0, seeded) and never tests them again: they are never due, so the
+record keeps an assumption forever, and a learner who guessed well meets a concept resting on
+something they never learned. The lesson brief already names unverified prerequisites and the
+struggle detour points at them, but only after the learner has failed. Fix: check just in time.
+- New quiz kind `check` (`QUIZ_KINDS["check"]`, six questions, at most `CHECK_TRANSFER_MAX` transfer
+  questions). Allowed only on a concept with attempts == 0 that is seeded (placed or credited);
+  `E_NOT_PLACED` otherwise, fix "use --kind standard". Refused under the exact profile.
+- Recorded like a first standard quiz on that concept (window, mastery, `update_etta2`, mistakes,
+  `recent`, `completed_on`, review XP). Six answers meet `MIN_EVIDENCE_ROWS`, so 6/6 and 5/6 hold the
+  concept and 4/6 or worse does not: then whatever builds on it and has not been started is locked
+  again until it is learned, and `say` explains that plainly ("you'll want X first; here's why").
+  Something the learner has already started is never locked (2.3).
+- Session (etta2): when a NEW item C in the sitting has a direct prerequisite P with attempts == 0
+  and seeded, insert `{"kind": "check", "id": P, "for": C}` immediately before C, estimated at
+  `REVIEW_MINUTES`, counted in the review half; at most `CHECKS_PER_SESSION` per sitting (the one
+  for the first such C). No checks for concepts nothing in today's plan builds on.
+- Brief for a `check`: purpose "check", the concept's objectives and error patterns, the concept it
+  unlocks, and the instruction to ask without teaching first (it is a measurement).
+- Dashboard and `status`: "placed, not yet checked" count next to completed; per-subject counts.
+- Owners: quiz flow (kind, record, say), engine (session item; the integrator adds it if the engine
+  stage had finished before this section was written), flows (brief), dashboard.
+
 ## 4. Gamification, projects
 - `xp.by_day`: `{date: amount}` for the last `XP_DAYS_KEPT` days, maintained by `gamify.award`.
   `summary()` adds `"xp_today"`, `"xp_7day_average"`, `"minutes_today"`, `"break_suggested"` (minutes today
@@ -253,7 +277,8 @@ mastery % beside every started concept (also in `outline`); markers for bridge a
 `domain_prereqs`, completed/total per node, status by shape/word as well as colour); progress over time
 (weekly series of concepts completed and average mastery of started concepts per subject, rebuilt from
 the history files by the script - Claude never reads them); badges (earned with date, locked with
-requirement); XP today against the 7-day average; the project journal (every submission with date, score,
+requirement); XP today against the 7-day average (study minutes are estimated from the gaps between script calls:
+always shown as "about N min", never as a measured time); the project journal (every submission with date, score,
 pass or revise, headline). Still one self-contained file, no script, no network, light and dark.
 
 ## 6. Store, transfer, command line
@@ -281,6 +306,9 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   streak and pace settings are carried; the dry run reports mapped, unmapped, partly matched and skipped
   counts. Map keys are newer-app ids (some look like plugin ids but name different concepts). Read the newer app's
   `schema.sql` and export command for the real shapes.
+- Export bundles carry what a learner needs to continue on another device, not only the state: quiz
+  records (so review and amend still work), lesson notes, project feedback and the history the dashboard
+  reads. One file, bounded size, old bundles still import, import stays a dry run unless `--apply`.
 - Command line: `session --domain D`; `quiz plan --kind mixed|milestone`; `quiz new --kind mixed|milestone`;
   `set route full|direct`; `badges`; `import-etta`; `status` adds `resume`, `milestone`, `badges_new`;
   `outline` shows mastery %, kind and "builds on"; `doctor` reports the curriculum id/version and counts.
@@ -318,3 +346,7 @@ checked against `constants.py` by a test). Then add, briefly and in the right pl
 15. Projects: feedback names the earlier concepts used, lists corrections and next steps.
 16. Importing from either desktop app (quit the app first; the database may have `-wal`/`-shm` files).
 17. Chart labels are plain text.
+18. Checking placed concepts (3.6): offer the six-question check before a lesson that builds on a placed
+    concept, as a quick measurement, not a lesson; act on the result; the learner may skip it (the
+    concept stays placed and the next sitting offers it again).
+19. Study minutes are estimates: say "about".

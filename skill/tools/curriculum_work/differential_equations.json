@@ -4,7 +4,9 @@
   "phase": 2,
   "description": "Study of equations involving derivatives. Covers first-order and second-order ODEs, systems of differential equations, Laplace transforms, and series solutions, with applications to science and engineering.",
   "prerequisites": [
-    "single_variable_calculus"
+    "single_variable_calculus",
+    "multivariable_calculus",
+    "linear_algebra"
   ],
   "modules": [
     {
@@ -54,7 +56,8 @@
           "id": "diffeq_003",
           "title": "Existence and Uniqueness Theorem",
           "prerequisites": [
-            "diffeq_002"
+            "diffeq_002",
+            "mvc_010"
           ],
           "learning_objectives": [
             "State the Picard-Lindelof existence and uniqueness theorem for first-order IVPs",
@@ -138,7 +141,7 @@
         },
         {
           "id": "diffeq_007",
-          "title": "Substitution Methods",
+          "title": "Homogeneous and Bernoulli Equations (Substitutions)",
           "prerequisites": [
             "diffeq_005"
           ],
@@ -151,7 +154,8 @@
             "uses_wrong_exponent_in_bernoulli_substitution",
             "forgets_to_substitute_dy_in_terms_of_dv_and_dx",
             "misidentifies_equation_as_homogeneous_when_degrees_differ",
-            "fails_to_convert_back_to_original_variable_after_solving"
+            "fails_to_convert_back_to_original_variable_after_solving",
+            "confuses_homogeneous_y_over_x_equation_with_homogeneous_linear_equation"
           ],
           "difficulty_tier": 2
         }
@@ -166,8 +170,9 @@
           "id": "diffeq_008",
           "title": "Growth, Decay, and Mixing Models",
           "prerequisites": [
-            "diffeq_004",
-            "precalc_014"
+            "diffeq_005",
+            "precalc_014",
+            "calc1_034"
           ],
           "learning_objectives": [
             "Model exponential growth and decay with dy/dt = ky",
@@ -273,7 +278,8 @@
           "title": "Homogeneous Equations with Constant Coefficients",
           "prerequisites": [
             "diffeq_005",
-            "alg_049"
+            "alg_049",
+            "calc1_062"
           ],
           "learning_objectives": [
             "Solve ay'' + by' + cy = 0 by finding roots of the characteristic equation",
@@ -290,20 +296,21 @@
         },
         {
           "id": "diffeq_012",
-          "title": "The Wronskian and Linear Independence",
+          "title": "Superposition, the Wronskian, and Reduction of Order",
           "prerequisites": [
             "diffeq_011"
           ],
           "learning_objectives": [
-            "Compute the Wronskian of two solutions",
-            "Use the Wronskian to test for linear independence of solutions",
-            "Apply Abel's theorem to relate the Wronskian to the coefficients of the ODE"
+            "Use the superposition principle to build the general solution y = c₁y₁ + c₂y₂ of a homogeneous linear second-order equation",
+            "Compute the Wronskian of two solutions and use it, with Abel's theorem, to decide whether they form a fundamental set",
+            "Find a second solution from a known one by reduction of order, y₂ = v(x)y₁(x), and use it to derive the teʳᵗ solution for a repeated root"
           ],
           "error_patterns": [
+            "applies_superposition_to_solutions_of_a_nonhomogeneous_or_nonlinear_equation",
             "computes_wronskian_determinant_with_wrong_row_arrangement",
-            "concludes_linear_dependence_from_wronskian_zero_at_single_point",
-            "confuses_wronskian_test_with_general_linear_independence",
-            "misapplies_abels_theorem_with_wrong_coefficient_function"
+            "concludes_dependence_from_zero_wronskian_for_functions_that_solve_no_common_ode",
+            "misapplies_abels_theorem_with_wrong_coefficient_function",
+            "differentiates_v_y1_without_the_product_rule_in_reduction_of_order"
           ],
           "difficulty_tier": 2
         },
@@ -395,7 +402,8 @@
           "id": "diffeq_017",
           "title": "Electric Circuit Models (RLC Circuits)",
           "prerequisites": [
-            "diffeq_013"
+            "diffeq_013",
+            "diffeq_015"
           ],
           "learning_objectives": [
             "Derive the ODE governing a series RLC circuit using Kirchhoff's voltage law",
@@ -472,7 +480,7 @@
             "forgets_initial_condition_terms_when_transforming_derivatives",
             "makes_algebraic_error_solving_for_y_of_s",
             "incorrectly_expresses_piecewise_function_in_terms_of_unit_steps",
-            "omits_s_times_y0_term_in_second_derivative_transform"
+            "forgets_to_shift_t_to_t_minus_a_when_inverting_a_term_with_e_to_the_minus_as"
           ],
           "difficulty_tier": 2
         },
@@ -483,7 +491,7 @@
             "diffeq_020"
           ],
           "learning_objectives": [
-            "Define the Dirac delta function as a limit of unit impulse functions",
+            "Evaluate integrals with the sifting property ∫ f(t) δ(t − a) dt = f(a), viewing δ(t − a) as the limit of unit impulses of shrinking width",
             "Compute the Laplace transform of the delta function",
             "Solve IVPs with impulsive forcing using delta functions"
           ],
@@ -507,7 +515,7 @@
           "title": "Introduction to Systems and Phase Portraits",
           "prerequisites": [
             "diffeq_011",
-            "alg_026"
+            "linalg_003"
           ],
           "learning_objectives": [
             "Convert a higher-order ODE to a system of first-order ODEs",
@@ -526,7 +534,9 @@
           "id": "diffeq_023",
           "title": "Solving Linear Systems with Eigenvalues",
           "prerequisites": [
-            "diffeq_022"
+            "diffeq_022",
+            "linalg_015",
+            "linalg_017"
           ],
           "learning_objectives": [
             "Solve 2×2 homogeneous linear systems x' = Ax using eigenvalues and eigenvectors",
@@ -542,10 +552,31 @@
           "difficulty_tier": 2
         },
         {
+          "id": "diffeq_039",
+          "title": "The Matrix Exponential and Fundamental Matrices",
+          "prerequisites": [
+            "diffeq_023",
+            "linalg_016"
+          ],
+          "learning_objectives": [
+            "Define e^{At} by its power series and compute it as Pe^{Dt}P⁻¹ for a diagonalizable A, and as e^{λt}(I + Nt) for A = λI + N with N² = 0",
+            "Solve x' = Ax, x(0) = x₀ as x(t) = e^{At}x₀, and obtain e^{At} from any fundamental matrix Φ(t) as Φ(t)Φ(0)⁻¹",
+            "Solve a nonhomogeneous system x' = Ax + f(t) by variation of parameters, x(t) = e^{At}x₀ + ∫₀ᵗ e^{A(t − s)}f(s) ds"
+          ],
+          "error_patterns": [
+            "exponentiates_each_entry_of_a_non_diagonal_matrix",
+            "assumes_e_to_a_plus_b_equals_e_to_a_times_e_to_b_for_matrices_that_do_not_commute",
+            "writes_p_inverse_e_dt_p_instead_of_p_e_dt_p_inverse",
+            "uses_a_fundamental_matrix_as_e_to_the_at_without_multiplying_by_phi_zero_inverse"
+          ],
+          "difficulty_tier": 3
+        },
+        {
           "id": "diffeq_024",
           "title": "Nonlinear Systems and Stability",
           "prerequisites": [
-            "diffeq_023"
+            "diffeq_023",
+            "mvc_010"
           ],
           "learning_objectives": [
             "Find equilibrium points of nonlinear autonomous systems",
@@ -559,6 +590,26 @@
             "finds_only_trivial_equilibrium_and_misses_nontrivial_ones"
           ],
           "difficulty_tier": 3
+        },
+        {
+          "id": "diffeq_040",
+          "title": "Runge-Kutta Methods for Equations and Systems",
+          "prerequisites": [
+            "diffeq_010",
+            "diffeq_022"
+          ],
+          "learning_objectives": [
+            "Apply the midpoint method and the classical fourth-order Runge-Kutta method (RK4) to a first-order initial value problem",
+            "Compare the errors of Euler, Heun and RK4 as the step size is halved, using their orders 1, 2 and 4",
+            "Apply RK4 to a second-order equation by rewriting it as a first-order system and advancing all variables through the same four stages"
+          ],
+          "error_patterns": [
+            "evaluates_all_four_rk4_slopes_at_the_starting_point",
+            "weights_the_four_slopes_equally_instead_of_one_two_two_one",
+            "updates_one_variable_of_a_system_before_computing_the_other_variables_stage_slopes",
+            "expects_every_method_error_to_halve_when_the_step_size_is_halved"
+          ],
+          "difficulty_tier": 2
         }
       ]
     },
@@ -588,6 +639,25 @@
           "difficulty_tier": 2
         },
         {
+          "id": "diffeq_035",
+          "title": "Legendre's Equation and Legendre Polynomials",
+          "prerequisites": [
+            "diffeq_025"
+          ],
+          "learning_objectives": [
+            "Solve Legendre's equation (1 − x²)y'' − 2xy' + l(l + 1)y = 0 by a power series about x = 0 and show that one series terminates when l is a non-negative integer, giving the solution that stays finite at x = ±1",
+            "Generate the Legendre polynomials P₀ to P₄ from Rodrigues' formula Pₗ(x) = (1/(2ˡ l!)) dˡ/dxˡ (x² − 1)ˡ and check the normalization Pₗ(1) = 1",
+            "Expand a function on [−1, 1] in Legendre polynomials using the orthogonality ∫₋₁¹ PₘPₙ dx = 0 for m ≠ n and ∫₋₁¹ Pₙ² dx = 2/(2n + 1)"
+          ],
+          "error_patterns": [
+            "forgets_normalization_convention_for_legendre_polynomials",
+            "expects_both_series_solutions_to_terminate_for_integer_l",
+            "assumes_non_terminating_series_stays_finite_at_x_equals_plus_or_minus_one",
+            "treats_legendre_polynomials_as_orthonormal_when_computing_expansion_coefficients"
+          ],
+          "difficulty_tier": 3
+        },
+        {
           "id": "diffeq_026",
           "title": "Series Solutions Near Regular Singular Points (Frobenius Method)",
           "prerequisites": [
@@ -608,20 +678,20 @@
         },
         {
           "id": "diffeq_027",
-          "title": "Bessel Functions and Legendre Polynomials",
+          "title": "Bessel Functions",
           "prerequisites": [
             "diffeq_026"
           ],
           "learning_objectives": [
-            "Derive Bessel's equation and identify Bessel functions of the first and second kind",
-            "Derive Legendre's equation and identify Legendre polynomials",
-            "Recognize the role of these special functions in physics and engineering applications"
+            "Apply the Frobenius method to Bessel's equation of integer order n, x²y'' + xy' + (x² − n²)y = 0, to obtain the series for the Bessel function of the first kind Jₙ(x)",
+            "Write the general solution with Bessel functions of the first and second kind, and discard Yₙ when the solution must stay finite at x = 0",
+            "Solve the parametric form x²y'' + xy' + (λ²x² − n²)y = 0 as y = c₁Jₙ(λx) + c₂Yₙ(λx) and use the zeros of Jₙ to satisfy a condition y(a) = 0"
           ],
           "error_patterns": [
             "confuses_bessel_function_of_first_and_second_kind",
             "misidentifies_order_of_bessel_equation_from_parameter",
-            "forgets_normalization_convention_for_legendre_polynomials",
-            "applies_bessel_recurrence_with_wrong_index_shift"
+            "applies_bessel_recurrence_with_wrong_index_shift",
+            "keeps_the_second_kind_term_when_the_solution_must_be_finite_at_the_origin"
           ],
           "difficulty_tier": 3
         }
@@ -638,7 +708,8 @@
           "prerequisites": [
             "calc1_031",
             "calc1_046",
-            "trig_012"
+            "trig_012",
+            "calc1_032"
           ],
           "learning_objectives": [
             "Compute the Fourier coefficients of a function of period 2L using the Euler-Fourier formulas",
@@ -712,6 +783,68 @@
             "expects_insulated_rod_to_approach_zero_instead_of_its_average_initial_temperature"
           ],
           "difficulty_tier": 3
+        },
+        {
+          "id": "diffeq_036",
+          "title": "The Wave Equation: d'Alembert's Solution and Standing Waves",
+          "prerequisites": [
+            "diffeq_030",
+            "diffeq_031"
+          ],
+          "learning_objectives": [
+            "Solve the wave equation ∂²u/∂t² = c² ∂²u/∂x² on an infinite string with d'Alembert's formula u = ½[f(x − ct) + f(x + ct)] + (1/2c)∫ g(s) ds, integrated from x − ct to x + ct",
+            "Separate variables for a string of length L with fixed ends to find its normal modes sin(nπx/L) and their frequencies ωₙ = nπc/L",
+            "Write the motion of a plucked or struck string as a sum of standing waves, matching the initial displacement and velocity with Fourier sine coefficients"
+          ],
+          "error_patterns": [
+            "omits_the_factor_one_half_when_splitting_the_initial_shape_into_two_travelling_waves",
+            "imposes_the_initial_displacement_but_ignores_the_initial_velocity",
+            "uses_a_decaying_exponential_time_factor_as_in_the_heat_equation",
+            "forgets_to_divide_velocity_coefficients_by_the_mode_frequency"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "diffeq_037",
+          "title": "Laplace's Equation and Steady States",
+          "prerequisites": [
+            "diffeq_030",
+            "diffeq_031",
+            "mvc_041"
+          ],
+          "learning_objectives": [
+            "Solve Laplace's equation in a rectangle with one nonzero edge by separation of variables, using sine modes along that edge and sinh in the other direction, and superpose to handle several nonzero edges",
+            "Solve Laplace's equation in a disk in polar coordinates, discarding terms unbounded at the centre and matching a Fourier series to the boundary values",
+            "Use the maximum principle, uniqueness, and the mean-value property to check and interpret steady-state temperature and electrostatic-potential solutions"
+          ],
+          "error_patterns": [
+            "uses_oscillating_solutions_in_both_variables_instead_of_sinh_in_one",
+            "imposes_nonzero_data_on_several_edges_at_once_instead_of_superposing",
+            "keeps_r_to_the_minus_n_or_log_r_terms_that_blow_up_at_the_centre",
+            "expects_a_steady_temperature_maximum_inside_the_region"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "diffeq_038",
+          "title": "The Fourier Transform",
+          "prerequisites": [
+            "diffeq_029",
+            "calc1_056",
+            "calc1_062"
+          ],
+          "learning_objectives": [
+            "Define the Fourier transform f̂(k) = ∫ f(x)e^{−ikx} dx and its inverse f(x) = (1/2π) ∫ f̂(k)e^{ikx} dk as the limit of a Fourier series of growing period, and compute the transforms of a rectangular pulse, e^{−a|x|} and a Gaussian",
+            "Apply the shift, derivative and convolution properties to find new transforms without integrating, and use Parseval's theorem ∫ |f|² dx = (1/2π) ∫ |f̂|² dk",
+            "Relate the width of a pulse to the width of its transform, showing for a Gaussian that the product of the two widths is fixed"
+          ],
+          "error_patterns": [
+            "drops_the_one_over_two_pi_in_the_inverse_transform",
+            "transforms_a_product_of_functions_into_the_product_of_their_transforms",
+            "multiplies_by_e_to_the_plus_ik_x0_for_a_shift_by_plus_x0",
+            "expects_a_narrow_pulse_to_have_a_narrow_transform"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
@@ -727,18 +860,18 @@
           "prerequisites": [
             "diffeq_003",
             "diffeq_007",
-            "diffeq_010",
+            "diffeq_033",
             "diffeq_014",
             "diffeq_017",
             "diffeq_021",
-            "diffeq_024",
+            "diffeq_040",
             "diffeq_027",
-            "diffeq_032"
+            "diffeq_038"
           ],
           "learning_objectives": [
-            "Classify an unfamiliar equation or system and justify a choice among integrating factors, characteristic equations, Laplace transforms, eigenvalue methods, and power or Fourier series",
+            "Classify an unfamiliar equation or system and justify a choice among integrating factors, characteristic equations, Laplace transforms, eigenvalue methods, power or Fourier series, and separation of variables",
             "Formulate a model from a physical description (mixing, vibration, circuit, heat flow) and solve it by combining methods across several steps",
-            "Check a solution by substitution and against equilibrium analysis or Euler's method, and interpret its long-term behavior"
+            "Check a solution by substitution and against equilibrium analysis or a numerical method such as Euler's or Runge-Kutta, and interpret its long-term behavior"
           ],
           "error_patterns": [
             "applies_constant_coefficient_method_to_variable_coefficient_equation",
@@ -755,44 +888,45 @@
     {
       "id": "diffeq_proj_01",
       "title": "Predator-Prey Dynamics (Lotka-Volterra)",
-      "description": "Model a predator-prey ecosystem using the Lotka-Volterra system. Analyze equilibria, linearize, classify stability, and numerically simulate population oscillations over time.",
+      "description": "Model a predator-prey ecosystem with the Lotka-Volterra system x' = ax − bxy, y' = −cy + dxy. Find both equilibria and linearize: the origin is a saddle, but the coexistence point linearizes to a centre, the borderline case in which linearization cannot decide stability. Settle it by solving the separable orbit equation dy/dx = y'/x' to show that V = dx − c ln x + by − a ln y is constant along every orbit, so the orbits are closed. Then simulate one orbit in a spreadsheet with Euler's method and with RK4 at the same step size, and compare how well each keeps V constant.",
       "required_concepts": [
         "diffeq_024",
-        "diffeq_010"
+        "diffeq_010",
+        "diffeq_040"
       ],
       "learning_objectives": [
-        "Set up a nonlinear system of ODEs from a biological model",
-        "Linearize around equilibria and classify their stability",
-        "Numerically simulate trajectories and interpret phase portraits"
+        "Find and linearize the equilibria of the Lotka-Volterra system, recognizing the coexistence point as the borderline centre case",
+        "Derive the conserved quantity from the separable orbit equation and use it to show that the orbits are closed",
+        "Simulate orbits with Euler's method and RK4 and use the drift in the conserved quantity to compare their accuracy"
       ]
     },
     {
       "id": "diffeq_proj_02",
       "title": "Designing a Shock Absorber",
-      "description": "Model a car suspension as a mass-spring-damper system. Determine the damping coefficient that achieves critical damping, then analyze the forced response to a sinusoidal road surface.",
+      "description": "Model a quarter-car suspension as a mass m on a spring k and damper c whose lower end follows the road profile y_r(t), so that m x'' + c x' + k x = c y_r' + k y_r. For a sinusoidal road y_r = Y sin(ωt), derive the steady-state amplitude ratio X/Y and tabulate or plot it against ω/ωₙ for damping ratios ζ = 0.1, 0.3, 0.7 and 1. Use these curves, together with the free response after a single bump, to explain why real suspensions are built underdamped (ζ roughly 0.2 to 0.4) rather than critically damped.",
       "required_concepts": [
         "diffeq_015",
         "diffeq_016"
       ],
       "learning_objectives": [
-        "Derive and solve the ODE for a mass-spring-damper system",
-        "Determine critical damping parameters analytically",
-        "Analyze the steady-state response amplitude as a function of driving frequency"
+        "Derive the base-excitation equation of motion for a quarter-car suspension driven by the road profile",
+        "Compute the steady-state amplitude ratio as a function of driving frequency for several damping ratios",
+        "Weigh the resonance peak against high-frequency transmission and bump overshoot to justify an underdamped design"
       ]
     },
     {
       "id": "diffeq_proj_03",
       "title": "Solving an RLC Circuit with Laplace Transforms",
-      "description": "Analyze the transient and steady-state response of a series RLC circuit driven by a piecewise-constant voltage. Use the Laplace transform with step functions to handle the discontinuous input.",
+      "description": "Analyze a series RLC circuit L q'' + R q' + q/C = E(t) whose source is switched on to a constant E₀ at t = 0, switched off at t = T, and later hit by a brief voltage spike modelled as A δ(t − t₁) with t₁ > T. Use the Laplace transform with unit step and delta functions to find the charge and the current, and sketch or plot them (by hand or in a spreadsheet) for underdamped values of R, L and C.",
       "required_concepts": [
         "diffeq_017",
         "diffeq_020",
         "diffeq_021"
       ],
       "learning_objectives": [
-        "Model a physical circuit as a second-order ODE with discontinuous forcing",
-        "Apply Laplace transform techniques including the unit step function",
-        "Interpret the solution in terms of transient decay and steady-state oscillation"
+        "Model a circuit with switched and impulsive sources as a second-order ODE with step and delta forcing",
+        "Apply Laplace transform techniques including the unit step function and the Dirac delta",
+        "Interpret the solution in terms of transient oscillation, the jump in current caused by the impulse, and the final steady state"
       ]
     }
   ]

@@ -16,7 +16,7 @@
           "id": "mvc_001",
           "title": "Three-Dimensional Coordinate Systems",
           "prerequisites": [
-            "alg_019",
+            "alg_061",
             "trig_026"
           ],
           "learning_objectives": [
@@ -53,11 +53,32 @@
           "difficulty_tier": 1
         },
         {
+          "id": "mvc_037",
+          "title": "The Dot Product and Projections in Three Dimensions",
+          "prerequisites": [
+            "mvc_002",
+            "trig_027"
+          ],
+          "learning_objectives": [
+            "Compute the dot product of vectors in R³ and use it to find the angle between two vectors and to test for orthogonality",
+            "Find the direction cosines of a vector and verify that cos²α + cos²β + cos²γ = 1",
+            "Compute scalar and vector projections of one vector onto another, and the work W = F · D done by a constant force along a displacement D"
+          ],
+          "error_patterns": [
+            "confuses_scalar_projection_with_vector_projection",
+            "divides_by_magnitude_of_the_wrong_vector_in_projection",
+            "forgets_to_square_magnitude_in_vector_projection_formula",
+            "multiplies_force_and_displacement_magnitudes_ignoring_the_angle"
+          ],
+          "difficulty_tier": 1
+        },
+        {
           "id": "mvc_003",
           "title": "The Cross Product",
           "prerequisites": [
             "mvc_002",
-            "trig_027"
+            "trig_027",
+            "mvc_037"
           ],
           "learning_objectives": [
             "Compute the cross product of two vectors using the determinant formula",
@@ -123,7 +144,7 @@
           "title": "Space Curves and Parametric Equations",
           "prerequisites": [
             "mvc_004",
-            "calc1_041"
+            "calc1_057"
           ],
           "learning_objectives": [
             "Define and graph vector-valued functions r(t) = ⟨x(t), y(t), z(t)⟩",
@@ -145,7 +166,7 @@
             "mvc_005"
           ],
           "learning_objectives": [
-            "Differentiate vector-valued functions component-wise",
+            "Differentiate vector-valued functions component-wise and with the product rules for u · v and u × v",
             "Interpret r'(t) as the tangent vector and compute the unit tangent vector",
             "Integrate vector-valued functions to find position from velocity"
           ],
@@ -153,7 +174,7 @@
             "forgets_constant_vector_of_integration_when_integrating",
             "differentiates_magnitude_instead_of_differentiating_components",
             "confuses_tangent_vector_with_unit_tangent_vector",
-            "applies_scalar_product_rule_instead_of_vector_product_rules"
+            "swaps_factor_order_in_derivative_of_cross_product"
           ],
           "difficulty_tier": 2
         },
@@ -173,6 +194,25 @@
             "confuses_curvature_formula_for_parametric_vs_arc_length_parameterization",
             "computes_normal_vector_without_normalizing",
             "reverses_order_of_cross_product_when_computing_binormal"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mvc_042",
+          "title": "Motion in Space: Velocity and Acceleration",
+          "prerequisites": [
+            "mvc_007"
+          ],
+          "learning_objectives": [
+            "Compute the velocity, speed and acceleration of a particle from its position vector r(t), and recover r(t) from a(t) and initial conditions",
+            "Resolve the acceleration into tangential and normal components, a_T = (r′ · r″)/|r′| and a_N = |r′ × r″|/|r′| = κ|r′|²",
+            "Interpret the components physically: a_T changes the speed and a_N = v²/R, with R = 1/κ, turns the path, as in uniform circular and helical motion"
+          ],
+          "error_patterns": [
+            "uses_magnitude_of_acceleration_as_the_rate_of_change_of_speed",
+            "assumes_zero_acceleration_when_speed_is_constant",
+            "uses_kappa_v_instead_of_kappa_v_squared_for_normal_acceleration",
+            "subtracts_a_T_from_the_magnitude_of_a_instead_of_using_quadrature"
           ],
           "difficulty_tier": 2
         }
@@ -228,7 +268,9 @@
           "title": "Partial Derivatives",
           "prerequisites": [
             "mvc_009",
-            "calc1_007"
+            "calc1_010",
+            "calc1_011",
+            "calc1_015"
           ],
           "learning_objectives": [
             "Compute partial derivatives by treating other variables as constants",
@@ -267,7 +309,8 @@
           "id": "mvc_012",
           "title": "Directional Derivatives and the Gradient",
           "prerequisites": [
-            "mvc_011"
+            "mvc_011",
+            "mvc_037"
           ],
           "learning_objectives": [
             "Compute the gradient vector ∇f for scalar-valued functions",
@@ -303,8 +346,29 @@
           "error_patterns": [
             "evaluates_partial_derivatives_at_wrong_point_for_tangent_plane",
             "confuses_linearization_with_quadratic_approximation",
-            "uses_dx_and_dy_as_actual_changes_instead_of_differentials",
+            "treats_dz_as_the_exact_change_delta_z",
             "forgets_to_include_function_value_at_base_point_in_linear_approximation"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mvc_035",
+          "title": "Error Propagation in Measurements",
+          "kind": "bridge",
+          "prerequisites": [
+            "mvc_013",
+            "calc1_056"
+          ],
+          "learning_objectives": [
+            "Propagate independent standard uncertainties σ_x, σ_y through f(x, y) using σ_f² = (∂f/∂x)²σ_x² + (∂f/∂y)²σ_y²",
+            "Apply the quadrature rules for sums and differences (absolute uncertainties), products and quotients (relative uncertainties), and powers (relative uncertainty scaled by |n|)",
+            "Compare the quadrature estimate with the worst-case bound from the total differential and identify the dominant source of uncertainty"
+          ],
+          "error_patterns": [
+            "adds_independent_uncertainties_linearly_instead_of_in_quadrature",
+            "combines_absolute_uncertainties_for_a_product_instead_of_relative_uncertainties",
+            "subtracts_uncertainties_when_measured_quantities_are_subtracted",
+            "forgets_to_multiply_relative_uncertainty_by_exponent_for_power_laws"
           ],
           "difficulty_tier": 2
         },
@@ -342,29 +406,9 @@
             "forgets_to_include_constraint_equation_in_lagrange_system",
             "sets_gradient_of_f_equal_to_gradient_of_g_without_lambda",
             "fails_to_check_all_candidate_points_for_global_extremum",
-            "confuses_lagrange_multiplier_sign_convention"
+            "divides_by_a_variable_that_may_be_zero_losing_solutions"
           ],
           "difficulty_tier": 3
-        },
-        {
-          "id": "mvc_035",
-          "title": "Error Propagation in Measurements",
-          "kind": "bridge",
-          "prerequisites": [
-            "mvc_013"
-          ],
-          "learning_objectives": [
-            "Propagate independent standard uncertainties σ_x, σ_y through f(x, y) using σ_f² = (∂f/∂x)²σ_x² + (∂f/∂y)²σ_y²",
-            "Apply the quadrature rules for sums and differences (absolute uncertainties), products and quotients (relative uncertainties), and powers (relative uncertainty scaled by |n|)",
-            "Compare the quadrature estimate with the worst-case bound from the total differential and identify the dominant source of uncertainty"
-          ],
-          "error_patterns": [
-            "adds_independent_uncertainties_linearly_instead_of_in_quadrature",
-            "combines_absolute_uncertainties_for_a_product_instead_of_relative_uncertainties",
-            "subtracts_uncertainties_when_measured_quantities_are_subtracted",
-            "forgets_to_multiply_relative_uncertainty_by_exponent_for_power_laws"
-          ],
-          "difficulty_tier": 2
         }
       ]
     },
@@ -378,7 +422,8 @@
           "title": "Double Integrals over Rectangular Regions",
           "prerequisites": [
             "calc1_028",
-            "mvc_008"
+            "mvc_008",
+            "calc1_030"
           ],
           "learning_objectives": [
             "Evaluate double integrals as iterated integrals using Fubini's theorem",
@@ -417,7 +462,8 @@
           "title": "Double Integrals in Polar Coordinates",
           "prerequisites": [
             "mvc_017",
-            "trig_025"
+            "trig_033",
+            "calc1_032"
           ],
           "learning_objectives": [
             "Convert double integrals from Cartesian to polar coordinates with the Jacobian r",
@@ -434,20 +480,40 @@
         },
         {
           "id": "mvc_019",
-          "title": "Applications of Double Integrals",
+          "title": "Mass, Center of Mass and Moments of Inertia",
           "prerequisites": [
             "mvc_018"
           ],
           "learning_objectives": [
-            "Compute mass, center of mass, and moments of inertia of planar laminae with variable density",
-            "Compute surface area using double integrals",
-            "Apply double integrals to probability (joint density functions)"
+            "Compute the mass and center of mass of a planar lamina with variable density ρ(x, y)",
+            "Compute the moments of inertia I_x, I_y and I_0 of a lamina about the coordinate axes and the origin",
+            "Set up mass and moment integrals in polar coordinates for disks, sectors and annuli, and use symmetry to locate the center of mass"
           ],
           "error_patterns": [
             "forgets_to_divide_moment_by_total_mass_for_center_of_mass",
             "confuses_moment_about_x_axis_with_moment_about_y_axis",
             "omits_density_function_in_mass_integral",
-            "uses_wrong_surface_area_element_formula"
+            "uses_distance_instead_of_squared_distance_in_moment_of_inertia"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "mvc_039",
+          "title": "Joint Probability Densities",
+          "prerequisites": [
+            "mvc_018",
+            "calc1_056"
+          ],
+          "learning_objectives": [
+            "Check that f(x, y) is a joint probability density and compute probabilities P((X, Y) ∈ D) as double integrals over the region D",
+            "Find marginal densities and expected values from a joint density, and test independence by checking whether f(x, y) = f_X(x) f_Y(y)",
+            "Evaluate ∫ e^(−x²) dx = √π by squaring it into a double integral in polar coordinates, and use it to normalise the one- and two-dimensional Gaussian densities"
+          ],
+          "error_patterns": [
+            "integrates_over_the_whole_rectangle_instead_of_the_event_region",
+            "multiplies_marginals_to_get_the_joint_density_without_independence",
+            "evaluates_joint_density_at_a_point_instead_of_integrating_out_the_other_variable",
+            "reports_pi_for_the_gaussian_integral_forgetting_the_square_root"
           ],
           "difficulty_tier": 2
         }
@@ -504,9 +570,9 @@
             "mvc_021"
           ],
           "learning_objectives": [
-            "Convert between Cartesian and spherical coordinates",
+            "Convert between Cartesian and spherical coordinates and describe spheres, cones and wedges in them",
             "Set up and evaluate triple integrals in spherical coordinates with Jacobian ρ² sin φ",
-            "Identify solids best described in spherical coordinates (spheres, cones)"
+            "Translate between the mathematics convention (φ polar, θ azimuthal) and the physics convention (θ polar, φ azimuthal, r for ρ), including the volume element r² sin θ dr dθ dφ"
           ],
           "error_patterns": [
             "forgets_rho_squared_sin_phi_jacobian_in_spherical_integral",
@@ -523,14 +589,14 @@
             "mvc_022"
           ],
           "learning_objectives": [
-            "Compute the Jacobian determinant for a general change of variables",
+            "Evaluate 2×2 and 3×3 determinants by cofactor expansion and use them to compute the Jacobian ∂(x, y)/∂(u, v) or ∂(x, y, z)/∂(u, v, w) of a change of variables",
             "Apply the change of variables formula for double and triple integrals",
             "Design custom transformations to simplify integration regions"
           ],
           "error_patterns": [
             "computes_jacobian_of_inverse_transformation_instead_of_forward",
             "forgets_absolute_value_of_jacobian_determinant",
-            "sets_up_jacobian_matrix_with_rows_and_columns_swapped",
+            "drops_the_alternating_signs_in_a_3x3_cofactor_expansion",
             "fails_to_transform_integration_limits_to_new_variables"
           ],
           "difficulty_tier": 3
@@ -550,8 +616,28 @@
           ],
           "learning_objectives": [
             "Define and sketch two-dimensional and three-dimensional vector fields",
-            "Identify gradient vector fields (conservative fields)",
-            "Compute the divergence and curl of a vector field"
+            "Compute gradient fields ∇f and sketch them together with the level curves of f",
+            "Interpret vector fields as velocity and force fields and sketch their flow lines, as for F = ⟨−y, x⟩ and the inverse-square field F = −r/|r|³"
+          ],
+          "error_patterns": [
+            "draws_the_vector_F_of_P_from_the_origin_instead_of_from_P",
+            "draws_gradient_vectors_parallel_to_level_curves",
+            "assumes_every_vector_field_is_a_gradient_field",
+            "draws_inverse_square_field_arrows_growing_with_distance"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "mvc_038",
+          "title": "Divergence and Curl",
+          "prerequisites": [
+            "mvc_024",
+            "mvc_003"
+          ],
+          "learning_objectives": [
+            "Compute the divergence ∇ · F and the curl ∇ × F of a vector field using the del operator",
+            "Interpret divergence as source density (net outflow per unit volume) and curl as circulation density (local rotation)",
+            "Use curl F = 0 to test whether a field on a simply connected domain is conservative"
           ],
           "error_patterns": [
             "confuses_divergence_scalar_output_with_curl_vector_output",
@@ -559,7 +645,7 @@
             "thinks_zero_divergence_implies_conservative_field",
             "confuses_gradient_of_scalar_field_with_divergence_of_vector_field"
           ],
-          "difficulty_tier": 1
+          "difficulty_tier": 2
         },
         {
           "id": "mvc_025",
@@ -585,7 +671,8 @@
           "id": "mvc_026",
           "title": "Conservative Fields and Path Independence",
           "prerequisites": [
-            "mvc_025"
+            "mvc_025",
+            "mvc_038"
           ],
           "learning_objectives": [
             "Determine whether a vector field is conservative by checking curl = 0",
@@ -623,7 +710,7 @@
             "applies_greens_theorem_with_wrong_orientation_of_boundary_curve",
             "confuses_which_partial_derivative_is_subtracted_in_greens_theorem",
             "uses_greens_theorem_on_non_closed_curve",
-            "forgets_greens_theorem_requires_simply_connected_region"
+            "omits_inner_boundary_or_orients_it_wrong_for_region_with_holes"
           ],
           "difficulty_tier": 2
         },
@@ -658,12 +745,13 @@
           "title": "Parametric Surfaces",
           "prerequisites": [
             "mvc_005",
-            "mvc_008"
+            "mvc_013",
+            "mvc_018"
           ],
           "learning_objectives": [
             "Parameterize surfaces in R³ using two parameters",
             "Compute the tangent plane to a parametric surface",
-            "Compute the surface area element dS from a parameterization"
+            "Compute the surface area element dS = |r_u × r_v| du dv and the area of a parametric surface, including a graph z = f(x, y) with dS = √(1 + f_x² + f_y²) dA"
           ],
           "error_patterns": [
             "uses_wrong_parameter_domain_for_surface_parameterization",
@@ -725,7 +813,8 @@
           "title": "The Divergence Theorem",
           "prerequisites": [
             "mvc_030",
-            "mvc_020"
+            "mvc_020",
+            "mvc_038"
           ],
           "learning_objectives": [
             "State the Divergence Theorem relating a surface flux integral to a triple integral of divergence",
@@ -763,9 +852,55 @@
       ]
     },
     {
+      "id": "mvc_m12",
+      "title": "Vector Operators in Physics",
+      "order": 11,
+      "concepts": [
+        {
+          "id": "mvc_040",
+          "title": "The Laplacian and Vector Identities",
+          "prerequisites": [
+            "mvc_038"
+          ],
+          "learning_objectives": [
+            "Compute the Laplacian ∇²f = ∇ · ∇f of a scalar field in Cartesian coordinates and identify harmonic functions",
+            "Prove that curl(∇f) = 0 and div(curl F) = 0 from the equality of mixed partials, and use them to decide whether a field can be a gradient or a curl",
+            "Apply the product rules for ∇(fg), ∇ · (fF) and ∇ × (fF), and the identity ∇ × (∇ × F) = ∇(∇ · F) − ∇²F"
+          ],
+          "error_patterns": [
+            "writes_laplacian_of_f_as_the_vector_of_second_partials",
+            "drops_the_grad_f_dot_F_term_in_divergence_of_f_F",
+            "reverses_the_signs_in_the_curl_of_curl_identity",
+            "assumes_zero_curl_implies_zero_divergence"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "mvc_041",
+          "title": "Gradient, Divergence, Curl and Laplacian in Cylindrical and Spherical Coordinates",
+          "prerequisites": [
+            "mvc_040",
+            "mvc_022"
+          ],
+          "learning_objectives": [
+            "Write the gradient and divergence in cylindrical (s, φ, z) and spherical (r, θ, φ) coordinates from the scale factors 1, s, 1 and 1, r, r sin θ, using the physics convention with θ the polar angle",
+            "Apply the spherical Laplacian to radial functions, ∇²f = (1/r²) d/dr(r² df/dr), and show that ∇²(1/r) = 0 for r ≠ 0",
+            "Compute the divergence and curl of radial and azimuthal fields such as r̂/r² and φ̂/s, and show that they vanish away from the origin or the axis"
+          ],
+          "error_patterns": [
+            "treats_curvilinear_unit_vectors_as_constant_when_differentiating",
+            "writes_spherical_divergence_as_a_sum_of_plain_partial_derivatives",
+            "swaps_theta_and_phi_between_math_and_physics_conventions",
+            "concludes_divergence_of_r_hat_over_r_squared_is_zero_including_the_origin"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
       "id": "mvc_m11",
       "title": "Capstone",
-      "order": 11,
+      "order": 12,
       "concepts": [
         {
           "id": "mvc_036",
@@ -773,17 +908,20 @@
           "kind": "capstone",
           "prerequisites": [
             "mvc_034",
-            "mvc_007",
-            "mvc_013",
+            "mvc_042",
+            "mvc_012",
             "mvc_015",
-            "mvc_019",
+            "mvc_039",
             "mvc_023",
+            "mvc_026",
             "mvc_028",
-            "mvc_033"
+            "mvc_030",
+            "mvc_033",
+            "mvc_041"
           ],
           "learning_objectives": [
-            "Select and justify a strategy for an unfamiliar multi-step problem, choosing among gradients, Lagrange multipliers, multiple integrals, and the integral theorems",
-            "Set up integrals over regions bounded by planes and quadric surfaces in the coordinate system or change of variables that fits their symmetry",
+            "Select and justify a strategy for an unfamiliar multi-step problem, choosing among gradients, Lagrange multipliers, multiple integrals, vector operators, and the integral theorems",
+            "Set up integrals over regions bounded by planes and quadric surfaces, and write vector operators, in the coordinate system or change of variables that fits their symmetry",
             "Verify a line or surface integral by a second method (parameterization versus an integral theorem) and interpret it as work, circulation, or flux"
           ],
           "error_patterns": [
@@ -800,31 +938,31 @@
   "projects": [
     {
       "id": "mvc_proj_01",
-      "title": "Optimizing a Satellite Ground Station Network",
-      "description": "Use Lagrange multipliers to optimize the placement of ground stations on an ellipsoidal Earth model subject to coverage constraints. Compute surface areas covered using surface integrals.",
+      "title": "Satellite Coverage: Nearest Ground Point and Visible Area",
+      "description": "Model the Earth as the ellipsoid x²/a² + y²/a² + z²/c² = 1 with a = 6378 km and c = 6357 km, and use Lagrange multipliers to find the point on its surface nearest a satellite at (5000, 0, 5000) km, solving the final equation for λ by bisection on a calculator or spreadsheet. Then treat the Earth as a sphere of radius R = 6371 km and show with a surface integral that the cap visible from altitude h has area A = 2πR²h/(R + h). Deliver the nearest-point coordinates and a table of the visible fraction of the Earth's surface for the ISS (420 km), a GPS satellite (20,200 km) and a geostationary satellite (35,786 km).",
       "required_concepts": [
         "mvc_015",
         "mvc_030"
       ],
       "learning_objectives": [
-        "Formulate a constrained optimization problem on a curved surface",
-        "Apply Lagrange multipliers with multiple constraints",
-        "Compute surface integrals over portions of an ellipsoid"
+        "Formulate the nearest-point problem on an ellipsoid as a constrained optimization and solve it with Lagrange multipliers",
+        "Compute the area of the spherical cap visible from altitude h with a surface integral",
+        "Compare the visible fractions for low, medium and geostationary orbits and explain why the fraction stays below one half"
       ]
     },
     {
       "id": "mvc_proj_02",
-      "title": "Verifying Maxwell's Equations in Integral Form",
-      "description": "Given specific electric and magnetic field configurations, verify Gauss's Law and Faraday's Law using the Divergence Theorem and Stokes' Theorem respectively.",
+      "title": "Verifying the Divergence and Stokes' Theorems on Model Fields",
+      "description": "Verify the Divergence Theorem for F = ⟨xz, yz, z²⟩ over the solid cylinder x² + y² ≤ 1, 0 ≤ z ≤ 2 by computing the outward flux through all three faces and the triple integral of ∇ · F. Verify Stokes' theorem for G = ⟨−y, x, z⟩ around the unit circle in the xy-plane on two surfaces with that boundary, the flat disk and the upper hemisphere. Finally compute the flux of F = r/|r|³ through spheres of several radii, show that ∇ · F = 0 away from the origin, and write a one-page report with both sides of every check and an explanation of why the Divergence Theorem cannot be applied to a region containing the origin.",
       "required_concepts": [
         "mvc_031",
         "mvc_032",
-        "mvc_024"
+        "mvc_038"
       ],
       "learning_objectives": [
-        "Compute divergence and curl of physical vector fields",
-        "Apply the Divergence Theorem to verify Gauss's Law for specific charge distributions",
-        "Apply Stokes' Theorem to verify Faraday's Law for specific field configurations"
+        "Compute the divergence and curl of given vector fields",
+        "Verify the Divergence Theorem and Stokes' theorem by evaluating both sides, including Stokes' theorem on two different surfaces with the same boundary",
+        "Explain why the field r/|r|³ has flux 4π through every sphere centred at the origin although its divergence is zero away from the origin"
       ]
     },
     {

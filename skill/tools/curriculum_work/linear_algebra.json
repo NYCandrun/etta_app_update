@@ -24,7 +24,7 @@
             "Classify systems as consistent (unique or infinite solutions) or inconsistent"
           ],
           "error_patterns": [
-            "forgets_augmentation_bar_when_forming_matrix",
+            "assumes_more_equations_than_unknowns_means_no_solution",
             "confuses_inconsistent_with_infinite_solutions",
             "applies_row_operations_to_only_part_of_row",
             "mistakes_coefficient_signs_when_building_augmented_matrix"
@@ -57,15 +57,16 @@
             "linalg_002"
           ],
           "learning_objectives": [
-            "Perform matrix addition, scalar multiplication, and matrix multiplication",
+            "Perform matrix addition, scalar multiplication, and matrix multiplication, and show by example that AB ≠ BA in general",
             "Compute the transpose of a matrix and identify symmetric matrices",
-            "Verify that matrix multiplication is associative but not commutative"
+            "Write a matrix-vector product Ax as a linear combination of the columns of A, and a linear system as the vector equation x₁a₁ + x₂a₂ + … + xₙaₙ = b"
           ],
           "error_patterns": [
             "treats_matrix_multiplication_as_commutative",
             "multiplies_matrices_element_wise_instead_of_row_times_column",
             "ignores_dimension_mismatch_in_matrix_multiplication",
-            "confuses_transpose_of_product_with_product_of_transposes_in_same_order"
+            "confuses_transpose_of_product_with_product_of_transposes_in_same_order",
+            "weights_rows_instead_of_columns_when_writing_ax_as_a_linear_combination"
           ],
           "difficulty_tier": 1
         },
@@ -188,14 +189,14 @@
           ],
           "learning_objectives": [
             "State the axioms of a vector space",
-            "Verify whether a given set with operations is a vector space",
-            "Determine whether a subset of a vector space is a subspace"
+            "Describe the subspaces of R² and R³ geometrically as the origin, lines and planes through the origin, and the whole space",
+            "Determine whether a subset of Rⁿ is a subspace"
           ],
           "error_patterns": [
             "forgets_to_check_zero_vector_in_subspace_test",
             "checks_only_addition_closure_but_not_scalar_multiplication",
             "confuses_vector_space_axioms_with_subspace_criteria",
-            "assumes_all_subsets_of_vector_spaces_are_subspaces"
+            "accepts_a_line_or_plane_not_through_the_origin_as_a_subspace"
           ],
           "difficulty_tier": 2
         },
@@ -232,7 +233,7 @@
           ],
           "error_patterns": [
             "confuses_rank_with_number_of_rows_instead_of_pivots",
-            "uses_number_of_columns_instead_of_rows_in_rank_nullity",
+            "uses_number_of_rows_instead_of_columns_in_rank_nullity",
             "counts_zero_rows_in_ref_as_contributing_to_rank",
             "confuses_dimension_of_space_with_number_of_vectors_in_spanning_set"
           ],
@@ -242,18 +243,21 @@
           "id": "linalg_011",
           "title": "Column Space, Null Space, and Row Space",
           "prerequisites": [
-            "linalg_010"
+            "linalg_010",
+            "linalg_004",
+            "linalg_005"
           ],
           "learning_objectives": [
             "Find bases for the column space, null space, and row space of a matrix",
-            "Interpret the null space as the solution set of Ax = 0",
-            "Relate the column space to the range of possible outputs b in Ax = b"
+            "Interpret the null space as the solution set of Ax = 0 and the column space as the set of all b for which Ax = b is consistent",
+            "Apply the Invertible Matrix Theorem to connect the invertibility of a square matrix with its pivots, rank, null space, column space, and determinant"
           ],
           "error_patterns": [
             "confuses_row_space_with_column_space",
             "takes_column_space_basis_from_rref_columns_instead_of_original_matrix",
             "forgets_that_null_space_always_contains_zero_vector",
-            "confuses_null_space_of_a_with_null_space_of_a_transpose"
+            "confuses_null_space_of_a_with_null_space_of_a_transpose",
+            "applies_invertible_matrix_theorem_equivalences_to_a_non_square_matrix"
           ],
           "difficulty_tier": 2
         }
@@ -322,6 +326,26 @@
             "mistakes_projection_matrix_as_invertible"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "linalg_034",
+          "title": "Index Notation and Tensors",
+          "prerequisites": [
+            "linalg_014",
+            "mvc_003"
+          ],
+          "learning_objectives": [
+            "Write dot products, matrix products, traces, and cross products in index notation with the Einstein summation convention, distinguishing free indices from summed (dummy) indices",
+            "Simplify vector expressions with the Kronecker delta and the Levi-Civita symbol, using εᵢⱼₖεᵢₗₘ = δⱼₗδₖₘ − δⱼₘδₖₗ",
+            "Transform the components of a vector and of a rank-2 tensor under a rotation of axes, v'ᵢ = Rᵢⱼvⱼ and T'ᵢⱼ = RᵢₖRⱼₗTₖₗ"
+          ],
+          "error_patterns": [
+            "repeats_a_summed_index_more_than_twice_in_one_term",
+            "evaluates_delta_ii_as_one_instead_of_the_dimension",
+            "assigns_plus_one_to_odd_permutations_in_the_levi_civita_symbol",
+            "transforms_a_rank_two_tensor_with_only_one_rotation_matrix"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
@@ -374,11 +398,12 @@
           "id": "linalg_017",
           "title": "Complex Eigenvalues",
           "prerequisites": [
-            "linalg_015"
+            "linalg_016",
+            "trig_034"
           ],
           "learning_objectives": [
             "Find complex eigenvalues and eigenvectors of real matrices",
-            "Write real-valued general solutions from complex eigenvalue pairs",
+            "Factor a real 2×2 matrix with eigenvalues a ± bi as A = PCP⁻¹ with C = [[a, −b], [b, a]], and use it to describe the iterates of xₖ₊₁ = Axₖ as spiralling inward or outward",
             "Interpret complex eigenvalues geometrically as rotation-scaling"
           ],
           "error_patterns": [
@@ -391,20 +416,20 @@
         },
         {
           "id": "linalg_018",
-          "title": "Applications of Eigenvalues",
+          "title": "Discrete Dynamical Systems and Markov Chains",
           "prerequisites": [
             "linalg_016"
           ],
           "learning_objectives": [
-            "Model discrete dynamical systems xₖ₊₁ = Axₖ and analyze long-term behavior",
+            "Write the solution of xₖ₊₁ = Axₖ as a combination of eigenvector modes c₁λ₁ᵏv₁ + … + cₙλₙᵏvₙ and predict its long-term behavior",
             "Apply eigenvalue analysis to Markov chains and find steady-state vectors",
-            "Use the Cayley-Hamilton theorem to express matrix polynomials"
+            "Classify the origin of a 2×2 discrete system as an attractor, repeller, or saddle point from the magnitudes of its eigenvalues"
           ],
           "error_patterns": [
-            "confuses_steady_state_vector_with_eigenvector_of_largest_eigenvalue",
+            "forgets_to_scale_steady_state_vector_so_its_entries_sum_to_one",
             "forgets_markov_columns_must_sum_to_one",
             "ignores_dominant_eigenvalue_condition_for_long_term_behavior",
-            "misapplies_cayley_hamilton_by_substituting_matrix_into_wrong_polynomial"
+            "classifies_discrete_system_by_sign_of_eigenvalues_instead_of_their_magnitude"
           ],
           "difficulty_tier": 3
         }
@@ -465,12 +490,12 @@
           "learning_objectives": [
             "Apply the Gram-Schmidt process to produce an orthonormal basis from a given basis",
             "Compute the QR factorization of a matrix using Gram-Schmidt",
-            "Solve least squares problems using QR factorization"
+            "Compute the coordinates of a vector relative to an orthonormal basis as dot products, without solving a linear system"
           ],
           "error_patterns": [
             "forgets_to_subtract_all_previous_projections_in_gram_schmidt",
             "skips_normalization_step_producing_orthogonal_but_not_orthonormal_basis",
-            "uses_wrong_inner_product_in_projection_formula",
+            "computes_coordinates_by_dot_products_in_a_basis_that_is_not_orthogonal",
             "divides_by_inner_product_instead_of_squared_norm_in_projection"
           ],
           "difficulty_tier": 2
@@ -483,14 +508,15 @@
           ],
           "learning_objectives": [
             "Compute the orthogonal projection of a vector onto a subspace",
-            "Set up and solve least squares problems Ax ≈ b using the normal equations AᵀAx̂ = Aᵀb",
+            "Solve least squares problems Ax ≈ b with the normal equations AᵀAx̂ = Aᵀb or, when A = QR, with Rx̂ = Qᵀb",
             "Apply least squares to fit a line or polynomial to data"
           ],
           "error_patterns": [
             "forgets_transpose_on_one_side_of_normal_equations",
             "confuses_projection_onto_vector_with_projection_onto_subspace",
             "solves_ax_equals_b_instead_of_normal_equations_for_inconsistent_system",
-            "missets_design_matrix_columns_in_polynomial_fitting"
+            "missets_design_matrix_columns_in_polynomial_fitting",
+            "solves_r_x_equals_b_instead_of_r_x_equals_q_transpose_b"
           ],
           "difficulty_tier": 2
         }
@@ -509,7 +535,7 @@
             "linalg_019"
           ],
           "learning_objectives": [
-            "Prove that eigenvalues of a real symmetric matrix are real",
+            "State the spectral theorem (a real matrix is orthogonally diagonalizable exactly when it is symmetric) and use the fact that a real symmetric matrix has only real eigenvalues",
             "Prove that eigenvectors of distinct eigenvalues of a symmetric matrix are orthogonal",
             "Orthogonally diagonalize a symmetric matrix A = QDQᵀ"
           ],
@@ -520,6 +546,26 @@
             "assumes_non_symmetric_real_matrices_have_real_eigenvalues"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "linalg_035",
+          "title": "Complex Vector Spaces: Hermitian and Unitary Matrices",
+          "prerequisites": [
+            "linalg_022",
+            "linalg_017"
+          ],
+          "learning_objectives": [
+            "Compute the conjugate transpose A* (also written A†) and the complex inner product ⟨u, v⟩ = u*v, and use it to find norms and test orthogonality in Cⁿ",
+            "Prove that a Hermitian matrix (A* = A) has real eigenvalues and orthogonal eigenvectors for distinct eigenvalues, and unitarily diagonalize it as A = UDU*",
+            "Show that a unitary matrix (U*U = I) preserves inner products and norms and that its eigenvalues have modulus 1"
+          ],
+          "error_patterns": [
+            "computes_complex_norm_as_sum_of_squares_without_conjugating",
+            "tests_for_hermitian_with_the_transpose_alone_without_conjugating",
+            "assumes_a_hermitian_matrix_must_have_real_entries",
+            "assumes_unitary_eigenvalues_must_be_plus_or_minus_one"
+          ],
+          "difficulty_tier": 3
         },
         {
           "id": "linalg_023",
@@ -571,7 +617,8 @@
           "id": "linalg_025",
           "title": "Applications of the SVD",
           "prerequisites": [
-            "linalg_024"
+            "linalg_024",
+            "linalg_021"
           ],
           "learning_objectives": [
             "Apply the SVD to compute the pseudoinverse and solve least squares problems",
@@ -597,7 +644,7 @@
           "id": "linalg_026",
           "title": "General Vector Spaces (Polynomials, Matrices, Functions)",
           "prerequisites": [
-            "linalg_008"
+            "linalg_010"
           ],
           "learning_objectives": [
             "Verify that the space of polynomials of degree ≤ n is a vector space",
@@ -618,7 +665,9 @@
           "prerequisites": [
             "linalg_026",
             "linalg_019",
-            "trig_012"
+            "trig_012",
+            "calc1_031",
+            "calc1_032"
           ],
           "learning_objectives": [
             "Define inner products on function spaces (e.g., ⟨f,g⟩ = ∫ f(x)g(x) dx)",
@@ -656,7 +705,7 @@
             "places_multipliers_in_wrong_position_in_l_matrix",
             "forgets_permutation_matrix_when_row_swaps_are_needed",
             "performs_back_substitution_in_wrong_direction",
-            "confuses_lu_with_ldl_decomposition"
+            "enters_negatives_of_the_row_multipliers_in_l"
           ],
           "difficulty_tier": 2
         },
@@ -664,11 +713,12 @@
           "id": "linalg_029",
           "title": "Iterative Methods for Linear Systems",
           "prerequisites": [
-            "linalg_028"
+            "linalg_028",
+            "linalg_015"
           ],
           "learning_objectives": [
             "Apply Jacobi and Gauss-Seidel iterations to solve large linear systems",
-            "Determine convergence conditions for iterative methods",
+            "Test convergence using strict diagonal dominance and the spectral radius of the iteration matrix",
             "Compare direct and iterative methods in terms of efficiency and applicability"
           ],
           "error_patterns": [
@@ -714,7 +764,7 @@
             "linalg_031",
             "linalg_007",
             "linalg_011",
-            "linalg_014",
+            "linalg_034",
             "linalg_018",
             "linalg_021",
             "linalg_023",
@@ -770,14 +820,15 @@
     {
       "id": "linalg_proj_03",
       "title": "Polynomial Curve Fitting with Least Squares",
-      "description": "Given a set of noisy data points, fit polynomials of varying degree using the least squares method. Analyze residuals and discuss overfitting vs. underfitting.",
+      "description": "Given 20 to 30 noisy data points, fit polynomials of increasing degree by least squares. Solve each fit twice, through the normal equations AᵀAx̂ = Aᵀb and through a QR factorization A = QR (a spreadsheet's matrix functions handle the normal equations; for QR and the singular values use a matrix calculator or an optional short script), and compare the coefficients and residuals of the two methods as the degree grows. Explain their growing disagreement with the condition numbers of the Vandermonde matrix A and of AᵀA, using cond(AᵀA) = cond(A)², and use residual analysis to discuss overfitting versus underfitting.",
       "required_concepts": [
         "linalg_021",
-        "linalg_020"
+        "linalg_020",
+        "linalg_025"
       ],
       "learning_objectives": [
-        "Set up the Vandermonde matrix for polynomial fitting",
-        "Solve the normal equations to find the least squares polynomial",
+        "Set up the Vandermonde matrix and solve the normal equations for the least squares polynomial",
+        "Compare normal-equation and QR solutions as the degree grows and explain the difference with cond(AᵀA) = cond(A)²",
         "Evaluate model quality using residual analysis"
       ]
     }

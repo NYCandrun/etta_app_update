@@ -2,7 +2,7 @@
   "domain": "trigonometry",
   "display_name": "Trigonometry",
   "phase": 1,
-  "description": "Study of triangle relationships and periodic functions. Covers right-triangle trigonometry, the unit circle, trigonometric functions and their graphs, identities, equations, and the laws of sines and cosines.",
+  "description": "Study of triangle relationships and periodic functions. Covers right-triangle trigonometry, the unit circle, trigonometric functions and their graphs, identities, equations, the laws of sines and cosines, spherical triangles, polar coordinates, complex numbers in trigonometric form, and vectors.",
   "prerequisites": [
     "algebra"
   ],
@@ -98,7 +98,7 @@
           "title": "Trigonometric Ratios",
           "prerequisites": [
             "trig_001",
-            "alg_014"
+            "alg_060"
           ],
           "learning_objectives": [
             "Define sine, cosine, and tangent as ratios of sides of a right triangle",
@@ -119,14 +119,15 @@
             "trig_005"
           ],
           "learning_objectives": [
-            "Find unknown sides and angles of a right triangle using trigonometric ratios",
-            "Apply the Pythagorean theorem in conjunction with trigonometric ratios",
+            "Find unknown sides of a right triangle using trigonometric ratios together with the Pythagorean theorem",
+            "Use the inverse keys sin⁻¹, cos⁻¹, and tan⁻¹ on a calculator to find an acute angle of a right triangle from two of its sides",
             "Solve applied problems involving angles of elevation and depression"
           ],
           "error_patterns": [
             "confuses_angle_of_elevation_with_angle_of_depression",
             "uses_sin_instead_of_inverse_sin_to_find_angle",
-            "applies_pythagorean_theorem_with_leg_as_hypotenuse"
+            "applies_pythagorean_theorem_with_leg_as_hypotenuse",
+            "computes_sin_inverse_as_one_over_sin"
           ],
           "difficulty_tier": 1
         },
@@ -202,13 +203,13 @@
             "trig_009"
           ],
           "learning_objectives": [
-            "Use reference angles to evaluate trigonometric functions for any angle",
+            "Evaluate a trigonometric function of any angle from its reference angle and the sign of the function in that quadrant",
             "Reproduce exact values for all multiples of π/6 and π/4 on the unit circle",
             "Evaluate trigonometric functions for negative angles and angles beyond 2π"
           ],
           "error_patterns": [
             "forgets_to_apply_correct_sign_after_finding_reference_angle_value",
-            "computes_reference_angle_incorrectly_in_quadrant_iii",
+            "subtracts_pi_instead_of_2pi_to_reduce_an_angle_beyond_2pi",
             "treats_negative_angle_as_positive_without_finding_coterminal_angle",
             "confuses_pi_over_6_and_pi_over_3_positions_on_unit_circle"
           ],
@@ -229,7 +230,7 @@
             "states_range_of_sin_or_cos_as_all_real_numbers",
             "misidentifies_tangent_as_even_function",
             "gives_period_of_tangent_as_2pi_instead_of_pi",
-            "confuses_domain_restrictions_of_tan_and_sec"
+            "confuses_domain_restrictions_of_tan_and_cot"
           ],
           "difficulty_tier": 2
         }
@@ -250,13 +251,32 @@
           "learning_objectives": [
             "Graph y = sin x and y = cos x over multiple periods",
             "Identify the amplitude, period, and midline of a sinusoidal function",
-            "Graph y = A sin(Bx − C) + D and y = A cos(Bx − C) + D with transformations"
+            "Graph y = A sin(Bx) and y = A cos(Bx) from five key points per period, reflecting the graph when A is negative"
           ],
           "error_patterns": [
             "computes_period_as_b_instead_of_2pi_over_b",
-            "confuses_phase_shift_direction_using_c_over_b_vs_negative_c_over_b",
+            "starts_cosine_graph_at_the_origin_like_sine",
             "treats_negative_amplitude_as_vertical_shift_instead_of_reflection",
             "reads_amplitude_from_peak_instead_of_midline_to_peak"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "trig_032",
+          "title": "Phase Shift and Vertical Shift of Sinusoids",
+          "prerequisites": [
+            "trig_012"
+          ],
+          "learning_objectives": [
+            "Graph y = A sin(B(x − h)) + D and y = A cos(B(x − h)) + D by shifting the key points of the basic graph h units horizontally and D units vertically",
+            "Find the phase shift C/B and the midline y = D of a sinusoid written as y = A sin(Bx − C) + D",
+            "Write a sine or cosine equation for a sinusoid from its graph, reading its amplitude, period, phase shift, and midline"
+          ],
+          "error_patterns": [
+            "confuses_phase_shift_direction_using_c_over_b_vs_negative_c_over_b",
+            "takes_c_as_the_phase_shift_without_dividing_by_b",
+            "gives_the_maximum_as_a_ignoring_the_vertical_shift_d",
+            "starts_a_sine_equation_at_a_maximum_point_without_a_quarter_period_shift"
           ],
           "difficulty_tier": 2
         },
@@ -264,7 +284,7 @@
           "id": "trig_013",
           "title": "Graphs of Tangent, Cotangent, Secant, and Cosecant",
           "prerequisites": [
-            "trig_012"
+            "trig_032"
           ],
           "learning_objectives": [
             "Graph y = tan x and y = cot x, identifying period and vertical asymptotes",
@@ -282,7 +302,7 @@
           "id": "trig_014",
           "title": "Sinusoidal Modeling",
           "prerequisites": [
-            "trig_012"
+            "trig_032"
           ],
           "learning_objectives": [
             "Determine amplitude, period, phase shift, and vertical shift from real-world data",
@@ -313,12 +333,13 @@
           "learning_objectives": [
             "State and apply the Pythagorean identities: sin²θ + cos²θ = 1 and its variants",
             "Apply reciprocal and quotient identities to simplify expressions",
-            "Simplify trigonometric expressions using fundamental identities"
+            "Apply the cofunction identities, such as sin(π/2 − θ) = cos θ, and the even-odd identities to rewrite expressions"
           ],
           "error_patterns": [
             "applies_pythagorean_identity_incorrectly_as_sin_sq_minus_cos_sq_equals_1",
             "confuses_reciprocal_of_sin_with_inverse_sin",
-            "forgets_variant_pythagorean_identities_for_tan_and_sec"
+            "forgets_variant_pythagorean_identities_for_tan_and_sec",
+            "uses_pi_minus_theta_instead_of_pi_over_2_minus_theta_in_cofunction_identities"
           ],
           "difficulty_tier": 2
         },
@@ -345,36 +366,77 @@
           "id": "trig_017",
           "title": "Sum and Difference Formulas",
           "prerequisites": [
-            "trig_015"
+            "trig_015",
+            "trig_032",
+            "trig_006"
           ],
           "learning_objectives": [
             "Apply the sum and difference formulas for sine, cosine, and tangent",
             "Evaluate exact trigonometric values for non-standard angles like 15° and 75°",
-            "Use sum and difference formulas to prove or derive other identities"
+            "Write a sin x + b cos x as a single sinusoid R sin(x + φ), with R = √(a² + b²) and φ in the quadrant given by cos φ = a/R and sin φ = b/R"
           ],
           "error_patterns": [
             "uses_sin_a_plus_b_equals_sin_a_plus_sin_b",
             "mixes_up_sign_in_cosine_sum_vs_difference_formula",
-            "chooses_wrong_angle_decomposition_for_non_standard_angle"
+            "chooses_wrong_angle_decomposition_for_non_standard_angle",
+            "takes_phi_as_arctan_of_b_over_a_without_checking_the_quadrant"
           ],
           "difficulty_tier": 2
         },
         {
           "id": "trig_018",
-          "title": "Double-Angle and Half-Angle Formulas",
+          "title": "Double-Angle Formulas",
           "prerequisites": [
             "trig_017"
           ],
           "learning_objectives": [
-            "Derive and apply double-angle formulas for sine, cosine, and tangent",
-            "Derive and apply half-angle formulas for sine, cosine, and tangent",
-            "Use these formulas to simplify expressions and solve equations"
+            "Derive the double-angle formulas for sine, cosine, and tangent from the sum formulas, including the three forms of cos 2θ",
+            "Find exact values of sin 2θ, cos 2θ, and tan 2θ from one trigonometric value of θ and the quadrant of θ",
+            "Use double-angle formulas to simplify expressions and verify identities"
           ],
           "error_patterns": [
             "writes_sin_2a_as_2sin_a_without_cos_a_factor",
-            "selects_wrong_sign_for_half_angle_formula_based_on_quadrant",
             "confuses_double_angle_cos_formula_variants",
-            "applies_half_angle_formula_but_forgets_square_root"
+            "takes_the_sign_of_cos_theta_from_quadrant_i_when_theta_lies_in_another_quadrant",
+            "uses_1_plus_tan_squared_instead_of_1_minus_tan_squared_in_tan_2theta"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "trig_031",
+          "title": "Power-Reduction and Half-Angle Formulas",
+          "prerequisites": [
+            "trig_018"
+          ],
+          "learning_objectives": [
+            "Derive the power-reduction formulas sin²x = (1 − cos 2x)/2 and cos²x = (1 + cos 2x)/2 from the double-angle formulas for cosine",
+            "Rewrite even powers and products such as sin⁴x and sin²x cos²x as sums of first powers of cosines of multiple angles",
+            "Evaluate half-angle values such as sin 15° and cos(π/8) exactly, choosing the sign from the quadrant of θ/2"
+          ],
+          "error_patterns": [
+            "selects_wrong_sign_for_half_angle_formula_based_on_quadrant",
+            "applies_half_angle_formula_but_forgets_square_root",
+            "uses_cos_x_instead_of_cos_2x_in_power_reduction_formulas",
+            "swaps_the_signs_in_the_sin_squared_and_cos_squared_power_reduction_formulas"
+          ],
+          "difficulty_tier": 3
+        },
+        {
+          "id": "trig_030",
+          "title": "Product-to-Sum and Sum-to-Product Formulas",
+          "prerequisites": [
+            "trig_017"
+          ],
+          "learning_objectives": [
+            "Derive the product-to-sum formulas by adding and subtracting the sum and difference formulas, and use them to rewrite products such as sin 3x cos x as sums",
+            "Convert sums and differences such as sin A + sin B and cos A − cos B into products, and use them to evaluate expressions like sin 75° + sin 15° exactly",
+            "Write the sum of two equal-amplitude sinusoids of nearby frequencies as a product and identify the beat frequency"
+          ],
+          "error_patterns": [
+            "forgets_the_one_half_factor_in_product_to_sum_formulas",
+            "uses_the_full_sum_and_difference_of_angles_instead_of_their_halves_in_sum_to_product",
+            "drops_the_leading_minus_sign_in_the_cos_a_minus_cos_b_formula",
+            "gives_the_beat_frequency_as_half_the_frequency_difference"
           ],
           "difficulty_tier": 3
         }
@@ -410,7 +472,8 @@
           "title": "Solving Trigonometric Equations",
           "prerequisites": [
             "trig_015",
-            "trig_019"
+            "trig_019",
+            "alg_049"
           ],
           "learning_objectives": [
             "Solve basic trigonometric equations on a given interval",
@@ -429,17 +492,18 @@
           "id": "trig_021",
           "title": "Solving Advanced Trigonometric Equations",
           "prerequisites": [
-            "trig_018",
-            "trig_020"
+            "trig_020",
+            "trig_030",
+            "trig_031"
           ],
           "learning_objectives": [
-            "Solve equations involving multiple angles using double-angle or half-angle formulas",
+            "Solve equations involving multiple angles using double-angle, half-angle, or power-reduction formulas",
             "Solve equations requiring sum-to-product or product-to-sum transformations",
             "Solve applied trigonometric equations in context"
           ],
           "error_patterns": [
             "fails_to_account_for_multiple_angle_when_listing_solutions",
-            "applies_wrong_identity_for_equation_simplification",
+            "squares_both_sides_and_keeps_extraneous_solutions",
             "forgets_to_divide_solutions_by_coefficient_of_angle",
             "misapplies_sum_to_product_formula_sign"
           ],
@@ -449,7 +513,7 @@
     },
     {
       "id": "trig_m07",
-      "title": "Oblique Triangles",
+      "title": "Oblique and Spherical Triangles",
       "order": 7,
       "concepts": [
         {
@@ -476,7 +540,8 @@
           "id": "trig_023",
           "title": "Law of Cosines",
           "prerequisites": [
-            "trig_022"
+            "trig_022",
+            "alg_061"
           ],
           "learning_objectives": [
             "State and apply the law of cosines to solve SAS and SSS triangles",
@@ -509,40 +574,108 @@
             "takes_square_root_of_each_factor_separately_in_herons_formula"
           ],
           "difficulty_tier": 2
+        },
+        {
+          "id": "trig_035",
+          "title": "Spherical Triangles and Great-Circle Distance",
+          "prerequisites": [
+            "trig_023",
+            "trig_019",
+            "trig_015"
+          ],
+          "learning_objectives": [
+            "Describe great circles and spherical triangles, whose sides are arcs measured by the central angles they subtend, and explain why the angles of a spherical triangle add up to more than 180°",
+            "Apply the spherical law of cosines, cos c = cos a cos b + sin a sin b cos C, to find a side or an angle of a spherical triangle",
+            "Compute the great-circle angular distance between two points from their latitudes and longitudes, or declinations and right ascensions, and convert it to a distance along the sphere's surface"
+          ],
+          "error_patterns": [
+            "applies_the_plane_law_of_cosines_to_a_spherical_triangle",
+            "uses_latitudes_instead_of_colatitudes_as_the_sides_in_the_spherical_law_of_cosines",
+            "uses_right_ascension_in_hours_without_converting_to_degrees",
+            "multiplies_an_angular_distance_in_degrees_by_the_radius_to_get_surface_distance"
+          ],
+          "difficulty_tier": 3
         }
       ]
     },
     {
       "id": "trig_m08",
-      "title": "Polar Coordinates and Vectors",
+      "title": "Polar Coordinates and Complex Numbers",
       "order": 8,
       "concepts": [
         {
           "id": "trig_025",
           "title": "Polar Coordinates",
           "prerequisites": [
-            "trig_010",
-            "alg_019"
+            "trig_019"
           ],
           "learning_objectives": [
-            "Plot points in the polar coordinate system",
-            "Convert between polar and rectangular coordinates",
-            "Graph basic polar equations (circles, cardioids, roses)"
+            "Plot points in the polar coordinate system, including points with negative r, and give several polar names for the same point",
+            "Convert points between polar and rectangular coordinates, choosing θ in the correct quadrant",
+            "Convert equations between polar and rectangular form, such as r = 4 cos θ and x² + y² = 4x"
           ],
           "error_patterns": [
             "swaps_x_and_y_conversion_formulas_for_polar_to_rectangular",
             "plots_negative_r_value_in_same_direction_instead_of_opposite",
             "uses_arctan_without_adjusting_quadrant_when_converting_to_polar",
-            "confuses_number_of_petals_rule_for_rose_curves"
+            "substitutes_x_squared_plus_y_squared_for_r_instead_of_for_r_squared"
           ],
           "difficulty_tier": 2
         },
+        {
+          "id": "trig_033",
+          "title": "Graphs of Polar Equations",
+          "prerequisites": [
+            "trig_025",
+            "trig_020"
+          ],
+          "learning_objectives": [
+            "Sketch a polar curve by tabulating r for values of θ and plotting the points in order of increasing θ",
+            "Use the symmetry tests for the polar axis, the line θ = π/2, and the pole to shorten graphing",
+            "Recognize and sketch circles, cardioids, limaçons, rose curves, and spirals from their equations, and find the angles at which a curve passes through the pole"
+          ],
+          "error_patterns": [
+            "confuses_number_of_petals_rule_for_rose_curves",
+            "treats_a_failed_symmetry_test_as_proof_that_the_curve_has_no_symmetry",
+            "plots_r_against_theta_on_rectangular_axes_instead_of_as_polar_points",
+            "ignores_negative_r_values_and_misses_the_inner_loop_of_a_limacon"
+          ],
+          "difficulty_tier": 2
+        },
+        {
+          "id": "trig_034",
+          "title": "Trigonometric Form of Complex Numbers and De Moivre's Theorem",
+          "prerequisites": [
+            "alg_057",
+            "trig_025",
+            "trig_017"
+          ],
+          "learning_objectives": [
+            "Write a complex number in trigonometric form r(cos θ + i sin θ), finding its modulus and an argument in the correct quadrant, and convert back to a + bi",
+            "Multiply and divide complex numbers in trigonometric form by multiplying or dividing the moduli and adding or subtracting the arguments",
+            "Raise a complex number to a power with De Moivre's theorem and find all n of its nth roots, including the nth roots of unity"
+          ],
+          "error_patterns": [
+            "takes_the_argument_as_arctan_of_b_over_a_without_checking_the_quadrant",
+            "multiplies_the_arguments_instead_of_adding_them_when_multiplying",
+            "multiplies_the_modulus_by_n_instead_of_raising_it_to_the_nth_power",
+            "finds_only_one_nth_root_and_omits_the_others_spaced_2pi_over_n_apart"
+          ],
+          "difficulty_tier": 3
+        }
+      ]
+    },
+    {
+      "id": "trig_m10",
+      "title": "Vectors",
+      "order": 9,
+      "concepts": [
         {
           "id": "trig_026",
           "title": "Vectors in Two Dimensions",
           "prerequisites": [
             "trig_006",
-            "trig_025"
+            "trig_019"
           ],
           "learning_objectives": [
             "Represent vectors graphically and in component form",
@@ -571,7 +704,7 @@
           "error_patterns": [
             "computes_dot_product_as_component_wise_vector_instead_of_scalar",
             "forgets_to_divide_by_product_of_magnitudes_when_finding_angle",
-            "confuses_dot_product_with_cross_product_formula",
+            "reports_cos_theta_as_the_angle_without_applying_arccos",
             "assumes_perpendicular_when_dot_product_is_one_instead_of_zero"
           ],
           "difficulty_tier": 3
@@ -599,7 +732,7 @@
     {
       "id": "trig_m09",
       "title": "Capstone",
-      "order": 9,
+      "order": 10,
       "concepts": [
         {
           "id": "trig_029",
@@ -608,15 +741,16 @@
           "prerequisites": [
             "trig_004",
             "trig_008",
-            "trig_013",
+            "trig_011",
             "trig_014",
-            "trig_016",
+            "trig_030",
             "trig_021",
-            "trig_024",
+            "trig_035",
+            "trig_034",
             "trig_028"
           ],
           "learning_objectives": [
-            "Decide whether an unfamiliar problem calls for right-triangle ratios, the law of sines or cosines, a sinusoidal model, or vector components, and justify the choice",
+            "Decide whether an unfamiliar problem calls for right-triangle ratios, the law of sines or cosines, the spherical law of cosines, a sinusoidal model, vector components, or the trigonometric form of a complex number, and justify the choice",
             "Combine identities, inverse trigonometric functions, and triangle or vector methods to solve a multi-step problem, finding every solution in the required interval",
             "Check results for angle units, quadrant, and the ambiguous case, and interpret them in the context of the problem"
           ],
@@ -650,14 +784,15 @@
     {
       "id": "trig_proj_02",
       "title": "Modeling Daylight Hours with Sinusoidal Functions",
-      "description": "Using real daylight-hour data for a chosen latitude, fit a sinusoidal model, predict sunrise and sunset times, and compare the model to the equinox and solstice data.",
+      "description": "Using real day-length data for a chosen latitude, fit a sinusoidal model of hours of daylight against day of the year. Use the model to predict day length on given dates and to find the dates on which day length crosses a chosen threshold (for example 14 hours), and compare the model with the equinox and solstice data.",
       "required_concepts": [
         "trig_012",
-        "trig_014"
+        "trig_014",
+        "trig_020"
       ],
       "learning_objectives": [
         "Extract amplitude, period, and phase shift from real-world data",
-        "Write and validate a sinusoidal model",
+        "Write a sinusoidal model, validate it against the data, and solve it for the dates when day length reaches a threshold",
         "Interpret model parameters in a physical context"
       ]
     },
@@ -667,7 +802,9 @@
       "description": "Construct a geometric proof of the cosine sum formula using the unit circle and the distance formula, then derive the sine sum formula as a corollary.",
       "required_concepts": [
         "trig_009",
-        "trig_017"
+        "trig_011",
+        "trig_017",
+        "alg_061"
       ],
       "learning_objectives": [
         "Construct a rigorous geometric argument from unit circle definitions",
