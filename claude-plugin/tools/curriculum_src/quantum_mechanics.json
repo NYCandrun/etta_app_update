@@ -1062,7 +1062,7 @@
     {
       "id": "qm_proj_02",
       "title": "Computing the Hydrogen Spectrum with Perturbation Theory",
-      "description": "Calculate the fine-structure corrections (relativistic, spin-orbit and Darwin terms) to the n = 1, 2 and 3 levels of hydrogen with perturbation theory, predict how the Balmer-alpha line splits into components, and compare the predicted splittings with observed spectral data. Identify the measured splitting of the 2S₁/₂ and 2P₁/₂ levels (the Lamb shift, about 1058 MHz), which the fine-structure formula predicts to be zero, as an effect beyond this theory.",
+      "description": "Calculate the fine-structure corrections (relativistic, spin-orbit and Darwin terms) to the n = 1, 2 and 3 levels of hydrogen with perturbation theory, predict how the Balmer-alpha line splits into components, and compare the predicted splittings with measured values that you look up (published tables of hydrogen's energy levels and line wavelengths give them). Identify the measured splitting of the 2S₁/₂ and 2P₁/₂ levels (the Lamb shift, about 1058 MHz), which the fine-structure formula predicts to be zero, as an effect beyond this theory.",
       "required_concepts": [
         "qm_017",
         "qm_026",

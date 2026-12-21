@@ -452,10 +452,15 @@ class WarningTests(Base):
         self.assertEqual(self.warnings([question, free("b"), free("c")]), [])
 
     def test_ambiguous_options(self):
-        same_text = mc(options=[{"text": "x", "isCorrect": True}, {"text": "X"},
+        same_text = mc(options=[{"text": "x m", "isCorrect": True}, {"text": "x  m"},
                                 {"text": "y"}, {"text": "z"}])
         self.assertEqual(self.warnings([same_text, free("b"), free("c")]),
                          ["q1: two options have the same text"])
+        # Letter case tells two options apart (g and G, mW and MW), as it does when a typed
+        # answer is matched; this pair used to be reported as the same text.
+        case_differs = mc(options=[{"text": "x", "isCorrect": True}, {"text": "X"},
+                                   {"text": "y"}, {"text": "z"}])
+        self.assertEqual(self.warnings([case_differs, free("b"), free("c")]), [])
         text_is_an_id = mc(options=[{"id": "a", "text": "b", "isCorrect": True},
                                     {"id": "b", "text": "m"}, {"id": "c", "text": "x"},
                                     {"id": "d", "text": "y"}])

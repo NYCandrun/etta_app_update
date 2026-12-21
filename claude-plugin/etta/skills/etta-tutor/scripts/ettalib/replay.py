@@ -18,18 +18,25 @@ Dropped first. Every set-aside event the newer record already holds is dropped b
 anything is replayed, so a sitting that did land is never replayed onto itself: quizzes by
 quiz id and original time (a quiz replayed earlier has a new quiz id, so a replayed event of
 the same type, original time, kind and concept counts too), lessons by concept, type and
-time, notes by text, settings by name and value, project reviews by project and time. Only
-the newer record's events after the common point are compared.
+time, notes by text, project reviews by project and time, and settings by name and value
+when that is still the newer record's value (or by name, value and original time, for the
+very same change). A value the newer record held and has since changed is not a match: that
+setting was changed on both devices, and the later change stands. Only the newer record's
+events after the common point are compared.
 
 What each event becomes (the table of section 7.1):
 
   quiz_record, testout_failed   quiz new, submit and record (quiz plan first for a mixed or
-                                milestone sheet). Not carried when the engine refuses it: a
+                                milestone sheet), with the marks the first grading gave a right
+                                answer ("set_aside", "not_transfer"), so the score and the credit
+                                come out as they did. Not carried when the engine refuses it: a
                                 sheet whose reviews the other device already took, a test-out
                                 over its daily limit, a question the other device already asked
   the quiz in progress          quiz new with the same questions, then submit if the answers
                                 were in; it is left open, as it was
-  quiz_amend                    quiz amend on the replayed quiz
+  quiz_amend                    quiz amend on the replayed quiz, for the questions it does not
+                                already hold as amended (the event lists every question amended
+                                so far, not only its own)
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
   note, preference              note (a preference with --preference)
   setting                       set with the same value. A setting both devices changed is
@@ -800,14 +807,44 @@ class _Replay(object):
             record = store.load_quiz_record(self.files_dir, quiz_id)
         except EttaError:
             raise _NotCarried("its saved copy was not found among the work set aside")
-        changes = _amend_changes(record, step.get("amended") or [])
+        left, differ = self._amend_left(record, target, step.get("amended") or [])
+        if differ and not left:
+            raise _NotCarried("your other device had already corrected %s of it in another way, and a "
+                              "question can be corrected once" % _join(differ), "E_ALREADY_AMENDED")
+        if step.get("amended") and not left:
+            return ALREADY, None                    # every question it names is corrected here already
+        changes = _amend_changes(record, left)
         if not changes:
             raise _NotCarried("the corrected answers were not found in its saved copy")
         out = quizflow.amend(self.home, state, self.cur, target, changes, stamp)
         self._note_files(out)
         words = self._words_of(quiz_id, record)
-        return CARRIED, self._item("quiz", step, "The correction to the %s from %s was added." % (words, self._date_of(step)),
-                                   part="the correction to the %s" % words, quiz_id=quiz_id, now=target)
+        text = "The correction to the %s from %s was added." % (words, self._date_of(step))
+        if differ:
+            text += (" Your other device had already corrected %s of it in another way; that correction is kept."
+                     % _join(differ))
+        return CARRIED, self._item("quiz", step, text, part="the correction to the %s" % words, quiz_id=quiz_id,
+                                   now=target)
+
+    def _amend_left(self, record, target, names):
+        """(the questions of a set-aside amendment still to correct on this record, those this
+        record already holds corrected on another basis).
+
+        A quiz_amend event lists every question amended on its quiz so far, not only the ones
+        that amendment changed. So the questions the quiz in this record already holds as amended,
+        by an earlier step of this replay or from before the two devices parted, are left out:
+        sending them again would have the engine refuse the whole correction, the new questions
+        with it (a question is amended once)."""
+        try:
+            here = store.load_quiz_record(self.home, target).get("amended")
+        except EttaError:
+            here = None                             # quiz amend itself says what is wrong with the quiz
+        here = here if isinstance(here, dict) else {}
+        mine = record.get("amended") if isinstance(record.get("amended"), dict) else {}
+        left = [qid for qid in names if qid not in here]
+        differ = [qid for qid in names if qid in here and qid in mine
+                  and _basis_of(here[qid]) != _basis_of(mine[qid])]
+        return left, differ
 
     def _judgments(self, quiz_id, source):
         """The tutor's judgments of a recorded quiz, worked out again from its record, checked to
@@ -1188,7 +1225,7 @@ class _Known(object):
     def __init__(self, newer):
         self.by_time = {}
         self.notes = {}
-        self.settings = {}
+        self.latest = {}
         self.changes = {}
         for event in newer:
             kind, payload = event.get("type"), _payload(event)
@@ -1196,7 +1233,7 @@ class _Known(object):
             if kind in ("note", "preference") and isinstance(payload.get("text"), str):
                 self.notes.setdefault((kind, payload["text"]), event)
             if kind == "setting" and isinstance(payload.get("key"), str):
-                self.settings.setdefault((payload["key"], _value_key(payload.get("value"))), event)
+                self.latest[payload["key"]] = event     # in sequence order: the record's value now
                 self.changes.setdefault(payload["key"], []).append(
                     {"at": _original_text(event), "value": payload.get("value")})
 
@@ -1206,7 +1243,7 @@ class _Known(object):
         if kind in ("note", "preference"):
             return self.notes.get((kind, payload.get("text")))
         if kind == "setting":
-            return self.settings.get((payload.get("key"), _value_key(payload.get("value"))))
+            return self._same_setting(event, payload)
         for other in self.by_time.get((kind, _time_key(_original_text(event))), []):
             theirs = _payload(other)
             if kind in QUIZ_TYPES:
@@ -1220,6 +1257,22 @@ class _Known(object):
                     return other
             else:
                 return other
+        return None
+
+    def _same_setting(self, event, payload):
+        """A setting is already there when the newer record holds the very same change (the same
+        name, value and original time: a sitting that did land, or was replayed before), or when
+        its latest change to that setting left it at this value. A value the newer record once
+        held and has since moved away from does not count: that step goes on to be compared by
+        time, like any setting both devices changed."""
+        key, value = payload.get("key"), _value_key(payload.get("value"))
+        for other in self.by_time.get(("setting", _time_key(_original_text(event))), []):
+            theirs = _payload(other)
+            if theirs.get("key") == key and _value_key(theirs.get("value")) == value:
+                return other
+        latest = self.latest.get(key) if isinstance(key, str) else None
+        if latest is not None and _value_key(_payload(latest).get("value")) == value:
+            return latest
         return None
 
     def other_setting(self, key, value):
@@ -1471,7 +1524,9 @@ def _engine_reason(exc):
 def _rebuilt_judgments(record, recorded_patterns):
     """{"judgments": {question id: judgment}} that give, question by question, the result the
     record holds as it was first recorded (an amended question as it stood before the amendment),
-    or None when they cannot be made to (a record changed by hand, or from another engine)."""
+    or None when they cannot be made to (a record changed by hand, or from another engine).
+    The result includes the two marks that lower what a right answer counts for ("set_aside"
+    and "not_transfer"): they decide the score and the credit as much as the verdict does."""
     questions = record.get("questions")
     answers = record.get("answers")
     results = {result.get("id"): result for result in record.get("results") or [] if isinstance(result, dict)}
@@ -1494,7 +1549,13 @@ def _rebuilt_judgments(record, recorded_patterns):
                     return None
                 verdict, score, overridden = was.get("verdict"), was.get("score"), False
                 pattern, note = recorded_patterns.get(qid), None
+            set_aside, not_transfer = _first_marks(result, amended.get(qid))
             objective = grading.grade_objective(question, answers[qid])
+            if overridden and objective is not None and objective["verdict"] != "incorrect":
+                # The checker reads this answer better than when it was recorded (a mixed
+                # number, an option typed in its own letter case): what the tutor had to
+                # override then, the key now credits or leaves to the tutor's verdict.
+                overridden = False
             judgment = {}
             if objective is None:
                 judgment["score"] = score
@@ -1509,15 +1570,34 @@ def _rebuilt_judgments(record, recorded_patterns):
                     judgment["note"] = note
             if result.get("feedback"):
                 judgment["feedback"] = result["feedback"]
+            if set_aside is not None:
+                judgment["set_aside"] = set_aside
+            if not_transfer:
+                judgment["not_transfer"] = True
             again = grading.apply_judgment(question, objective, judgment)
             if (again["verdict"], again["score"], again["pattern"]) != (verdict, score, pattern) \
-                    or (overridden and not again["overridden"]):
+                    or (overridden and not again["overridden"]) \
+                    or (again.get("set_aside"), bool(again.get("not_transfer"))) != (set_aside, not_transfer):
                 return None
             if judgment:
                 out[qid] = judgment
     except (EttaError, KeyError, TypeError, ValueError, AttributeError):
         return None
     return {"judgments": out}
+
+
+def _first_marks(result, change):
+    """(set_aside, not_transfer): the marks that lower what a right answer counts for, as the
+    quiz's first record held them. A mark a later amendment added (basis "repeat" or
+    "not_transfer") is left out here: the replayed amendment puts it back."""
+    set_aside = result.get("set_aside") or None
+    not_transfer = bool(result.get("not_transfer"))
+    basis = change.get("basis") if isinstance(change, dict) else None
+    if basis == "repeat":
+        set_aside = None
+    elif basis == "not_transfer":
+        not_transfer = False
+    return set_aside, not_transfer
 
 
 def _amend_changes(record, names):
@@ -1540,6 +1620,10 @@ def _amend_changes(record, names):
             entry["feedback"] = result["feedback"]
         changes[qid] = entry
     return changes
+
+
+def _basis_of(change):
+    return change.get("basis") if isinstance(change, dict) else None
 
 
 def _setting_value(value):

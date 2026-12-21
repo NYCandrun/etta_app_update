@@ -230,7 +230,11 @@ class Commit(StoreCase):
         state = store.load(self.home)
         with mock.patch("ettalib.store.os.replace", wraps=os.replace) as replace:
             store.commit(self.home, state, "test", {})
-        self.assertIn(mock.call(self.path("state.json.tmp"), self.path("state.json")), replace.call_args_list)
+        # Through a temporary file beside it, whose name is new for every write (two commands
+        # that overlap must never share one).
+        sources = [call.args[0] for call in replace.call_args_list if call.args[1] == self.path("state.json")]
+        self.assertEqual(len(sources), 1)
+        self.assertRegex(sources[0][len(self.path("state.json")):], r"^\.\d+-[0-9a-f]+\.tmp$")
 
     def test_falls_back_to_overwrite_when_rename_is_refused(self):
         self.init()
@@ -240,7 +244,8 @@ class Commit(StoreCase):
             result = store.commit(self.home, state, "test", {})
         self.assertEqual(result["seq"], 1)
         self.assertEqual(store.load(self.home)["xp"]["total"], 5)
-        self.assertFalse(os.path.exists(self.path("state.json.tmp")))
+        leftovers = [n for _f, _d, names in os.walk(self.home) for n in names if n.endswith(".tmp")]
+        self.assertEqual(leftovers, [])
 
     def test_write_that_does_not_read_back_is_reported(self):
         self.init()

@@ -75,6 +75,8 @@ TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # auto y-range ignores the extreme 2% at each
 AUTO_PAD = 0.05             # function plots: 5% air above and below
 DATA_PAD = 0.08             # data charts: 8%
 TICK_COUNT = 5
+EXPONENT_DECIMALS_MAX = 3   # most decimals of a tick label in exponent form (1.005e-5); more would not fit the margin
+PLAIN_TICK_BELOW = 1e7      # a large tick that needs more than one decimal there is written in full below this
 BAR_GROUP_FILL = 0.7        # bars take 70% of their group's width
 BREAK_BISECTIONS = 8        # see _find_break (not in the app)
 
@@ -129,9 +131,10 @@ def check(obj):
     """(spec or None, problems, warnings), each list in plain words.
 
     problems: parts of the spec that cannot be drawn as written (dropped,
-    skipped or replaced by a default); with spec None they say why nothing can
-    be drawn. warnings: parts drawn differently from how they were written
-    (LaTeX simplified to plain text).
+    skipped or replaced by a default, or a bar that would stand under another
+    series' x value); with spec None they say why nothing can be drawn.
+    warnings: parts drawn differently from how they were written (LaTeX
+    simplified to plain text).
     """
     problems, simplified = [], []
     if isinstance(obj, str):
@@ -365,7 +368,30 @@ def _parse_data(obj, problems, simplified):
         categories = _parse_categories(obj["categories"], problems, simplified)
         if any(category.strip() for category in categories):
             spec["categories"] = categories
+    if kind == "bar" and "categories" not in spec:
+        _check_bar_order(data, problems)
     return spec
+
+
+def _check_bar_order(data, problems):
+    """Report a bar that would stand under another series' x value.
+
+    Without "categories", bars are placed in the order given (see _bar_body) and each group
+    is named with the x of the first series that has a bar there (_bar_group_label), so a
+    later series with another x in that place would be drawn, and listed in the value
+    table, under the wrong name. One problem per series: its first bar out of place.
+    """
+    named = {}   # place -> (x of the group's name, number of the series that gave it)
+    for number, series in enumerate(data, 1):
+        reported = False
+        for place, (x, _) in enumerate(series["points"]):
+            shown, by = named.setdefault(place, (x, number))
+            if shown != x and not reported:
+                problems.append('series %d: bar %d has x = %s where series %d has x = %s (bars are placed in '
+                                'the order given, not by x: give every series the same x values in the same '
+                                'order, leaving bars out only at the end, or name the bars with "categories")'
+                                % (number, place + 1, _fmt(x), by, _fmt(shown)))
+                reported = True
 
 
 def _parse_categories(raw, problems, simplified):
@@ -624,25 +650,41 @@ def _to_fixed(value, decimals):
     return format(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP), "f")
 
 
-def _to_exponential(value):
-    """JavaScript's Number.toExponential(1): 150000 -> "1.5e+5"."""
+def _to_exponential(value, decimals=1):
+    """JavaScript's Number.toExponential(1): 150000 -> "1.5e+5".
+
+    With more `decimals` (not in the app), zeros at the end of the mantissa are dropped down
+    to one decimal: 255000 with 2 decimals -> "2.55e+5", 250000 -> "2.5e+5".
+    """
     exact = Decimal(value)
     exponent = exact.adjusted()
-    mantissa = exact.scaleb(-exponent).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    quantum = Decimal(1).scaleb(-decimals)
+    mantissa = exact.scaleb(-exponent).quantize(quantum, rounding=ROUND_HALF_UP)
     if abs(mantissa) >= 10:   # 9.96 rounded up to 10.0
-        mantissa = (mantissa / 10).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        mantissa = (mantissa / 10).quantize(quantum, rounding=ROUND_HALF_UP)
         exponent += 1
-    return "%se%s%d" % (mantissa, "+" if exponent >= 0 else "-", abs(exponent))
+    text = format(mantissa, "f")
+    while decimals > 1 and text.endswith("0"):
+        text, decimals = text[:-1], decimals - 1
+    return "%se%s%d" % (text, "+" if exponent >= 0 else "-", abs(exponent))
 
 
 def _fmt(value, step=None):
-    """Short label for a number. With a tick `step`, shows as many decimals as the step needs."""
+    """Short label for a number. With a tick `step`, shows as many decimals as the step needs
+    (in exponent form too, up to EXPONENT_DECIMALS_MAX), so that neighboring ticks differ."""
     if not math.isfinite(value):
         return ""
     if value == 0:
         return "0"
     if abs(value) >= 1e5 or abs(value) < 1e-4:
-        return _to_exponential(value)
+        decimals = 1
+        if step and step > 0 and math.isfinite(step):
+            # Not in the app, which always shows one decimal here: a tick step finer than
+            # that decimal would give neighboring ticks the same label (1.0e+5 seven times).
+            decimals = math.floor(math.log10(abs(value))) - math.floor(math.log10(step))
+            if decimals > 1 and step >= 1 and abs(value) < PLAIN_TICK_BELOW:
+                return _to_fixed(value, 0)   # 255000: exact, and shorter than 2.55e+5
+        return _to_exponential(value, max(1, min(EXPONENT_DECIMALS_MAX, decimals)))
     decimals = 2
     if step and step > 0 and math.isfinite(step):
         decimals = max(0, min(6, -math.floor(math.log10(step))))

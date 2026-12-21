@@ -17,7 +17,9 @@ commit. Each project keeps a short journal of its submissions
 (state["projects"][pid]["submissions"], newest first): date, score, "pass" or
 "revise", and a headline (the first strength).
 
-The evaluation file (projects/<pid>/evaluation-<date>.json) keeps the result
+Every review gets its own pair of files, named for its date (with a number
+after it when that date is already taken), and never writes over an earlier
+review's. The evaluation file (projects/<pid>/evaluation-<date>.json) keeps the result
 exactly as it was recorded, after cleaning, in the form `record` accepts. The
 feedback file is for the learner to read; the evaluation file is what lets the
 shared learner record replay a project record made on another device
@@ -34,10 +36,11 @@ from .errors import EttaError
 
 PROJECTS_DIR = "projects"
 BRIEF_FILE = "BRIEF.md"
+GIVEN_FILE = "GIVEN.md"     # the tutor's note on what a brief says the learner is given (references/extras.md)
 EVALUATION_KIND = "project-evaluation"   # the "kind" an evaluation file declares
 EVALUATION_FORMAT = 1                    # its format number; rises only for a change older readers would misread
 MISSING_SHOWN = 3           # titles of unfinished required concepts listed per project
-LIST_MAX_ITEMS = 12         # strengths / improvements / corrections / files kept per record
+LIST_MAX_ITEMS = 12         # strengths / improvements / corrections / files a result may carry, each
 NEXT_STEPS_MAX = 3          # next steps a result may carry
 HEADLINE_MAX_CHARS = 160    # the submission journal's headline (the first strength)
 LINE_MAX_CHARS = 400        # one strength or improvement
@@ -51,7 +54,8 @@ MISTAKE_NOTE_MAX_CHARS = 200
 RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "improvements": ["..."], '
               '"next_steps": ["at most 3"], "corrections": [{"where": "...", "wrong": "...", "right": "..."}], '
               '"patterns": [{"concept_id": "alg_045", "pattern": "short_label", "note": "..."}], '
-              '"files": ["names only"]} and record again. Nothing was saved.')
+              '"files": ["names only"]}, with at most %d entries in each of strengths, improvements, '
+              'corrections and files, and record again. Nothing was saved.' % LIST_MAX_ITEMS)
 PASS, REVISE = "pass", "revise"     # a submission's status in the journal
 
 
@@ -161,6 +165,11 @@ def _brief_text(cur, project, required, folder, today):
               "Put your work in this folder (`%s/` inside your Etta folder) or attach the files in the chat, "
               "then tell Etta it is ready to review. Any format is fine: a typed write-up, a photo of "
               "handwritten pages, a PDF, a spreadsheet, code." % folder,
+              "",
+              "If the task speaks of data, a table, a catalog, measurements or a formula that is supplied or "
+              "given to you, ask Etta for it before you start. Etta saves it in this folder with a note, "
+              "`%s`, that lists the files, the formulas and the constants to use. Supplied data are simulated "
+              "from the model the project is about; they are not real measurements." % GIVEN_FILE,
               "", "## How it is assessed", "",
               "Etta reads your work against the points above and gives a score out of 100 with written "
               "feedback, saved in this folder. %d or more is a pass. You can revise and resubmit as often "
@@ -194,8 +203,7 @@ def record(home, state, cur, pid, result, now):
     passed = passed_now or previous.get("status") == "passed"
     best = max(result["score"], int(previous.get("score") or 0))
 
-    # A second review on the same day gets its own files rather than replacing the first.
-    stem = date if previous.get("date") != date else "%s-%d" % (date, attempts)
+    stem = _free_stem(home, pid, previous, date, attempts)
     name = "feedback-%s.md" % stem
     evaluation_name = "evaluation-%s.json" % stem
     folder = "%s/%s" % (PROJECTS_DIR, pid)
@@ -249,6 +257,28 @@ def record(home, state, cur, pid, result, now):
     if badges:
         out["badges"] = badges
     return out
+
+
+def _free_stem(home, pid, previous, date, attempt):
+    """What follows "feedback-" and "evaluation-" in the names of this review's files.
+
+    The date alone, or "<date>-<attempt>" (counting on from there if need be) when the date
+    alone is taken, so that a review never writes over an earlier one's files. The date is
+    taken when the review before this one has it (a second review on the same day), when the
+    journal names a feedback file with it, or when such a file is in the project's folder:
+    the learner's date can come round again after a change of time zone, and a folder can
+    hold reviews that an older copy of the record does not know.
+    """
+    folder = os.path.join(home, PROJECTS_DIR, pid)
+    named = set(entry.get("feedback") for entry in previous.get("submissions") or []
+                if isinstance(entry, dict))
+    stem, number = date, attempt
+    while (previous.get("date") == stem or "feedback-%s.md" % stem in named
+           or os.path.lexists(os.path.join(folder, "feedback-%s.md" % stem))
+           or os.path.lexists(os.path.join(folder, "evaluation-%s.json" % stem))):
+        stem = "%s-%d" % (date, number)
+        number += 1
+    return stem
 
 
 def _say(score, passed, xp):
@@ -394,6 +424,10 @@ def _checked_result(cur, result):
     # File names only, never where they sit on the learner's computer.
     files = _lines([os.path.basename(name.replace("\\", "/").rstrip("/")) for name in lists["files"]],
                    FILE_NAME_MAX_CHARS)
+    # A list over its limit is refused, not cut: what the learner reads must be all that was said.
+    for key, items in (("strengths", strengths), ("improvements", improvements), ("files", files)):
+        if len(items) > LIST_MAX_ITEMS:
+            problems.append(_too_many(key, len(items)))
 
     next_steps = []
     raw_steps = result.get("next_steps")
@@ -423,7 +457,8 @@ def _checked_result(cur, result):
             problems.append("corrections[%d] needs both what was wrong and what is right" % n)
             continue
         corrections.append(fix)
-    corrections = corrections[:LIST_MAX_ITEMS]
+    if len(raw_fixes) > LIST_MAX_ITEMS:
+        problems.append(_too_many("corrections", len(raw_fixes)))
 
     patterns = []
     raw_patterns = result.get("patterns")
@@ -462,8 +497,16 @@ def _one_paragraph(text, limit):
 
 
 def _lines(items, limit):
+    """`items` with spaces collapsed, each clipped to `limit`, the empty ones left out."""
     cleaned = [_clip(" ".join(item.split()), limit) for item in items]
-    return [item for item in cleaned if item][:LIST_MAX_ITEMS]
+    return [item for item in cleaned if item]
+
+
+def _too_many(key, count):
+    """The problem for a list with more than LIST_MAX_ITEMS entries, with what to do about it."""
+    fix = ("name the main ones and say in the summary how many more you read" if key == "files"
+           else "merge related ones, or put the rest in the summary")
+    return "%s has %d entries; give at most %d (%s)" % (key, count, LIST_MAX_ITEMS, fix)
 
 
 def _clip(text, limit):

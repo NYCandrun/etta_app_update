@@ -12,15 +12,29 @@ shared record holds (docs/design/SYNC.md, section 8.1). Inside the zip:
   <path>             every carried file, under its own path in the Etta folder
 
 What stays behind, each named in left_out with its reason: backups/, exports/ and .etta-sync/
-(never carried); links, and anything that is not an ordinary file; project files and other
-files beyond the size limits; and every part key that .etta-sync/base.json marks as not held
-(a part of the shared record that failed its check when it was loaded). There is no size cap:
-an export larger than constants.EXPORT_WARN_BYTES carries a warning that it may be too large to
-attach to a chat.
+(never carried); links, anything that is not an ordinary file, and a file whose name cannot be
+carried (it holds a backslash, or is not valid UTF-8 text); project files and other files beyond
+the size limits; a file an import would refuse for its size (larger than IMPORT_FILE_MAX_BYTES,
+or beyond IMPORT_TOTAL_MAX_BYTES in all); and every part key that .etta-sync/base.json marks as
+not held (a part of the shared record that failed its check when it was loaded). There is no
+size cap below the importer's own: an export larger than constants.EXPORT_WARN_BYTES carries a
+warning that it may be too large to attach to a chat.
+
+One file is not always byte for byte. When the folder's state was recovered (state.json was
+damaged, missing or behind, and the state came from state.json.bak, a daily backup or the
+history), the export carries the recovered state as state.json, exactly as the next save would
+write it, and its reply says so in "recovered_from". The damaged file on disk is not copied,
+because an import could not read it. The copy of a folder made before a join asks for every
+file as it is on disk (`verbatim`), since the join compares the folder with that copy.
+
+Every export is checked whole with the importer's own check (check_zip's) before it is written.
+One that would not import is not written (E_BAD_EXPORT), so it never replaces an earlier export
+that would.
 
 export_bundle(home, state, now)    the `export` command: exports/etta-export-<local date>.zip
 export_zip(home, out_path)         an export of this folder written to out_path; the sync
-                                   commands use it for the copies made before a link
+                                   commands use it for the copies made before a link (the copy
+                                   before a join with verbatim=True)
 import_bundle(home, path, apply)   the `import` command. A zip is recognized by its first
                                    bytes. A JSON export (versions 2 and 3, written before the
                                    zip) imports exactly as before. A dry run unless `apply`.
@@ -30,14 +44,22 @@ unpack_zip(zip_path, folder)       an export zip's files written into any folder
                                    with no event recorded (for comparing it with another copy)
 
 An import only ever goes into a FRESH home (nothing learned there yet), so it can never
-overwrite progress. A zip is checked whole before anything is written: every member's path
-against the carried patterns (nothing absolute, no "..", nothing into .etta-sync/, backups/ or
-exports/), its size (IMPORT_FILE_MAX_BYTES a file, IMPORT_TOTAL_MAX_BYTES in all) and its
-SHA-256. Then the learner's files are written, the fresh home's own record files (marker,
-state, history, backups, pending quiz, archive) are removed, the exported record files are
-written verbatim with their recorded times (store.write_raw), the marker last, and an "import"
-event is appended after the exported history's last sequence number. The history stays whole,
-so `rebuild` works on the imported home.
+overwrite progress. It never overwrites a file of the learner's own either: where the fresh
+home holds a file that differs from the export's file of the same path (other than the record's
+own files and the two views, which are replaced by design), the import is refused with
+E_HOME_NOT_EMPTY and nothing is written. A quiz in progress in the fresh home is part of its
+own record and is discarded; the dry run says so first ("would_discard_quiz"), and the applied
+report names it ("discarded_quiz").
+
+A zip is checked whole before anything is written: every member's path against the carried
+patterns (nothing absolute, no "..", nothing into .etta-sync/, backups/ or exports/), its size
+(IMPORT_FILE_MAX_BYTES a file, IMPORT_TOTAL_MAX_BYTES in all) and its SHA-256. Then the
+learner's files are written, the fresh home's own record files (marker, state, history,
+backups, pending quiz, archive) are removed, the exported record files are written verbatim
+with their recorded times (store.write_raw), the marker last, and an "import" event is appended
+after the exported history's last sequence number. The history stays whole, so `rebuild` works
+on the imported home. The applied report counts the record as it loads after the files are
+written, which includes changes the exported history holds beyond the exported state.json.
 """
 
 import calendar
@@ -72,12 +94,15 @@ HISTORY_EVENTS_MAX = 10000                 # history summary events taken from a
 # What a JSON export's history summary keeps of each concept row: enough to redraw progress over time.
 COMPACT_ROW_FIELDS = ("mastery", "attempts", "seeded", "last_attempt", "completed_on")
 UNKNOWN_IDS_SHOWN = 20
+_UNKNOWN_NOTE = ("Rows for concepts this version of the curriculum does not have are kept unused; a newer "
+                 "version of the skill will use them.")
 IMPORTS_KEPT = 20           # state["imports"]: one entry per applied import, newest last
 
 # Top-level parts of an exported state that belong to the home it is imported into.
 _HOME_OWN = ("schema_version", "skill_version", "curriculum", "created_at", "updated_at", "seq", "checksum")
 
 _QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-[A-Za-z0-9_-]+$")
+_PLACEMENT_QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-placement(-\d+)?$")
 _SAFE = r"[A-Za-z0-9_.-]+"
 _CARRIED_FILE = re.compile(r"^(lessons/(%s/)*%s\.md|quizzes/\d{4}-\d{2}/q-[A-Za-z0-9_-]+\.md"
                            r"|projects/%s/feedback-%s\.md|charts/%s\.svg)$" % (_SAFE, _SAFE, _SAFE, _SAFE, _SAFE))
@@ -104,9 +129,15 @@ _RECORD_ORDER = (store.HISTORY_DIR, store.ARCHIVE_DIR, partkeys.PENDING_DIR, sto
 # Never carried by rule; named, but the export is still the learner's whole record.
 _ALWAYS_LEFT_OUT = (partkeys.REASON_BACKUPS, partkeys.REASON_EXPORTS, partkeys.REASON_SYNC_STATE)
 # Never carried, and kept on this device only: named, and the export is not complete.
-_KEPT_HERE = (partkeys.REASON_LINK, partkeys.REASON_NOT_A_FILE)
+_UNCARRIED_NAME = (partkeys.REASON_NAME_NOT_CARRIED, partkeys.REASON_NOT_A_PATH)
+_KEPT_HERE = (partkeys.REASON_LINK, partkeys.REASON_NOT_A_FILE) + _UNCARRIED_NAME
+# What the importer would refuse for its size (check_zip), so the export leaves it out and names it.
+REASON_IMPORT_FILE_TOO_LARGE = ("larger than %d MB, the most an import takes for one file"
+                                % (C.IMPORT_FILE_MAX_BYTES // 1000000))
+REASON_IMPORT_FULL = ("the files before it already come to the %d GB an import takes in all"
+                      % (C.IMPORT_TOTAL_MAX_BYTES // 1000000000))
 _TOO_LARGE = (partkeys.REASON_PROJECT_FILE_TOO_LARGE, partkeys.REASON_OTHER_FILE_TOO_LARGE,
-              partkeys.REASON_OTHER_FILES_FULL)
+              partkeys.REASON_OTHER_FILES_FULL, REASON_IMPORT_FILE_TOO_LARGE, REASON_IMPORT_FULL)
 REASON_RESERVED_NAME = "it has the name the export gives its own list of contents"
 REASON_NOT_HELD = ("this part of the shared record failed its check when it was last loaded, so this "
                    "folder does not hold a copy of it that Etta can vouch for")
@@ -135,12 +166,20 @@ def export_bundle(home, state, now):
     return export_zip(home, "%s/%s" % (EXPORTS_DIR, EXPORT_NAME % date), now=now, state=state)
 
 
-def export_zip(home, out_path, now=None, state=None):
+def export_zip(home, out_path, now=None, state=None, verbatim=False):
     """Write an export zip of the Etta folder `home` to `out_path`. Returns the reply.
 
     `out_path` is a path relative to `home` (such as exports/etta-before-link-<date>.zip) or an
     absolute path, which may be outside `home`. `state` is the learner's state when the caller
     has already loaded it; otherwise it is loaded here.
+
+    When that state was recovered (store.load marks it with where from), the export carries it
+    as state.json in place of the file on disk, which is damaged, missing or behind; the reply
+    then has "recovered_from". With `verbatim` every file is carried as it is on disk instead:
+    for a copy that will be compared with the folder file by file.
+
+    The zip is checked as an import checks it before it is written. If that check fails,
+    E_BAD_EXPORT is raised and nothing is written, so an earlier export at `out_path` stays.
 
     {"path": out_path as given relative to home (absolute when outside it),
      "dirty": [that path] when it is inside home, else [],
@@ -151,6 +190,8 @@ def export_zip(home, out_path, now=None, state=None):
      "complete": true when nothing of the learner's record stayed behind,
      "left_out": [{"path", "reason"}, {"key", "what", "reason"}, {"missing", "count", "reason"}],
      "say": one paragraph to relay to the learner,
+     "recovered_from": only when the export carries a recovered state as state.json: where
+                       the state came from, as `status` names it,
      "warnings": [...] only when the zip is above EXPORT_WARN_BYTES or the folder lacks records}
     """
     now = now or clock.now()
@@ -158,6 +199,7 @@ def export_zip(home, out_path, now=None, state=None):
         state = store.load(home)
     paths, left_out = _choose(home, state)
     files = [entry for entry in (_hash_file(home, rel) for rel in paths) if entry is not None]
+    recovered_from = None if verbatim else _carry_recovered_state(files, state, now)
     counts = _counts(files)
     complete = not any(_against_complete(item) for item in left_out)
     learner = _as_dict(state.get("learner"))
@@ -171,9 +213,12 @@ def export_zip(home, out_path, now=None, state=None):
                    "mtime_ns": str(entry["mtime_ns"])} for entry in files],
     }
     data = _zip_bytes(home, manifest, files, now)
+    _check_before_writing(data)
     shown, dirty, inside = _write_export(home, out_path, data)
     reply = {"path": shown, "dirty": dirty, "bytes": len(data), "files": len(files), "carried": counts,
              "complete": complete, "left_out": left_out}
+    if recovered_from:
+        reply["recovered_from"] = recovered_from
     warnings = []
     if len(data) > C.EXPORT_WARN_BYTES:
         warnings.append("This export is %s, close to or over the %s a chat accepts as an attachment, so in "
@@ -198,7 +243,7 @@ def _choose(home, state):
     # A failed core is never marked: the shared record's load falls back to a kept core instead,
     # and this folder runs on the core it holds.
     not_held = [key for key in syncids.read_not_held(home) if key != partkeys.CORE]
-    paths, named = [], []
+    carried, named = [], []
     for key, items in walk["parts"].items():
         for item in items:
             if key in not_held:
@@ -206,7 +251,8 @@ def _choose(home, state):
             if item["path"] == MANIFEST_NAME:
                 named.append({"path": item["path"], "reason": REASON_RESERVED_NAME})
             else:
-                paths.append(item["path"])
+                carried.append(item)
+    paths = _within_import_limits(carried, named)
     for item in walk["not_carried"]:
         if item["reason"] in _ALWAYS_LEFT_OUT + _KEPT_HERE:
             named.append({"path": item["path"], "reason": item["reason"]})
@@ -219,21 +265,51 @@ def _choose(home, state):
     # quizzes/ and history/): named, so the export never claims to be whole.
     present = set(item["path"] for items in walk["parts"].values() for item in items)
     present.update(item["path"] for item in walk["left_out"])
+    events, placement_quizzes = _own_history(home, state)
     lacking = 0
-    for quiz_id in set(row.get("last_quiz") for row in _as_dict(state.get("concepts")).values()
-                       if isinstance(row, dict)):
-        if isinstance(quiz_id, str) and _QUIZ_ID.match(quiz_id):
-            rel = "%s/%s-%s/%s.json" % (store.QUIZZES_DIR, quiz_id[2:6], quiz_id[6:8], quiz_id)
-            if rel not in present and partkeys.part_key(rel) not in not_held:
-                lacking += 1
+    for quiz_id in _quizzes_referred_to(state) | placement_quizzes:
+        rel = "%s/%s-%s/%s.json" % (store.QUIZZES_DIR, quiz_id[2:6], quiz_id[6:8], quiz_id)
+        if rel not in present and partkeys.part_key(rel) not in not_held:
+            lacking += 1
     if lacking:
         left_out.append({"missing": MISSING_QUIZ_RECORDS, "count": lacking, "reason": REASON_MISSING_QUIZZES})
     # A history week that is not held already explains missing changes; they are not counted twice.
-    if not any(key.startswith(partkeys.LOG + "-") for key in not_held):
-        events = _missing_own_events(home, state)
-        if events:
-            left_out.append({"missing": MISSING_HISTORY_EVENTS, "count": events, "reason": REASON_MISSING_HISTORY})
+    if events and not any(key.startswith(partkeys.LOG + "-") for key in not_held):
+        left_out.append({"missing": MISSING_HISTORY_EVENTS, "count": events, "reason": REASON_MISSING_HISTORY})
     return paths, left_out
+
+
+def _within_import_limits(carried, named):
+    """The paths of the carried files an import takes, in the order given. A file larger than
+    IMPORT_FILE_MAX_BYTES is left out, and so is each file that would take the export past
+    IMPORT_TOTAL_MAX_BYTES in all (the record's own files are counted first, so that limit
+    falls on the learner's files). Each one left out is added to `named` with its reason."""
+    total, taken = 0, set()
+    for item in sorted(carried, key=lambda item: not _is_record_file(item["path"])):
+        size = int(item["size"])
+        if size > C.IMPORT_FILE_MAX_BYTES:
+            named.append({"path": item["path"], "size": size, "reason": REASON_IMPORT_FILE_TOO_LARGE})
+        elif total + size > C.IMPORT_TOTAL_MAX_BYTES:
+            named.append({"path": item["path"], "size": size, "reason": REASON_IMPORT_FULL})
+        else:
+            total += size
+            taken.add(item["path"])
+    return [item["path"] for item in carried if item["path"] in taken]
+
+
+def _quizzes_referred_to(state):
+    """The ids of the recorded quizzes the concept rows name: each row's last quiz, its last
+    test-out and its newest quizzes (quiz_ids). Rows keep only the newest few quizzes on a
+    concept, so this is a sample of the quiz records the folder should hold, not all of them."""
+    ids = set()
+    for row in _as_dict(state.get("concepts")).values():
+        if not isinstance(row, dict):
+            continue
+        kept = row.get("quiz_ids")
+        for quiz_id in [row.get("last_quiz"), row.get("last_testout")] + (kept if isinstance(kept, list) else []):
+            if isinstance(quiz_id, str) and _QUIZ_ID.match(quiz_id):
+                ids.add(quiz_id)
+    return ids
 
 
 def _against_complete(item):
@@ -243,13 +319,70 @@ def _against_complete(item):
 
 def _missing_own_events(home, state):
     """How many of this home's own changes (seq 1 to the state's seq) have no line in its history."""
+    return _own_history(home, state)[0]
+
+
+def _own_history(home, state):
+    """(how many of this home's own changes, seq 1 to the state's seq, have no line in its
+    history; the ids of the placement quizzes its history shows were recorded).
+
+    No concept row names a placement quiz, so the history tells it: a "placement" event
+    records the quiz whose answers were handed in last before it. A quiz that was started and
+    then discarded or replaced has no record to carry, and is not counted."""
     last = int(state.get("seq") or 0)
-    held = set()
+    held, steps = set(), []
     for path in store.history_paths(home):
         for event in store.events_in(path):
             if 1 <= event["seq"] <= last:
                 held.add(event["seq"])
-    return last - len(held)
+            if event.get("type") in ("quiz_submit", "placement"):
+                steps.append((event["seq"], event["type"], _as_dict(event.get("payload")).get("quiz_id")))
+    placement_quizzes, handed_in = set(), None
+    for _, kind, quiz_id in sorted(steps, key=lambda step: step[0]):
+        if kind == "quiz_submit":
+            handed_in = quiz_id
+        elif isinstance(handed_in, str) and _PLACEMENT_QUIZ_ID.match(handed_in):
+            placement_quizzes.add(handed_in)
+    return last - len(held), placement_quizzes
+
+
+def _carry_recovered_state(files, state, now):
+    """When the state was recovered, make the export carry it as state.json: `files` is changed
+    in place. Returns where the state was recovered from, or None when the file on disk is
+    carried as it is (the state was not recovered, or state.json already holds it).
+
+    The recovered state is what the engine runs on, and an import could not read a damaged
+    state.json, or would start from one that is behind. The bytes are those the next save
+    would write (store.snapshot_bytes); the file on disk is not changed."""
+    source = state.get("_recovered_from")
+    if not source:
+        return None
+    data = store.snapshot_bytes(state)
+    entry = {"path": store.STATE_FILE, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+             "mtime_ns": int(now.timestamp()) * 10 ** 9, "data": data}
+    for index, held in enumerate(files):
+        if held["path"] == store.STATE_FILE:
+            if held["sha256"] == entry["sha256"]:
+                return None             # a save since the load has already written it
+            files[index] = entry
+            return source
+    files.append(entry)
+    files.sort(key=lambda held: (partkeys.part_key(held["path"]) or "", held["path"]))
+    return source
+
+
+def _check_before_writing(data):
+    """Check an export just built as an import would (check_zip's whole check), before it is
+    written anywhere. One that would be refused is not written: it would be of no use to the
+    learner, and it must never replace an earlier export that does import."""
+    try:
+        _check("this export", data)
+    except EttaError as exc:
+        raise EttaError("E_BAD_EXPORT", "An import would refuse the export this folder gives, so it was not "
+                        "written, and any earlier export is as it was: %s" % exc.message,
+                        "If the message names a file, move that file out of the Etta folder. If it says "
+                        "state.json is missing or damaged, run doctor: the next change Etta saves in this "
+                        "folder writes state.json again. Then run the command again. Nothing was changed.")
 
 
 def _hash_file(home, rel):
@@ -298,7 +431,9 @@ def _zip_bytes(home, manifest, files, now):
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
         archive.writestr(_member(MANIFEST_NAME, int(now.timestamp()) * 10 ** 9), listed)
         for entry in files:
-            archive.writestr(_member(entry["path"], entry["mtime_ns"]), _read_again(home, entry))
+            data = entry.get("data")        # only the recovered state comes with its bytes
+            archive.writestr(_member(entry["path"], entry["mtime_ns"]),
+                             _read_again(home, entry) if data is None else data)
     return buffer.getvalue()
 
 
@@ -352,6 +487,8 @@ def _export_say(shown, inside, size, complete, left_out):
             kinds["link"] += 1
         elif reason == partkeys.REASON_NOT_A_FILE:
             kinds["special"] += 1
+        elif reason in _UNCARRIED_NAME:
+            kinds["name"] += 1
         elif reason == REASON_RESERVED_NAME:
             kinds["reserved"] += 1
     phrases = []
@@ -362,6 +499,9 @@ def _export_say(shown, inside, size, complete, left_out):
     if kinds["special"]:
         phrases.append(_count(kinds["special"], "item that is not an ordinary file",
                               "items that are not ordinary files"))
+    if kinds["name"]:
+        phrases.append(_count(kinds["name"], "file or folder whose name Etta cannot carry",
+                              "files or folders whose names Etta cannot carry"))
     if kinds["reserved"]:
         phrases.append("your own file named %s" % MANIFEST_NAME)
     if phrases:
@@ -414,7 +554,8 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
 
     A zip (recognized by its first bytes) goes to import_zip. A JSON export (versions 2 and 3)
     is restored as before: applying needs a fresh home (nothing learned there yet: onboarding
-    not done, no concept rows, no XP, no projects), otherwise E_HOME_NOT_EMPTY. Concept rows the
+    not done, no concept rows, no XP, no projects) that holds no file of its own differing from
+    one of the export's files at the same path, otherwise E_HOME_NOT_EMPTY. Concept rows the
     curriculum does not know are kept (a newer skill may know them) and listed. The records that
     came with the bundle (quiz records and reports, lesson notes, project feedback, charts) are
     written to their usual places, and the history summary to archive/history.jsonl.
@@ -435,7 +576,8 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
     malformed = sorted(cid for cid in rows if cid not in kept_rows)
     records, rejected = _bundle_records(bundle)
 
-    blocked = _why_blocked(home, state)
+    blocked = _why_blocked(home, state) or _would_overwrite(
+        home, [(rel, hashlib.sha256(text.encode("utf-8")).hexdigest()) for rel, text in records["files"].items()])
     report = {
         "applied": False,
         "can_apply": blocked is None,
@@ -446,8 +588,7 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
         "unknown_count": len(unknown),
     }
     if unknown:
-        report["unknown_note"] = ("Rows for concepts this version of the curriculum does not have are "
-                                  "kept unused; a newer version of the skill will use them.")
+        report["unknown_note"] = _UNKNOWN_NOTE
     if malformed or rejected:
         report["damaged_entries"] = len(malformed) + rejected
     if bundle.get("left_out"):
@@ -499,18 +640,25 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     report says what would happen ("can_apply", and "blocked" when it cannot).
 
     Applying needs a fresh home that is not linked to a shared record (E_HOME_NOT_EMPTY
-    otherwise). The learner's files are written first, so a failure there leaves the home as
-    fresh as it was. Then the home's own record files (marker, state, history, backups, pending
-    quiz, archive) are removed and the exported record files written, the marker last. Every
-    file is written verbatim with its recorded modification time (store.write_raw). Finally an
-    "import" event is committed after the exported history's last sequence number; the time
-    between the export and the import is not counted as study time.
+    otherwise), and one that holds no file of the learner's own that differs from the export's
+    file at the same path: such a file is never overwritten (E_HOME_NOT_EMPTY, naming it; the
+    record's own files and the two views are replaced by design). The learner's files are
+    written first, so a failure there leaves the home as fresh as it was. Then the home's own
+    record files (marker, state, history, backups, pending quiz, archive) are removed and the
+    exported record files written, the marker last. Every file is written verbatim with its
+    recorded modification time (store.write_raw). Finally an "import" event is committed after
+    the exported history's last sequence number; the time between the export and the import is
+    not counted as study time.
 
-    {"applied", "exported_at", "export_version", "imported" ("would_import" in a dry run): what
-     the learner's state holds, "carried": counts by kind, "complete_at_export",
-     "left_out_at_export" (only when the export was not complete), "unknown_ids",
-     "unknown_count", and once applied "seq", "files_written", "dirty", "removed", and
-     "times_not_kept" when a recorded time could not be restored}
+    {"applied", "exported_at", "export_version", "would_import" in a dry run: what the export's
+     state.json holds; "imported" once applied: what the record holds as it loads after the
+     files are written (so changes the exported history holds beyond its state.json are
+     counted), "carried": counts by kind, "complete_at_export", "left_out_at_export" (only when
+     the export was not complete), "unknown_ids", "unknown_count", "would_discard_quiz" in a dry
+     run that can be applied to a home holding a quiz in progress ({"quiz_id", "kind", "say"}:
+     applying discards that quiz and its answers, so the learner is told first) and
+     "discarded_quiz" once it has been, and once applied "seq", "files_written", "dirty",
+     "removed", and "times_not_kept" when a recorded time could not be restored}
     """
     from . import curriculum   # only needed here; keeps export usable on its own
 
@@ -523,7 +671,10 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     rows = _as_dict(incoming.get("concepts"))
     kept_rows = {cid: row for cid, row in rows.items() if isinstance(row, dict)}
     unknown = sorted(cid for cid in kept_rows if not cur.has(cid))
-    blocked = _why_blocked(home, state) or _in_the_way(home, [entry["path"] for entry in checked["files"]])
+    blocked = (_why_blocked(home, state) or _in_the_way(home, [entry["path"] for entry in checked["files"]])
+               or _would_overwrite(home, [(entry["path"], entry["sha256"]) for entry in checked["files"]
+                                          if not _replaced_by_design(entry["path"])]))
+    quiz = None if blocked else _quiz_in_progress(home)
     report = {
         "applied": False,
         "can_apply": blocked is None,
@@ -536,12 +687,16 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
         "unknown_count": len(unknown),
     }
     if unknown:
-        report["unknown_note"] = ("Rows for concepts this version of the curriculum does not have are "
-                                  "kept unused; a newer version of the skill will use them.")
+        report["unknown_note"] = _UNKNOWN_NOTE
     if not checked["complete"]:
         report["left_out_at_export"] = checked["left_out"]
     if blocked:
         report["blocked"] = blocked[0]
+    if quiz and not apply:
+        report["would_discard_quiz"] = dict(quiz, say=(
+            "This folder holds a quiz in progress (%s). Applying the import discards it and any answers "
+            "given so far, because the imported record takes its place. Tell the learner before you apply."
+            % (quiz["quiz_id"] or "its file is damaged")))
     if not apply:
         return report
     if blocked:
@@ -549,6 +704,17 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
 
     written, removed, untimed = _replace_record(home, zip_path, checked)
     loaded = store.load(home)
+    # What was imported is the record as it loads now: the exported history may hold changes
+    # that the exported state.json lacks (a save cut short, or a state read from its copy).
+    rows = _as_dict(loaded.get("concepts"))
+    kept_rows = {cid: row for cid, row in rows.items() if isinstance(row, dict)}
+    unknown = sorted(cid for cid in kept_rows if not cur.has(cid))
+    report.pop("would_import")
+    report.pop("unknown_note", None)
+    report.update({"imported": _bundle_counts(loaded, kept_rows), "unknown_ids": unknown[:UNKNOWN_IDS_SHOWN],
+                   "unknown_count": len(unknown)})
+    if unknown:
+        report["unknown_note"] = _UNKNOWN_NOTE
     _forget_last_event(loaded)
     today = clock.today(loaded.get("settings"), now)
     _note_import(loaded, EXPORT_KIND, today, zip_path, len(kept_rows), 0)
@@ -560,9 +726,11 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     # Only what is really gone: the import's own save writes the day's backup again, for one.
     gone = [rel for rel in removed + saved["removed"]
             if rel not in dirty and not os.path.lexists(os.path.join(home, *rel.split("/")))]
-    report.update({"applied": True, "imported": report.pop("would_import"), "seq": saved["seq"],
+    report.update({"applied": True, "seq": saved["seq"],
                    "files_written": len(written), "dirty": dirty, "removed": gone})
     report.pop("can_apply")
+    if quiz:
+        report["discarded_quiz"] = quiz
     if untimed:
         report["times_not_kept"] = untimed
     notes = loaded.pop("_warnings", None)
@@ -610,8 +778,13 @@ def check_zip(zip_path):
     {"created_at", "name"}, "files": [{"path", "size", "sha256", "mtime_ns"}] in the list's
     order, "bytes", "carried": counts by kind, "complete", "left_out", "state"}.
     """
-    path = str(zip_path)
-    with _open_zip(path) as archive:
+    return _check(str(zip_path), None)
+
+
+def _check(path, data):
+    """check_zip for the zip file at `path`, or, when `data` is given, for a zip held in memory
+    as those bytes; `path` is then only what the messages call it."""
+    with _open_zip(path, data) as archive:
         infos = archive.infolist()
         if not infos or infos[0].filename != MANIFEST_NAME:
             raise _not_an_export(path)
@@ -676,13 +849,14 @@ def _looks_like_zip(path):
 class _open_zip(object):
     """`with _open_zip(path) as archive:` a zip opened for reading, or E_BAD_IMPORT."""
 
-    def __init__(self, path):
+    def __init__(self, path, data=None):
         self.path = str(path)
+        self.data = data            # the zip's bytes when it is held in memory, not in a file
         self.archive = None
 
     def __enter__(self):
         try:
-            self.archive = zipfile.ZipFile(self.path)
+            self.archive = zipfile.ZipFile(self.path if self.data is None else io.BytesIO(self.data))
         except OSError as exc:
             raise EttaError("E_BAD_IMPORT", "Cannot read %s: %s" % (self.path, exc), _fix_another_file())
         except _ZIP_READ_ERRORS:
@@ -866,6 +1040,46 @@ def _in_the_way(home, paths):
             return ("Something in this Etta folder is in the way of the export: %s." % problem,
                     "Run init on a new, empty folder and import into that. Nothing was changed.")
     return None
+
+
+def _replaced_by_design(rel):
+    """Whether an import may write over whatever the fresh home holds at this path: the record's
+    own files, which it replaces whole, and the two views, which the engine draws again."""
+    return _is_record_file(rel) or partkeys.part_key(rel) == partkeys.VIEWS
+
+
+def _would_overwrite(home, files):
+    """(message, fix) when `home` holds a file of its own that differs from the export's file at
+    the same path, else None. `files` is [(relative path, SHA-256 of the export's file)]. A file
+    that is the same is no obstacle: an import that stopped part-way can be run again."""
+    differ = []
+    for rel, digest in files:
+        target = os.path.join(home, *rel.split("/"))
+        if not os.path.isfile(target):
+            continue
+        try:
+            same = _hash_file(home, rel)["sha256"] == digest
+        except (EttaError, TypeError):
+            same = False                # unreadable, or gone this instant: not known to be the same
+        if not same:
+            differ.append(rel)
+    if not differ:
+        return None
+    more = "" if len(differ) == 1 else " (and %d more)" % (len(differ) - 1)
+    return ("This Etta folder holds a file of its own that differs from the export's file of the same "
+            "name, and an import never overwrites it: %s%s." % (differ[0], more),
+            "Run init on a new, empty folder and import into that, or first move the named file out of "
+            "this folder. Nothing was changed.")
+
+
+def _quiz_in_progress(home):
+    """{"quiz_id", "kind"} of the quiz in progress in `home` (both None when its file is damaged),
+    or None when there is none. An import replaces the home's own record, this quiz included."""
+    pending = store.read_pending(home)
+    if pending is None:
+        return {"quiz_id": None, "kind": None} if store.pending_damaged(home) else None
+    return {"quiz_id": pending.get("quiz_id") if isinstance(pending.get("quiz_id"), str) else None,
+            "kind": pending.get("kind") if isinstance(pending.get("kind"), str) else None}
 
 
 def _is_record_file(rel):

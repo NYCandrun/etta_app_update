@@ -221,7 +221,7 @@ def subject_credit_ids(state, cur, capstone_id):
     reach.discard(capstone_id)
     rank = cur.domain_rank(capstone_id)
     return [cid for cid in cur.ids() if cid in reach and cur.domain_rank(cid) <= rank
-            and _untouched(store.row(state, cid))]
+            and untouched(store.row(state, cid))]
 
 
 def subject_left_out(cur, capstone_id):
@@ -259,7 +259,11 @@ def _plan(cur):
             if not isinstance(step.get("except", []), list):
                 raise ValueError("'except' of probe %r is not a list" % (step["probe"],))
         for step in plan["side"]:
-            int(step["min_rung"])
+            # The rule tools/build_curriculum.py applies: a whole number that names a rung.
+            rung = step["min_rung"]
+            if isinstance(rung, bool) or not isinstance(rung, int) or not 1 <= rung <= len(plan["ladder"]):
+                raise ValueError("min_rung %r of probe %r is not a whole number from 1 to %d (the rungs of "
+                                 "the ladder)" % (rung, step["probe"], len(plan["ladder"])))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise EttaError("E_CURRICULUM_DATA", "The placement data is unusable: %s." % exc,
                         "Reinstall the skill; its data/%s is missing or damaged." % PLACEMENT_FILE)
@@ -289,7 +293,7 @@ def _seed(state, cur, seeds, today):
     """Mark the concepts in `seeds` the learner has not started and that are not yet placed.
     Returns the ids marked, in canonical order."""
     chosen = [cid for cid in cur.ids()     # canonical order, so the saved state does not depend on set order
-              if cid in seeds and _untouched(store.row(state, cid))]
+              if cid in seeds and untouched(store.row(state, cid))]
     _mark(state, chosen, today, BY_PLACEMENT)
     return chosen
 
@@ -336,8 +340,10 @@ def _unplaced(row):
     return row["attempts"] <= 0 and not row["seeded"]
 
 
-def _untouched(row):
-    """_unplaced, and no lesson begun either: a subject credit leaves what the learner started alone."""
+def untouched(row):
+    """_unplaced, and no lesson begun either: a test-out's credit (a subject's, or a single
+    concept's prerequisites) leaves what the learner started alone. The quiz flow and the
+    brief read it too, so all three agree on what a pass places."""
     return _unplaced(row) and not row.get("lesson_started") and not row.get("lesson_done")
 
 

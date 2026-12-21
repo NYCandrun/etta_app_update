@@ -543,11 +543,19 @@ class CapstoneTestOut(QuizCase):
         self.assertIn("trig_001 is not a concept this test-out covers", error.message)
 
     def test_a_short_capstone_test_out_is_warned_about(self):
-        reply = self.new(cid=CAPSTONE, kind="testout", quiz=choice_quiz("T", 8, 2))
+        # Each question names the concept it tests, spread over the subject's three modules:
+        # a test-out whose questions name none, or sit in one module, draws its own warning.
+        spread = ["alg_001", "alg_006", "alg_019"]
+
+        def tagged(n):
+            return [dict(question, concept_id=spread[index % 3])
+                    for index, question in enumerate(choice_quiz("T", n, 2))]
+
+        reply = self.new(cid=CAPSTONE, kind="testout", quiz=tagged(8))
         self.assertEqual(len(reply["warnings"]), 1)
         self.assertIn("places the whole subject", reply["warnings"][0])
         quizflow.discard(self.home, self.state, START)
-        self.assertEqual(self.new(cid=CAPSTONE, kind="testout", quiz=choice_quiz("T", 10, 2))["warnings"], [])
+        self.assertEqual(self.new(cid=CAPSTONE, kind="testout", quiz=tagged(10))["warnings"], [])
 
     def test_an_ordinary_test_out_reports_what_it_credited(self):
         reply = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2))

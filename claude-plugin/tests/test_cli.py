@@ -1091,10 +1091,11 @@ class Part2Commands(CliCase):
         return chosen
 
     def completed_rows(self, ids, due="2026-12-21", last="2026-12-15"):
-        """Make `ids` quizzed and completed, with a review due on `due`."""
+        """Make `ids` quizzed and completed, with a review due on `due`. The stored mastery is
+        what the window computes, as in a real record."""
         state = self.state()
         for cid in ids:
-            store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=0.9, streak=1,
+            store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=1.0, streak=1,
                                            window=[1] * 8 + [3, 3], interval=6, due=due,
                                            last_attempt=last, last_correct=last, awards="qm"))
         store.commit(self.home, state, "test_setup", {})

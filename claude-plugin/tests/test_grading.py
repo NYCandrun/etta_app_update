@@ -172,8 +172,11 @@ class SmallNumbersAndCase(unittest.TestCase):
         self.assertEqual(mathq.compare("6.67e-11", ["6.67*10^(-11)"]) in ("correct", "uncertain"), True)
         self.assertEqual(mathq.compare("6.67*10^(-11)", ["6.67*10^(-11)"]), "correct")
 
-    def test_float_residue_still_matches_a_key_of_zero(self):
-        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "correct")
+    def test_float_residue_against_a_key_of_zero_goes_to_the_tutor(self):
+        # It used to be marked correct, by an allowance that fits a wrong small answer just
+        # as well (an electron's charge for a net force of 0), so the key no longer decides.
+        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "uncertain")
+        self.assertEqual(mathq.compare("5-5", ["0"]), "correct")
         self.assertTrue(mathq.equivalent("0.0000000001", "0"))
 
     def test_unit_prefixes_that_differ_only_in_case_go_to_the_tutor(self):
@@ -283,11 +286,17 @@ class GradingRustTests(unittest.TestCase):
 
 class MultipleChoiceTests(unittest.TestCase):
     def test_answer_forms(self):
-        for answer in ["b", "B", "(b)", "b)", "B.", " (B) ", "y", "Y", "  y  "]:
+        for answer in ["b", "B", "(b)", "b)", "B.", " (B) ", "y", "  y  "]:
             g = grading.grade_objective(mc(), answer)
             self.assertEqual(g["verdict"], "correct", answer)
             self.assertEqual(g["learner_answer"], "y", answer)
             self.assertIsNone(g["misconception"], answer)
+
+    def test_option_text_is_matched_in_its_own_letter_case(self):
+        # "Y" used to match the option "y". Case carries meaning in a symbol or a unit, so
+        # the typed text is now kept as written for the tutor to verify.
+        g = grading.grade_objective(mc(), "Y")
+        self.assertEqual((g["verdict"], g["learner_answer"], g["misconception"]), ("incorrect", "Y", None))
 
     def test_wrong_option_reports_its_text_and_misconception(self):
         for answer in ["a", "A)", "x"]:
@@ -471,10 +480,12 @@ class ApplyJudgmentTests(unittest.TestCase):
             self.assertEqual(final["score"], float(score))
             self.assertFalse(final["overridden"])
 
-    def test_free_response_score_is_clamped(self):
-        self.assertEqual(grading.apply_judgment(free(), None, {"score": 1.7})["score"], 1.0)
-        low = grading.apply_judgment(free(), None, {"score": -3})
-        self.assertEqual((low["score"], low["verdict"]), (0.0, "incorrect"))
+    def test_free_response_score_outside_0_to_1_is_refused(self):
+        # These used to be held to the range, so a 1.7 (or a percentage) became full credit.
+        for score in (1.7, -3, 10, 1.0000001, float("inf")):
+            self.assert_error("E_MISSING_JUDGMENT", free(), None, {"score": score})
+        for score in (0, 1, 0.0, 1.0):
+            self.assertEqual(grading.apply_judgment(free(), None, {"score": score})["score"], float(score))
 
     def test_free_response_needs_a_usable_score(self):
         for judgment in [None, {}, {"feedback": "nice"}, {"score": "0.8"}, {"score": None},

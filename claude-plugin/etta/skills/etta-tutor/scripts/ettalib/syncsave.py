@@ -406,9 +406,11 @@ def lost(home, retry_keys=True):
     return _read_head(home, record, WHY_LOST)
 
 
-def refused(home, first_line, now=None, state=None):
+def refused(home, first_line, now=None, state=None, closed=False, force=False):
     """`sync next --refused "<first line of the error>"`: the store refused the call in flight,
-    and nothing of that call was written. What follows depends on the kind of refusal
+    and nothing of that call was written. `closed` and `force` are what the refused save was
+    planned with (plan): a save planned afresh here is planned the same way, so a closing
+    save still closes the sitting. What follows depends on the kind of refusal
     (syncsteps.classify_refusal):
 
       another device saved first   read the head ("read_head"): settle() decides
@@ -446,7 +448,7 @@ def refused(home, first_line, now=None, state=None):
         if learned is None:
             return _cannot(home, CANNOT_TOO_LARGE, "The store refused even a single document in one call: %s." % line)
         syncstate.set_call_limit(home, learned)
-        return plan(home, state=state, now=now)
+        return plan(home, state=state, now=now, closed=closed, force=force)
     if kind == syncsteps.RATE:
         return _result(WAIT, step=syncsteps.wait_step(), plan=record["plan"], reason=syncsteps.REFUSAL_WORDS[kind])
     if kind == syncsteps.STORE_FULL:
@@ -454,10 +456,11 @@ def refused(home, first_line, now=None, state=None):
     return _cannot(home, CANNOT_NO_ACCESS, line)
 
 
-def settle(home, head_data, head_version, now=None, state=None):
+def settle(home, head_data, head_version, now=None, state=None, closed=False, force=False):
     """Decide a save from the record's head, as a read of etta/<record id>/p/head gave it
     (`head_data` the document's data and `head_version` its version; None and None when the
-    read found no head).
+    read found no head). `closed` and `force` are what the save being settled was planned with
+    (plan); a save planned afresh here is planned the same way.
 
       the head names this plan, as itself or in its chain   "confirmed" (recorded)
       the head moved past the plan's base                    "moved" (the plan is refused)
@@ -503,13 +506,13 @@ def settle(home, head_data, head_version, now=None, state=None):
                             "record's head did not change.")
         _mark_refused(home, record, (record.get("refusal") or {}).get("line") or "a version was refused",
                       fresh_slots=True)
-        return plan(home, state=state, now=now)
+        return plan(home, state=state, now=now, closed=closed, force=force)
     if why == WHY_UNKNOWN:
         if record.get("unknown_refusals", 0) >= 1:
             line = (record.get("refusal") or {}).get("line") or "no reason given"
             return _give_up(home, record, line, "The store refused the save twice: %s." % line)
         _mark_refused(home, record, (record.get("refusal") or {}).get("line") or "refused", unknown=True)
-        return plan(home, state=state, now=now)
+        return plan(home, state=state, now=now, closed=closed, force=force)
     number = _in_flight(record)
     if record.get("outcome") == syncstate.OUTCOME_UNKNOWN and number is not None and number > 0 \
             and all(call["status"] == CALL_DONE for call in record["calls"][:number]):
@@ -518,7 +521,7 @@ def settle(home, head_data, head_version, now=None, state=None):
                             "This save was tried %d times without reaching the shared record." % record["attempts"])
         return resume(home)
     _mark_refused(home, record, "the record's head shows this save did not reach it", commit_landed=False)
-    return plan(home, state=state, now=now)
+    return plan(home, state=state, now=now, closed=closed, force=force)
 
 
 def resume(home):

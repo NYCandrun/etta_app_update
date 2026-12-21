@@ -181,7 +181,8 @@ def _index(lines):
 
 def common_point(home, store_home, head=None):
     """The newest sequence number at which this folder's history and the other record's history
-    hold the identical event line, or None when they share none.
+    hold the identical event line, with no earlier number at which they hold different lines, or
+    None when there is none.
 
     `store_home` is a folder holding the other record (a whole load of the shared record, or
     another copy of this learner's folder); it may be None when `head` is given. `head` is
@@ -210,6 +211,10 @@ def find_common_point(home, store_home, head=None):
     through every following line both histories hold, when `store_home` is given. When no
     entry matches, or there is no head, the two histories are compared: the newest shared
     sequence number of this folder's history is the point.
+
+    With `store_home`, a point found either way holds only if the two histories agree at
+    every earlier number both of them hold: where they differ at one, the point falls back to
+    the newest shared number before the first difference (_before_first_difference).
     """
     if store_home is None and head is None:
         raise ValueError("find_common_point needs the other record's folder, its head, or both")
@@ -240,10 +245,29 @@ def find_common_point(home, store_home, head=None):
             if _shared(mine, other, seq):
                 found, by = seq, "history"
                 break
+    if found is not None and other is not None:
+        found, by = _before_first_difference(mine, other, found, by)
     if found is None:
         return None
     line = _first_line(mine_lines, found)
     return {"seq": found, "at": line.event.get("at"), "tip": line.tip, "by": by}
+
+
+def _before_first_difference(mine, other, found, by):
+    """The point, moved back when the two histories differ before it.
+
+    An identical line says nothing about the lines before it: an event line holds nothing that
+    ties it to the one before, so two devices that ran the same command in the same second
+    write the same line after different histories. When both histories hold an earlier number
+    with different lines, the point is the newest shared number before the first of those (or
+    there is none). An earlier point is the safe side: more is set aside, and the replay drops
+    what the record already holds."""
+    differ = [seq for seq in mine if seq < found and seq in other and not _shared(mine, other, seq)]
+    if not differ:
+        return found, by
+    first = min(differ)
+    below = [seq for seq in mine if seq < first and _shared(mine, other, seq)]
+    return (max(below), "history") if below else (None, None)
 
 
 def _shared(mine, other, seq):

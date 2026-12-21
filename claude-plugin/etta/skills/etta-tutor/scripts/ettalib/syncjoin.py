@@ -51,8 +51,9 @@ combine (both-have-work only), keep-shared or keep-folder.
                        the folder as the new head, replacing it
 
 Safety, in this order, before any file of the folder is written or removed:
-  1. exports/etta-before-link-<date>.zip, a full copy of the folder (transfer.export_zip),
-     never replacing an earlier one (-2, -3 and so on are added to the name);
+  1. exports/etta-before-link-<date>.zip, a full copy of the folder (transfer.export_zip, with
+     every file as it is on disk), never replacing an earlier one (-2, -3 and so on are added
+     to the name);
   2. the zip is read back and checked whole (transfer.check_zip);
   3. every file about to be overwritten or removed is hashed again and must be the file in
      the zip, byte for byte. A file changed since gives E_BUSY with nothing moved. A file the
@@ -666,7 +667,9 @@ def _write_copy(home, folder, stem, now):
     rel = _free_name(home, stem)
     target = _join(home, rel)
     if folder == home:
-        transfer.export_zip(home, rel, now=now)
+        # Every file as it is on disk, a damaged or stale state.json included: _cover compares
+        # the folder with this copy file by file before anything is overwritten or removed.
+        transfer.export_zip(home, rel, now=now, verbatim=True)
     else:
         transfer.export_zip(folder, target, now=now)
     return rel

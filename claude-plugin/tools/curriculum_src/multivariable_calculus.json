@@ -968,7 +968,7 @@
     {
       "id": "mvc_proj_03",
       "title": "Center of Mass of a Variable-Density Solid",
-      "description": "Compute the center of mass of a solid with non-uniform density using triple integrals in multiple coordinate systems. Compare the efficiency of Cartesian, cylindrical, and spherical approaches.",
+      "description": "Compute the center of mass of a solid of your choice with non-uniform density (for example a solid hemisphere whose density increases with height) using triple integrals in multiple coordinate systems. Compare the efficiency of Cartesian, cylindrical, and spherical approaches.",
       "required_concepts": [
         "mvc_019",
         "mvc_020",

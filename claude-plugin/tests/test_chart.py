@@ -206,6 +206,9 @@ class ParseTotalityTests(unittest.TestCase):
 
 class NumberFormatTests(unittest.TestCase):
     def test_fmt_matches_the_app(self):
+        # Except the last number case: with a tick step finer than the one decimal the app
+        # shows in exponent form, the engine writes the tick out (the app gave "1.3e+6" for
+        # 1250000 and for its neighbors 1250050 and 1249950 alike).
         cases = [(0, None, "0"), (-0.0, None, "0"), (0.125, None, "0.13"), (-0.125, None, "-0.13"),
                  (0.005, None, "0.01"), (2.5, None, "2.5"), (1.005, None, "1"), (12.345, None, "12.35"),
                  (99999.995, None, "99999.99"), (100000, None, "1.0e+5"), (125000, None, "1.3e+5"),
@@ -213,7 +216,7 @@ class NumberFormatTests(unittest.TestCase):
                  (0.00009995, None, "1.0e-4"), (1e-7, None, "1.0e-7"), (-0.004, None, "0"),
                  (0.005, 0.005, "0.005"), (0.015, 0.005, "0.015"), (0.025, 0.005, "0.025"),
                  (-0.001, 0.001, "-0.001"), (2.5, 1, "3"), (-2.5, 1, "-3"), (1.5, 0.5, "1.5"),
-                 (0.0001, 1e-7, "0.0001"), (1250000, 50, "1.3e+6"), (math.inf, None, ""), (math.nan, None, "")]
+                 (0.0001, 1e-7, "0.0001"), (1250000, 50, "1250000"), (math.inf, None, ""), (math.nan, None, "")]
         for value, step, expected in cases:
             with self.subTest(value=value, step=step):
                 self.assertEqual(chart._fmt(value, step), expected)

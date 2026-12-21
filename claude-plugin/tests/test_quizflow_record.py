@@ -298,9 +298,16 @@ class Judgments(QuizCase):
         self.assertEqual(self.row()["window"][7], 1)
         self.assertEqual(self.row()["mistakes"], [])
 
-    def test_free_response_scores_are_clamped(self):
-        reply = self.record_with(answers_for(self.quiz), {"q8": {"score": 7}})
-        self.assertEqual(reply["score"]["percent"], 100)
+    def test_a_free_response_score_outside_0_to_1_is_refused(self):
+        # It used to be held to 1, so a count of rubric points or a percentage was full credit.
+        self.submit(answers_for(self.quiz))
+        before = self.saved()
+        error = self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, {"judgments": {"q8": {"score": 7}}})
+        self.assertIn("q8", error.message)
+        self.assertIn("outside 0 to 1", error.message)
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(self.events("quiz_record"), [])
+        self.assertEqual(self.record({"judgments": {"q8": {"score": 1}}})["score"]["percent"], 100)
 
     def test_pattern_falls_back_to_the_options_misconception(self):
         reply = self.record_with(answers_for(self.quiz, wrong=("q1", "q2")),

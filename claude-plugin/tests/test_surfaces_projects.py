@@ -437,9 +437,17 @@ class CorrectionsAndNextStepsTest(RecordCase):
         out = self.record(next_steps=steps)
         self.assertIn("%d. step %d" % (projects.NEXT_STEPS_MAX, projects.NEXT_STEPS_MAX), self.feedback(out))
 
-    def test_long_corrections_are_clipped_and_capped(self):
+    def test_long_corrections_are_clipped_and_more_than_the_limit_refused(self):
+        # More corrections than a result may carry were once cut without a word; now the result is
+        # refused, as too many next steps are, so the saved feedback never holds less than was said.
         fixes = [{"where": "w" * 600, "wrong": "x" * 600, "right": "y"} for _ in range(projects.LIST_MAX_ITEMS + 3)]
-        text = self.feedback(self.record(corrections=fixes))
+        with self.assertRaises(EttaError) as caught:
+            self.record(corrections=fixes)
+        self.assertEqual(caught.exception.code, "E_BAD_RESULT")
+        self.assertIn("corrections has %d entries; give at most %d"
+                      % (projects.LIST_MAX_ITEMS + 3, projects.LIST_MAX_ITEMS), caught.exception.message)
+        self.assertFalse(os.path.exists(self.path("projects", PID)))
+        text = self.feedback(self.record(corrections=fixes[:projects.LIST_MAX_ITEMS]))
         self.assertEqual(text.count("; it should be y"), projects.LIST_MAX_ITEMS)
         self.assertNotIn("x" * projects.LINE_MAX_CHARS, text)
 

@@ -31,7 +31,7 @@ The engine draws a self-contained SVG into the learner's folder and returns `pat
 Rules:
 
 - Function plot: `funcs` is a list of `{"expr", "label"}`. `domain` is `[xmin, xmax]` (default -10 to 10). `range` is `[ymin, ymax]`; leave it out to fit automatically, set it when an asymptote would flatten the interesting part.
-- Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories"` for the x labels; text or numbers (`[2019, 2020, 2021]`) both work.
+- Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories"` for the x labels; text or numbers (`[2019, 2020, 2021]`) both work. Bars are placed in the order given, not by x: give every series one point per bar in the same order (a series may leave out bars only at the end). Without `categories`, a series whose x differs from the bar's label is reported in a warning (in a quiz figure, an error), because its value would stand under the wrong label; fix the spec and draw again.
 - Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colors or styles; series are told apart by color and by dash or marker.
 - Keep it small: a few series, a clear title, labeled axes with units for physics.
 - Use only the keys above. An unknown key (a misspelled `xlabel`, a `color`) is named in a warning with the keys that are known, because it was ignored and the picture may not be what you meant; in a quiz figure it is an error.

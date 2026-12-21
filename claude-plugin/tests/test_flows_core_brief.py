@@ -515,7 +515,7 @@ class PlanTests(LearnerWithHistory):
         self.assertEqual(plan["mix"], {"at_level": 3, "above": 2, "below": 1, "transfer": 2})
         self.assertEqual(plan["difficulty"], [2, 3], "a test-out is never pitched at beginner level")
         # trig_001 is the one prerequisite never started and not placed
-        self.assertIn("A pass (80% or more) also marks 1 unstarted prerequisites as placed, unverified.",
+        self.assertIn("A pass (80% or more) also marks 1 unstarted prerequisite as placed, unverified.",
                       plan["notes"])
 
     def test_testout_on_an_attempted_concept_is_flagged(self):
@@ -725,7 +725,7 @@ class FreshLearnerTests(HomeCase):
         state = self.new_state()
         got = brief.build(state, self.cur, "alg_002", "testout", TODAY)
         self.assertEqual(got["learner"]["blocked_by"], ["Real Numbers"])
-        self.assertIn("A pass (80% or more) also marks 1 unstarted prerequisites as placed, unverified.",
+        self.assertIn("A pass (80% or more) also marks 1 unstarted prerequisite as placed, unverified.",
                       got["plan"]["notes"])
 
     def test_every_concept_and_purpose_gives_a_small_brief(self):

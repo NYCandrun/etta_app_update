@@ -240,8 +240,12 @@ def judgments_for(quiz, wrong=(), blank=()):
 
 
 def completed_row(**changes):
-    """A concept row that is quizzed and comfortably completed, last quizzed yesterday."""
-    row = {"attempts": 2, "mastery": 0.9, "window": [1] * 8 + [3, 3], "ease": 2.5, "interval": 6,
+    """A concept row that is quizzed and comfortably completed, last quizzed yesterday.
+
+    The stored mastery is what the window computes (ten right answers, two of them in a new
+    setting: 1.0), as it is in a real record. A test of a concept near the gate passes its
+    own `window` and the `mastery` that window gives."""
+    row = {"attempts": 2, "mastery": 1.0, "window": [1] * 8 + [3, 3], "ease": 2.5, "interval": 6,
            "streak": 2, "due": day(5), "last_attempt": day(-1), "last_correct": day(-1), "awards": "qm"}
     row.update(changes)
     return row

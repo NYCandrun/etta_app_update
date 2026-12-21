@@ -772,7 +772,7 @@
     {
       "id": "trig_proj_01",
       "title": "Mapping a Terrain with Triangulation",
-      "description": "Use the law of sines and cosines to determine distances and positions of landmarks from two observation points. Create a scaled map from angle and distance measurements.",
+      "description": "Choose two observation points a measured distance apart and at least three landmarks, and measure the angle to each landmark from both points (outdoors with a compass, or on a printed map with a protractor; realistic values of your own will also do). Use the law of sines and the law of cosines to determine the distance to each landmark and the distances between the landmarks, find the area of the triangle that three of them form, and create a scaled map from your angle and distance measurements.",
       "required_concepts": [
         "trig_022",
         "trig_023",
@@ -787,7 +787,7 @@
     {
       "id": "trig_proj_02",
       "title": "Modeling Daylight Hours with Sinusoidal Functions",
-      "description": "Using real day-length data for a chosen latitude, fit a sinusoidal model of hours of daylight against day of the year. Use the model to predict day length on given dates and to find the dates on which day length crosses a chosen threshold (for example 14 hours), and compare the model with the equinox and solstice data.",
+      "description": "Using real day-length data that you look up for a place of your choice (for example a table of sunrise and sunset times for a city, one day every week or two), fit a sinusoidal model of hours of daylight against day of the year. Use the model to predict day length on dates you choose and to find the dates on which day length crosses a chosen threshold (for example 14 hours), and compare the model with the equinox and solstice data.",
       "required_concepts": [
         "trig_012",
         "trig_014",

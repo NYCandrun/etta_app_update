@@ -152,8 +152,8 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   stays:
   - every quiz needs fresh questions (`E_STALE_QUIZ`). The guard now also refuses questions from any
     quiz on the concept recorded on the learner's local today, not only from the last quiz and the last
-    test-out, since a learner may take several in a day (`store.quiz_ids_on` lists that day's quiz
-    records). On a later day only the last quiz counts, as before;
+    test-out, since a learner may take several in a day (`store.quiz_ids_on` lists the quizzes
+    recorded that day, including one opened on an earlier day and recorded after midnight). On a later day only the last quiz counts, as before;
   - the same-day guard: a second quiz on one day never pushes the review out, a second pass that day
     does not add to the pass streak, and a concept completed on a same-day retry still comes back the
     next day;
@@ -204,6 +204,20 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   1074, 2707, 660 and 1426). Taking the milestone still gives that learner a three-sitting wait at 15
   minutes four days a week, under either rule; the shipped simulation, whose learner does not take the
   milestone, keeps every promise. The milestone stays optional and never displaces new material.
+- (after the outside audit) A milestone that leaves a concept under the gate: the milestone's answers
+  count toward mastery (3.4), so on a concept that was only just complete they can leave mastery under
+  `GATE`. The concept is then no longer complete and whatever rests on it and is not yet begun locks
+  again. Under the halving rule alone it stayed away for half its interval (15 days for a concept on a
+  30-day interval) with those topics locked all that time. So the rule every other quiz follows applies
+  here too, above the two milestone rules: while mastery is under the gate the concept comes back the
+  next day, with its interval at `INTERVAL_MIN` (`quizflow._update_concept`, after
+  `_milestone_schedule`). It holds whatever the two answers were: rarely, two right answers push two
+  older right answers in a new setting out of the window and lower mastery. A concept that stays
+  complete after a slip keeps the halved interval, as before. `say` says the concept is no longer
+  complete, with its mastery ("Needs another look: X (1 of 2; no longer complete: mastery 75%, under
+  the 80% it needs; back tomorrow)", or "Answered right, but no longer complete: X (...)"), and names
+  the topics that wait again. Not measured with the probe learner above: the rule touches only a
+  concept the milestone takes under the gate.
 
 ### 2.3 Session building
 Minutes: review `REVIEW_MINUTES`; review with `refresh` true (last quiz on it was not a pass)
@@ -354,7 +368,10 @@ against `CHECKS_PER_SESSION`, so it is a daily limit. A new concept is never off
 check: when the check and the concept do not both fit, the check comes alone (`"alone": true`, its
 reason naming the concept that follows at the next sitting), counted with the reviews, and the concept
 waits; when today's check is used, the concept waits for the next day. A lesson begun before its check
-(a `continue` item) gets the check immediately before it.
+(a `continue` item) gets the check immediately before it. (after the outside audit) When today's check
+is already used on another concept, the begun lesson still keeps its slot, as it does in every mode,
+and its `why` says so: "lesson already started; P is placed and not yet checked, and today's check is
+used: give a quick spoken check first". The check by quiz comes before it at the next day's sitting.
 
 ## 3. Quiz flow, grading
 
@@ -364,6 +381,7 @@ waits; when today's check is used, the concept waits for the next day. A lesson 
 "gate": {"cleared": bool, "newly": bool, "mastery": x, "why": "one short sentence when not cleared"},
 "retry": {"available": bool, "needs_transfer": bool, "n": 4}     # available when the concept is not completed and today's retry is unused
 "credited": {"n": 147, "by_domain": {...}}                       # test-out only: what was placed as unverified
+"taken_back": {"n": 60, "kept": 0}                               # amend only: a passed test-out corrected into a fail (3.5)
 "projects_unlocked": [{"id","title"}], "badges": [...], "removed": ["pending/quiz.json"]
 ```
 `say` must be true to the gate: a pass that does not complete the concept offers the short retry now or
@@ -388,6 +406,13 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
 - `quizflow.plan(home, state, cur, kind, now) -> dict`: the engine chooses the concepts.
   mixed: today's selected plain reviews, at most `MIXED_MAX_CONCEPTS`, needs at least `MIXED_MIN_DUE`
   (`E_NOT_ENOUGH_DUE` otherwise); `MIXED_QUESTIONS_PER_CONCEPT` questions each.
+  (after the outside audit) `plan` reads the plan for the daily goal, but the tutor may have offered the
+  sheet from `session --minutes N` or `session --domain D`, whose time for reviews differs. So when the
+  daily plan selects fewer than `MIXED_MIN_DUE`, the sheet is made of the plain reviews due today in
+  plan order (`session.plain_due`), at most `MIXED_MAX_CONCEPTS`. The plain reviews of any plan for
+  today are a leading part of that list, so a sheet that `session` offered is never refused;
+  `E_NOT_ENOUGH_DUE` now means that fewer than `MIXED_MIN_DUE` plain reviews are due today at all, and
+  its message gives that number.
   milestone: needs `MILESTONE_MIN_COMPLETED` completed-and-attempted concepts and no milestone in the
   last `MILESTONE_EVERY_DAYS` days (`E_MILESTONE_NOT_DUE`); picks at most `MILESTONE_MAX_CONCEPTS`:
   the oldest-reviewed concept of every subject touched, then the oldest-reviewed overall;
@@ -405,6 +430,8 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   (final) A mixed share passes with one slip on 3 or more questions, and a milestone slip halves the
   interval, never below `INTERVAL_MIN` (both in 2.2). A milestone needs `MILESTONE_MIN_COMPLETED` concepts
   completed by a quiz: placed concepts do not count.
+  (after the outside audit) A milestone that leaves a concept's mastery under the gate brings it back
+  the next day, and `say` says that it is no longer complete (2.2).
   The stored quiz record keeps every touched concept's before/after row so `amend` works.
 - ~~Under the `exact` profile both kinds are refused (`E_NOT_IN_PROFILE`).~~
 - (final) The stored plan never vanishes silently: `quiz status` reports it (`pending: true`,
@@ -443,6 +470,24 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   quantum-statistics concepts and the capstone itself wait for quantum mechanics: the test-out brief
   lists them under `plan.leave_out` ("Ask nothing about ..."), a pass records `left_for_later` on the
   quiz, the capstone row is not credited or scheduled, and `say` tells the learner what waits and why.
+- (after the outside audit) One rule for the test-out trace. Every test-out that does not become a quiz on its concept
+  (a failed one, and a pass on a capstone left for later) keeps `"testouts"`, `last_testout` and
+  `quiz_ids` on the row (`quizflow._note_testout_sat`), so the daily limit and the fresh-questions check
+  see it. `quiz record` refuses a quiz named by the row's `last_quiz` or its `last_testout`
+  (`E_ALREADY_RECORDED`), the same two fields `quiz discard` reads for a leftover copy. `quiz amend`
+  takes a test-out that left the row unquizzed only while it is the row's `last_testout` (or the row
+  has none, from before the trace was kept): an older one is `E_AMEND_TOO_LATE`.
+- (after the outside audit) Unstarted means the same everywhere: no attempts, not placed and no lesson begun
+  (`placement.untouched`), for a single concept's test-out and its brief as for a subject credit. A
+  prerequisite whose lesson has begun stays in progress.
+- (after the outside audit) A pass taken back. When `quiz amend` (basis `repeat`) brings a passed test-out under the
+  passing score, `quizflow._take_back_placements` undoes what the pass did beyond its own row: every row
+  with `seeded_by` equal to the quiz id and no attempts goes back to not placed (one quizzed since keeps
+  its own result); the quiz record drops `seeded`, `credited`, `subject_credit`, `left_for_later` and
+  `quality`; an onboarding record this test-out finished stays complete with `"seeded": 0`; and the
+  concept's row gives up `last_quiz` and keeps the sitting as a failed test-out. The reply carries
+  `"taken_back": {"n", "kept"}` and `say` names the count. XP and badges stay, as after any amendment.
+  A later correction that makes it a pass again places and counts afresh.
 
 ### 3.6 Checking placed concepts (added after review of an outside design note)
 Placement and subject test-outs credit many concepts from a few answers. Part 1 marks them
@@ -470,11 +515,58 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   the `continue` item. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
   `after_check` (`session.failed_check`), priced at `RELEARN_MINUTES`: a first lesson from the check's
   mistakes.
+  (after the outside audit) The day of a concept's check is kept on its row as `checked_on` (a date;
+  one of the quiz flow's `TRACKING_FIELDS`, so an amendment puts it back). The plan and the brief read
+  it through `session.checked_on(row, day)`, which falls back to `recent` for a row written before the
+  field existed. Before, the daily limit was read from `recent` alone, which keeps
+  `RECENT_QUIZZES_KEPT` quizzes, so three more quizzes on the checked concept the same day brought a
+  second check. When the begun lesson goes without its check because today's is used, the plan says so
+  (2.3).
 - Brief for a `check`: purpose "check", the concept's objectives and error patterns, the concept it
   unlocks, and the instruction to ask without teaching first (it is a measurement).
 - Dashboard and `status`: "placed, not yet checked" count next to completed; per-subject counts.
 - Owners: quiz flow (kind, record, say), engine (session item; the integrator adds it if the engine
   stage had finished before this section was written), flows (brief), dashboard.
+
+### 3.7 Quiz files, repeated questions and long answers (added after the outside audit)
+- A quiz's own mistakes are taken off a row by count, not by matching entries. When an amendment puts a
+  row back as it stood before the quiz (`quizflow._restore`, `_restore_mistakes_of`), its mistakes
+  become the row's mistakes now less, pattern by pattern, what the quiz put there: the times seen in
+  the quiz record's `after` copy less the times seen in its `before` copy (`_without_the_quiz`). So a
+  pattern a project review or a later quiz saw again since is counted once, not twice, and a sighting
+  that a relabel of an earlier quiz moved away since does not come back. A relabel moves the mistake
+  in that `after` copy as it does on the row (`_move_in_record`), so a later amendment still finds it.
+- The files of a recorded quiz: the report (`.md`) is written first and the record (`.json`) last
+  (`_save_files`). The record is what says a question was amended or relabeled, so whichever write
+  fails, the record on file is still the earlier one and the repeated command writes both again.
+- An amendment or relabel is saved (history, then state) before its files are written. If that write
+  fails, the same command sent again finishes the file step instead of grading again: `amend` looks in
+  this folder's own history, from the quiz's date on, for a `quiz_amend` or `quiz_relabel` event of the
+  quiz that names a question the record file does not show (`_owed_files`; an amendment's event names
+  every question amended so far, so only the newest counts). The amendment is then worked out again from
+  the state as it stood just before that event (`store.state_before`, rebuilt from the history) at the
+  event's own time, the record and report are written, nothing is committed, and the reply is the one
+  the change earned plus `"saved_earlier": <the event's time>`. A relabel is finished the same way
+  without touching the row. Any other change to that quiz, or the same questions with another result,
+  is refused first (`E_BAD_AMEND`, naming the change to send again). When the history in the folder
+  does not reach back far enough to rebuild that state (a working copy that holds part of it), the
+  amendment is graded and saved again, as it always was.
+- `doctor` lists every recorded quiz whose record file is behind the history in that way under
+  `home.quiz_files_behind` (`count`, `quizzes`: quiz id, questions, change, saved_at; `note`) and is then
+  not healthy. A quiz whose record file is not in the folder is skipped: a working copy holds only the
+  quiz records it needs.
+- `quiz new` refuses (`E_BAD_QUIZ`) a quiz in which two questions are word for word the same
+  (`quizschema.question_fingerprints`: prompt, options, accepted answers, figure), naming both. Only the
+  exact fingerprint is used; two questions of one quiz may share their numbers. Inside a replay
+  (`store.replaying()`) the repeat is a warning, so a quiz an earlier engine accepted and recorded is
+  still carried.
+- A test-out on a subject's capstone draws a warning, never a refusal, when questions name no
+  `concept_id`, or when the named concepts sit in fewer than `CAPSTONE_TESTOUT_MODULE_SHARE` (half) of
+  the modules the questions could reach (the modules the brief lists, or one a question when there are
+  fewer questions than modules).
+- An answer longer than `ANSWER_MAX_CHARS` is refused by `quiz save` and `quiz submit`
+  (`E_BAD_ANSWERS`: the question, its length and the limit), never cut; nothing is written. The limit
+  itself is unchanged.
 
 ## 4. Gamification, projects
 - `xp.by_day`: `{date: amount}` for the last `XP_DAYS_KEPT` days, maintained by `gamify.award`.
@@ -491,7 +583,12 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
 - Projects: the result accepts optional `"next_steps"` (at most 3 strings) and `"corrections"`
   (`[{"where","wrong","right"}]`), both written to the feedback file; each project keeps
   `"submissions": [{"date","score","status","headline"}]` (newest first, `SUBMISSIONS_KEPT`), the
-  headline being the first strength. `projects.unlocked_by(state_before, state_after, ...)` or an
+  headline being the first strength. Later corrections: `strengths`, `improvements`, `corrections` and
+  `files` take at most `LIST_MAX_ITEMS` (12) entries each and a longer list is refused with
+  `E_BAD_RESULT`, never cut; every review's files get a name no earlier review of the project has
+  (`feedback-<date>.md`, then `feedback-<date>-<n>.md`); and where a brief speaks of supplied or given
+  data or formulas, the tutor generates, checks and saves them in the project folder (`GIVEN.md` and
+  `given-<name>.csv`; `references/extras.md`). `projects.unlocked_by(state_before, state_after, ...)` or an
   equivalent lets quiz record report `projects_unlocked`.
 
 ## 5. Dashboard

@@ -1368,7 +1368,7 @@
     {
       "id": "alg_proj_04",
       "title": "Projectile Motion Investigation",
-      "description": "A ball is launched from a height of h₀ meters with an upward speed of v₀ meters per second while moving horizontally at a constant u meters per second, so its height after t seconds is h(t) = −4.9t² + v₀t + h₀. For given h₀, v₀ and u, find the maximum height and when it occurs, the time of flight, and the horizontal distance traveled (u times the time of flight). Present a graph of h(t) annotated with these features and interpret each one in context.",
+      "description": "A ball is launched from a height of h₀ meters with an upward speed of v₀ meters per second while moving horizontally at a constant u meters per second, so its height after t seconds is h(t) = −4.9t² + v₀t + h₀. Take h₀ = 2, v₀ = 14.7 and u = 6, or choose launch values of your own and state them. Find the maximum height and when it occurs, the time of flight, and the horizontal distance traveled (u times the time of flight). Present a graph of h(t) annotated with these features and interpret each one in context.",
       "required_concepts": [
         "alg_050",
         "alg_051",

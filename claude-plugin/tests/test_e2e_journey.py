@@ -899,10 +899,11 @@ class Journey(unittest.TestCase):
 
         # Eight of ten: q8 is a free response that earns half credit, q10 a transfer
         # question missed with a slip the key can name. q5 is answered with the
-        # option's text, q2/q3/q4 in the other spellings a learner uses for a letter.
+        # option's text (in its own letter case: another case is not matched, and goes
+        # to the tutor to verify), q2/q3/q4 in the other spellings a learner uses for a letter.
         quiz = first_quiz()
         answers = answers_to(quiz, wrong=("q10",), override={
-            "q2": "B.", "q3": "b)", "q4": "(b)", "q5": "No Solution", "q7": " -3.0 ", "q8": TRICKY})
+            "q2": "B.", "q3": "b)", "q4": "(b)", "q5": "no solution", "q7": " -3.0 ", "q8": TRICKY})
         self.fails("E_BAD_QUIZ", "quiz", "new", cid, "--kind", "standard",
                    "--file", self.write("standard.json", quiz[:8]))
         # A quiz opened by mistake can be discarded before any answer is in.

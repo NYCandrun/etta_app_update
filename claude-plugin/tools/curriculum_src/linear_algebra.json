@@ -798,7 +798,7 @@
     {
       "id": "linalg_proj_01",
       "title": "Image Compression with the SVD",
-      "description": "Represent a small grayscale image (for example 32×32 pixels, exported as a table of brightness values) as a matrix, compute its SVD with a matrix calculator or an optional short script, and rebuild the image in a spreadsheet from rank-k approximations for several values of k. Analyze the trade-off between compression ratio and image quality.",
+      "description": "Represent a small grayscale image (for example 32×32 pixels, as a table of brightness values: export one from a picture of your own, or fill one in by hand in a spreadsheet) as a matrix, compute its SVD with a matrix calculator or an optional short script, and rebuild the image in a spreadsheet from rank-k approximations for several values of k. Analyze the trade-off between compression ratio and image quality.",
       "required_concepts": [
         "linalg_024",
         "linalg_025"
@@ -826,7 +826,7 @@
     {
       "id": "linalg_proj_03",
       "title": "Polynomial Curve Fitting with Least Squares",
-      "description": "Given 20 to 30 noisy data points, fit polynomials of increasing degree by least squares. Solve each fit twice, through the normal equations AᵀAx̂ = Aᵀb and through a QR factorization A = QR (a spreadsheet's matrix functions handle the normal equations; for QR and the singular values use a matrix calculator or an optional short script), and compare the coefficients and residuals of the two methods as the degree grows. Explain their growing disagreement with the condition numbers of the Vandermonde matrix A and of AᵀA, using cond(AᵀA) = cond(A)², and use residual analysis to discuss overfitting versus underfitting.",
+      "description": "Given 20 to 30 simulated noisy data points (x, y), fit polynomials of increasing degree by least squares. Solve each fit twice, through the normal equations AᵀAx̂ = Aᵀb and through a QR factorization A = QR (a spreadsheet's matrix functions handle the normal equations; for QR and the singular values use a matrix calculator or an optional short script), and compare the coefficients and residuals of the two methods as the degree grows. Explain their growing disagreement with the condition numbers of the Vandermonde matrix A and of AᵀA, using cond(AᵀA) = cond(A)², and use residual analysis to discuss overfitting versus underfitting.",
       "required_concepts": [
         "linalg_021",
         "linalg_020",

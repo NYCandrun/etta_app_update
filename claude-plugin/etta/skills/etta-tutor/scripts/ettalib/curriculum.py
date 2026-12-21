@@ -167,14 +167,26 @@ def check(index, domain_files):
             if pid in project_ids:
                 problems.append("duplicate project id: %s" % pid)
             project_ids.add(pid)
+            # .get: a project may lack the field altogether, and that is reported like an empty one.
+            for field in ("title", "description"):
+                if not _is_text(project.get(field)):
+                    problems.append("%s: %s is empty" % (pid, field))
+            if not _is_text_list(project.get("learning_objectives")):
+                problems.append("%s: learning_objectives is empty" % pid)
             if not project["required_concepts"]:
                 problems.append("%s: project requires no concepts" % pid)
             for cid in project["required_concepts"]:
                 if cid not in concepts:
                     problems.append("%s: required concept %s does not exist" % (pid, cid))
 
-    if index != build_index(domain_files):
+    fresh = build_index(domain_files)
+    if index != fresh:
         problems.append("index.json does not match the domain files; "
+                        "rebuild it with tools/build_curriculum.py")
+    elif any(list(index[part]) != list(fresh[part]) for part in ("concepts", "projects")):
+        # Equal dictionaries may still list their keys in another order, and the order of the
+        # index is the order of the course (Curriculum.position, the session plan).
+        problems.append("index.json lists its concepts or projects in another order than the domain files; "
                         "rebuild it with tools/build_curriculum.py")
     return problems
 

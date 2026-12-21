@@ -1487,7 +1487,7 @@
     {
       "id": "astro_proj_01",
       "title": "Building an HR Diagram from Stellar Data",
-      "description": "Using a catalog of stellar magnitudes, colors, and parallaxes in a spreadsheet, correct for interstellar extinction and reddening and construct an HR diagram. Identify the main sequence, giant branch, and white dwarf sequence. Then estimate the age of an open cluster by overlaying tabulated isochrones on its color-magnitude diagram and matching the main-sequence turnoff.",
+      "description": "Using a supplied catalog of stellar magnitudes, colors, and parallaxes in a spreadsheet, with the supplied extinction, reddening and color-temperature relation, correct for interstellar extinction and reddening and construct an HR diagram. Identify the main sequence, giant branch, and white dwarf sequence. Then estimate the age of an open cluster from a supplied table of its stars' colors and magnitudes, by overlaying supplied tabulated isochrones on its color-magnitude diagram and matching the main-sequence turnoff.",
       "required_concepts": [
         "astro_003",
         "astro_005",
@@ -1541,7 +1541,7 @@
     {
       "id": "astro_proj_04",
       "title": "Extracting Cosmological Parameters from the CMB Power Spectrum",
-      "description": "Analyze a simplified CMB angular power spectrum in a spreadsheet and identify the positions and heights of its acoustic peaks. From a supplied sound horizon at decoupling (z ≈ 1100) and the angular-diameter distance of a flat ΛCDM model, predict the acoustic angular scale and compare it with the spacing of the peaks. Then use supplied approximate scaling relations to estimate the baryon density from the odd-to-even peak heights and the spatial curvature from the first-peak position.",
+      "description": "Analyze a supplied, simplified CMB angular power spectrum (a table of power against multipole) in a spreadsheet and identify the positions and heights of its acoustic peaks. From a supplied sound horizon at decoupling (z ≈ 1100) and the angular-diameter distance of a flat ΛCDM model, predict the acoustic angular scale and compare it with the spacing of the peaks. Then use supplied approximate scaling relations to estimate the baryon density from the odd-to-even peak heights and the spatial curvature from the first-peak position.",
       "required_concepts": [
         "astro_035",
         "astro_038",
@@ -1557,7 +1557,7 @@
     {
       "id": "astro_proj_05",
       "title": "Weighing Jupiter from Its Moons",
-      "description": "From a table of the periods and greatest angular elongations of Io, Europa, Ganymede, and Callisto, with their measurement uncertainties, and the Earth-Jupiter distance on those dates, compute each moon's orbital radius with its error. Fit Kepler's third law, a³ against P², by weighted least squares in a spreadsheet, and report Jupiter's mass with its uncertainty compared with the accepted value.",
+      "description": "From a supplied table of the periods and greatest angular elongations of Io, Europa, Ganymede, and Callisto, with their measurement uncertainties, and the Earth-Jupiter distance on those dates, compute each moon's orbital radius with its error. Fit Kepler's third law, a³ against P², by weighted least squares in a spreadsheet, and report Jupiter's mass with its uncertainty compared with the accepted value.",
       "required_concepts": [
         "mech_025",
         "astro_048",
@@ -1572,7 +1572,7 @@
     {
       "id": "astro_proj_06",
       "title": "The Distance to Andromeda by Two Methods",
-      "description": "Find the periods and mean apparent magnitudes of Cepheids in M31 from supplied light curves and convert them to a distance with a calibrated period-luminosity relation. Independently, locate the tip of the red giant branch in a supplied I-band luminosity function of M31 halo stars and convert it to a distance with the tip's known absolute magnitude. Correct both for extinction and decide whether the two distances agree within their uncertainties.",
+      "description": "Find the periods and mean apparent magnitudes of Cepheids in M31 from supplied light curves and convert them to a distance with the supplied calibrated period-luminosity relation. Independently, locate the tip of the red giant branch in a supplied I-band luminosity function of M31 halo stars and convert it to a distance with the tip's supplied absolute magnitude. Correct both for the supplied extinction and decide whether the two distances agree within their uncertainties.",
       "required_concepts": [
         "astro_003",
         "astro_018",
@@ -1589,7 +1589,7 @@
     {
       "id": "astro_proj_07",
       "title": "Fitting a Galaxy Rotation Curve for Its Dark Matter Halo",
-      "description": "Take a 21-cm rotation curve of a nearby spiral galaxy (radius, velocity, and uncertainty) and the velocity contribution of its stellar and gas disk. Fit a disk-plus-halo model, v² = v_disk² + v_halo², using a supplied pseudo-isothermal halo formula, by computing chi-squared over a grid of halo core radius and density in a spreadsheet. Report the best-fit halo and the dark matter fraction of the mass inside the last measured radius.",
+      "description": "Take the supplied 21-cm rotation curve of a nearby spiral galaxy (radius, velocity, and uncertainty) and the supplied velocity contribution of its stellar and gas disk. Fit a disk-plus-halo model, v² = v_disk² + v_halo², using a supplied pseudo-isothermal halo formula, by computing chi-squared over a grid of halo core radius and density in a spreadsheet. Report the best-fit halo and the dark matter fraction of the mass inside the last measured radius.",
       "required_concepts": [
         "astro_024",
         "astro_026",
@@ -1605,7 +1605,7 @@
     {
       "id": "astro_proj_08",
       "title": "Characterizing an Exoplanet from Radial-Velocity and Transit Data",
-      "description": "Fit a sinusoid (circular orbit) to radial-velocity measurements of a transiting planet's host star by chi-squared to find the orbital period and velocity semi-amplitude, and measure the transit depth from its light curve. With the star's mass and radius given, and the orbit seen nearly edge-on because the planet transits, compute the planet's true mass, radius, and mean density, and decide whether it is rocky, an ice giant, or a gas giant by comparing it with Earth, Neptune, and Jupiter.",
+      "description": "Fit a sinusoid (circular orbit) to supplied radial-velocity measurements of a transiting planet's host star by chi-squared to find the orbital period and velocity semi-amplitude, and measure the transit depth from the supplied light curve. With the star's mass and radius supplied, and the orbit seen nearly edge-on because the planet transits, compute the planet's true mass, radius, and mean density, and decide whether it is rocky, an ice giant, or a gas giant by comparing it with Earth, Neptune, and Jupiter.",
       "required_concepts": [
         "astro_010",
         "astro_044",
@@ -1620,7 +1620,7 @@
     {
       "id": "astro_proj_09",
       "title": "Testing General Relativity with the Binary Pulsar",
-      "description": "The Hulse-Taylor binary pulsar's orbit shrinks as it radiates gravitational waves. From its orbital period, eccentricity, and the two neutron-star masses, compute the predicted rate of orbital period decay with the supplied quadrupole (Peters-Mathews) formula. Then fit a parabola to a table of the cumulative shift in periastron time over three decades by weighted least squares, extract the observed decay rate with its uncertainty, and report the ratio of observed to predicted decay.",
+      "description": "The Hulse-Taylor binary pulsar's orbit shrinks as it radiates gravitational waves. From its supplied orbital period, eccentricity, and two neutron-star masses, compute the predicted rate of orbital period decay with the supplied quadrupole (Peters-Mathews) formula. Then fit a parabola to a supplied table of the cumulative shift in periastron time over three decades by weighted least squares, extract the observed decay rate with its uncertainty, and report the ratio of observed to predicted decay.",
       "required_concepts": [
         "mech_025",
         "astro_021",

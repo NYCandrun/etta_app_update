@@ -18,6 +18,14 @@ order: state.json, state.json.bak, the newest backup, the history. Whatever it
 starts from, `load` then replays any history events newer than the snapshot,
 which heals a crash that happened between the two writes.
 
+One save at a time: for the length of a save, `commit` holds the lock file
+.etta-lock in the folder (made with exclusive create, removed when the save ends),
+so two commands cannot both find that nobody else has saved and then both write.
+A command that finds the lock held waits a moment and is then refused (E_BUSY)
+with nothing written. A lock left behind by a command that died is removed once
+it is a minute old, and a folder where the lock file cannot be made at all is
+saved to without one, so a learner is never locked out.
+
 When the skill ships a different curriculum than the one the state was last
 saved with, `load` keeps every concept row (ids it does not know included) and
 marks the state; the next save records a "curriculum_upgrade" event first. A
@@ -46,9 +54,10 @@ import hashlib
 import json
 import os
 import re
+import time
 import unicodedata
 import zlib
-from datetime import timezone
+from datetime import timedelta, timezone
 
 from . import clock, constants
 from .errors import EttaError
@@ -68,6 +77,16 @@ SLUG_MAX_CHARS = 60
 # load() replays events newer than the snapshot from the newest day files, plus
 # any day file changed after the snapshot was written.
 TAIL_SCAN_DAY_FILES = 3
+# The file a save holds while it checks that no other command has saved and then writes
+# (see _save_lock). A name starting with ".etta-" is never carried or exported (partkeys).
+LOCK_FILE = ".etta-lock"
+LOCK_WAIT_SECONDS = 2.0          # how long a save waits for another command's save to finish
+LOCK_RETRY_SECONDS = 0.02        # how often it looks again while it waits
+LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command that died
+# quiz_ids_on: how many days before the day it is recorded a quiz may have been opened.
+# An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one more day is allowed for
+# answers that were submitted and judged later.
+QUIZ_LOOKBACK_DAYS = 3
 
 # The two settings that are words rather than numbers (numbers live in constants.py).
 QUIZ_STYLE_DEFAULT = "sheet"
@@ -191,7 +210,9 @@ def _candidate_folders(root):
 
 def is_home(folder):
     """Does this folder hold an Etta record? Its etta.json marker says so, or, when the
-    marker went missing, a state.json whose checksum is good (load() then restores the marker)."""
+    marker went missing, any copy of the record load() can recover from: state.json or
+    state.json.bak with a good checksum, a daily backup, or a history that reaches back to
+    a starting point (load() then restores the marker)."""
     return _is_home(folder)
 
 
@@ -205,12 +226,30 @@ def _is_home(folder):
 
 
 def _record_without_marker(folder):
-    """The intact snapshot of a folder whose marker is missing (state.json, else its .bak), or None."""
-    for rel in (STATE_FILE, BAK_FILE):
+    """The record of a folder whose marker is missing, as its best surviving copy tells it, or None.
+
+    The one rule for what counts as a record without its marker. It reads the copies load()
+    recovers from, in load()'s order: state.json, state.json.bak, the daily backups (newest
+    first), then the history itself. init_home refuses a folder in which this finds anything
+    and load() opens it, so the two never disagree about the same folder.
+    """
+    for rel in [STATE_FILE, BAK_FILE] + _backup_paths(folder):
         snapshot = _read_snapshot(os.path.join(folder, rel))
         if snapshot is not None and isinstance(snapshot.get("schema_version"), int):
             return snapshot
-    return None
+    return _record_in_history(folder)
+
+
+def _record_in_history(folder):
+    """The state the history log alone rebuilds, when the log is Etta's own and reaches back
+    to a starting point: it holds a whole-state event (as `init` writes, and every save after
+    a recovery) that names a data format. None for anything else, such as another program's
+    history/ folder, or a working copy that holds only the newest day file."""
+    events, _ = _read_history(folder)
+    if not any(event.get("full") and isinstance(_as_dict(event.get("patch")).get("schema_version"), int)
+               for event in events):
+        return None
+    return _state_from(events)
 
 
 def _marker_for(state):
@@ -224,9 +263,11 @@ def _marker_for(state):
     }
 
 
-def _restore_marker(home):
-    """Write a missing etta.json from the intact snapshot. Returns True when it was written."""
-    snapshot = _record_without_marker(home)
+def _restore_marker(home, snapshot=None):
+    """Write a missing etta.json from the surviving record (`snapshot`, when the caller has
+    already read it with _record_without_marker). Returns True when it was written."""
+    if snapshot is None:
+        snapshot = _record_without_marker(home)
     if snapshot is None:
         return False
     try:
@@ -320,12 +361,21 @@ def init_home(home, settings, learner, now=None):
     if os.path.exists(marker_path):
         raise EttaError("E_ALREADY_INITIALIZED", "This folder is already an Etta home.",
                         "Open it with `open --home` instead of running init again.")
-    if os.path.exists(os.path.join(home, STATE_FILE)) or os.path.isdir(os.path.join(home, HISTORY_DIR)):
+    if _record_without_marker(home) is not None:
         # Never start over on top of someone's progress just because the marker went missing.
+        # The same rule as load(), so the record this refusal points to does open.
         raise EttaError("E_ALREADY_INITIALIZED",
                         "This folder holds Etta learner data but its %s marker is missing." % constants.MARKER_FILE,
                         "Open it with: open --home %s (the engine restores the marker). Never run init "
                         "over an existing record." % home)
+    if os.path.exists(os.path.join(home, STATE_FILE)) or os.path.isdir(os.path.join(home, HISTORY_DIR)):
+        # What is left cannot be opened, and is still not ours to write over.
+        raise EttaError("E_ALREADY_INITIALIZED",
+                        "This folder holds what is left of an Etta record, but not enough to open it: no "
+                        "intact state.json or backup, and no history that reaches back to its start.",
+                        "Restore the folder from the learner's own backup or an export file; or, to start a "
+                        "new record, run init on another, empty folder. Never run init over what is left "
+                        "of a record.")
     state = new_state(settings, learner, now)
     touch_activity(state, "init", now)
     payload = {"skill_version": state["skill_version"], "curriculum": state["curriculum"]}
@@ -403,10 +453,11 @@ def load(home):
     restored = False
     if not os.path.isfile(marker_path):
         # A record whose marker went missing is still the learner's record: the marker is
-        # written again from the intact snapshot (reported as "marker_restored").
-        if _record_without_marker(home) is not None:
-            _refuse_newer_schema(_record_without_marker(home))
-            restored = _restore_marker(home)
+        # written again from its best surviving copy (reported as "marker_restored").
+        found = _record_without_marker(home)
+        if found is not None:
+            _refuse_newer_schema(found)
+            restored = _restore_marker(home, found)
         if not restored:
             raise EttaError("E_NO_HOME", "There is no Etta home at %s." % home,
                             "Run `open` to find the learner's folder, or `init` to create one.")
@@ -534,6 +585,11 @@ def rebuild(home):
                         "state.json.bak and backups/ if present) into it and run the command again; "
                         "never init over an existing record. Otherwise restore the Etta folder from "
                         "the learner's own backup or an export file.")
+    return _state_from(events)
+
+
+def _state_from(events):
+    """The state a home's events (in seq order, at least one) fold into, as rebuild() returns it."""
     state = new_state({}, {}, clock.parse_iso(events[0].get("at")) or clock.now())
     for event in events:
         _apply_event(state, event)
@@ -543,6 +599,27 @@ def rebuild(home):
         state["_log_missing"] = missing
     if headless:
         state["_log_headless"] = True
+    return state
+
+
+def state_before(home, seq):
+    """The state as the history log tells it just before the event numbered `seq` (not saved,
+    and not to be saved), or None when the log here cannot tell it: events are missing, or it
+    has no starting point (a working copy that holds only part of the history).
+
+    For finishing a change whose event is in the log and whose files were never written
+    (quizflow.amend): the change is worked out again from here, exactly as it was then."""
+    events, _ = _read_history(home)
+    earlier = [event for event in events if event["seq"] < seq]
+    if not earlier or earlier[-1]["seq"] != seq - 1:
+        return None
+    missing, headless = _missing_events(earlier)
+    if missing or headless:
+        return None
+    state = new_state({}, {}, clock.parse_iso(earlier[0].get("at")) or clock.now())
+    for event in earlier:
+        _apply_event(state, event)
+    state.pop("checksum", None)
     return state
 
 
@@ -838,16 +915,17 @@ def commit(home, state, event_type, payload, now=None):
     """
     now = now or clock.now()
     dirty = []
-    if state.get("_curriculum_changed"):
-        dirty.extend(_log_curriculum_upgrade(home, state, now))
-    if _REPLAY_ORIGIN:
-        payload = dict(payload or {}, replayed_from=_REPLAY_ORIGIN[-1])
-    touch_activity(state, event_type, now)
-    state["seq"] = int(state.get("seq") or 0) + 1
-    state["updated_at"] = clock.iso(now)
-    for rel in _save(home, state, event_type, payload, now):
-        if rel not in dirty:
-            dirty.append(rel)
+    with _save_lock(home):
+        if state.get("_curriculum_changed"):
+            dirty.extend(_log_curriculum_upgrade(home, state, now))
+        if _REPLAY_ORIGIN:
+            payload = dict(payload or {}, replayed_from=_REPLAY_ORIGIN[-1])
+        touch_activity(state, event_type, now)
+        state["seq"] = int(state.get("seq") or 0) + 1
+        state["updated_at"] = clock.iso(now)
+        for rel in _save_held(home, state, event_type, payload, now):
+            if rel not in dirty:
+                dirty.append(rel)
     return {"seq": state["seq"], "dirty": dirty, "removed": _take_removed(state, dirty)}
 
 
@@ -928,8 +1006,10 @@ def _log_curriculum_upgrade(home, state, now):
     """Append the curriculum_upgrade event ahead of the event being committed. Returns paths written.
 
     Only the history line is written here; the snapshot is saved by the commit that
-    follows. If that save fails, load() replays this line like any other.
+    follows. If that save fails, load() replays this line like any other. The caller
+    holds the save lock.
     """
+    _refuse_if_logged(home, int(state.get("seq") or 0) + 1)
     payload = _take_curriculum_change(state)
     state["seq"] = int(state.get("seq") or 0) + 1
     local_date = clock.today(state.get("settings"), now).isoformat()
@@ -971,7 +1051,122 @@ def _take_removed(state, dirty):
 
 
 def _save(home, state, event_type, payload, now):
-    """Append the event, keep the safety copies, replace state.json, check it."""
+    """Append the event, keep the safety copies, replace state.json, check it: one save,
+    with the folder's lock held from the check that nobody else has saved to the last write."""
+    with _save_lock(home):
+        return _save_held(home, state, event_type, payload, now)
+
+
+@contextlib.contextmanager
+def _save_lock(home):
+    """Hold the folder's lock file (LOCK_FILE) for the length of one save.
+
+    Without it, two commands that overlap can both find that nobody else has saved and then
+    both write the same seq, and the later state.json lacks the other's change. The lock is a
+    file made with exclusive create, which every platform Python runs on provides. A command
+    that finds it held looks again for LOCK_WAIT_SECONDS and is then refused (E_BUSY) before
+    it has written anything.
+
+    A learner is never locked out. A lock older than LOCK_ABANDONED_SECONDS was left by a
+    command that died, and is removed. Where the lock file cannot be made, or an abandoned
+    one cannot be removed (a folder that refuses it), the save goes ahead without a lock, as
+    every save did before there was one: the check in _save_held still catches most overlaps
+    and `doctor` reports the rest (repeated_seqs).
+    """
+    token = _take_lock(home)
+    try:
+        yield
+    finally:
+        _release_lock(home, token)
+
+
+def _take_lock(home):
+    """Make the lock file. Returns the text written in it, or None when the save goes ahead without one."""
+    path = os.path.join(home, LOCK_FILE)
+    token = ("%d %s\n" % (os.getpid(), os.urandom(8).hex())).encode("ascii")
+    try:
+        os.makedirs(home, exist_ok=True)
+    except OSError:
+        return None                  # the write that follows reports a folder that cannot be used
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            pass
+        except OSError:
+            # Windows answers "permission denied" while a lock just removed is still going away.
+            if not os.path.lexists(path):
+                return None          # no lock file can be made in this folder
+        else:
+            try:
+                os.write(handle, token)
+            except OSError:
+                token = None
+            finally:
+                os.close(handle)
+            if token is None:
+                _remove(path)        # an empty lock would not be known as ours when the save ends
+            return token
+        age = _lock_age(path)
+        if age is not None and age > LOCK_ABANDONED_SECONDS:
+            _remove(path)
+            if os.path.lexists(path):
+                return None          # it cannot be cleared: saving without a lock beats never saving
+            continue
+        if time.monotonic() >= deadline:
+            raise EttaError("E_BUSY", "Another Etta command is saving to the learner's record right now, "
+                            "so nothing was saved.",
+                            "Run one Etta command at a time; run status, then repeat the last step. If no "
+                            "other command is running, an earlier one was cut short while saving: wait a "
+                            "minute and repeat the step (the engine then clears that command's lock itself).")
+        time.sleep(LOCK_RETRY_SECONDS)
+
+
+def _lock_age(path):
+    """Seconds between the lock file's time and now, or None when it has gone. A time in the
+    future (a clock that was set back, a file server whose clock differs) counts as age too, so
+    that no lock can outlast LOCK_ABANDONED_SECONDS by being dated ahead."""
+    stamp = _mtime(path)
+    return None if stamp is None else abs(time.time() - stamp)
+
+
+def _release_lock(home, token):
+    """Remove the lock file this save made (not one that replaced it after it was taken for abandoned)."""
+    if token is None:
+        return
+    path = os.path.join(home, LOCK_FILE)
+    try:
+        with open(path, "rb") as handle:
+            ours = handle.read() == token
+    except OSError:
+        return
+    if ours:
+        _remove(path)
+
+
+def refuse_if_stale(home, state):
+    """Refuse (E_BUSY) when another command has saved since `state` was loaded or last saved.
+
+    For a command that writes a file of its own before its commit, as the quiz commands write
+    the pending quiz: called first, it stops a command whose save is going to be refused before
+    that file is touched, so "nothing was saved" is true of the whole command. It is the check
+    commit itself makes, made early; commit makes it again with the folder's lock held.
+    """
+    _refuse_if_logged(home, int(state.get("seq") or 0) + 1)
+
+
+def _refuse_if_logged(home, seq):
+    """E_BUSY when the history already holds an event numbered `seq`, the next this command would write."""
+    if _last_logged_seq(home) >= seq:
+        # Another command saved since this one loaded: writing now would lose its change.
+        raise EttaError("E_BUSY", "Another Etta command changed the learner's record while this one "
+                        "was running, so nothing was saved.",
+                        "Run one Etta command at a time; run status, then repeat the last step.")
+
+
+def _save_held(home, state, event_type, payload, now):
+    """_save, for a caller that holds the save lock."""
     snapshot = copy.deepcopy(_without_transient(state))
     try:
         snapshot["checksum"] = checksum(snapshot)
@@ -1012,11 +1207,7 @@ def _save(home, state, event_type, payload, now):
             "copy, add this file's new lines to the end of the learner's own %s instead of copying "
             "it over (that file holds the day's earlier events)." % (history_rel, history_rel[-16:-6],
                                                                      history_rel))
-    if _last_logged_seq(home) >= snapshot["seq"]:
-        # Another command saved since this one loaded: writing now would lose its change.
-        raise EttaError("E_BUSY", "Another Etta command changed the learner's record while this one "
-                        "was running, so nothing was saved.",
-                        "Run one Etta command at a time; run status, then repeat the last step.")
+    _refuse_if_logged(home, snapshot["seq"])
     try:
         _append_line(os.path.join(home, history_rel), line)
         _keep_safety_copies(home, local_date, data)
@@ -1104,6 +1295,16 @@ def checksum(state):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def snapshot_bytes(state):
+    """The bytes a save writes to state.json for this state as it was loaded or last saved: the
+    state without its working keys, with its checksum. Nothing is written. The export uses it to
+    carry a recovered state in place of a state.json that is damaged, missing or behind."""
+    base = state.get("_base")
+    snapshot = copy.deepcopy(_without_transient(base if isinstance(base, dict) else state))
+    snapshot["checksum"] = checksum(snapshot)
+    return _pretty_json(snapshot)
+
+
 def _without_transient(state):
     return {key: value for key, value in state.items() if not key.startswith("_")}
 
@@ -1115,20 +1316,17 @@ def _pretty_json(obj):
 
 def _write_file(path, data):
     """Write bytes so that a crash leaves either the old file or the new one."""
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "wb") as handle:
-        handle.write(data)
-        _flush(handle)
-    try:
-        os.replace(tmp, path)
-    except OSError:
-        # Some synced or bridged folders refuse a rename over an existing file.
-        # A plain overwrite still gets the data saved.
-        with open(path, "wb") as handle:
-            handle.write(data)
-            _flush(handle)
-        _remove(tmp)
+    _write_file_at(path, data, None)
+
+
+def _temporary_path(path):
+    """A name for the temporary file a write of `path` goes through, beside it and new every time.
+
+    Two commands that overlap must never write through one temporary file: with a shared name
+    one of them renamed the other's file away and failed, or put half of each into place. The
+    name ends in ".tmp", which is never carried or exported (partkeys).
+    """
+    return "%s.%d-%s.tmp" % (path, os.getpid(), os.urandom(4).hex())
 
 
 def _append_line(path, line):
@@ -1304,18 +1502,32 @@ def save_quiz_record(home, record):
 
 
 def quiz_ids_on(home, day):
-    """Ids of the recorded quizzes whose ids carry the local day `day` (a date), in order."""
-    stamp = day.strftime("%Y%m%d")
-    folder = os.path.join(home, QUIZZES_DIR, "%s-%s" % (stamp[:4], stamp[4:6]))
-    try:
-        names = sorted(os.listdir(folder))
-    except OSError:
-        return []
+    """Ids of the quizzes recorded on the local day `day` (a date), in the order they were opened.
+
+    An id carries the day its quiz was opened, and a quiz may be recorded on a later day (a
+    sitting that runs past midnight, answers judged at the next sitting). So the quizzes
+    opened on `day` and on the QUIZ_LOOKBACK_DAYS before it are read, and each record's own
+    "date", the day it was recorded, decides. A record without a date, or one that cannot be
+    read, counts on the day in its id.
+    """
+    wanted = day.isoformat()
     out = []
-    for name in names:
-        quiz_id = name[:-len(".json")]
-        if name.endswith(".json") and quiz_id.startswith("q-%s-" % stamp) and _QUIZ_ID.match(quiz_id):
-            out.append(quiz_id)
+    for back in range(QUIZ_LOOKBACK_DAYS, -1, -1):
+        opened = day - timedelta(days=back)
+        stamp = opened.strftime("%Y%m%d")
+        folder = os.path.join(home, QUIZZES_DIR, "%s-%s" % (stamp[:4], stamp[4:6]))
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for name in names:
+            quiz_id = name[:-len(".json")]
+            if not (name.endswith(".json") and quiz_id.startswith("q-%s-" % stamp) and _QUIZ_ID.match(quiz_id)):
+                continue
+            record = _read_json(os.path.join(folder, name))
+            recorded = record.get("date") if isinstance(record, dict) else None
+            if (recorded if isinstance(recorded, str) else opened.isoformat()) == wanted:
+                out.append(quiz_id)
     return out
 
 
@@ -1326,6 +1538,12 @@ def load_quiz_record(home, quiz_id):
                         "Use the quiz_id returned by `quiz record`; if you are working on a copy, copy "
                         "that quiz's record (%s) from the learner's folder first." % _quiz_record_path(quiz_id))
     return record
+
+
+def quiz_record_path(quiz_id):
+    """Where a quiz's record is kept, relative to the home: quizzes/YYYY-MM/<quiz_id>.json
+    (E_UNKNOWN_QUIZ for anything that is not a quiz id)."""
+    return _quiz_record_path(quiz_id)
 
 
 def _quiz_record_path(quiz_id):
@@ -1406,7 +1624,6 @@ def write_raw(home, relpath, data_bytes, mtime_ns):
     try:
         _write_file_at(path, bytes(data_bytes), stamp)
     except OSError as exc:
-        _remove(path + ".tmp")
         raise _write_failed(exc)
     return rel
 
@@ -1445,24 +1662,28 @@ def _nanoseconds(mtime_ns):
 
 
 def _write_file_at(path, data, mtime_ns):
-    """_write_file, with the modification time set before the file takes its place."""
+    """_write_file, with the modification time (when one is given) set before the file takes
+    its place. A write that fails takes its temporary file away with it."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "wb") as handle:
-        handle.write(data)
-        _flush(handle)
-    if mtime_ns is not None:
-        os.utime(tmp, ns=(mtime_ns, mtime_ns))
+    tmp = _temporary_path(path)
     try:
-        os.replace(tmp, path)
-    except OSError:
-        # Some synced or bridged folders refuse a rename over an existing file.
-        with open(path, "wb") as handle:
+        with open(tmp, "wb") as handle:
             handle.write(data)
             _flush(handle)
-        _remove(tmp)
         if mtime_ns is not None:
-            os.utime(path, ns=(mtime_ns, mtime_ns))
+            os.utime(tmp, ns=(mtime_ns, mtime_ns))
+        try:
+            os.replace(tmp, path)
+        except OSError:
+            # Some synced or bridged folders refuse a rename over an existing file.
+            # A plain overwrite still gets the data saved.
+            with open(path, "wb") as handle:
+                handle.write(data)
+                _flush(handle)
+            if mtime_ns is not None:
+                os.utime(path, ns=(mtime_ns, mtime_ns))
+    finally:
+        _remove(tmp)                 # gone already when the rename worked
 
 
 def slug(text):

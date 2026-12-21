@@ -217,9 +217,11 @@ def build(state, cur, today, minutes=None, domain=None):
     mile = view.milestone()
     counted = False
     if mile["due"]:
-        minutes = C.MILESTONE_MINUTES_PER_CONCEPT * min(mile["completed"], C.MILESTONE_MAX_CONCEPTS)
-        counted = _room_for_milestone(plan, minutes, goal + C.NEW_MINUTES)
-        plan["milestone"] = {"due": True, "last": mile["last"], "est_minutes": minutes,
+        # Its own name: `minutes` is the caller's time for this sitting, which "too_short"
+        # below still has to read.
+        mile_minutes = C.MILESTONE_MINUTES_PER_CONCEPT * min(mile["completed"], C.MILESTONE_MAX_CONCEPTS)
+        counted = _room_for_milestone(plan, mile_minutes, goal + C.NEW_MINUTES)
+        plan["milestone"] = {"due": True, "last": mile["last"], "est_minutes": mile_minutes,
                              "counted": counted}
 
     queue = plan["queue"]
@@ -270,6 +272,18 @@ def due_reviews(state, cur, today):
     unstarted work, then the most faded, then canonical position.
     """
     return _View(state, cur, today).due_in_order()
+
+
+def plain_due(state, cur, today):
+    """Ids of every plain review due today (not a refresh after a quiz that was not a pass,
+    not a relearn), in the order a plan serves them, whatever time the plan has.
+
+    The plain reviews of any plan `build` can make for today, with any `minutes` or
+    `domain`, are a leading part of this list, so a mixed sheet a plan offered can always
+    be planned from it.
+    """
+    view = _View(state, cur, today)
+    return [cid for cid in view.due_in_order() if _review_kind(view, cid)[0] == "review"]
 
 
 def plain_reviews(plan):
@@ -545,6 +559,17 @@ def failed_check(row):
     if any(quiz.get("kind") != "check" for quiz in recent):
         return False
     return not mastery_calc.at_gate(row.get("mastery") or 0.0)
+
+
+def checked_on(row, day):
+    """Was this concept's check recorded on `day` (an ISO date)? Read from the row's
+    `checked_on` date, which the quiz flow keeps, so the one-check-a-day rule never depends
+    on how many quizzes `recent` still remembers. A row written before that field existed
+    is read from `recent` instead."""
+    if row.get("checked_on") == day:
+        return True
+    return any(isinstance(quiz, dict) and quiz.get("kind") == "check" and str(quiz.get("date"))[:10] == day
+               for quiz in row.get("recent") or [])
 
 
 def retries_today(state, cid, today):
@@ -867,8 +892,7 @@ class _View:
         day = self.today.isoformat()
         out = []
         for cid in (self.state.get("concepts") or {}):
-            if any(isinstance(quiz, dict) and quiz.get("kind") == "check" and str(quiz.get("date"))[:10] == day
-                   for quiz in self.row(cid)["recent"]):
+            if checked_on(self.row(cid), day):
                 out.append(cid)
         return out
 
@@ -1055,7 +1079,10 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
             without its check. A lesson begun before its check gets the check
             before it continues. At most CHECKS_PER_SESSION a day, counting
             checks already recorded today; a concept one of whose
-            prerequisites was checked today needs no second check
+            prerequisites was checked today needs no second check. When today's
+            check is used on something else, the begun lesson still keeps its
+            slot: its `why` says the prerequisite is placed and not yet checked
+            and asks for a quick spoken check first
         the next candidate: when a new concept waits (its check came alone,
             or today's check is spent), the free slot goes to the next
             candidate in course order that needs no check, when it fits
@@ -1099,7 +1126,7 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
     # CHECKS_PER_SESSION a day (checks already taken today count). A new concept is never
     # offered without its check: when both do not fit, the check comes alone and the
     # concept waits for the next sitting. A lesson begun before its check gets the check
-    # before it continues.
+    # before it continues, or says that it went without one when today's check is used.
     checked = view.checked_today()
     allowed = max(0, C.CHECKS_PER_SESSION - len(checked))
     asked = _requests(view, domain)
@@ -1225,6 +1252,11 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
             queue.append(_check_item(view, checks[cid], cid, alone=cid in alone))
         if cid in new_ids:
             item = entry(cid)
+            if cid == kept and cid not in checks and item["kind"] == "continue" and needs_check(cid):
+                # The begun lesson keeps its slot although today's check is used: the plan
+                # says so, and a spoken check stands in for the one it could not have.
+                item["why"] += ("; %s is placed and not yet checked, and today's check is used: "
+                                "give a quick spoken check first" % _title(view.cur, needs_check(cid)))
             if cid == stand_in:
                 item["why"] += "; %s waits for its check" % _title(view.cur, waiting[0])
             queue.append(item)

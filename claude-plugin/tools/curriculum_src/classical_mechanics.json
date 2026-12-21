@@ -1344,7 +1344,7 @@
     {
       "id": "mech_proj_03",
       "title": "Relativistic Particle Collider Analysis",
-      "description": "Analyze particle collision data using relativistic kinematics. Compute center-of-mass energies, threshold energies for particle production, and apply four-momentum conservation to reconstruct invariant masses.",
+      "description": "Work in the units of particle physics: energies in GeV, momenta in GeV/c and masses in GeV/c² (proton 0.938, neutral pion 0.135, muon 0.106). First compare two ways of colliding protons: a beam of total energy 400 GeV striking a proton at rest, and two beams of 200 GeV each meeting head-on. Compute the center-of-mass energy √s of each, find the speed β and Lorentz factor γ of the center-of-mass frame of the fixed-target collision, and boost both protons' four-momenta into that frame to check that their momenta cancel and their energies add up to √s. Next find the least kinetic energy at which a proton striking a proton at rest can create a neutral pion (p + p → p + p + π⁰) and an antiproton (p + p → p + p + p + p̄), and explain why head-on beams reach these thresholds with far less energy per beam. Finally, a detector records two muons from the decay of one particle, with momenta (p_x, p_y, p_z) = (1.64, 0.56, 4.62) and (−0.74, −1.06, 1.38) GeV/c: reconstruct the invariant mass of the pair and decide whether the parent was a J/ψ (3.097 GeV/c²), an upsilon (9.460) or a Z boson (91.19). Deliver the worked calculations and a table of the results.",
       "required_concepts": [
         "mech_038",
         "mech_039"

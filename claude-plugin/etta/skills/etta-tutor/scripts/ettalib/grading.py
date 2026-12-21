@@ -16,8 +16,6 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 Correctness always comes from the canonical question, never from the caller.
 """
 
-import math
-
 from . import constants, mathq
 from .errors import EttaError
 
@@ -82,7 +80,11 @@ def _grade_multiple_choice(question, text):
 
 def _chosen_option(options, text):
     """The option the learner meant: its id ("b", "B", "(b)", "b)", "B.") or,
-    failing that, its exact text. Ids win when both could match."""
+    failing that, its exact text. Ids win when both could match.
+
+    The text must match in letter case too (`option_text`). An answer that matches no
+    option that way is left as the learner typed it, marked incorrect and shown to
+    the tutor to verify, who credits it when it equals the right option."""
     if not text:
         return None
     typed = text.lower()
@@ -92,13 +94,18 @@ def _chosen_option(options, text):
             if candidate and str(option.get("id", "")).lower() == candidate:
                 return option
     for option in options:
-        if _fold(option.get("text", "")) == _fold(text):
+        if option_text(option.get("text", "")) == option_text(text):
             return option
     return None
 
 
-def _fold(text):
-    return " ".join(str(text).split()).lower()
+def option_text(text):
+    """An option's text as it is matched: runs of white space made one space, nothing else.
+
+    Letter case is kept, because it carries meaning in a unit or a symbol (mW and MW, g
+    and G). Ignoring it credited "5 mW" for the option "5 MW" and, when both were
+    offered, picked whichever came first."""
+    return " ".join(str(text).split())
 
 
 def _grade_fill_in_blank(question, text):
@@ -153,9 +160,15 @@ def judgment_problem(question, objective, judgment):
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     if objective is None:
-        if _usable_score(judgment.get("score")):
+        score = judgment.get("score")
+        if usable_score(score):
             return None
-        return '%s is a free response and needs {"score": a number from 0 to 1}' % qid
+        needs = '%s is a free response and needs {"score": a number from 0 to 1}' % qid
+        if isinstance(score, (int, float)) and not isinstance(score, bool):
+            # A percentage or a count of rubric points, most likely: refused, never cut down to 1.
+            needs += (", the fraction of rubric points earned (the score given is outside "
+                      "0 to 1, so nothing was recorded)")
+        return needs
     if objective.get("verdict") == "uncertain":
         if _adjudicated_verdict(judgment) is not None:
             return None
@@ -179,7 +192,7 @@ def apply_judgment(question, objective, judgment):
 
     overridden = False
     if objective is None:
-        score = min(1.0, max(0.0, float(judgment["score"])))
+        score = float(judgment["score"])  # from 0 to 1: judgment_problem refused anything else
         verdict = "correct" if score >= constants.FREE_RESPONSE_PASS else "incorrect"
     elif objective["verdict"] == "uncertain":
         verdict = _adjudicated_verdict(judgment)
@@ -246,10 +259,16 @@ def _refuse_unless_right(qid, verdict, what):
                         "Remove %s from this judgment and call quiz record again." % what)
 
 
-def _usable_score(value):
+def usable_score(value):
+    """True for a score a free response may be given: a number from 0 to 1, not a bool.
+
+    Anything outside that range is refused rather than held to it: a 10 or an 82 is a
+    count of rubric points or a percentage, and holding it to 1 would turn any such slip
+    into full credit. The value is compared, never converted first, so a whole number too
+    large for a float (and infinity, and NaN) is simply not usable."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    return not math.isnan(value)
+    return 0 <= value <= 1
 
 
 def _adjudicated_verdict(judgment):

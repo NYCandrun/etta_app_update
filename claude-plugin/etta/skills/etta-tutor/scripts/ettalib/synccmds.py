@@ -673,6 +673,9 @@ _SAY_KEEP_SHARED = ("Your shared record holds everything up to now. This folder 
                     "snapshot as of today, which you can keep as a backup or delete.")
 _SAY_NEUTRAL = ("This folder is no longer linked to your shared record. It keeps everything it holds, and the page "
                 "'%s' still holds the shared record.")
+_SAY_KEPT_ASIDE = ("Some work this device had set aside could not be made into a sitting file, so I've kept it as it "
+                   "was in %s. It is not lost, but %s cannot be added to a shared record the way a sitting file can.")
+KEPT_ASIDE_PREFIX = "etta-sitting-kept-"    # exports/etta-sitting-kept-<aside name>/: a set-aside sitting kept whole
 
 
 def unlink(home, keep=None, surface=None, now=None, cur=None):
@@ -689,8 +692,16 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     differ, nothing else. With "shared", work the record lacks is also written to a sitting file,
     so it can be brought back later with `sync adopt`.
 
+    A set-aside sitting that cannot be made into a sitting file (its copy is damaged, or the
+    file cannot be written) is never dropped with .etta-sync/: its folder is moved, whole, to
+    exports/etta-sitting-kept-<its name>/ and listed in "kept_aside". When it cannot be moved
+    either, the unlink is refused (E_WRITE_FAILED) with nothing removed and the folder still
+    linked.
+
     Returns {"unlinked", "home", "lacking" (None, or {"work", "last_saved"}), "files" (the
-    files written into exports/), "say"} or, on the first call, a step."""
+    files written into exports/), "kept_aside" (the set-aside folders moved into exports/),
+    "say"} or, on the first call, a step. "save_error" is added when the save the first call
+    began was refused and the unlink went ahead."""
     now = now or clock.now()
     if keep is not None and keep not in KEEPS:
         raise _usage("--keep is folder or shared, not %r" % (keep,))
@@ -716,8 +727,15 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
         try:
             reply = sync.next_step(home=home, closing=True, surface=surface, now=now, cur=cur)
         except EttaError as exc:
-            out = _unlink_now(home, keep, now)
-            out["save_error"] = exc.to_dict()
+            asides = syncstate.aside_dirs(home)
+            try:
+                out = _unlink_now(home, keep, now)
+            except EttaError:
+                # The unlink stopped with the folder still linked: it was not begun, so the next
+                # `sync unlink` starts from the top again.
+                syncstate.update_link(home, {UNLINK_ASKED: None})
+                raise
+            out["save_error"] = _save_error(exc, asides, out["kept_aside"])
             return out
         reply["after_ready"] = again
         return reply
@@ -746,20 +764,27 @@ def _unlink_now(home, keep, now):
     state = store.load(home)
     settings = _settings(state)
     this_year = clock.today(settings, now).year
-    files = []
+    exports = os.path.join(home, transfer.EXPORTS_DIR)
+    had_exports = os.path.lexists(exports)
+    files, unwritten = [], []
     for aside in syncstate.aside_dirs(home):
         try:
-            written = replayaside.write_sitting_file(aside, os.path.join(home, transfer.EXPORTS_DIR), now=now)
+            written = replayaside.write_sitting_file(aside, exports, now=now)
         except (EttaError, ValueError, OSError):
+            unwritten.append(aside)
             continue
         files.append(os.path.relpath(written["path"], home).replace(os.sep, "/"))
+    set_aside_files = list(files)
+    # A sitting that could not be made into a sitting file is the only copy of that work, and
+    # .etta-sync/ is about to go: it is moved to exports/ first, or the unlink stops here.
+    kept = _keep_asides(home, unwritten, files, had_exports)
     base = syncstate.read_base(home, damaged_as_missing=True)
     lacking = None
     unsaved = bool(syncstate.scan(home, base=base)["unsaved"]) \
         or syncstate.plan_outcome(home, base=base) == syncstate.OUTCOME_UNKNOWN
     if base is None:
         lacking = {"work": "everything in this folder", "last_saved": None}
-    elif unsaved or files:
+    elif unsaved or files or kept:
         events = _events_after(home, base["head"]["seq"])
         work = syncjoin.summary_of_work(events)
         lacking = {"work": work["words"] if work["events"] else "changes to its files",
@@ -791,8 +816,81 @@ def _unlink_now(home, keep, now):
                 say.append("I've also put it in %s, so it can be added to your shared record later." % files[-1])
     else:
         say.append(_SAY_NEUTRAL % PAGE_TITLE)
+    if set_aside_files and keep != KEEP_SHARED:
+        say.append("The work this device had set aside is in %s, so it can still be added to your shared record "
+                   "if you link this folder again." % _join_words(set_aside_files))
+    if kept:
+        say.append(_SAY_KEPT_ASIDE % (_join_words(kept), "it" if len(kept) == 1 else "they"))
     return {"unlinked": True, "home": home, "lacking": lacking, "files": files, "dirty": list(files),
-            "say": " ".join(say)}
+            "kept_aside": kept, "say": " ".join(say)}
+
+
+def _keep_asides(home, asides, written, had_exports):
+    """Move each set-aside sitting that could not be made into a sitting file out of .etta-sync/
+    to exports/etta-sitting-kept-<its name>/ (a rename on the same disk), whole and as it is.
+    Returns the folders kept, as paths inside the Etta folder.
+
+    When one cannot be moved either, nothing is removed: the folders moved so far go back, the
+    sitting files this call wrote (`written`) are taken away again, and E_WRITE_FAILED is raised,
+    so the folder stays linked and every set-aside sitting stays where it was."""
+    exports = os.path.join(home, transfer.EXPORTS_DIR)
+    moved = []
+    try:
+        for aside in asides:
+            os.makedirs(exports, exist_ok=True)
+            name = KEPT_ASIDE_PREFIX + os.path.basename(aside)
+            target, number = os.path.join(exports, name), 1
+            while os.path.lexists(target):
+                number += 1
+                target = os.path.join(exports, "%s-%d" % (name, number))
+            os.replace(aside, target)
+            moved.append((aside, target))
+    except OSError as exc:
+        _put_back(home, moved, written, None if had_exports else exports)
+        raise EttaError("E_WRITE_FAILED",
+                        "The work set aside in %s could not be written as a sitting file, and could not be "
+                        "moved to %s/ either (%s), so this folder was not unlinked."
+                        % (aside, transfer.EXPORTS_DIR, exc.strerror or exc),
+                        "Nothing was removed and the folder is still linked. Check that %s/ in the Etta folder "
+                        "is a folder that can be written to, then run sync unlink again."
+                        % transfer.EXPORTS_DIR)
+    return [os.path.relpath(target, home).replace(os.sep, "/") for _aside, target in moved]
+
+
+def _put_back(home, moved, written, made_folder):
+    """Undo what an unlink that stops did so far: each folder moved goes back, each sitting file
+    written is removed, and exports/ goes when this call made it and it is empty again."""
+    undo = [lambda aside=aside, target=target: os.replace(target, aside) for aside, target in reversed(moved)]
+    undo += [lambda rel=rel: os.remove(os.path.join(home, *rel.split("/"))) for rel in written]
+    if made_folder is not None:
+        undo.append(lambda: os.rmdir(made_folder))
+    for step in undo:
+        try:
+            step()
+        except OSError:
+            pass                # what cannot be undone stays: nothing of the learner's is removed
+
+
+def _save_error(exc, asides, kept):
+    """The refusal of the save an unlink began, for the reply of the unlink that went ahead
+    anyway. A refusal about a set-aside sitting says the sitting was left as it is; when the
+    unlink has since moved that sitting to exports/, the reply says where it is now instead."""
+    error = exc.to_dict()
+    for aside in asides:
+        now_in = [path for path in kept if path.split("/")[-1].startswith(KEPT_ASIDE_PREFIX + os.path.basename(aside))]
+        if exc.code == "E_BAD_FILE" and aside in exc.message and now_in:
+            error["fix"] = ("Nothing was replayed from it. The unlink has since moved it, whole and unchanged, to "
+                            "%s in the Etta folder. Tell the learner that the work set aside there could not be "
+                            "read back and is kept in that folder, and ask whether they kept a sitting file "
+                            "(exports/etta-sitting-<date>.zip) that can be brought back instead." % now_in[0])
+    return error
+
+
+def _join_words(parts):
+    parts = list(parts)
+    if len(parts) <= 1:
+        return "".join(parts)
+    return "%s and %s" % (", ".join(parts[:-1]), parts[-1])
 
 
 # --- sync sitting-file (section 8.2) ----------------------------------------------------------------------

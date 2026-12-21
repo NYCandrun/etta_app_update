@@ -259,6 +259,9 @@ def status_payload(call):
         out["recovered_from"] = state["_recovered_from"]
     if state.get("_log_gap"):
         out["log_gap"] = state["_log_gap"]     # changes the history holds but could not be applied
+    if state.get("_log_missing"):
+        # Rebuilt from a history with a hole in it: this many changes are in no copy read here.
+        out["log_missing"] = state["_log_missing"]
     return out
 
 
@@ -1236,9 +1239,18 @@ def cmd_doctor(call):
     if repeated:
         # Two commands saved at once: the second may have lost the first one's change.
         report["duplicate_seqs"] = repeated[:ROWS_SHOWN]
+    behind = quizflow.records_behind(home)
+    if behind:
+        # A correction or relabel was saved, and the quiz's record file could not be written
+        # then: the record file and the learner's report still show the earlier result.
+        report["quiz_files_behind"] = {
+            "count": len(behind), "quizzes": behind[:ROWS_SHOWN],
+            "note": "Each of these changes is in the learner's record, but the quiz's own record file and "
+                    "report could not be written when it was saved. Send the same quiz amend again, on "
+                    "its own and exactly as before: it writes the two files and saves nothing twice."}
     out["home"] = report
     out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
-                          and not report.get("duplicate_seqs"))
+                          and not report.get("duplicate_seqs") and not report.get("quiz_files_behind"))
     return out
 
 

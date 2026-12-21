@@ -664,12 +664,13 @@ def _testout_plan(state, cur, cid, row, plan, notes, situation, n_questions, mix
         notes.append("quiz new refuses this test-out (E_TESTOUT_TOO_FAR)"
                      + session.testout_offer(state, cur, cid, today))
     else:
+        # The same test as the quiz flow's (quizflow._snapshot): a lesson begun is not unstarted.
         unstarted = [aid for aid in cur.ancestors(cid)
-                     if store.row(state, aid)["attempts"] == 0 and not store.row(state, aid)["seeded"]
-                     and cur.domain(aid) == cur.domain(cid)]
+                     if placement.untouched(store.row(state, aid)) and cur.domain(aid) == cur.domain(cid)]
         if unstarted:
-            notes.append("A pass (%d%% or more) also marks %d unstarted prerequisites as placed, unverified."
-                         % (_percent(C.PASS_FRACTION), len(unstarted)))
+            notes.append("A pass (%d%% or more) also marks %d unstarted %s as placed, unverified."
+                         % (_percent(C.PASS_FRACTION), len(unstarted),
+                            "prerequisite" if len(unstarted) == 1 else "prerequisites"))
         placed = unstarted + [cid]
     if placed is not None:
         plan["est_minutes"] = session.TESTOUT_MINUTES["capstone" if situation["capstone"] else "concept"]
@@ -802,8 +803,7 @@ def _check_first(state, cur, cid, row, today):
     unchecked = []
     for pid in sorted(cur.prereqs(cid), key=cur.position):
         prow = store.row(state, pid)
-        if any(isinstance(quiz, dict) and quiz.get("kind") == "check" and str(quiz.get("date"))[:10] == day
-               for quiz in prow.get("recent") or []):
+        if session.checked_on(prow, day):
             return None     # a prerequisite checked today: the lesson goes ahead without a second check
         if prow["seeded"] and prow["attempts"] == 0:
             unchecked.append(pid)

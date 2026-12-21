@@ -655,11 +655,15 @@ def _save_event(machine, stage, event):
     home, now = machine.home, machine.now
     waits = stage.get("waits")
     kind = event[0] if event else None
+    # A save that syncsave plans again after a refusal is planned as this stage's first plan
+    # was (_plan): a closing save still marks the sitting closed.
+    closing = bool(stage.get("closing"))
     if waits == WAITS_WROTE:
         if kind == EVENT_WROTE:
             return _save_result(machine, stage, syncsave.confirm(home, event[1], now=now))
         if kind == EVENT_REFUSED:
-            return _save_result(machine, stage, syncsave.refused(home, event[1], now=now))
+            return _save_result(machine, stage, syncsave.refused(home, event[1], now=now, closed=closing,
+                                                                 force=closing))
         if kind == EVENT_LOST:
             return _save_result(machine, stage, syncsave.lost(home, retry_keys=machine.retry_keys()))
         # A plain `sync next` while a write's outcome is unknown: the head decides.
@@ -668,7 +672,8 @@ def _save_event(machine, stage, event):
         if kind != EVENT_SAVED:
             return machine.printed
         data, version = _head_read(machine, event[1])
-        return _save_result(machine, stage, syncsave.settle(home, data, version, now=now))
+        return _save_result(machine, stage, syncsave.settle(home, data, version, now=now, closed=closing,
+                                                            force=closing))
     if waits == WAITS_NEXT:
         if stage.get("after") == "wait":
             stage.pop("after", None)
@@ -717,10 +722,13 @@ def _save_result(machine, stage, result):
     if action == syncsave.MOVED:
         # Another device saved first: this save can never land. Load the newer record (this
         # sitting is set aside and replayed on top of it when both changed the same part),
-        # then save again.
+        # then save again. A closing save stays a closing save.
         ctx["moved"] = True
         ctx["saved_ok"] = False
-        machine.insert_after_current([STAGE_LOAD, STAGE_REPLAY, STAGE_SAVE])
+        again = {"name": STAGE_SAVE}
+        if stage.get("closing"):
+            again["closing"] = True
+        ctx["stages"][1:1] = [{"name": STAGE_LOAD}, {"name": STAGE_REPLAY}, again]
         return None
     if action == syncsave.CANNOT:
         _cannot(machine, result)

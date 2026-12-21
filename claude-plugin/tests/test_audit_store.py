@@ -1,0 +1,619 @@
+"""Fixes from the outside audit of the learner's folder (its findings S3, S4, S5 and D1).
+
+S3  Two commands that overlap could both write the same seq, and one acknowledged change was
+    lost. A save now holds a lock file; a command that would be refused writes nothing first,
+    the quiz in progress included; and no two writes share a temporary file.
+S4  A record rebuilt from a history with a hole in it said nothing about the hole in `status`.
+S5  `init` and `load` disagreed about which folders hold a record: `init` could start a blank
+    record beside a surviving backup, and a record whole in its history could not be opened.
+D1  A quiz opened before midnight and recorded after it was missing from the day's summary.
+
+Each test fails on the code as it stood before the fix, unless its docstring says it guards
+the fix itself (the lock must never lock a learner out, and must never be carried).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import date, datetime, timezone
+from unittest import mock
+
+import _paths
+from test_cli import CliCase, ETTA, FIRST
+from test_quizflow_support import QuizCase, START as QUIZ_START, answers_for, judgments_for, standard_quiz
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+import etta  # noqa: E402
+from ettalib import partkeys, quizflow, store  # noqa: E402
+from ettalib.errors import EttaError  # noqa: E402
+
+START = "2026-12-20T15:00:00Z"
+SETTINGS = {"utc_offset_minutes": 0, "daily_goal_minutes": 30}
+LEARNER = {"name": "Ada", "goal": "physics", "target": "astrophysics"}
+
+
+def at(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def tree(home):
+    """Every file under a folder with its bytes: {relative path: content}."""
+    out = {}
+    for folder, _dirs, names in os.walk(home):
+        for name in names:
+            path = os.path.join(folder, name)
+            with open(path, "rb") as handle:
+                out[os.path.relpath(path, home).replace(os.sep, "/")] = handle.read()
+    return out
+
+
+def temporary_files(home):
+    return sorted(path for path in tree(home) if path.endswith(".tmp"))
+
+
+def write_lock(home, age_seconds=0.0):
+    """A lock file as another command's save would leave it, `age_seconds` old (negative: dated ahead)."""
+    path = os.path.join(home, store.LOCK_FILE)
+    with open(path, "wb") as handle:
+        handle.write(b"4242 another-command\n")
+    stamp = time.time() - age_seconds
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+def keep_only(home, *kept):
+    """Delete everything in the folder except the named files and folders."""
+    for name in os.listdir(home):
+        if name in kept:
+            continue
+        path = os.path.join(home, name)
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+
+
+class HomeCase(unittest.TestCase):
+    """A learner's folder with one saved change, driven through the store in this process."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-audit-store-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = os.path.join(self.tmp, "Etta")
+        previous = os.environ.get("ETTA_NOW")
+        os.environ["ETTA_NOW"] = START
+        self.addCleanup(self._restore_now, previous)
+        store.init_home(self.home, SETTINGS, LEARNER)
+        state = store.load(self.home)
+        state["onboarding"] = {"complete": True, "placement": None}
+        store.commit(self.home, state, "test_setup", {}, now=at("2026-12-20T15:01:00Z"))
+
+    @staticmethod
+    def _restore_now(previous):
+        if previous is None:
+            os.environ.pop("ETTA_NOW", None)
+        else:
+            os.environ["ETTA_NOW"] = previous
+
+    def path(self, *parts):
+        return os.path.join(self.home, *parts)
+
+    def change(self, name, when="2026-12-20T15:05:00Z"):
+        """One load-change-commit cycle, as one command would do it."""
+        state = store.load(self.home)
+        state["learner"]["name"] = name
+        return store.commit(self.home, state, "test", {}, now=at(when))
+
+    def assert_code(self, code, call, *args, **kwargs):
+        with self.assertRaises(EttaError) as caught:
+            call(*args, **kwargs)
+        self.assertEqual(caught.exception.code, code, caught.exception.message)
+        self.assertTrue(caught.exception.fix, "every error says what to do next")
+        return caught.exception
+
+
+# --- S3: one save at a time ----------------------------------------------------------------
+
+class OneSaveAtATime(HomeCase):
+
+    def test_a_second_command_cannot_save_between_the_check_and_the_write(self):
+        # The audit's interleaving: the second writer runs after the first has checked that
+        # nobody else saved and before the first has appended its history line.
+        first, second = store.load(self.home), store.load(self.home)
+        first["learner"]["name"] = "Writer A"
+        second["learner"]["goal"] = "Writer B"
+        append = store._append_line
+        seen = {}
+
+        def interleaved(*args):
+            seen["before"] = tree(self.home)
+            with mock.patch.object(store, "_append_line", append):
+                try:
+                    store.commit(self.home, second, "test", {}, now=at("2026-12-20T15:05:00Z"))
+                    seen["second"] = "saved"
+                except EttaError as exc:
+                    seen["second"], seen["fix"] = exc.code, exc.fix
+            seen["after"] = tree(self.home)
+            append(*args)
+
+        with mock.patch.object(store, "_append_line", interleaved), \
+                mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.2):
+            saved = store.commit(self.home, first, "test", {}, now=at("2026-12-20T15:05:00Z"))
+        self.assertEqual(seen["second"], "E_BUSY")
+        self.assertIn("one Etta command at a time", seen["fix"])
+        self.assertEqual(seen["before"], seen["after"], "the refused command changed no file")
+        self.assertEqual(saved["seq"], 2)
+        self.assertEqual(store.repeated_seqs(self.home), [])
+        learner = store.load(self.home)["learner"]
+        self.assertEqual((learner["name"], learner["goal"]), ("Writer A", "physics"))
+        self.assertFalse(os.path.exists(self.path(store.LOCK_FILE)), "the lock goes when the save ends")
+
+    def test_the_lock_is_held_for_the_whole_save_and_gone_after_it(self):
+        held = []
+        real_write = store._write_file
+
+        def watched(path, data):
+            held.append(os.path.exists(self.path(store.LOCK_FILE)))
+            real_write(path, data)
+
+        with mock.patch.object(store, "_write_file", side_effect=watched):
+            self.change("Bea")
+        self.assertTrue(held and all(held), "state.json is written with the lock held")
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
+    def test_the_lock_is_gone_after_a_save_that_fails_or_is_refused(self):
+        """Guards the fix: a lock left behind would make the next commands wait and be refused."""
+        state = store.load(self.home)
+        with mock.patch.object(store, "_write_file", side_effect=OSError("disk went away")):
+            self.assert_code("E_WRITE_FAILED", store.commit, self.home, state, "test", {},
+                             now=at("2026-12-20T15:05:00Z"))
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+        stale = store.load(self.home)
+        self.change("Bea")
+        self.assert_code("E_BUSY", store.commit, self.home, stale, "test", {}, now=at("2026-12-20T15:06:00Z"))
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
+    def test_a_lock_left_by_a_command_that_died_never_locks_the_learner_out(self):
+        """Guards the fix: an abandoned lock, older than a minute or dated ahead, is cleared."""
+        for age in (store.LOCK_ABANDONED_SECONDS + 30, -3600):
+            write_lock(self.home, age)
+            with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0):      # no waiting for a dead command
+                saved = self.change("Saved past a lock aged %d" % age)
+            self.assertEqual(store.load(self.home)["seq"], saved["seq"])
+            self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
+    def test_another_commands_fresh_lock_is_waited_for_then_refused_and_left_alone(self):
+        lock = write_lock(self.home)
+        before = tree(self.home)
+        state = store.load(self.home)
+        state["learner"]["name"] = "Bea"
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.2):
+            error = self.assert_code("E_BUSY", store.commit, self.home, state, "test", {},
+                                     now=at("2026-12-20T15:05:00Z"))
+        self.assertIn("saving", error.message)
+        self.assertIn("nothing was saved", error.message)
+        self.assertIn("wait a minute", error.fix, "it says how a lock nobody holds goes away")
+        self.assertEqual(tree(self.home), before, "nothing written, and the other command's lock is not removed")
+        os.remove(lock)
+        self.assertEqual(self.change("Bea")["seq"], 2)
+
+    def test_a_save_that_outlived_its_lock_does_not_remove_the_next_commands_lock(self):
+        """Guards the fix: only the lock this save made is removed when it ends."""
+        real_append = store._append_line
+
+        def replaced(*args):
+            os.remove(self.path(store.LOCK_FILE))       # taken for abandoned by another command ...
+            write_lock(self.home)                       # ... which now holds its own
+            real_append(*args)
+
+        with mock.patch.object(store, "_append_line", side_effect=replaced):
+            self.change("Bea")
+        with open(self.path(store.LOCK_FILE), "rb") as handle:
+            self.assertEqual(handle.read(), b"4242 another-command\n")
+
+    def test_a_folder_that_refuses_the_lock_file_is_saved_to_without_one(self):
+        """Guards the fix: where exclusive create is refused, saving works as it did before."""
+        real_open = os.open
+
+        def refuse_lock(path, flags, *args, **kwargs):
+            if os.path.basename(path) == store.LOCK_FILE:
+                raise PermissionError("this folder allows no such file")
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(store.os, "open", side_effect=refuse_lock):
+            saved = self.change("Bea")
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
+        self.assertEqual(saved["seq"], 2)
+
+    def test_an_abandoned_lock_that_cannot_be_removed_does_not_stop_saving(self):
+        """Guards the fix: saving without a lock beats never saving."""
+        lock = write_lock(self.home, store.LOCK_ABANDONED_SECONDS + 30)
+        real_remove = store._remove
+
+        def keep_lock(path):
+            if path != lock:
+                real_remove(path)
+
+        with mock.patch.object(store, "_remove", side_effect=keep_lock):
+            self.change("Bea")
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
+
+    def test_the_lock_and_temporary_files_are_never_carried_or_exported(self):
+        """Guards the fix: the export and the shared record both choose files with partkeys."""
+        temporary = store._temporary_path(self.path("pending", "quiz.json"))
+        self.assertTrue(temporary.startswith(self.path("pending", "quiz.json.")) and temporary.endswith(".tmp"))
+        for rel in (store.LOCK_FILE, "state.json" + temporary[len(self.path("pending", "quiz.json")):],
+                    os.path.relpath(temporary, self.home).replace(os.sep, "/")):
+            self.assertIsNone(partkeys.part_key(rel), rel)
+        write_lock(self.home)
+        os.makedirs(self.path("pending"))
+        with open(temporary, "wb") as handle:
+            handle.write(b"half a write")
+        walk = partkeys.carried_files(self.home)
+        carried = [item["path"] for items in walk["parts"].values() for item in items]
+        carried += [item["path"] for item in walk["left_out"]]
+        self.assertIn("state.json", carried)
+        self.assertFalse([path for path in carried if path.endswith(".tmp") or store.LOCK_FILE in path])
+
+    def test_no_two_writes_share_a_temporary_file(self):
+        target = self.path("pending", "quiz.json")
+        with mock.patch.object(store.os, "replace", wraps=os.replace) as replace:
+            store.write_pending(self.home, {"quiz_id": None, "n": 1})
+            store.write_pending(self.home, {"quiz_id": None, "n": 2})
+        sources = [call.args[0] for call in replace.call_args_list if call.args[1] == target]
+        self.assertEqual(len(sources), 2)
+        self.assertNotEqual(sources[0], sources[1])
+        for source in sources:
+            self.assertEqual(os.path.dirname(source), os.path.dirname(target))
+            self.assertTrue(source.endswith(".tmp"))
+        self.assertEqual(temporary_files(self.home), [])
+
+    def test_a_write_that_fails_takes_its_temporary_file_with_it(self):
+        store.write_pending(self.home, {"quiz_id": None, "n": 1})
+        before = tree(self.home)
+        with mock.patch.object(store, "_flush", side_effect=OSError("disk full")):
+            self.assert_code("E_WRITE_FAILED", store.write_pending, self.home, {"quiz_id": None, "n": 2})
+        self.assertEqual(tree(self.home), before, "the earlier file stands and nothing is left beside it")
+
+    def test_a_curriculum_upgrade_is_not_logged_by_a_command_that_is_behind(self):
+        stale = store.load(self.home)
+        stale["_curriculum_changed"] = {"from": {"id": "etta-core", "version": 1}, "to": stale["curriculum"]}
+        self.change("Bea")
+        before = tree(self.home)
+        self.assert_code("E_BUSY", store.commit, self.home, stale, "test", {}, now=at("2026-12-20T15:06:00Z"))
+        self.assertEqual(tree(self.home), before)
+        self.assertEqual(store.repeated_seqs(self.home), [])
+
+
+class OneSaveAtATimeOnTheCommandLine(CliCase):
+
+    def test_a_command_that_finds_the_lock_held_is_refused_and_changes_nothing(self):
+        self.init()
+        lock = write_lock(self.home)
+        before = tree(self.home)
+        refused = self.fails("E_BUSY", "set", "days_per_week", "4")
+        self.assertIn("status", refused["fix"])
+        self.assertEqual(tree(self.home), before)
+        os.remove(lock)
+        self.etta("set", "days_per_week", "4")
+        self.assertEqual(self.state()["settings"]["days_per_week"], 4)
+
+    def test_a_lock_left_by_a_command_that_died_is_cleared_by_the_next_command(self):
+        """Guards the fix: the learner is never locked out."""
+        self.init()
+        write_lock(self.home, store.LOCK_ABANDONED_SECONDS + 30)
+        self.etta("set", "days_per_week", "4")
+        self.assertEqual(self.state()["settings"]["days_per_week"], 4)
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
+    def test_commands_started_at_the_same_moment_never_lose_an_acknowledged_change(self):
+        """Real processes. Before the fix about one pair in a hundred wrote one seq twice, or
+        failed with E_WRITE_FAILED, so this guards the fix more than it proves the fault."""
+        self.init()
+        for trial in range(10):
+            wanted = {"new_concepts_per_session": 1 + trial % 3, "days_per_week": 1 + trial % 7}
+            running = [(key, subprocess.Popen(
+                [sys.executable, "-B", ETTA, "--home", self.home, "--now", "2026-12-21T15:%02d:00Z" % trial,
+                 "set", key, str(value)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd=self.scratch, env=self.env)) for key, value in sorted(wanted.items())]
+            replies = {key: json.loads(process.communicate(timeout=120)[0].decode("utf-8"))
+                       for key, process in running}
+            settings = self.state()["settings"]
+            for key, reply in replies.items():
+                self.assertIn(reply.get("code"), (None, "E_BUSY"), reply)
+                if reply["ok"]:
+                    self.assertEqual(settings[key], wanted[key], "an acknowledged change is in the record")
+            self.assertTrue(any(reply["ok"] for reply in replies.values()), replies)
+        self.assertEqual(store.repeated_seqs(self.home), [])
+        self.assertIs(self.etta("doctor")["healthy"], True)
+        leftovers = [path for path in tree(self.home) if path.endswith(".tmp") or path == store.LOCK_FILE]
+        self.assertEqual(leftovers, [])
+
+
+class AStaleQuizCommandTouchesNothing(QuizCase):
+    """A quiz command whose save is refused (E_BUSY) has not written the quiz in progress."""
+
+    def another_command_saves(self):
+        state = store.load(self.home)
+        state["learner"]["name"] = "Changed meanwhile"
+        store.commit(self.home, state, "test", {}, QUIZ_START)
+
+    def test_quiz_save(self):
+        self.new()
+        quizflow.save(self.home, self.state, {"q1": "a"}, QUIZ_START)
+        stale = store.load(self.home)
+        self.another_command_saves()
+        before = tree(self.home)
+        error = self.assertRaisesCode("E_BUSY", quizflow.save, self.home, stale, {"q1": "b"}, QUIZ_START)
+        self.assertIn("nothing was saved", error.message)
+        self.assertEqual(tree(self.home), before)
+        self.assertEqual(store.read_pending(self.home)["saved_answers"], {"q1": "a"})
+        # What the error says to do works: with the record read again, the save goes through.
+        quizflow.save(self.home, store.load(self.home), {"q1": "b"}, QUIZ_START)
+        self.assertEqual(store.read_pending(self.home)["saved_answers"], {"q1": "b"})
+
+    def test_quiz_submit(self):
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        stale = store.load(self.home)
+        self.another_command_saves()
+        before = tree(self.home)
+        self.assertRaisesCode("E_BUSY", quizflow.submit, self.home, stale, self.cur(), answers_for(quiz), QUIZ_START)
+        self.assertEqual(tree(self.home), before)
+        self.assertIsNone(store.read_pending(self.home)["answers"])
+        out = quizflow.submit(self.home, store.load(self.home), self.cur(), answers_for(quiz), QUIZ_START)
+        self.assertTrue(out["dirty"])
+
+    def test_quiz_new_leaves_no_quiz_behind_and_can_be_repeated(self):
+        stale = store.load(self.home)
+        self.another_command_saves()
+        before = tree(self.home)
+        self.assertRaisesCode("E_BUSY", quizflow.new, self.home, stale, self.cur(), "alg_001", "standard",
+                              standard_quiz(), QUIZ_START)
+        self.assertEqual(tree(self.home), before)
+        self.assertFalse(self.exists("pending/quiz.json"))
+        self.state = store.load(self.home)
+        self.assertEqual(self.new()["n"], 10)           # repeating it, as the error says, works
+
+    @staticmethod
+    def cur():
+        from test_quizflow_support import CUR
+        return CUR
+
+
+# --- S4: status reports a hole in a history the record was rebuilt from ----------------------
+
+class StatusReportsAHoleInTheHistory(CliCase):
+
+    def day_file(self):
+        found = [os.path.join(folder, name) for folder, _dirs, names in os.walk(os.path.join(self.home, "history"))
+                 for name in names if name.endswith(".jsonl")]
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def test_a_record_rebuilt_across_a_hole_says_how_much_is_missing(self):
+        self.init()
+        self.etta("placement", "skip")
+        self.etta("set", "days_per_week", "3")
+        self.assertNotIn("log_missing", self.etta("status"), "a whole record carries no such note")
+        keep_only(self.home, "etta.json", "history")
+        with open(self.day_file(), "rb") as handle:
+            lines = handle.read().splitlines(True)
+        self.assertEqual([json.loads(line)["seq"] for line in lines], [0, 1, 2])
+        with open(self.day_file(), "wb") as handle:
+            handle.write(lines[0] + lines[2])            # the placement event is gone
+
+        status = self.etta("status")
+        self.assertEqual((status["recovered_from"], status["log_missing"]), ("history", 1))
+        self.assertNotIn("log_gap", status)
+        self.assertIs(status["first_run"], True, "the record shows less than the learner did")
+        self.assertEqual(os.listdir(self.home).count("state.json"), 0, "status saved nothing")
+
+        # Before anything is saved, a fuller copy of the history still mends the record.
+        with open(self.day_file(), "wb") as handle:
+            handle.write(b"".join(lines))
+        mended = self.etta("status")
+        self.assertNotIn("log_missing", mended)
+        self.assertIs(mended["first_run"], False)
+
+    def test_the_tutor_is_told_what_log_missing_means(self):
+        skill = os.path.join(_paths.SKILL_DIR, "SKILL.md")
+        storage = os.path.join(_paths.SKILL_DIR, "references", "storage.md")
+        with open(skill, encoding="utf-8") as handle:
+            self.assertIn("`log_missing`", handle.read())
+        with open(storage, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("`log_missing`", text)
+        self.assertIn("before anything is saved", text)
+
+
+# --- S5: one rule for a record without its marker ---------------------------------------------
+
+class OneRuleForARecordWithoutItsMarker(HomeCase):
+    """Whatever load() can open, init refuses, and what init refuses with "open it" does open."""
+
+    def setUp(self):
+        super().setUp()
+        self.change("Bea")           # seq 2: state.json.bak now holds the finished onboarding
+
+    def assert_opens(self, source):
+        self.assertTrue(store.is_home(self.home))
+        self.assertEqual([found["home"] for found in store.discover([self.tmp])], [self.home])
+        before = tree(self.home)
+        error = self.assert_code("E_ALREADY_INITIALIZED", store.init_home, self.home, SETTINGS, LEARNER)
+        self.assertIn("open --home", error.fix)
+        self.assertEqual(tree(self.home), before, "the refused init changed nothing")
+        code, out = etta.run(["--home", self.home, "--now", "2026-12-20T16:00:00Z", "open"])
+        self.assertEqual((code, out.get("recovered_from"), out.get("marker_restored")), (0, source, True), out)
+        self.assertIs(out["first_run"], False, "the learner's finished onboarding is still there")
+        self.assertTrue(os.path.isfile(self.path("etta.json")))
+        return out
+
+    def test_a_folder_with_only_the_previous_snapshot(self):
+        keep_only(self.home, "state.json.bak")
+        self.assert_opens("state.json.bak")
+
+    def test_a_folder_with_only_a_daily_backup_and_the_history(self):
+        keep_only(self.home, "backups", "history")
+        self.assert_opens(sorted("backups/" + name for name in os.listdir(self.path("backups")))[-1])
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Bea", "the history after the backup is replayed")
+
+    def test_a_folder_with_only_a_daily_backup(self):
+        keep_only(self.home, "backups")
+        self.assertTrue(store.is_home(self.home))
+        error = self.assert_code("E_ALREADY_INITIALIZED", store.init_home, self.home, SETTINGS, LEARNER)
+        self.assertIn("open --home", error.fix)
+        self.assertTrue(store.load(self.home)["_recovered_from"].startswith("backups/"))
+
+    def test_a_folder_with_only_its_history(self):
+        keep_only(self.home, "history")
+        out = self.assert_opens("history")
+        self.assertNotIn("log_missing", out)
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
+
+    def test_an_init_cut_short_before_its_marker_can_be_opened(self):
+        fresh = os.path.join(self.tmp, "New", "Etta")
+        real_write = store._write_file
+
+        def refuse_state(path, data):
+            if path.endswith("state.json"):
+                raise OSError("disk went away")
+            real_write(path, data)
+
+        with mock.patch.object(store, "_write_file", side_effect=refuse_state):
+            self.assert_code("E_WRITE_FAILED", store.init_home, fresh, SETTINGS, LEARNER)
+        self.assertFalse(os.path.exists(os.path.join(fresh, "etta.json")))
+        self.assertFalse(os.path.exists(os.path.join(fresh, "state.json")))
+        error = self.assert_code("E_ALREADY_INITIALIZED", store.init_home, fresh, SETTINGS, LEARNER)
+        self.assertIn("open --home", error.fix)
+        code, out = etta.run(["--home", fresh, "--now", "2026-12-20T16:00:00Z", "status"])
+        self.assertEqual((code, out.get("marker_restored"), out.get("first_run")), (0, True, True), out)
+        self.assertEqual(out["learner"]["name"], "Ada")
+
+    def test_a_history_only_folder_is_opened_from_its_history_alone(self):
+        # The same folder as the interrupted init, without the daily backup: only the log.
+        keep_only(self.home, "history")
+        state = store.load(self.home)
+        self.assertEqual((state["_recovered_from"], state["_marker_restored"], state["seq"]), ("history", True, 2))
+
+    def test_a_log_with_no_beginning_is_still_not_a_home_and_init_says_so_honestly(self):
+        keep_only(self.home, "history")
+        day_file = [os.path.join(folder, name) for folder, _dirs, names in os.walk(self.path("history"))
+                    for name in names][0]
+        with open(day_file, "rb") as handle:
+            lines = handle.read().splitlines(True)
+        with open(day_file, "wb") as handle:
+            handle.write(b"".join(lines[1:]))           # a working copy's log: no first event
+        before = tree(self.home)
+        self.assertFalse(store.is_home(self.home))
+        self.assert_code("E_NO_HOME", store.load, self.home)
+        error = self.assert_code("E_ALREADY_INITIALIZED", store.init_home, self.home, SETTINGS, LEARNER)
+        self.assertNotIn("open --home", error.fix, "it must not point to a command that cannot open the folder")
+        self.assertIn("another, empty folder", error.fix)
+        self.assertIn("backup or an export", error.fix)
+        self.assertEqual(tree(self.home), before, "nothing was written by either refusal")
+
+    def test_a_damaged_snapshot_alone_is_not_written_over_and_not_called_a_record(self):
+        keep_only(self.home, "state.json")
+        with open(self.path("state.json"), "wb") as handle:
+            handle.write(b"{ torn")
+        before = tree(self.home)
+        self.assertFalse(store.is_home(self.home))
+        error = self.assert_code("E_ALREADY_INITIALIZED", store.init_home, self.home, SETTINGS, LEARNER)
+        self.assertNotIn("open --home", error.fix)
+        self.assertEqual(tree(self.home), before)
+
+    def test_another_programs_history_folder_is_not_taken_for_a_record(self):
+        """Guards the fix: reading the history to recognize a record must not claim other folders."""
+        other = os.path.join(self.tmp, "Shell")
+        os.makedirs(os.path.join(other, "history", "2026-12"))
+        with open(os.path.join(other, "history", "2026-12", "2026-12-20.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write('{"seq": 0, "command": "ls"}\n{"seq": 1, "full": true, "patch": {"cwd": "/"}}\n')
+        before = tree(other)
+        self.assertFalse(store.is_home(other))
+        self.assertEqual([found["home"] for found in store.discover([self.tmp])], [self.home])
+        self.assert_code("E_NO_HOME", store.load, other)
+        self.assertEqual(tree(other), before, "no marker is written into a folder that is not Etta's")
+
+    def test_an_empty_folder_is_still_free_for_a_new_record(self):
+        """Guards the fix: the wider rule refuses nothing it should not."""
+        empty = os.path.join(self.tmp, "Empty")
+        os.makedirs(empty)
+        self.assertFalse(store.is_home(empty))
+        self.assertEqual(store.init_home(empty, SETTINGS, LEARNER)["seq"], 0)
+
+
+# --- D1: "today" means recorded today ----------------------------------------------------------
+
+class RecordedTodayOnTheCommandLine(CliCase):
+
+    def test_a_quiz_opened_before_midnight_and_recorded_after_it_is_in_the_days_summary(self):
+        self.placed()
+        quiz = standard_quiz("Late")
+        self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", self.write("quiz.json", quiz),
+                  now="2026-12-21T23:55:00Z")
+        self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q3",))),
+                  now="2026-12-22T00:01:00Z")
+        recorded = self.etta("quiz", "record", "--file", self.write("judgments.json", judgments_for(quiz, ("q3",))),
+                             now="2026-12-22T00:02:00Z")
+        self.assertTrue(recorded["quiz_id"].startswith("q-20261221-2355"), "the id keeps the day it was opened")
+        done = self.etta("status", now="2026-12-22T00:10:00Z")["done_today"]
+        self.assertEqual([(quiz["kind"], quiz["score"]) for quiz in done["quizzes"]], [("standard", "9 of 10 right")])
+        self.assertEqual(len(done["concepts"]), 1)
+        self.assertEqual(done["concepts"][0]["mastery_start"], 0)
+        self.assertGreater(done["concepts"][0]["mastery_now"], 0)
+        self.assertTrue(done["xp"])
+        # The same questions are still refused on the new day.
+        self.fails("E_STALE_QUIZ", "quiz", "new", FIRST, "--kind", "standard",
+                   "--file", self.write("quiz.json", quiz), now="2026-12-22T00:20:00Z")
+
+
+class RecordedToday(HomeCase):
+
+    def record(self, quiz_id, recorded_on=None):
+        record = {"quiz_id": quiz_id, "kind": "standard", "concept": "alg_001"}
+        if recorded_on:
+            record["date"] = recorded_on
+        store.save_quiz_record(self.home, record)
+        return quiz_id
+
+    def test_a_quiz_counts_on_the_day_it_was_recorded_not_the_day_in_its_id(self):
+        late = self.record("q-20261221-235500-alg_001", "2026-12-22")
+        same_day = self.record("q-20261222-090000-alg_002", "2026-12-22")
+        earlier = self.record("q-20261221-100000-alg_003", "2026-12-21")
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 22)), [late, same_day])
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 21)), [earlier])
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 23)), [])
+
+    def test_across_the_end_of_a_month_and_of_a_year(self):
+        month_end = self.record("q-20261130-235900-alg_001", "2026-12-01")
+        year_end = self.record("q-20261231-235900-alg_001", "2027-01-01")
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 1)), [month_end])
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 11, 30)), [])
+        self.assertEqual(store.quiz_ids_on(self.home, date(2027, 1, 1)), [year_end])
+
+    def test_answers_judged_days_later_count_on_the_day_they_were_recorded(self):
+        inside = self.record("q-20261218-200000-alg_001", "2026-12-21")
+        self.record("q-20261217-200000-alg_002", "2026-12-21")       # opened further back than is read
+        self.assertEqual(store.QUIZ_LOOKBACK_DAYS, 3)
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 21)), [inside])
+
+    def test_a_record_with_no_date_counts_on_the_day_in_its_id(self):
+        """Guards the fix: a record the day cannot be read from is counted as it was before."""
+        undated = self.record("q-20261221-100000-alg_001")
+        unreadable = "q-20261221-110000-alg_002"
+        with open(self.path("quizzes", "2026-12", unreadable + ".json"), "w", encoding="utf-8") as handle:
+            handle.write("{ torn")
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 21)), [undated, unreadable])
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 22)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

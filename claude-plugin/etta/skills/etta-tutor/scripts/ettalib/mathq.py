@@ -4,14 +4,28 @@ Port of the desktop app's `grading/math_eq.rs`. Both sides are EVALUATED to a
 number and compared within a tolerance, so "1/2", "0.5" and "$0.50$" all agree.
 Anything the small parser cannot read falls back to a text comparison.
 
-`evaluate` and `normalize` reproduce the Rust behavior exactly, quirks
-included. Two of the app's quirks are not kept, because each credited a wrong
-answer: its absolute allowance of MATH_TOLERANCE near zero (any small number
-matched any other: a power-of-ten slip on G was "correct"), now kept only for
-a key of exactly 0; and its case-blind text match (mW for MW). `compare` is
-what grading uses: it adds a third outcome, "uncertain", for answers the
-parser could not read and for texts that match only when case is ignored, so
-the tutor adjudicates them instead of the key deciding.
+`evaluate` reproduces the Rust behavior exactly, quirks included, and
+`equivalent` is the app's comparison built on it. Grading does not use either
+directly: `compare` is what grading uses, and it drops the app's quirks that
+credited a wrong answer or refused a right one:
+
+- the absolute allowance of MATH_TOLERANCE near zero (any small number matched
+  any other: a power-of-ten slip on G was "correct"). `equivalent` keeps it
+  only for a key of exactly 0, and `compare` sends that case to the tutor;
+- the case-blind text match (mW for MW);
+- the deleted space between two numbers ("1 1/2" was read as 11/2, and "3 4"
+  as 34). A whole number, a space and a proper fraction is read as the mixed
+  number it is (1 1/2 is 1.5); any other two numbers side by side are not a
+  number at all;
+- the dropped trailing "=" when it is the answer ("=" became empty, so a blank
+  matched it) or the end of a relation sign ("<=" became "<");
+- a value reached through infinity or an undefined step (1/(1/0) came out as 0);
+- two different whole numbers called equal because they are within one part
+  in 10^9 of each other (1000000008 for 1000000007).
+
+`compare` adds a third outcome, "uncertain", for answers the parser could not
+read and for texts that match only when case is ignored, so the tutor
+adjudicates them instead of the key deciding. A blank is never correct.
 
 This parser is separate from `plotexpr` (the chart grammar), but the two agree on
 the order of operations: a power is worked out before a leading minus, so -2^2
@@ -31,12 +45,25 @@ _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRS
 
 # A number written with thousands separators, e.g. 1,000 or 12,345,678.
 _THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])")
+# White space with a digit (or a decimal point) on each side: two numbers side by side,
+# as in "1 1/2" or "3 4". Any white space counts, a non-breaking space included.
+_DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
+# A mixed number: an optional minus, a whole number, white space, numerator/denominator
+# (each of a length someone would write by hand).
+_MIXED_NUMBER = re.compile(r"(-?)\s*([0-9]{1,15})\s+([0-9]{1,15})\s*/\s*([0-9]{1,15})\Z")
+# Whole numbers below this size are held exactly by a float.
+_EXACT_WHOLE_LIMIT = 2.0 ** 53
 
 
 # --- the Rust `eval` ---------------------------------------------------------
 
-def evaluate(text):
-    """The value of a numeric expression, or None if `text` is not one."""
+def evaluate(text, finite_steps=False):
+    """The value of a numeric expression, or None if `text` is not one.
+
+    `finite_steps` is the stricter reading grading uses: also None when a number in
+    the text or any step of the calculation was infinite or undefined. Floating point
+    carries on from such a step (1/(1/0) is 0, and sqrt(-1)^0 is 1), but that is not a
+    value the learner's arithmetic reaches."""
     cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
     cleaned = _strip_repeated_prefix(cleaned, "x =")
     cleaned = "".join(ch for ch in cleaned if ch not in "$," and not ch.isspace())
@@ -52,6 +79,8 @@ def evaluate(text):
         return None
     if value is None or parser.pos != len(tokens):
         return None  # unreadable, or junk left over after the expression
+    if finite_steps and parser.left_the_reals:
+        return None
     return value if math.isfinite(value) else None
 
 
@@ -104,6 +133,13 @@ class _Parser:
     def __init__(self, tokens):
         self.tokens = tokens
         self.pos = 0
+        self.left_the_reals = False  # a number or a step was infinite or undefined
+
+    def seen(self, value):
+        """`value`, noting it when it is not a finite number."""
+        if not math.isfinite(value):
+            self.left_the_reals = True
+        return value
 
     def peek(self):
         return self.tokens[self.pos] if self.pos < len(self.tokens) else None
@@ -121,7 +157,7 @@ class _Parser:
             right = self.term()
             if right is None:
                 return None
-            total = total + right if op == "+" else total - right
+            total = self.seen(total + right if op == "+" else total - right)
         return total
 
     def term(self):
@@ -131,7 +167,7 @@ class _Parser:
             right = self.factor()
             if right is None:
                 return None
-            total = total * right if op == "*" else _divide(total, right)
+            total = self.seen(total * right if op == "*" else _divide(total, right))
         return total
 
     def factor(self):
@@ -147,19 +183,19 @@ class _Parser:
             return base
         self.take()
         exponent = self.factor()
-        return None if exponent is None else _power(base, exponent)
+        return None if exponent is None else self.seen(_power(base, exponent))
 
     def atom(self):
         token = self.take()
         if isinstance(token, float):
-            return token
+            return self.seen(token)  # a number with hundreds of digits is read as infinity
         if token == "(":
             return self._closing_paren(self.expr())
         if token == "sqrt":
             if self.take() != "(":
                 return None
             value = self._closing_paren(self.expr())
-            return None if value is None else _sqrt(value)
+            return None if value is None else self.seen(_sqrt(value))
         return None
 
     def _closing_paren(self, value):
@@ -205,8 +241,8 @@ def _power(base, exponent):
 # --- the Rust text fallback and `equivalent` ---------------------------------
 
 def normalize(text):
-    """Text form used when a side is not numeric: trimmed, no trailing '=',
-    no '$' or spaces, ASCII lower case."""
+    """Text form used when a side is not numeric: trimmed, no trailing '=' after an
+    expression, no '$' or spaces (but see `_text_form`), ASCII lower case."""
     return _text_form(text).translate(_ASCII_LOWER)
 
 
@@ -214,25 +250,45 @@ def _text_form(text):
     """normalize() without the lower-casing: what `compare` matches text on.
 
     Case carries meaning in a unit or symbol (mW and MW differ by 10^9), so
-    `compare` treats a match that needs the case ignored as uncertain."""
-    out = str(text).strip().rstrip("=").strip()
-    return out.replace("$", "").replace(" ", "")
+    `compare` treats a match that needs the case ignored as uncertain.
+
+    Two things the app threw away are kept, because each made different answers equal.
+    A trailing "=" goes ("4 =" is 4) unless it is the whole answer or the end of a
+    relation sign: "=", "<=", ">=" and "!=" stay as written. Spaces go, except that
+    white space between two numbers stays as one space: "1 1/2 m" is not "11/2 m"."""
+    out = str(text).strip()
+    cut = out.rstrip("=").strip()
+    if cut and cut[-1] not in "<>!":
+        out = cut
+    pieces = _DIGIT_GAP.split(out.replace("$", ""))
+    return " ".join(piece.replace(" ", "") for piece in pieces)
 
 
 def _close(x, y):
     """Relative tolerance; an absolute allowance (MATH_TOLERANCE) only when `y`,
-    the accepted value, is exactly 0, so float residue such as 0.1+0.2-0.3 still
-    matches a key of 0.
+    the accepted value, is exactly 0, so float residue such as 0.1+0.2-0.3 is
+    close to a key of 0 (`compare` does not credit that by itself: the same
+    allowance fits a wrong small answer, so the tutor judges it).
 
     There is no absolute allowance otherwise: it would accept any small number
-    for any other small number (4.5*10^(-11) for 4.5*10^(-10), 0 for G)."""
+    for any other small number (4.5*10^(-11) for 4.5*10^(-10), 0 for G).
+
+    Two different whole numbers are never close. The tolerance is for rounding in
+    decimal arithmetic, and a float holds a whole number below 2^53 exactly, so
+    1000000008 is simply not 1000000007."""
     if x == y:
         return True
+    if _exact_whole(x) and _exact_whole(y):
+        return False
     diff = abs(x - y)
     tolerance = constants.MATH_TOLERANCE
     if y == 0:
         return diff <= tolerance
     return diff <= tolerance * max(abs(x), abs(y))
+
+
+def _exact_whole(value):
+    return abs(value) < _EXACT_WHOLE_LIMIT and value == math.floor(value)
 
 
 def equivalent(a, b):
@@ -246,28 +302,61 @@ def equivalent(a, b):
 # --- what grading uses -------------------------------------------------------
 
 def numeric_value(text):
-    """`evaluate`, except that text holding a list comma is not a number.
+    """The number grading reads in `text`, or None: `evaluate`, made strict.
 
     The Rust parser deletes every comma (thousands separators), so it reads the
     point "(1, 2)" as the number 12. Trusting that would mark "(1, 23)" equal
     to "(12, 3)", so a comma that is not a thousands separator makes the text
     unreadable here and it is compared as text instead.
+
+    It deletes every space too, so it reads the mixed number "1 1/2" as 11/2.
+    Here a whole number, a space and a proper fraction is the mixed number it
+    looks like (1 1/2 is 1.5, and -2 1/4 is -2.25), in an answer and in a key
+    alike. Any other text with two numbers side by side ("3 4", "1 000",
+    "1 3/2") is unreadable, and so is one whose value is reached through
+    infinity or an undefined step ("1/(1/0)").
     """
     text = str(text)
     if "," in _THOUSANDS.sub("", text):
         return None
-    return evaluate(text)
+    mixed = _mixed_number(text)
+    if mixed is not None:
+        return mixed
+    if _DIGIT_GAP.search(text):
+        return None
+    return evaluate(text, finite_steps=True)
+
+
+def _mixed_number(text):
+    """The value of a mixed number such as "1 1/2", "-2 1/4" or "x = $3 3/8$", else None.
+
+    The fraction must be a proper one (3/8, not 9/8 or 1/0), which is what tells a
+    mixed number from two numbers that merely sit side by side."""
+    cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
+    cleaned = _strip_repeated_prefix(cleaned, "x =")
+    found = _MIXED_NUMBER.match(cleaned.replace("$", "").strip())
+    if not found:
+        return None
+    whole, numerator, denominator = (int(digits) for digits in found.groups()[1:])
+    if not numerator < denominator:
+        return None
+    value = (whole * denominator + numerator) / denominator
+    return -value if found.group(1) else value
 
 
 def compare(answer, accepted, tolerance=None):
     """Grade `answer` against the accepted answers.
 
     "correct"   - equivalent to one of them
-    "incorrect" - the answer is empty, or it and at least one accepted answer
-                  are both numbers and they differ (a real numeric mismatch)
+    "incorrect" - the answer is empty (checked first: a blank matches no key), or
+                  it and at least one accepted answer are both numbers and they
+                  differ (a real numeric mismatch)
     "uncertain" - the parser could not read one side (e.g. "2pi", "(1, 2)",
-                  "2x+1"), or the texts match only when case is ignored
-                  ("5 mW" for "5 MW"); the tutor decides before any verdict is shown
+                  "2x+1", "3 4", "1/(1/0)"), or the texts match only when case is
+                  ignored ("5 mW" for "5 MW"), or the key is exactly 0 and the
+                  answer is a tiny number that is not 0 ("1.6*10^(-19)", or the
+                  float residue of "0.1+0.2-0.3"); the tutor decides before any
+                  verdict is shown
 
     `tolerance` is a fill-in question's relative tolerance (0 < t <= TOLERANCE_MAX):
     a number within t * |accepted| of an accepted number is correct, so a learner
@@ -276,24 +365,29 @@ def compare(answer, accepted, tolerance=None):
     small value is never accepted).
     """
     answer = "" if answer is None else str(answer)
+    if not answer.strip():
+        return "incorrect"
     value = numeric_value(answer)
     accepted_values = [numeric_value(item) for item in accepted]
     relative = usable_tolerance(tolerance)
-    case_only = False
+    text = _text_form(answer)
+    for_the_tutor = False  # a match the key cannot be trusted to decide
     for item, item_value in zip(accepted, accepted_values):
         if value is not None and item_value is not None:
             if relative:
                 if value == item_value or within_tolerance(value, item_value, tolerance):
                     return "correct"
+            elif item_value == 0 and value != 0:
+                # Within MATH_TOLERANCE of a key of 0 is float residue or a wrong small
+                # number (an electron's charge for a net force of 0); only a person can tell.
+                for_the_tutor = for_the_tutor or _close(value, item_value)
             elif _close(value, item_value):
                 return "correct"
-        elif _text_form(answer) == _text_form(item):
+        elif text and text == _text_form(item):
             return "correct"
         elif normalize(answer) == normalize(item):
-            case_only = True
-    if not answer.strip():
-        return "incorrect"
-    if case_only:
+            for_the_tutor = True
+    if for_the_tutor:
         return "uncertain"
     if value is not None and any(v is not None for v in accepted_values):
         return "incorrect"

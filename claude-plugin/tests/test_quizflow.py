@@ -464,9 +464,12 @@ class Submit(QuizCase):
         self.assertIn("q8", error.message)
         self.assertRaisesCode("E_BAD_FILE", self.submit, ["b"] * 10)
 
-    def test_long_answers_are_truncated(self):
+    def test_an_answer_over_the_limit_is_refused_not_cut(self):
         answers = answers_for(self.quiz)
         answers["answers"]["q8"] = "  " + "x" * (C.ANSWER_MAX_CHARS + 500)
+        error = self.assertRaisesCode("E_BAD_ANSWERS", self.submit, answers)
+        self.assertIn("q8", error.message)
+        answers["answers"]["q8"] = "  " + "x" * C.ANSWER_MAX_CHARS + "  "    # the spaces around it do not count
         reply = self.submit(answers)
         self.assertEqual(len(reply["to_judge"][0]["learner_answer"]), C.ANSWER_MAX_CHARS)
 

@@ -34,6 +34,12 @@ part_key returns None for a file that is never carried:
   - anything that is not a plain relative path inside the folder: an absolute
     path, a path with "..", a folder name (ending in "/"), or an empty path.
 
+The walk of a folder (carried_files) also never carries a file or folder whose
+own name holds a backslash or is not valid UTF-8 text. A path is given with "\\"
+counting as "/", so no other device could be handed a file of that name, and an
+import would refuse the whole export that held it. It is listed under
+"not_carried" with REASON_NAME_NOT_CARRIED.
+
 The names of Etta's own folders and files (history, quizzes, state.json,
 PROGRESS.md and the rest) are matched without regard to letter case, because
 on Windows and macOS "History" and "history" are the same folder. The patterns
@@ -133,6 +139,8 @@ REASON_PYCACHE = "Python's cache of compiled code"
 REASON_LINK = "a link to another place, not an ordinary file"
 REASON_NOT_A_FILE = "not an ordinary file"
 REASON_NOT_A_PATH = "not a plain path inside the Etta folder"
+REASON_NAME_NOT_CARRIED = ("its name holds a backslash or is not valid UTF-8 text, which Etta cannot carry to "
+                           "another device; rename it and it is carried")
 
 
 # --- one path -------------------------------------------------------------------------
@@ -344,7 +352,10 @@ def carried_files(home):
                      names in its left_out);
       "not_carried": [{"path", "reason"}]: what is never carried, by rule. A folder that is
                      not carried at all (backups/, exports/, .etta-sync/, a __pycache__) is
-                     listed once, with "/" at the end, and not looked inside.
+                     listed once, with "/" at the end, and not looked inside. So is a file or
+                     folder whose name holds a backslash or is not valid UTF-8 text; a name
+                     that is not valid text is shown with the replacement character (U+FFFD)
+                     where it cannot be read, so that it can always be printed.
     }
     Links (symbolic links) are never followed or carried, so nothing outside the folder is.
     A folder or file inside the home that cannot be read raises E_BAD_FILE: carrying the rest
@@ -401,9 +412,17 @@ def _scan(home):
         folder, prefix = pending.pop()
         for entry in _entries(folder, prefix):
             rel = prefix + entry.name
+            plain = _plain_name(entry.name)
+            if not plain:
+                rel = prefix + _readable(entry.name)
             try:
                 if entry.is_symlink():
                     not_carried.append({"path": rel, "reason": REASON_LINK})
+                elif not plain:
+                    # The importer reads "\\" as "/" and a zip cannot name such a file, so it is
+                    # named and left where it is; a folder of that kind is not looked inside.
+                    folder_mark = "/" if entry.is_dir(follow_symlinks=False) else ""
+                    not_carried.append({"path": rel + folder_mark, "reason": REASON_NAME_NOT_CARRIED})
                 elif entry.is_dir(follow_symlinks=False):
                     reason = _folder_reason([part.lower() for part in rel.split("/")])
                     if reason:
@@ -421,6 +440,23 @@ def _scan(home):
             except OSError as exc:
                 raise _unreadable(rel, exc)
     return files, not_carried
+
+
+def _plain_name(name):
+    """Whether a file or folder name can be carried as it is: no backslash, and valid UTF-8 text."""
+    if "\\" in name:
+        return False
+    try:
+        name.encode("utf-8")
+    except UnicodeError:
+        return False
+    return True
+
+
+def _readable(name):
+    """A name that is not valid UTF-8 text, made safe to print: the replacement character (U+FFFD)
+    stands for each part of it that cannot be read (Python holds such a part as a lone surrogate)."""
+    return "".join("\ufffd" if 0xD800 <= ord(char) <= 0xDFFF else char for char in name)
 
 
 def _entries(folder, prefix):

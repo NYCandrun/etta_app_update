@@ -19,7 +19,7 @@ import json
 import math
 import re
 
-from . import american, chart, constants, mathq
+from . import american, chart, constants, grading, mathq
 from .errors import EttaError
 
 QUESTION_TYPES = ("multiple_choice", "fill_in_blank", "free_response")
@@ -60,7 +60,7 @@ _EXACT = re.compile(r"exact", re.IGNORECASE)
 _PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
 
 
-def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None):
+def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeats_refused=True):
     """Check and repair a quiz. Returns (canonical questions, warnings).
 
     `raw` is the parsed quiz file: a list of questions or {"questions": [...]}
@@ -75,6 +75,10 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None):
     `tagged`: on a quiz about one concept that may name the concept each question
     tests (a test-out on a subject's capstone), the concept ids a question's
     optional "concept_id" may name; None means questions name no concept.
+
+    `repeats_refused`: a question that repeats another question of the same quiz word
+    for word is a problem. False makes it a warning, for a quiz that was already sat and
+    recorded and is being brought into the record again (the sync modules' replay).
     """
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
@@ -90,6 +94,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None):
             if not found:
                 questions.append(question)
         _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings)
+        _check_repeats(questions, problems if repeats_refused else warnings)
     if problems:
         lines = ["The quiz has %d problem(s):" % len(problems)]
         lines.extend("- " + text for text in problems)
@@ -435,7 +440,8 @@ def _repair_options(raw_options, problems, warnings):
 
     if len(raw_options) != USUAL_OPTION_COUNT:
         warnings.append("has %d options; %d is usual" % (len(raw_options), USUAL_OPTION_COUNT))
-    texts = [option["text"].lower() for option in options]
+    # The same text as grading matches a typed answer on: "mW" and "MW" are two options.
+    texts = [grading.option_text(option["text"]) for option in options]
     if len(set(texts)) != len(texts):
         warnings.append("two options have the same text")
     for option in options:
@@ -532,6 +538,20 @@ def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warning
             if got - expected:
                 detail.append("not expected " + ", ".join(sorted((got - expected).elements())))
             problems.append("placement needs one question per probe concept: " + "; ".join(detail))
+
+
+def _check_repeats(questions, found):
+    """Every question of a quiz is a different one: the same question twice (the same prompt
+    with the same options, accepted answers and figure, as question_fingerprints reads them)
+    measures one thing twice, and on a test-out it counts twice toward the pass. Only the
+    exact fingerprint is used: two questions of one quiz may well share their numbers."""
+    first = {}
+    for question, mark in zip(questions, question_fingerprints(questions)):
+        if mark in first:
+            found.append("%s repeats %s word for word: every question of a quiz must be a different "
+                         "question" % (question["id"], first[mark]))
+        else:
+            first[mark] = question["id"]
 
 
 def per_concept_range(kind):
