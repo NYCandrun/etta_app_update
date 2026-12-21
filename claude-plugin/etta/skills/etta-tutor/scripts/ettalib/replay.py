@@ -432,6 +432,14 @@ class _Replay(object):
         step["quiz"] = quiz_id
         words = _quiz_words(self.cur, pending.get("kind"), pending.get("concept"), pending.get("title"),
                             pending.get("concepts"))
+        if self._home_recorded(pending):
+            # The other device finished this very quiz: the record holds it, marked, and there is
+            # nothing left to open or to say.
+            info.update(now=quiz_id, state="recorded")
+            for other in steps:
+                if other.get("quiz") == quiz_id and other["status"] == "todo":
+                    _settled(other, ALREADY)
+            return [_settled(step, ALREADY)]
         if pending.get("kind") == "placement":
             info.update(state="not carried", placement=True)
             for other in steps:
@@ -457,6 +465,15 @@ class _Replay(object):
             return []                             # the newer record holds it, answers and all
         step["action"] = "quiz_submit" if pending.get("answers") is not None else "quiz_start"
         return [step]
+
+    def _home_recorded(self, pending):
+        """Whether the newer record holds the quiz in progress as a recorded quiz: the same id and
+        the same questions, taken to its end on the other device."""
+        try:
+            record = store.load_quiz_record(self.home, pending["quiz_id"])
+        except EttaError:
+            return False
+        return bool(pending.get("hash")) and record.get("hash") == pending.get("hash")
 
     def _home_holds_pending(self, pending):
         mine = store.read_pending(self.home)

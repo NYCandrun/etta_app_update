@@ -1061,6 +1061,30 @@ class PartwayAnswersAndPreferencesTest(ReplayCase):
         again = self.replay(aside, now=at(200))
         self.assertEqual(again["carried"], reply["carried"])
 
+    def test_a_quiz_left_open_here_and_finished_on_the_other_device_is_not_reported_as_a_repeat(self):
+        # Both devices hold the open quiz; the other one takes it to its end and saves first.
+        mine = self.mine
+        quiz = review_quiz("MP")
+        mine.quiz(at(40), "alg_003", quiz, kind="review", record=False, answer=False)
+        shutil.rmtree(self.other.home)
+        self.other = mine.copy_to(self.other.home)
+        other = self.other
+        point = mine.last_seq()
+        other.command(at(50), lambda state: quizflow.submit(other.home, state, CUR, answers_for(quiz), at(50)))
+        other.command(at(51), lambda state: quizflow.record(other.home, state, CUR, judgements_for(quiz), None, at(51)))
+        mine.note(at(55), "Wrote this before seeing the other device's work")
+        aside = self.set_aside(point=point)
+        reply = self.replay(aside)
+
+        self.assertTrue(reply["done"])
+        self.assertEqual(reply["not_carried"], [], "the finished quiz is not named as a repeated question")
+        self.assertEqual(self.kinds(reply["carried"]), ["note"])
+        self.assertIsNone(reply["pending_quiz"])
+        self.assertIsNone(store.read_pending(mine.home))
+        self.assertEqual(store.row(store.load(mine.home), "alg_003")["attempts"],
+                         store.row(other.state(), "alg_003")["attempts"], "the quiz counts once")
+        self.assertHealthy()
+
 
 if __name__ == "__main__":
     unittest.main()
