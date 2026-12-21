@@ -7,16 +7,17 @@ Use this when `open` finds no Etta home. The aim: the learner reaches their firs
 Ask this before creating anything. A learner who already has a record would otherwise end up with two, and progress split across them is progress half lost. If they have:
 
 - **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`. That finds a record even when its `etta.json` marker went missing, and writes the marker again. Never `init` over an existing record.
-- **An export file** (`etta-export-<date>.json`): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterwards.
+- **A shared record** (a page called "Etta learner record" in their Claude account, or its link): load it as `sync.md` says, rather than creating anything.
+- **An export file** (`etta-export-<date>.zip`, or a `.json` file from an earlier version of Etta): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterwards.
 
 ## 2. Where the record will live
 
 The record must outlive the session, so it goes in a folder on the learner's own device:
 
-- **Cowork, claude.ai chat with code execution, or Claude Code on the web or in any cloud session:** these run in a sandbox whose own folders are wiped when the session ends. Use a folder the learner has connected (`<connected folder>/Etta`). If none is connected, ask them to connect one; without it, read "Folder modes" in `storage.md` before teaching.
+- **Cowork, claude.ai chat with code execution, or Claude Code on the web or in any cloud session:** these run in a sandbox whose own folders are wiped when the session ends. Use a folder the learner has connected (`<connected folder>/Etta`). If none is connected and the artifact tools work here (a phone or web chat, a cloud session), the record can live in a private page in their Claude account instead: create the home at `<the sandbox's working folder>/etta-records/new` and follow "Creating a shared record" in `sync.md`. Otherwise ask them to connect a folder; without it, read "Folder modes" in `storage.md` before teaching.
 - **Claude Code running on the learner's own computer:** a normal folder is fine. `open` with no flags already looked in the current folder and `~/Etta` (`looked_in` lists where); `suggest_home` is a sensible default. Confirm with the learner that the path is on their own computer and that it suits them.
 
-Never create the home in the sandbox's home folder, the skill's folder, or a temporary directory.
+Never create the home in the sandbox's home folder, the skill's folder, or a temporary directory. The one exception is a chat's working copy of a shared record (`etta-records/` in the sandbox's working folder), because every change in it is saved to the learner's Claude account.
 
 ## 3. Welcome, three questions, and the route
 
@@ -51,7 +52,7 @@ ETTA init --home <folder>/Etta --goal-minutes 30 --tz Europe/London --profile-fi
 - `name` is optional; ask only if it comes up naturally.
 - Then, if they chose the direct route: `ETTA set route direct`.
 
-Tell the learner, once and briefly: their progress lives in that `Etta` folder; `dashboard.html` there shows it any time; and the folder's contents are processed by Claude during a session like any file they share.
+Tell the learner, once and briefly: their progress lives in that `Etta` folder; `dashboard.html` there shows it any time; and the folder's contents are processed by Claude during a session like any file they share. For a record kept in their Claude account, the words of "Creating a shared record" in `sync.md` take the place of this.
 
 ## 5. Where to start
 

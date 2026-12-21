@@ -180,3 +180,54 @@ DOMAIN_ORDER = (
     "classical_mechanics", "electromagnetism", "thermodynamics",
     "quantum_mechanics", "astrophysics",
 )
+
+# --- the shared learner record and the export (docs/design/SYNC.md) ------------
+# Sizes follow the design's units: KB and MB are thousands and millions of bytes (as the
+# store's own usage report counts them); KiB is 1,024 bytes.
+SYNC_FORMAT = 1                     # format number of every head and slot the engine writes; a reader
+                                    # refuses a record whose format is higher than this
+SLICE_MAX_BYTES = 250000            # a slot document, measured exactly as it is sent, holds at most this many
+                                    # bytes, safely under the store's limit for one document
+STORE_DOCUMENT_MAX_BYTES = 262144   # the store's limit for one document (256 KiB)
+STORE_CALL_MAX_DOCUMENTS = 50       # the store's limit of documents written in one call ...
+STORE_CALL_MAX_BYTES = 960 * 1024   # ... and of bytes written in one call (960 KiB)
+STORE_MAX_BYTES = 100000000         # the store's limit for one artifact, shared by every learner kept in it (100 MB) ...
+STORE_MAX_DOCUMENTS = 25000         # ... and its limit of documents
+CALL_BUDGET_DOCUMENTS = 49          # this engine puts at most this many documents in one write call ...
+CALL_BUDGET_BYTES = 900 * 1024      # ... and at most this many bytes (900 KiB), a margin below the store's limits
+STORE_IN_FILTER_MAX_VALUES = 30     # the store's "in" filter takes at most this many values, so reads by
+                                    # part id go in groups of at most this many
+HEAD_CHAIN_LENGTH = 30              # the head remembers this many heads, newest first, so any device can find the
+                                    # newest point its own history shares with the store
+KEPT_CORES = 7                      # the head keeps the core of each of this many most recent study days, which
+                                    # a fresh copy gets back as its backups/ (on a computer, BACKUPS_KEPT)
+HEAD_WARN_BYTES = 160000            # `sync status` warns when the head grows past this (160 KB)
+STORE_WARN_BYTES = 80000000         # `sync status` warns when the artifact holds this much (80 MB) ...
+STORE_WARN_DOCUMENTS = 20000        # ... or this many documents
+PRESENCE_WINDOW_MINUTES = 30        # another device's sitting that is not closed and saved this recently prompts
+                                    # the question "are you still in the middle of a session there?"
+LOAD_ROUNDS = 3                     # a load re-reads what changed under it at most this many times, then stops
+                                    # and says so
+RATE_WAIT_SECONDS = 30              # after the store refuses for too many calls, wait this long, then plan afresh
+LOST_REPLY_RESENDS = 1              # a write whose reply was lost is sent again this many times, with the same
+                                    # retry key; if that reply is lost too, the engine reads the head to decide
+STORE_LIST_LIMIT = 1000             # the document limit a listing asks for; the store still pages by size
+REPLAY_GAP_SECONDS = 60             # a replayed event is stamped no earlier than this long after the newest event
+                                    # of the record it is replayed onto
+PROJECT_FILE_MAX_BYTES = 512000     # a project file larger than this (512 KB) stays on its own device: neither the
+                                    # shared record nor the export carries it
+OTHER_FILE_MAX_BYTES = 512000       # the same for any other file, one that is not Etta's own (512 KB) ...
+OTHER_TOTAL_MAX_BYTES = 2000000     # ... and such files are carried, in path order, up to this much in all (2 MB)
+EXPORT_VERSION = 4                  # version of the export zip; JSON exports of versions 2 and 3 still import
+EXPORT_WARN_BYTES = 25000000        # an export larger than this (25 MB) is too large to attach to a chat, and the
+                                    # reply says so
+CHAT_ATTACHMENT_MAX_BYTES = 30000000    # the largest file a chat accepts as an attachment (30 MB), named in that warning
+IMPORT_FILE_MAX_BYTES = 64000000    # an export zip whose files include one larger than this (64 MB) is refused ...
+IMPORT_TOTAL_MAX_BYTES = 2000000000     # ... and so is one whose files come to more than this in all (2 GB)
+SYNC_SAVE_ATTEMPTS = 3              # a save planned or resumed this many times on the same base head without landing
+                                    # stops, and the learner is told it did not work just now; refusals for size
+                                    # do not count, because each one learns a smaller limit
+ASIDE_CLOCK_ALLOWANCE_SECONDS = 600     # files changed up to this many seconds before the common point are set aside
+                                        # too, in case the two devices' clocks disagree a little
+WHOLE_EXPORT_OFFER_DAYS = 30        # `sync status` offers a download of the whole record once this many days have
+                                    # passed since the last complete export

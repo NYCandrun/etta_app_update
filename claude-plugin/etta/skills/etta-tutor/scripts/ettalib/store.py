@@ -8,6 +8,8 @@ Layout of an Etta home:
   backups/state-YYYY-MM-DD.json      the snapshot as it stood before each day's first write
   archive/history.jsonl              history carried over from another device by an
                                      import (a summary for reading; never replayed)
+  .etta-sync/                        only in a folder linked to the shared learner record:
+                                     its sync state, written by the sync modules alone
 
 How a change is saved (`commit`): the event is appended to history first, then
 the snapshot is replaced. Every event carries a patch, so the history alone can
@@ -18,7 +20,16 @@ which heals a crash that happened between the two writes.
 
 When the skill ships a different curriculum than the one the state was last
 saved with, `load` keeps every concept row (ids it does not know included) and
-marks the state; the next save records a "curriculum_upgrade" event first.
+marks the state; the next save records a "curriculum_upgrade" event first. A
+state saved with a higher version of the same curriculum (by a newer skill on
+another device) is left at that version: an older skill never moves it back.
+
+Two tools serve the shared learner record (the sync modules), never the tutor's
+own commands: `write_raw` and `remove_raw` copy files in or delete them whole,
+engine-owned files included, keeping each file's exact modification time; and
+inside `replay_origin(original_time)` every event `commit` writes carries
+"replayed_from" in its payload, marking work from another sitting replayed here.
+The sync state of a linked folder lives in .etta-sync/, which write_text refuses.
 
 Files a call deletes are reported, like the files it writes, so that a tutor
 working on a copy of the folder can repeat the deletion: the functions that
@@ -29,6 +40,7 @@ and are never written to disk.
 """
 
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -36,6 +48,7 @@ import os
 import re
 import unicodedata
 import zlib
+from datetime import timezone
 
 from . import clock, constants
 from .errors import EttaError
@@ -48,6 +61,9 @@ QUIZZES_DIR = "quizzes"
 PENDING_FILE = "pending/quiz.json"
 ARCHIVE_DIR = "archive"
 ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
+# Where a folder linked to the shared record keeps its sync state (the link, the base it
+# last loaded, a save in progress). The engine alone writes there; it is never carried.
+SYNC_DIR = ".etta-sync"
 SLUG_MAX_CHARS = 60
 # load() replays events newer than the snapshot from the newest day files, plus
 # any day file changed after the snapshot was written.
@@ -79,7 +95,9 @@ ROW_DEFAULTS = {
 _NOT_IN_PATCH = ("seq", "updated_at", "checksum")
 
 # write_text() is for learner-facing files; it may not touch what the engine owns.
-_ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKUPS_DIR, "pending", ARCHIVE_DIR)
+# (write_raw() may: it copies a whole record in.)
+_ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKUPS_DIR, "pending", ARCHIVE_DIR,
+                 SYNC_DIR)
 
 _QUIZ_ID = re.compile(r"^q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+$")
 _BACKUP_NAME = re.compile(r"^state-\d{4}-\d{2}-\d{2}\.json$")
@@ -484,12 +502,23 @@ def _current_curriculum():
 
 
 def _curriculum_change(state):
-    """{"from", "to"} when the state was last saved with another curriculum, else None."""
+    """{"from", "to"} when the state was last saved with another curriculum, else None.
+
+    A higher version of this same curriculum is not a change to record. The record was
+    saved by a newer skill (on another device sharing it, say): moving it back to this
+    skill's older version would undo that device's upgrade, and the newer device would
+    then record the upgrade again. So the state keeps the higher version, and every
+    concept row, including ids this older curriculum does not know; this skill teaches
+    and saves with what it has, and the newer device finds nothing to record.
+    """
     stored = state.get("curriculum")
     current = _current_curriculum()
-    if isinstance(stored, dict) and stored.get("id") == current["id"] \
-            and stored.get("version") == current["version"]:
-        return None
+    if isinstance(stored, dict) and stored.get("id") == current["id"]:
+        version = stored.get("version")
+        if version == current["version"]:
+            return None
+        if isinstance(version, int) and not isinstance(version, bool) and version > current["version"]:
+            return None
     return {"from": copy.deepcopy(stored) if isinstance(stored, dict) else None, "to": current}
 
 
@@ -800,11 +829,17 @@ def commit(home, state, event_type, payload, now=None):
 
     When load() found the state saved with another curriculum, a
     "curriculum_upgrade" event is logged first, with its own seq.
+
+    Inside replay_origin(), the event's payload also carries "replayed_from" (the
+    caller's payload is copied, not changed). The curriculum_upgrade event logged
+    ahead of it is this skill's own doing, not replayed work, so it carries none.
     """
     now = now or clock.now()
     dirty = []
     if state.get("_curriculum_changed"):
         dirty.extend(_log_curriculum_upgrade(home, state, now))
+    if _REPLAY_ORIGIN:
+        payload = dict(payload or {}, replayed_from=_REPLAY_ORIGIN[-1])
     touch_activity(state, event_type, now)
     state["seq"] = int(state.get("seq") or 0) + 1
     state["updated_at"] = clock.iso(now)
@@ -812,6 +847,52 @@ def commit(home, state, event_type, payload, now=None):
         if rel not in dirty:
             dirty.append(rel)
     return {"seq": state["seq"], "dirty": dirty, "removed": _take_removed(state, dirty)}
+
+
+# The original times of the replays under way, innermost last (see replay_origin).
+_REPLAY_ORIGIN = []
+
+
+@contextlib.contextmanager
+def replay_origin(original_time):
+    """Mark every event `commit` writes inside this block as replayed work.
+
+    For the replay of a sitting that could not be saved to the shared record (the
+    sync modules' replay): each action of that sitting is run again, through the
+    engine's own commands, on top of the newer record, and stamped with a new time.
+    Inside the block, commit adds "replayed_from": <the action's original time> to
+    every payload it writes, so the history shows where each event came from and a
+    later replay can tell an action that already landed from a new one.
+
+    `original_time` is a datetime (one without a time zone is taken as UTC), or ISO
+    time text as an event's "at" holds it, kept as given apart from surrounding spaces
+    so that it compares equal to that "at". Yields the text written. Blocks may nest;
+    the innermost wins, and leaving a block restores the one around it. A replay of an
+    event that was itself replayed should pass that event's own "replayed_from", so
+    the time of the first sitting is kept.
+    """
+    stamp = _origin_text(original_time)
+    _REPLAY_ORIGIN.append(stamp)
+    try:
+        yield stamp
+    finally:
+        _REPLAY_ORIGIN.pop()
+
+
+def replaying():
+    """The original time "replayed_from" carries inside replay_origin(), else None."""
+    return _REPLAY_ORIGIN[-1] if _REPLAY_ORIGIN else None
+
+
+def _origin_text(original_time):
+    if hasattr(original_time, "astimezone") and hasattr(original_time, "isoformat"):
+        when = original_time if original_time.tzinfo is not None \
+            else original_time.replace(tzinfo=timezone.utc)
+        return clock.iso(when)
+    if isinstance(original_time, str) and clock.parse_iso(original_time.strip()) is not None:
+        return original_time.strip()
+    raise ValueError("replay_origin needs the replayed action's original time, as a datetime "
+                     "or ISO time text, not %r" % (original_time,))
 
 
 def record_curriculum_upgrade(home, state, now=None):
@@ -1272,22 +1353,114 @@ def write_text(home, relpath, text):
 
 def _learner_path(home, relpath):
     """The cleaned relative path of a learner-facing file, or E_BAD_PATH."""
+    rel = _inside_home(home, relpath)
+    if rel is None or rel.split("/")[0].lower() in _ENGINE_OWNED:
+        raise _bad_path(relpath)
+    return rel
+
+
+def _inside_home(home, relpath):
+    """The cleaned relative path ("a/b.md") of a place inside the home, or None when `relpath`
+    is empty, absolute, climbs out with "..", or reaches outside through a symbolic link."""
     rel = str(relpath).replace("\\", "/")
     parts = [part for part in rel.split("/") if part not in ("", ".")]
     absolute = rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) is not None
-    if absolute or not parts or ".." in parts or parts[0].lower() in _ENGINE_OWNED:
-        raise _bad_path(relpath)
+    if absolute or not parts or ".." in parts:
+        return None
     target = os.path.join(home, *parts)
     # realpath also catches a symlink inside the home that points out of it.
     real_home = os.path.realpath(home)
     if os.path.commonpath([real_home, os.path.realpath(target)]) != real_home:
-        raise _bad_path(relpath)
+        return None
     return "/".join(parts)
 
 
 def _bad_path(relpath):
     return EttaError("E_BAD_PATH", "%r is not a place for a learner-facing file in the Etta folder." % (relpath,),
                      "Use a relative path such as lessons/algebra/notes.md.")
+
+
+# --- the raw writer: files copied in whole, with their own times ------------------------
+
+def write_raw(home, relpath, data_bytes, mtime_ns):
+    """Write a file exactly as given, with its modification time set to `mtime_ns`. Returns its relative path.
+
+    For copying a record in whole: applying a load from the shared record, and importing
+    an export. The path rules are those of write_text (relative, no "..", nothing outside
+    the home, no symbolic link out of it), except that the files the engine owns
+    (state.json, history/, pending/, .etta-sync/ and the rest) may be written. Nothing
+    is checked or changed in the bytes.
+
+    The write is atomic: the bytes go to a temporary file, which gets its time first and
+    then replaces the target, so a crash leaves either the old file or the new one.
+    `mtime_ns` is the modification time in whole nanoseconds since 1970 (an integer, or
+    its decimal text as the shared record stores it); None leaves the time of writing.
+    """
+    rel = _raw_path(home, relpath)
+    if not isinstance(data_bytes, (bytes, bytearray, memoryview)):
+        raise TypeError("write_raw needs the file's bytes, not %s" % type(data_bytes).__name__)
+    stamp = _nanoseconds(mtime_ns)
+    path = os.path.join(home, *rel.split("/"))
+    try:
+        _write_file_at(path, bytes(data_bytes), stamp)
+    except OSError as exc:
+        _remove(path + ".tmp")
+        raise _write_failed(exc)
+    return rel
+
+
+def remove_raw(home, relpath):
+    """Delete one file, with the path rules of write_raw. Returns [relative path], or [] when
+    there was no such file. Folders are left in place, even when this empties them."""
+    rel = _raw_path(home, relpath)
+    path = os.path.join(home, *rel.split("/"))
+    if not os.path.lexists(path):
+        return []           # also when a folder on the way is missing, or is a file
+    if os.path.isdir(path) and not os.path.islink(path):
+        raise EttaError("E_BAD_PATH", "%r is a folder in the Etta folder, not a file." % (relpath,),
+                        "Name each file to delete; a folder is never deleted in one step.")
+    return _delete(home, rel, None)
+
+
+def _raw_path(home, relpath):
+    rel = _inside_home(home, relpath)
+    if rel is None:
+        raise EttaError("E_BAD_PATH", "%r is not a path inside the Etta folder." % (relpath,),
+                        "Use a path relative to the Etta folder, such as quizzes/2026-12/"
+                        "q-20261220-153000-alg_026.json, with no \"..\" in it. Nothing was changed.")
+    return rel
+
+
+def _nanoseconds(mtime_ns):
+    """A modification time in whole nanoseconds, from an integer or its decimal text (None stays None)."""
+    if mtime_ns is None:
+        return None
+    if isinstance(mtime_ns, int) and not isinstance(mtime_ns, bool):
+        return mtime_ns
+    if isinstance(mtime_ns, str) and re.match(r"^-?\d+$", mtime_ns.strip()):
+        return int(mtime_ns.strip())
+    raise TypeError("a modification time must be whole nanoseconds, not %r" % (mtime_ns,))
+
+
+def _write_file_at(path, data, mtime_ns):
+    """_write_file, with the modification time set before the file takes its place."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as handle:
+        handle.write(data)
+        _flush(handle)
+    if mtime_ns is not None:
+        os.utime(tmp, ns=(mtime_ns, mtime_ns))
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        # Some synced or bridged folders refuse a rename over an existing file.
+        with open(path, "wb") as handle:
+            handle.write(data)
+            _flush(handle)
+        _remove(tmp)
+        if mtime_ns is not None:
+            os.utime(path, ns=(mtime_ns, mtime_ns))
 
 
 def slug(text):

@@ -16,13 +16,32 @@ and what to delete.
 This file only reads arguments and files, loads the learner's state and the
 curriculum, calls one function in ettalib and prints what it returns. The
 rules themselves live in ettalib.
+
+The shared learner record (docs/design/SYNC.md). A folder can also be linked to
+a record kept in a private page in the learner's Claude account; it is linked
+when its .etta-sync/link.json exists. On a linked folder only:
+  - a command that records a change (quiz record, quiz amend, lesson done,
+    project record, note, set, placement skip and the placement quiz, import,
+    rebuild --apply, and open when it records a curriculum upgrade) adds
+    "sync": {"step": the write that saves it}; a step towards a recorded change
+    (quiz new, quiz submit, quiz discard, lesson start, project brief, chart,
+    dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,
+    either adds "sync": {"then": "sync next --check"}
+  - open and status add "sync": {"linked", "unsaved", "unknown_outcome"}
+  - the `sync` commands (sync next, status, page, link, unlink, sitting-file,
+    adopt, verify) load and save the record one step at a time.
+A folder that is not linked gets no "sync" field, and the sync modules are not
+even imported for it: they are imported only for a linked folder or a `sync`
+command, so a fault in them cannot reach a folder kept on its own.
 """
 
 import argparse
+import base64
 import json
 import os
 import sys
 import traceback
+import zlib
 
 sys.dont_write_bytecode = True   # with or without -B, never write into the skill folder
 # ettalib sits next to this file. Python normally puts the script's folder on the path, but
@@ -48,6 +67,16 @@ NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, 
 
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
                 "math_style", "route", "tz", "utc_offset_minutes")
+
+# The shared learner record. These names are the sync modules' own, written out here so that
+# reading the command line imports none of them (tests/test_cli_sync.py checks they agree).
+SYNC_LINK_FILE = "link.json"                    # .etta-sync/link.json: this folder is linked
+SYNC_SURFACES = ("code", "chat")                # --surface: Claude Code, or a claude.ai chat
+SYNC_CHOICES = ("combine", "keep-shared", "keep-folder")   # --choose, when two histories differ
+SYNC_KEEPS = ("folder", "shared")               # sync unlink --keep: which copy goes on
+# Flags whose value may itself begin with "-" (a cursor, or the first line of the store's error):
+# "--cursor -x" is read as "--cursor=-x", so a value like that never looks like a missing one.
+SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--record", "--page-link")
 # Stored by earlier versions and now ignored: kept in the state, never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
 LEARNER_KEYS = ("name", "goal", "target")
@@ -263,12 +292,21 @@ def recent_badges(state, today):
 
 
 def with_upgrade(call, out):
-    """`open` records a curriculum change it finds (SPEC-2 6); the files it wrote are reported."""
+    """`open` records a curriculum change it finds (SPEC-2 6); the files it wrote are reported.
+    On a linked folder the reply also carries "sync": the brief of `sync_brief`, with the save
+    of the change when one was recorded."""
     saved = store.record_curriculum_upgrade(call.home, call.state, call.now)
     if saved:
         out["curriculum_upgrade"] = {key: saved[key] for key in ("from", "to", "concepts_kept")}
         out["dirty"] = saved["dirty"]
         out["removed"] = saved["removed"]
+    if is_linked(call.home):
+        # The brief is the folder as it stands when the reply is given: before the save the
+        # step makes, whose outcome is not known until the tutor has made it.
+        out["sync"] = sync_brief(call)
+        field = sync_reply(call, recorded=True) if saved else None
+        if isinstance(field, dict):
+            out["sync"].update(field)
     return out
 
 
@@ -450,13 +488,16 @@ def cmd_set(call):
     if args.key == "tz" and value:
         state["settings"]["utc_offset_minutes"] = zone_offset_minutes(value, call.now)
     saved = store.commit(call.home, state, "setting", {"key": args.key, "value": value}, call.now)
-    return {"key": args.key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]}
+    return with_sync(call, {"key": args.key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]})
 
 
 # --- commands that only read ---------------------------------------------------------------
 
 def cmd_status(call):
-    return status_payload(call)
+    out = status_payload(call)
+    if is_linked(call.home):
+        out["sync"] = sync_brief(call)
+    return out
 
 
 def cmd_session(call):
@@ -586,25 +627,27 @@ def curriculum_counts(cur):
 
 def cmd_lesson_start(call):
     from ettalib import lessons
-    return lessons.start(call.home, call.state, call.cur, call.concept(call.args.concept), call.now)
+    out = lessons.start(call.home, call.state, call.cur, call.concept(call.args.concept), call.now)
+    return with_sync(call, out, recorded=False)
 
 
 def cmd_lesson_done(call):
     from ettalib import lessons
     args = call.args
     notes = read_text(args.notes_file) if args.notes_file else None
-    return lessons.done(call.home, call.state, call.cur, call.concept(args.concept), call.now,
-                        rungs=args.rungs, worked=args.worked, notes_text=notes)
+    out = lessons.done(call.home, call.state, call.cur, call.concept(args.concept), call.now,
+                       rungs=args.rungs, worked=args.worked, notes_text=notes)
+    return with_sync(call, out)
 
 
 def cmd_note(call):
     from ettalib import lessons
-    return lessons.add_note(call.home, call.state, read_words(call.args.file), call.now)
+    return with_sync(call, lessons.add_note(call.home, call.state, read_words(call.args.file), call.now))
 
 
 def cmd_placement_skip(call):
     from ettalib import placement
-    return placement.skip(call.home, call.state, call.cur, call.now)
+    return with_sync(call, placement.skip(call.home, call.state, call.cur, call.now))
 
 
 def cmd_quiz_new(call):
@@ -625,7 +668,7 @@ def cmd_quiz_new(call):
             out.setdefault("warnings", []).append(
                 "The quiz file %s holds the answer key and could not be removed (%s): delete it."
                 % (args.file, exc.strerror or exc))
-    return out
+    return with_sync(call, out, recorded=False)
 
 
 def input_to_remove(call, path):
@@ -654,48 +697,51 @@ def cmd_quiz_submit(call):
     args = call.args
     if not args.file and not args.blank_rest:
         # No new answers: show the tutor's judging lists for the answers already in.
-        return quizflow.judging(call.home, call.state, call.now)
+        return with_sync(call, quizflow.judging(call.home, call.state, call.now), recorded=False)
     answers = read_json(args.file) if args.file else {}
-    return quizflow.submit(call.home, call.state, call.cur, answers, call.now, blank_rest=args.blank_rest)
+    out = quizflow.submit(call.home, call.state, call.cur, answers, call.now, blank_rest=args.blank_rest)
+    return with_sync(call, out, recorded=False)
 
 
 def cmd_quiz_record(call):
     from ettalib import quizflow
     args = call.args
     judgements = read_json(args.file) if args.file else None
-    return quizflow.record(call.home, call.state, call.cur, judgements, args.felt, call.now)
+    return with_sync(call, quizflow.record(call.home, call.state, call.cur, judgements, args.felt, call.now))
 
 
 def cmd_quiz_discard(call):
     from ettalib import quizflow
-    return quizflow.discard(call.home, call.state, call.now)
+    return with_sync(call, quizflow.discard(call.home, call.state, call.now), recorded=False)
 
 
 def cmd_quiz_amend(call):
     from ettalib import quizflow
     args = call.args
-    return quizflow.amend(call.home, call.state, call.cur, args.quiz_id, read_json(args.file), call.now)
+    return with_sync(call, quizflow.amend(call.home, call.state, call.cur, args.quiz_id, read_json(args.file),
+                                          call.now))
 
 
 def cmd_chart(call):
     from ettalib import chart
-    return chart.make(call.home, read_json(call.args.file), call.args.name)
+    return with_sync(call, chart.make(call.home, read_json(call.args.file), call.args.name), recorded=False)
 
 
 def cmd_dashboard(call):
     from ettalib import dashboard
-    return dashboard.generate(call.home, call.state, call.cur, call.today, now=call.now)
+    return with_sync(call, dashboard.generate(call.home, call.state, call.cur, call.today, now=call.now),
+                     recorded=False)
 
 
 def cmd_project_brief(call):
     from ettalib import projects
-    return projects.brief(call.home, call.state, call.cur, call.args.pid, call.now)
+    return with_sync(call, projects.brief(call.home, call.state, call.cur, call.args.pid, call.now), recorded=False)
 
 
 def cmd_project_record(call):
     from ettalib import projects
     args = call.args
-    return projects.record(call.home, call.state, call.cur, args.pid, read_json(args.file), call.now)
+    return with_sync(call, projects.record(call.home, call.state, call.cur, args.pid, read_json(args.file), call.now))
 
 
 def cmd_export(call):
@@ -705,8 +751,8 @@ def cmd_export(call):
 
 def cmd_import(call):
     from ettalib import transfer
-    return transfer.import_bundle(call.home, call.args.file, apply=call.args.apply,
-                                  now=call.now, cur=call.cur)
+    out = transfer.import_bundle(call.home, call.args.file, apply=call.args.apply, now=call.now, cur=call.cur)
+    return with_sync(call, out) if out.get("applied") else out
 
 
 def cmd_rebuild(call):
@@ -751,7 +797,142 @@ def cmd_rebuild(call):
         saved = store.commit(call.home, rebuilt, "rebuild", payload, call.now)
         out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
         out["applied"] = True
+        with_sync(call, out)
     return out
+
+
+# --- the shared learner record (docs/design/SYNC.md) ----------------------------------------
+#
+# Everything below imports ettalib.sync or ettalib.synccmds inside a function, and only for a
+# linked folder or a `sync` command (section 1.2 of the design).
+
+def is_linked(home):
+    """Whether this folder is linked to a shared record: its .etta-sync/link.json exists."""
+    return bool(home) and os.path.isfile(os.path.join(home, store.SYNC_DIR, SYNC_LINK_FILE))
+
+
+def with_sync(call, out, recorded=True):
+    """A command's reply with the "sync" field of section 5.2, on a linked folder only.
+
+    `recorded` True: the command recorded a change, and the field is {"step": the write that
+    saves it} (or "later" when nothing needs saving). False: a step towards a recorded change,
+    whose files go with the next save, and the field is "later". While an earlier save's outcome
+    is unknown, either is {"then": "sync next --check"}. A folder that is not linked gets no
+    field, and nothing of the sync modules is imported for it."""
+    if not is_linked(call._home):
+        return out
+    field = sync_reply(call, recorded)
+    if field is not None:
+        out["sync"] = field
+    return out
+
+
+def sync_reply(call, recorded):
+    """ettalib.sync.reply_field for this folder. The command has already done its work, so a
+    fault in saving it must not turn its reply into a failure: a bug comes back as
+    {"error": ...} inside the field, beside the command's own result."""
+    try:
+        from ettalib import sync
+        return sync.reply_field(call._home, recorded=recorded, now=call.now, cur=call.cur)
+    except Exception as exc:
+        return {"error": internal_error(exc, SYNC_BUG_FIX)}
+
+
+def sync_brief(call):
+    """open's and status's "sync" field on a linked folder: {"linked", "unsaved", "unknown_outcome"}
+    (section 5.4). A damaged link or a fault comes back inside the field, so the learner's
+    status is still shown."""
+    try:
+        from ettalib import sync
+        brief = sync.status_brief(call._home)
+    except EttaError as exc:
+        return {"linked": True, "error": exc.to_dict()}
+    except Exception as exc:
+        return {"linked": True, "error": internal_error(exc, SYNC_BUG_FIX)}
+    return brief if brief is not None else {"linked": False}
+
+
+SYNC_BUG_FIX = ("The command's own result above is safe in the learner's folder; only saving it to the shared "
+                "record failed, because of a bug in the skill's scripts. Run `sync next --check` to try the save "
+                "again. If that fails too, tell the learner their shared record is not up to date, run doctor, "
+                "and do not invent what the engine would have said.")
+
+
+def cmd_sync_next(call):
+    """`sync next`: the next step of loading or saving the shared record (section 5.1)."""
+    from ettalib import sync
+    args = call.args
+    return sync.next_step(home=call._home, start=args.start, surface=args.surface, slug=args.slug, root=args.root,
+                          record=args.record, saved=args.saved, cursor=args.cursor, wrote=args.wrote,
+                          refused=args.refused, lost=args.lost, check=args.check, closing=args.closing,
+                          now=call.now, cur=call.cur)
+
+
+def cmd_sync_status(call):
+    from ettalib import synccmds
+    return synccmds.status(call.home, now=call.now)
+
+
+def cmd_sync_page(call):
+    from ettalib import synccmds
+    return synccmds.page(call.home, name_file=call.args.name_file)
+
+
+def cmd_sync_link(call):
+    """`sync link`. Its --home is taken exactly as given: with --record it may name a missing or
+    empty folder for a whole copy of the record (move 3 of section 1.3), so the Etta subfolder of
+    a folder is never looked for here."""
+    from ettalib import synccmds
+    args = call.args
+    home = os.path.abspath(args.home) if args.home else None
+    return synccmds.link(home, args.slug, new=args.new, record=args.record, choose=args.choose,
+                         surface=args.surface, page_link=args.page_link, now=call.now, cur=call.cur)
+
+
+def cmd_sync_unlink(call):
+    from ettalib import synccmds
+    return synccmds.unlink(call.home, keep=call.args.keep, surface=call.args.surface, now=call.now, cur=call.cur)
+
+
+def cmd_sync_sitting_file(call):
+    from ettalib import synccmds
+    return synccmds.sitting_file(call.home, now=call.now)
+
+
+def cmd_sync_adopt(call):
+    from ettalib import synccmds
+    args = call.args
+    return synccmds.adopt(call.home, args.file, choose=args.choose, surface=args.surface, now=call.now,
+                          cur=call.cur)
+
+
+def cmd_sync_verify(call):
+    from ettalib import synccmds
+    args = call.args
+    return synccmds.verify(call.home, saved=args.saved, cursor=args.cursor, surface=args.surface, now=call.now)
+
+
+def sync_checks(home):
+    """selfcheck's known answers for the shared record's code, for a linked folder only."""
+    from ettalib import partkeys, syncpack, syncstate
+
+    def round_trip():
+        data = "selfcheck \u03c0\n".encode("utf-8")
+        path = "charts/selfcheck.svg"
+        stream = syncpack.pack_files(partkeys.CHARTS, [{"path": path, "data": data, "mtime_ns": 1}])
+        packed = base64.b64decode(stream["text"])
+        if stream["codec"] == syncpack.XZ:
+            import lzma
+            raw = lzma.decompress(packed)
+        else:
+            raw = zlib.decompress(packed)
+        files = syncpack.read_stream(partkeys.CHARTS, raw)["files"]
+        return [(item["path"], item["data"], item["mtime_ns"]) for item in files] == [(path, data, "1")]
+
+    return [
+        ("shared record: a part packs and reads back byte for byte", round_trip),
+        ("shared record: this folder's link reads back", lambda: syncstate.read_link(home) is not None),
+    ]
 
 
 # --- health checks -------------------------------------------------------------------------
@@ -836,6 +1017,11 @@ def cmd_selfcheck(call):
         ("charts: -x^2 at 3 is -9", lambda: plotexpr.compile("-x^2")(3) == -9),
         ("sealing a quiz key round-trips", lambda: store.unseal(store.seal({"a": [1, "\u03c0"]})) == {"a": [1, "\u03c0"]}),
     ]
+    if call.has_home and is_linked(call.home):
+        try:
+            checks += sync_checks(call.home)
+        except Exception as exc:
+            checks.append(("shared record: its code loads (%s: %s)" % (type(exc).__name__, exc), lambda: False))
     results = []
     for name, check in checks:
         try:
@@ -976,13 +1162,77 @@ def build_parser():
 
     curriculum_group = group("curriculum", "curriculum validate")
     add(curriculum_group, "validate", cmd_curriculum_validate, "check the shipped curriculum data")
+
+    sync_group = group("sync", "sync next | status | page | link | unlink | sitting-file | adopt | verify")
+    sub = add(sync_group, "next", cmd_sync_next, "the next step of loading or saving the shared record")
+    sub.add_argument("--start", action="store_true", help="begin a sitting: load the record, then save")
+    sub.add_argument("--surface", choices=SYNC_SURFACES)
+    sub.add_argument("--slug", help="with --start: the record page's slug")
+    sub.add_argument("--root", help="with --start and --slug: where a chat keeps its working copies")
+    sub.add_argument("--record", help="with --start: the learner's record id")
+    sub.add_argument("--saved", help="the file a read saved, or none")
+    sub.add_argument("--cursor", help="with --saved: the next page's cursor the read gave")
+    sub.add_argument("--wrote", help="the version the write's reply gave for the head")
+    sub.add_argument("--refused", help="the first line of the store's error")
+    sub.add_argument("--lost", action="store_true", help="the write's reply never came")
+    sub.add_argument("--check", action="store_true", help="settle a save whose outcome is not known")
+    sub.add_argument("--closing", action="store_true", help="save what is left and close the sitting")
+    add(sync_group, "status", cmd_sync_status, "this folder's link to the shared record")
+    sub = add(sync_group, "page", cmd_sync_page, "write the record's page, to publish")
+    sub.add_argument("--name-file", help="a file holding the learner's name")
+    sub = add(sync_group, "link", cmd_sync_link, "link this folder to the shared record")
+    sub.add_argument("--slug", help="the record page's slug")
+    sub.add_argument("--new", action="store_true", help="a new record in the page")
+    sub.add_argument("--record", help="the learner's record id in the page")
+    sub.add_argument("--choose", choices=SYNC_CHOICES)
+    sub.add_argument("--page-link", help="the record page's link, kept for sync status")
+    sub.add_argument("--surface", choices=SYNC_SURFACES)
+    sub = add(sync_group, "unlink", cmd_sync_unlink, "stop keeping this folder and the shared record in step")
+    sub.add_argument("--keep", choices=SYNC_KEEPS)
+    sub.add_argument("--surface", choices=SYNC_SURFACES)
+    add(sync_group, "sitting-file", cmd_sync_sitting_file, "the work the shared record lacks, as a file")
+    sub = add(sync_group, "adopt", cmd_sync_adopt, "bring a sitting file or an export onto the shared record")
+    sub.add_argument("--file", help="the sitting file or export")
+    sub.add_argument("--choose", choices=SYNC_CHOICES)
+    sub.add_argument("--surface", choices=SYNC_SURFACES)
+    sub = add(sync_group, "verify", cmd_sync_verify, "check every part of the shared record")
+    sub.add_argument("--saved", help="the file a read saved, or none")
+    sub.add_argument("--cursor", help="with --saved: the next page's cursor the read gave")
+    sub.add_argument("--surface", choices=SYNC_SURFACES)
     return parser
+
+
+def dash_values(argv, parser):
+    """argv with "--flag value" written "--flag=value" for the flags of SYNC_DASH_VALUES whose value
+    begins with "-" and is not itself an option: a cursor or an error's first line may begin with
+    "-", and argparse would otherwise take it for a missing value."""
+    options = set()
+
+    def collect(where):
+        for action in where._actions:
+            options.update(action.option_strings)
+            if isinstance(action, argparse._SubParsersAction):
+                for sub in action.choices.values():
+                    collect(sub)
+    collect(parser)
+    out, index = [], 0
+    while index < len(argv):
+        item = argv[index]
+        if item in SYNC_DASH_VALUES and index + 1 < len(argv) and argv[index + 1].startswith("-") \
+                and argv[index + 1] not in options:
+            out.append("%s=%s" % (item, argv[index + 1]))
+            index += 2
+            continue
+        out.append(item)
+        index += 1
+    return out
 
 
 def run(argv):
     """Run one command. Returns (exit code, the object to print)."""
     try:
-        args = build_parser().parse_args(argv)
+        parser = build_parser()
+        args = parser.parse_args(dash_values([str(item) for item in argv], parser))
         if args.now:
             os.environ["ETTA_NOW"] = args.now
             try:
@@ -996,12 +1246,17 @@ def run(argv):
     except EttaError as exc:
         return 2, exc.to_dict()
     except Exception as exc:   # a bug: still one JSON object, so the tutor can report it
-        frame = traceback.extract_tb(sys.exc_info()[2])[-1]
-        return 1, {"ok": False, "code": "E_INTERNAL",
-                   "message": "%s: %s" % (type(exc).__name__, exc),
-                   "where": "%s:%d in %s" % (os.path.basename(frame.filename), frame.lineno, frame.name),
-                   "fix": "This is a bug in the skill's scripts. Run doctor and tell the learner; "
-                          "do not invent what the engine would have said."}
+        return 1, dict({"ok": False}, **internal_error(exc, "This is a bug in the skill's scripts. Run doctor and "
+                                                            "tell the learner; do not invent what the engine would "
+                                                            "have said."))
+
+
+def internal_error(exc, fix):
+    """{"code": "E_INTERNAL", "message", "where", "fix"} for an unexpected exception (a bug)."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    where = ("%s:%d in %s" % (os.path.basename(frames[-1].filename), frames[-1].lineno, frames[-1].name)
+             if frames else "unknown")
+    return {"code": "E_INTERNAL", "message": "%s: %s" % (type(exc).__name__, exc), "where": where, "fix": fix}
 
 
 def finish(call, out):

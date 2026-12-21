@@ -1,0 +1,1113 @@
+"""The common point of two copies of a record, a sitting set aside for replay, and sitting files.
+
+From docs/design/SYNC.md, sections 7.1, 7.4 and 8.2. When a folder holds work the shared
+record lacks, and the shared record has moved on (another device saved first), the
+folder's own work is set aside and later replayed on top of the newer record. Three
+steps live here; the replay itself is in replay.py.
+
+The common point (section 7.1). The newest sequence number at which the folder's history
+and the other record's history hold the identical event line: every event up to it is in
+both, every event of the folder after it is work the other record may lack. Given the
+head, its chain of recent heads is checked first (each names a sequence number and the
+SHA-256 of the history line at that number); otherwise, or when nothing in the chain
+matches, the two histories are compared line by line. The folder's own .etta-sync/base.json
+is never read: if a save was wrongly taken as done, the store's chain does not name it, so
+the common point falls before that save and nothing of it is lost.
+
+Setting a sitting aside (section 7.1). Everything the replay needs, copied out of the
+folder before the newer record replaces its files, and read back to check it:
+
+  aside.json          what was set aside, and from which learner (written last, so a
+                      folder without it was never finished)
+  events.jsonl        every event of the folder after the common point, each line exactly
+                      as the history holds it, in sequence order
+  pending-quiz.json   the quiz in progress, if there was one (its answer key still sealed)
+  state.json          the folder's state.json as it was, for reference
+  files/<path>        the learner's files changed since the common point's time: quiz
+                      records and reports, lesson notes, charts, project files and any
+                      other file, at their own paths and with their own modification times
+
+The replay keeps its progress beside these, in replay.json.
+
+The sitting file (sections 7.4 and 8.2). exports/etta-sitting-<date>.zip: the set-aside
+content without the old state, with the record id, the learner's created_at and the common
+point. It is small, so a learner on a phone can download it when the shared record cannot
+take the work, and bring it back later; another learner's sitting file is refused.
+
+Nothing here touches the store, and nothing writes in the learner's folder except a
+sitting file, and a set-aside copy kept inside the folder's .etta-sync/. The learner's
+own files are only read.
+
+Code that calls these functions with arguments of the wrong kind gets ValueError, as in the
+other engine modules. What the tutor can act on (a damaged file, another learner's file, a
+failed write) is an EttaError with a fix.
+"""
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import zipfile
+import zlib
+from datetime import datetime, timezone
+
+from . import clock, partkeys, store, syncids
+from . import constants as C
+from .errors import EttaError
+
+# --- names --------------------------------------------------------------------------------
+
+ASIDE_KIND = "sitting-aside"      # aside.json's "kind"
+ASIDE_FORMAT = 1                  # aside.json's "format"; a reader refuses a higher one
+SITTING_KIND = "sitting"          # the sitting file's "kind"
+SITTING_FORMAT = 1                # the sitting file's "format"
+
+MANIFEST_FILE = "aside.json"
+EVENTS_FILE = "events.jsonl"
+PENDING_COPY = "pending-quiz.json"
+STATE_COPY = "state.json"
+FILES_DIR = "files"
+SITTING_MANIFEST = "etta-sitting.json"     # the first member of a sitting file
+SITTING_PREFIX = "etta-sitting-"           # exports/etta-sitting-<date>.zip
+SITTING_SUFFIX = ".zip"
+
+SOURCE_FOLDER = "folder"                   # aside.json "source": set aside from a folder ...
+SOURCE_SITTING_FILE = "sitting file"       # ... or brought back from a sitting file
+
+# Why a learner file was set aside (the "why" of each entry of aside.json's "files").
+WHY_CHANGED = "changed since the common point"
+WHY_NAMED = "named by an event set aside"
+WHY_NEW = "not in the other record"
+
+# A learner file changed up to this long before the common point's time is set aside as
+# well. The device that wrote the event at the common point may have had a clock running a
+# little ahead of this one; setting aside a file too many costs only a few bytes, because
+# the replay copies a file only where the newer record lacks it.
+CLOCK_ALLOWANCE_SECONDS = C.ASIDE_CLOCK_ALLOWANCE_SECONDS
+
+# Learner files are every carried file outside these parts: the core (state, marker,
+# pending quiz), the history weeks and the archive belong to the engine, and the views
+# (dashboard.html, PROGRESS.md) are worked out from the record, so the dashboard command
+# writes them again.
+_ENGINE_KEYS = (partkeys.CORE, partkeys.ARCHIVE, partkeys.VIEWS)
+_LOG_KEY_PREFIX = partkeys.LOG + "-"
+
+_COPIES = {"events": EVENTS_FILE, "pending": PENDING_COPY, "state": STATE_COPY}   # aside.json entry: its file
+_PARTIAL_SUFFIX = ".partial"               # where a set-aside copy is written before it is checked
+_PARTIAL_MARKER = ".etta-partial"          # ... marked as Etta's, so a leftover can be cleared
+_HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+_QUIZ_ID = re.compile(r"q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+")
+_FEEDBACK_FROM_EVALUATION = re.compile(r"evaluation-(.+)\.json")
+_NANOSECONDS = 1000000000
+
+
+# --- one history, line by line ------------------------------------------------------------
+
+class _Line(object):
+    """One usable history line: its sequence number, its bytes without the line ending,
+    the event it holds and the day file it came from (relative to the folder)."""
+
+    __slots__ = ("seq", "raw", "event", "path")
+
+    def __init__(self, seq, raw, event, path):
+        self.seq = seq
+        self.raw = raw
+        self.event = event
+        self.path = path
+
+    @property
+    def tip(self):
+        return syncids.tip_hash(self.raw)
+
+
+def _read_history(home):
+    """(every usable line of the folder's history in file order, the unreadable lines by day file).
+
+    A line is usable when it holds a JSON object with a whole-number "seq", as the engine's own
+    reader requires; a torn or damaged line is counted, not used. Blank lines are skipped.
+    """
+    lines, unreadable = [], {}
+    for path in store.history_paths(home):
+        rel = os.path.relpath(path, home).replace(os.sep, "/")
+        try:
+            handle = open(path, "rb")
+        except OSError:
+            continue
+        with handle:
+            for data in handle:
+                raw = _without_ending(data)
+                if not raw.strip():
+                    continue
+                event = _event_of(raw)
+                if event is None:
+                    unreadable[rel] = unreadable.get(rel, 0) + 1
+                else:
+                    lines.append(_Line(event["seq"], raw, event, rel))
+    return lines, unreadable
+
+
+def _without_ending(data):
+    if data.endswith(b"\n"):
+        data = data[:-1]
+        if data.endswith(b"\r"):
+            data = data[:-1]
+    return data
+
+
+def _event_of(raw):
+    try:
+        event = json.loads(raw.decode("utf-8"))
+    except ValueError:      # includes a line cut off part-way through a character
+        return None
+    if isinstance(event, dict) and type(event.get("seq")) is int:
+        return event
+    return None
+
+
+def _index(lines):
+    """{sequence number: [the distinct line hashes held at it, in order]}."""
+    index = {}
+    for line in lines:
+        tips = index.setdefault(line.seq, [])
+        tip = line.tip
+        if tip not in tips:
+            tips.append(tip)
+    return index
+
+
+# --- the common point ---------------------------------------------------------------------
+
+def common_point(home, store_home, head=None):
+    """The newest sequence number at which this folder's history and the other record's history
+    hold the identical event line, or None when they share none.
+
+    `store_home` is a folder holding the other record (a whole load of the shared record, or
+    another copy of this learner's folder); it may be None when `head` is given. `head` is
+    the shared record's head, if it has been read; its chain is checked first (see
+    find_common_point). This folder's .etta-sync/base.json is never read.
+    """
+    found = find_common_point(home, store_home, head)
+    return None if found is None else found["seq"]
+
+
+def find_common_point(home, store_home, head=None):
+    """The common point with what is known about it, or None.
+
+    Returns {"seq", "at", "tip", "by"}: the sequence number, the time and the SHA-256 of the
+    event line at it, and how it was found ("chain" or "history").
+
+    A sequence number counts as shared only when every line this folder holds at it is the
+    other record's line there, byte for byte (two lines at one number, left by two commands
+    that once ran at the same moment, count only if the other record holds both).
+
+    With `head`: the head's own sequence number and tip, then each entry of its chain (newest
+    first; an entry is {"seq", "tip", ...} or [gen, plan, seq, tip], and a whole number read
+    back as 3.0 counts as 3) are compared with this folder's lines. An entry is passed over
+    when `store_home` holds a different line at that number (the other record's history no
+    longer agrees with it). From the first entry that matches, the point moves forward
+    through every following line both histories hold, when `store_home` is given. When no
+    entry matches, or there is no head, the two histories are compared: the newest shared
+    sequence number of this folder's history is the point.
+    """
+    if store_home is None and head is None:
+        raise ValueError("find_common_point needs the other record's folder, its head, or both")
+    if head is not None and not isinstance(head, dict):
+        raise ValueError("a head is a JSON object, not %r" % (type(head).__name__,))
+    mine_lines, _unreadable = _read_history(home)
+    mine = _index(mine_lines)
+    other = None
+    if store_home is not None:
+        other = _index(_read_history(store_home)[0])
+
+    found, by = None, None
+    if head is not None:
+        for seq, tip in _chain_points(head):
+            if mine.get(seq) != [tip]:
+                continue
+            if other is not None and seq in other and tip not in other[seq]:
+                continue        # the other record's history no longer holds this line
+            found, by = seq, "chain"
+            break
+        if found is not None and other is not None:
+            following = found + 1
+            while _shared(mine, other, following):
+                found = following
+                following += 1
+    if found is None and other is not None:
+        for seq in sorted(mine, reverse=True):
+            if _shared(mine, other, seq):
+                found, by = seq, "history"
+                break
+    if found is None:
+        return None
+    line = _first_line(mine_lines, found)
+    return {"seq": found, "at": line.event.get("at"), "tip": line.tip, "by": by}
+
+
+def _shared(mine, other, seq):
+    tips = mine.get(seq)
+    return bool(tips) and seq in other and all(tip in other[seq] for tip in tips)
+
+
+def _first_line(lines, seq):
+    for line in lines:
+        if line.seq == seq:
+            return line
+    return None
+
+
+def _chain_points(head):
+    """[(sequence number, tip)] from the head itself and its chain, newest number first."""
+    entries = [head]
+    chain = head.get("chain")
+    if isinstance(chain, (list, tuple)):
+        entries.extend(chain)
+    points = []
+    for entry in entries:
+        point = _chain_point(entry)
+        if point is not None and point not in points:
+            points.append(point)
+    points.sort(key=lambda point: point[0], reverse=True)    # a sort keeps entries with one number in order
+    return points
+
+
+def _chain_point(entry):
+    if isinstance(entry, dict):
+        seq, tip = entry.get("seq"), entry.get("tip")
+    elif isinstance(entry, (list, tuple)) and len(entry) == 4:
+        seq, tip = entry[2], entry[3]
+    else:
+        return None
+    seq = _whole(seq)
+    if seq is None or seq < 0 or not isinstance(tip, str) or _HEX64.fullmatch(tip) is None:
+        return None
+    return seq, tip.lower()
+
+
+def _whole(value):
+    """An integer from an integer, or from a whole number the store read back as a double."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+# --- setting a sitting aside ------------------------------------------------------------------
+
+def set_aside(home, seq, aside_dir, store_home=None, now=None):
+    """Copy out of the folder everything after the common point `seq`, and check the copy.
+
+    Writes, in `aside_dir` (which must not exist yet, or be empty):
+      - events.jsonl: every event of the folder's history after `seq`, each line exactly as
+        the history holds it, in sequence order;
+      - pending-quiz.json: the quiz in progress, if any, exactly as it is;
+      - state.json: the folder's state.json as it is, for reference;
+      - files/<path>: the learner's files (see learner_files_since) changed since the time of
+        the event at `seq`, named by an event set aside, or, when `store_home` holds the
+        other record, missing from it; each with its own modification time;
+      - aside.json, last: what was set aside, the learner's record id and created_at, and the
+        common point.
+    Everything is written to "<aside_dir>.partial" first, read back and checked, and only then
+    moved to `aside_dir`, so `aside_dir` either holds a whole, checked copy or does not exist.
+    A ".partial" folder left by an interrupted call is cleared first. The learner's folder is
+    only read.
+
+    `aside_dir` may not be inside the learner's folder unless it is inside .etta-sync/, so a
+    set-aside copy is never carried or exported. `seq` must be a sequence number this
+    folder's history holds, as common_point gives it.
+
+    Returns the summary described in summary_of.
+    """
+    if type(seq) is not int or seq < 0:
+        raise ValueError("set_aside needs the common point as a whole sequence number, not %r" % (seq,))
+    home = os.path.abspath(home)
+    aside_dir = _checked_aside_dir(home, aside_dir)
+    now = now or clock.now()
+    lines, unreadable = _read_history(home)
+    at_point = [line for line in lines if line.seq == seq]
+    if not at_point:
+        raise ValueError("this folder's history holds no event at sequence number %d" % seq)
+    point_line = at_point[0]
+    after = sorted((line for line in lines if line.seq > seq), key=lambda line: line.seq)
+
+    learner = _learner_of(home)
+    point_time = _earliest_time(at_point)
+    named = _named_files([line.event for line in after])
+    chosen, left_out = learner_files_since(home, point_time, named, store_home)
+
+    blobs = [(EVENTS_FILE, b"".join(line.raw + b"\n" for line in after), None)]
+    pending = None
+    pending_bytes, pending_mtime = _read_file(home, store.PENDING_FILE)
+    if pending_bytes is not None:
+        pending = dict(_pending_info(pending_bytes), file=PENDING_COPY)
+        blobs.append((PENDING_COPY, pending_bytes, pending_mtime))
+    state_info = None
+    state_bytes, state_mtime = _read_file(home, store.STATE_FILE)
+    if state_bytes is not None:
+        state_info = dict(_state_info(state_bytes), file=STATE_COPY)
+        blobs.append((STATE_COPY, state_bytes, state_mtime))
+    files = []
+    for item in chosen:
+        data, mtime_ns = _read_file(home, item["path"])
+        if data is None:
+            continue        # removed while the folder was being read: it is not there
+        files.append({"path": item["path"], "why": item["why"]})
+        blobs.append((FILES_DIR + "/" + item["path"], data, mtime_ns))
+
+    manifest = {
+        "app": "Etta", "kind": ASIDE_KIND, "format": ASIDE_FORMAT, "source": SOURCE_FOLDER,
+        "record": syncids.record_id(learner["created_at"]), "created_at": learner["created_at"],
+        "settings": learner["settings"],
+        "common_point": {"seq": seq, "at": point_line.event.get("at"), "tip": point_line.tip},
+        "set_aside_at": clock.iso(now),
+        "events": _events_info(after),
+        "pending": pending, "state": state_info, "files": files,
+        "left_out": left_out,
+        "unreadable_lines": _unreadable_after(unreadable, point_line.path),
+    }
+    _write_aside(aside_dir, manifest, blobs)
+    return summary_of(aside_dir, read_aside(aside_dir))
+
+
+def learner_files_since(home, since, named=(), store_home=None):
+    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]).
+
+    Learner files are the files the shared record carries outside the core (state, marker,
+    pending quiz), the history, the archive and the views: quiz records and reports, lesson
+    notes, charts, project files and any other file. One is chosen when
+      - it changed at or after `since` (a datetime) less CLOCK_ALLOWANCE_SECONDS, or `since`
+        is None (the time is not known, so every learner file is chosen);
+      - its path is in `named`; or
+      - `store_home` is given and holds no file at that path (a file copied in with an old
+        date kept is found this way).
+    The second list names the learner files that changed since `since` but that the shared
+    record does not carry because of their size ({"path", "size", "reason"}): they stay in
+    the folder and are not set aside.
+    """
+    found = partkeys.carried_files(home)
+    threshold = None
+    if since is not None:
+        threshold = _ns_of(since) - CLOCK_ALLOWANCE_SECONDS * _NANOSECONDS
+    if isinstance(named, (list, tuple)):
+        named = set(named)
+    chosen = []
+    for key, items in found["parts"].items():
+        if not _is_learner_key(key):
+            continue
+        for item in items:
+            why = None
+            if threshold is None or item["mtime_ns"] >= threshold:
+                why = WHY_CHANGED
+            elif item["path"] in named:
+                why = WHY_NAMED
+            elif store_home is not None and not os.path.isfile(os.path.join(store_home, *item["path"].split("/"))):
+                why = WHY_NEW
+            if why:
+                chosen.append(dict(item, why=why))
+    chosen.sort(key=lambda item: item["path"])
+    left_out = []
+    for item in found["left_out"]:
+        if not _is_learner_key(item["key"]):
+            continue
+        try:
+            mtime_ns = os.stat(os.path.join(home, *item["path"].split("/"))).st_mtime_ns
+        except OSError:
+            continue
+        if threshold is None or mtime_ns >= threshold:
+            left_out.append({"path": item["path"], "size": item["size"], "reason": item["reason"]})
+    return chosen, left_out
+
+
+def _is_learner_key(key):
+    return key not in _ENGINE_KEYS and not key.startswith(_LOG_KEY_PREFIX)
+
+
+def _named_files(events):
+    """The learner files the given events wrote and a replay reads (see _Named)."""
+    named = _Named()
+    for event in events:
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        quiz_id = payload.get("quiz_id")
+        match = _QUIZ_ID.fullmatch(quiz_id) if isinstance(quiz_id, str) else None
+        if match:
+            folder = "%s/%s-%s/" % (partkeys.QUIZZES_DIR, match.group(1), match.group(2))
+            named.paths.update((folder + quiz_id + ".json", folder + quiz_id + ".md"))
+            named.quiz_ids.add(quiz_id)
+        kind = event.get("type")
+        concept = payload.get("concept")
+        if kind == "lesson_done" and _plain_name(concept):
+            named.lesson_concepts.add(concept)
+        project = payload.get("project")
+        if kind == "project_record" and _plain_name(project):
+            folder = "%s/%s/" % (partkeys.PROJECTS_DIR, project)
+            evaluation = payload.get("evaluation")
+            if _plain_name(evaluation):
+                named.paths.add(folder + evaluation)
+                feedback = _FEEDBACK_FROM_EVALUATION.fullmatch(evaluation)
+                if feedback:
+                    named.paths.add(folder + "feedback-%s.md" % feedback.group(1))
+            files = payload.get("files")
+            for name in files if isinstance(files, list) else []:
+                if _plain_name(name):
+                    named.paths.add(folder + name)
+    return named
+
+
+class _Named(object):
+    """The learner files that events set aside wrote, and that a replay reads:
+      - each quiz's record and report (quizzes/YYYY-MM/<quiz id>.json and .md) and its
+        figures (charts/<quiz id>-<question>.svg);
+      - each finished lesson's notes (lessons/<subject>/<concept>-<title>.md);
+      - each project record's feedback and evaluation files, and the files it reviewed
+        (projects/<project>/<name>).
+    The engine's own folder names are compared in lower case, as partkeys compares them."""
+
+    def __init__(self):
+        self.paths = set()
+        self.quiz_ids = set()
+        self.lesson_concepts = set()
+
+    def __contains__(self, path):
+        parts = path.split("/")
+        parts[0] = parts[0].lower()
+        if "/".join(parts) in self.paths:
+            return True
+        if len(parts) == 3 and parts[0] == partkeys.LESSONS_DIR:
+            return any(parts[2].startswith(concept + "-") for concept in self.lesson_concepts)
+        if len(parts) == 2 and parts[0] == partkeys.CHARTS_DIR:
+            return any(parts[1].startswith(quiz_id + "-") for quiz_id in self.quiz_ids)
+        return False
+
+
+def _plain_name(name):
+    """A single file or folder name: no folders, nothing that climbs out."""
+    return (isinstance(name, str) and name not in ("", ".", "..") and "/" not in name
+            and "\\" not in name and "\x00" not in name)
+
+
+# --- what the folder holds ----------------------------------------------------------------------
+
+def _learner_of(home):
+    """{"created_at", "settings": {"tz", "utc_offset_minutes"}} of the folder's learner.
+
+    Read from state.json, or state.json.bak, whichever first passes its checksum; when neither
+    does, from the record as the engine loads it (which recovers it from the backups or the
+    history)."""
+    state = None
+    for name in (store.STATE_FILE, store.BAK_FILE):
+        data, _mtime = _read_file(home, name)
+        if data is not None and _state_info(data)["checksum_ok"]:
+            state = _json_object(data)
+            break
+    if state is None:
+        state = store.load(home)
+    created_at = state.get("created_at")
+    if not isinstance(created_at, str) or not created_at:
+        raise EttaError("E_STATE_UNRECOVERABLE",
+                        "The learner's record in %s does not say when it was created, so it cannot be "
+                        "told apart from another learner's." % home,
+                        "Run doctor on this folder and follow what it says. Nothing was set aside.")
+    settings = state.get("settings") if isinstance(state.get("settings"), dict) else {}
+    return {"created_at": created_at,
+            "settings": {"tz": settings.get("tz"), "utc_offset_minutes": settings.get("utc_offset_minutes")}}
+
+
+def _read_file(folder, relpath):
+    """(bytes, modification time in nanoseconds) of a file, or (None, None) when there is none."""
+    path = os.path.join(folder, *relpath.split("/"))
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+            mtime_ns = os.fstat(handle.fileno()).st_mtime_ns
+    except FileNotFoundError:
+        return None, None
+    except IsADirectoryError:
+        return None, None
+    except OSError as exc:
+        raise EttaError("E_BAD_FILE", "Cannot read %s: %s." % (relpath, exc),
+                        "Make it readable, or move it out of the Etta folder, then run the command again.")
+    return data, mtime_ns
+
+
+def _json_object(data):
+    if data is None:
+        return None
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _pending_info(data):
+    """What the quiz in progress is, from its file's bytes (the answer key stays sealed)."""
+    pending = _json_object(data)
+    if pending is None:
+        return {"quiz_id": None, "kind": None, "concept": None, "answered": False, "damaged": True}
+    quiz_id = pending.get("quiz_id")
+    return {"quiz_id": quiz_id if isinstance(quiz_id, str) else None,
+            "kind": pending.get("kind") if isinstance(pending.get("kind"), str) else None,
+            "concept": pending.get("concept") if isinstance(pending.get("concept"), str) else None,
+            "answered": pending.get("answers") is not None, "damaged": False}
+
+
+def _state_info(data):
+    state = _json_object(data)
+    if state is None:
+        return {"seq": None, "checksum_ok": False}
+    try:
+        good = state.get("checksum") == store.checksum(state)
+    except (TypeError, ValueError):
+        good = False
+    seq = state.get("seq")
+    return {"seq": seq if type(seq) is int else None, "checksum_ok": good}
+
+
+def _events_info(lines):
+    kinds = {}
+    for line in lines:
+        kind = line.event.get("type")
+        kind = kind if isinstance(kind, str) else "unknown"
+        kinds[kind] = kinds.get(kind, 0) + 1
+    return {"file": EVENTS_FILE, "count": len(lines),
+            "first_seq": lines[0].seq if lines else None, "last_seq": lines[-1].seq if lines else None,
+            "types": {kind: kinds[kind] for kind in sorted(kinds)}}
+
+
+def _unreadable_after(unreadable, point_path):
+    """Damaged lines in the day file holding the common point and in every later one: lines
+    that may have been events after the point, which nothing can replay."""
+    return sum(count for path, count in unreadable.items() if path >= point_path)
+
+
+def _earliest_time(lines):
+    times = [clock.parse_iso(line.event.get("at")) for line in lines]
+    times = [when for when in times if when is not None]
+    return min(times) if times else None
+
+
+def _ns_of(when):
+    """Nanoseconds since 1970 of an aware datetime (one without a time zone is taken as UTC)."""
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    delta = when - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return (delta.days * 86400 + delta.seconds) * _NANOSECONDS + delta.microseconds * 1000
+
+
+def _checked_aside_dir(home, aside_dir):
+    """The absolute set-aside folder, refused (ValueError) where a copy must not go."""
+    if not isinstance(aside_dir, str) or not aside_dir:
+        raise ValueError("a set-aside folder is a path, not %r" % (aside_dir,))
+    aside_dir = os.path.abspath(aside_dir)
+    if home is not None:
+        real_home, real_aside = os.path.realpath(home), os.path.realpath(aside_dir)
+        if _inside(real_aside, real_home):
+            raise ValueError("%s holds the learner's folder; a set-aside copy goes in a folder of its own"
+                             % aside_dir)
+        sync_dir = os.path.join(real_home, syncids.SYNC_DIR)
+        if _inside(real_home, real_aside) and not _inside(sync_dir, real_aside):
+            raise ValueError("a set-aside copy inside the learner's folder goes in %s, so it is never "
+                             "carried or exported, not in %s" % (sync_dir, aside_dir))
+    if os.path.isdir(aside_dir):
+        if os.listdir(aside_dir):
+            raise ValueError("%s already holds files; set each sitting aside in a new folder" % aside_dir)
+    elif os.path.lexists(aside_dir):
+        raise ValueError("%s is a file, not a folder" % aside_dir)
+    return aside_dir
+
+
+def _inside(folder, path):
+    """Whether `path` is `folder` or inside it (both absolute)."""
+    try:
+        return os.path.commonpath([folder, path]) == folder
+    except ValueError:      # different drives
+        return False
+
+
+# --- writing and checking a set-aside copy ----------------------------------------------------------
+
+def _write_aside(aside_dir, manifest, blobs):
+    """Write `blobs` ([(relative path, bytes, modification time in nanoseconds or None)]) and the
+    manifest into "<aside_dir>.partial", check every byte read back, then move it to `aside_dir`.
+
+    The manifest gains each blob's size and SHA-256 (and modification time, as text): the
+    events and pending entries already there, the files entries by path, and the state entry.
+    """
+    partial = aside_dir + _PARTIAL_SUFFIX
+    _clear_partial(partial)
+    os.makedirs(partial)
+    store.write_raw(partial, _PARTIAL_MARKER, b"Etta is setting a sitting aside here.\n", None)
+    written = {}
+    for rel, data, mtime_ns in blobs:
+        store.write_raw(partial, rel, data, mtime_ns)
+        written[rel] = {"size": len(data), "sha256": _sha256(data),
+                        "mtime_ns": None if mtime_ns is None else str(mtime_ns)}
+    _describe(manifest, written)
+    for rel, expected in written.items():
+        data, _mtime = _read_file(partial, rel)
+        if data is None or _sha256(data) != expected["sha256"]:
+            raise _not_written(aside_dir, "%s did not read back as it was written" % rel)
+    if manifest["events"]["count"] != len(_events_from(partial, manifest, aside_dir)):
+        raise _not_written(aside_dir, "the events did not read back as they were written")
+    text = json.dumps(manifest, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    store.write_raw(partial, MANIFEST_FILE, text.encode("utf-8"), None)
+    if _json_object(_read_file(partial, MANIFEST_FILE)[0]) != manifest:
+        raise _not_written(aside_dir, "%s did not read back as it was written" % MANIFEST_FILE)
+    try:
+        if os.path.isdir(aside_dir):
+            os.rmdir(aside_dir)         # an empty folder made ready for it
+        os.makedirs(os.path.dirname(aside_dir), exist_ok=True)
+        os.rename(partial, aside_dir)
+    except OSError as exc:
+        raise _not_written(aside_dir, "it could not be moved into place (%s)" % exc)
+    try:
+        os.remove(os.path.join(aside_dir, _PARTIAL_MARKER))
+    except OSError:
+        pass        # harmless: a reader looks only at the files aside.json lists
+
+
+def _describe(manifest, written):
+    for key in ("events", "pending", "state"):
+        entry = manifest.get(key)
+        if isinstance(entry, dict) and entry.get("file") in written:
+            entry.update(written[entry["file"]])
+    for entry in manifest["files"]:
+        entry.update(written[FILES_DIR + "/" + entry["path"]])
+    manifest["bytes"] = sum(item["size"] for item in written.values())
+
+
+def _clear_partial(partial):
+    """Remove a ".partial" folder an interrupted call left, after checking it is Etta's."""
+    if not os.path.lexists(partial):
+        return
+    if not os.path.isdir(partial) or os.path.islink(partial) \
+            or not os.path.isfile(os.path.join(partial, _PARTIAL_MARKER)):
+        raise ValueError("%s is in the way and was not left by Etta; move it, then try again" % partial)
+    shutil.rmtree(partial)
+
+
+def _not_written(aside_dir, what):
+    return EttaError("E_WRITE_FAILED",
+                     "The copy of this sitting being set aside in %s was not written whole: %s." % (aside_dir, what),
+                     "Nothing was set aside, and the learner's folder was not changed. Check the folder is "
+                     "connected, writable and has free space, then run the command again.")
+
+
+def _sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+# --- reading a set-aside copy -------------------------------------------------------------------------
+
+def read_aside(aside_dir, check=True):
+    """The manifest (aside.json) of a set-aside copy, checked.
+
+    Refuses, with E_BAD_FILE, a folder whose aside.json is missing or damaged, written by a
+    newer Etta, or (with `check`) whose files are missing or differ from what aside.json says.
+    """
+    data, _mtime = _read_file(aside_dir, MANIFEST_FILE)
+    manifest = _json_object(data)
+    if manifest is None:
+        raise _bad_aside(aside_dir, "its %s is missing or damaged" % MANIFEST_FILE)
+    if manifest.get("app") != "Etta" or manifest.get("kind") != ASIDE_KIND:
+        raise _bad_aside(aside_dir, "its %s is not a record of a sitting set aside" % MANIFEST_FILE)
+    version = manifest.get("format")
+    if type(version) is not int or version > ASIDE_FORMAT:
+        raise _bad_aside(aside_dir, "it was written by a newer version of Etta (format %r)" % (version,))
+    entries = [(_COPIES[key], manifest.get(key)) for key in ("events", "pending", "state")
+               if manifest.get(key) is not None]
+    files = manifest.get("files")
+    if not isinstance(manifest.get("events"), dict) or not isinstance(files, list) \
+            or not all(isinstance(entry, dict) for entry in [entry for _name, entry in entries] + files):
+        raise _bad_aside(aside_dir, "its %s is incomplete" % MANIFEST_FILE)
+    for entry in files:
+        if partkeys.clean_path(entry.get("path")) != entry.get("path") \
+                or not _is_learner_key(partkeys.part_key(entry["path"]) or partkeys.CORE):
+            raise _bad_aside(aside_dir, "it names %r, which is not a learner's file" % (entry.get("path"),))
+    for name, entry in entries:
+        if entry.get("file") != name:
+            raise _bad_aside(aside_dir, "its %s names %r where it keeps %s" % (MANIFEST_FILE, entry.get("file"), name))
+    if check:
+        for name, entry in entries:
+            _check_blob(aside_dir, name, entry)
+        for entry in files:
+            _check_blob(aside_dir, FILES_DIR + "/" + entry["path"], entry)
+        if len(_events_from(aside_dir, manifest, aside_dir)) != manifest["events"].get("count"):
+            raise _bad_aside(aside_dir, "its events do not match %s" % MANIFEST_FILE)
+    return manifest
+
+
+def _check_blob(aside_dir, rel, entry):
+    data, _mtime = _read_file(aside_dir, rel)
+    if data is None:
+        raise _bad_aside(aside_dir, "%s is missing" % rel)
+    if len(data) != entry.get("size") or _sha256(data) != entry.get("sha256"):
+        raise _bad_aside(aside_dir, "%s has changed since it was set aside" % rel)
+
+
+def aside_events(aside_dir):
+    """The events set aside, in sequence order, each as the history held it (a dict)."""
+    manifest = read_aside(aside_dir)
+    return _events_from(aside_dir, manifest, aside_dir)
+
+
+def _events_from(folder, manifest, aside_dir):
+    data, _mtime = _read_file(folder, EVENTS_FILE)
+    if data is None:
+        raise _bad_aside(aside_dir, "%s is missing" % EVENTS_FILE)
+    events, previous = [], None
+    after = (manifest.get("common_point") or {}).get("seq")
+    for raw in _split_lines(data):
+        event = _event_of(raw)
+        if event is None or (type(after) is int and event["seq"] <= after) \
+                or (previous is not None and event["seq"] < previous):
+            raise _bad_aside(aside_dir, "%s holds a line that is not an event after the common point" % EVENTS_FILE)
+        previous = event["seq"]
+        events.append(event)
+    return events
+
+
+def _split_lines(data):
+    """The lines of an events file, each without its "\\n" (the file ends with one, or is empty)."""
+    if not data:
+        return []
+    if data.endswith(b"\n"):
+        data = data[:-1]
+    return data.split(b"\n")
+
+
+def _bad_aside(aside_dir, what):
+    return EttaError("E_BAD_FILE", "The sitting set aside in %s cannot be used: %s." % (aside_dir, what),
+                     "Nothing was replayed from it, and it was left as it is. Tell the learner that the work "
+                     "set aside there could not be read back, and ask whether they kept a sitting file "
+                     "(exports/etta-sitting-<date>.zip) that can be brought back instead.")
+
+
+def aside_files_dir(aside_dir):
+    """The folder inside a set-aside copy that holds the learner's files at their own paths
+    (projects.read_evaluation can read a project's evaluation from it)."""
+    return os.path.join(aside_dir, FILES_DIR)
+
+
+def summary_of(aside_dir, manifest):
+    """A short account of a set-aside copy, for the commands' replies (metadata only):
+    {"aside", "source", "record", "created_at", "common_point": {"seq", "at", "tip"},
+     "events", "first_seq", "last_seq", "types": {event type: count}, "quiz_ids",
+     "pending": {"quiz_id", "kind", "concept", "answered", "damaged"} or None,
+     "files": [paths], "left_out": [{"path", "size", "reason"}], "state_kept",
+     "unreadable_lines", "bytes"}."""
+    events = manifest["events"]
+    quiz_ids = []
+    for event in _events_from(aside_dir, manifest, aside_dir):
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        quiz_id = payload.get("quiz_id")
+        if isinstance(quiz_id, str) and quiz_id not in quiz_ids:
+            quiz_ids.append(quiz_id)
+    pending = manifest.get("pending")
+    return {
+        "aside": aside_dir, "source": manifest.get("source"),
+        "record": manifest.get("record"), "created_at": manifest.get("created_at"),
+        "common_point": manifest.get("common_point"),
+        "events": events.get("count"), "first_seq": events.get("first_seq"), "last_seq": events.get("last_seq"),
+        "types": events.get("types") or {}, "quiz_ids": quiz_ids,
+        "pending": None if pending is None else {key: pending.get(key) for key in
+                                                 ("quiz_id", "kind", "concept", "answered", "damaged")},
+        "files": [entry["path"] for entry in manifest["files"]],
+        "left_out": manifest.get("left_out") or [],
+        "state_kept": manifest.get("state") is not None,
+        "unreadable_lines": manifest.get("unreadable_lines") or 0,
+        "bytes": manifest.get("bytes"),
+    }
+
+
+# --- sitting files ----------------------------------------------------------------------------------
+
+def sitting_file_name(day):
+    """etta-sitting-<date>.zip for a date (or its "YYYY-MM-DD" text)."""
+    text = day.isoformat() if hasattr(day, "isoformat") else str(day)
+    if clock.parse_date(text) is None or len(text) != 10:
+        raise ValueError("a sitting file is named by a date, not %r" % (day,))
+    return SITTING_PREFIX + text + SITTING_SUFFIX
+
+
+def write_sitting_file(aside_dir, out_path, now=None):
+    """Write a set-aside copy as a sitting file: a zip the learner can download and bring back.
+
+    `out_path` is the zip's path, or a folder (the learner's exports/, normally) in which the
+    file is named etta-sitting-<the learner's local date>.zip; when that name is taken, the
+    next free of etta-sitting-<date>-2.zip, -3 and so on, so an earlier sitting file is never
+    replaced. The zip holds etta-sitting.json first (the record id, the learner's created_at,
+    the common point, and each member's size, SHA-256 and modification time), then the events,
+    the quiz in progress if any, and the learner's files under files/. The old state.json
+    is not included: the replay does not need it, and leaving it out keeps the file small.
+
+    The set-aside copy is checked first (read_aside). Returns {"path", "name", "bytes",
+    "record", "created_at", "common_point" (its sequence number), "events", "files", "pending"
+    (the quiz id, or None)}.
+    """
+    manifest = read_aside(aside_dir)
+    now = now or clock.now()
+    sitting = {key: manifest.get(key) for key in ("record", "created_at", "settings", "common_point",
+                                                  "set_aside_at", "events", "pending", "files",
+                                                  "left_out", "unreadable_lines")}
+    sitting.update({"app": "Etta", "kind": SITTING_KIND, "format": SITTING_FORMAT,
+                    "written_at": clock.iso(now)})
+    members = [(EVENTS_FILE, _read_file(aside_dir, EVENTS_FILE)[0], now)]
+    if manifest.get("pending") is not None:
+        members.append((PENDING_COPY, _read_file(aside_dir, PENDING_COPY)[0],
+                        _time_of(manifest["pending"].get("mtime_ns"), now)))
+    for entry in manifest["files"]:
+        rel = FILES_DIR + "/" + entry["path"]
+        members.append((rel, _read_file(aside_dir, rel)[0], _time_of(entry.get("mtime_ns"), now)))
+    text = json.dumps(sitting, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    members.insert(0, (SITTING_MANIFEST, text.encode("utf-8"), now))
+    data = _zip_bytes(members)
+
+    out_path = os.path.abspath(out_path)
+    if out_path.lower().endswith(SITTING_SUFFIX):
+        target = out_path
+    else:
+        target = _free_name(out_path, sitting_file_name(clock.today(manifest.get("settings"), now)))
+    folder, name = os.path.split(target)
+    store.write_raw(folder, name, data, None)
+    pending = manifest.get("pending")
+    return {"path": target, "name": name, "bytes": len(data),
+            "record": manifest["record"], "created_at": manifest["created_at"],
+            "common_point": manifest["common_point"]["seq"],
+            "events": manifest["events"]["count"], "files": len(manifest["files"]),
+            "pending": None if pending is None else pending.get("quiz_id")}
+
+
+def _free_name(folder, name):
+    stem = name[:-len(SITTING_SUFFIX)]
+    candidate, number = name, 1
+    while os.path.lexists(os.path.join(folder, candidate)):
+        number += 1
+        candidate = "%s-%d%s" % (stem, number, SITTING_SUFFIX)
+    return os.path.join(folder, candidate)
+
+
+def _time_of(mtime_ns, fallback):
+    """The time a zip member is stamped with: the file's own modification time when known."""
+    if isinstance(mtime_ns, str) and mtime_ns.isdigit():
+        try:
+            return datetime.fromtimestamp(int(mtime_ns) // _NANOSECONDS, timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return fallback
+    return fallback
+
+
+def _zip_bytes(members):
+    """A zip, compressed with DEFLATE, of [(name, bytes, datetime)], in the order given."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data, when in members:
+            info = zipfile.ZipInfo(name, date_time=_zip_date_time(when))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+    return buffer.getvalue()
+
+
+def _zip_date_time(when):
+    """A zip's own stamp (UTC, whole seconds, inside the years a zip can hold); the real
+    modification times travel in etta-sitting.json."""
+    when = when.astimezone(timezone.utc)
+    year = min(max(when.year, 1980), 2107)
+    if year != when.year:
+        return (year, 1, 1, 0, 0, 0)
+    return (when.year, when.month, when.day, when.hour, when.minute, when.second)
+
+
+def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None):
+    """Bring a sitting file back as a set-aside copy in `aside_dir`, ready for the replay.
+
+    The learner is the one whose created_at is given, or else the learner of `home`, or else
+    of the folder `aside_dir` is in (<home>/.etta-sync/aside/<name>). Everything is checked
+    before anything is written, and nothing is written when a check fails:
+      - E_SYNC_WRONG_RECORD: the file belongs to another learner;
+      - E_SYNC_NEWER_FORMAT: a newer version of Etta wrote it;
+      - E_BAD_FILE: it is not a sitting file, or is damaged: a member that is not one of its
+        own (a path outside files/, or into the engine's own files), a missing or extra
+        member, a size or SHA-256 that does not match, a member larger than the import
+        limits, a record id that does not belong to its created_at, or a line in its events
+        that is not an event after its common point.
+    Then the copy is written and checked as set_aside does (it holds no old state.json).
+    Returns summary_of's summary, with "point_in_folder": whether the learner's folder still
+    holds the common point's event line (None when the folder was not given or found).
+    """
+    if home is None and created_at is None:
+        home = _home_of_aside(aside_dir)
+    if home is not None:
+        home = os.path.abspath(home)
+    expected = created_at if created_at is not None else _learner_of(home)["created_at"]
+    if not isinstance(expected, str) or not expected:
+        raise ValueError("read_sitting_file needs the learner's created_at text, not %r" % (expected,))
+    aside_dir = _checked_aside_dir(home, aside_dir)
+    now = now or clock.now()
+    sitting, contents = _open_sitting_file(path, expected)
+
+    blobs = [(EVENTS_FILE, contents[EVENTS_FILE], None)]
+    pending = sitting.get("pending")
+    if pending is not None:
+        pending = dict(_pending_info(contents[PENDING_COPY]), file=PENDING_COPY)
+        blobs.append((PENDING_COPY, contents[PENDING_COPY], sitting["pending"].get("mtime_ns")))
+    files = []
+    for entry in sitting["files"]:
+        rel = FILES_DIR + "/" + entry["path"]
+        files.append({"path": entry["path"], "why": entry.get("why") if isinstance(entry.get("why"), str)
+                      else WHY_CHANGED})
+        blobs.append((rel, contents[rel], entry.get("mtime_ns")))
+    events = [_Line(event["seq"], raw, event, EVENTS_FILE) for raw, event in contents["events"]]
+    point = sitting["common_point"]
+    manifest = {
+        "app": "Etta", "kind": ASIDE_KIND, "format": ASIDE_FORMAT, "source": SOURCE_SITTING_FILE,
+        "sitting_file": os.path.basename(path), "record": sitting["record"], "created_at": sitting["created_at"],
+        "settings": sitting.get("settings") if isinstance(sitting.get("settings"), dict) else {},
+        "common_point": {"seq": point["seq"], "at": point.get("at"), "tip": point.get("tip")},
+        "set_aside_at": sitting.get("set_aside_at"), "brought_back_at": clock.iso(now),
+        "events": _events_info(events), "pending": pending, "state": None, "files": files,
+        "left_out": sitting.get("left_out") if isinstance(sitting.get("left_out"), list) else [],
+        "unreadable_lines": sitting.get("unreadable_lines") if type(sitting.get("unreadable_lines")) is int else 0,
+    }
+    _write_aside(aside_dir, manifest, blobs)
+    out = summary_of(aside_dir, read_aside(aside_dir))
+    out["point_in_folder"] = None
+    if home is not None:
+        held = [line.tip for line in _read_history(home)[0] if line.seq == point["seq"]]
+        out["point_in_folder"] = bool(held) and point.get("tip") in held
+    return out
+
+
+def _home_of_aside(aside_dir):
+    """The learner's folder of a set-aside copy kept in <home>/.etta-sync/aside/<name>."""
+    parent = os.path.dirname(os.path.abspath(aside_dir))
+    sync_dir = os.path.dirname(parent)
+    if os.path.basename(parent) == syncids.ASIDE_DIR and os.path.basename(sync_dir) == syncids.SYNC_DIR:
+        return os.path.dirname(sync_dir)
+    raise ValueError("read_sitting_file needs the learner's folder or created_at when %s is not in a "
+                     "folder's %s/%s/" % (aside_dir, syncids.SYNC_DIR, syncids.ASIDE_DIR))
+
+
+def _open_sitting_file(path, expected_created_at):
+    """(the sitting file's manifest, {member name: bytes, "events": [(line, event)]}), all checked."""
+    if not isinstance(path, str) or not os.path.isfile(path):
+        raise _bad_sitting(path, "there is no file there")
+    try:
+        if os.path.getsize(path) > C.IMPORT_TOTAL_MAX_BYTES:
+            raise _bad_sitting(path, "it is larger than any sitting file Etta writes")
+        if not zipfile.is_zipfile(path):
+            raise _bad_sitting(path, "it is not a zip file")
+        with zipfile.ZipFile(path) as archive:
+            return _checked_contents(archive, path, expected_created_at)
+    except EttaError:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, EOFError,
+            OSError, zlib.error) as exc:
+        raise _bad_sitting(path, "it cannot be read as a zip (%s)" % exc)
+
+
+def _checked_contents(archive, path, expected_created_at):
+    infos = archive.infolist()
+    names = [info.filename for info in infos]
+    if len(set(names)) != len(names):
+        raise _bad_sitting(path, "it names one member twice")
+    by_name = {info.filename: info for info in infos}
+    if SITTING_MANIFEST not in by_name:
+        raise _bad_sitting(path, "it has no %s, so it is not a sitting file" % SITTING_MANIFEST)
+    if sum(max(info.file_size, 0) for info in infos) > C.IMPORT_TOTAL_MAX_BYTES:
+        raise _bad_sitting(path, "its members come to more than an import may hold")
+    sitting = _json_object(_member(archive, by_name[SITTING_MANIFEST], path))
+    if sitting is None or sitting.get("app") != "Etta" or sitting.get("kind") != SITTING_KIND:
+        raise _bad_sitting(path, "its %s does not describe a sitting" % SITTING_MANIFEST)
+    version = sitting.get("format")
+    if type(version) is not int:
+        raise _bad_sitting(path, "its %s gives no format" % SITTING_MANIFEST)
+    if version > SITTING_FORMAT:
+        raise EttaError("E_SYNC_NEWER_FORMAT",
+                        "This sitting file was written by a newer version of Etta (sitting file format %d; "
+                        "this version reads up to %d)." % (version, SITTING_FORMAT),
+                        "Update the Etta skill on this device, then bring the file back again. Nothing was "
+                        "changed.")
+    created_at = sitting.get("created_at")
+    if not isinstance(created_at, str) or not created_at or sitting.get("record") != syncids.record_id(created_at):
+        raise _bad_sitting(path, "its record id does not belong to the learner it names")
+    if created_at != expected_created_at:
+        raise EttaError("E_SYNC_WRONG_RECORD",
+                        "This sitting file belongs to a different learner's record (a learner who started "
+                        "on %s), so nothing was brought back." % created_at,
+                        "Nothing was changed in either record. Bring the file back only in the Etta folder of "
+                        "the learner who made it: `open` lists every learner it finds.")
+    point = sitting.get("common_point")
+    if not isinstance(point, dict) or type(point.get("seq")) is not int or point["seq"] < 0:
+        raise _bad_sitting(path, "it does not say where its work begins (the common point)")
+
+    expected = {EVENTS_FILE: sitting.get("events")}
+    if sitting.get("pending") is not None:
+        expected[PENDING_COPY] = sitting.get("pending")
+    files = sitting.get("files")
+    if not isinstance(files, list):
+        raise _bad_sitting(path, "its %s does not list its files" % SITTING_MANIFEST)
+    for entry in files:
+        rel = entry.get("path") if isinstance(entry, dict) else None
+        if partkeys.clean_path(rel) != rel or not _is_learner_key(partkeys.part_key(rel) or partkeys.CORE):
+            raise _bad_sitting(path, "it holds %r, which is not one of a learner's own files" % (rel,))
+        expected[FILES_DIR + "/" + rel] = entry
+    if set(by_name) != set(expected) | {SITTING_MANIFEST}:
+        problems = []
+        extra = sorted(set(by_name) - set(expected) - {SITTING_MANIFEST})
+        missing = sorted(set(expected) - set(by_name))
+        if extra:
+            problems.append("not listed: " + ", ".join(extra))
+        if missing:
+            problems.append("missing: " + ", ".join(missing))
+        raise _bad_sitting(path, "its members do not match its %s (%s)" % (SITTING_MANIFEST, "; ".join(problems)))
+
+    contents = {}
+    for name, entry in expected.items():
+        if not isinstance(entry, dict):
+            raise _bad_sitting(path, "its %s does not describe %s" % (SITTING_MANIFEST, name))
+        data = _member(archive, by_name[name], path)
+        if len(data) != entry.get("size") or _sha256(data) != entry.get("sha256"):
+            raise _bad_sitting(path, "%s is not the file that was written (its size or SHA-256 differs)" % name)
+        mtime_ns = entry.get("mtime_ns")
+        if mtime_ns is not None and not (isinstance(mtime_ns, str) and mtime_ns.isdigit()):
+            raise _bad_sitting(path, "the modification time of %s is not a whole number" % name)
+        contents[name] = data
+
+    events, previous = [], None
+    data = contents[EVENTS_FILE]
+    for raw in _split_lines(data):
+        event = _event_of(raw)
+        if event is None or event["seq"] <= point["seq"] or (previous is not None and event["seq"] < previous):
+            raise _bad_sitting(path, "its events hold a line that is not an event after its common point")
+        previous = event["seq"]
+        events.append((raw, event))
+    if len(events) != sitting["events"].get("count"):
+        raise _bad_sitting(path, "it holds %d events, not the %r its %s lists" % (
+            len(events), sitting["events"].get("count"), SITTING_MANIFEST))
+    contents["events"] = events
+    return sitting, contents
+
+
+def _member(archive, info, path):
+    """A member's bytes, refused when larger than an import may hold."""
+    limit = C.IMPORT_FILE_MAX_BYTES
+    if info.file_size > limit:
+        raise _bad_sitting(path, "%s is larger than an import may hold" % info.filename)
+    with archive.open(info) as handle:
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise _bad_sitting(path, "%s is larger than an import may hold" % info.filename)
+    return data
+
+
+def _bad_sitting(path, what):
+    return EttaError("E_BAD_FILE", "%s is not a sitting file Etta can bring back: %s." % (path, what),
+                     "Nothing was changed. Use the sitting file exactly as Etta wrote it "
+                     "(exports/etta-sitting-<date>.zip); if it may have been cut short, download it again.")

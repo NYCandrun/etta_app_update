@@ -12,11 +12,19 @@ submission.) What a project can add is XP, once, on the first pass, and
 "patterns to watch" on the concepts where the work showed a weakness.
 
 `record` validates the whole result before changing anything, writes the
-feedback file, then saves the state in one commit. Each project keeps a short
-journal of its submissions (state["projects"][pid]["submissions"], newest
-first): date, score, "pass" or "revise", and a headline (the first strength).
+feedback file and the evaluation file beside it, then saves the state in one
+commit. Each project keeps a short journal of its submissions
+(state["projects"][pid]["submissions"], newest first): date, score, "pass" or
+"revise", and a headline (the first strength).
+
+The evaluation file (projects/<pid>/evaluation-<date>.json) keeps the result
+exactly as it was recorded, after cleaning, in the form `record` accepts. The
+feedback file is for the learner to read; the evaluation file is what lets the
+shared learner record replay a project record made on another device
+(read_evaluation), and the project_record event names it under "evaluation".
 """
 
+import json
 import math
 import os
 
@@ -26,6 +34,8 @@ from .errors import EttaError
 
 PROJECTS_DIR = "projects"
 BRIEF_FILE = "BRIEF.md"
+EVALUATION_KIND = "project-evaluation"   # the "kind" an evaluation file declares
+EVALUATION_FORMAT = 1                    # its format number; rises only for a change older readers would misread
 MISSING_SHOWN = 3           # titles of unfinished required concepts listed per project
 LIST_MAX_ITEMS = 12         # strengths / improvements / corrections / files kept per record
 NEXT_STEPS_MAX = 3          # next steps a result may carry
@@ -154,7 +164,8 @@ def record(home, state, cur, pid, result, now):
     """Save the tutor's evaluation of a project submission.
 
     Writes projects/<pid>/feedback-<date>.md (with the corrections and next
-    steps when given), adds the submission to the project's journal, gives
+    steps when given) and, beside it, projects/<pid>/evaluation-<date>.json (the
+    cleaned result, for a replay), adds the submission to the project's journal, gives
     PROJECT_XP on the first pass, adds the named patterns to those concepts'
     mistakes and checks badges. Mastery, windows and schedules are never touched.
     """
@@ -172,10 +183,15 @@ def record(home, state, cur, pid, result, now):
     passed = passed_now or previous.get("status") == "passed"
     best = max(result["score"], int(previous.get("score") or 0))
 
-    # A second review on the same day gets its own file rather than replacing the first.
-    name = "feedback-%s.md" % date if previous.get("date") != date else "feedback-%s-%d.md" % (date, attempts)
-    feedback_path = store.write_text(home, "%s/%s/%s" % (PROJECTS_DIR, pid, name),
+    # A second review on the same day gets its own files rather than replacing the first.
+    stem = date if previous.get("date") != date else "%s-%d" % (date, attempts)
+    name = "feedback-%s.md" % stem
+    evaluation_name = "evaluation-%s.json" % stem
+    folder = "%s/%s" % (PROJECTS_DIR, pid)
+    feedback_path = store.write_text(home, "%s/%s" % (folder, name),
                                      _feedback_text(cur, project, result, date, attempts, passed_now))
+    evaluation_path = store.write_text(home, "%s/%s" % (folder, evaluation_name),
+                                       _evaluation_text(pid, date, attempts, name, result))
 
     for entry in result["patterns"]:
         _add_mistake(state, entry, project["title"], name, date)
@@ -205,7 +221,7 @@ def record(home, state, cur, pid, result, now):
 
     payload = {"project": pid, "score": result["score"], "passed": passed_now, "attempt": attempts,
                "patterns": [{"concept_id": p["concept_id"], "pattern": p["pattern"]} for p in result["patterns"]],
-               "files": result["files"]}
+               "files": result["files"], "evaluation": evaluation_name}
     if badges:
         payload["badges"] = [badge["id"] for badge in badges]
     saved = store.commit(home, state, "project_record", payload, now)
@@ -213,10 +229,10 @@ def record(home, state, cur, pid, result, now):
     out = {"project": {"id": pid, "title": project["title"]},
            "score": result["score"], "passed": passed_now, "pass_score": C.PROJECT_PASS_SCORE,
            "status": state["projects"][pid]["status"], "attempts": attempts,
-           "xp": xp, "feedback_path": feedback_path,
+           "xp": xp, "feedback_path": feedback_path, "evaluation_path": evaluation_path,
            "patterns_recorded": len(result["patterns"]),
            "say": _say(result["score"], passed_now, xp),
-           "dirty": [feedback_path] + saved["dirty"]}
+           "dirty": [feedback_path, evaluation_path] + saved["dirty"]}
     if level_after != level_before:
         out["level"] = level_after
     if badges:
@@ -272,6 +288,49 @@ def _feedback_text(cur, project, result, date, attempt, passed):
     if not passed:
         lines += ["You can revise and resubmit as often as you like.", ""]
     return "\n".join(lines)
+
+
+def _evaluation_text(pid, date, attempt, feedback_name, result):
+    """The evaluation file: the cleaned result under "result", with what it belongs to."""
+    body = {"app": "Etta", "kind": EVALUATION_KIND, "format": EVALUATION_FORMAT,
+            "project": pid, "date": date, "attempt": attempt, "feedback": feedback_name,
+            "result": result}
+    return json.dumps(body, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+
+
+def read_evaluation(folder, pid, name):
+    """The result kept in <folder>/projects/<pid>/<name> by an earlier `record`, or None.
+
+    `folder` is an Etta home, or any folder holding a copy of its projects/ files (a
+    sitting set aside for replay). `name` is the file name a project_record event
+    names under "evaluation". The result is in the form `record` accepts, so recording
+    it again gives the same feedback, journal entry and patterns. None when the file is
+    missing or unreadable, is not an Etta project evaluation for this project, or has a
+    newer format than this skill reads (a project record from before evaluation files
+    existed has none).
+    """
+    if not _plain_name(pid) or not _plain_name(name) or not str(name).endswith(".json"):
+        return None
+    path = os.path.join(folder, PROJECTS_DIR, pid, name)
+    try:
+        with open(path, "rb") as handle:
+            body = json.loads(handle.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict) or body.get("app") != "Etta" or body.get("kind") != EVALUATION_KIND:
+        return None
+    version = body.get("format")
+    if not isinstance(version, int) or isinstance(version, bool) or not 1 <= version <= EVALUATION_FORMAT:
+        return None
+    if body.get("project") != pid or not isinstance(body.get("result"), dict):
+        return None
+    return body["result"]
+
+
+def _plain_name(text):
+    """A single file or folder name: text with no separator, not hidden, not "." or ".."."""
+    return (isinstance(text, str) and bool(text) and "/" not in text and "\\" not in text
+            and not text.startswith("."))
 
 
 def _add_mistake(state, entry, project_title, feedback_name, date):

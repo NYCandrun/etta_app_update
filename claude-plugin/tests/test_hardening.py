@@ -58,6 +58,14 @@ ARGV_TEXT = {
     "key", "value",   # set: settings; name and goal are written with --file by the tutor
     "quiz_id", "pid",
     "file", "notes_file", "profile_file", "path", "db",   # paths to files the tutor wrote
+    # The shared learner record (sync commands). None of these is the learner's words:
+    "name_file",      # sync page: a path to a file holding the learner's name
+    "slug", "record",     # the record page's slug and the learner's record id, both from the store's tools
+    "page_link",      # the record page's link, as the artifact tools gave it
+    "saved", "cursor",    # the file a read saved, and the next page's cursor the read's reply gave
+    "wrote",          # the version a write's reply gave (text: a value that is not a whole number is
+                      # settled by reading the record's head, never refused)
+    "refused",        # the first line of the store's error, as the write's reply gave it
 }
 
 
@@ -211,7 +219,7 @@ class SourceRules(unittest.TestCase):
         ) % (_paths.SCRIPTS_DIR, [["--home", home, "--now", NOW] + args for args in (
             ["init", "--goal-minutes", "30"], ["placement", "probes"], ["placement", "skip"], ["status"],
             ["session"], ["brief", "alg_001", "--for", "lesson"], ["progress"], ["dashboard"], ["export"],
-            ["doctor"], ["badges"], ["forecast"])])
+            ["doctor"], ["badges"], ["forecast"], ["sync", "status"], ["sync", "page"])])
         done = subprocess.run([sys.executable, "-B", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               cwd=tmp, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace"))
@@ -306,7 +314,8 @@ class SkillFolderIsReadOnly(unittest.TestCase):
         env["HOME"] = os.path.join(tmp, "userhome")
         for args in (["init", "--goal-minutes", "30"], ["placement", "skip"], ["status"], ["session"],
                      ["lesson", "start", "alg_001"], ["brief", "alg_001", "--for", "quiz"], ["dashboard"],
-                     ["progress"], ["badges"], ["export"], ["doctor"], ["selfcheck"], ["curriculum", "validate"]):
+                     ["progress"], ["badges"], ["export"], ["doctor"], ["selfcheck"], ["curriculum", "validate"],
+                     ["sync", "status"], ["sync", "page"]):
             done = subprocess.run([sys.executable, "-B", os.path.join(skill, "scripts", "etta.py"),
                                    "--home", home, "--now", NOW] + args,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp, env=env, timeout=120)

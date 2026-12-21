@@ -1,0 +1,1281 @@
+"""The sync commands other than `sync next`, and the moves between the ways of keeping a record
+(docs/design/SYNC.md, sections 1.3, 1.4, 2.4, 2.6, 2.7, 5.4, 6.2, 7.4 and 8.2).
+
+    sync status                      what the tutor needs to know about this folder and its record
+    sync page --name-file F          the record's page, with its title, description and rules
+    sync link --slug S --new         link this folder to a new record in the page (move 1)
+    sync link --slug S --record R [--choose C]
+                                     join this folder to the learner's record (moves 2 and 7)
+    sync link --slug S --record R --home <an empty folder>
+                                     a whole copy of the record on this computer (move 3)
+    sync unlink [--keep folder|shared]
+                                     save first if possible, then stop keeping the two in step
+                                     (moves 4, 5 and 6)
+    sync sitting-file                the work the record lacks, as a file to download (8.2)
+    sync adopt --file F [--choose C] bring a sitting file or an export back onto the record (7.4)
+    sync verify                      check every part of the record, list stray documents, and
+                                     repair a damaged part this folder holds intact
+
+Like `sync next`, nothing here calls the store: a command that needs the store prints a step
+(a read or a write) for the tutor to make, and the step's "then" says which command takes its
+outcome. `sync link` and `sync adopt` go on through `sync next`; `sync verify` reads through
+its own `sync verify --saved <the file the read saved>` and, when it repairs a part, hands its
+write to `sync next --wrote`. Nothing here writes outside the learner's folder (its
+.etta-sync/, and exports/ for the copies kept before a move), and nothing is ever deleted from
+the store: `sync unlink` removes only this folder's .etta-sync/.
+
+Folder-only use is never touched: these commands run only when the tutor runs a sync command,
+and a folder that is not linked is read, never written, by `sync status`.
+"""
+
+import json
+import os
+import zipfile
+
+from . import clock, partkeys, replayaside, store, sync, syncids, syncjoin, syncload, syncpack, syncsave
+from . import syncstate, syncsteps, transfer
+from . import constants as C
+from .errors import EttaError
+
+# --- names ------------------------------------------------------------------------------------
+
+PAGE_TITLE = "Etta learner record"
+PAGE_SERVED_AS = "index.html"
+# The rules declared with the page (section 2.1): only the owner reads or writes the record.
+DECLARE = {"db": {"rules": [{"path": syncids.STORE_ROOT, "read": "owner", "write": "owner"}]}}
+NAME_MAX_CHARS = 80             # a learner's name longer than this is cut in the page's description
+
+KEEP_FOLDER = "folder"          # `sync unlink --keep folder`: the folder goes on alone (moves 4 and 5)
+KEEP_SHARED = "shared"          # `sync unlink --keep shared`: the shared record goes on alone (move 6)
+KEEPS = (KEEP_FOLDER, KEEP_SHARED)
+UNLINK_ASKED = "unlink_requested_at"    # link.json: `sync unlink` began by saving; the next call unlinks
+
+VERIFY_FILE = "verify.json"     # .etta-sync/verify.json: a verify in progress, and the last one's result
+VERIFY_PATH = syncids.SYNC_DIR + "/" + VERIFY_FILE
+KIND_VERIFY = "sync-verify"
+VERIFY_FORMAT = 1
+PHASE_LISTING = "listing"       # the full listing, a page at a time
+PHASE_GETS = "gets"             # documents too large for a listing, each read on its own
+PHASE_RECHECK = "recheck"       # the head read once more, to tell damage from a save that landed meanwhile
+PHASE_DONE = "done"
+
+THEN_VERIFY_SAVED = "sync verify --saved <the file the read saved>"
+IF_VERIFY_MORE = "sync verify --saved <the file the read saved> --cursor <the nextCursor the reply gives>"
+IF_VERIFY_NOTHING = "sync verify --saved none"
+
+KIND_SITTING = "sitting"
+KIND_EXPORT = "export"
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
+           "October", "November", "December")
+_DAY_SECONDS = 24 * 60 * 60
+
+# What the last saved item was, by the kind of its event (for `sync unlink`'s words).
+_SAVED_ITEM = {"quiz_record": "the quiz recorded", "testout_failed": "the test-out recorded",
+               "quiz_amend": "the quiz corrected", "lesson_done": "the lesson finished", "note": "the note written",
+               "setting": "the settings changed", "project_record": "the project reviewed",
+               "placement": "the placement finished", "placement_skip": "the placement skipped"}
+
+
+# --- small helpers ------------------------------------------------------------------------------
+
+def _usage(message, fix=None):
+    return EttaError("E_USAGE", "Wrong command line: %s." % message,
+                     fix or "See the sync commands in references/sync.md. Nothing was changed.")
+
+
+def _etta_home(home, what="This sync command"):
+    """The absolute path of an Etta home, or E_NO_HOME."""
+    if not isinstance(home, str) or not home:
+        raise EttaError("E_NO_HOME", "%s needs --home, the learner's Etta folder or working copy." % what,
+                        "Give --home, as references/sync.md says. Nothing was changed.")
+    home = os.path.abspath(home)
+    if not os.path.isdir(home) or not store.is_home(home):
+        raise EttaError("E_NO_HOME", "There is no Etta record at %s." % home,
+                        "Give the learner's Etta folder (the one `open` finds) as --home. Nothing was changed.")
+    return home
+
+
+def _linked_home(home, what):
+    home = _etta_home(home, what)
+    return home, syncstate.require_link(home)
+
+
+def _only_sync_state(folder):
+    """Whether a folder is missing, empty, or holds nothing but .etta-sync/ (a copy whose load
+    stopped before any file was moved in)."""
+    try:
+        return all(name == syncids.SYNC_DIR for name in os.listdir(folder))
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def _check_slug(slug):
+    if not isinstance(slug, str) or not slug.strip() or any(ch.isspace() for ch in slug):
+        raise _usage("--slug needs the record page's slug")
+    return slug
+
+
+def _check_surface(surface):
+    if surface is not None and surface not in syncsteps.SURFACES:
+        raise _usage("--surface is code (Claude Code) or chat (a claude.ai chat), not %r" % (surface,))
+    return surface or syncsteps.SURFACE_CODE
+
+
+def _settings(state):
+    settings = state.get("settings") if isinstance(state, dict) else None
+    return settings if isinstance(settings, dict) else {}
+
+
+def _day_words(day, this_year):
+    """A date in words: "12 December", with the year when it is not this year."""
+    text = "%d %s" % (day.day, _MONTHS[day.month - 1])
+    return text if day.year == this_year else "%s %d" % (text, day.year)
+
+
+def _shell_word(text):
+    """A value as one word of a printed command line."""
+    if text and all(ch.isalnum() or ch in "-_./:" for ch in text):
+        return text
+    return "'%s'" % text.replace("'", "'\"'\"'")
+
+
+def _free_name(home, stem):
+    """exports/<stem>.zip, or the next free of <stem>-2.zip, -3 and so on: an earlier copy is
+    never replaced."""
+    number = 1
+    while True:
+        name = "%s%s.zip" % (stem, "" if number == 1 else "-%d" % number)
+        rel = "%s/%s" % (transfer.EXPORTS_DIR, name)
+        if not os.path.lexists(os.path.join(home, transfer.EXPORTS_DIR, name)):
+            return rel
+        number += 1
+
+
+def _holds_study(home):
+    """Whether the folder's history holds anything but its own start."""
+    for path in store.history_paths(home):
+        for event in store.events_in(path):
+            if event.get("type") != "init":
+                return True
+    return False
+
+
+def _events_after(home, seq):
+    """The folder's history events after sequence number `seq`, in order."""
+    found = []
+    for path in store.history_paths(home):
+        found.extend(event for event in store.events_in(path)
+                     if isinstance(event.get("seq"), int) and event["seq"] > seq)
+    return sorted(found, key=lambda event: event["seq"])
+
+
+def _last_saved_item(home, seq, settings, this_year):
+    """The last piece of work at or before sequence number `seq`, in words ("the note written on
+    4 January"), or None when there is none."""
+    last = None
+    for path in store.history_paths(home):
+        for event in store.events_in(path):
+            if not isinstance(event.get("seq"), int) or event["seq"] > seq:
+                continue
+            if event.get("type") in ("init", "import", "quiz_new", "quiz_submit", "lesson_start"):
+                continue
+            if last is None or event["seq"] > last["seq"]:
+                last = event
+    if last is None:
+        return None
+    what = _SAVED_ITEM.get(last.get("type"), "the last change saved")
+    when = clock.parse_iso(last.get("at"))
+    if when is None:
+        return what
+    return "%s on %s" % (what, _day_words(clock.today(settings, when), this_year))
+
+
+# --- sync status (section 5.4) -------------------------------------------------------------------
+
+def status(home, now=None):
+    """`sync status`: what the tutor needs to know about this folder's shared record. Nothing of
+    the learner's record is written. On a linked folder, link.json alone remembers which files
+    kept on this device only have now been reported, so that the tutor tells the learner about
+    each one once (section 2.2); an unlinked folder is not written at all.
+
+    Not linked: {"linked": False, "last_whole_export"}. Linked: {"linked": True,
+      "page": {"title", "slug", "link"} (the link when `sync link` was given it),
+      "record": {"id", "learner", "learner_started"},
+      "device": {"id", "label", "linked_at"},
+      "base": {"generation", "version", "how", "at", "saved_at", "seq"} of the head this folder
+              last loaded or saved, or None before its first load or save,
+      "unsaved", "unsaved_parts": [{"key", "what"}]: work the record lacks,
+      "unknown_outcome": a save that may or may not have landed (`sync next --check` settles it),
+      "save_in_progress": syncsave.pending's account of the save in out/, or None,
+      "load_unfinished": a load being moved into the folder was interrupted,
+      "sittings_waiting": set-aside sittings not yet replayed,
+      "not_held": [{"key", "what"}]: parts that failed their check when loaded,
+      "kept_here": files kept on this device only, and "kept_here_not_told": those the learner
+              has not been told about yet,
+      "store_use": {"documents", "bytes", "documents_limit", "bytes_limit", "measured", "counts"},
+      "head_bytes", "replays", "last_whole_export", "warnings": [sentences]}
+    """
+    now = now or clock.now()
+    home = _etta_home(home, "sync status")
+    state = store.load(home)
+    out = {"linked": False, "home": home, "last_whole_export": last_whole_export(home, now, state)}
+    link = syncstate.read_link(home)
+    if link is None:
+        return out
+    base = syncstate.read_base(home, damaged_as_missing=True)
+    found = syncstate.scan(home, base=base)
+    head = base["head"] if base else None
+    outcome = syncstate.plan_outcome(home, base=base)
+    pending = syncsave.pending(home) if outcome not in (None, syncstate.OUTCOME_CONFIRMED) else None
+    out.update({
+        "linked": True,
+        "page": {"title": PAGE_TITLE, "slug": link["slug"], "link": link.get(PAGE_LINK_FIELD)},
+        "record": {"id": link["rec"], "learner": link["learner"]["name"],
+                   "learner_started": link["learner"]["created_at"]},
+        "device": {"id": link["device"], "label": link["label"], "linked_at": link["linked_at"]},
+        "base": None if head is None else {"generation": head["gen"], "version": base["version"],
+                                           "how": base["how"], "at": base["at"], "saved_at": head["saved_at"],
+                                           "seq": head["seq"]},
+        "unsaved": bool(found["unsaved"]) or head is None,
+        "unsaved_parts": [{"key": key, "what": syncpack.describe_key(key)}
+                          for key in sorted(set(found["changed"]) | set(found["gone"]))],
+        "unknown_outcome": outcome == syncstate.OUTCOME_UNKNOWN,
+        "save_in_progress": pending,
+        "load_unfinished": syncstate.apply_pending(home) is not None,
+        "sittings_waiting": len(syncstate.aside_dirs(home)),
+        "not_held": [{"key": key, "what": syncpack.describe_key(key)} for key in found["not_held"]],
+        "kept_here": found["left_out"],
+        "kept_here_not_told": syncstate.left_out_to_tell(home, found["left_out"], mark=True),
+        "store_use": store_use(home, base),
+        "head_bytes": syncpack.document_size(head) if head is not None else None,
+        "replays": link.get(sync.REPLAYS_FIELD) or 0,
+    })
+    out["warnings"] = _warnings(out)
+    return out
+
+
+PAGE_LINK_FIELD = "page_link"   # link.json: the record page's link, when `sync link` was given it
+
+
+def store_use(home, base):
+    """How much of the artifact's store this learner's record takes: measured by the last
+    `sync verify` of the same head, or else worked out from the head (its slots, its free slots,
+    the head itself and the directory entry). Other learners kept in the same page are not
+    counted, so the page as a whole may hold more."""
+    out = {"documents": 0, "bytes": 0, "documents_limit": C.STORE_MAX_DOCUMENTS, "bytes_limit": C.STORE_MAX_BYTES,
+           "measured": False, "counts": "this learner's record only; other learners kept in the same page are "
+                                       "not counted"}
+    if base is None:
+        return out
+    head = base["head"]
+    verified = _read_verify(home)
+    usage = (verified or {}).get("usage")
+    if isinstance(usage, dict) and usage.get("head_plan") == head["plan"] \
+            and usage.get("head_version") == base["version"]:
+        out.update(documents=usage["documents"], bytes=usage["bytes"], measured=True,
+                   measured_at=usage.get("checked_at"))
+        return out
+    named = syncpack.named_slots(head)
+    free = len(head.get("free", []))
+    average = head["stored_bytes"] // len(named) if named else 0
+    entry = syncpack.document_size(syncpack.entry_document(head["rec"], head["learner"]))
+    out["documents"] = 2 + len(named) + free
+    out["bytes"] = head["stored_bytes"] + syncpack.document_size(head) + entry + free * average
+    return out
+
+
+def _warnings(report):
+    """The warnings of sections 2.4 and 2.7, as sentences for the tutor."""
+    warnings = []
+    use = report["store_use"]
+    if use["bytes"] >= C.STORE_WARN_BYTES:
+        warnings.append("The shared record takes about %.1f MB of the %d MB the record page can hold. When it is "
+                        "full, saves stop reaching it; keep an export of the whole record, and plan to move older "
+                        "years out." % (use["bytes"] / 1000000.0, C.STORE_MAX_BYTES // 1000000))
+    if use["documents"] >= C.STORE_WARN_DOCUMENTS:
+        warnings.append("The shared record takes %d of the %d documents the record page can hold. When it is "
+                        "full, saves stop reaching it; keep an export of the whole record."
+                        % (use["documents"], C.STORE_MAX_DOCUMENTS))
+    if report["head_bytes"] is not None and report["head_bytes"] >= C.HEAD_WARN_BYTES:
+        warnings.append("The record's head, the document that names every part, has grown to %d KB, past the %d KB "
+                        "at which Etta should move older weeks into an index part. Saves still work; this needs a "
+                        "newer Etta." % (report["head_bytes"] // 1000, C.HEAD_WARN_BYTES // 1000))
+    if report["unknown_outcome"]:
+        warnings.append("Nobody knows yet whether the last save reached the shared record: run `sync next --check`.")
+    if report["load_unfinished"]:
+        warnings.append("Moving a loaded copy of the record into this folder was interrupted: run `sync next`.")
+    if report["not_held"]:
+        warnings.append("This folder does not hold %s, which failed its check when the record was loaded."
+                        % _and([item["what"] for item in report["not_held"]]))
+    return warnings
+
+
+def _and(items):
+    items = list(items)
+    if len(items) <= 1:
+        return "".join(items)
+    return "%s and %s" % (", ".join(items[:-1]), items[-1])
+
+
+def last_whole_export(home, now=None, state=None):
+    """The newest export of the whole record in this folder's exports/ (section 8.3: the monthly
+    offer of a copy outside Claude), or None. {"path", "exported_at", "date", "days_ago",
+    "offer_due"}: "offer_due" says whether WHOLE_EXPORT_OFFER_DAYS (about a month) have passed
+    since it was made. An export that is not complete,
+    or cannot be read, does not count."""
+    now = now or clock.now()
+    folder = os.path.join(home, transfer.EXPORTS_DIR)
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        names = []
+    prefix, suffix = transfer.EXPORT_NAME.split("%s")
+    best = None
+    for name in names:
+        if not (name.startswith(prefix) and name.endswith(suffix)):
+            continue
+        manifest = _export_manifest(os.path.join(folder, name))
+        if manifest is None or manifest.get("complete") is False:
+            continue
+        when = clock.parse_iso(manifest.get("exported_at"))
+        if when is None:
+            continue
+        if best is None or when > best[0]:
+            best = (when, name)
+    if best is None:
+        return None
+    settings = _settings(state if state is not None else store.load(home))
+    day = clock.today(settings, best[0])
+    days = (clock.today(settings, now) - day).days
+    every = C.WHOLE_EXPORT_OFFER_DAYS
+    return {"path": "%s/%s" % (transfer.EXPORTS_DIR, best[1]), "exported_at": clock.iso(best[0]),
+            "date": day.isoformat(), "days_ago": days, "offer_due": None if every is None else days >= every}
+
+
+def _export_manifest(path):
+    """The export zip's own list of contents (its first member), or None."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            if not names or names[0] != transfer.MANIFEST_NAME:
+                return None
+            info = archive.getinfo(names[0])
+            if info.file_size > 64 * 1024 * 1024:
+                return None
+            value = json.loads(archive.read(names[0]).decode("utf-8"))
+    except (OSError, ValueError, zipfile.BadZipFile, KeyError, RuntimeError, EOFError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+# --- sync page (section 6.2) -----------------------------------------------------------------------
+
+_PAGE_SENTENCE = ("This private page keeps an Etta learner record for its owner; open Etta in a Claude chat or in "
+                  "Claude Code to study with it.")
+
+
+def page(home, name_file=None, name=None):
+    """`sync page --name-file F`: write the record page into .etta-sync/out/record-page.html and say
+    how to publish it. The page is one sentence of static HTML: it runs no script and reads no
+    data, so publishing it shows nothing of the learner. The learner's name (from the file, read
+    as `note` reads its text, or given as `name`) goes only into the description, which only the
+    owner sees in their list of pages.
+
+    Returns {"file" (absolute), "serve_as" ("index.html"), "title", "description", "declare"
+    (the database rules to declare with it), "say" (the two sentences for the learner once it is
+    published, with "<the page's link>" for the tutor to fill), "then"}."""
+    home = _etta_home(home, "sync page")
+    if name is None and name_file is not None:
+        name = _read_name(name_file)
+    if name is None:
+        name = (store.load(home).get("learner") or {}).get("name")
+    name = " ".join(str(name or "").split())[:NAME_MAX_CHARS]
+    description = ("A private page that keeps %s Etta learner record, so the Etta tutor can use it on any device "
+                   "where Claude can open the page's data. Only the owner can open it. Deleting this page deletes "
+                   "the shared record." % ("%s's" % name if name else "an"))
+    html = ("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            "<title>%s</title>\n</head>\n<body>\n<p>%s</p>\n</body>\n</html>\n" % (PAGE_TITLE, _PAGE_SENTENCE))
+    path = syncstate.write_out_file(home, syncids.RECORD_PAGE_FILE, html)
+    say = ("Your Etta record now lives in a private page in your Claude account called '%s', which nobody else "
+           "can open; deleting that page deletes the shared record. Here is its link, which is worth keeping "
+           "(for example in this Project's instructions): <the page's link>." % PAGE_TITLE)
+    return {"file": path, "serve_as": PAGE_SERVED_AS, "title": PAGE_TITLE, "description": description,
+            "declare": DECLARE, "say": say,
+            "then": "sync link --slug <the page's slug> --new"}
+
+
+def _read_name(path):
+    """The learner's name from a file: a JSON string, a JSON object holding it under "name",
+    "text" or "value", or the file's text."""
+    try:
+        with open(path, "rb") as handle:
+            text = handle.read(64 * 1024).decode("utf-8", errors="replace")
+    except OSError as exc:
+        raise EttaError("E_BAD_FILE", "Cannot read the name file %s: %s." % (path, exc.strerror or exc),
+                        "Write the learner's name into a file and give its path with --name-file. Nothing was "
+                        "changed.")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text.strip()
+    if isinstance(data, dict):
+        for key in ("name", "text", "value"):
+            if key in data:
+                data = data[key]
+                break
+    if isinstance(data, (dict, list)):
+        raise EttaError("E_BAD_FILE", "%s does not hold a single piece of text." % path,
+                        'Write {"name": "..."} or just the name itself. Nothing was changed.')
+    return "" if data is None else str(data).strip()
+
+
+# --- sync link (sections 1.3 and 1.4) ----------------------------------------------------------------
+
+_MOVE_ONE_SAY = ("Your record is now also kept in a private page in your Claude account called '%s'. Only you can "
+                 "open it. To use Etta on your phone, start a chat there and give it this link: <the page's link>. "
+                 "This folder stays your copy on this computer and is kept in step after every change. Deleting "
+                 "that page deletes the shared copy, not this folder." % PAGE_TITLE)
+_NEW_IN_CHAT_SAY = ("Your Etta record now lives in a private page in your Claude account called '%s', which nobody "
+                    "else can open; deleting that page deletes the record. Its link is <the page's link>: keep it, "
+                    "so a new chat can find your record." % PAGE_TITLE)
+_MOVE_THREE_SAY = "Your whole record is now in %s on this computer as well, and work here is saved to both."
+
+
+def link(home, slug, new=False, record=None, choose=None, surface=None, page_link=None, now=None, cur=None):
+    """`sync link`: link this folder to the learner's shared record. Returns the first step to
+    carry out (as `sync next` prints steps), with "home" and, where the move has words for the
+    learner once the steps reach "ready", "when_ready".
+
+      --new                      move 1: link this folder to a new record in the page. The first
+                                 save carries the whole folder; a second device that linked the
+                                 same learner first makes this save refused whole, and `sync
+                                 next` then loads that record and replays this folder's work on
+                                 top, so there is still one record.
+      --record R                 moves 2 and 7: load the whole record into .etta-sync/incoming/
+                                 (a read step), then run this command again once the steps reach
+                                 "ready". The second run compares the two histories (1.4): it
+                                 joins at once where no choice is needed, or prints the choices,
+                                 each with the command to run (`--choose`). A record of another
+                                 learner is refused before anything is written.
+      --record R with --home naming a missing or empty folder
+                                 move 3: the whole record is loaded into it and linked.
+
+    `page_link` (the page's link, when the tutor has it) is kept in link.json for `sync status`."""
+    now = now or clock.now()
+    slug = _check_slug(slug)
+    surface = _check_surface(surface)
+    if bool(new) == (record is not None):
+        raise _usage("sync link takes --new (a new record) or --record (the learner's record), one of them")
+    if record is not None and not syncids.is_record_id(record):
+        raise _usage("--record needs a record id (10 letters and digits), not %r" % (record,))
+    if choose is not None and (new or choose not in syncjoin.CHOICES):
+        raise _usage("--choose is %s, and goes with --record" % " or ".join(syncjoin.CHOICES))
+    if page_link is not None and (not isinstance(page_link, str) or not page_link.strip()):
+        raise _usage("--page-link needs the record page's link")
+    if not isinstance(home, str) or not home:
+        raise _usage("sync link needs --home, the learner's Etta folder (or an empty folder for a copy)")
+    home = os.path.abspath(home)
+    if not (os.path.isdir(home) and store.is_home(home)):
+        if record is not None and _only_sync_state(home):
+            return _copy_here(home, slug, record, choose, surface, page_link, now, cur)
+        raise EttaError("E_NO_HOME", "There is no Etta record at %s to link." % home,
+                        "Give the learner's Etta folder as --home; or, to put the shared record into a new folder "
+                        "on this computer, give a missing or empty folder with --record. Nothing was changed.")
+    state = store.load(home)
+    created_at = state.get("created_at")
+    own = syncids.record_id(created_at) if isinstance(created_at, str) and created_at else None
+    linked = syncstate.read_link(home)
+    if linked is not None:
+        if linked["slug"] != slug or (record is not None and linked["rec"] != record):
+            raise _usage("this folder is already linked to record %s in the page %s" % (linked["rec"],
+                                                                                       linked["slug"]),
+                         "Run `sync next` to use that link, or `sync unlink` first to link the folder elsewhere. "
+                         "Nothing was changed.")
+        if record is not None and _no_history_in_common(home):
+            return _join_again(home, linked, slug, record, choose, surface, page_link, now, cur)
+        if page_link is not None:
+            syncstate.update_link(home, {PAGE_LINK_FIELD: page_link})
+        reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)
+        reply["already_linked"] = True
+        return reply
+    if record is not None and record != own:
+        raise _different_learner(home, state, slug, record, own)
+    if new:
+        return _link_new(home, state, slug, surface, page_link, now, cur)
+    return _link_record(home, state, slug, record, choose, surface, page_link, now, cur)
+
+
+def _no_history_in_common(home):
+    """Whether this linked folder's last `sync next` stopped because its unsaved work and the
+    shared record have no history in common (its "ready" then names `sync link --record`)."""
+    step = syncstate.read_step(home, damaged_as_missing=True) or {}
+    ctx = step.get("data")
+    return isinstance(ctx, dict) and bool(ctx.get("blocked")) and bool(ctx.get("finished"))
+
+
+def _join_again(home, linked, slug, record, choose, surface, page_link, now, cur):
+    """A linked folder whose work cannot go on top of the shared record, nor the record on top of
+    it, because the two share no history (section 1.4, "no shared history"). Running `sync next`
+    again would stop in the same place, so the folder is joined afresh: its link is removed (every
+    file of the folder stays, and a set-aside sitting still waiting goes into a sitting file),
+    then the whole record is loaded and compared as in move 2, and the learner chooses which copy
+    to keep. Until they choose, the folder is not linked; running the same command again goes on
+    from where it stopped."""
+    if choose is not None:
+        raise _usage("--choose comes after the record has been loaded and compared",
+                     "Run `sync link --slug %s --record %s` first and follow its steps to \"ready\"; then run it "
+                     "again with --choose if it asks. Nothing was changed." % (slug, record))
+    if page_link is None:
+        page_link = linked.get(PAGE_LINK_FIELD)
+    unlinked = _unlink_now(home, None, now)
+    reply = _link_record(home, store.load(home), slug, record, None, surface, page_link, now, cur)
+    reply["joining_again"] = {"files": unlinked["files"],
+                              "why": "This folder and your shared record have no history in common, so I'm "
+                                     "comparing the two again; then you can choose which one to keep. Every file "
+                                     "in this folder stays as it is until you choose."}
+    return reply
+
+
+def _different_learner(home, state, slug, record, own):
+    name = (state.get("learner") or {}).get("name") or "this learner"
+    started = clock.parse_iso(state.get("created_at"))
+    since = (" (started on %s)" % _day_words(clock.today(_settings(state), started), 0)) if started else ""
+    return EttaError(
+        syncpack.WRONG_RECORD,
+        "Record %s belongs to a different learner: this folder is %s's record%s, whose record id is %s."
+        % (record, name, since, own),
+        "This folder belongs to a different learner's record, so neither was touched. To keep them separate, "
+        "link this folder as a second learner in the same page with `sync link --slug %s --new`, or put the shared "
+        "record into a new empty folder with `sync link --slug %s --record %s --home <an empty folder>` and leave "
+        "this one as it is. Two learners' records are never combined." % (slug, slug, record))
+
+
+def _copy_here(home, slug, record, choose, surface, page_link, now, cur):
+    """Move 3: the whole record into a missing or empty folder, through `sync next --start`."""
+    if choose is not None:
+        raise _usage("--choose is for joining a folder that holds a record; %s holds none" % home)
+    reply = sync.next_step(home=home, start=True, surface=surface, slug=slug, record=record, now=now, cur=cur)
+    if page_link is not None and syncstate.read_link(home) is not None:
+        syncstate.update_link(home, {PAGE_LINK_FIELD: page_link})
+    reply["when_ready"] = _MOVE_THREE_SAY % home
+    reply["move"] = "a copy of the shared record on this computer"
+    return reply
+
+
+def _link_new(home, state, slug, surface, page_link, now, cur):
+    """Move 1: keep a full copy first when the folder holds study, write link.json, then begin the
+    first save."""
+    before = None
+    if _holds_study(home):
+        day = clock.today(_settings(state), now).isoformat()
+        rel = _free_name(home, syncjoin.BEFORE_LINK_NAME % day)
+        before = transfer.export_zip(home, rel, now=now, state=state)["path"]
+    learner = {"created_at": state["created_at"], "name": (state.get("learner") or {}).get("name") or ""}
+    made = syncstate.make_link(slug, learner, sync.LABELS[surface], now=now)
+    if page_link is not None:
+        made[PAGE_LINK_FIELD] = page_link
+    syncstate.write_link(home, made, state=state)
+    reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)
+    reply.update({"linked": {"slug": slug, "record": made["rec"]}, "before_link": before,
+                  "move": "a new shared record",
+                  "when_ready": _NEW_IN_CHAT_SAY if syncstate.working_copy_name(home) else _MOVE_ONE_SAY})
+    return reply
+
+
+def _join_load_ready(home, slug, record):
+    """Whether the whole load begun by an earlier `sync link --record` is in incoming/ and ready."""
+    step = syncstate.read_step(home, damaged_as_missing=True) or {}
+    ctx = step.get("data")
+    if not isinstance(ctx, dict) or ctx.get("job") != sync.JOB_JOIN or not ctx.get("finished"):
+        return False
+    fresh = ctx.get("fresh") if isinstance(ctx.get("fresh"), dict) else {}
+    if fresh.get("slug") != slug or fresh.get("rec") != record:
+        return False
+    return syncload.checked(home) is not None
+
+
+def _link_record(home, state, slug, record, choose, surface, page_link, now, cur):
+    """Moves 2 and 7: load the whole record, then compare and join."""
+    if syncstate.apply_pending(home) is not None:
+        reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)   # finishes an interrupted join
+        if syncstate.read_link(home) is not None and page_link is not None:
+            syncstate.update_link(home, {PAGE_LINK_FIELD: page_link})
+        return reply
+    if not _join_load_ready(home, slug, record):
+        if choose is not None:
+            raise _usage("--choose comes after the record has been loaded and compared",
+                         "Run `sync link --slug %s --record %s` first and follow its steps to \"ready\"; then run "
+                         "it again with --choose if it asks. Nothing was changed." % (slug, record))
+        first = sync.begin_join_load(home, slug, record, surface=surface, now=now)
+        first["after_ready"] = _link_command(slug, record, page_link=page_link)
+        return first
+    label = sync.LABELS[surface]
+    details = sync.join_details(home, label=label, now=now)
+    info = details[sync.JOIN_SYNC_DETAIL]
+    if page_link is not None:
+        info["link"][PAGE_LINK_FIELD] = page_link
+    if info["head"] is None:
+        # The page holds no record for this learner yet: link, and the first save makes it.
+        syncstate.write_link(home, info["link"], state=state)
+        syncstate.clear_incoming(home)
+        syncstate.clear_step(home)
+        reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)
+        reply["linked"] = {"slug": slug, "record": record}
+        reply["joined"] = {"case": None, "say": "The record page held no saved record for this learner yet, so "
+                                                "this folder starts it."}
+        reply["when_ready"] = _MOVE_ONE_SAY
+        return reply
+    comparison = syncjoin.compare(home, incoming=syncload.record_dir(home), head=info["head"], now=now)
+    if comparison["case"] == syncjoin.DIFFERENT_LEARNERS:
+        syncstate.clear_incoming(home)
+        syncstate.clear_step(home)
+        raise _different_learner(home, state, slug, record, syncids.record_id(state["created_at"]))
+    if comparison["ask"] and choose is None:
+        return _choices(home, comparison, lambda choice: _link_command(slug, record, choice, page_link))
+    joined = syncjoin.join(home, choice=choose, incoming=syncload.record_dir(home), head=info["head"], now=now,
+                           details=details, keep_marker=True)
+    reply = sync.complete_join(home, joined, now=now, surface=surface, cur=cur)
+    reply["linked"] = {"slug": slug, "record": record}
+    reply["joined"] = _joined_brief(joined)
+    return reply
+
+
+def _link_command(slug, record, choice=None, page_link=None):
+    words = ["sync", "link", "--slug", _shell_word(slug), "--record", record]
+    if choice is not None:
+        words += ["--choose", choice]
+    if page_link is not None:
+        words += ["--page-link", _shell_word(page_link)]
+    return " ".join(words)
+
+
+def _choices(home, comparison, command):
+    """A ready step that asks the learner to choose (section 1.4): nothing has changed yet."""
+    choices = [dict(item, then=command(item["choice"])) for item in comparison.get("choices") or []]
+    return {"step": syncsteps.STEP_READY, "home": home, "ask": True, "say": comparison["say"],
+            "case": comparison["case"], "choices": choices, "join": comparison}
+
+
+def _joined_brief(joined):
+    return dict((name, joined.get(name)) for name in ("case", "choice", "mode", "before_link", "shared_before_link",
+                                                      "added", "replaced", "dropped", "differ", "kept", "say"))
+
+
+# --- sync unlink (moves 4, 5 and 6) --------------------------------------------------------------------
+
+_SAY_KEEP_FOLDER = ("Your record is now in %s and no longer linked. The page '%s' still holds a copy up to today; you "
+                    "can delete it from your artifacts if you no longer want it.")
+_SAY_KEEP_SHARED = ("Your shared record holds everything up to now. This folder is no longer linked; it is a "
+                    "snapshot as of today, which you can keep as a backup or delete.")
+_SAY_NEUTRAL = ("This folder is no longer linked to your shared record. It keeps everything it holds, and the page "
+                "'%s' still holds the shared record.")
+
+
+def unlink(home, keep=None, surface=None, now=None, cur=None):
+    """`sync unlink [--keep folder|shared]`: stop keeping this folder and the shared record in step.
+
+    The first call saves anything the record lacks, when there is anything: it returns the first
+    step of `sync next --closing`, and "after_ready", the command to run again once the steps
+    reach "ready". The next call (or the first, when there is nothing to save) unlinks whether or
+    not the save could be made: it writes a sitting file for any set-aside sitting still
+    waiting, works out what the shared record lacks, removes .etta-sync/ and keeps every file of
+    the folder. Nothing in the store is touched.
+
+    `keep` says which copy goes on: "folder" (moves 4 and 5) or "shared" (move 6); the words
+    differ, nothing else. With "shared", work the record lacks is also written to a sitting file,
+    so it can be brought back later with `sync adopt`.
+
+    Returns {"unlinked", "home", "lacking" (None, or {"work", "last_saved"}), "files" (the
+    files written into exports/), "say"} or, on the first call, a step."""
+    now = now or clock.now()
+    if keep is not None and keep not in KEEPS:
+        raise _usage("--keep is folder or shared, not %r" % (keep,))
+    home = _etta_home(home, "sync unlink")
+    link_data = syncstate.read_link(home)
+    if link_data is None:
+        removed = syncstate.remove_sync_state(home)
+        return {"unlinked": False, "home": home, "removed_sync_state": removed,
+                "say": "This folder is not linked to a shared record, so there is nothing to unlink."}
+    pending = syncstate.apply_pending(home)
+    if pending is not None:
+        raise syncstate.load_unfinished(pending)
+    again = "sync unlink" + ("" if keep is None else " --keep %s" % keep)
+    # The save the first call began is the last job in step.json; a mark left by an unlink given up
+    # long ago (another job ran since) does not count, so the save is tried again.
+    asked = bool(link_data.get(UNLINK_ASKED)) and _last_job(home) == sync.JOB_CLOSING
+    if asked and _closing_unfinished(home):
+        reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)    # the save begun by the first call
+        reply["after_ready"] = again
+        return reply
+    if not asked and _anything_to_save(home):
+        syncstate.update_link(home, {UNLINK_ASKED: clock.iso(now)})
+        try:
+            reply = sync.next_step(home=home, closing=True, surface=surface, now=now, cur=cur)
+        except EttaError as exc:
+            out = _unlink_now(home, keep, now)
+            out["save_error"] = exc.to_dict()
+            return out
+        reply["after_ready"] = again
+        return reply
+    return _unlink_now(home, keep, now)
+
+
+def _last_job(home):
+    step = syncstate.read_step(home, damaged_as_missing=True) or {}
+    ctx = step.get("data")
+    return ctx.get("job") if isinstance(ctx, dict) else None
+
+
+def _closing_unfinished(home):
+    """Whether the save `sync unlink` began (`sync next --closing`) has not reached "ready" yet."""
+    step = syncstate.read_step(home, damaged_as_missing=True) or {}
+    ctx = step.get("data")
+    return isinstance(ctx, dict) and ctx.get("job") == sync.JOB_CLOSING and not ctx.get("finished")
+
+
+def _anything_to_save(home):
+    return bool(syncstate.scan(home)["unsaved"]) or syncstate.read_base(home, damaged_as_missing=True) is None \
+        or syncstate.plan_outcome(home) == syncstate.OUTCOME_UNKNOWN or bool(syncstate.aside_dirs(home))
+
+
+def _unlink_now(home, keep, now):
+    state = store.load(home)
+    settings = _settings(state)
+    this_year = clock.today(settings, now).year
+    files = []
+    for aside in syncstate.aside_dirs(home):
+        try:
+            written = replayaside.write_sitting_file(aside, os.path.join(home, transfer.EXPORTS_DIR), now=now)
+        except (EttaError, ValueError, OSError):
+            continue
+        files.append(os.path.relpath(written["path"], home).replace(os.sep, "/"))
+    base = syncstate.read_base(home, damaged_as_missing=True)
+    lacking = None
+    unsaved = bool(syncstate.scan(home, base=base)["unsaved"]) \
+        or syncstate.plan_outcome(home, base=base) == syncstate.OUTCOME_UNKNOWN
+    if base is None:
+        lacking = {"work": "everything in this folder", "last_saved": None}
+    elif unsaved or files:
+        events = _events_after(home, base["head"]["seq"])
+        work = syncjoin.summary_of_work(events)
+        lacking = {"work": work["words"] if work["events"] else "changes to its files",
+                   "last_saved": _last_saved_item(home, base["head"]["seq"], settings, this_year),
+                   "events": work["events"]}
+    if lacking is not None and keep == KEEP_SHARED and not files:
+        try:
+            written = sync.sitting_file(home, now=now)
+            files.append(written["path"])
+        except (EttaError, ValueError, OSError):
+            pass
+    syncstate.remove_sync_state(home)
+    say = []
+    if lacking is not None:
+        if lacking["last_saved"]:
+            say.append("This folder has %s; your shared record stops at %s." % (lacking["work"], lacking["last_saved"]))
+        elif base is None:
+            say.append("Nothing from this folder reached your shared record.")
+        else:
+            say.append("This folder has %s that your shared record lacks." % lacking["work"])
+    if keep == KEEP_FOLDER:
+        say.append(_SAY_KEEP_FOLDER % (home, PAGE_TITLE))
+    elif keep == KEEP_SHARED:
+        if lacking is None:
+            say.append(_SAY_KEEP_SHARED)
+        else:
+            say.append("This folder is no longer linked; it keeps that work.")
+            if files:
+                say.append("I've also put it in %s, so it can be added to your shared record later." % files[-1])
+    else:
+        say.append(_SAY_NEUTRAL % PAGE_TITLE)
+    return {"unlinked": True, "home": home, "lacking": lacking, "files": files, "dirty": list(files),
+            "say": " ".join(say)}
+
+
+# --- sync sitting-file (section 8.2) ----------------------------------------------------------------------
+
+def sitting_file(home, now=None):
+    """`sync sitting-file`: write the work the shared record lacks into exports/ for the learner to
+    download (sync.sitting_file), with words to say. A folder that never saved gets a whole
+    export instead. When the record already holds everything, nothing is written."""
+    now = now or clock.now()
+    home, _ = _linked_home(home, "sync sitting-file")
+    base = syncstate.read_base(home, damaged_as_missing=True)
+    if base is not None and not _anything_to_save(home):
+        return {"file": None, "path": None, "kind": None, "events": 0, "dirty": [],
+                "say": "Everything in this folder is already in your shared record, so no file is needed."}
+    out = sync.sitting_file(home, now=now)
+    if out["kind"] == KIND_SITTING:
+        out["say"] = ("Today's work is not saved to your record yet. Please download this file now so nothing is "
+                      "lost; next time I can add it back.")
+    else:
+        out["say"] = ("Your record is not saved to your shared record yet. Please download this file now: it is a "
+                      "whole copy of your record, so nothing is lost, and I can add it back next time.")
+    return out
+
+
+# --- sync adopt (section 7.4) ------------------------------------------------------------------------------
+
+def adopt(home, file, choose=None, surface=None, now=None, cur=None):
+    """`sync adopt --file F [--choose C]`: bring work back onto the shared record.
+
+      a sitting file  its work is set aside and replayed on top of the record, then saved: the
+                      first step of `sync next --check` is returned
+      an export zip   of the same learner: compared and joined as section 1.4 says, with the
+                      export in the place of the shared record. Where the learner must choose,
+                      the choices are printed, each with the command to run, and nothing changes
+      anything else   refused, with nothing written: another learner's file with
+                      E_SYNC_WRONG_RECORD, an older JSON export with how to bring it in instead
+    """
+    now = now or clock.now()
+    surface = _check_surface(surface)
+    home, _ = _linked_home(home, "sync adopt")
+    if choose is not None and choose not in syncjoin.CHOICES:
+        raise _usage("--choose is %s" % " or ".join(syncjoin.CHOICES))
+    if not isinstance(file, str) or not file:
+        raise _usage("sync adopt needs --file, the sitting file or export to bring back")
+    path = os.path.abspath(file)
+    if not os.path.isfile(path):
+        raise EttaError("E_BAD_FILE", "There is no file at %s." % path,
+                        "Give the path of the sitting file or export the learner brought back. Nothing was changed.")
+    pending = syncstate.apply_pending(home)
+    if pending is not None:
+        raise syncstate.load_unfinished(pending)
+    if syncstate.plan_outcome(home) == syncstate.OUTCOME_UNKNOWN:
+        raise syncstate.unknown_outcome()
+    step = syncstate.read_step(home, damaged_as_missing=True) or {}
+    ctx = step.get("data")
+    if isinstance(ctx, dict) and not ctx.get("finished"):
+        raise _usage("sync next is in the middle of loading or saving the record",
+                     "Run `sync next` and follow its steps to \"ready\", then run `sync adopt` again. Nothing was "
+                     "changed.")
+    kind = _file_kind(path)
+    if kind == KIND_SITTING:
+        if choose is not None:
+            raise _usage("--choose is for an export; a sitting file is always added on top of the record")
+        aside = syncstate.new_aside_dir(home, now)
+        brought = replayaside.read_sitting_file(path, aside, home=home, now=now)
+        reply = sync.next_step(home=home, check=True, surface=surface, now=now, cur=cur)
+        reply["adopted"] = {"kind": KIND_SITTING, "file": path, "events": brought.get("events")}
+        return reply
+    if kind != KIND_EXPORT:
+        raise _not_adoptable(path, kind)
+    staged = syncjoin.stage_export(home, path)
+    incoming = staged["incoming"]
+    comparison = syncjoin.compare(home, incoming=incoming, source=syncjoin.SOURCE_EXPORT, now=now)
+    if comparison["ask"] and choose is None:
+        syncstate.clear_incoming(home)
+        return _choices(home, comparison, lambda choice: "sync adopt --file %s --choose %s"
+                        % (_shell_word(path), choice))
+    try:
+        joined = syncjoin.join(home, choice=choose, incoming=incoming, source=syncjoin.SOURCE_EXPORT, now=now,
+                               details={sync.JOIN_SYNC_DETAIL: {"link": None, "head": None, "version": None}},
+                               keep_marker=True)
+    except EttaError:
+        if syncstate.apply_pending(home) is None:
+            syncstate.clear_incoming(home)
+        raise
+    reply = sync.complete_join(home, joined, now=now, surface=surface, cur=cur)
+    reply["adopted"] = {"kind": KIND_EXPORT, "file": path, "case": joined.get("case"), "choice": joined.get("choice")}
+    reply["joined"] = _joined_brief(joined)
+    return reply
+
+
+def _file_kind(path):
+    """"sitting" or "export" from a zip's first member; "json" for an older export; None."""
+    try:
+        with open(path, "rb") as handle:
+            start = handle.read(4)
+    except OSError:
+        return None
+    if start[:2] != b"PK":
+        return "json" if start.lstrip()[:1] in (b"{", b"[") or start[:3] == b"\xef\xbb\xbf" else None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (OSError, zipfile.BadZipFile, RuntimeError, EOFError):
+        return None
+    if names and names[0] == replayaside.SITTING_MANIFEST:
+        return KIND_SITTING
+    if names and names[0] == transfer.MANIFEST_NAME:
+        return KIND_EXPORT
+    return None
+
+
+def _not_adoptable(path, kind):
+    if kind == "json":
+        return EttaError("E_BAD_FILE", "%s is an older export, written as JSON, which cannot be added to a shared "
+                                       "record directly." % path,
+                         "Make a new Etta folder with `init`, `import` this file into it, then link that folder with "
+                         "`sync link --slug <slug> --record <record id>`, which joins the two (move 8 in "
+                         "references/sync.md). Nothing was changed.")
+    return EttaError("E_BAD_FILE", "%s is neither a sitting file nor an export of an Etta record." % path,
+                     "Give the etta-sitting or etta-export zip the learner downloaded. Nothing was changed.")
+
+
+# --- sync verify (sections 2.6 and 6.5) -------------------------------------------------------------------
+
+def _read_verify(home):
+    try:
+        with open(os.path.join(home, *VERIFY_PATH.split("/")), "rb") as handle:
+            value = json.loads(handle.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(value, dict) or value.get("app") != "Etta" or value.get("kind") != KIND_VERIFY:
+        return None
+    found = value.get("format")
+    if not isinstance(found, int) or found < 1 or found > VERIFY_FORMAT:
+        return None
+    return value
+
+
+def _write_verify(home, progress):
+    out = dict(progress, app="Etta", kind=KIND_VERIFY, format=VERIFY_FORMAT)
+    text = json.dumps(out, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    store.write_raw(home, VERIFY_PATH, text.encode("utf-8"), None)
+
+
+def _verify_list(link, cursor=None):
+    return syncsteps.list_step(link["slug"], syncids.parts_collection(link["rec"]), cursor=cursor,
+                               then=THEN_VERIFY_SAVED, if_more=IF_VERIFY_MORE, if_nothing=IF_VERIFY_NOTHING)
+
+
+def _verify_get(link, path):
+    return syncsteps.get_step(link["slug"], path, then=THEN_VERIFY_SAVED, if_more=IF_VERIFY_MORE,
+                              if_nothing=IF_VERIFY_NOTHING)
+
+
+def _printed(home, step, surface, **fields):
+    reply = syncsteps.for_surface(step, surface)
+    reply["home"] = home
+    reply.update(fields)
+    return reply
+
+
+def verify(home, saved=None, cursor=None, surface=None, now=None):
+    """`sync verify`: check the whole shared record from a full listing.
+
+    The first call prints the listing's first page (a read). Each read's file goes to `sync verify
+    --saved <file>` (with `--cursor` for the next page, or `--saved none` when nothing was saved).
+    A document too large to come back in a listing is then read on its own. Once everything is
+    read, every part and kept core is checked (unpacked with every check), slots the head names
+    are compared with the listing, stray documents are written to .etta-sync/strays.json for the
+    next commit to adopt (only those the head's version has passed, section 2.6), and the result is
+    kept for `sync status`. When something fails, the head is read once more first: a save that
+    landed while the listing was read starts the listing again (at most LOAD_ROUNDS times).
+
+    A part that failed its check is repaired when this folder holds it intact: its files, packed
+    again, give exactly the stream the head names, this folder's base is the record's newest head,
+    and nothing is unsaved or waiting. The repair is a save on that head with new slots only; the
+    damaged part's slots go to "free" with the versions the listing showed (a missing one is left
+    out), so no version is ever assumed. Its write step goes to `sync next --wrote` as any save's.
+
+    Returns the next read step, the repair's write step, or a ready step; each carries "verify"
+    once the checks are made: {"head", "documents", "bytes", "parts", "kept_cores", "slots",
+    "strays", "repair", "cannot_repair", "checked_at"} and "say", plain words for the learner."""
+    now = now or clock.now()
+    home, link_data = _linked_home(home, "sync verify")
+    if saved is None:
+        if cursor is not None:
+            raise _usage("--cursor goes with --saved, naming the next page of the same read")
+        surface = _check_surface(surface)
+        previous = _read_verify(home) or {}
+        progress = {"rec": link_data["rec"], "round": 1, "phase": PHASE_LISTING, "reads": [], "gets": [],
+                    "surface": surface, "started_at": clock.iso(now), "usage": previous.get("usage"),
+                    "result": previous.get("result")}
+        _write_verify(home, progress)
+        return _printed(home, _verify_list(link_data), surface)
+    progress = _read_verify(home)
+    if progress is None or progress.get("phase") == PHASE_DONE or progress.get("rec") != link_data["rec"]:
+        raise _usage("no sync verify is waiting for a saved file",
+                     "Run `sync verify` to begin a check of the shared record. Nothing was changed.")
+    surface = _check_surface(surface or progress.get("surface"))
+    if not isinstance(saved, str) or not saved.strip():
+        raise _usage("--saved needs the path of the file the read saved, or none")
+    if cursor is not None and (not isinstance(cursor, str) or not cursor.strip()):
+        raise _usage("--cursor needs the nextCursor text the reply gave")
+    collection = syncids.parts_collection(link_data["rec"])
+    if saved.strip().lower() != sync.NOTHING_SAVED:
+        read = syncsteps.read_saved(saved, collection=collection, allow_too_large=True)
+        if read["file"] not in progress["reads"]:
+            progress["reads"].append(read["file"])
+        for path in read["too_large"]:
+            if path and path not in progress["gets"]:
+                progress["gets"].append(path)
+    phase = progress["phase"]
+    if phase == PHASE_LISTING and cursor:
+        _write_verify(home, progress)
+        return _printed(home, _verify_list(link_data, cursor.strip()), surface)
+    if phase == PHASE_LISTING:
+        progress["phase"] = phase = PHASE_GETS
+    if phase == PHASE_RECHECK:
+        moved = _head_moved(progress, collection)
+        if moved and progress["round"] < C.LOAD_ROUNDS:
+            _remove_reads(home, link_data, progress)
+            progress.update(round=progress["round"] + 1, phase=PHASE_LISTING, reads=[], gets=[], rechecked=False)
+            _write_verify(home, progress)
+            return _printed(home, _verify_list(link_data), surface)
+        progress["rechecked"] = True
+        progress["phase"] = PHASE_GETS
+    if progress["gets"]:
+        path = progress["gets"].pop(0)
+        _write_verify(home, progress)
+        return _printed(home, _verify_get(link_data, path), surface)
+    checked = _check_record(home, link_data, progress, now)
+    if checked.get("problems") and not progress.get("rechecked") and progress["round"] < C.LOAD_ROUNDS:
+        progress["phase"] = PHASE_RECHECK
+        progress["listed_head_version"] = checked["head_version"]
+        _write_verify(home, progress)
+        return _printed(home, _verify_get(link_data, syncids.head_path(link_data["rec"])), surface)
+    return _finish_verify(home, link_data, progress, checked, surface, now)
+
+
+def _head_moved(progress, collection):
+    """Whether the head read again (the last file read) has another version than the listing's."""
+    if not progress["reads"]:
+        return False
+    try:
+        read = syncsteps.read_saved(progress["reads"][-1], collection=collection, allow_too_large=True)
+    except EttaError:
+        return True
+    heads = [doc for doc in read["documents"] if doc["id"] == syncids.HEAD_NAME]
+    if not heads:
+        return progress.get("listed_head_version") is not None
+    return heads[-1]["version"] != progress.get("listed_head_version")
+
+
+def _remove_reads(home, link_data, progress):
+    reads = []
+    for path in progress["reads"]:
+        try:
+            reads.append(syncsteps.read_saved(path, allow_too_large=True))
+        except EttaError:
+            continue
+    if not reads:
+        return {"inputs_removed": [], "inputs_kept": []}
+    return syncsteps.remove_used(reads, link_data["rec"], keep_inside=[home])
+
+
+def _check_record(home, link_data, progress, now):
+    """Every check of the record, from the files read. Writes nothing."""
+    rec = link_data["rec"]
+    collection = syncids.parts_collection(rec)
+    reads = [syncsteps.read_saved(path, collection=collection, allow_too_large=True) for path in progress["reads"]]
+    docs = syncsteps.newest_by_id(reads)
+    head_doc = docs.pop(syncids.HEAD_NAME, None)
+    out = {"head": None, "head_version": None, "problems": False, "docs": docs}
+    if head_doc is None:
+        return out
+    try:
+        head = syncstate.check_head(head_doc["data"], rec, link_data["learner"]["created_at"])
+    except syncpack.Damaged as exc:
+        out.update(head_damaged=exc.problem, problems=True, head_version=head_doc["version"])
+        return out
+    version = head_doc["version"]
+    listed = dict((name, (doc["version"], doc["data"])) for name, doc in docs.items())
+    slot_docs = dict((name, doc["data"]) for name, doc in docs.items())
+    parts = {"checked": 0, "passed": 0, "failed": [], "unchecked": []}
+    for key, entry in sorted(head["parts"].items()):
+        parts["checked"] += 1
+        try:
+            syncpack.unpack_part(rec, key, entry, slot_docs)
+            parts["passed"] += 1
+        except syncpack.Damaged as exc:
+            parts["failed"].append({"key": key, "what": syncpack.describe_key(key), "problem": exc.problem,
+                                    "part": entry.get("pid")})
+        except EttaError as exc:
+            parts["unchecked"].append({"key": key, "what": syncpack.describe_key(key), "reason": exc.message})
+    kept = {"checked": 0, "passed": 0, "failed": []}
+    try:
+        for entry, _part, error in syncpack.iter_kept_cores(head, slot_docs):
+            kept["checked"] += 1
+            if error is None:
+                kept["passed"] += 1
+            else:
+                kept["failed"].append({"date": entry.get("date"), "problem": error.problem, "part": entry.get("pid")})
+    except EttaError as exc:
+        kept["unchecked"] = exc.message
+    slots = syncpack.slot_problems(head, dict((name, item[0]) for name, item in listed.items()))
+    strays = syncpack.find_strays(head, listed)
+    entry_doc = syncpack.entry_document(rec, head["learner"])
+    usage = {"documents": len(docs) + 2,
+             "bytes": sum(syncpack.document_size(doc["data"]) for doc in docs.values())
+             + syncpack.document_size(head_doc["data"]) + syncpack.document_size(entry_doc),
+             "head_plan": head["plan"], "head_version": version, "checked_at": clock.iso(now)}
+    out.update(head=head, head_version=version, listed=listed, parts=parts, kept=kept, slots=slots, strays=strays,
+               usage=usage,
+               problems=bool(parts["failed"] or kept["failed"] or slots["missing"] or slots["different"]))
+    return out
+
+
+def _finish_verify(home, link_data, progress, checked, surface, now):
+    rec = link_data["rec"]
+    removed = _remove_reads(home, link_data, progress)
+    head = checked["head"]
+    report = {"head": None, "documents": None, "bytes": None, "parts": None, "kept_cores": None, "slots": None,
+              "strays": None, "repair": None, "cannot_repair": [], "checked_at": clock.iso(now),
+              "rounds": progress["round"]}
+    progress.update(phase=PHASE_DONE, reads=[], gets=[])
+    if head is None:
+        if checked.get("head_damaged"):
+            report["head_damaged"] = checked["head_damaged"]
+            say = ("The head of your shared record, the document that names every part, didn't pass its check, so "
+                   "nothing else could be checked. Your folder is unchanged.")
+        else:
+            say = "The record page holds no saved record for this learner yet, so there is nothing to check."
+        progress["result"] = report
+        _write_verify(home, progress)
+        return _printed(home, syncsteps.ready_step(), surface, verify=report, say=say, **removed)
+    strays = checked["strays"]
+    adoptable = syncpack.adoptable_strays(strays, checked["head_version"])
+    report.update({
+        "head": {"generation": head["gen"], "version": checked["head_version"], "saved_at": head["saved_at"]},
+        "documents": checked["usage"]["documents"], "bytes": checked["usage"]["bytes"],
+        "parts": checked["parts"], "kept_cores": checked["kept"], "slots": checked["slots"],
+        "strays": {"found": len(strays), "adoptable": len(adoptable)},
+    })
+    _write_strays(home, rec, head, checked["head_version"], strays, now)
+    progress["usage"] = checked["usage"]
+    repair, cannot = _repair(home, link_data, checked, now)
+    report["cannot_repair"] = cannot
+    step = syncsteps.ready_step()
+    if repair is not None:
+        report["repair"] = repair["report"]
+        step = repair["step"]
+    report["say"] = say = _verify_words(report)
+    progress["result"] = report
+    _write_verify(home, progress)
+    return _printed(home, step, surface, verify=report, say=say, **removed)
+
+
+def _write_strays(home, rec, head, version, strays, now):
+    """The strays in syncload's .etta-sync/strays.json, which the next save reads (section 2.6)."""
+    out = {"app": "Etta", "kind": syncload.KIND_STRAYS, "format": syncload.FORMAT, "head_gen": head["gen"],
+           "head_plan": head["plan"], "head_version": version, "strays": strays, "rec": rec,
+           "found_at": clock.iso(now)}
+    text = json.dumps(out, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    store.write_raw(home, syncload.STRAYS_PATH, text.encode("utf-8"), None)
+
+
+def _repair(home, link_data, checked, now):
+    """The repair save for damaged parts this folder holds intact, or None, and why each damaged
+    part could not be repaired ([{"key", "what", "reason"}])."""
+    damaged = [item["key"] for item in checked["parts"]["failed"]]
+    if not damaged:
+        return None, []
+    head, version = checked["head"], checked["head_version"]
+
+    def every(reason):
+        return None, [{"key": key, "what": syncpack.describe_key(key), "reason": reason} for key in damaged]
+
+    base = syncstate.read_base(home, damaged_as_missing=True)
+    if base is None or base["version"] != version or base["head"]["plan"] != head["plan"]:
+        return every("this folder does not hold the record's newest save; run `sync next` first, then `sync verify` "
+                     "again")
+    if syncstate.apply_pending(home) is not None:
+        return every("a load is being moved into this folder; run `sync next` first")
+    if syncstate.plan_outcome(home, base=base) == syncstate.OUTCOME_UNKNOWN:
+        return every("an earlier save is waiting to be settled; run `sync next --check` first")
+    step = syncstate.read_step(home, damaged_as_missing=True) or {}
+    if isinstance(step.get("data"), dict) and not step["data"].get("finished"):
+        return every("sync next is in the middle of a job; follow it to \"ready\" first")
+    found = syncstate.scan(home, base=base)
+    if found["unsaved"] or not found["trusted"]:
+        return every("this folder has changes the record lacks; save them with `sync next` first")
+    streams, cannot = {}, []
+    for key in damaged:
+        entry = head["parts"][key]
+        files = found["parts"].get(key)
+        stream = _same_stream(home, key, files, entry) if files else None
+        if stream is None:
+            cannot.append({"key": key, "what": syncpack.describe_key(key),
+                           "reason": "this folder does not hold exactly the files that part held"})
+        else:
+            streams[key] = stream
+    if not streams:
+        return None, cannot
+    limit = syncsteps.call_limit(link_data.get("call_limit"))
+    advice = syncsave._advice(home, base)
+    adopt = syncsave.adoptable(checked["strays"], head, version, advice["drop_free"])
+    core = head["parts"].get(partkeys.CORE) or {}
+    day = core.get("date") or head["saved_at"][:10]
+    saved_at = clock.iso(now)
+    made = syncpack.plan_save(head, version, streams, link_data["rec"], head["learner"], syncpack.new_plan_id(),
+                              link_data["device"], saved_at, head["seq"], head["tip"], day=day,
+                              open_list=head["open"], left_out=head["left_out"], drop_free=advice["drop_free"],
+                              adopt=adopt, reuse=False, skip_unchanged=False,
+                              call_documents=limit[syncsteps.LIMIT_DOCUMENTS], call_bytes=limit[syncsteps.LIMIT_BYTES])
+    _free_at_listed_versions(made, head, streams, checked["listed"])
+    syncstate.check_before_save(home, paths=[path for call in made["calls"] for path in call])
+    syncstate.set_not_held(home, [key for key in base.get(syncids.BASE_NOT_HELD, []) if key not in streams])
+    record = syncsave._write_documents(home, link_data, made, streams, found, [], limit, advice, saved_at, base)
+    sent = syncsave._send(home, record, 0)
+    documents = [{"path": item["path"], "expect_version": item["expect_version"]}
+                 for call in record["calls"] for item in call["documents"]]
+    report = {"keys": sorted(streams), "what": [syncpack.describe_key(key) for key in sorted(streams)],
+              "plan": made["plan"], "calls": len(record["calls"]), "documents": documents,
+              "freed": made["head"]["free"], "adopted": made["adopted"]}
+    return {"step": sent["step"], "report": report}, cannot
+
+
+def _same_stream(home, key, files, entry):
+    """This folder's files of `key` packed again, when that gives exactly the stream the head
+    names; else None."""
+    for codec in syncpack.CODECS:
+        try:
+            stream = syncpack.pack_folder_part(home, key, files, codec=codec)
+        except (EttaError, ValueError, ImportError):
+            continue
+        if stream["sha"] == entry.get("sha") and stream["files"] == entry.get("files"):
+            return stream
+    return None
+
+
+def _free_at_listed_versions(made, head, streams, listed):
+    """Put the damaged parts' slots into "free" at the versions the listing showed, leaving out any
+    the listing did not return, and rebuild the head with its checksum."""
+    damaged_slots = set(item[0] for key in streams for item in head["parts"][key]["slots"])
+    new = made["head"]
+    free = []
+    for slot, version, gen in new["free"]:
+        if slot in damaged_slots:
+            if slot not in listed or listed[slot][0] is None:
+                continue
+            version = listed[slot][0]
+        free.append([slot, version, gen])
+    rebuilt = syncpack.make_head(new["rec"], new["learner"], new["gen"], new["plan"], new["device"], new["saved_at"],
+                                 new["seq"], new["tip"], new["parts"], keep=new["keep"], free=free,
+                                 chain=head["chain"], skill=new["skill"], open_list=new["open"],
+                                 left_out=new["left_out"])
+    text = syncpack.document_text(rebuilt)
+    made.update(head=rebuilt, head_text=text, head_bytes=len(text),
+                head_sha256=syncpack.sha256_hex(text.encode("ascii")))
+
+
+def _verify_words(report):
+    """What to tell the learner about a check, in plain words."""
+    parts, kept = report["parts"], report["kept_cores"]
+    failed = [item["what"] for item in parts["failed"]]
+    words = []
+    if not failed and not kept["failed"] and not report["slots"]["missing"]:
+        words.append("Every part of your shared record passed its check.")
+    elif failed:
+        words.append("%s of your shared record didn't pass %s check: %s."
+                     % ("One part" if len(failed) == 1 else "%d parts" % len(failed),
+                        "its" if len(failed) == 1 else "their", _and(failed)))
+    if report["repair"]:
+        words.append("This folder holds %s intact, so I'm saving a fresh copy to your shared record."
+                     % _and(report["repair"]["what"]))
+    for item in report["cannot_repair"]:
+        words.append("I can't repair %s from here: %s." % (item["what"], item["reason"]))
+    if kept["failed"]:
+        words.append("%d of the older copies of your progress kept in the record didn't pass their check; the "
+                     "current one is fine." % len(kept["failed"]))
+    if report["strays"]["adoptable"]:
+        words.append("I found %d leftover %s from a save that never finished; the next save reuses %s."
+                     % (report["strays"]["adoptable"], "document" if report["strays"]["adoptable"] == 1
+                        else "documents", "it" if report["strays"]["adoptable"] == 1 else "them"))
+    return " ".join(words)

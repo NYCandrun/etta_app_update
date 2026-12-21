@@ -219,12 +219,16 @@ class WorkingCopies(HomeCase):
         for n in range(1, 4):
             self.commit_row(day(n), attempts=n, last_quiz=QUIZ_ID)
         whole = transfer.export_bundle(self.home, store.load(self.home), at(day(3, 16)))
-        self.assertEqual(whole["left_out"], {"missing_quiz_records": 1})
+        # left_out is a list of named entries since the zip export (export version 4)
+        missing = {item["missing"]: item["count"] for item in whole["left_out"] if "missing" in item}
+        self.assertEqual(missing, {"quiz_records": 1})
+        self.assertIs(whole["complete"], False)
         # a working copy: the state and today's day file only
         for path in self.day_files()[:-1]:
             os.remove(path)
         out = transfer.export_bundle(self.home, store.load(self.home), at(day(3, 16)))
-        self.assertEqual(out["left_out"], {"missing_history_events": 2, "missing_quiz_records": 1})
+        missing = {item["missing"]: item["count"] for item in out["left_out"] if "missing" in item}
+        self.assertEqual(missing, {"history_events": 2, "quiz_records": 1})
         self.assertIn("copy the learner's quizzes/ and history/", out["warnings"][0])
 
     def test_an_unrecoverable_copy_is_told_to_fetch_the_history_not_to_init(self):

@@ -1,0 +1,1021 @@
+"""Replay of a set-aside sitting onto the newer record (docs/design/SYNC.md, sections 7.1 and
+11.1), tested on folders directly, without a store.
+
+Two copies of one learner's folder stand for two devices. They share a history up to a point;
+then the other device studies and saves first (its folder is the newer record), and this
+device's own sitting is set aside (replayaside.set_aside) before its folder takes the newer
+record's files, as the sync modules do. replay.run then replays the set-aside sitting onto the
+newer record through the engine's own functions, in this process. Every command a test runs
+loads the record afresh, as a separate run of etta.py would, and the files it writes are given
+the command's time.
+
+What is checked:
+- two devices on one day: quizzes, a quiz in progress, a lesson, a note, a setting changed on
+  both, a project record and a mixed review (named, not carried); the files the newer record
+  lacks are copied; every replayed event carries replayed_from and is stamped at the later of its
+  original time and a minute after the newest event;
+- what the newer record already holds is dropped first (quizzes by quiz id and original time,
+  lessons by concept, type and time, notes by text, settings by name and value), so a sitting that
+  did land, or was replayed before, is never replayed onto itself;
+- XP is never granted twice;
+- a replay interrupted at any point (between events, after an event landed but before its
+  progress was kept, before it landed, or with its progress file lost) is resumed without loss
+  or repetition;
+- a computer's sitting replayed days later goes under today's date and says so;
+- placement, a placement skip, an import and a rebuild are named, not replayed;
+- doctor is healthy and rebuild identical afterwards;
+- the prototype's two-device scenario carries its 6 quizzes and the lesson, and names the mixed
+  review it cannot carry.
+"""
+
+import copy
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+import _paths
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+import etta  # noqa: E402
+from ettalib import constants as C  # noqa: E402
+from ettalib import lessons, projects, quizflow, replay, replayaside, store, syncids  # noqa: E402
+from ettalib.errors import EttaError  # noqa: E402
+
+from test_quizflow_support import (CUR, answers_for, choice_quiz, completed_row,  # noqa: E402
+                                   judgements_for, sheet, standard_quiz)
+
+START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)    # 10:00 on a Monday, learner's time
+SETTINGS = {"utc_offset_minutes": -300}          # the learner's local time is five hours behind
+LEARNER = {"name": "Ada", "target": "astrophysics"}
+PID = "alg_proj_01"                               # needs alg_001 and alg_002
+RESULT = {"score": 82, "summary": "A clear model.", "strengths": ["Every step is justified"],
+          "improvements": ["Label the axes"], "next_steps": ["Try a steeper line"], "corrections": [],
+          "patterns": [{"concept_id": "alg_002", "pattern": "sign_error", "note": "one slip"}],
+          "files": ["model.txt"]}
+# Completed concepts whose reviews are due on the first day: the plan offers four of them as a
+# mixed review (alg_004, alg_006, alg_007, alg_019) and the other five as plain reviews.
+DUE = ("alg_001", "alg_002", "alg_003", "alg_004", "alg_005", "alg_006", "alg_007", "alg_019", "trig_001")
+PLAIN = ("alg_001", "alg_002", "alg_003", "alg_005", "trig_001")
+NANOSECONDS = 10 ** 9
+
+
+def at(minutes):
+    """START plus this many minutes."""
+    return START + timedelta(minutes=minutes)
+
+
+def iso(when):
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def ns(when):
+    return int(when.timestamp()) * NANOSECONDS
+
+
+def review_quiz(tag, transfers=1):
+    return choice_quiz(tag, 5, transfers=transfers)
+
+
+def read_events(home):
+    """Every history event of a folder, in sequence order."""
+    events = []
+    for path in store.history_paths(home):
+        events.extend(store.events_in(path))
+    return sorted(events, key=lambda event: event["seq"])
+
+
+def history_lines(home):
+    """The history's lines, as bytes, in sequence order."""
+    lines = []
+    for path in store.history_paths(home):
+        with open(path, "rb") as handle:
+            for raw in handle:
+                raw = raw.rstrip(b"\r\n")
+                if raw.strip():
+                    lines.append((json.loads(raw.decode("utf-8"))["seq"], raw))
+    return [raw for _seq, raw in sorted(lines, key=lambda line: line[0])]
+
+
+class Device(object):
+    """One copy of the learner's folder, driven through the engine's functions one command at
+    a time. Each command loads the record afresh, as a separate run of etta.py would, and the
+    files it writes are given its time."""
+
+    def __init__(self, home):
+        self.home = home
+
+    def path(self, rel):
+        return os.path.join(self.home, *rel.split("/"))
+
+    def stamp(self, paths, when):
+        for rel in paths:
+            if os.path.isfile(self.path(rel)):
+                os.utime(self.path(rel), ns=(ns(when), ns(when)))
+
+    def command(self, when, call):
+        out = call(store.load(self.home))
+        self.stamp(out.get("dirty") or [], when)
+        return out
+
+    def init(self, when):
+        state = store.init_home(self.home, dict(SETTINGS), dict(LEARNER), when)
+        self.stamp(state["_dirty"], when)
+
+    def ready(self, when, due=DUE):
+        """Onboarding finished; alg_001 and alg_002 (and every concept in `due`) completed, the
+        ones in `due` due for review on the first day."""
+        def call(state):
+            state["onboarding"] = {"complete": True, "placement": None}
+            for cid in set(("alg_001", "alg_002")) | set(due):
+                row = store.row(state, cid)
+                row.update(completed_row(last_attempt="2026-12-14", last_correct="2026-12-14", interval=7,
+                                         due="2026-12-21" if cid in due else "2026-12-28"))
+                store.set_row(state, cid, row)
+            return store.commit(self.home, state, "test_setup", {}, when)
+        return self.command(when, call)
+
+    def quiz(self, when, cid, quiz, kind="standard", wrong=(), felt=None, record=True, answer=True):
+        """A whole quiz (new, submit, record) a minute apart; without `record` it is left in
+        progress (answered unless `answer` is false). Returns the quiz id."""
+        out = self.command(when, lambda state: quizflow.new(self.home, state, CUR, cid, kind, copy.deepcopy(quiz), when))
+        if answer:
+            later = when + timedelta(minutes=1)
+            self.command(later, lambda state: quizflow.submit(self.home, state, CUR, answers_for(quiz, wrong), later))
+        if record:
+            last = when + timedelta(minutes=2)
+            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgements_for(quiz, wrong),
+                                                             felt, last))
+        return out["quiz_id"]
+
+    def sheet(self, when, tag, kind="mixed", wrong=()):
+        """A mixed or milestone review: plan, new, submit and record. Returns (quiz id, concepts)."""
+        planned = self.command(when, lambda state: quizflow.plan(self.home, state, CUR, kind, when))
+        concepts = [entry["id"] for entry in planned["concepts"]]
+        quiz = sheet(tag, concepts, 3)
+        return self.quiz(when, None, quiz, kind=kind, wrong=wrong), concepts
+
+    def lesson(self, when, cid, notes, rungs=1, worked="analogy"):
+        self.command(when, lambda state: lessons.start(self.home, state, CUR, cid, when))
+        done = when + timedelta(minutes=5)
+        return self.command(done, lambda state: lessons.done(self.home, state, CUR, cid, done, rungs=rungs,
+                                                             worked=worked, notes_text=notes))
+
+    def note(self, when, text):
+        return self.command(when, lambda state: lessons.add_note(self.home, state, text, when))
+
+    def set(self, when, key, value):
+        """The real `set` command, run in this process."""
+        code, out = etta.run(["--home", self.home, "--now", iso(when), "set", key, str(value)])
+        assert code == 0, out
+        self.stamp(out.get("dirty") or [], when)
+        return out
+
+    def project(self, when, work="My model of a line.\n"):
+        """The learner puts their work in the project folder, then the tutor records the review."""
+        self.write("projects/%s/model.txt" % PID, work, when - timedelta(minutes=1))
+        return self.command(when, lambda state: projects.record(self.home, state, CUR, PID,
+                                                                copy.deepcopy(RESULT), when))
+
+    def amend(self, when, quiz_id, changes):
+        return self.command(when, lambda state: quizflow.amend(self.home, state, CUR, quiz_id, changes, when))
+
+    def event(self, when, kind, payload):
+        """An event of a kind the replay names rather than replays (placement, import ...)."""
+        return self.command(when, lambda state: store.commit(self.home, state, kind, payload, when))
+
+    def write(self, rel, text, when):
+        store.write_text(self.home, rel, text)
+        self.stamp([rel], when)
+
+    def copy_to(self, home):
+        shutil.copytree(self.home, home, copy_function=shutil.copy2)
+        return Device(home)
+
+    def events(self):
+        return read_events(self.home)
+
+    def last_seq(self):
+        return self.events()[-1]["seq"]
+
+    def state(self):
+        return store.load(self.home)
+
+
+def take_newer(mine, newer):
+    """What the sync load does once a sitting is set aside: the folder's carried files are
+    replaced by the newer record's, and its .etta-sync/ (holding the set-aside copy) stays."""
+    for name in os.listdir(mine.home):
+        if name == syncids.SYNC_DIR:
+            continue
+        path = os.path.join(mine.home, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+    for name in os.listdir(newer.home):
+        if name == syncids.SYNC_DIR:
+            continue
+        source, target = os.path.join(newer.home, name), os.path.join(mine.home, name)
+        if os.path.isdir(source):
+            shutil.copytree(source, target, copy_function=shutil.copy2)
+        else:
+            shutil.copy2(source, target)
+
+
+class ReplayCase(unittest.TestCase):
+    """Two devices sharing a history up to `self.point`: set-up, then a note half an hour in.
+    `self.other` is the device that saves first (its folder becomes the newer record) and
+    `self.mine` the device whose sitting is set aside and replayed."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-sync-replay-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        previous = os.environ.get("ETTA_NOW")
+        os.environ["ETTA_NOW"] = "2026-12-21T18:00:00Z"
+        self.addCleanup(self._restore_now, previous)
+        self.other = Device(os.path.join(self.tmp, "other", "Etta"))
+        self.other.init(at(0))
+        self.other.ready(at(1))
+        self.other.note(at(30), "Likes worked examples")
+        self.point = self.other.last_seq()
+        self.mine = self.other.copy_to(os.path.join(self.tmp, "mine", "Etta"))
+
+    @staticmethod
+    def _restore_now(previous):
+        if previous is None:
+            os.environ.pop("ETTA_NOW", None)
+        else:
+            os.environ["ETTA_NOW"] = previous
+
+    def set_aside(self, name="2026-12-21T200000Z", point=None):
+        """Set this device's sitting aside (inside its .etta-sync/), then take the newer record."""
+        aside = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, name)
+        if point is None:
+            point = replay.common_point(self.mine.home, self.other.home)
+        replay.set_aside(self.mine.home, point, aside, store_home=self.other.home)
+        take_newer(self.mine, self.other)
+        self.newest_seq = self.other.last_seq()
+        return aside
+
+    def replay(self, aside, now=None, **options):
+        return replay.run(self.mine.home, aside, now or at(150), cur=CUR, **options)
+
+    def replayed(self, home=None):
+        """The events the replay wrote: those carrying replayed_from."""
+        return [event for event in read_events(home or self.mine.home)
+                if "replayed_from" in (event.get("payload") or {})]
+
+    def assertHealthy(self, home=None):
+        """doctor is healthy and rebuild finds the history and the snapshot identical."""
+        home = home or self.mine.home
+        code, out = etta.run(["--home", home, "--now", iso(at(600)), "doctor"])
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out["healthy"], out.get("home"))
+        code, out = etta.run(["--home", home, "--now", iso(at(600)), "rebuild"])
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out["identical"], out)
+
+    def assertNewerKept(self, newer_lines):
+        """The newer record's own history is still there, line for line, at its start."""
+        self.assertEqual(history_lines(self.mine.home)[:len(newer_lines)], newer_lines)
+
+    def assertPlain(self, reply):
+        """What the tutor relays is plain English: no error codes or event names in it."""
+        texts = [reply["say"]] + [item["text"] for item in reply["carried"] + reply["not_carried"]]
+        for text in texts:
+            self.assertNotIn("E_", text)
+            for word in ("quiz_record", "lesson_done", "replayed_from", "None", "{"):
+                self.assertNotIn(word, text)
+
+    def kinds(self, items):
+        return [item["kind"] for item in items]
+
+    def assertKeptOnly(self, reply, quiz_id):
+        """Nothing was carried but the files of a quiz that could not be added: its record and
+        report are kept, under its own id, so the learner's answers are not lost."""
+        self.assertEqual(self.kinds(reply["carried"]), ["files"])
+        folder = "quizzes/%s-%s/" % (quiz_id[2:6], quiz_id[6:8])
+        self.assertEqual(sorted(reply["carried"][0]["paths"]), [folder + quiz_id + ".json", folder + quiz_id + ".md"])
+        self.assertEqual([event for event in read_events(self.mine.home) if event["seq"] > self.newest_seq], [])
+
+
+# --- two devices on one day ------------------------------------------------------------------------
+
+class TwoDevicesOneDayTest(ReplayCase):
+    """The other device takes the mixed review, teaches a lesson, writes a note and sets the daily
+    goal to 45 minutes. This device, meanwhile: a review, the same mixed review, a lesson on
+    alg_008 with notes and its quiz, a note, the daily goal set to 30 minutes later than the other
+    device did, the days a week, a project record, a chart, and a review left answered but not
+    recorded."""
+
+    def setUp(self):
+        ReplayCase.setUp(self)
+        other, mine = self.other, self.mine
+        other.sheet(at(40), "OM")
+        other.lesson(at(55), "alg_020", "Slopes of lines.")
+        other.note(at(70), "Asks for diagrams")
+        other.set(at(75), "daily_goal_minutes", 45)
+        self.newer_lines = history_lines(other.home)
+        self.newer_state = other.state()
+
+        self.review = mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        self.mixed, self.mixed_concepts = mine.sheet(at(42), "MM")
+        self.lesson = mine.lesson(at(50), "alg_008", "Two equations, one point where they meet.")
+        self.standard = mine.quiz(at(60), "alg_008", standard_quiz("MS"), felt="hard")
+        mine.note(at(66), "Prefers short sessions")
+        mine.set(at(80), "daily_goal_minutes", 30)
+        mine.set(at(81), "days_per_week", 4)
+        self.project = mine.project(at(85))
+        mine.write("charts/slope-field.svg", "<svg>slope</svg>\n", at(88))
+        self.pending = mine.quiz(at(90), "alg_003", review_quiz("MP"), kind="review", record=False)
+        self.mine_events = [event for event in mine.events() if event["seq"] > self.point]
+        self.aside = self.set_aside()
+        self.reply = self.replay(self.aside, now=at(120))
+
+    def test_everything_but_the_mixed_review_is_carried_and_the_mixed_review_is_named(self):
+        reply = self.reply
+        self.assertTrue(reply["done"])
+        self.assertEqual(self.kinds(reply["carried"]),
+                         ["quiz", "lesson", "quiz", "note", "setting", "setting", "project", "quiz in progress",
+                          "files"])
+        self.assertEqual(len(reply["not_carried"]), 1)
+        mixed = reply["not_carried"][0]
+        self.assertEqual((mixed["kind"], mixed["quiz_id"]), ("quiz", self.mixed))
+        self.assertEqual(mixed["code"], "E_NOT_ENOUGH_DUE")
+        self.assertIn("mixed review of %d topics" % len(self.mixed_concepts), mixed["text"])
+        self.assertIn("You can take it again", mixed["text"])
+        self.assertEqual(reply["already"], 0)
+        self.assertEqual(reply["events"], len(self.mine_events))
+        self.assertTrue(reply["point_in_folder"])
+        self.assertIsNone(reply["moved"], "the same day: nothing moved to another date")
+        self.assertPlain(reply)
+        say = reply["say"]
+        self.assertTrue(say.startswith("Added to your record: the review of Real Number System (5 of 5), "
+                                       "the lesson on "), say)
+        self.assertIn('the note "Prefers short sessions"', say)
+        self.assertIn("your daily study goal set to 30 minutes (it was changed on both devices", say)
+        self.assertIn("the review of your project", say)
+        self.assertIn("(82 out of 100)", say)
+        self.assertIn("you were in the middle of (open again, with your answers in)", say)
+        self.assertIn(mixed["text"], say)
+
+    def test_the_newer_record_is_kept_and_every_replayed_event_follows_it_in_order(self):
+        self.assertNewerKept(self.newer_lines)
+        events = read_events(self.mine.home)
+        newer_last = json.loads(self.newer_lines[-1].decode("utf-8"))
+        replayed = [event for event in events if event["seq"] > newer_last["seq"]]
+        self.assertTrue(replayed)
+        previous = store.clock.parse_iso(newer_last["at"])
+        for event in replayed:
+            origin = event["payload"].get("replayed_from")
+            self.assertTrue(origin, event)
+            when = store.clock.parse_iso(event["at"])
+            self.assertGreaterEqual(when, store.clock.parse_iso(origin), "never before its own time")
+            self.assertGreaterEqual(when - previous, timedelta(seconds=C.REPLAY_GAP_SECONDS),
+                                    "at least a minute after the event before it")
+            previous = when
+        # Stamped at the later of the original time and a minute after the newest event.
+        first = replayed[0]
+        self.assertEqual(first["at"], iso(at(76)))
+        self.assertEqual(first["payload"]["replayed_from"], iso(at(35)))
+        # The quiz in progress began after everything else, so it keeps its own time.
+        pending_new = [event for event in replayed if event["type"] == "quiz_new"][-1]
+        self.assertEqual(pending_new["at"], iso(at(90)))
+        self.assertEqual(pending_new["payload"]["replayed_from"], iso(at(90)))
+        self.assertEqual([event["payload"]["replayed_from"] for event in replayed],
+                         sorted(event["payload"]["replayed_from"] for event in replayed),
+                         "replayed in their original order")
+
+    def test_the_replayed_record_holds_both_devices_work(self):
+        state = store.load(self.mine.home)
+        notes = [note["text"] for note in state["learner"]["notes"]]
+        for text in ("Prefers short sessions", "Asks for diagrams", "Likes worked examples"):
+            self.assertIn(text, notes)
+        self.assertEqual(state["settings"]["daily_goal_minutes"], 30, "this device's change was the later one")
+        self.assertEqual(state["settings"]["days_per_week"], 4)
+        self.assertTrue(store.row(state, "alg_008")["lesson_done"])
+        self.assertEqual(store.row(state, "alg_008")["attempts"], 1)
+        self.assertTrue(store.row(state, "alg_020")["lesson_done"], "the other device's lesson stays")
+        self.assertEqual(state["projects"][PID]["attempts"], 1)
+        self.assertEqual(state["projects"][PID]["status"], "passed")
+        self.assertEqual(store.row(state, "alg_001")["attempts"], 3, "the review of alg_001 counted")
+        for cid in self.mixed_concepts:
+            self.assertEqual(store.row(state, cid)["attempts"], 3, "only the other device's mixed review counted")
+        mine = store.load_quiz_record(self.mine.home, store.row(state, "alg_008")["last_quiz"])
+        self.assertEqual(mine["felt"], "hard", "how the quiz felt is carried")
+        self.assertEqual(mine["score"], {"correct": 10, "total": 10, "percent": 100})
+
+    def test_the_quiz_in_progress_is_open_again_with_its_answers(self):
+        pending = store.read_pending(self.mine.home)
+        self.assertEqual(self.reply["pending_quiz"]["quiz_id"], pending["quiz_id"])
+        self.assertTrue(self.reply["pending_quiz"]["answered"])
+        self.assertEqual(self.reply["pending_quiz"]["was"], self.pending)
+        self.assertEqual(pending["concept"], "alg_003")
+        quiz = review_quiz("MP")
+        self.assertEqual(pending["answers"], answers_for(quiz)["answers"])
+        status = quizflow.status(self.mine.home, store.load(self.mine.home), at(121))
+        self.assertEqual(status["phase"], "awaiting_judgement")
+        out = quizflow.record(self.mine.home, store.load(self.mine.home), CUR, judgements_for(quiz), None, at(122))
+        self.assertEqual(out["score"]["correct"], 5, "the tutor can mark it as usual")
+
+    def test_files_the_newer_record_lacks_are_copied_and_quiz_files_are_not_doubled(self):
+        chart = self.mine.path("charts/slope-field.svg")
+        self.assertTrue(os.path.isfile(chart))
+        self.assertEqual(os.stat(chart).st_mtime_ns, ns(at(88)), "copied with its own modification time")
+        self.assertTrue(os.path.isfile(self.mine.path("projects/%s/model.txt" % PID)))
+        files = self.reply["carried"][-1]
+        self.assertIn("charts/slope-field.svg", files["paths"])
+        self.assertIn("projects/%s/model.txt" % PID, files["paths"])
+        month = "quizzes/2026-12/"
+        for quiz_id in (self.review, self.standard, self.pending):
+            self.assertFalse(os.path.exists(self.mine.path(month + quiz_id + ".json")),
+                             "a carried quiz is in the record under its new id only")
+            self.assertFalse(os.path.exists(self.mine.path(month + quiz_id + ".md")))
+        self.assertTrue(os.path.isfile(self.mine.path(month + self.mixed + ".md")),
+                        "the mixed review that was not carried keeps its report")
+        evaluation = self.project["evaluation_path"]
+        self.assertTrue(os.path.isfile(self.mine.path(evaluation)), "the replayed review writes its own files")
+        feedback = [name for name in os.listdir(self.mine.path("projects/" + PID)) if name.startswith("feedback-")]
+        self.assertEqual(len(feedback), 1, "no second copy of the feedback")
+
+    def test_xp_is_worked_out_by_the_engine_and_the_lesson_earns_its_xp_once(self):
+        lesson_done = [event for event in self.replayed() if event["type"] == "lesson_done"]
+        self.assertEqual(len(lesson_done), 1)
+        self.assertEqual(lesson_done[0]["payload"]["xp"], C.LESSON_XP)
+        state = store.load(self.mine.home)
+        self.assertGreater(state["xp"]["total"], self.newer_state["xp"]["total"])
+        self.assertIn("l", store.row(state, "alg_008")["awards"])
+
+    def test_the_replay_leaves_the_set_aside_copy_whole_and_keeps_its_progress_beside_it(self):
+        replayaside.read_aside(self.aside)        # still checks out
+        with open(os.path.join(self.aside, replay.REPLAY_FILE), encoding="utf-8") as handle:
+            progress = json.load(handle)
+        self.assertTrue(progress["done"])
+        self.assertEqual(progress["kind"], replay.REPLAY_KIND)
+        self.assertEqual(self.reply["replay_file"], os.path.join(self.aside, replay.REPLAY_FILE))
+        self.assertTrue(all(step["status"] == "done" for step in progress["steps"]))
+
+    def test_a_second_run_changes_nothing_and_reports_the_same(self):
+        lines = history_lines(self.mine.home)
+        again = self.replay(self.aside, now=at(200))
+        self.assertEqual(history_lines(self.mine.home), lines)
+        self.assertEqual(again["carried"], self.reply["carried"])
+        self.assertEqual(again["say"], self.reply["say"])
+
+    def test_dirty_lists_the_files_written(self):
+        for path in self.reply["dirty"]:
+            self.assertTrue(os.path.isfile(self.mine.path(path)), path)
+        self.assertIn("state.json", self.reply["dirty"])
+        self.assertIn("charts/slope-field.svg", self.reply["dirty"])
+
+    def test_doctor_is_healthy_and_rebuild_identical(self):
+        self.assertHealthy()
+
+
+# --- the prototype's two-device scenario -------------------------------------------------------------
+
+class PrototypeScenarioTest(ReplayCase):
+    """As in the prototype (December 2026): both devices on one day take the same mixed review and
+    the same five plain reviews. The other device then teaches a lesson with its quiz; this device
+    fails one review, retries it, and teaches a lesson. The other device saves first. The replay
+    carries this device's six quizzes (five reviews and the retry) and its lesson, and names the
+    mixed review, whose reviews the other device already took."""
+
+    def test_six_quizzes_and_the_lesson_are_carried_and_the_mixed_review_is_named(self):
+        other, mine = self.other, self.mine
+        other.sheet(at(35), "OM")
+        for number, cid in enumerate(PLAIN):
+            other.quiz(at(50 + 5 * number), cid, review_quiz("OR%d" % number), kind="review")
+        other.lesson(at(80), "alg_020", "Slopes.")
+        other.quiz(at(90), "alg_020", standard_quiz("OS"))
+        before = other.state()
+        newer_lines = history_lines(other.home)
+
+        mixed, _concepts = mine.sheet(at(32), "MM")
+        scores = {}
+        for number, cid in enumerate(PLAIN):
+            wrong = ("q1", "q2", "q3") if cid == "trig_001" else ()
+            mine.quiz(at(45 + 5 * number), cid, review_quiz("MR%d" % number), kind="review", wrong=wrong)
+            scores[cid] = 2 if wrong else 5
+        mine.quiz(at(72), "trig_001", choice_quiz("MRT", 4, transfers=0), kind="retry")
+        mine.lesson(at(78), "alg_008", "Where two lines meet.")
+        aside = self.set_aside()
+        reply = self.replay(aside, now=at(130))
+
+        self.assertTrue(reply["done"])
+        quizzes = [item for item in reply["carried"] if item["kind"] == "quiz"]
+        self.assertEqual(len(quizzes), 6, [item["text"] for item in quizzes])
+        self.assertEqual([item["kind"] for item in reply["carried"]].count("lesson"), 1)
+        self.assertEqual([(item["kind"], item["quiz_id"], item["code"]) for item in reply["not_carried"]],
+                         [("quiz", mixed, "E_NOT_ENOUGH_DUE")])
+        for item, cid in zip(quizzes, PLAIN):
+            self.assertIn("(%d of 5)" % scores[cid], item["text"], "the same score as on the device")
+        self.assertIn("(4 of 4)", quizzes[-1]["text"])
+        self.assertNewerKept(newer_lines)
+
+        state = store.load(self.mine.home)
+        for cid in PLAIN:
+            self.assertEqual(store.row(state, cid)["attempts"], store.row(before, cid)["attempts"] + 1 + (cid == "trig_001"),
+                             "both devices' reviews count, in order")
+        self.assertTrue(store.row(state, "alg_008")["lesson_done"])
+        records = [event for event in self.replayed() if event["type"] == "quiz_record"]
+        self.assertEqual(len(records), 6)
+        for event in records[:5]:
+            record = store.load_quiz_record(self.mine.home, event["payload"]["quiz_id"])
+            self.assertEqual(record["xp"], [], "the other device already earned that day's review XP")
+        self.assertEqual(state["xp"]["total"], before["xp"]["total"] + C.LESSON_XP,
+                         "only the lesson on a new concept adds XP")
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+
+# --- what the newer record already holds ---------------------------------------------------------------
+
+class AlreadyThereTest(ReplayCase):
+
+    def test_a_sitting_that_did_land_is_not_replayed_onto_itself(self):
+        mine = self.mine
+        mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        mine.lesson(at(40), "alg_008", "Notes.")
+        mine.note(at(50), "Prefers short sessions")
+        mine.set(at(52), "days_per_week", 4)
+        mine.project(at(55))
+        # The save landed: the other device loaded it, then studied on top of it.
+        shutil.rmtree(self.other.home)
+        self.other = mine.copy_to(self.other.home)
+        self.other.note(at(70), "Asks for diagrams")
+        lines = history_lines(self.other.home)
+        # A common point from before the landed save (a chain that did not know of it).
+        aside = self.set_aside(point=self.point)
+        reply = self.replay(aside)
+        self.assertTrue(reply["done"])
+        self.assertEqual(reply["carried"], [])
+        self.assertEqual(reply["not_carried"], [])
+        self.assertEqual(reply["already"], reply["events"])
+        self.assertEqual(history_lines(self.mine.home), lines, "nothing was written")
+        self.assertEqual(reply["say"], "Nothing from that sitting needed adding: your record already had all of it.")
+        self.assertHealthy()
+
+    def test_a_sitting_replayed_once_is_not_replayed_again(self):
+        mine = self.mine
+        mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        mine.lesson(at(40), "alg_008", "Notes.")
+        mine.note(at(50), "Prefers short sessions")
+        mine.set(at(52), "days_per_week", 4)
+        mine.project(at(55))
+        mine.quiz(at(60), "alg_003", review_quiz("MP"), kind="review", record=False)
+        self.other.note(at(45), "Asks for diagrams")
+        aside = self.set_aside()
+        first = self.replay(aside, now=at(100))
+        self.assertEqual(len(first["carried"]), 7)
+        # The same sitting comes back again, from its sitting file.
+        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        again = syncids.sync_path(mine.home, syncids.ASIDE_DIR, "2026-12-22T090000Z")
+        brought = replay.read_sitting_file(sitting["path"], again, home=mine.home)
+        self.assertTrue(brought["point_in_folder"])
+        lines = history_lines(mine.home)
+        second = self.replay(again, now=at(200))
+        self.assertTrue(second["done"])
+        self.assertEqual(second["carried"], [])
+        self.assertEqual(second["not_carried"], [])
+        self.assertEqual(history_lines(mine.home), lines, "every event was found by its original time")
+        self.assertHealthy()
+
+    def test_notes_are_matched_by_text_and_settings_by_name_and_value(self):
+        self.other.note(at(40), "Same words")
+        self.other.set(at(41), "days_per_week", 4)
+        self.mine.note(at(50), "Same words")
+        self.mine.set(at(51), "days_per_week", 4)
+        self.mine.note(at(52), "Only here")
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(reply["already"], 2)
+        self.assertEqual([item["text"] for item in reply["carried"]], ['The note "Only here" was added.'])
+        notes = [note["text"] for note in store.load(self.mine.home)["learner"]["notes"]]
+        self.assertEqual(notes.count("Same words"), 1)
+        self.assertEqual([event["type"] for event in self.replayed()], ["note"])
+
+    def test_lessons_are_matched_by_concept_type_and_time(self):
+        self.mine.lesson(at(40), "alg_008", "Notes.")
+        # The other device holds the very same lesson events (same concept, same times), after a
+        # note of its own so that their lines differ ...
+        self.other.note(at(35), "Asks for diagrams")
+        for event in [event for event in self.mine.events() if event["seq"] > self.point]:
+            state = self.other.state()
+            row = store.row(state, "alg_008")
+            row.update({"lesson_started": "2026-12-21"})
+            if event["type"] == "lesson_done":
+                row["lesson_done"] = "2026-12-21"
+            store.set_row(state, "alg_008", row)
+            store.commit(self.other.home, state, event["type"], dict(event["payload"]),
+                         store.clock.parse_iso(event["at"]))
+        # ... and the same concept taught again at another time is a lesson of its own (the
+        # engine logs only its end: the lesson had already started).
+        self.mine.lesson(at(60), "alg_008", "Again, more slowly.")
+        later = [(event["type"], event["at"]) for event in self.mine.events() if event["at"] >= iso(at(60))]
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(reply["already"], 2)
+        self.assertEqual(reply["events"], 2 + len(later))
+        self.assertEqual([(event["type"], event["payload"]["replayed_from"]) for event in self.replayed()], later)
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
+
+
+# --- XP never twice ------------------------------------------------------------------------------------
+
+class NeverTwiceTest(ReplayCase):
+
+    def test_a_lesson_both_devices_taught_earns_its_xp_once_and_keeps_both_notes(self):
+        self.other.lesson(at(40), "alg_008", "The other device's notes.")
+        self.mine.lesson(at(45), "alg_008", "This device's notes.")
+        xp = self.other.state()["xp"]["total"]
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
+        lesson_done = [event for event in self.replayed() if event["type"] == "lesson_done"]
+        self.assertEqual(lesson_done[0]["payload"]["xp"], 0)
+        self.assertEqual(store.load(self.mine.home)["xp"]["total"], xp)
+        meta = CUR.meta("alg_008")
+        notes = self.mine.path("lessons/%s/alg_008-%s.md" % (meta["domain"], store.slug(meta["title"])))
+        with open(notes, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(text.count("# " + meta["title"]), 1, "one header")
+        self.assertLess(text.index("The other device's notes."), text.index("This device's notes."))
+        self.assertHealthy()
+
+    def test_a_project_passed_on_both_devices_earns_its_xp_once(self):
+        self.other.project(at(40))
+        self.mine.project(at(45), work="A different model.\n")
+        xp = self.other.state()["xp"]["total"]
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["project"])
+        state = store.load(self.mine.home)
+        self.assertEqual(state["xp"]["total"], xp)
+        self.assertEqual(state["projects"][PID]["attempts"], 2)
+        self.assertEqual(len(state["projects"][PID]["submissions"]), 2)
+        names = sorted(os.listdir(self.mine.path("projects/" + PID)))
+        self.assertEqual(len([name for name in names if name.startswith("feedback-")]), 2,
+                         "a second review on the same day gets its own feedback file")
+        self.assertEqual([item["paths"] for item in reply["not_carried"] if item["kind"] == "files"],
+                         [["projects/%s/model.txt" % PID]], "this device's different work is named")
+        self.assertHealthy()
+
+
+# --- settings changed on both devices -------------------------------------------------------------------
+
+class SettingsOnBothTest(ReplayCase):
+
+    def test_the_later_change_on_the_other_device_stands_and_both_are_named(self):
+        self.mine.set(at(40), "daily_goal_minutes", 30)
+        self.other.set(at(50), "daily_goal_minutes", 45)
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(reply["carried"], [])
+        self.assertEqual(len(reply["not_carried"]), 1)
+        text = reply["not_carried"][0]["text"]
+        self.assertIn("changed on both devices", text)
+        self.assertIn("45 minutes", text)
+        self.assertIn("30 minutes", text)
+        self.assertEqual(store.load(self.mine.home)["settings"]["daily_goal_minutes"], 45)
+        self.assertEqual(self.replayed(), [])
+
+    def test_a_setting_changed_here_only_is_carried_with_its_words(self):
+        self.mine.set(at(40), "quiz_style", "one")
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual([item["text"] for item in reply["carried"]],
+                         ["Your quiz style was set to one question at a time."])
+        self.assertEqual(store.load(self.mine.home)["settings"]["quiz_style"], "one")
+        self.assertHealthy()
+
+
+# --- quizzes the engine refuses, amends, and what is named ----------------------------------------------
+
+class QuizCasesTest(ReplayCase):
+
+    def test_an_amended_quiz_is_recorded_as_it_was_then_amended_again(self):
+        quiz = standard_quiz("MA")
+        quiz_id = self.mine.quiz(at(40), "alg_008", quiz, wrong=("q1",))
+        self.mine.amend(at(45), quiz_id, {"q1": {"verdict": "correct", "basis": "key_error"}})
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz"])
+        self.assertIn("(9 of 10)", reply["carried"][0]["text"], "recorded as it was first marked")
+        self.assertIn("correction", reply["carried"][1]["text"])
+        types = [event["type"] for event in self.replayed()]
+        self.assertEqual(types, ["quiz_new", "quiz_submit", "quiz_record", "quiz_amend"])
+        record = store.load_quiz_record(self.mine.home, reply["carried"][1]["now"])
+        self.assertEqual(record["score"]["correct"], 10)
+        self.assertEqual(record["amended"]["q1"]["basis"], "key_error")
+        self.assertHealthy()
+
+    def test_a_test_out_over_its_daily_limit_is_named(self):
+        self.other.quiz(at(40), "alg_010", standard_quiz("OT"), kind="testout",
+                        wrong=("q1", "q2", "q3", "q4", "q5", "q6"))
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout")
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        item = reply["not_carried"][0]
+        self.assertEqual(item["code"], "E_TESTOUT_LIMIT")
+        self.assertKeptOnly(reply, item["quiz_id"])
+        self.assertIn("already tested out of today on your other device", item["text"])
+        self.assertIn("tested out of today", item["detail"], "the engine's own words are kept for the tutor")
+        self.assertNotIn(item["detail"], item["text"])
+        self.assertIsNone(store.read_pending(self.mine.home), "nothing left open")
+        self.assertHealthy()
+
+    def test_a_quiz_in_progress_that_repeats_a_question_is_named(self):
+        asked = review_quiz("OR")
+        self.other.quiz(at(40), "alg_003", asked, kind="review")
+        mine = review_quiz("MP")
+        mine[0] = copy.deepcopy(asked[0])
+        self.mine.quiz(at(45), "alg_003", mine, kind="review", record=False)
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(reply["carried"], [])
+        item = reply["not_carried"][0]
+        self.assertEqual(item["code"], "E_STALE_QUIZ")
+        self.assertIn("you were in the middle of could not be opened again", item["text"])
+        self.assertIn("repeats a question your other device already asked", item["text"])
+        self.assertIsNone(reply["pending_quiz"])
+        self.assertHealthy()
+
+    def test_a_quiz_in_progress_left_unanswered_past_its_time_is_named_as_expired(self):
+        self.mine.quiz(at(40), "alg_003", review_quiz("MP"), kind="review", record=False, answer=False)
+        aside = self.set_aside()
+        reply = self.replay(aside, now=at(40 + 60 * C.PENDING_QUIZ_TTL_HOURS + 1))
+        self.assertEqual(reply["carried"], [])
+        self.assertIn("had expired", reply["not_carried"][0]["text"])
+        self.assertIsNone(store.read_pending(self.mine.home))
+
+    def test_an_unanswered_quiz_in_progress_is_opened_again_waiting_for_answers(self):
+        self.mine.quiz(at(40), "alg_003", review_quiz("MP"), kind="review", record=False, answer=False)
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz in progress"])
+        self.assertIn("waiting for your answers", reply["carried"][0]["text"])
+        self.assertFalse(reply["pending_quiz"]["answered"])
+        self.assertEqual(quizflow.status(self.mine.home, store.load(self.mine.home), at(151))["phase"],
+                         "awaiting_answers")
+
+    def test_a_quiz_the_newer_record_holds_in_progress_blocks_none_of_its_own_answers(self):
+        # This device started a quiz and saved (with a note); the other device loaded that save.
+        quiz = review_quiz("MP")
+        self.mine.quiz(at(40), "alg_003", quiz, kind="review", record=False, answer=False)
+        self.mine.note(at(41), "Saved with the quiz open")
+        shutil.rmtree(self.other.home)
+        self.other = self.mine.copy_to(self.other.home)
+        self.other.note(at(60), "Studied a little on the other device")
+        point = self.mine.last_seq()
+        # Then this device took the answers and recorded the quiz.
+        later = at(45)
+        self.mine.command(later, lambda state: quizflow.submit(self.mine.home, state, CUR, answers_for(quiz), later))
+        last = at(46)
+        self.mine.command(last, lambda state: quizflow.record(self.mine.home, state, CUR, judgements_for(quiz),
+                                                              None, last))
+        aside = self.set_aside(point=point)
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        types = [event["type"] for event in self.replayed()]
+        self.assertEqual(types, ["quiz_submit", "quiz_record"], "the quiz the record held was used, not a new one")
+        self.assertIsNone(store.read_pending(self.mine.home))
+        self.assertHealthy()
+
+    def test_a_mixed_review_whose_reviews_are_now_different_is_named_and_leaves_no_plan(self):
+        self.other.quiz(at(36), "alg_004", review_quiz("O4"), kind="review")
+        self.other.quiz(at(40), "alg_006", review_quiz("O6"), kind="review")
+        mixed, _concepts = self.mine.sheet(at(35), "MM")
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(reply["not_carried"][0]["quiz_id"], mixed)
+        self.assertKeptOnly(reply, mixed)
+        self.assertIn("reviews due on this record are now different", reply["not_carried"][0]["text"])
+        self.assertIsNone(store.read_pending(self.mine.home), "the plan made to try it was taken back")
+        self.assertHealthy()
+
+    def test_placement_a_skip_an_import_a_rebuild_and_an_unknown_change_are_named(self):
+        mine = self.mine
+        mine.event(at(40), "placement", {"n_seeded": 3})
+        mine.event(at(41), "placement_skip", {})
+        mine.event(at(42), "import", {"from": "an export"})
+        mine.event(at(43), "rebuild", {"sections": [], "concepts": 0})
+        mine.event(at(44), "from_a_newer_etta", {})
+        mine.event(at(45), "quiz_discard", {"quiz_id": None, "damaged": True})
+        aside = self.set_aside()
+        lines = history_lines(mine.home)
+        reply = self.replay(aside)
+        self.assertEqual(reply["carried"], [])
+        self.assertEqual(self.kinds(reply["not_carried"]), ["placement", "placement", "import", "rebuild", "other"])
+        texts = [item["text"] for item in reply["not_carried"]]
+        self.assertIn("placement check from 21 December was not added", texts[0])
+        self.assertIn("Skipping placement on 21 December", texts[1])
+        self.assertIn("update Etta on this device", texts[4])
+        self.assertEqual(history_lines(mine.home), lines, "none of them is replayed")
+
+    def test_a_project_record_without_its_evaluation_is_named_and_its_feedback_kept(self):
+        out = self.mine.project(at(40))
+        os.remove(self.mine.path(out["evaluation_path"]))      # as a record from before evaluation files
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["not_carried"]), ["project"])
+        self.assertIn("can be reviewed again", reply["not_carried"][0]["text"])
+        self.assertTrue(os.path.isfile(self.mine.path(out["feedback_path"])), "the feedback file is copied")
+        self.assertNotIn(PID, store.load(self.mine.home).get("projects") or {})
+
+    def test_a_chart_drawn_differently_on_each_device_keeps_the_newer_one_and_is_named(self):
+        self.other.write("charts/slope-field.svg", "<svg>theirs</svg>\n", at(40))
+        self.mine.write("charts/slope-field.svg", "<svg>mine</svg>\n", at(45))
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        with open(self.mine.path("charts/slope-field.svg"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "<svg>theirs</svg>\n")
+        self.assertEqual(reply["not_carried"][0]["paths"], ["charts/slope-field.svg"])
+        self.assertIn("its own version of charts/slope-field.svg", reply["not_carried"][0]["text"])
+
+
+# --- a computer's sitting replayed days later ---------------------------------------------------------
+
+class DaysLaterTest(ReplayCase):
+
+    def test_work_from_an_earlier_day_goes_under_today_and_the_reply_says_so(self):
+        self.mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        self.mine.note(at(40), "Prefers short sessions")
+        tomorrow = at(24 * 60)
+        self.other.note(tomorrow, "Studied on the phone")
+        aside = self.set_aside()
+        today = START + timedelta(days=3, hours=1)              # 24 December, 11:00 for the learner
+        reply = self.replay(aside, now=today)
+        self.assertTrue(reply["done"])
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz", "note"])
+        self.assertEqual(reply["moved"]["from"], ["2026-12-21"])
+        self.assertEqual(reply["moved"]["to"], "2026-12-24")
+        self.assertIn("The work from 21 December is recorded under 24 December", reply["say"])
+        self.assertIn("study streak for 21 December", reply["say"])
+        replayed = self.replayed()
+        self.assertEqual(replayed[0]["at"], iso(today))
+        self.assertTrue(all(event["date"] == "2026-12-24" for event in replayed))
+        record = store.load_quiz_record(self.mine.home, reply["carried"][0]["now"])
+        self.assertEqual(record["date"], "2026-12-24")
+        self.assertTrue(reply["carried"][0]["now"].startswith("q-20261224-"))
+        self.assertHealthy()
+
+    def test_the_gap_after_the_newest_event_is_the_engine_constant(self):
+        self.mine.note(at(35), "One")
+        self.mine.note(at(36), "Two")
+        self.other.note(at(50), "Three")
+        aside = self.set_aside()
+        with mock.patch.object(C, "REPLAY_GAP_SECONDS", 300):
+            self.replay(aside)
+        self.assertEqual([event["at"] for event in self.replayed()], [iso(at(55)), iso(at(60))])
+
+
+# --- interrupted and resumed --------------------------------------------------------------------------
+
+class ResumeTest(ReplayCase):
+    """A sitting with every kind of step, replayed in pieces or interrupted, ends exactly as a
+    replay in one go does."""
+
+    def setUp(self):
+        ReplayCase.setUp(self)
+        mine = self.mine
+        mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        mine.lesson(at(40), "alg_008", "Notes.")
+        mine.quiz(at(50), "alg_008", standard_quiz("MS"))
+        mine.note(at(55), "Prefers short sessions")
+        mine.set(at(56), "days_per_week", 4)
+        mine.project(at(58))
+        mine.quiz(at(62), "alg_003", review_quiz("MP"), kind="review", record=False)
+        self.other.note(at(70), "Asks for diagrams")
+        self.aside = self.set_aside()
+        self.twin = Device(os.path.join(self.tmp, "twin", "Etta"))
+        shutil.copytree(self.mine.home, self.twin.home, copy_function=shutil.copy2)
+        twin_aside = syncids.sync_path(self.twin.home, syncids.ASIDE_DIR, os.path.basename(self.aside))
+        self.whole = replay.run(self.twin.home, twin_aside, at(150), cur=CUR)
+
+    def assertSameAsWhole(self, reply):
+        self.assertTrue(reply["done"])
+        self.assertEqual(reply["carried"], self.whole["carried"])
+        self.assertEqual(reply["not_carried"], self.whole["not_carried"])
+        self.assertEqual(reply["say"], self.whole["say"])
+        self.assertEqual(history_lines(self.mine.home), history_lines(self.twin.home))
+        self.assertEqual(store.load(self.mine.home)["xp"], store.load(self.twin.home)["xp"])
+        self.assertHealthy()
+
+    def test_a_replay_in_pieces_ends_as_one_in_one_go(self):
+        replies = []
+        while not replies or not replies[-1]["done"]:
+            replies.append(self.replay(self.aside, limit=2))
+            self.assertLess(len(replies), 40)
+        self.assertGreater(len(replies), 3)
+        self.assertFalse(replies[0]["done"])
+        self.assertIn("The rest is still being added.", replies[0]["say"])
+        self.assertSameAsWhole(replies[-1])
+
+    def test_an_event_that_landed_before_its_progress_was_kept_is_not_replayed_twice(self):
+        real = replay._Replay._finish
+        state = {"stopped": False}
+
+        def finish(this, step, outcome, item):
+            if step.get("action") == "quiz_record" and not state["stopped"]:
+                state["stopped"] = True
+                raise RuntimeError("the session ended here")
+            return real(this, step, outcome, item)
+
+        with mock.patch.object(replay._Replay, "_finish", finish):
+            with self.assertRaises(RuntimeError):
+                self.replay(self.aside)
+        records = [event for event in self.replayed() if event["type"] == "quiz_record"]
+        self.assertEqual(len(records), 1, "the quiz landed before the session ended")
+        self.assertSameAsWhole(self.replay(self.aside))
+
+    def test_an_event_that_did_not_land_is_replayed_on_the_next_call(self):
+        real = quizflow.record
+        calls = []
+
+        def record(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise EttaError("E_WRITE_FAILED", "The disk is full.", "Free some space.")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(quizflow, "record", record):
+            with self.assertRaises(EttaError) as caught:
+                self.replay(self.aside)
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        self.assertIsNotNone(store.read_pending(self.mine.home), "its quiz is still open, answers in")
+        self.assertSameAsWhole(self.replay(self.aside))
+        self.assertNotIn("quiz_discard", [event["type"] for event in self.replayed()])
+
+    def test_a_lost_progress_file_is_planned_afresh_without_repeating_anything(self):
+        self.replay(self.aside, limit=4)
+        os.remove(os.path.join(self.aside, replay.REPLAY_FILE))
+        reply = self.replay(self.aside)
+        self.assertTrue(reply["done"])
+        self.assertEqual(history_lines(self.mine.home), history_lines(self.twin.home))
+        self.assertGreater(reply["already"], 0, "what was replayed before is found in the record")
+        self.assertHealthy()
+
+    def test_a_damaged_progress_file_is_planned_afresh(self):
+        self.replay(self.aside, limit=3)
+        with open(os.path.join(self.aside, replay.REPLAY_FILE), "w", encoding="utf-8") as handle:
+            handle.write('{"app": "Etta", "kind": "sitting-replay"')
+        reply = self.replay(self.aside)
+        self.assertTrue(reply["done"])
+        self.assertEqual(history_lines(self.mine.home), history_lines(self.twin.home))
+
+
+# --- refusals and the interface --------------------------------------------------------------------------
+
+class RefusalTest(ReplayCase):
+
+    def test_another_learners_sitting_is_refused_and_nothing_changes(self):
+        stranger = Device(os.path.join(self.tmp, "stranger", "Etta"))
+        stranger.init(at(5))                    # another learner: started at another moment
+        stranger.ready(at(6))
+        point = stranger.last_seq()
+        twin = stranger.copy_to(os.path.join(self.tmp, "stranger-twin", "Etta"))
+        stranger.note(at(40), "Someone else")
+        aside = os.path.join(self.tmp, "aside", "t1")
+        replay.set_aside(stranger.home, point, aside, store_home=twin.home)
+        lines = history_lines(self.mine.home)
+        with self.assertRaises(EttaError) as caught:
+            self.replay(aside)
+        self.assertEqual(caught.exception.code, "E_SYNC_WRONG_RECORD")
+        self.assertTrue(caught.exception.fix)
+        self.assertEqual(history_lines(self.mine.home), lines)
+        self.assertFalse(os.path.exists(os.path.join(aside, replay.REPLAY_FILE)))
+
+    def test_a_damaged_set_aside_copy_is_refused(self):
+        self.mine.note(at(40), "Prefers short sessions")
+        aside = self.set_aside()
+        with open(os.path.join(aside, replayaside.EVENTS_FILE), "ab") as handle:
+            handle.write(b"tampered\n")
+        with self.assertRaises(EttaError) as caught:
+            self.replay(aside)
+        self.assertEqual(caught.exception.code, "E_BAD_FILE")
+
+    def test_a_limit_must_be_a_whole_number(self):
+        aside = self.set_aside()
+        for limit in (0, -1, 1.5, True):
+            with self.assertRaises(ValueError):
+                self.replay(aside, limit=limit)
+
+    def test_the_interface_of_section_12_is_whole_here(self):
+        self.assertIs(replay.common_point, replayaside.common_point)
+        self.assertIs(replay.set_aside, replayaside.set_aside)
+        self.assertIs(replay.write_sitting_file, replayaside.write_sitting_file)
+        self.assertIs(replay.read_sitting_file, replayaside.read_sitting_file)
+        self.assertTrue(callable(replay.run))
+        self.assertEqual(replay.REPLAY_FILE, syncids.REPLAY_FILE)
+
+
+if __name__ == "__main__":
+    unittest.main()

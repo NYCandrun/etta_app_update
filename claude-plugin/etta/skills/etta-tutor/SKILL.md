@@ -1,7 +1,7 @@
 ---
 name: etta-tutor
 description: Etta is an adaptive maths and physics tutor that takes a learner from algebra through calculus and physics to astrophysics over months, a concept at a time - placement, lessons pitched to the learner, quizzes graded only once every answer is in, spaced reviews, mastery-gated progress, projects, charts and a progress dashboard - keeping the learner's record in an Etta folder on their own device. Use this skill whenever someone wants to learn, study, practise, review or be quizzed on algebra, trigonometry, precalculus, calculus, linear algebra, differential equations, mechanics, electromagnetism, thermodynamics, quantum mechanics or astrophysics as an ongoing course, for example "teach me calculus", "quiz me", "what should I study today", "continue my physics", "review", "drill me", "I already know algebra", "how am I doing"; whenever they mention Etta; or when a connected folder holds etta.json. Use it even for a single lesson if the learner may come back.
-compatibility: Needs code execution (python3, standard library only, no network). The learner's record lives in a folder on their device; in Cowork and chat that is a connected folder.
+compatibility: Needs code execution (python3, standard library only, no network). The learner's record lives in a folder on their device (in Cowork and chat, a connected folder) or in their Claude account.
 ---
 
 # Etta
@@ -54,9 +54,16 @@ What comes back:
 - **`found: 1`:** the status payload. Go on.
 - **Several:** ask which learner, by name, then use `--home <that home>`.
 - **`found: 0`:** before creating anything, ask **"Have you used Etta before?"** A learner with a folder elsewhere or an export file should bring that in rather than start a second record. If they are new, read `references/onboarding.md`. Use `suggest_home` only when the commands run on the learner's own computer; in a sandbox use the connected folder.
-- **No folder connected, or not writable** (`E_READONLY`, `E_NO_FOLDER`, or the scripts cannot see a folder you can list): read "Folder modes" in `references/storage.md`. Do not quietly proceed as if progress will be saved.
+- **No folder connected, or not writable** (`E_READONLY`, `E_NO_FOLDER`, or the scripts cannot see a folder you can list): with no folder but working artifact tools, use the shared record (below); otherwise read "Folder modes" in `references/storage.md`. Do not quietly proceed as if progress will be saved.
 
 The status payload may also carry `recovered_from` (tell the learner in one line that the record was restored from a backup), `log_gap` (the history has a hole, so its latest changes could not be applied: run `doctor` and tell the learner plainly what may be missing; "Backup and recovery" in `references/storage.md`), `marker_restored` (the folder's `etta.json` marker was missing and has been written again; it is listed in `dirty`) and `curriculum_upgrade` (the course content was updated; nothing was lost; mention it only if asked).
+
+### The shared record
+
+The record can also live in a private page in the learner's Claude account ("Etta learner record"), alone or in step with a folder. Raise it only if the learner asks about a phone or another device. Read `references/sync.md` before the first sync step of a sitting.
+
+- If `open`'s payload has `sync`, the folder is linked. With the artifact tools here, run `ETTA sync next --start --surface code` and follow its steps to `ready`, then `status`; without them, teach as usual, ignoring `sync` fields.
+- **Saving:** when a reply carries a `sync` step, give the result first, then, in the same turn, carry out the step and those after it to `ready`. `"later"` needs nothing. Relay `say` steps; say nothing when saving works.
 
 ## The sitting
 
@@ -163,7 +170,7 @@ Say in one line what it is ("placement counted this as known; six quick question
 | A bigger challenge, a capstone or module just finished | `ETTA project list`; see `references/extras.md`. |
 | Change goal, pace, route, quiz style, time zone | `ETTA set <key> <value>` (keys below). Name and goal are the learner's own words, so they go in a file: `ETTA set name --file <f>`, `ETTA set goal --file <f>`. On minutes and days, advise as in `references/onboarding.md` step 3: more days rather than longer; at four days a week, at least 30 minutes. |
 | Reminders | "Scheduled reviews" in `references/extras.md`. |
-| Another computer, backup | `export`, `import`: `references/storage.md`. |
+| Another computer, backup | `export` (relay its `say`), `import`: `references/storage.md`. |
 
 Settings for `set`: `daily_goal_minutes` (15, 30, 45, 60), `new_concepts_per_session` (1 to 10), `days_per_week` (1 to 7), `route` (`full`: the whole curriculum in order, the default; `direct`: the target's prerequisites first), `target` (a subject id or `none`), `quiz_style` (`sheet` or `one`), `math_style` (`latex` or `plain`), `tz` (an IANA name; where the machine has no time-zone data, set `utc_offset_minutes` instead, and daylight saving is then not followed), `utc_offset_minutes`, and `name`, `goal` (only with `--file`).
 
@@ -187,7 +194,9 @@ Write mathematics in LaTeX with dollar delimiters unless `settings.math_style` i
 |---|---|---|
 | `E_NO_HOME`, `E_NO_FOLDER` | No Etta home there / not a folder | `open` (or `open --root <connected folder>`); first run if none |
 | `E_READONLY`, `E_WRITE_FAILED` | Folder cannot be written | "Folder modes" in `references/storage.md`; tell the learner plainly |
-| `E_NEWER_SCHEMA` | Folder written by a newer Etta | Do not write. Ask the learner to update the skill |
+| `E_NEWER_SCHEMA`, `E_SYNC_NEWER_FORMAT` | Written by a newer Etta | Do not write. Ask the learner to update the skill (a shared record: `references/sync.md`) |
+| `E_SYNC_WRONG_RECORD` | Another learner's shared record; nothing touched | Stop; offer what the fix offers |
+| `E_SYNC_TOO_LARGE` | Too large for a listing, or to save | Do what the fix says |
 | `E_STATE_UNRECOVERABLE` | The record, its backups and its history are all unusable here | Never `init` over it. On a working copy, copy the learner's whole `history/` (and `state.json.bak`, `backups/`) into it and run the command again; otherwise "Backup and recovery" in `references/storage.md` |
 | `E_BUSY` | Another command saved while this one ran; nothing was kept | Commands one at a time: `status`, then repeat the last step |
 | `E_QUIZ_PENDING` | A quiz is already open | `quiz status`, then finish it or `quiz discard` |
@@ -220,5 +229,6 @@ Read these when you reach the situation, not up front.
 - `references/quizzes.md` - before writing a quiz: kinds, file format, authoring rules, tolerance and units, figures, photos and "none of these", judging, what a result means, checks, mixed and milestone sheets, amending.
 - `references/engine.md` - when a learner asks why: mastery, completion, review schedule, unlocking, checks, the daily plan, XP and badges.
 - `references/storage.md` - the folder, folder modes, backup and recovery, curriculum updates, export and import.
+- `references/sync.md` - the shared record: finding or creating it, the `sync next` loop, moves, problems.
 - `references/extras.md` - projects and their feedback, badges, scheduled reviews, pacing over months.
 - `references/charts.md` - before drawing: the chart spec, plain-text labels, expression grammar.

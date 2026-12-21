@@ -1,0 +1,763 @@
+"""Flow tests of the shared learner record (docs/design/SYNC.md, section 11.1): whole sittings
+played through `sync next` by the tutor of tests/sync_driver.py against the stand-in store of
+tests/sync_fake_store.py.
+
+Each test makes real Etta folders with the engine's own commands (init, note, quizzes, a chart
+the learner drew), links them to a record in the page, and lets one or two devices load and
+save the way a tutor would, step by printed step. What is checked is what matters to the
+learner: every device ends up holding the same record, nothing recorded is lost, the store is
+never left damaged, and the learner is told plainly what was and was not saved.
+"""
+
+import hashlib
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import timedelta
+from unittest import mock
+
+import _paths
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+from ettalib import constants as C  # noqa: E402
+from ettalib import partkeys, replayaside, store, sync, syncids, syncjoin, syncload, syncpack, syncstate  # noqa: E402
+from ettalib.errors import EttaError  # noqa: E402
+import sync_driver as D  # noqa: E402
+from sync_fake_store import FakeStore  # noqa: E402
+
+
+def carried(home):
+    """{path: SHA-256} of every file the record carries, the views left out (each device draws
+    its own dashboard)."""
+    out = {}
+    for key, entries in partkeys.carried_files(home)["parts"].items():
+        if key == partkeys.VIEWS:
+            continue
+        for entry in entries:
+            with open(os.path.join(home, *entry["path"].split("/")), "rb") as handle:
+                out[entry["path"]] = hashlib.sha256(handle.read()).hexdigest()
+    return out
+
+
+def notes_of(home):
+    return [event["payload"].get("text") for event in D.events(home) if event["type"] == "note"]
+
+
+def head_of(fake, rec):
+    found = fake.document(syncids.head_path(rec))
+    return syncpack.read_head(found["data"], rec=rec) if found else None
+
+
+class FlowTest(unittest.TestCase):
+    """A learner, Ada, whose computer folder is linked to a record in the page and saved once."""
+
+    store_options = {}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-syncflow-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.fake = FakeStore(**self.store_options)
+        self.addCleanup(self.fake.close)
+        self.start = self.fake.now()
+        self.home = D.new_learner(os.path.join(self.tmp, "Etta"), "Ada", self.start)
+        D.link_new(self.home, self.fake.slug, "computer", self.start)
+        self.rec = syncstate.read_link(self.home)["rec"]
+        self.computer = D.Tutor(self.fake, self.fake.default, home=self.home, now=self.at(1))
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.sandbox = os.path.join(self.tmp, "sandbox")
+        os.makedirs(self.sandbox)
+
+    def at(self, minutes=0, days=0):
+        return self.start + timedelta(days=days, minutes=minutes)
+
+    def phone(self, name="phone", when=None, **options):
+        """A claude.ai chat on another device: its tools, and a tutor with no working copy yet."""
+        surface = self.fake.surface(name, **options)
+        return D.Tutor(self.fake, surface, kind="chat", now=when or self.at(60), choose="Ada")
+
+    def note_and_save(self, tutor, text, when):
+        """A note recorded on a device, and the save its reply carries."""
+        tutor.now = when
+        D.note(tutor.home, text, when)
+        field, last = tutor.save_recorded()
+        self.assertIsInstance(field, dict, field)
+        self.assertEqual(last["step"], "ready", tutor.steps[-3:])
+        return last
+
+    def assertSameRecord(self, *homes):
+        first = carried(homes[0])
+        for other in homes[1:]:
+            self.assertEqual(first, carried(other))
+
+    def assertStoreHolds(self, home):
+        """A fresh chat loading the record now gets exactly what `home` holds."""
+        reader = self.phone("reader-%d" % len(self.fake.surfaces), when=self.at(600))
+        reader.choose = "Ada"
+        self.assertEqual(reader.start(slug=self.fake.slug, root=os.path.join(self.tmp, "reader-%d"
+                                                                             % len(self.fake.surfaces)))["step"],
+                         "ready")
+        self.assertSameRecord(home, reader.home)
+        return reader
+
+
+# --- loading ------------------------------------------------------------------------------------------
+
+class Loading(FlowTest):
+
+    def test_a_fresh_chat_loads_the_whole_record_into_its_working_copy(self):
+        D.quiz(self.home, self.at(5))
+        D.chart(self.home, "parabola", "y = x squared", self.at(8))
+        self.note_and_save(self.computer, "Ask about vectors next time.", self.at(10))
+        phone = self.phone()
+        ready = phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.assertEqual(ready["step"], "ready")
+        self.assertEqual(phone.home, os.path.join(self.sandbox, syncstate.RECORDS_DIR, self.rec))
+        self.assertSameRecord(self.home, phone.home)
+        self.assertEqual(D.events(self.home), D.events(phone.home))
+        link = syncstate.read_link(phone.home)
+        self.assertEqual((link["slug"], link["rec"]), (self.fake.slug, self.rec))
+        self.assertNotEqual(link["device"], syncstate.read_link(self.home)["device"])
+        self.assertEqual(sync.status_brief(phone.home), {"linked": True, "unsaved": False, "unknown_outcome": False})
+        # One listing of the learners in the page, and one of the record's documents.
+        self.assertEqual([entry["tool"] for entry in self.fake.calls(surface="phone")], ["db_list", "db_list"])
+        # The chat's printed steps carry no Claude Code tool names.
+        self.assertFalse(any("code_tool" in step for step in phone.steps))
+
+    def test_a_kept_folder_loads_only_what_changed(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        before = len(self.fake.calls(surface="phone"))
+        # Nothing changed: the head alone is read. (Naming the record skips the listing of learners.)
+        phone.now = self.at(70)
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
+        self.assertEqual([entry["tool"] for entry in self.fake.calls(surface="phone")[before:]], ["db_get"])
+        # A note on the computer: the head, then a query for the parts that changed.
+        self.note_and_save(self.computer, "Remember the sign rule.", self.at(80))
+        before = len(self.fake.calls(surface="phone"))
+        phone.now = self.at(200)
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        tools = [entry["tool"] for entry in self.fake.calls(surface="phone")[before:]]
+        self.assertEqual(tools, ["db_list", "db_get", "db_query"])
+        self.assertEqual(phone.home, os.path.join(self.sandbox, syncstate.RECORDS_DIR, self.rec))
+        self.assertSameRecord(self.home, phone.home)
+        self.assertIn("Remember the sign rule.", notes_of(phone.home))
+
+    def test_a_save_landing_between_the_pages_of_a_listing_still_loads_correctly(self):
+        for number in range(6):
+            D.chart(self.home, "chart-%d" % number, "x" * 3000 + str(number), self.at(2 + number))
+        self.note_and_save(self.computer, "Many charts.", self.at(10))
+        before = carried(self.home)
+        phone = self.phone(when=self.at(20))
+        landed = []
+
+        def save_between_pages(step):
+            if step.get("op") == "list" and step.get("cursor") and not landed:
+                landed.append(True)
+                self.note_and_save(self.computer, "Saved while the chat was reading.", self.at(15))
+                self.note_and_save(self.computer, "And again.", self.at(16))
+
+        phone.before_call = save_between_pages
+        with mock.patch.object(self.fake, "page_bytes", 4000):
+            self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertTrue(landed, "the listing was read in one page, so nothing landed between pages")
+        # The chat holds the whole record of the head it read, exactly, and nothing failed a check.
+        self.assertEqual(carried(phone.home), before)
+        self.assertNotIn("check", phone.said_text())
+        # Its next sitting loads what landed meanwhile.
+        phone.now = self.at(90)
+        phone.before_call = None
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        self.assertEqual(notes_of(phone.home), ["Many charts.", "Saved while the chat was reading.", "And again."])
+
+    def test_an_interrupted_apply_is_finished_by_the_next_call(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        D.quiz(self.home, self.at(70))
+        self.note_and_save(self.computer, "A new week.", self.at(75))
+        real = store.write_raw
+        calls = []
+
+        def stops_after_two(*args, **kwargs):
+            if os.path.abspath(args[0]) == phone.home and not args[1].startswith(syncids.SYNC_DIR):
+                calls.append(args[1])
+            if len(calls) > 2:
+                raise OSError("the session ended")
+            return real(*args, **kwargs)
+
+        phone.now = self.at(120)
+        with mock.patch.object(store, "write_raw", stops_after_two):
+            with self.assertRaises(OSError):
+                phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.assertIsNotNone(syncstate.apply_pending(phone.home))
+        reply = phone.next()
+        self.assertEqual(reply["step"], "ready")
+        self.assertIsNone(syncstate.apply_pending(phone.home))
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_fresh_copy_interrupted_while_its_files_were_moved_in_is_finished(self):
+        D.quiz(self.home, self.at(5))
+        self.note_and_save(self.computer, "Before the chat.", self.at(10))
+        phone = self.phone()
+        real = store.write_raw
+        calls = []
+
+        def stops_after_three(*args, **kwargs):
+            if os.path.abspath(args[0]) == phone.home and not args[1].startswith(syncids.SYNC_DIR):
+                calls.append(args[1])
+            if len(calls) > 3:
+                raise OSError("the chat's turn ended")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(store, "write_raw", stops_after_three):
+            with self.assertRaises(OSError):
+                phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.assertIsNotNone(syncstate.apply_pending(phone.home))
+        self.assertIsNone(syncstate.read_link(phone.home))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        self.assertIsNotNone(syncstate.read_link(phone.home))
+
+    def test_a_reader_one_head_behind_still_loads(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.note_and_save(self.computer, "First.", self.at(70))
+        first = carried(self.home)
+        self.note_and_save(self.computer, "Second.", self.at(71))
+        # The chat's read of the head sees the store as it was one write ago: it loads that head,
+        # whole and checked, and the next sitting catches up.
+        phone.surface.stale_reads(reads=1, writes_behind=1)
+        phone.now = self.at(120)
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
+        self.assertEqual(carried(phone.home), first)
+        self.assertEqual(notes_of(phone.home), ["First."])
+        phone.now = self.at(130)
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        self.assertEqual(notes_of(phone.home), ["First.", "Second."])
+
+# --- saving ---------------------------------------------------------------------------------------------
+
+class Saving(FlowTest):
+
+    def write_steps(self, tutor):
+        return [step for step in tutor.steps if step["step"] == "write"]
+
+    def test_a_recorded_change_carries_its_save_and_nothing_is_said_when_it_works(self):
+        D.quiz(self.home, self.at(5))
+        field = sync.reply_field(self.home, recorded=True, now=self.at(8))
+        self.assertEqual(field["step"]["step"], "write")
+        self.assertNotIn("home", field["step"])
+        self.assertEqual(self.computer.follow(dict(field["step"]))["step"], "ready")
+        self.assertEqual(self.computer.said, [])
+        self.assertEqual(sync.status_brief(self.home)["unsaved"], False)
+        self.assertStoreHolds(self.home)
+        # A step towards a recorded change, and a change with nothing left to save, say "later".
+        self.assertEqual(sync.reply_field(self.home, recorded=False), sync.LATER)
+        self.assertEqual(sync.reply_field(self.home, recorded=True, now=self.at(9)), sync.LATER)
+
+    def test_a_save_stopped_after_each_call_is_settled_and_readers_see_the_previous_head(self):
+        calls = None
+        k = 0
+        while calls is None or k < calls:
+            with self.subTest(stopped_after=k):
+                self.setUp()
+                syncstate.set_call_limit(self.home, {"documents": 2, "bytes": 983040})
+                before = carried(self.home)
+                D.quiz(self.home, self.at(5))
+                D.chart(self.home, "graph", "a line", self.at(9))
+                self.computer.now = self.at(10)
+                self.computer.surface.stop_after(k)
+                field, last = self.computer.save_recorded()
+                if last.get("step") == "ready":
+                    calls = k
+                    break
+                self.assertTrue(last.get("stopped"))
+                # A reader in the meantime loads the record as it was before this save.
+                phone = self.phone(when=self.at(30))
+                phone.start(slug=self.fake.slug, root=self.sandbox)
+                self.assertEqual(carried(phone.home), before)
+                # The next sitting settles the save from the head, and finishes it.
+                self.computer.surface.resume()
+                self.computer.now = self.at(40)
+                self.assertEqual(self.computer.check()["step"], "ready")
+                self.assertEqual(sync.status_brief(self.home)["unsaved"], False)
+                self.assertStoreHolds(self.home)
+                writes = len(self.fake.calls(kind="write", outcome="done"))
+                self.assertGreaterEqual(writes, 2)
+            k += 1
+        self.assertGreaterEqual(calls or 0, 3, "the save was meant to take several calls")
+
+    def test_a_lost_reply_is_sent_again_under_the_same_key_and_never_written_twice(self):
+        D.note(self.home, "Lost in the post.", self.at(5))
+        version = head_of(self.fake, self.rec)
+        before = self.fake.document(syncids.head_path(self.rec))["version"]
+        self.computer.surface.lose_reply(on="write", applied=True)
+        self.computer.now = self.at(6)
+        field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        writes = self.fake.calls(kind="write")
+        self.assertEqual([entry["outcome"] for entry in writes[-2:]], ["reply lost", "repeated"])
+        self.assertEqual(writes[-1]["retry_key"], writes[-2]["retry_key"])
+        self.assertEqual(self.fake.document(syncids.head_path(self.rec))["version"], before + 1)
+        self.assertIsNotNone(version)
+        self.assertStoreHolds(self.home)
+
+    def test_a_lost_reply_then_a_new_turn_confirms_from_the_head_without_writing_again(self):
+        D.note(self.home, "The turn ended.", self.at(5))
+        self.computer.surface.lose_reply(on="write", applied=True)
+        self.computer.surface.stop_after(1)
+        self.computer.now = self.at(6)
+        field, last = self.computer.save_recorded()
+        self.assertTrue(last.get("stopped"))
+        self.assertTrue(sync.status_brief(self.home)["unknown_outcome"])
+        # Replies in the meantime ask for the check rather than planning another save.
+        self.assertEqual(sync.reply_field(self.home, recorded=True), {"then": "sync next --check"})
+        self.computer.surface.resume()
+        writes = len(self.fake.calls(kind="write"))
+        self.computer.now = self.at(30)
+        self.assertEqual(self.computer.check()["step"], "ready")
+        self.assertEqual(len(self.fake.calls(kind="write")), writes)
+        self.assertFalse(sync.status_brief(self.home)["unknown_outcome"])
+        self.assertStoreHolds(self.home)
+
+    def test_a_start_after_a_lost_reply_settles_the_save_before_anything_else(self):
+        D.note(self.home, "Settled at the start.", self.at(5))
+        self.computer.surface.lose_reply(on="write", applied=True)
+        self.computer.surface.stop_after(1)
+        self.computer.now = self.at(6)
+        self.assertTrue(self.computer.save_recorded()[1].get("stopped"))
+        self.computer.surface.resume()
+        writes = len(self.fake.calls(kind="write"))
+        earlier = len(self.computer.steps)
+        self.computer.now = self.at(60)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertEqual(len(self.fake.calls(kind="write")), writes)
+        first = self.computer.steps[earlier]
+        self.assertEqual((first["step"], first["op"], first["path"]), ("read", "get", syncids.head_path(self.rec)))
+        self.assertStoreHolds(self.home)
+
+    def test_without_retry_keys_a_lost_reply_reads_the_head_before_anything_is_sent_again(self):
+        D.note(self.home, "No keys here.", self.at(5))
+        self.computer.surface.lose_reply(on="write", applied=True)
+        self.computer.now = self.at(6)
+        earlier = len(self.computer.steps)
+        with mock.patch.dict(sync.RETRY_KEYS, {"code": False, "chat": False}):
+            field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        kinds = [(step["step"], step.get("op")) for step in self.computer.steps[earlier:]]
+        first_write = kinds.index(("write", "write"))
+        self.assertEqual(kinds[first_write + 1], ("read", "get"))
+        self.assertEqual(len(self.fake.calls(kind="write")), 2)    # the first save, and this one
+        self.assertStoreHolds(self.home)
+
+    def test_a_wrongly_reported_version_reads_the_head_and_loses_nothing(self):
+        D.note(self.home, "Reported wrongly.", self.at(5))
+        field = sync.reply_field(self.home, recorded=True, now=self.at(6))
+        step = field["step"]
+        self.fake.default.call(step["code_tool"], step["code_args"])
+        self.computer.now = self.at(6)
+        earlier = len(self.computer.steps)
+        reply = self.computer.follow(self.computer.call({"wrote": "999"}))
+        self.assertEqual(reply["step"], "ready")
+        self.assertEqual(self.computer.steps[earlier]["step"], "read")
+        self.assertFalse(sync.status_brief(self.home)["unsaved"])
+        self.assertStoreHolds(self.home)
+
+    def test_a_save_reported_without_being_made_is_found_out_and_nothing_is_lost(self):
+        D.note(self.home, "Never sent.", self.at(5))
+        field = sync.reply_field(self.home, recorded=True, now=self.at(6))
+        head = [item for item in field["step"]["documents"] if item["path"] == syncids.head_path(self.rec)][0]
+        # The tutor reports the very version the save expected, though it never made the write.
+        self.computer.now = self.at(6)
+        self.assertEqual(self.computer.follow(self.computer.call({"wrote": str(head["expect_version"] + 1)}))["step"],
+                         "ready")
+        D.note(self.home, "After the phantom.", self.at(20))
+        self.computer.now = self.at(21)
+        field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.assertEqual(notes_of(self.home), ["Never sent.", "After the phantom."])
+        reader = self.assertStoreHolds(self.home)
+        self.assertEqual(notes_of(reader.home), ["Never sent.", "After the phantom."])
+
+    def test_a_rate_refusal_waits_then_plans_afresh_with_a_fresh_key(self):
+        D.note(self.home, "Too quick.", self.at(5))
+        self.computer.surface.refuse("rate")
+        self.computer.now = self.at(6)
+        field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.assertIn("wait", [step["step"] for step in self.computer.steps])
+        writes = self.fake.calls(kind="write")[-2:]
+        self.assertEqual([entry["outcome"] for entry in writes], ["refused", "done"])
+        self.assertNotEqual(writes[0]["retry_key"], writes[1]["retry_key"])
+        self.assertEqual(self.computer.said, [])
+        self.assertStoreHolds(self.home)
+
+    def test_a_size_refusal_splits_the_save_and_keeps_the_smaller_limit(self):
+        D.quiz(self.home, self.at(5))
+        D.chart(self.home, "graph", "a line", self.at(8))
+        self.computer.surface.refuse("too_large")
+        self.computer.now = self.at(9)
+        field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.assertIsNotNone(syncstate.read_link(self.home).get("call_limit"))
+        self.assertEqual(self.computer.said, [])
+        self.assertStoreHolds(self.home)
+
+    def test_a_full_store_on_a_computer_keeps_the_work_in_the_folder_and_says_so(self):
+        D.note(self.home, "Kept here.", self.at(5))
+        self.computer.surface.refuse("quota", times=5)
+        self.computer.now = self.at(6)
+        field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.assertTrue(last.get("unsaved"))
+        self.assertIn("saved in your Etta folder on this computer", self.computer.said_text())
+        self.assertIn("full", self.computer.said_text())
+        self.assertTrue(sync.status_brief(self.home)["unsaved"])
+        # Once the store has room, the next sitting saves it.
+        self.computer.surface.clear_faults()
+        self.computer.now = self.at(60)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertFalse(sync.status_brief(self.home)["unsaved"])
+        self.assertStoreHolds(self.home)
+
+    def test_a_full_store_in_a_chat_gives_a_sitting_file_that_brings_the_work_back(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        D.note(phone.home, "Studied on the bus.", self.at(65))
+        phone.surface.refuse("quota", times=5)
+        phone.now = self.at(66)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.assertIn("download this file now", phone.said_text())
+        offered = [step for step in phone.steps if step.get("file")]
+        self.assertEqual(len(offered), 1)
+        path = offered[0]["file"]
+        self.assertEqual(last.get("sitting_file"), path)
+        self.assertTrue(os.path.isfile(path))
+        self.assertTrue(os.path.basename(path).startswith("etta-sitting-"))
+        # The chat's sandbox is gone; the learner brings the file to the computer.
+        kept = os.path.join(self.tmp, os.path.basename(path))
+        shutil.copyfile(path, kept)
+        phone.surface.reset_sandbox(phone.home)
+        aside = syncstate.new_aside_dir(self.home, self.at(120))
+        replayaside.read_sitting_file(kept, aside, home=self.home)
+        self.computer.now = self.at(120)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertIn("Studied on the bus.", notes_of(self.home))
+        self.assertIn("Added to your record", self.computer.said_text())
+        self.assertNotIn("Your other device", self.computer.said_text())
+        self.assertEqual(syncstate.aside_dirs(self.home), [])
+        self.assertStoreHolds(self.home)
+
+    def test_a_folder_that_never_saved_gives_an_export_file_as_its_sitting_file(self):
+        fresh = D.new_learner(os.path.join(self.tmp, "Fresh"), "Cai", self.at(1))
+        D.link_new(fresh, self.fake.slug, "computer", self.at(1))
+        D.note(fresh, "Never saved anywhere.", self.at(2))
+        written = sync.sitting_file(fresh, now=self.at(3))
+        self.assertEqual(written["kind"], "export")
+        self.assertTrue(os.path.isfile(written["file"]))
+        self.assertTrue(written["path"].startswith("exports/"))
+        # A folder that saved gives the work since its last save only.
+        D.note(self.home, "Since the save.", self.at(4))
+        written = sync.sitting_file(self.home, now=self.at(5))
+        self.assertEqual(written["kind"], "sitting")
+        self.assertEqual(written["events"], 1)
+        self.assertEqual(os.listdir(syncstate.sync_dir(self.home)).count("aside"), 0)
+
+    def test_closing_marks_the_sitting_closed_even_with_nothing_to_save(self):
+        self.computer.now = self.at(30)
+        self.assertEqual(self.computer.closing()["step"], "ready")
+        head = head_of(self.fake, self.rec)
+        device = syncstate.read_link(self.home)["device"]
+        entry = [item for item in head["open"] if item["device"] == device][0]
+        self.assertEqual(entry["closed"], 1)
+
+
+# --- two devices ------------------------------------------------------------------------------------------
+
+class TwoDevices(FlowTest):
+
+    def loaded_phone(self, when=None):
+        phone = self.phone(when=when or self.at(60))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        return phone
+
+    def test_another_device_saving_first_sets_this_sitting_aside_and_replays_it_on_top(self):
+        phone = self.loaded_phone()
+        D.quiz(phone.home, self.at(62), cid="alg_001", tag="phone")
+        D.note(phone.home, "From the phone.", self.at(66))
+        # The computer saves first.
+        self.note_and_save(self.computer, "From the computer.", self.at(64))
+        phone.now = self.at(67)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        said = phone.said_text()
+        self.assertIn("Your other device saved some work since this one last saved", said)
+        self.assertIn("Added to your record", said)
+        self.assertEqual(sorted(notes_of(phone.home)), ["From the computer.", "From the phone."])
+        self.assertEqual(syncstate.aside_dirs(phone.home), [])
+        self.assertFalse(sync.status_brief(phone.home)["unsaved"])
+        self.assertEqual(syncstate.read_link(phone.home).get(sync.REPLAYS_FIELD), 1)
+        # The computer's next sitting loads the combined record.
+        self.computer.now = self.at(120)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        quizzes = [event for event in D.events(self.home) if event["type"] == "quiz_record"]
+        self.assertEqual(len(quizzes), 1)
+
+    def test_a_first_save_is_refused_whole_when_the_record_already_has_a_head(self):
+        twin = os.path.join(self.tmp, "Twin")
+        shutil.copytree(self.home, twin, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
+        D.link_new(twin, self.fake.slug, "laptop", self.at(30))
+        documents = dict((path, doc["version"]) for path, doc in self.fake.documents("etta/").items())
+        laptop = D.Tutor(self.fake, self.fake.surface("laptop"), home=twin, now=self.at(31))
+        self.assertEqual(laptop.next()["step"], "ready")
+        refused = self.fake.calls(surface="laptop", kind="write", outcome="refused")
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(dict((path, doc["version"]) for path, doc in self.fake.documents("etta/").items()), documents)
+        self.assertSameRecord(self.home, twin)
+
+    def test_a_change_on_one_side_only_is_merged_without_a_replay(self):
+        phone = self.loaded_phone()
+        D.chart(self.home, "only-here", "drawn on the computer", self.at(61))
+        field, last = self.computer.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        D.note(phone.home, "Only on the phone.", self.at(62))
+        phone.now = self.at(63)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.assertNotIn("Your other device", phone.said_text())
+        self.assertEqual(syncstate.read_link(phone.home).get(sync.REPLAYS_FIELD), None)
+        self.assertIn("charts/only-here.svg", carried(phone.home))
+        self.computer.now = self.at(90)
+        self.computer.start()
+        self.assertSameRecord(self.home, phone.home)
+        self.assertIn("Only on the phone.", notes_of(self.home))
+
+    def test_the_presence_question_is_asked_only_within_thirty_minutes_of_an_open_sitting(self):
+        self.note_and_save(self.computer, "Saved at ten past.", self.at(10))
+        soon = self.phone("soon", when=self.at(10 + C.PRESENCE_WINDOW_MINUTES - 1))
+        soon.start(slug=self.fake.slug, root=os.path.join(self.tmp, "soon"))
+        self.assertIn(sync.PRESENCE_QUESTION, soon.said)
+        late = self.phone("late", when=self.at(10 + C.PRESENCE_WINDOW_MINUTES + 1))
+        late.start(slug=self.fake.slug, root=os.path.join(self.tmp, "late"))
+        self.assertNotIn(sync.PRESENCE_QUESTION, late.said)
+        self.computer.now = self.at(12)
+        self.assertEqual(self.computer.closing()["step"], "ready")
+        closed = self.phone("closed", when=self.at(13))
+        closed.start(slug=self.fake.slug, root=os.path.join(self.tmp, "closed"))
+        self.assertNotIn(sync.PRESENCE_QUESTION, closed.said)
+
+    def test_a_chat_asks_which_learner_when_the_page_keeps_two(self):
+        ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
+        D.link_new(ben, self.fake.slug, "computer", self.at(2))
+        D.Tutor(self.fake, self.fake.default, home=ben, now=self.at(3)).next()
+        D.note(ben, "Ben's own note.", self.at(4))
+        D.Tutor(self.fake, self.fake.default, home=ben, now=self.at(5)).next()
+        phone = self.phone()
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertEqual(len(phone.asked), 1)
+        self.assertEqual([item["name"] for item in phone.asked[0]["learners"]], ["Ada", "Ben"])
+        self.assertIn("Which one are you?", phone.asked[0]["text"])
+        self.assertSameRecord(self.home, phone.home)
+        sibling = D.Tutor(self.fake, phone.surface, kind="chat", now=self.at(70), choose="Ben")
+        self.assertEqual(sibling.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertSameRecord(ben, sibling.home)
+        self.assertEqual(notes_of(sibling.home), ["Ben's own note."])
+        found = sorted(os.listdir(os.path.join(self.sandbox, syncstate.RECORDS_DIR)))
+        self.assertEqual(found, sorted([self.rec, syncstate.read_link(ben)["rec"]]))
+        # Both working copies are Etta homes the engine can open.
+        for home in (phone.home, sibling.home):
+            self.assertTrue(store.is_home(home))
+
+    def test_a_folder_on_a_surface_without_the_tools_records_locally_and_saves_next_sitting(self):
+        # No sync calls at all: the learner studies and the folder records as usual.
+        D.quiz(self.home, self.at(30))
+        D.note(self.home, "Written without the tools.", self.at(35))
+        self.assertTrue(sync.status_brief(self.home)["unsaved"])
+        self.computer.now = self.at(60 * 24 * 3)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertFalse(sync.status_brief(self.home)["unsaved"])
+        self.assertStoreHolds(self.home)
+
+    def test_a_folder_without_the_tools_replays_its_work_when_another_device_saved_meanwhile(self):
+        phone = self.loaded_phone()
+        D.note(self.home, "Offline on the computer.", self.at(61))
+        self.note_and_save(phone, "Saved from the phone.", self.at(62))
+        self.computer.now = self.at(60 * 24 * 2)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertIn("Your other device saved some work since this one last saved", self.computer.said_text())
+        self.assertEqual(sorted(notes_of(self.home)), ["Offline on the computer.", "Saved from the phone."])
+        self.assertFalse(sync.status_brief(self.home)["unsaved"])
+        phone.now = self.at(60 * 24 * 2 + 10)
+        phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)
+        self.assertSameRecord(self.home, phone.home)
+
+
+# --- damage, a reset sandbox, and folders that are not linked ----------------------------------------------
+
+class Damage(FlowTest):
+
+    def damage(self, key):
+        head = head_of(self.fake, self.rec)
+        path = syncids.slot_path(self.rec, head["parts"][key]["slots"][0][0])
+        found = self.fake.document(path)
+        data = dict(found["data"])
+        data["blob"] = ("A" if data["blob"][0] != "A" else "B") + data["blob"][1:]
+        self.fake.put_document(path, data, version=found["version"])
+
+    def test_a_damaged_core_falls_back_to_the_newest_kept_core(self):
+        self.note_and_save(self.computer, "Day one.", self.at(5))
+        self.note_and_save(self.computer, "Day two.", self.at(5, days=1))
+        self.damage(partkeys.CORE)
+        phone = self.phone(when=self.at(10, days=1))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertIn("didn't pass its check", phone.said_text())
+        self.assertEqual(notes_of(phone.home), ["Day one.", "Day two."])
+        self.assertEqual(store.load(phone.home)["learner"]["name"], "Ada")
+
+    def test_a_damaged_part_is_not_held_and_left_untouched_by_saves(self):
+        D.chart(self.home, "kept", "a chart", self.at(3))
+        self.note_and_save(self.computer, "With a chart.", self.at(5))
+        self.damage(partkeys.CHARTS)
+        entry = head_of(self.fake, self.rec)["parts"][partkeys.CHARTS]
+        phone = self.phone(when=self.at(60))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertIn("One part of your saved record didn't pass its check", phone.said_text())
+        self.assertIn(partkeys.CHARTS, syncstate.read_base(phone.home)["not_held"])
+        self.assertNotIn("charts/kept.svg", carried(phone.home))
+        self.note_and_save(phone, "Saved from the phone.", self.at(70))
+        self.assertEqual(head_of(self.fake, self.rec)["parts"][partkeys.CHARTS], entry)
+
+
+class SandboxReset(FlowTest):
+
+    def test_a_reset_sandbox_mid_save_reloads_and_leaves_the_store_undamaged(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        documents = dict((path, doc["version"]) for path, doc in self.fake.documents("etta/").items())
+        D.note(phone.home, "Lost with the sandbox.", self.at(65))
+        field = sync.reply_field(phone.home, recorded=True, now=self.at(66))
+        phone.surface.reset_sandbox(phone.home)
+        with self.assertRaises(EttaError) as caught:
+            phone.follow(dict(field["step"]))
+        self.assertEqual(caught.exception.code, "E_NO_HOME")
+        self.assertIn("sync next --start", caught.exception.fix)
+        self.assertEqual(dict((path, doc["version"]) for path, doc in self.fake.documents("etta/").items()), documents)
+        phone.now = self.at(70)
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        self.assertNotIn("Lost with the sandbox.", notes_of(phone.home))
+        self.computer.now = self.at(80)
+        self.assertEqual(self.computer.start()["step"], "ready")
+
+class Joining(FlowTest):
+    """What `sync link` does with this piece: a whole load for the comparison, then the join's
+    replay and save (sync.begin_join_load, sync.join_details and sync.complete_join)."""
+
+    def test_a_folder_with_its_own_history_is_combined_with_the_record_and_saved(self):
+        twin = os.path.join(self.tmp, "Twin")
+        shutil.copytree(self.home, twin, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
+        D.note(twin, "Only in the old folder.", self.at(20))
+        self.note_and_save(self.computer, "Only in the record.", self.at(21))
+        laptop = D.Tutor(self.fake, self.fake.surface("laptop"), home=twin, now=self.at(30))
+        first = sync.begin_join_load(twin, self.fake.slug, self.rec, surface="code", now=self.at(30))
+        ready = laptop.follow(first)
+        self.assertEqual(ready["step"], "ready")
+        comparison = ready["join"]
+        self.assertEqual(comparison["case"], syncjoin.BOTH_HAVE_WORK)
+        self.assertIsNone(syncstate.read_link(twin))
+        details = sync.join_details(twin, label="laptop", now=self.at(31))
+        joined = syncjoin.join(twin, choice=syncjoin.COMBINE, incoming=syncload.record_dir(twin),
+                               head=details["sync"]["head"], now=self.at(31), details=details, keep_marker=True)
+        laptop.now = self.at(32)
+        self.assertEqual(laptop.follow(sync.complete_join(twin, joined, now=self.at(32), surface="code", cur=D.CUR))["step"],
+                         "ready")
+        self.assertEqual(syncstate.read_link(twin)["rec"], self.rec)
+        self.assertIsNone(syncstate.apply_pending(twin))
+        self.assertEqual(sorted(notes_of(twin)), ["Only in the old folder.", "Only in the record."])
+        self.assertFalse(sync.status_brief(twin)["unsaved"])
+        self.assertStoreHolds(twin)
+
+    def test_a_join_interrupted_before_it_was_recorded_is_finished_by_the_next_call(self):
+        twin = os.path.join(self.tmp, "Twin")
+        shutil.copytree(self.home, twin, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
+        D.note(twin, "Only in the old folder.", self.at(20))
+        self.note_and_save(self.computer, "Only in the record.", self.at(21))
+        laptop = D.Tutor(self.fake, self.fake.surface("laptop"), home=twin, now=self.at(30))
+        laptop.follow(sync.begin_join_load(twin, self.fake.slug, self.rec, surface="code", now=self.at(30)))
+        details = sync.join_details(twin, label="laptop", now=self.at(31))
+        syncjoin.join(twin, choice=syncjoin.COMBINE, incoming=syncload.record_dir(twin),
+                      head=details["sync"]["head"], now=self.at(31), details=details, keep_marker=True)
+        # The session ended before complete_join: the next `sync next` finishes the join first.
+        laptop.now = self.at(40)
+        self.assertEqual(laptop.next()["step"], "ready")
+        self.assertEqual(syncstate.read_link(twin)["rec"], self.rec)
+        self.assertEqual(sorted(notes_of(twin)), ["Only in the old folder.", "Only in the record."])
+        self.assertStoreHolds(twin)
+
+    def test_a_record_of_another_learner_is_refused_before_anything_is_read(self):
+        other = D.new_learner(os.path.join(self.tmp, "Other"), "Ben", self.at(40))
+        with self.assertRaises(EttaError) as caught:
+            sync.begin_join_load(other, self.fake.slug, self.rec, now=self.at(41))
+        self.assertEqual(caught.exception.code, syncpack.WRONG_RECORD)
+        self.assertFalse(os.path.exists(os.path.join(other, syncids.SYNC_DIR)))
+
+
+
+class NotLinked(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-syncflow-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.fake = FakeStore()
+        self.addCleanup(self.fake.close)
+        self.home = D.new_learner(os.path.join(self.tmp, "Etta"), "Ada", self.fake.now())
+
+    def test_a_folder_that_is_not_linked_is_never_touched(self):
+        D.note(self.home, "Folder only.", self.fake.now())
+        before = sorted(os.listdir(self.home))
+        for kwargs in ({}, {"check": True}, {"closing": True}, {"start": True}, {"wrote": "3"}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(EttaError) as caught:
+                    sync.next_step(home=self.home, now=self.fake.now(), **kwargs)
+                self.assertEqual(caught.exception.code, syncstate.NOT_LINKED)
+        self.assertIsNone(sync.reply_field(self.home, recorded=True))
+        self.assertIsNone(sync.status_brief(self.home))
+        self.assertEqual(sorted(os.listdir(self.home)), before)
+        self.assertFalse(os.path.exists(os.path.join(self.home, syncids.SYNC_DIR)))
+        self.assertEqual(self.fake.log, [])
+
+    def test_wrong_command_lines_are_refused_with_nothing_changed(self):
+        for kwargs in ({"start": True, "check": True}, {"saved": "f", "wrote": "2"}, {"cursor": "abc"},
+                       {"slug": "x"}, {"start": True, "surface": "phone", "home": self.home},
+                       {"start": True, "root": self.tmp}, {"start": True, "root": self.tmp, "slug": "s",
+                                                           "record": "not a record"}):
+            with self.subTest(kwargs=kwargs):
+                kwargs.setdefault("home", None)
+                with self.assertRaises(EttaError) as caught:
+                    sync.next_step(now=self.fake.now(), **kwargs)
+                self.assertEqual(caught.exception.code, "E_USAGE")
+                self.assertTrue(caught.exception.message.startswith("Wrong command line: "))
+
+    def test_a_missing_folder_says_how_to_load_the_record_again(self):
+        with self.assertRaises(EttaError) as caught:
+            sync.next_step(home=os.path.join(self.tmp, "gone"), now=self.fake.now())
+        self.assertEqual(caught.exception.code, "E_NO_HOME")
+        self.assertIn("reset", caught.exception.message)
+        self.assertIn("--root", caught.exception.fix)
+
+    def test_a_page_with_no_learners_is_ready_with_none_found(self):
+        tutor = D.Tutor(self.fake, self.fake.default, kind="chat")
+        ready = tutor.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))
+        self.assertEqual(ready["step"], "ready")
+        self.assertEqual(ready.get("found"), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

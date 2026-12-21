@@ -2,7 +2,7 @@
 
 Read this when a learner asks why something is locked, why a concept came back, why a pass did not complete a topic, or how long a sitting will take, or when you need to interpret a number. You never compute these yourself; this is so you can explain them truthfully. The values below mirror `scripts/ettalib/constants.py`, the single source, and a test checks that they agree.
 
-Contents: mastery · passing and completing · review schedule · unlocking · placed concepts and checks · the daily plan · mixed sheets and milestones · XP, levels, badges, streaks · forecasts and pace · study time
+Contents: mastery · passing and completing · review schedule · unlocking · placed concepts and checks · the daily plan · mixed sheets and milestones · XP, levels, badges, streaks · forecasts and pace · study time · work from two devices
 
 ## Mastery
 
@@ -124,3 +124,13 @@ Mention these when they change, briefly. They are seasoning.
 ## Study time
 
 There is no timer in a chat. Minutes are estimated from the gaps between engine calls on the same day, with long gaps capped (5 minutes normally, 12 after a lesson starts, 20 while a quiz sheet is out). Always say "about N minutes". After about 60 minutes in a day `break_suggested` turns true.
+
+## Work from two devices
+
+This applies only to a learner who keeps a shared record (`sync.md`). When two devices both studied and one saved first, the engine does not merge the two records: spaced repetition depends on the order of events. It replays the actions of the sitting that could not be saved, in their original order, on top of the newer record: each quiz with the same questions, the learner's answers and the tutor's judgements, and each lesson, note, setting and project review. Mastery, schedules and XP are then worked out from the combined order, as if the learner had done everything on one device, and XP is never granted twice.
+
+- Each replayed event is stamped at its original time, or 60 seconds after the newest event already in the record if that is later. When that would move it off its own day, it goes under today's date instead: a sitting from an earlier day counts under today, and the day streak does not get that earlier day back.
+- Anything already in the newer record is not replayed again. Placement, imports and rebuilds are never replayed. A quiz the engine would now refuse is named rather than carried: a mixed or milestone sheet whose reviews the other device already took, a test-out beyond the day's limit, or a question the other device already asked. The engine's words say what was and was not carried.
+- When both devices changed the same setting, the later change stands, and the words name it.
+- The question about another device still being in use comes only when that device saved within the last 30 minutes and did not close its sitting.
+- A new copy of the record gets back the record as it was last saved on each of the last 7 study days, as its backups.

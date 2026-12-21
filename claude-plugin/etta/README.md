@@ -7,7 +7,8 @@ Claude does the teaching. A bundled engine (plain Python, standard library only,
 ## What you need
 
 - Claude with code execution turned on (Cowork, Claude Code, or chat).
-- A folder on your own device for your record. In Cowork and chat, connect a folder to the session: the sandbox's own files do not last beyond the session. In Claude Code on your own computer an ordinary folder such as `~/Etta` works; Claude Code on the web, like any cloud session, runs in a sandbox that does not last, so treat it like chat. Etta keeps everything in an `Etta` folder there: your progress, a full history, daily backups, lesson notes, charts, project work, and `dashboard.html`. Without a folder Etta still teaches, but progress is kept only if you save the export file it offers.
+- A folder on your own device for your record. In Cowork and chat, connect a folder to the session: the sandbox's own files do not last beyond the session. In Claude Code on your own computer an ordinary folder such as `~/Etta` works; Claude Code on the web, like any cloud session, runs in a sandbox that does not last, so treat it like chat. Etta keeps everything in an `Etta` folder there: your progress, a full history, daily backups, lesson notes, charts, project work, and `dashboard.html`. Without a folder or the shared record below, Etta still teaches, but progress is kept only if you save the export file it offers.
+- Or, the shared record: where Claude can use artifacts (for example a phone or web chat on claude.ai, or Claude Code), your record can live in a private page in your Claude account called "Etta learner record", so you can study on your phone, on the web and on a computer with one record. A computer folder can be kept in step with it, or you can use either on its own. Ask Etta about studying on another device to set it up.
 
 ## Installing
 
@@ -25,6 +26,8 @@ Steps marked *(unverified)* are how these products are expected to work but have
 ```
 
 Cowork does not read Claude Code's own folder (`~/.claude`), so installing Etta in Claude Code does not by itself make it appear in Cowork.
+
+If you use Etta in more than one place, update it everywhere: an older version cannot open a record saved by a newer one, nor read the newer export files (`.zip`).
 
 **claude.ai (chat).** Upload `etta-tutor.skill` where skills are managed: Customize > Skills, Add, Upload skill (or claude.ai/customize/skills/yours), then turn it on. This is the tutor on its own: the `/etta:` commands and the two helper agents come only with the plugin. Ask for Etta in plain words ("teach me calculus"), or type `/` and pick the skill. On Team and Enterprise plans a skill can also be shared or published to the organisation.
 
@@ -52,3 +55,5 @@ Just say what you want ("teach me calculus", "quiz me", "what should I study tod
 ## Your data
 
 Everything Etta stores is in your own folder, in plain files you can read, copy, back up or delete. Nothing is sent anywhere by the engine; it has no network code. During a session, the files Claude touches are processed like any other file you share with Claude.
+
+If you keep a shared record, Claude's own artifact tools also save a copy of those files in a private page in your Claude account. Only you can open it; please don't share or publish it. Deleting the page deletes that copy but not any folder on your computer. Artifact data is not part of Claude's data export, so Etta offers you a download of your whole record about once a month (`export`, a `.zip` file).

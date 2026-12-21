@@ -1252,7 +1252,7 @@ class Journey(unittest.TestCase):
     def day_10_export_import_rebuild(self):
         exported = self.etta("export")
         self.assertEqual((exported["path"], exported["dirty"]),
-                         ("exports/etta-export-%s.json" % day(10), ["exports/etta-export-%s.json" % day(10)]))
+                         ("exports/etta-export-%s.zip" % day(10), ["exports/etta-export-%s.zip" % day(10)]))
         bundle = os.path.join(self.home, exported["path"])
         state = self.state()
         carried = ("settings", "learner", "onboarding", "concepts", "xp", "streak", "projects")

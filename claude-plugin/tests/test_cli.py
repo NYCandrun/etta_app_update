@@ -888,7 +888,7 @@ class OtherCommands(CliCase):
         self.placed()
         self.sit("alg_001", "standard", standard_quiz("A"), 0)
         exported = self.etta("export", now=at(20))
-        self.assertEqual(exported["path"], "exports/etta-export-2026-12-21.json")
+        self.assertEqual(exported["path"], "exports/etta-export-2026-12-21.zip")
         bundle = os.path.join(self.home, exported["path"])
 
         self.assertIs(self.etta("import", bundle)["can_apply"], False)          # dry run on the old home

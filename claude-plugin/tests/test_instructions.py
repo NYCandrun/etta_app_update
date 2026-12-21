@@ -9,7 +9,10 @@ agree with the engine and with the decisions taken after review.
 - the decisions the instructions must reflect (a check comes alone rather than being
   skipped; a capstone test-out leaves later subjects' concepts for later; learner words
   for set name and set goal go in a file; the record goes where it lasts, whatever the
-  product is called; the quiz file holds the key).
+  product is called; the quiz file holds the key);
+- the shared record's notes (references/sync.md) explain every field and placeholder a
+  sync step prints and every sync error code, give the words the design asks for, name no
+  argument of Claude Code's own tools, and SKILL.md stays small while pointing to them.
 
 Standard library only.
 """
@@ -156,11 +159,14 @@ class ErrorCodes(unittest.TestCase):
     def test_codes_the_tutor_must_act_on_are_in_the_table(self):
         # The codes whose right response is not obvious from the fix alone, including those
         # added after review (E_BUSY, E_ANSWERS_IN, E_TESTOUT_LIMIT, E_TESTOUT_TOO_FAR,
-        # E_PENDING_CORRUPT, E_BAD_JUDGEMENT, E_STATE_UNRECOVERABLE, E_UNKNOWN_QUIZ).
+        # E_PENDING_CORRUPT, E_BAD_JUDGEMENT, E_STATE_UNRECOVERABLE, E_UNKNOWN_QUIZ), and the
+        # three shared record codes whose response is to stop or to read alone
+        # (E_SYNC_WRONG_RECORD, E_SYNC_NEWER_FORMAT, E_SYNC_TOO_LARGE).
         table = read(os.path.join(SKILL_DIR, "SKILL.md")).split("## When things go wrong", 1)[1]
         for code in ("E_BUSY", "E_ANSWERS_IN", "E_TESTOUT_LIMIT", "E_TESTOUT_TOO_FAR", "E_PENDING_CORRUPT",
                      "E_BAD_JUDGEMENT", "E_STATE_UNRECOVERABLE", "E_UNKNOWN_QUIZ",
-                     "E_STALE_QUIZ", "E_USAGE", "E_LOCKED", "E_QUIZ_PENDING", "E_INTERNAL"):
+                     "E_STALE_QUIZ", "E_USAGE", "E_LOCKED", "E_QUIZ_PENDING", "E_INTERNAL",
+                     "E_SYNC_WRONG_RECORD", "E_SYNC_NEWER_FORMAT", "E_SYNC_TOO_LARGE"):
             self.assertIn(code, self.ENGINE_CODES)
             self.assertRegex(table, r"\|[^\n]*`%s`[^\n]*\|" % code, "%s is not in SKILL.md's table" % code)
 
@@ -309,6 +315,127 @@ class Decisions(unittest.TestCase):
         for rel, text in docs().items():
             for word in ("desktop app", "Astrolabe", "import-etta", "import-astrolabe", "Tauri"):
                 self.assertNotIn(word, text, rel)
+
+
+class SharedRecord(unittest.TestCase):
+    """The tutor's notes on the shared record (references/sync.md and SKILL.md) agree with
+    what the sync commands print and with the words the design asks for (SYNC.md, section 6)."""
+
+    SLUG = "5f0c2a1e-0000-4000-8000-00000000e77a"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sync = read(os.path.join(SKILL_DIR, "references", "sync.md"))
+        cls.skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
+        cls.engine = read(os.path.join(SKILL_DIR, "references", "engine.md"))
+        cls.storage = read(os.path.join(SKILL_DIR, "references", "storage.md"))
+
+    def steps(self):
+        """One step of each kind, as `sync next` prints it for Claude Code (the fullest form)."""
+        from ettalib import syncsteps
+        documents = [{"path": "etta/rec1/p/head", "from_file": os.path.abspath(os.sep + "head.json"),
+                      "expect_version": 3, "sha256": "0" * 64},
+                     {"path": "etta/rec1/p/a1", "from_file": os.path.abspath(os.sep + "a1.json"),
+                      "expect_version": syncsteps.NEW, "sha256": "1" * 64}]
+        return [syncsteps.list_step(self.SLUG, "etta", cursor="next-page"),
+                syncsteps.query_step(self.SLUG, "etta/rec1/p", [["k", "==", "a1"]]),
+                syncsteps.get_step(self.SLUG, "etta/rec1/p/head"),
+                syncsteps.write_step(self.SLUG, documents),
+                syncsteps.wait_step(),
+                syncsteps.say_step("Some words."),
+                syncsteps.ready_step()]
+
+    def test_skill_points_to_the_notes_and_stays_small(self):
+        # SKILL.md is read at the start of every sitting: the shared record added about 1.2 KB
+        # to it, and the rest lives in references/sync.md.
+        self.assertIn("`references/sync.md`", self.skill)
+        self.assertLess(len(self.skill.split("\n")), 500)
+        self.assertLessEqual(len(self.skill.encode("utf-8")), 32000)
+
+    def test_the_shared_record_is_raised_only_when_the_learner_asks(self):
+        for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync)):
+            self.assertTrue(re.search(r"only (if|when) the learner asks", text),
+                            "%s does not say to raise the shared record only when the learner asks" % name)
+
+    def test_every_field_a_step_prints_is_explained(self):
+        missing = set()
+        for step in self.steps():
+            for field in step:
+                if field != "step" and "`%s`" % field not in self.sync:
+                    missing.add(field)
+            self.assertIn("**`%s`**" % step["step"], self.sync)
+        self.assertEqual(sorted(missing), [])
+
+    def test_every_placeholder_a_step_prints_is_explained(self):
+        from ettalib import syncsteps
+        missing = set()
+        for step in self.steps():
+            for field in ("then", "if_more", "if_nothing", "if_refused", "if_no_reply"):
+                for placeholder in re.findall(r"<[^<>]+>", step.get(field, "")):
+                    words = placeholder.split(" for ")[0] if "the version" in placeholder else placeholder
+                    if words.rstrip(">") not in self.sync:
+                        missing.add(placeholder)
+        self.assertEqual(sorted(missing), [])
+        for command in (syncsteps.IF_NOTHING_SAVED, syncsteps.IF_NO_REPLY):
+            self.assertNotIn("<", command)
+
+    def test_no_argument_of_claude_codes_own_tools_is_named(self):
+        # In a chat the step leaves out Claude Code's tool and its arguments, and the notes
+        # describe each operation in words that fit any tool.
+        for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync)):
+            for word in ("ifVersion", "idempotencyKey", "as_file", "file_path"):
+                self.assertNotIn(word, text, name)
+
+    def test_every_sync_error_code_is_explained(self):
+        codes = set()
+        for path in glob.glob(os.path.join(_paths.SCRIPTS_DIR, "**", "*.py"), recursive=True):
+            codes.update(re.findall(r"[\"'](E_SYNC_[A-Z_]+)[\"']", read(path)))
+        self.assertIn("E_SYNC_WRONG_RECORD", codes)
+        self.assertEqual(sorted(code for code in codes if "`%s`" % code not in self.sync), [])
+
+    def test_the_words_the_design_asks_for_are_given(self):
+        for words in (
+                "Have you used Etta before, on any device?",
+                "Do you have your Etta record link? It's the page called 'Etta learner record' in your artifacts.",
+                "Have you used Etta on another device or in a Claude chat?",
+                "Today's work is saved on this computer; it will join your shared record next time you study "
+                "in Claude Code.",
+                "This chat's workspace was reset. Your record is safe up to",
+                "Your record was last saved by a newer version of Etta than the one in this chat",
+                "This folder belongs to a different learner's record, so I haven't touched either.",
+                "Are you still in the middle of a session on your other device?",
+                "Please keep that page private: don't share or publish it.",
+                "Loading your record"):
+            self.assertIn(words, self.sync)
+
+    def test_the_page_is_never_shared_and_a_whole_copy_is_offered_monthly(self):
+        self.assertIn("Never share or publish the record's page", self.sync)
+        section = self.sync.split("## The monthly copy", 1)[1].split("\n## ", 1)[0]
+        for words in ("`ETTA export`", "`ETTA sync status`", "`last_whole_export`", "`offer_due`"):
+            self.assertIn(words, section)
+
+    def test_saving_gives_the_result_first_and_says_nothing_when_it_works(self):
+        for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync)):
+            self.assertTrue(re.search(r"(?i)give the (learner the )?result first|first give the (learner the )?result",
+                                      text), "%s does not say to give the result first" % name)
+            self.assertTrue(re.search(r"(?i)say nothing (about saving )?when (saving|it) works", text),
+                            "%s does not say to stay silent when saving works" % name)
+
+    def test_exports_are_zip_files(self):
+        # Since export version 4 an export is a zip; a .json export is only an older one.
+        self.assertIn("`exports/etta-export-<date>.zip`", self.storage)
+        for rel, text in docs().items():
+            for line in text.split("\n"):
+                if "etta-export-<date>.json" in line:
+                    self.assertIn("earlier version", line, rel)
+
+    def test_the_replay_rules_use_the_engines_numbers(self):
+        import ettalib.constants as C
+        section = self.engine.split("## Work from two devices", 1)[1]
+        self.assertIn("%d seconds after the newest event" % C.REPLAY_GAP_SECONDS, section)
+        self.assertIn("within the last %d minutes" % C.PRESENCE_WINDOW_MINUTES, section)
+        self.assertIn("the last %d study days" % C.KEPT_CORES, section)
+        self.assertIn("the later change stands", section)
 
 
 class PlainEnglish(unittest.TestCase):
