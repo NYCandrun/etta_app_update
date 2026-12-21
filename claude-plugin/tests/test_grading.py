@@ -79,9 +79,24 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(mathq.evaluate("sqrt(16)"), 4.0)
         self.assertEqual(mathq.evaluate("e"), math.e)
 
-    def test_unary_minus_binds_tighter_than_power(self):
-        # The app's quirk, kept on purpose: -2^2 is (-2)^2.
-        self.assertEqual(mathq.evaluate("-2^2"), 4.0)
+    def test_a_power_is_worked_out_before_a_leading_minus(self):
+        # Standard notation: -2^2 is -(2^2). The prototype app read it as (-2)^2, which graded
+        # a learner's "-2^2" as 4: the very slip an algebra course has to catch.
+        self.assertEqual(mathq.evaluate("-2^2"), -4.0)
+        self.assertEqual(mathq.evaluate("(-2)^2"), 4.0)
+        self.assertEqual(mathq.evaluate("-2^2+1"), -3.0)
+        self.assertEqual(mathq.evaluate("3-2^2"), -1.0)
+        self.assertEqual(mathq.evaluate("2^-2"), 0.25)
+        self.assertEqual(mathq.evaluate("-2^-2"), -0.25)
+        self.assertEqual(mathq.evaluate("2^-3^2"), 2.0 ** -9)
+        self.assertEqual(mathq.evaluate("--3^2"), 9.0)
+        self.assertEqual(mathq.evaluate("-(2)^2"), -4.0)
+        self.assertEqual(mathq.evaluate("2*-3^2"), -18.0)
+
+    def test_grading_follows_the_same_rule(self):
+        self.assertEqual(mathq.compare("-2^2", ["-4"]), "correct")
+        self.assertEqual(mathq.compare("-2^2", ["4"]), "incorrect")
+        self.assertEqual(mathq.compare("(-2)^2", ["4"]), "correct")
 
     def test_formatting_is_ignored(self):
         self.assertEqual(mathq.evaluate("x=4"), 4.0)

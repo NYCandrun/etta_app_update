@@ -13,8 +13,9 @@ what grading uses: it adds a third outcome, "uncertain", for answers the
 parser could not read and for texts that match only when case is ignored, so
 the tutor adjudicates them instead of the key deciding.
 
-This parser is deliberately separate from `plotexpr` (the chart grammar): here
-unary minus binds tighter than ^, so -2^2 is 4, exactly as in the app.
+This parser is separate from `plotexpr` (the chart grammar), but the two agree on
+the order of operations: a power is worked out before a leading minus, so -2^2
+is -(2^2) = -4, as in standard notation, and (-2)^2 is 4.
 """
 
 import math
@@ -95,8 +96,8 @@ class _Parser:
 
     expr   := term (('+' | '-') term)*
     term   := factor (('*' | '/') factor)*
-    factor := unary ('^' factor)?          right-associative power
-    unary  := '-' unary | atom             so -2^2 is (-2)^2
+    factor := '-' factor | power           a leading minus applies after the power: -2^2 is -4
+    power  := atom ('^' factor)?           right-associative; the exponent may be negative: 2^-2
     atom   := number | '(' expr ')' | 'sqrt' '(' expr ')'
     """
 
@@ -134,19 +135,19 @@ class _Parser:
         return total
 
     def factor(self):
-        base = self.unary()
+        if self.peek() == "-":
+            self.take()
+            value = self.factor()
+            return None if value is None else -value
+        return self.power()
+
+    def power(self):
+        base = self.atom()
         if base is None or self.peek() != "^":
             return base
         self.take()
         exponent = self.factor()
         return None if exponent is None else _power(base, exponent)
-
-    def unary(self):
-        if self.peek() == "-":
-            self.take()
-            value = self.unary()
-            return None if value is None else -value
-        return self.atom()
 
     def atom(self):
         token = self.take()
