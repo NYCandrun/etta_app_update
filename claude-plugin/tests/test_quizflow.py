@@ -2,6 +2,11 @@
 
 Recording is in test_quizflow_record.py, amending in test_quizflow_amend.py, and
 the part 2 additions (sheets, checks, figures, the gate) in test_quizflow_part2.py.
+
+The support fixture gives every multiple-choice question the same four options and the
+same right answer, so two quizzes on one concept whose prompts held the same numbers
+would look like one question reworded. A quiz written fresh after another on the same
+concept therefore carries a number of its own in its tag ("B 102", not "B").
 """
 
 import json
@@ -65,7 +70,7 @@ class NewQuiz(QuizCase):
 
     def test_quiz_id_never_repeats_a_recorded_quiz(self):
         first = self.sit(quiz=standard_quiz("A"))
-        second = self.new(kind="retry", quiz=choice_quiz("B", 4))   # same second, same concept
+        second = self.new(kind="retry", quiz=choice_quiz("B 102", 4))   # same second, same concept
         self.assertEqual(first["quiz_id"], "q-20261221-150000-alg_001")
         self.assertEqual(second["quiz_id"], "q-20261221-150000-alg_001-2")
 
@@ -119,13 +124,183 @@ class NewQuiz(QuizCase):
         shuffled = [dict(q, prompt=q["prompt"].upper()) for q in reversed(quiz)]
         self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=shuffled)
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
-        self.assertEqual(self.new(quiz=standard_quiz("B"))["n"], 10)   # fresh questions are fine
+        self.assertEqual(self.new(quiz=standard_quiz("B 102"))["n"], 10)   # fresh questions are fine
 
     def test_stale_check_survives_a_lost_quiz_record(self):
         quiz = standard_quiz("A")
         reply = self.sit(quiz=quiz)
         os.remove(os.path.join(self.home, "quizzes", "2026-12", reply["quiz_id"] + ".json"))
         self.assertEqual(self.new(quiz=quiz)["n"], 10)
+
+
+def plate(prompt):
+    """A rectangle's area from its perimeter (34) and diagonal (13): the sides are 5 and 12."""
+    return dict(fib(prompt), blanks=["60"])
+
+
+def smallest_set(number):
+    return dict(mc("What is the smallest of these sets that contains %s?" % number), options=[
+        {"id": "a", "text": "the natural numbers", "isCorrect": False},
+        {"id": "b", "text": "the integers", "isCorrect": True},
+        {"id": "c", "text": "the rational numbers", "isCorrect": False},
+        {"id": "d", "text": "the real numbers", "isCorrect": False}])
+
+
+def prime_choice(prompt):
+    return dict(mc(prompt), options=[{"id": "a", "text": "4", "isCorrect": False},
+                                     {"id": "b", "text": "7", "isCorrect": True},
+                                     {"id": "c", "text": "9", "isCorrect": False},
+                                     {"id": "d", "text": "15", "isCorrect": False}])
+
+
+class FreshQuestions(QuizCase):
+    """A question the learner has seen answered is refused, word for word or reworded, from
+    any of the last few quizzes on the concept, not only the last one."""
+
+    def test_a_question_from_the_third_last_quiz_is_refused(self):
+        first = standard_quiz("A")
+        self.sit(quiz=first, wrong=("q9", "q10"))
+        self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q1",), now=later(days=1))
+        self.sit(kind="review", quiz=choice_quiz("W 123", 5), wrong=("q1",), now=later(days=2))
+        reused = standard_quiz("B 102")
+        reused[2] = first[2]
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reused, now=later(days=3))
+        self.assertEqual(error.message, "q3 repeats a question word for word from the Real Number System "
+                                        "quiz of 2026-12-21.")
+        self.assertEqual(len(self.row()["quiz_ids"]), 3)
+        self.assertEqual(self.new(quiz=standard_quiz("B 102"), now=later(days=3))["n"], 10)
+
+    def test_a_reworded_copy_with_the_same_numbers_and_answer_is_refused(self):
+        first = standard_quiz("A")
+        first[5] = plate("A rectangular plate has a perimeter of 34 cm and a diagonal of 13 cm. "
+                         "What is its area in square centimetres?")
+        self.sit(quiz=first)
+        reworded = standard_quiz("B 102")
+        reworded[5] = plate("A metal sheet is cut as a rectangle whose diagonal measures 13 cm and whose "
+                            "perimeter is 34 cm. Find its area in square centimetres.")
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reworded, now=later(days=6))
+        self.assertEqual(error.message, "q6 copies a question from the Real Number System quiz of 2026-12-21 "
+                                        "under new wording (same numbers or options, same answer): write a "
+                                        "new problem, not new wording.")
+
+    def test_the_same_options_and_answer_under_a_new_prompt_are_refused(self):
+        first = standard_quiz("A")
+        first[0] = prime_choice("Which of these numbers is prime?")
+        self.sit(quiz=first)
+        again = standard_quiz("B 102")
+        again[0] = prime_choice("Pick the number that has exactly two factors.")
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=again, now=later(days=6))
+        self.assertTrue(error.message.startswith("q1 copies a question from the Real Number System quiz"),
+                        error.message)
+
+    def test_the_same_word_options_over_a_new_number_are_a_new_question(self):
+        first = standard_quiz("A")
+        first[0] = smallest_set("-3")
+        self.sit(quiz=first)
+        again = standard_quiz("B 102")
+        again[0] = smallest_set("-8")
+        self.assertEqual(self.new(quiz=again, now=later(days=6))["n"], 10)
+
+    def test_a_row_saved_before_quiz_ids_were_kept_still_checks_its_last_quiz(self):
+        quiz = standard_quiz("A")
+        self.sit(quiz=quiz)
+        row = store.row(self.state, FIRST)
+        del row["quiz_ids"]
+        store.set_row(self.state, FIRST, row)
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=quiz, now=later(days=6))
+        reply = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=6))
+        self.assertEqual(self.row()["quiz_ids"], [reply["quiz_id"], "q-20261221-150000-alg_001"],
+                         "the list starts from the last quiz the row remembers")
+
+
+class HowToAnswer(QuizCase):
+    """quiz new says how to answer, from the question types alone: it never hints at a key."""
+
+    def test_the_same_types_give_the_same_words_whatever_the_keys(self):
+        # The right option is b and the blank "4" in one quiz, option c and "46" in the other.
+        one = [mc("A choose 1"), dict(fib("A fill 2"), blanks=["4"]), mc("A apply 3", transfer=True)]
+        other = [dict(mc("B choose 1"), options=[dict(option, isCorrect=option["id"] == "c")
+                                                 for option in mc("B choose 1")["options"]]),
+                 dict(fib("B fill 2"), blanks=["46"]), mc("B apply 3", transfer=True)]
+        said = self.new(quiz=one + [mc("A item %d" % n) for n in range(4, 11)])["say"]
+        quizflow.discard(self.home, self.state, START)
+        again = self.new(quiz=other + [mc("B item %d" % n) for n in range(4, 11)])["say"]
+        self.assertEqual(said, again)
+        self.assertFalse(any(ch.isdigit() for ch in said), said)
+        self.assertEqual(said, quizflow.how_to_answer({"multiple_choice", "fill_in_blank"}))
+
+    def test_a_written_question_changes_the_words(self):
+        with_free = quizflow.how_to_answer({"multiple_choice", "fill_in_blank", "free_response"})
+        self.assertEqual(with_free,
+                         "Answer all of them in one reply, numbered to match the questions: the letter for a "
+                         "multiple-choice question, a number for a fill-in, your working for a written answer. "
+                         "Working on paper is welcome, and a photo of it is fine. You may leave a question "
+                         "blank, but a blank counts as wrong.")
+        self.assertNotEqual(with_free, quizflow.how_to_answer({"multiple_choice", "fill_in_blank"}))
+        self.assertEqual(self.new()["say"], with_free)
+
+    def test_one_question_at_a_time_asks_for_one_answer_per_reply(self):
+        said = quizflow.how_to_answer({"multiple_choice"}, "one")
+        self.assertTrue(said.startswith("Answer one question per reply"), said)
+
+
+class SaveAnswers(QuizCase):
+    """quiz save keeps the answers given so far when the learner stops partway."""
+
+    def setUp(self):
+        super().setUp()
+        self.started = self.new(kind="standard", quiz=standard_quiz())
+
+    def test_saved_answers_show_in_the_status_without_the_key(self):
+        reply = quizflow.save(self.home, self.state, {"answers": {"q1": "b", "q6": "12"}}, START)
+        self.assertEqual(reply["saved"], ["q1", "q6"])
+        self.assertEqual(reply["answered"], ["q1", "q6"])
+        self.assertEqual(len(reply["missing"]), 8)
+        self.assertDirtyExists(reply)
+        status = quizflow.status(self.home, self.state, later(minutes=5))
+        self.assertEqual(status["phase"], "awaiting_answers")
+        self.assertEqual(status["answered"], ["q1", "q6"])
+        self.assertEqual(status["saved_answers"], {"q1": "b", "q6": "12"})
+        self.assertNoKey(status)
+        self.assertNotIn("verdict", json.dumps(status))
+        event = self.events("quiz_save")[0]
+        self.assertEqual(event["payload"], {"quiz_id": self.started["quiz_id"], "saved": ["q1", "q6"],
+                                            "answered": 2})
+        self.assertNotIn('"12"', self.history_text(), "the history never keeps the learner's words")
+
+    def test_submit_starts_from_the_saved_answers_and_the_file_replaces_them(self):
+        answers = answers_for(standard_quiz())["answers"]
+        first = {qid: answers[qid] for qid in ("q1", "q2", "q3", "q4", "q5")}
+        first["q1"] = "a"
+        quizflow.save(self.home, self.state, first, START)
+        quizflow.save(self.home, self.state, {"q2": "a"}, later(minutes=1))      # replaces the saved q2
+        rest = {qid: answers[qid] for qid in ("q6", "q7", "q8", "q9", "q10")}
+        rest["q2"] = "b"                                                        # the file wins
+        reply = self.submit(rest, now=later(minutes=2))
+        self.assertEqual([item["id"] for item in reply["to_verify"]], ["q1"])
+        self.assertEqual(reply["blank"], [])
+        recorded = self.record(judgements_for(standard_quiz()), now=later(minutes=3))
+        self.assertEqual(recorded["score"]["correct"], 9)
+        self.assertNotIn("saved_answers", store.read_pending(self.home) or {})
+
+    def test_saving_is_refused_once_the_answers_are_in(self):
+        self.submit(answers_for(standard_quiz()))
+        self.assertRaisesCode("E_ANSWERS_IN", quizflow.save, self.home, self.state, {"q1": "b"}, START)
+
+    def test_saving_does_not_extend_the_quiz_and_discard_still_drops_it(self):
+        quizflow.save(self.home, self.state, {"q1": "b"}, later(hours=40))
+        expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
+        self.assertRaisesCode("E_QUIZ_EXPIRED", quizflow.save, self.home, self.state, {"q2": "b"}, expired)
+        self.assertRaisesCode("E_QUIZ_EXPIRED", self.submit, answers_for(standard_quiz()), now=expired)
+        reply = quizflow.discard(self.home, self.state, expired)
+        self.assertEqual(reply["discarded"], self.started["quiz_id"])
+        self.assertFalse(self.exists("pending/quiz.json"))
+
+    def test_discard_after_a_save_drops_the_saved_answers_too(self):
+        quizflow.save(self.home, self.state, {"q1": "b"}, START)
+        quizflow.discard(self.home, self.state, START)
+        self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
+        self.assertEqual(self.new(quiz=standard_quiz())["n"], 10)
 
 
 class PendingQuiz(QuizCase):

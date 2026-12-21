@@ -273,7 +273,8 @@ class LearnerTextStaysOffTheCommandLine(unittest.TestCase):
         by_command = {}
         for command, action in self.arguments():
             by_command.setdefault(command, set()).update(action.option_strings)
-        for command, flag in (("note", "--file"), ("quiz submit", "--file"), ("quiz record", "--file"),
+        for command, flag in (("note", "--file"), ("quiz save", "--file"), ("quiz submit", "--file"),
+                              ("quiz record", "--file"),
                               ("quiz amend", "--file"), ("quiz new", "--file"), ("project record", "--file"),
                               ("lesson done", "--notes-file"), ("init", "--profile-file"), ("set", "--file"),
                               ("chart", "--file")):

@@ -1,12 +1,15 @@
 """Lesson bookkeeping and the tutor's notes about the learner.
 
 The tutor (Claude) teaches in chat; these functions record what happened:
-  start     the learner began a lesson on a concept
+  start     the learner began a lesson on a concept (a lesson the learner asked for
+            with `next` is then taken off the list of requests)
   done      the lesson finished: lesson XP (once per concept, and never for a
             concept already completed: "teach me again" earns nothing), the
             day streak, badges, how much re-explaining it took, and optionally
             a notes file the learner can keep (lessons/<domain>/<id>-<title>.md)
-  add_note  one short observation about the learner, kept for later briefs
+  add_note  one short observation about the learner, kept for later briefs, or
+            (preference=True) a preference the learner stated, kept apart so
+            that teaching notes never push it out
 
 Each function changes the state and saves it with one store.commit.
 """
@@ -23,16 +26,41 @@ ELLIPSIS = "\u2026"             # the single character "..."
 
 
 def start(home, state, cur, cid, now):
-    """Mark a lesson as begun. Refused (E_LOCKED) while the concept is locked."""
+    """Mark a lesson as begun. Refused (E_LOCKED) while the concept is locked.
+
+    The result carries "first_lesson": true while no concept has a finished lesson
+    (placement, test-outs and checks finish none), so the tutor knows to explain how a
+    lesson runs. A request for this lesson (`next`) is met, so it leaves the list.
+    """
     today = clock.today(state.get("settings"), now)
     meta = cur.meta(cid)
     _refuse_if_locked(state, cur, meta, today)
+    first = not any(isinstance(row, dict) and row.get("lesson_done")
+                    for row in (state.get("concepts") or {}).values())
     row = store.row(state, cid)
     if not row.get("lesson_started"):
         row["lesson_started"] = today.isoformat()
         store.set_row(state, cid, row)
+    drop_request(state, cid, "lesson")
     saved = store.commit(home, state, "lesson_start", {"concept": cid}, now)
-    return {"concept": {"id": cid, "title": meta["title"]}, "dirty": saved["dirty"]}
+    out = {"concept": {"id": cid, "title": meta["title"]}, "dirty": saved["dirty"]}
+    if first:
+        out["first_lesson"] = True
+    return out
+
+
+def drop_request(state, cid, kind):
+    """Take the learner's request for this lesson or test-out off the list once it is met.
+    Changes `state` only; returns True when there was one."""
+    requests = state.get("requests")
+    if not isinstance(requests, list):
+        return False
+    kept = [item for item in requests
+            if not (isinstance(item, dict) and item.get("id") == cid and item.get("kind") == kind)]
+    if len(kept) == len(requests):
+        return False
+    state["requests"] = kept
+    return True
 
 
 def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
@@ -106,20 +134,50 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     return out
 
 
-def add_note(home, state, text, now):
-    """Keep one observation about the learner (newest first, NOTES_KEPT at most)."""
-    text = clip(" ".join(str(text or "").split()), C.NOTE_MAX_CHARS)
+def add_note(home, state, text, now, preference=False):
+    """Keep one observation about the learner (newest first, NOTES_KEPT at most).
+
+    With `preference`, the text is something the learner asked for ("no more than three
+    questions at a time"): it is kept in learner["preferences"] (newest first,
+    PREFERENCES_KEPT at most), apart from the teaching notes, so that a run of notes
+    never pushes it out. Text longer than the limit (NOTE_MAX_CHARS, or
+    PREFERENCE_MAX_CHARS for a preference) is refused, never cut: a cut note can lose
+    the date or the next step it was written to keep.
+    """
+    text = " ".join(str(text or "").split())
     if not text:
         raise EttaError("E_EMPTY_NOTE", "The note has no text.",
                         "Put one plain sentence about the learner in the file and run note again.")
+    if preference:
+        _refuse_if_long(text, C.PREFERENCE_MAX_CHARS, "preference",
+                        "Shorten it to what the learner asked for, in their own words where you can, "
+                        "then run note --preference again.")
+        key, kept_at_most, event = "preferences", C.PREFERENCES_KEPT, "preference"
+    else:
+        _refuse_if_long(text, C.NOTE_MAX_CHARS, "note",
+                        "Shorten it, with any date or agreed next step first, or split it into two "
+                        "notes, then run note again.")
+        key, kept_at_most, event = "notes", C.NOTES_KEPT, "note"
     today_text = clock.today(state.get("settings"), now).isoformat()
     learner = state.setdefault("learner", {})
-    # Saying the same thing again moves the note to the top instead of repeating it.
-    kept = [note for note in learner.get("notes") or [] if note.get("text") != text]
-    note = {"date": today_text, "text": text}
-    learner["notes"] = ([note] + kept)[:C.NOTES_KEPT]
-    saved = store.commit(home, state, "note", {"text": text}, now)
-    return {"note": note, "notes": len(learner["notes"]), "dirty": saved["dirty"]}
+    # Saying the same thing again moves it to the top instead of repeating it.
+    earlier = [item for item in learner.get(key) or [] if isinstance(item, dict)]
+    kept = [item for item in earlier if item.get("text") != text]
+    entry = {"date": today_text, "text": text}
+    learner[key] = ([entry] + kept)[:kept_at_most]
+    dropped = ([entry] + kept)[kept_at_most:]
+    saved = store.commit(home, state, event, {"text": text}, now)
+    out = {event: entry, key: len(learner[key]), "dirty": saved["dirty"]}
+    if preference and dropped:
+        out["dropped"] = [item.get("text") for item in dropped]   # the oldest, now forgotten
+    return out
+
+
+def _refuse_if_long(text, limit, what, fix):
+    if len(text) > limit:
+        raise EttaError("E_NOTE_TOO_LONG",
+                        "The %s is %d characters; at most %d are kept. Nothing was saved."
+                        % (what, len(text), limit), fix)
 
 
 def clip(text, limit):

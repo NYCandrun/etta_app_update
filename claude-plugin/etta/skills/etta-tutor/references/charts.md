@@ -4,13 +4,13 @@ Use a chart in a lesson or explanation when seeing the shape does work that word
 
 ## Making one
 
-Write a spec file (JSON, one object), then:
+Write a spec file (JSON, one object) with the file-writing tool, then:
 
 ```
 ETTA chart --file <spec.json> --name <short-name>
 ```
 
-The engine draws a self-contained SVG into the learner's folder and returns `path` (`charts/<short-name>.svg`), a small `table` of sample values, and `warnings` when something was dropped, defaulted or simplified. Read the warnings: a dropped function means the picture is not what you meant. Tell the learner where the file is (or show it, if the host displays files), and include the table in your message, since images do not display everywhere. The same name overwrites, so give each chart its own `--name`. Without one, the title names the file, or `chart-<8 hex>.svg` when there is no usable title. `E_BAD_CHART` (with a fix) only when nothing can be drawn.
+The engine draws a self-contained SVG into the learner's folder and returns `path` (`charts/<short-name>.svg`), a small `table` of sample values, and `warnings` when something was dropped, defaulted or simplified. Read the warnings: a dropped function means the picture is not what you meant. Tell the learner where the file is, or, if the host can display files, send `charts/<short-name>.svg` from their folder as it is (never read it back or copy it), and include the table in your message, since images do not display everywhere. The same name overwrites, so give each chart its own `--name`. Without one, the title names the file, or `chart-<8 hex>.svg` when there is no usable title. `E_BAD_CHART` (with a fix) only when nothing can be drawn.
 
 ## Two forms
 

@@ -1,7 +1,8 @@
 """Tests for ettalib.curriculum: the API on a small curriculum written to a temporary
 folder (known shape, so exact answers), the rules `check` enforces, and properties
 of the shipped curriculum (its content is revised over time, so no counts and no
-titles are pinned here; see test_curriculum_build.py for the build tool)."""
+titles are pinned here, only a few error patterns that must not be lost; see
+test_curriculum_build.py for the build tool)."""
 
 import json
 import os
@@ -806,6 +807,15 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertTrue(record["learning_objectives"], cid)
             self.assertTrue(record["error_patterns"], cid)
             self.assertIn(record["tier"], (1, 2, 3, 4, 5))
+
+    def test_error_patterns_added_after_the_teaching_test_are_still_listed(self):
+        # Simulated learners made these mistakes and the tutor had no label to name them
+        # with. A rebuild from an older source must not quietly drop them again.
+        added = {"alg_001": "thinks_the_rationals_sit_inside_the_irrationals",
+                 "alg_032": "leaves_out_one_product_when_expanding_multi_term_brackets",
+                 "alg_049": "uses_b_instead_of_negative_b_in_the_numerator"}
+        for cid, label in added.items():
+            self.assertIn(label, self.cur.concept(cid)["error_patterns"], cid)
 
     def test_concept_opens_only_its_domain_file(self):
         cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))

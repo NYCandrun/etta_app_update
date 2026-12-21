@@ -9,7 +9,8 @@ agree with the engine and with the decisions taken after review.
 - the decisions the instructions must reflect (a check comes alone rather than being
   skipped; a capstone test-out leaves later subjects' concepts for later; learner words
   for set name and set goal go in a file; the record goes where it lasts, whatever the
-  product is called; the quiz file holds the key).
+  product is called; the quiz file holds the key);
+- the rules SKILL.md gained after the teaching test with simulated learners stay in it.
 
 Standard library only.
 """
@@ -116,6 +117,19 @@ class CommandsAndFlags(unittest.TestCase):
                 for flag in re.findall(r"(?<![\w-])(--[a-z][a-z-]*)", " ".join(rest)):
                     if flag not in allowed and flag not in ("--home", "--now"):
                         wrong.append("%s: `%s` - %s does not take %s" % (rel, span, command, flag))
+        self.assertEqual(wrong, [])
+
+    def test_every_etta_span_names_a_command_the_engine_has(self):
+        # The check above skips a span whose first word is not a command, so a span such as
+        # `ETTA mistakes` would pass unnoticed before the engine had that command. A span
+        # written with ETTA in front must name a real command (or a placeholder in <>).
+        tree = parser_tree()
+        wrong = []
+        for rel, text in docs().items():
+            for span in code_spans(text):
+                words = span.split()
+                if len(words) > 1 and words[0] == "ETTA" and words[1] not in tree and not words[1].startswith("<"):
+                    wrong.append("%s: `%s`" % (rel, span))
         self.assertEqual(wrong, [])
 
     def test_never_tells_the_tutor_to_pass_now(self):
@@ -309,6 +323,52 @@ class Decisions(unittest.TestCase):
         for rel, text in docs().items():
             for word in ("desktop app", "Astrolabe", "import-etta", "import-astrolabe", "Tauri"):
                 self.assertNotIn(word, text, rel)
+
+
+def skill_section(heading):
+    """The text of one SKILL.md section, up to the next heading of the same or a higher
+    level, with its whitespace collapsed so a rewrapped line still matches."""
+    text = read(os.path.join(SKILL_DIR, "SKILL.md"))
+    marker = "\n" + heading + "\n"
+    if marker not in text:
+        raise AssertionError("SKILL.md has no section headed %r" % heading)
+    body = text.split(marker, 1)[1]
+    level = len(heading.split(" ", 1)[0])
+    end = re.search(r"\n#{1,%d} " % level, body)
+    if end:
+        body = body[:end.start()]
+    return " ".join(body.split())
+
+
+class RulesAddedAfterTheTeachingTest(unittest.TestCase):
+    """Rules SKILL.md gained after the test with simulated learners, so a later edit cannot
+    drop them: each engine command in a call of its own, a host's refusal of one call is not
+    a broken engine, no teaching or example answers beside an open quiz, every quiz review
+    asks which answers were guesses, honesty about the conversation itself, every direct
+    question answered, and a ten-question sheet is one message, not two."""
+
+    def test_each_engine_command_runs_in_a_call_of_its_own(self):
+        self.assertIn("in a call of its own", skill_section("## Running the engine"))
+
+    def test_a_refusal_from_the_host_is_not_a_broken_engine(self):
+        self.assertIn("A refusal from the host", skill_section("## When things go wrong"))
+
+    def test_the_tutor_is_honest_about_the_conversation_and_answers_every_question(self):
+        voice = skill_section("## Voice")
+        self.assertIn("what was said in this conversation", voice)
+        self.assertIn("Answer every direct question", voice)
+
+    def test_nothing_is_taught_or_hinted_beside_an_open_quiz(self):
+        rules = skill_section("## Ground rules, and why")
+        self.assertIn("no example answers", rules)
+        self.assertIn("no teaching beside the sheet", rules)
+
+    def test_every_quiz_review_asks_which_answers_were_guesses(self):
+        self.assertIn("Any of those a guess?", skill_section("### The quiz protocol"))
+
+    def test_a_ten_question_sheet_is_not_split_into_two_messages(self):
+        for rel, text in docs().items():
+            self.assertNotIn("two messages of five", " ".join(text.split()), rel)
 
 
 class PlainEnglish(unittest.TestCase):

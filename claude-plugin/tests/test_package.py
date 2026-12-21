@@ -6,6 +6,7 @@ byte-identical, that the build refuses a broken plugin (and then writes nothing)
 and that the engine runs from an unpacked, read-only etta.plugin: doctor, then a
 first session against a throwaway learner folder, leaving the unpacked plugin
 exactly as it was (compared file by file, since read-only bits do not stop root).
+Also checks that every slash command is for the learner to type, never run by the model.
 
 skill-creator's quick_validate.py is used when it is installed at the path
 package.py expects (or $ETTA_SKILL_VALIDATOR); otherwise the built-in check alone.
@@ -15,6 +16,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -382,6 +384,22 @@ class Refusals(unittest.TestCase):
     def test_curriculum_data_missing(self):
         shutil.rmtree(os.path.join(self.skill, "data"))
         self.refused("missing")
+
+
+class CommandsAreOnlyForTheLearnerToType(unittest.TestCase):
+    """The slash commands are shortcuts the learner types. The tutor must not run one on its
+    own (it has the etta-tutor skill for that), so each says disable-model-invocation."""
+
+    def test_every_command_front_matter_turns_off_model_invocation(self):
+        folder = os.path.join(PLUGIN_DIR, "commands")
+        names = sorted(name for name in os.listdir(folder) if name.endswith(".md"))
+        self.assertTrue(names, "no commands found in %s" % folder)
+        for name in names:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                text = handle.read()
+            front = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+            self.assertIsNotNone(front, "%s has no front matter" % name)
+            self.assertIn("disable-model-invocation: true", front.group(1).split("\n"), name)
 
 
 if __name__ == "__main__":

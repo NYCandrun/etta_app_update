@@ -355,8 +355,16 @@ class HtmlTest(SmallCase):
                  "n_due_total": 1, "estimated_minutes": 21}
         self.assertEqual(dashboard._plan_sentence(plain), "1 review and 1 new concept, about 21 minutes.")
 
+    def test_plan_sentence_names_a_lesson_to_finish_and_no_new_concept_while_settling(self):
+        plan = {"mode": "normal", "queue": [{"kind": "review"}, {"kind": "continue"}], "n_review": 1,
+                "n_new": 1, "n_due_total": 1, "estimated_minutes": 25, "consolidate": True}
+        self.assertEqual(dashboard._plan_sentence(plan), "1 review and 1 lesson to finish, about 25 minutes.")
+        self.assertIn("No new concept today", " ".join(dashboard._plan_notes(plan)))
+        two = dict(plan, queue=[{"kind": "continue"}, {"kind": "continue"}, {"kind": "testout"}], n_due_total=0)
+        self.assertEqual(dashboard._plan_sentence(two), "2 lessons to finish and 1 test-out, about 25 minutes.")
+
     def test_plan_words_for_every_item_kind(self):
-        for kind in ("review", "relearn", "check", "continue", "new"):
+        for kind in ("review", "relearn", "check", "continue", "new", "testout"):
             self.assertTrue(dashboard.PLAN_KIND_WORDS[kind][0].isupper(), kind)
         self.assertIn("Every concept is completed; these reviews keep it fresh",
                       dashboard._plan_sentence({"mode": "maintenance", "queue": [{"id": "x"}], "n_review": 1,
@@ -933,7 +941,8 @@ class SummaryTest(SmallCase):
         self.mixed_learner()
         out = self.summary()
         self.assertEqual(set(out), {"date", "counts", "domains", "target", "gamification", "forecast",
-                                    "patterns_to_watch"})
+                                    "patterns_to_watch", "patterns_more", "mistakes_total"})
+        self.assertEqual((out["patterns_more"], out["mistakes_total"]), (0, 2))
         self.assertEqual(out["date"], day(0))
         self.assertEqual(out["counts"], session.counts(self.state, self.cur, TODAY))
         self.assertEqual(out["counts"]["completed"], 4)
@@ -951,6 +960,7 @@ class SummaryTest(SmallCase):
 
     def test_target_counts_the_path_not_just_the_domain(self):
         self.mixed_learner()
+        self.state["settings"]["route"] = "direct"
         target = self.summary()["target"]
         path = self.cur.closure("precalculus")
         self.assertEqual((target["domain"], target["display_name"]), ("precalculus", "Pre-Calculus"))
@@ -958,9 +968,31 @@ class SummaryTest(SmallCase):
         done = ("alg_001", "alg_002")
         self.assertTrue(all(cid in path for cid in done))
         self.assertEqual((target["completed"], target["held"]), (2, 2))
+        earlier = len(path) - len(self.cur.domain_concepts("precalculus"))
+        self.assertEqual(target["description"], "Pre-Calculus and the %d earlier concepts it builds on" % earlier)
+
+    def test_on_the_full_route_the_path_is_every_subject_up_to_the_target(self):
+        self.mixed_learner()
+        self.state["settings"]["route"] = "full"
+        target = self.summary()["target"]
+        rank = self.cur.domain_rank("precalculus")
+        path = set(cid for cid in self.cur.ids() if self.cur.domain_rank(self.cur.domain(cid)) <= rank)
+        path |= set(self.cur.closure("precalculus"))
+        self.assertEqual(target["total"], len(path))
+        self.assertEqual(target["description"], "every subject up to and including Pre-Calculus")
+        self.assertEqual(target["completed"], 4)      # alg_003 and alg_009 are on this path too
+
+    def test_the_path_is_described_on_the_page(self):
+        self.mixed_learner()
+        self.state["settings"]["route"] = "direct"
+        _, page, text = self.generate()
+        description = self.summary()["target"]["description"]
+        self.assertIn("The path: %s." % description, visible(page))
+        self.assertIn("The path: %s." % description, text)
 
     def test_held_drops_when_a_review_is_long_overdue(self):
         self.mixed_learner()
+        self.state["settings"]["route"] = "direct"        # the path is what linear algebra builds on
         self.learner_target("linear_algebra")
         self.complete("alg_004", due=-2)
         self.assertEqual(self.summary()["target"]["held"], 3)
@@ -992,9 +1024,32 @@ class SummaryTest(SmallCase):
         # Most frequent first (spelling variants of one label count together), then most recently seen.
         self.assertEqual([(p["pattern"], p["count"], p["last_seen"]) for p in out],
                          [("sign error", 4, day(-1)), ("p3", 2, day(0)), ("units", 2, day(-2)),
-                          ("rare one", 1, day(0)), ("p4", 1, day(-3))])
+                          ("rare one", 1, day(0)), ("p4", 1, day(-3)), ("p5", 1, day(-4))])
         # The concepts are named in curriculum order.
         self.assertEqual(out[0]["concepts"], [self.title(cid) for cid in ("alg_001", "alg_002", "alg_003")])
+
+    def test_eight_patterns_are_shown_with_their_newest_note_and_the_rest_are_counted(self):
+        labels = ["pattern %d" % n for n in range(10)]
+        self.update_row("alg_003", mistakes=[
+            {"date": day(-n), "q": "q", "a": "a", "correct": "c", "pattern": label,
+             "note": "what went wrong in %s" % label, "count": 2 if n == 0 else 1}
+            for n, label in enumerate(labels)])
+        self.update_row("alg_002", mistakes=[{"date": day(-20), "q": "q", "a": "a", "correct": "c",
+                                              "pattern": "pattern 1", "note": "an older note"}])
+        out = self.summary()
+        shown = out["patterns_to_watch"]
+        self.assertEqual(len(shown), dashboard.PATTERNS_SHOWN)
+        self.assertEqual(dashboard.PATTERNS_SHOWN, 8)
+        self.assertTrue(all(entry["note"] for entry in shown))
+        by_label = {entry["pattern"]: entry for entry in shown}
+        self.assertEqual(by_label["pattern 1"]["note"], "what went wrong in pattern 1")    # the newest one
+        self.assertEqual(out["patterns_more"], 2)
+        self.assertEqual(out["mistakes_total"], 12)      # ten, one of them twice, and one more elsewhere
+        _, page, text = self.generate()
+        self.assertIn("... and 2 more (see dashboard.html)", text)
+        self.assertIn(": what went wrong in pattern 0", text)
+        self.assertIn("12 mistakes recorded in all.", visible(page))
+        self.assertIn("and 2 more", visible(page))
 
     def test_no_mistakes_no_patterns(self):
         self.assertEqual(self.summary()["patterns_to_watch"], [])
@@ -1039,6 +1094,8 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         target = self.target()
         self.assertIsNone(target["projected_finish"])
         self.assertIn("Not enough data yet", target["projection_note"])
+        self.assertIn("A projected finish date appears after 14 days of study history, once a concept "
+                      "has been completed by quiz in the last 28 days.", target["projection_note"])
         self.state["created_at"] = clock.iso(NOW - timedelta(days=14))
         self.assertIsNotNone(self.target()["projected_finish"])
 
@@ -1079,6 +1136,7 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIn("in the last 17 days", target["projection_note"])
 
     def test_concepts_off_the_path_do_not_count_as_pace(self):
+        self.state["settings"]["route"] = "direct"
         self.state["learner"]["target"] = "trigonometry"
         off_path = [cid for cid in self.cur.ids() if cid not in self.cur.closure("trigonometry")][:4]
         for cid in off_path:

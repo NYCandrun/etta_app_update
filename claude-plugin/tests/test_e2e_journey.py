@@ -177,9 +177,9 @@ def answers_to(quiz, wrong=(), blank=(), override=None):
 
 
 def unblocked(why):
-    """A review's reason without its "; blocks X" part: what a review blocks depends on
-    the content around it, which is revised over time."""
-    return re.sub(r"; blocks [^;]*", "", why)
+    """A review's reason without its "; X waits until this is complete" part: what waits on a
+    review depends on the content around it, which is revised over time."""
+    return re.sub(r"; [^;]* waits until this is complete", "", why)
 
 
 # --- the spec's formulas, written out again here (SPEC-2 sections 2 and 3) -----------------
@@ -538,6 +538,10 @@ class Journey(unittest.TestCase):
         return [pid for pid, entry in CUR.projects().items()
                 if pid not in passed and all(self.completed(cid) for cid in entry["req"])]
 
+    def assertMastery(self, reply, want):
+        """The mastery fields a test names (the reply may carry more, such as `why`)."""
+        self.assertEqual({key: reply["mastery"].get(key) for key in want}, want)
+
     def xp_total(self):
         return sum(amount for amount, _, _ in self.grants)
 
@@ -775,10 +779,14 @@ class Journey(unittest.TestCase):
                                               "target": "astrophysics", "interests": ["cycling", "sourdough"]})
         created = self.etta("init", "--goal-minutes", 30, "--utc-offset", 0, "--days-per-week", 4,
                             "--profile-file", profile)
-        self.assertEqual(sorted(created["dirty"]), ["etta.json", "history/2026-12/2026-12-21.jsonl", "state.json"])
+        self.assertEqual(sorted(created["dirty"]), ["PROGRESS.md", "dashboard.html", "etta.json",
+                                                    "history/2026-12/2026-12-21.jsonl", "state.json"])
         self.assertEqual((created["first_run"], created["today"]), (True, day(1)))
         self.assertEqual(created["learner"], {"name": "Zo\u00eb", "goal": "understand how stars work",
-                                              "target": "astrophysics"})
+                                              "target": "astrophysics", "interests": ["cycling", "sourdough"]})
+        self.assertIn("Etta. Open dashboard.html there", created["say"])
+        self.assertEqual(created["pace"]["target"], "astrophysics")
+        self.assertIs(created["first_quiz"], True)
         self.assertEqual(created["session"]["mode"], "first_run")
         self.fails("E_ALREADY_INITIALISED", "init", "--goal-minutes", 30)
         found = self.etta("open", "--root", self.root, home=NO_HOME)
@@ -788,7 +796,7 @@ class Journey(unittest.TestCase):
         probes = self.etta("placement", "probes")["probes"]
         self.assertEqual([probe["id"] for probe in probes],
                          ["alg_010", "alg_025", "alg_042", "alg_051", "precalc_001", "trig_007"])
-        self.assertEqual(self.etta("status")["placement_probes"], probes)
+        self.assertNotIn("placement_probes", self.etta("status"), "the probes come from their own command")
         # Until placement vouches for what it builds on, this concept is locked.
         self.fails("E_LOCKED", "lesson", "start", "alg_026")
 
@@ -820,7 +828,8 @@ class Journey(unittest.TestCase):
         self.assertEqual(placed["seeded"], len(seeds))
         due = (DAY_ZERO + timedelta(days=1 + C.SEED_REVIEW_DAYS)).isoformat()
         for row in state["concepts"].values():
-            self.assertEqual(row, {"seeded": True, "mastery": C.SEED_MASTERY, "last_correct": day(1), "due": due})
+            self.assertEqual(row, {"seeded": True, "seeded_by": "placement", "mastery": C.SEED_MASTERY,
+                                   "last_correct": day(1), "due": due})
         self.assertEqual(state["onboarding"], {"complete": True, "placement": {
             "date": day(1), "correct": 4, "total": 6, "passed": ["alg_010", "alg_025", "alg_051", "trig_007"],
             "rung": 2, "seeded": len(seeds), "skipped": False}})
@@ -834,7 +843,8 @@ class Journey(unittest.TestCase):
         self.assertEqual((status["first_run"], status["pending_quiz"]), (False, None))
         self.assertNotIn("placement_probes", status)
         self.assertNotIn("next_review", status, "placed concepts are not reviews waiting to happen")
-        self.assertEqual(status["gamification"]["streak"], {"current": 0, "longest": 0})
+        self.assertEqual(status["gamification"]["streak"], {"current": 0, "longest": 0, "last_study_day": None})
+        self.assertNotIn("first_quiz", status, "the placement quiz was the first quiz")
         plan = status["session"]
         # SPEC-2 3.6: before the first concept that builds on a placed one, a quick check of it.
         self.assertEqual((plan["mode"], plan["n_review"], plan["n_due_total"]), ("normal", 1, 0))
@@ -876,7 +886,8 @@ class Journey(unittest.TestCase):
         notes = self.write("notes.md", "## Key idea\n\nLine the equations up so one variable cancels.\n\n" + TRICKY)
         done = self.etta("lesson", "done", "Solving", "Systems", "by", "Elimination", "--rungs", 2,
                          "--worked", "analogy", "--notes-file", notes, after=11, then=self.studied)
-        self.assertEqual(done["xp"], [{"amount": C.LESSON_XP, "reason": "lesson:" + cid}])
+        self.assertEqual(done["xp"], [{"amount": C.LESSON_XP, "reason": "lesson:" + cid,
+                                       "what": "%s lesson finished" % title}])
         self.assertEqual(done["notes_path"], "lessons/algebra/alg_026-solving-systems-by-elimination.md")
         self.assertIn(TRICKY, self.read(done["notes_path"]))
         again = self.etta("lesson", "done", cid, then=self.studied)
@@ -902,13 +913,16 @@ class Journey(unittest.TestCase):
                              "error_pattern": "skips the <check>", "note": "did not say why the LCM matters"}}
         result = self.sit(cid, "standard", quiz, answers, judgements, wrong=("q8", "q10"), unjudged_first=True)
 
-        self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 85})
-        self.assertEqual(result["mastery"], {"before": 0.0, "after": 0.73, "status_before": "in_progress",
+        # half marks on a written answer are listed, never added in: it counts as wrong
+        self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 80,
+                                           "part_marks": [{"question": 8, "score": 0.5, "counted": "wrong"}]})
+        self.assertMastery(result, {"before": 0.0, "after": 0.73, "status_before": "in_progress",
                                              "status_after": "in_progress"})
         self.assertEqual(result["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(2)})
         self.assertEqual(result["unlocked"], [])
         # SPEC-2: a pass that does not complete says so, and offers the short retry now.
-        self.assertIn("8 of 10 - a pass, but Solving Systems by Elimination is not complete yet.", result["say"])
+        self.assertTrue(result["say"].startswith("8 of 10 right"), result["say"])
+        self.assertIn("a pass, but Solving Systems by Elimination is not complete yet.", result["say"])
         self.assertIn("retry", result["say"])
         self.assertEqual(result["gate"]["cleared"], False)
         self.assertEqual((result["retry"]["available"], result["retry"]["needs_transfer"]), (True, True))
@@ -936,15 +950,16 @@ class Journey(unittest.TestCase):
         self.goto(2)
         cid = "alg_026"
         status = self.etta("status")
-        self.assertEqual(status["gamification"]["streak"], {"current": 1, "longest": 1})
+        self.assertEqual(status["gamification"]["streak"], {"current": 1, "longest": 1, "last_study_day": day(1)})
         first = status["session"]["queue"][0]
         self.assertEqual((first["id"], first["kind"], first["why"]),
-                         (cid, "review", "due today; blocks Applications of Systems"))
-        self.assertEqual(self.etta("forecast", "--days", 3)["forecast"][0], {"date": day(2), "due": 1, "ids": [cid]})
+                         (cid, "review", "due today; Applications of Systems waits until this is complete"))
+        self.assertEqual(self.etta("forecast", "--days", 3)["forecast"][0],
+                         {"date": day(2), "due": 1, "ids": [cid], "titles": [CUR.meta(cid)["title"]]})
 
         brief = self.etta("brief", cid, "--for", "review")
         self.assertEqual((brief["plan"]["kind"], brief["plan"]["n_questions"]), ("review", 5))
-        self.assertEqual(brief["learner"]["last_quiz"], {"date": day(1), "percent": 85})
+        self.assertEqual(brief["learner"]["last_quiz"], {"date": day(1), "percent": 80})
         self.assertEqual([m["pattern"] for m in brief["mistakes"]], [SLIP, "skips the check"])
         self.assertEqual(brief["what_worked"], {"this_concept": "analogy", "recent": ["analogy"]})
         self.fails("E_STALE_QUIZ", "quiz", "new", cid, "--kind", "standard",
@@ -956,7 +971,7 @@ class Journey(unittest.TestCase):
         self.assertEqual((reviewed["mastery"]["after"], reviewed["mastery"]["status_after"]), (0.82, "completed"))
         self.assertEqual([grant["reason"] for grant in reviewed["xp"]], ["review:" + cid, "mastered:" + cid])
         self.assertEqual(sorted(item["id"] for item in reviewed["unlocked"]), ["alg_027", "linalg_001"])
-        self.assertIn("5 of 5 - a pass, and Solving Systems by Elimination is now complete.", reviewed["say"])
+        self.assertIn("5 of 5 right - a pass, and Solving Systems by Elimination is now complete.", reviewed["say"])
         self.assertIn("Badge earned: First Mastery", reviewed["say"])
 
         # A short practice on yesterday's two mistakes, the same day: it may not push
@@ -999,7 +1014,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.etta("set", "route", "full")["value"], "full")
         self.etta("lesson", "start", "Applications", "of", "Systems")
         status = self.etta("status")
-        self.assertEqual(status["gamification"]["streak"], {"current": 2, "longest": 2})
+        self.assertEqual(status["gamification"]["streak"], {"current": 2, "longest": 2, "last_study_day": day(2)})
         self.assertEqual(status["gamification"]["xp"], C.LESSON_XP + C.QUIZ_XP + C.REVIEW_XP + C.MASTERED_XP)
         self.assertEqual(status["next_review"], day(8))
         self.assertIs(self.etta("rebuild")["identical"], True)
@@ -1010,7 +1025,8 @@ class Journey(unittest.TestCase):
         plan = self.etta("session", "--minutes", 10)
         self.assertEqual([(item["id"], item["kind"]) for item in plan["queue"]], [(cid, "continue")])
         done = self.etta("lesson", "done", cid, after=10, then=self.studied)
-        self.assertEqual(done["xp"], [{"amount": C.LESSON_XP, "reason": "lesson:" + cid}])
+        self.assertEqual(done["xp"], [{"amount": C.LESSON_XP, "reason": "lesson:" + cid,
+                                       "what": "%s lesson finished" % CUR.meta(cid)["title"]}])
 
         # Five of ten, and it felt hard. q6 is a wrong number; q7 is written in a
         # form the checker cannot read, which the tutor accepts; q8 earns 0.9.
@@ -1021,9 +1037,9 @@ class Journey(unittest.TestCase):
         failed = self.sit(cid, "standard", quiz, answers, judgements,
                           wrong=("q1", "q2", "q6", "q9", "q10"), felt="hard")
         self.assertEqual(failed["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(4)})
-        self.assertEqual(failed["mastery"], {"before": 0.0, "after": 0.38, "status_before": "in_progress",
+        self.assertMastery(failed, {"before": 0.0, "after": 0.38, "status_before": "in_progress",
                                              "status_after": "in_progress"})
-        self.assertIn("not a pass yet", failed["say"])
+        self.assertIn("under the 80% pass mark", failed["say"])
         row = self.row(cid)
         self.assertEqual((row["ease"], row["last_correct"]), (C.EASE_DEFAULT - C.EASE_DOWN, None))
         # five wrong answers, three distinct mistakes: the slip made on q2, q9 and q10 is kept
@@ -1058,7 +1074,7 @@ class Journey(unittest.TestCase):
         self.fails("E_ALREADY_ATTEMPTED", "quiz", "new", "alg_051", "--kind", "testout",
                    "--file", self.write("testout.json", quiz_of("Again", 8, 2)))
         status = self.etta("status")
-        self.assertEqual(status["gamification"]["streak"], {"current": 3, "longest": 3})
+        self.assertEqual(status["gamification"]["streak"], {"current": 3, "longest": 3, "last_study_day": day(3)})
         self.assertEqual(status["gamification"]["xp"], self.xp_total())
         self.assertEqual([item["id"] for item in status["projects_available"]], self.open_projects())
         self.assertIn("alg_proj_02", self.open_projects(), "break-even analysis rests on what was just placed")
@@ -1067,11 +1083,11 @@ class Journey(unittest.TestCase):
     def day_5_projects_and_a_placed_concept_verified(self):
         self.goto(5)
         status = self.etta("status")
-        self.assertEqual(status["gamification"]["streak"], {"current": 0, "longest": 3}, "day 4 was missed")
+        self.assertEqual(status["gamification"]["streak"], {"current": 0, "longest": 3, "last_study_day": day(3)}, "day 4 was missed")
         self.assertEqual(status["session"]["days_away"], 2)
         first = status["session"]["queue"][0]
         self.assertEqual((first["id"], first["kind"]), ("alg_027", "review"))
-        self.assertEqual(unblocked(first["why"]), "1 day overdue; last quiz was not a pass")
+        self.assertEqual(unblocked(first["why"]), "due since Thursday 24 December; last quiz was under the pass mark")
 
         pid = "alg_proj_02"
         listing = self.etta("project", "list")
@@ -1140,7 +1156,7 @@ class Journey(unittest.TestCase):
         self.assertIs(self.etta("brief", cid, "--for", "quiz")["learner"]["unverified"], True)
         quiz = quiz_of("Day 5 substitution", 10, 2, "mmmmmffm")
         verified = self.sit(cid, "standard", quiz, answers_to(quiz))
-        self.assertEqual(verified["mastery"], {"before": 0.85, "after": 1.0, "status_before": "completed",
+        self.assertMastery(verified, {"before": 0.85, "after": 1.0, "status_before": "completed",
                                                "status_after": "completed"})
         self.assertEqual(verified["schedule"], {"quality": "good", "interval_days": 6, "next_review": day(11)})
         self.assertEqual([grant["reason"] for grant in verified["xp"]], ["quiz:" + cid, "mastered:" + cid])
@@ -1153,7 +1169,7 @@ class Journey(unittest.TestCase):
                                  "alg_027": "\u2022 In progress \u00b7 38%, review due",
                                  "alg_028": "\u25cb Available"})
         self.assertEqual(self.state()["xp"]["total"], self.xp_total())
-        self.assertEqual(self.etta("status")["gamification"]["streak"], {"current": 1, "longest": 3})
+        self.assertEqual(self.etta("status")["gamification"]["streak"], {"current": 1, "longest": 3, "last_study_day": day(5)})
         self.assertIs(self.etta("rebuild")["identical"], True)
 
     def day_9_back_after_a_gap(self):
@@ -1161,7 +1177,7 @@ class Journey(unittest.TestCase):
         cid = "alg_026"
         status = self.etta("status")
         game = status["gamification"]
-        self.assertEqual(game["streak"], {"current": 0, "longest": 3}, "the streak lapsed over the gap")
+        self.assertEqual(game["streak"], {"current": 0, "longest": 3, "last_study_day": day(5)}, "the streak lapsed over the gap")
         self.assertEqual((game["week"]["active_days_this_week"], game["week"]["week_streak"]), (0, 1))
         # three reviews have waited since day 4; next_review is the first date still ahead
         self.assertEqual(status["due_now"], 3)
@@ -1176,10 +1192,13 @@ class Journey(unittest.TestCase):
         self.assertIs(plan["consolidate"], True)
         self.assertNotIn("mixed_option", plan, "a refresh is not a plain review, so two are not enough")
         self.assertEqual([(item["id"], item["kind"], unblocked(item["why"]), item["refresh"]) for item in plan["queue"]],
-                         [("alg_027", "review", "5 days overdue; last quiz was not a pass", True),
-                          (cid, "review", "1 day overdue", False), ("alg_051", "review", "due today", False)])
+                         [("alg_027", "review", "due since Thursday 24 December; last quiz was under the pass mark",
+                           True),
+                          (cid, "review", "due since Monday 28 December", False),
+                          ("alg_051", "review", "due today", False)])
         self.assertEqual(self.etta("forecast")["forecast"][0],
-                         {"date": day(9), "due": 3, "ids": ["alg_026", "alg_027", "alg_051"]})
+                         {"date": day(9), "due": 3, "ids": ["alg_026", "alg_027", "alg_051"],
+                          "titles": [CUR.meta(each)["title"] for each in ("alg_026", "alg_027", "alg_051")]})
 
         # Had the learner stayed away longer, the plan would be reviews only. (Looking changes nothing.)
         later = self.etta("session", now="2027-01-09T15:00:00Z")
@@ -1205,10 +1224,11 @@ class Journey(unittest.TestCase):
         self.assertEqual(reviewed["schedule"], {"quality": "good", "interval_days": 15, "next_review": day(24)})
         self.assertEqual(reviewed["mastery"]["after"], 0.83)
         # Held seven days since the last quiz on day 2: the review earns its bonus.
-        self.assertEqual(reviewed["xp"], [{"amount": C.REVIEW_XP + C.REVIEW_BONUS_7_XP, "reason": "review:" + cid}])
+        self.assertEqual(reviewed["xp"], [{"amount": C.REVIEW_XP + C.REVIEW_BONUS_7_XP, "reason": "review:" + cid,
+                                           "what": "%s review passed" % CUR.meta(cid)["title"]}])
         self.day_9_quiz = reviewed["quiz_id"]
         status = self.etta("status")
-        self.assertEqual(status["gamification"]["streak"], {"current": 1, "longest": 3})
+        self.assertEqual(status["gamification"]["streak"], {"current": 1, "longest": 3, "last_study_day": day(9)})
         self.assertEqual(status["gamification"]["week"]["active_days_this_week"], 1)
         self.assertEqual(status["gamification"]["xp"], self.xp_total())
 
@@ -1429,7 +1449,8 @@ class Journey(unittest.TestCase):
         concept = self.etta("concept", "Solving", "Systems", "by", "Elimination")["concept"]
         self.assertEqual((concept["id"], concept["prerequisites"]),
                          (cid, [{"id": "alg_025", "title": "Solving Systems by Substitution"}]))
-        self.assertTrue(concept["learning_objectives"] and concept["error_patterns"] and concept["unlocks"])
+        self.assertTrue(concept["learning_objectives"] and concept["error_patterns"] and concept["leads_to"])
+        self.assertNotIn("unlocks", concept)
         self.assertNotIn("mastery", json.dumps(concept), "the curriculum record holds no learner data")
         self.fails("E_UNKNOWN_CONCEPT", "concept", "alg_999")
 

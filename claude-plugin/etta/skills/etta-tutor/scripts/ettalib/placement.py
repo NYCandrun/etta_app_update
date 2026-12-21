@@ -28,7 +28,8 @@ everything beneath it, except what rests on a later subject (subject_left_out).
 
 A seed is a placement decision, not a quiz result: the concept keeps
 attempts == 0, is shown as "Placed (unverified)", is never queued and does not
-fade until the learner really attempts it.
+fade until the learner really attempts it. The row says what placed it:
+`seeded_by` is "placement" or, for a subject credit, "testout".
 """
 
 import json
@@ -40,17 +41,21 @@ from . import session, store
 from .errors import EttaError
 
 PLACEMENT_FILE = "placement.json"   # sits beside the curriculum folder in data/
+BY_PLACEMENT = "placement"          # `seeded_by` on a row the placement check placed
+BY_TESTOUT = "testout"              # `seeded_by` on a row a capstone test-out credited
 
 
 def probes(cur):
-    """The probe concepts in asking order, each with what the tutor needs to write one question."""
+    """The probe concepts in asking order, each with what the tutor needs to write one question:
+    its objectives, and its error patterns for the wrong options."""
     plan = _plan(cur)
     out = []
     for step in plan["ladder"] + plan["side"]:
         concept = cur.concept(step["probe"])
         out.append({"id": concept["id"], "title": concept["title"],
                     "domain": concept["domain"], "tier": concept["tier"],
-                    "objectives": concept["learning_objectives"]})
+                    "objectives": concept["learning_objectives"],
+                    "error_patterns": concept["error_patterns"]})
     return out
 
 
@@ -103,7 +108,9 @@ def apply_result(home, state, cur, results, now):
     for step in plan["side"]:
         if answered.get(step["probe"]) and rung >= step["min_rung"]:
             seeds.update(_seeds_for(cur, step))
-    seeded = _seed(state, cur, seeds, today)
+    chosen = _seed(state, cur, seeds, today)
+    seeded = len(chosen)
+    by_domain = _by_domain(cur, chosen)
 
     probe_ids = [step["probe"] for step in plan["ladder"] + plan["side"]]
     passed = [probe for probe in probe_ids if answered.get(probe)]
@@ -118,11 +125,11 @@ def apply_result(home, state, cur, results, now):
     untested = bool(seeded and start is not None and start["id"] not in _tested(cur, plan))
     say = "You answered %d of %d placement questions correctly." % (len(passed), len(probe_ids))
     if seeded:
-        say += (" %d %sconcepts are marked as placed (not yet verified by a quiz)."
-                % (seeded, "more " if late else "earlier "))
+        say += " %s %s now placed (not yet verified by a quiz)." % (
+            _counted_by_subject(cur, by_domain, "more " if late else ""), "is" if seeded == 1 else "are")
     say += _start_sentence(cur, start, from_the_top=not seeded and not late, untested=untested)
     out = {"correct": len(passed), "total": len(probe_ids), "rung": rung, "seeded": seeded,
-           "start": start, "say": say, "dirty": saved["dirty"]}
+           "seeded_by_domain": by_domain, "start": start, "say": say, "dirty": saved["dirty"]}
     if untested:
         out["start_untested"] = True
     if check is not None:
@@ -151,6 +158,7 @@ def skip(home, state, cur, now):
     """Finish onboarding without a placement quiz: nothing is seeded.
 
     Refused once onboarding is complete (a placement can still be taken later).
+    Concepts a test-out already placed stay placed, and the reply says how many.
     """
     refuse_if_placed(state)
     if (state.get("onboarding") or {}).get("complete"):
@@ -163,9 +171,18 @@ def skip(home, state, cur, now):
     state["onboarding"] = {"complete": True, "placement": record}
     saved = store.commit(home, state, "placement_skip", dict(record), now)
     start = session.next_up(state, cur, today)
-    say = "Placement skipped, nothing is marked as known." + _start_sentence(cur, start, from_the_top=True)
-    return {"skipped": True, "correct": 0, "total": 0, "rung": 0, "seeded": 0,
-            "start": start, "say": say, "dirty": saved["dirty"]}
+    already = sum(1 for cid in cur.ids() if _placed_only(store.row(state, cid)))
+    if already:
+        say = ("Placement skipped; %d %s already placed from your test-out."
+               % (already, "concept is" if already == 1 else "concepts are"))
+    else:
+        say = "Placement skipped, nothing is marked as known."
+    say += _start_sentence(cur, start, from_the_top=not already)
+    out = {"skipped": True, "correct": 0, "total": 0, "rung": 0, "seeded": 0,
+           "start": start, "say": say, "dirty": saved["dirty"]}
+    if already:
+        out["already_placed"] = already
+    return out
 
 
 def credit_subject(state, cur, capstone_id, today):
@@ -184,7 +201,7 @@ def credit_subject(state, cur, capstone_id, today):
     for cid in ids:
         domain = cur.domain(cid)
         by_domain[domain] = by_domain.get(domain, 0) + 1
-    _mark(state, ids, day)
+    _mark(state, ids, day, BY_TESTOUT)
     return {"n": len(ids), "by_domain": by_domain}
 
 
@@ -270,22 +287,48 @@ def _tested(cur, plan):
 
 def _seed(state, cur, seeds, today):
     """Mark the concepts in `seeds` the learner has not started and that are not yet placed.
-    Returns how many were marked."""
+    Returns the ids marked, in canonical order."""
     chosen = [cid for cid in cur.ids()     # canonical order, so the saved state does not depend on set order
               if cid in seeds and _untouched(store.row(state, cid))]
-    _mark(state, chosen, today)
-    return len(chosen)
+    _mark(state, chosen, today, BY_PLACEMENT)
+    return chosen
 
 
-def _mark(state, ids, today):
+def _mark(state, ids, today, by):
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
     for cid in ids:
         row = store.row(state, cid)
         row["seeded"] = True
+        row["seeded_by"] = by
         row["mastery"] = max(row["mastery"], C.SEED_MASTERY)
         row["last_correct"] = today.isoformat()
         row["due"] = due
         store.set_row(state, cid, row)
+
+
+def _by_domain(cur, ids):
+    """{subject: how many of `ids`}, in course order (the shape of a test-out's credited.by_domain)."""
+    counts = {}
+    for cid in ids:
+        domain = cur.domain(cid)
+        counts[domain] = counts.get(domain, 0) + 1
+    return {domain: counts[domain] for domain in sorted(counts, key=cur.domain_rank)}
+
+
+def _counted_by_subject(cur, by_domain, more=""):
+    """"51 more Algebra, 3 Trigonometry and 1 Pre-Calculus concept": the counts by subject."""
+    names = {entry["domain"]: entry["display_name"] for entry in cur.domains()}
+    parts = ["%d %s" % (n, names.get(domain, domain)) for domain, n in by_domain.items()]
+    if more:
+        parts[0] = parts[0].replace(" ", " " + more.strip() + " ", 1)
+    listed = parts[0] if len(parts) == 1 else "%s and %s" % (", ".join(parts[:-1]), parts[-1])
+    last = list(by_domain.values())[-1]
+    return listed + (" concept" if last == 1 else " concepts")
+
+
+def _placed_only(row):
+    """Placed as known and never quizzed."""
+    return bool(row["seeded"]) and row["attempts"] <= 0
 
 
 def _unplaced(row):

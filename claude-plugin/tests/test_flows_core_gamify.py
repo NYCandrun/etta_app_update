@@ -71,7 +71,8 @@ class StreakTests(unittest.TestCase):
     def test_first_ever_day_starts_at_one(self):
         state = blank_state()
         gamify.touch_streak(state, date(2026, 12, 21))
-        self.assertEqual(state["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21"})
+        self.assertEqual(state["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21",
+                                           "previous_active": None})
 
     def test_one_missed_day_resets_because_there_are_no_freezes(self):
         state = blank_state()
@@ -80,6 +81,15 @@ class StreakTests(unittest.TestCase):
         gamify.touch_streak(state, "2026-06-13")   # gap of 2
         self.assertEqual(state["streak"]["current"], 1)
         self.assertEqual(state["streak"]["longest"], 2, "the best run is remembered")
+
+    def test_the_study_day_before_the_last_is_kept(self):
+        state = blank_state()
+        gamify.touch_streak(state, "2026-12-10")
+        gamify.touch_streak(state, "2026-12-10")      # the same day again moves nothing
+        self.assertIsNone(state["streak"]["previous_active"])
+        gamify.touch_streak(state, "2026-12-21")
+        self.assertEqual((state["streak"]["last_active"], state["streak"]["previous_active"]),
+                         ("2026-12-21", "2026-12-10"))   # so a greeting can say eleven days away
 
     def test_month_and_year_boundaries_count_as_one_day(self):
         state = blank_state()
@@ -91,7 +101,8 @@ class StreakTests(unittest.TestCase):
         state = blank_state()
         state["streak"] = {"current": 7, "longest": 9, "last_active": "not a date"}
         gamify.touch_streak(state, "2026-12-21")
-        self.assertEqual(state["streak"], {"current": 1, "longest": 9, "last_active": "2026-12-21"})
+        self.assertEqual(state["streak"], {"current": 1, "longest": 9, "last_active": "2026-12-21",
+                                           "previous_active": None})
 
     def test_current_streak_shows_zero_once_a_day_was_missed(self):
         state = blank_state()
@@ -414,7 +425,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(got["level"]["level"], 2)
         self.assertEqual(got["xp_today"], 30)
         self.assertEqual(got["xp_7day_average"], 10)
-        self.assertEqual(got["streak"], {"current": 3, "longest": 8})
+        self.assertEqual(got["streak"], {"current": 3, "longest": 8, "last_study_day": "2026-12-20"})
         self.assertEqual(got["week"], gamify.week_summary(state, TODAY))
         self.assertEqual(got["minutes_today"], 25)
         self.assertEqual(got["goal_minutes"], 45)
@@ -433,7 +444,7 @@ class SummaryTests(unittest.TestCase):
         got = gamify.summary(blank_state(), TODAY)
         self.assertEqual(got["xp"], 0)
         self.assertEqual((got["xp_today"], got["xp_7day_average"]), (0, 0))
-        self.assertEqual(got["streak"], {"current": 0, "longest": 0})
+        self.assertEqual(got["streak"], {"current": 0, "longest": 0, "last_study_day": None})
         self.assertEqual(got["minutes_today"], 0)
         self.assertEqual(got["goal_minutes"], C.GOAL_DEFAULT)
         self.assertIs(got["break_suggested"], False)
@@ -456,8 +467,9 @@ class CompletionTests(HomeCase):
         quizzed(state, "alg_004", mastery=0.86)
 
         earned = gamify.check_completions(state, self.cur, "alg_004", TODAY)
+        # the grant says how many of the module's concepts are placed and not yet checked
         self.assertEqual(earned, [{"amount": C.MODULE_XP, "reason": "module:" + self.MODULE,
-                                   "title": "Expressions"}])
+                                   "title": "Expressions", "placed": 1, "of": 2}])
         self.assertEqual(state["xp"]["total"], C.MODULE_XP)
         self.assertEqual(state["xp"]["by_day"], {TODAY.isoformat(): C.MODULE_XP})
         self.assertEqual(state["xp"]["modules"], [self.MODULE])
@@ -500,10 +512,12 @@ class CompletionTests(HomeCase):
 
         quizzed(state, last, mastery=0.9)
         earned = gamify.check_completions(state, self.cur, last, TODAY)
+        module_size = len(self.cur.module_concepts(last_module))
         self.assertEqual(earned, [
             {"amount": C.MODULE_XP, "reason": "module:" + last_module,
-             "title": self.cur.meta(last)["module_title"]},
-            {"amount": C.DOMAIN_XP, "reason": "domain:trigonometry", "title": "Trigonometry"},
+             "title": self.cur.meta(last)["module_title"], "placed": module_size - 1, "of": module_size},
+            {"amount": C.DOMAIN_XP, "reason": "domain:trigonometry", "title": "Trigonometry",
+             "placed": len(concepts) - 1, "of": len(concepts)},
         ])
         self.assertEqual(state["xp"]["total"], 2 * C.MODULE_XP + C.DOMAIN_XP)
         self.assertEqual(state["xp"]["domains"], ["trigonometry"])
@@ -516,6 +530,16 @@ class CompletionTests(HomeCase):
                                        "domains": ["trigonometry"], "projects": [],
                                        "by_day": {TODAY.isoformat(): 2 * C.MODULE_XP + C.DOMAIN_XP}})
 
+    def test_a_module_bonus_says_how_many_of_its_concepts_are_placed(self):
+        state = self.new_state()
+        for cid in ("alg_001", "alg_002", "alg_003", "alg_004", "alg_005", "alg_006",
+                    "alg_007", "alg_008", "alg_009"):
+            seeded(state, cid)
+        quizzed(state, "alg_010", mastery=0.9)          # the fourth concept of Quadratics, by quiz
+        earned = gamify.check_completions(state, self.cur, "alg_010", TODAY)
+        self.assertEqual(earned, [{"amount": C.MODULE_XP, "reason": "module:alg_m04",
+                                   "title": "Quadratics", "placed": 3, "of": 4}])
+
     def test_domain_bonus_is_given_even_if_its_module_bonus_was_given_earlier(self):
         state = self.new_state()
         for cid in self.cur.closure("trigonometry"):
@@ -525,8 +549,36 @@ class CompletionTests(HomeCase):
         earned = gamify.check_completions(state, self.cur, last, TODAY)
         self.assertEqual([e["reason"] for e in earned], ["domain:trigonometry"])
 
+def ids_in_order(cur):
+    return list(cur.ids())
+
+
+class XpWordsTests(HomeCase):
+    """Each XP grant says what it was for, in plain words (`what`, added by the command line)."""
+
+    def test_each_reason_in_words(self):
+        cases = [({"reason": "lesson:alg_001"}, "Real Numbers lesson finished"),
+                 ({"reason": "quiz:alg_002"}, "First quiz on Order of Operations"),
+                 ({"reason": "review:alg_003"}, "Variables and Expressions review passed"),
+                 ({"reason": "mastered:alg_004"}, "Combining Like Terms completed"),
+                 ({"reason": "module:alg_m04", "title": "Quadratics"}, "Quadratics module complete"),
+                 ({"reason": "module:alg_m02"}, "Expressions module complete"),
+                 ({"reason": "domain:trigonometry", "title": "Trigonometry"}, "Trigonometry complete"),
+                 ({"reason": "milestone"}, "Monthly milestone review")]
+        for grant, words in cases:
+            with self.subTest(reason=grant["reason"]):
+                self.assertEqual(gamify.xp_words(grant, self.cur), words)
+
+    def test_label_xp_adds_what_in_place_and_leaves_other_values_alone(self):
+        items = [{"amount": 10, "reason": "lesson:alg_001"}, "not a grant"]
+        gamify.label_xp(items, self.cur)
+        self.assertEqual(items, [{"amount": 10, "reason": "lesson:alg_001",
+                                  "what": "Real Numbers lesson finished"}, "not a grant"])
+        gamify.label_xp(None, self.cur)          # nothing to label
+
+
 class BadgeListTests(unittest.TestCase):
-    def test_the_older_apps_fifteen_are_all_there_unchanged(self):
+    def test_the_older_apps_fifteen_keep_their_ids_and_names(self):
         by_id = {badge["id"]: badge for badge in gamify.BADGES}
         older = [("first_step", "First Step", "Complete your first quiz"),
                  ("streak_3", "Three-Day Streak", "Study for 3 days in a row"),
@@ -536,11 +588,15 @@ class BadgeListTests(unittest.TestCase):
                  ("mastery_10", "Decathlon", "Master 10 concepts"),
                  ("mastery_50", "Half Century", "Master 50 concepts"),
                  ("attempts_100", "Persistent Learner", "Complete 100 quiz attempts"),
-                 ("module_5", "Module Maven", "Complete 5 modules"),
-                 ("module_15", "Curriculum Conqueror", "Complete 15 modules"),
-                 ("domain_algebra", "Algebra Graduate", "Master all algebra concepts"),
-                 ("domain_precalculus", "Precalculus Pro", "Master all precalculus concepts"),
-                 ("domain_trigonometry", "Trig Titan", "Master all trigonometry concepts")]
+                 # placed concepts count towards these, and the wording says so
+                 ("module_5", "Module Maven", "Complete 5 modules (placed concepts count)"),
+                 ("module_15", "Curriculum Conqueror", "Complete 15 modules (placed concepts count)"),
+                 ("domain_algebra", "Algebra Graduate",
+                  "Complete every algebra concept (placed ones count until checked)"),
+                 ("domain_precalculus", "Precalculus Pro",
+                  "Complete every precalculus concept (placed ones count until checked)"),
+                 ("domain_trigonometry", "Trig Titan",
+                  "Complete every trigonometry concept (placed ones count until checked)")]
         for badge_id, name, requirement in older:
             self.assertEqual((by_id[badge_id]["name"], by_id[badge_id]["requirement"]), (name, requirement))
         # the XP badges keep their ids and names; the amount is scaled to the plugin's levels
@@ -679,9 +735,21 @@ class BadgeTests(HomeCase):
         before.pop("badges", None)
         self.assertEqual(self.state, before)
 
+    def test_a_badge_earned_by_a_count_shows_how_far_along_the_learner_is(self):
+        for cid in ids_in_order(self.cur)[:9]:
+            quizzed(self.state, cid, mastery=0.9)         # nine concepts completed by quiz
+        listed = {badge["id"]: badge for badge in gamify.badges(self.state, self.cur, TODAY)}
+        self.assertEqual(listed["mastery_10"]["name"], "Decathlon")
+        self.assertEqual(listed["mastery_10"]["progress"], "9 of 10")
+        self.assertIsNone(listed["mastery_10"]["earned"])
+        self.assertNotIn("progress", listed["first_project"])      # not earned by a count
+        # without the curriculum and the day, the listing is as before
+        self.assertNotIn("progress", {badge["id"]: badge for badge in gamify.badges(self.state)}["mastery_10"])
+
     def test_badges_listing_is_small_enough_to_print(self):
-        size = len(json.dumps(gamify.badges(self.state), separators=(",", ":")).encode("utf-8"))
-        self.assertLess(size, 4 * 1024)
+        # Only `ETTA badges` prints it, when asked: the requirements say that placed concepts count.
+        size = len(json.dumps(gamify.badges(self.state, self.cur, TODAY), separators=(",", ":")).encode("utf-8"))
+        self.assertLess(size, 6 * 1024)
 
 
 if __name__ == "__main__":

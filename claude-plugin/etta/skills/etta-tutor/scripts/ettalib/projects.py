@@ -55,7 +55,9 @@ def listing(state, cur, today):
             "available" every required concept is completed
             "locked"    otherwise
     `missing` names up to MISSING_SHOWN required concepts that are not completed;
-    `n_missing` is how many there are in all.
+    `n_missing` is how many there are in all. `n_to_learn` is the honest size of the road:
+    those required concepts plus every prerequisite under them that is not held yet, each
+    counted once, so it is never smaller than `n_missing`.
     """
     records = _records(state)
     entries = cur.projects()
@@ -63,9 +65,18 @@ def listing(state, cur, today):
     for entry in entries.values():
         required.extend(cid for cid in entry["req"] if cid not in required)
     found = session.statuses(state, cur, today, ids=required)
+    held = {}                                   # concept id -> held, shared by every project
     out = []
     for pid, entry in entries.items():
         missing = [cid for cid in entry["req"] if found[cid]["status"] != "completed"]
+        to_learn = set(missing)
+        for cid in missing:
+            for pre in cur.ancestors(cid):
+                if pre not in to_learn:
+                    if pre not in held:
+                        held[pre] = session.held(state, cur, pre, today)
+                    if not held[pre]:
+                        to_learn.add(pre)
         record = records.get(pid)
         if record is None:
             status = "locked" if missing else "available"
@@ -73,7 +84,7 @@ def listing(state, cur, today):
             status = "passed" if record.get("status") == "passed" else "submitted"
         item = {"id": pid, "title": entry["t"], "domain": entry["d"], "status": status,
                 "missing": [cur.meta(cid)["title"] for cid in missing[:MISSING_SHOWN]],
-                "n_missing": len(missing), "n_required": len(entry["req"])}
+                "n_missing": len(missing), "n_to_learn": len(to_learn), "n_required": len(entry["req"])}
         if record is not None:
             item["score"] = record.get("score")
             item["date"] = record.get("date")

@@ -121,7 +121,7 @@ class ImportBundleTest(HomeCase):
         self.complete("alg_002", on=-10, due=-2)
         self.place("alg_003")
         self.state["xp"] = {"total": 190, "modules": ["alg_m01"], "domains": [], "projects": ["alg_proj_01"]}
-        self.state["streak"] = {"current": 3, "longest": 5, "last_active": day(0)}
+        self.state["streak"] = {"current": 3, "longest": 5, "last_active": day(0), "previous_active": None}
         self.state["activity"]["seconds"] = {day(-1): 1500, day(0): 600}
         self.state["projects"] = {"alg_proj_01": {"status": "passed", "score": 82, "date": day(-1), "attempts": 1}}
         self.save()

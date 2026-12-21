@@ -1,17 +1,23 @@
 """quizflow: recording a quiz - verdicts, mastery, the schedule, XP, the files written,
-and the special kinds (review, retry, test-out, placement)."""
+and the special kinds (review, retry, test-out, placement).
+
+A quiz written fresh after another on the same concept carries a number of its own in
+its tag ("B 102"): the support fixture gives every multiple-choice question the same
+options and answer, so without it the fresh-questions check would see a reworded copy.
+"""
 
 import json
 import os
+import re
 import unittest
 from unittest import mock
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_EXPLANATION, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC,
-    OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, day, fib, free,
-    judgements_for, later, mc, standard_quiz)
+    OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, completed_row, day, fib,
+    free, judgements_for, later, mc, standard_quiz)
 from ettalib import constants as C
-from ettalib import gamify, placement, quizflow, session, sm2, store
+from ettalib import gamify, mastery, placement, quizflow, session, sm2, store
 
 REVIEW_KEYS = {"id", "prompt", "verdict", "your_answer", "correct_answer", "feedback", "pattern"}
 
@@ -113,12 +119,14 @@ class PerfectStandardQuiz(QuizCase):
         self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 100})
         self.assertIs(reply["passed"], True)
         self.assertEqual(reply["mastery"], {"before": 0.0, "after": 1.0,
-                                            "status_before": "available", "status_after": "completed"})
+                                            "status_before": "available", "status_after": "completed",
+                                            "why": "Mastery was not yet measured; these are your first 10 "
+                                                   "answers on it (10 right), so it is now 100%."})
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": C.FIRST_GROWTH_DAYS,
                                              "next_review": day(C.FIRST_GROWTH_DAYS)})
         self.assertEqual(reply["gate"], {"cleared": True, "newly": True, "mastery": 1.0})
-        self.assertEqual(reply["retry"], {"available": False, "needs_transfer": False,
-                                          "n": C.QUIZ_KINDS["retry"][0]})
+        self.assertEqual(reply["retry"], {"available": False, "n": C.QUIZ_KINDS["retry"][0], "n_transfer": 0,
+                                          "needs_transfer": False, "can_complete": False})
         self.assertEqual(reply["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:alg_001"},
                                        {"amount": C.MASTERED_XP, "reason": "mastered:alg_001"}])
         self.assertEqual(reply["projects_unlocked"], [])
@@ -129,8 +137,8 @@ class PerfectStandardQuiz(QuizCase):
         self.assertEqual(reply["next_up"]["id"], "alg_002")
         self.assertEqual(reply["next_up"]["kind"], "new")
         self.assertTrue(reply["say"].startswith(
-            "10 of 10 - a pass, and Real Number System is now complete. Next review in 6 days "
-            "(2026-12-27). Unlocked: Order of Operations, Variables and Expressions and "
+            "10 of 10 right - a pass, and Real Number System is now complete. Real Number System comes "
+            "back for review on Sunday 27 December. Unlocked: Order of Operations, Variables and Expressions and "
             "The Coordinate Plane. Badge earned: "), reply["say"])
         self.assertEqual(reply["removed"], ["pending/quiz.json"])
 
@@ -161,7 +169,8 @@ class PerfectStandardQuiz(QuizCase):
     def test_everything_is_saved_in_one_commit(self):
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
         self.assertEqual(self.saved()["xp"]["total"], C.QUIZ_XP + C.MASTERED_XP)
-        self.assertEqual(self.saved()["streak"], {"current": 1, "longest": 1, "last_active": TODAY})
+        streak = self.saved()["streak"]
+        self.assertEqual((streak["current"], streak["longest"], streak["last_active"]), (1, 1, TODAY))
         events = [event["type"] for event in self.events()]
         self.assertEqual(events, ["init", "test_setup", "quiz_new", "quiz_submit", "quiz_record"])
         event = self.events("quiz_record")[0]
@@ -198,7 +207,9 @@ class PerfectStandardQuiz(QuizCase):
         self.assertEqual(record["xp"], self.reply["xp"])
         self.assertEqual(record["quality"], "good")
         self.assertEqual(len(record["hash"]), 64)
-        self.assertEqual(record["after"]["recent"], [{"date": TODAY, "kind": "standard", "percent": 100}])
+        self.assertEqual(record["after"]["recent"], [{"date": TODAY, "kind": "standard", "percent": 100,
+                                                      "quiz_id": self.reply["quiz_id"], "passed": True}])
+        self.assertEqual(record["after"]["quiz_ids"], [self.reply["quiz_id"]])
         self.assertEqual(record["after"]["completed_on"], TODAY)
 
     def test_review_returns_the_stored_review(self):
@@ -271,7 +282,8 @@ class Judgements(QuizCase):
 
     def test_free_response_just_under_the_bar_fails(self):
         reply = self.record_with(answers_for(self.quiz), {"q8": {"score": 0.69, "feedback": "Nearly."}})
-        self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 97})
+        self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 90,
+                                          "part_marks": [{"question": 8, "score": 0.69, "counted": "wrong"}]})
         self.assertEqual(reply["review"][7], {"id": "q8", "prompt": "A explain 8", "verdict": "incorrect",
                                               "your_answer": "my reasoning for q8", "feedback": "Nearly."})
         self.assertEqual(self.row()["window"][7], 0)
@@ -279,7 +291,9 @@ class Judgements(QuizCase):
 
     def test_free_response_at_the_bar_passes(self):
         reply = self.record_with(answers_for(self.quiz), {"q8": {"score": C.FREE_RESPONSE_PASS}})
-        self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 97})
+        self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 100,
+                                          "part_marks": [{"question": 8, "score": C.FREE_RESPONSE_PASS,
+                                                          "counted": "right"}]})
         self.assertEqual(reply["review"][7]["verdict"], "correct")
         self.assertEqual(self.row()["window"][7], 1)
         self.assertEqual(self.row()["mistakes"], [])
@@ -334,7 +348,7 @@ class Mistakes(QuizCase):
                                        "correct": "second choice", "transfer": False})
         self.assertEqual(reply["review"][1]["your_answer"], "(blank)")
 
-        quiz = choice_quiz("B", 4, 0)
+        quiz = choice_quiz("B 102", 4, 0)
         tomorrow = later(days=1)
         self.new(kind="retry", quiz=quiz, now=tomorrow)
         self.submit(answers_for(quiz, wrong=("q1", "q2", "q3", "q4")), now=tomorrow)
@@ -342,7 +356,7 @@ class Mistakes(QuizCase):
         mistakes = self.row()["mistakes"]
         self.assertEqual(len(mistakes), C.MISTAKES_KEPT)
         self.assertEqual([m["q"] for m in mistakes],
-                         ["B item 1", "B item 2", "B item 3", "B item 4", "A apply 9"])   # newest first
+                         ["B 102 item 1", "B 102 item 2", "B 102 item 3", "B 102 item 4", "A apply 9"])
         self.assertEqual(mistakes[0]["date"], day(1))
 
     def test_long_texts_are_clipped(self):
@@ -410,7 +424,11 @@ class WhatTheLearnerSees(QuizCase):
         self.new(kind="retry", quiz=quiz, now=later(hours=1))
         self.submit({"q1": "one", "q2": "two", "q3": "", "q4": "four"}, now=later(hours=1))
         reply = self.record({"q1": {"score": 0.2}, "q2": {"score": 0.9}, "q4": {"score": 0.5}}, now=later(hours=1))
-        self.assertEqual(reply["score"], {"correct": 1, "total": 4, "percent": 40})
+        # The percent counts answers counted right (one in four); part marks are listed, not added in.
+        self.assertEqual(reply["score"], {"correct": 1, "total": 4, "percent": 25, "part_marks": [
+            {"question": 1, "score": 0.2, "counted": "wrong"}, {"question": 2, "score": 0.9, "counted": "right"},
+            {"question": 4, "score": 0.5, "counted": "wrong"}]})
+        self.assertTrue(reply["say"].startswith("1 of 4 right (part marks on questions 1 and 4),"), reply["say"])
         for entry in reply["review"]:
             self.assertNotIn("correct_answer", entry)
         self.assertEqual(reply["review"][2]["your_answer"], "(blank)")
@@ -423,7 +441,7 @@ class OneUpdatePerQuiz(QuizCase):
             self.sit(quiz=standard_quiz("A"))
             self.assertEqual(update.call_count, 1)
             self.assertEqual(self.row()["attempts"], 1)
-            self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=6))
+            self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=6))
             self.assertEqual(update.call_count, 2)
         row = self.row()
         self.assertEqual(row["attempts"], 2)
@@ -448,21 +466,28 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
         self.assertIs(reply["passed"], True)
         self.assertEqual(reply["mastery"], {"before": 0.0, "after": 0.73,
-                                            "status_before": "available", "status_after": "in_progress"})
+                                            "status_before": "available", "status_after": "in_progress",
+                                            "why": "Mastery was not yet measured; these are your first 10 "
+                                                   "answers on it (8 right), so it is now 73%."})
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(1)})
         self.assertEqual(reply["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:alg_001"}])
         self.assertEqual(reply["unlocked"], [])
         # nothing else is planned today, so next_up names the open retry (never null with work to do)
         self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_001", "retry"))
-        why = ("Mastery is 0.73 and 0.80 completes it: questions that use the idea in a new setting "
-               "are where it slips (1 of the last 2 right).")
+        why = ("Mastery is 73%, and 80% completes the topic: it counts your recent answers on it across "
+               "quizzes, and 8 of the last 10 were right; questions that use the idea in a new setting are "
+               "where it slips (1 of the last 2 right).")
         self.assertEqual(reply["gate"], {"cleared": False, "newly": False, "mastery": 0.73, "why": why})
-        self.assertEqual(reply["retry"], {"available": True, "needs_transfer": True, "n": 4})
+        # Four right answers, one of them in a new setting, would complete it: 0.81.
+        self.assertEqual(reply["retry"], {"available": True, "n": 4, "n_transfer": 1, "needs_transfer": True,
+                                          "can_complete": True, "best": 0.8095})
+        self.assertEqual(reply["outlook"]["retry"], {"n": 4, "n_transfer": 1, "best": 0.8095, "completes": True})
+        self.assertEqual(reply["outlook"]["review"]["completes_with"], "5 of 5")
         self.assertEqual(reply["say"],
-                         "8 of 10 - a pass, but Real Number System is not complete yet. " + why
+                         "8 of 10 right - a pass, but Real Number System is not complete yet. " + why
                          + " A short 4-question retry (one of them using the idea in a new setting) is "
-                         "available now if you'd like another go, and Real Number System also comes back "
-                         "for a short review tomorrow."
+                         "available now if you'd like another go: 4 of 4 on it would complete Real Number "
+                         "System. Real Number System also comes back for a short review tomorrow."
                          + badges_said(reply))
         self.assertNotIn("nothing to do", reply["say"])
         row = self.row()
@@ -485,11 +510,16 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["score"], {"correct": 5, "total": 10, "percent": 50})
         self.assertIs(reply["passed"], False)
         self.assertEqual(reply["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(1)})
-        self.assertEqual(reply["say"], "5 of 10 - not a pass yet (80% needed). A short 4-question retry is "
-                                       "available now if you'd like another go, and Real Number System "
-                                       "also comes back for a short review tomorrow." + badges_said(reply))
-        self.assertEqual(reply["gate"]["why"], "Mastery is 0.63 and 0.80 completes it: 5 of the last 10 "
-                                               "answers were right.")
+        self.assertEqual(reply["say"], "5 of 10 right, under the 80% pass mark for one quiz. The topic "
+                                       "completes when its mastery reaches 80%; it is 63% now. A short "
+                                       "4-question retry (one of them using the idea in a new setting) is "
+                                       "available now as practice, but even a perfect one cannot complete "
+                                       "Real Number System today: it would bring mastery to about 73%, so it "
+                                       "would still need its next review. Real Number System also comes back "
+                                       "for a short review tomorrow." + badges_said(reply))
+        self.assertEqual(reply["gate"]["why"], "Mastery is 63%, and 80% completes the topic: it counts your "
+                                               "recent answers on it across quizzes, and 5 of the last 10 were "
+                                               "right, and all 2 in a new setting.")
         row = self.row()
         self.assertEqual(row["streak"], 0)
         self.assertIsNone(row["last_correct"])
@@ -531,7 +561,7 @@ class ReviewsOfStartedConcepts(QuizCase):
         self.assertNotEqual(session.status(self.state, CUR, SECOND, today)["status"], "locked")
         queue = session.build(self.state, CUR, today)["queue"]
         self.assertIn((SECOND, "review"), [(item["id"], item["kind"]) for item in queue])
-        reply = self.sit(cid=SECOND, kind="review", quiz=choice_quiz("C", 5), now=back)
+        reply = self.sit(cid=SECOND, kind="review", quiz=choice_quiz("C 103", 5), now=back)
         self.assertEqual(reply["score"]["correct"], 5)
         self.assertEqual(self.row(SECOND)["attempts"], 2)
         # A concept never quizzed is still refused while it is locked.
@@ -543,7 +573,7 @@ class ExperiencePoints(QuizCase):
     def test_first_quiz_xp_is_given_exactly_once(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not completed
         self.assertEqual(self.xp(), C.QUIZ_XP)
-        reply = self.sit(kind="retry", quiz=choice_quiz("B", 4, 0), wrong=("q1", "q2", "q3", "q4"))
+        reply = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1", "q2", "q3", "q4"))
         self.assertEqual(reply["xp"], [])
         self.assertEqual(self.xp(), C.QUIZ_XP)
         self.assertEqual(self.saved()["xp"]["total"], C.QUIZ_XP)
@@ -551,13 +581,13 @@ class ExperiencePoints(QuizCase):
     def test_mastered_xp_is_given_once(self):
         first = self.sit(quiz=standard_quiz("A"))
         self.assertIn({"amount": C.MASTERED_XP, "reason": "mastered:alg_001"}, first["xp"])
-        second = self.sit(quiz=standard_quiz("B"), now=later(days=6))
+        second = self.sit(quiz=standard_quiz("B 102"), now=later(days=6))
         self.assertEqual(second["xp"], [])
         self.assertEqual(self.xp(), C.QUIZ_XP + C.MASTERED_XP)
 
     def test_mastered_xp_arrives_when_the_gate_is_first_reached(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))               # 0.725: not yet
-        reply = self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=1))
+        reply = self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=1))
         self.assertEqual(reply["mastery"]["status_after"], "completed")
         self.assertEqual(reply["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_001"},
                                        {"amount": C.MASTERED_XP, "reason": "mastered:alg_001"}])
@@ -568,20 +598,20 @@ class ExperiencePoints(QuizCase):
     def test_review_xp_once_per_concept_per_day(self):
         self.sit(quiz=standard_quiz("A"))
         base = self.xp()
-        first = self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=6))
+        first = self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=6))
         self.assertEqual(first["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_001"}])
         self.assertEqual(self.row()["review_xp_date"], day(6))
-        again = self.sit(kind="review", quiz=choice_quiz("C", 5), now=later(days=6, hours=1))
+        again = self.sit(kind="review", quiz=choice_quiz("C 103", 5), now=later(days=6, hours=1))
         self.assertEqual(again["xp"], [])
-        next_day = self.sit(kind="review", quiz=choice_quiz("D", 5), now=later(days=7))
+        next_day = self.sit(kind="review", quiz=choice_quiz("D 104", 5), now=later(days=7))
         self.assertEqual(next_day["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_001"}])
         self.assertEqual(self.xp(), base + 2 * C.REVIEW_XP)
 
     def test_a_standard_or_retry_quiz_earns_no_review_xp(self):
         self.sit(quiz=standard_quiz("A"))
         base = self.xp()
-        self.sit(kind="standard", quiz=standard_quiz("B"), now=later(days=6))
-        self.sit(kind="retry", quiz=choice_quiz("C", 4, 0), now=later(days=7))
+        self.sit(kind="standard", quiz=standard_quiz("B 102"), now=later(days=6))
+        self.sit(kind="retry", quiz=choice_quiz("C 103", 4, 0), now=later(days=7))
         self.assertEqual(self.xp(), base)
 
     def test_level_is_reported_only_when_it_changes(self):
@@ -589,7 +619,7 @@ class ExperiencePoints(QuizCase):
         reply = self.sit(quiz=standard_quiz("A"))
         self.assertEqual(reply["level"], gamify.level(C.LEVEL_STEP))
         self.assertEqual(reply["level"]["level"], 2)
-        later_reply = self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=6))
+        later_reply = self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=6))
         self.assertNotIn("level", later_reply)
 
     def test_finishing_a_module_earns_its_bonus_once(self):
@@ -599,17 +629,19 @@ class ExperiencePoints(QuizCase):
                         "last_attempt": day(-1), "last_correct": day(-1), "awards": "qm"})
             store.set_row(self.state, cid, row)
         reply = self.sit(quiz=standard_quiz("A"))
-        self.assertEqual(reply["xp"][2], {"amount": C.MODULE_XP, "reason": "module:alg_m01",
-                                          "title": "Numbers and Operations"})
+        grant = reply["xp"][2]
+        self.assertEqual({key: grant[key] for key in ("amount", "reason", "title")},
+                         {"amount": C.MODULE_XP, "reason": "module:alg_m01", "title": "Numbers and Operations"})
         self.assertEqual(self.state["xp"]["modules"], ["alg_m01"])
         self.assertEqual(self.xp(), C.QUIZ_XP + C.MASTERED_XP + C.MODULE_XP)
-        again = self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=6))
+        again = self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=6))
         self.assertEqual(again["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_001"}])
 
     def test_the_streak_follows_quiz_days(self):
         self.sit(quiz=standard_quiz("A"))
-        self.sit(kind="review", quiz=choice_quiz("B", 5), now=later(days=1))
-        self.assertEqual(self.state["streak"], {"current": 2, "longest": 2, "last_active": day(1)})
+        self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=1))
+        streak = self.state["streak"]
+        self.assertEqual((streak["current"], streak["longest"], streak["last_active"]), (2, 2, day(1)))
 
 
 class ReviewAndRetry(QuizCase):
@@ -620,7 +652,7 @@ class ReviewAndRetry(QuizCase):
 
     def test_retry(self):
         self.assertEqual(self.row()["interval"], 1)
-        quiz = choice_quiz("R", 4, transfers=0)                     # a retry needs no transfer question
+        quiz = choice_quiz("R 118", 4, transfers=0)                 # a retry needs no transfer question
         reply = self.sit(kind="retry", quiz=quiz)
         self.assertEqual(reply["kind"], "retry")
         self.assertEqual(reply["score"], {"correct": 4, "total": 4, "percent": 100})
@@ -632,7 +664,7 @@ class ReviewAndRetry(QuizCase):
         self.assertEqual(self.events("quiz_record")[-1]["payload"]["kind"], "retry")
 
     def test_review(self):
-        reply = self.sit(kind="review", quiz=choice_quiz("V", 5), now=later(days=1))
+        reply = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
         self.assertEqual(reply["kind"], "review")
         self.assertEqual(reply["score"]["total"], 5)
         self.assertEqual(reply["mastery"]["status_before"], "in_progress")
@@ -712,7 +744,7 @@ class TestOut(QuizCase):
         self.assertEqual(reply["unlocked"], [])
         self.assertEqual(reply["mastery"], {"before": 0.0, "after": 0.0,
                                             "status_before": "locked", "status_after": "locked"})
-        self.assertEqual(reply["say"], "5 of 8 - not enough to test out of Solving One-Variable Linear "
+        self.assertEqual(reply["say"], "5 of 8 right - not enough to test out of Solving One-Variable Linear "
                                        "Equations (80% needed). Nothing has changed: it stays where it "
                                        "was in the course.")
         # What the test-out showed is kept: the diagnosed
@@ -738,11 +770,12 @@ class TestOut(QuizCase):
         # Another attempt is allowed, but not the same day (one test-out per concept a day), and not
         # with these questions.
         error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.TARGET, kind="testout",
-                                      quiz=choice_quiz("U", 8, 2))
+                                      quiz=choice_quiz("U 121", 8, 2))
         self.assertIn("tomorrow", error.fix)
         self.assertRaisesCode("E_STALE_QUIZ", self.new, cid=self.TARGET, kind="testout",
                               quiz=choice_quiz("T", 8, 2), now=later(days=1))
-        self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("U", 8, 2),
+        self.assertEqual(self.row(self.TARGET)["quiz_ids"], [reply["quiz_id"]])
+        self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("U 121", 8, 2),
                                   now=later(days=1))["n"], 8)
 
     def test_a_pass_under_the_gate_still_seeds_and_comes_back_tomorrow(self):
@@ -833,6 +866,185 @@ class Placement(QuizCase):
         self.assertEqual(self.state["concepts"], {})
 
 
+class OneScoreScale(QuizCase):
+    """The percent and the pass both count the answers counted right; part marks on written
+    answers are listed, never added in."""
+
+    def test_nine_right_and_a_half_marked_written_answer(self):
+        quiz = standard_quiz()
+        quiz[9] = free("A explain 10", transfer=True)
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz))
+        reply = self.record({"q8": {"score": 1}, "q10": {"score": 0.5}})
+        self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 90,
+                                          "part_marks": [{"question": 10, "score": 0.5, "counted": "wrong"}]})
+        self.assertTrue(reply["say"].startswith("9 of 10 right (part marks on question 10) - a pass"),
+                        reply["say"])
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Score: 9 of 10 right (90%)** - Pass", report)
+        self.assertIn("Part marks: question 10 earned 0.5 of its marks (counted as wrong).", report)
+
+    def test_a_test_out_with_a_half_mark_is_judged_on_the_count(self):
+        quiz = choice_quiz("T", 8, 2)
+        quiz[2] = free("T explain 3")
+        self.new(cid="alg_010", kind="testout", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q1",)))
+        reply = self.record({"q3": {"score": 0.5}})
+        self.assertEqual(reply["score"]["percent"], 75)
+        self.assertIs(reply["passed"], False)
+        self.assertTrue(reply["say"].startswith("6 of 8 right (part marks on question 3) - not enough to "
+                                                "test out"), reply["say"])
+
+    def test_six_of_eight_and_a_half_mark_is_stored_as_not_passed(self):
+        quiz = choice_quiz("A", 8, 2)
+        quiz[2] = free("A explain 3")
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q1",)))
+        reply = self.record({"q3": {"score": 0.5}})
+        self.assertEqual(self.row()["recent"], [{"date": TODAY, "kind": "standard", "percent": 75,
+                                                 "quiz_id": reply["quiz_id"], "passed": False}])
+        self.assertIs(session.quiz_passed(self.row()["recent"][0]), False)
+
+    def test_a_review_with_a_written_answer_counted_right_is_a_pass_for_the_plan(self):
+        self.set_rows({FIRST: completed_row(due=day(0))})
+        quiz = choice_quiz("V", 5)
+        quiz[4] = free("V explain 5", transfer=True)
+        self.new(kind="review", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q1",)))
+        reply = self.record({"q5": {"score": 0.75}})
+        self.assertEqual(self.row()["recent"][0], {"date": TODAY, "kind": "review", "percent": 80,
+                                                   "quiz_id": reply["quiz_id"], "passed": True})
+        due = self.row()["due"]
+        items = [item for item in session.build(self.state, CUR, due)["queue"] if item["id"] == FIRST]
+        self.assertEqual([(item["kind"], item.get("refresh")) for item in items], [("review", False)],
+                         "a plain review, not a refresh")
+
+
+class LoweringMarks(QuizCase):
+    """A right answer can be set aside (it repeated an earlier question, so the learner had
+    seen its answer) or counted as an ordinary question (it did not really use the idea in
+    a new setting). Both only lower what a right answer counts for."""
+
+    def setUp(self):
+        super().setUp()
+        self.quiz = standard_quiz()
+        self.new(quiz=self.quiz)
+
+    def record_with(self, wrong, extra):
+        self.submit(answers_for(self.quiz, wrong=wrong))
+        judgements = judgements_for(self.quiz, wrong=wrong)
+        judgements["judgements"].update(extra)
+        return self.record(judgements)
+
+    def test_a_right_answer_set_aside_is_left_out_of_the_score_and_the_window(self):
+        reply = self.record_with(("q1",), {"q3": {"set_aside": "repeat"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 9, "percent": 89})
+        self.assertIs(reply["passed"], True)
+        self.assertEqual(self.row()["window"], [0] + [1] * 6 + [3, 3])
+        self.assertEqual(self.row()["recent"][0]["percent"], 89)
+        entry = [item for item in reply["review"] if item["id"] == "q3"][0]
+        self.assertEqual(entry["counted"], "left out: repeated an earlier question")
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("## Question 3 - Correct (left out: repeated an earlier question)", report)
+        self.assertEqual(report.count("## Question"), 10, "the report still lists every question")
+        payload = self.events("quiz_record")[0]["payload"]
+        self.assertEqual(payload["questions"][2], {"id": "q3", "verdict": "correct", "set_aside": "repeat"})
+
+    def test_setting_aside_a_wrong_answer_is_refused(self):
+        self.submit(answers_for(self.quiz, wrong=("q1",)))
+        judgements = judgements_for(self.quiz)
+        judgements["judgements"]["q1"] = {"set_aside": "repeat"}
+        error = self.assertRaisesCode("E_BAD_JUDGEMENT", self.record, judgements)
+        self.assertIn("q1", error.message)
+        self.assertEqual(self.state["concepts"], {})
+
+    def test_a_transfer_question_counted_as_ordinary_lowers_mastery(self):
+        # With both transfer questions right the transfer term is 1.0; counting q9 as an
+        # ordinary question leaves one transfer answer, too few to count apart, so mastery is
+        # the plain accuracy: 0.9, not 0.925.
+        reply = self.record_with(("q1",), {"q9": {"not_transfer": True}})
+        self.assertEqual(self.row()["window"], [0] + [1] * 7 + [1, 3])
+        self.assertEqual(self.row()["mastery"], 0.9)
+        self.assertEqual(reply["mastery"]["after"], 0.9)
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Note:** Counted as an ordinary question, not one in a new setting.", report)
+
+    def test_counting_a_wrong_answer_as_ordinary_is_refused(self):
+        self.submit(answers_for(self.quiz, wrong=("q9",)))
+        judgements = judgements_for(self.quiz)
+        judgements["judgements"]["q9"] = {"not_transfer": True}
+        self.assertRaisesCode("E_BAD_JUDGEMENT", self.record, judgements)
+
+
+class WhatMasteryNeeds(QuizCase):
+    """The reply says, in whole percents, why mastery moved and what a perfect retry or review
+    could still do."""
+
+    def assertNoDecimal(self, text):
+        self.assertIsNone(re.search(r"\d\.\d", text), text)
+
+    def test_every_sentence_for_the_learner_gives_whole_percents(self):
+        first = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q10"))
+        second = self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q1",), now=later(days=1))
+        for reply in (first, second):
+            self.assertNoDecimal(reply["gate"]["why"])
+            self.assertNoDecimal(reply["mastery"]["why"])
+            self.assertNoDecimal(reply["say"])
+
+    def test_after_seven_of_ten_a_five_question_retry_can_still_complete_it(self):
+        # 0.65 now. Four right answers cannot reach the gate in any mix (at best 0.7976); five,
+        # three of them in a new setting, reach exactly 0.80.
+        reply = self.sit(wrong=("q1", "q2", "q10"))
+        self.assertEqual(reply["retry"], {"available": True, "n": 5, "n_transfer": 3, "needs_transfer": True,
+                                          "can_complete": True, "best": 0.8})
+        self.assertIn("A short 5-question retry (three of them using the idea in a new setting) is available "
+                      "now if you'd like another go: 5 of 5 on it would complete Real Number System.", reply["say"])
+
+    def test_after_six_of_ten_no_retry_can_complete_it_today(self):
+        reply = self.sit(wrong=("q1", "q2", "q3", "q10"))
+        self.assertIs(reply["outlook"]["retry"]["completes"], False)
+        self.assertAlmostEqual(reply["outlook"]["retry"]["best"], 0.7024)
+        self.assertEqual(reply["retry"]["can_complete"], False)
+        self.assertIn("A short 4-question retry (one of them using the idea in a new setting) is available now "
+                      "as practice, but even a perfect one cannot complete Real Number System today: it would "
+                      "bring mastery to about 70%, so it would still need its next review.", reply["say"])
+
+    def test_after_eight_of_ten_with_a_transfer_miss_a_retry_can_complete_it(self):
+        reply = self.sit(wrong=("q1", "q10"))
+        self.assertIs(reply["outlook"]["retry"]["completes"], True)
+        self.assertIs(reply["retry"]["available"], True, "a pass that does not complete still offers the retry")
+
+    def test_why_names_what_dropped_out_of_the_last_twenty(self):
+        window = [0, 0, 1, 1] + [1] * 10 + [0] * 4 + [3, 2]
+        self.set_rows({FIRST: {"attempts": 2, "window": window, "mastery": mastery.composite(window),
+                               "ease": 2.5, "interval": 1, "due": day(0), "last_attempt": day(-1),
+                               "last_quiz": "q-20261220-150000-alg_001", "awards": "q"}})
+        reply = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",))
+        self.assertEqual(reply["mastery"]["why"],
+                         "This quiz added 4 answers (3 right) and 4 older answers left your last 20 (2 right), "
+                         "so mastery rose from 61% to 65%.")
+
+    def test_why_before_twenty_answers_names_the_missed_question_in_a_new_setting(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q3",))                        # 0.925, complete
+        reply = self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q5",), now=later(days=1))
+        self.assertEqual(reply["mastery"]["why"],
+                         "This quiz added 5 answers (4 right). Nothing has dropped out of your last 20 yet; the "
+                         "missed question in a new setting counts again in the quarter of mastery that is about "
+                         "new settings, so mastery fell from 93% to 82%.")
+
+    def test_a_perfect_review_short_of_transfer_answers_asks_for_them_on_the_retry(self):
+        window = [1] * 10 + [2, 2]
+        self.set_rows({FIRST: {"attempts": 2, "window": window, "mastery": mastery.composite(window),
+                               "ease": 2.5, "interval": 3, "due": day(0), "last_attempt": day(-3),
+                               "last_quiz": "q-20261218-150000-alg_001", "awards": "q"}})
+        reply = self.sit(kind="review", quiz=choice_quiz("V 122", 5))
+        self.assertEqual(reply["score"]["correct"], 5)
+        self.assertIs(reply["gate"]["cleared"], False)
+        needed = mastery.retry_transfer_needed(self.row()["window"], 4)
+        self.assertGreaterEqual(needed, 1)
+        self.assertEqual((reply["retry"]["needs_transfer"], reply["retry"]["n_transfer"]), (True, needed))
+
+
 class Report(QuizCase):
 
     def test_report_is_written_beside_the_record(self):
@@ -848,7 +1060,9 @@ class Report(QuizCase):
         report = self.read(path)
         self.assertTrue(report.startswith("# Quiz: Real Number System\n\n2026-12-21 \u00b7 standard quiz \u00b7 "
                                           + reply["quiz_id"]))
-        self.assertIn("**Score: 8 of 10 (78%)** - Pass", report)
+        self.assertIn("**Score: 8 of 10 right (80%)** - Pass\n\nPart marks: question 8 earned 0.75 of its marks "
+                      "(counted as right). A written answer counts as right from 0.7; part marks show what "
+                      "earned credit but do not change the count or the pass.", report)
         self.assertIn("## Question 1 - Incorrect\n\nA choose 1\n\n- a) first choice\n- b) second choice", report)
         self.assertIn("**Your answer:** first choice\n\n**Correct answer:** second choice\n\n"
                       "**Explanation:** KEY-EXPLANATION for A choose 1\n\n"
@@ -866,7 +1080,7 @@ class Report(QuizCase):
     def test_a_failed_quiz_says_so_in_words(self):
         reply = self.sit(wrong=("q1", "q2", "q3", "q4", "q5"))
         report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
-        self.assertIn("**Score: 5 of 10 (50%)** - Not a pass yet", report)
+        self.assertIn("**Score: 5 of 10 right (50%)** - Not a pass yet", report)
 
 
 if __name__ == "__main__":

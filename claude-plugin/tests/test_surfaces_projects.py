@@ -51,6 +51,29 @@ class ListingTest(SmallHomeCase):
             self.assertLessEqual(len(item["missing"]), projects.MISSING_SHOWN)
             self.assertGreaterEqual(item["n_missing"], len(item["missing"]))
 
+    def test_to_learn_counts_the_prerequisites_still_ahead_as_well(self):
+        # Model a Line needs Linear Equations and Inequalities, which rest on Order of Operations
+        # and Real Numbers.
+        listed = projects.listing(self.state, self.cur, TODAY)
+        for item in listed:
+            self.assertGreaterEqual(item["n_to_learn"], item["n_missing"], item["id"])
+        self.assertEqual(listed[0]["n_to_learn"], 4)
+        # Measure a Tree rests on the whole algebra course as well.
+        on_the_way = set(self.cur.ancestors("trig_002")) | {"trig_002"}
+        self.assertEqual(listed[1]["n_to_learn"], len(on_the_way))
+
+    def test_to_learn_leaves_out_what_is_already_held(self):
+        self.complete("alg_001")
+        item = projects.listing(self.state, self.cur, TODAY)[0]
+        self.assertEqual((item["n_missing"], item["n_to_learn"]), (2, 3))
+        self.place("alg_002")       # a placed concept is held
+        item = projects.listing(self.state, self.cur, TODAY)[0]
+        self.assertEqual((item["n_missing"], item["n_to_learn"]), (2, 2))
+        for cid in REQUIRED:
+            self.complete(cid)
+        item = projects.listing(self.state, self.cur, TODAY)[0]
+        self.assertEqual((item["n_missing"], item["n_to_learn"]), (0, 0))
+
     def test_opens_only_when_every_required_concept_is_completed(self):
         self.complete("alg_004")
         item = projects.listing(self.state, self.cur, TODAY)[0]
@@ -315,7 +338,9 @@ class RecordTest(RecordCase):
     def test_recording_counts_as_a_study_day(self):
         self.assertIsNone(self.state["streak"]["last_active"])
         self.record(score=30)
-        self.assertEqual(self.state["streak"], {"current": 1, "longest": 1, "last_active": day(0)})
+        # The streak also keeps the study day before the last one (none yet on a first day).
+        self.assertEqual(self.state["streak"], {"current": 1, "longest": 1, "last_active": day(0),
+                                                "previous_active": None})
 
     def test_bad_results_are_refused_before_anything_is_written(self):
         bad = [

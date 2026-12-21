@@ -27,6 +27,11 @@ The promises, checked at every sitting:
   (e) nothing the learner has started ever shows as locked
 
 Only properties are asserted: the curriculum's size and content may change.
+
+The same runs check session.SIMULATED_PACE, the figures pace() quotes to the learner
+(years the always-right learner needs for the whole course, concepts the 80% learner
+completes in MIN_DAYS days): each must stay within PACE_TOLERANCE of a fresh run, so the
+figures cannot drift when the plan's rules change.
 """
 
 import os
@@ -56,8 +61,11 @@ STANDARD_QUIZ = (C.QUIZ_KINDS["standard"][0], 2)
 REVIEW_QUIZ = (C.QUIZ_KINDS["review"][0], 1)
 MIXED_SHARE = (C.MIXED_QUESTIONS_PER_CONCEPT, 0)
 WAIT_LIMIT = {1.0: 2, PASSING: 3}
+PACE_TOLERANCE = 0.15                 # how far a SIMULATED_PACE figure may be from a fresh run
+PACE_WEEKS = {"every_day": EVERY_DAY, "four_days": FOUR_DAYS_A_WEEK}
 
 _REAL = []
+_RUNS = {}
 
 
 def real_curriculum():
@@ -94,6 +102,15 @@ def record(state, cid, today, kind, given):
 def started(state):
     return [cid for cid, row in state["concepts"].items()
             if row.get("attempts", 0) > 0 or row.get("lesson_started") or row.get("lesson_done")]
+
+
+def run(cur, goal, weekdays, p_right, seed, max_days=None):
+    """simulate(), remembered for the whole module: the promise tests and the pace table
+    read the same runs, so each schedule is simulated once."""
+    key = (goal, tuple(weekdays), p_right, seed, max_days)
+    if key not in _RUNS:
+        _RUNS[key] = simulate(cur, goal, weekdays, p_right, seed, max_days)
+    return _RUNS[key]
 
 
 def simulate(cur, goal, weekdays, p_right, seed, max_days=None):
@@ -166,7 +183,7 @@ class Properties(unittest.TestCase):
     def check(self, goal, weekdays, p_right):
         cur = real_curriculum()
         seed = goal * 10 + len(weekdays)
-        log = simulate(cur, goal, weekdays, p_right, seed)
+        log = run(cur, goal, weekdays, p_right, seed)
         label = "goal %d, %d days a week, %d%% right (seed %d)" % (
             goal, len(weekdays), int(p_right * 100), seed)
         self.assertGreaterEqual(log["days"], MIN_DAYS, label)
@@ -186,6 +203,34 @@ class Properties(unittest.TestCase):
         return log
 
 
+class SimulatedPaceTable(unittest.TestCase):
+    """Every figure in session.SIMULATED_PACE is within PACE_TOLERANCE of a fresh run of the
+    same schedule (the runs the promise tests above use)."""
+
+    def test_the_table_covers_every_schedule(self):
+        self.assertEqual(sorted(session.SIMULATED_PACE), list(GOALS))
+        for goal in GOALS:
+            self.assertEqual(sorted(session.SIMULATED_PACE[goal]), sorted(PACE_WEEKS), goal)
+        self.assertEqual(session.PACE_SIMULATED_DAYS, MIN_DAYS)
+
+    def test_every_figure_matches_the_simulation(self):
+        cur = real_curriculum()
+        for goal in GOALS:
+            for week, weekdays in sorted(PACE_WEEKS.items()):
+                years, concepts = session.SIMULATED_PACE[goal][week]
+                seed = goal * 10 + len(weekdays)
+                with self.subTest(goal=goal, week=week):
+                    right = run(cur, goal, weekdays, 1.0, seed)
+                    simulated_years = right["finished_on_day"] / float(session.PACE_YEAR_DAYS)
+                    self.assertLessEqual(abs(years - simulated_years), PACE_TOLERANCE * simulated_years,
+                                         "always right: the table says %s years, the run %.2f"
+                                         % (years, simulated_years))
+                    completed = run(cur, goal, weekdays, PASSING, seed)["completed"]
+                    self.assertLessEqual(abs(concepts - completed), PACE_TOLERANCE * completed,
+                                         "four in five right: the table says %d concepts, the run %d"
+                                         % (concepts, completed))
+
+
 class SparseWeeks(unittest.TestCase):
     """Once or twice a week (days_per_week 1 and 2, accepted settings): the same promises
     (a), (b), (d), (e) over MIN_DAYS, and a learner keeping that rhythm is not treated as
@@ -196,7 +241,7 @@ class SparseWeeks(unittest.TestCase):
     def check(self, goal, weekdays, p_right):
         cur = real_curriculum()
         seed = goal * 10 + len(weekdays)
-        log = simulate(cur, goal, weekdays, p_right, seed, max_days=MIN_DAYS)
+        log = run(cur, goal, weekdays, p_right, seed, max_days=MIN_DAYS)
         label = "goal %d, %d days a week, %d%% right (seed %d)" % (
             goal, len(weekdays), int(p_right * 100), seed)
         self.assertLessEqual(log["longest_wait"], WAIT_LIMIT[p_right],

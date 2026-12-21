@@ -209,5 +209,95 @@ class WindowAndBand(unittest.TestCase):
         self.assertEqual(mastery.band(0.61), "high")
         self.assertEqual(mastery.band(1.0), "high")
 
+
+class Shown(unittest.TestCase):
+    """Mastery as the learner sees it: a decimal for numeric fields, a whole percentage in
+    sentences, both rounded half up and never at the gate before the concept is complete."""
+
+    def test_rounded_half_up(self):
+        self.assertEqual(mastery.shown(0.725, False), 0.73)
+        self.assertEqual(mastery.percent_shown(0.725, False), 73)
+        self.assertEqual(mastery.shown(0.125, True), 0.13)
+        self.assertEqual(mastery.percent_shown(0.125, True), 13)
+        self.assertEqual(mastery.percent_shown(0.805, True), 81)
+
+    def test_never_shown_at_the_gate_before_the_concept_is_complete(self):
+        for value in (0.7996, 0.79995, 0.8, 0.805, 1.0):
+            self.assertEqual(mastery.shown(value, False), 0.79, value)
+            self.assertEqual(mastery.percent_shown(value, False), 79, value)
+        self.assertEqual(mastery.shown(0.7996, True), 0.8)
+        self.assertEqual(mastery.percent_shown(0.7996, True), 80)
+        self.assertEqual(mastery.percent_shown(1.0, True), 100)
+        self.assertEqual(mastery.percent_shown(0.79, False), 79)
+
+    def test_anything_that_is_not_a_mastery_shows_as_zero_or_is_clamped(self):
+        for value in (None, True, "0.5", float("nan"), -0.2):
+            self.assertEqual(mastery.shown(value, False), 0.0, value)
+            self.assertEqual(mastery.percent_shown(value, True), 0, value)
+        self.assertEqual(mastery.percent_shown(1.3, True), 100)
+
+
+class RetryTransferNeeded(unittest.TestCase):
+    """The fewest questions in a new setting a perfect retry needs to complete a concept."""
+
+    def test_eight_of_ten_with_a_transfer_miss_needs_one(self):
+        first = window(7, 1, 1, 1)                              # 0.725
+        self.assertEqual(mastery.retry_transfer_needed(first, 4), 1)
+
+    def test_seven_of_ten_needs_five_questions_three_of_them_in_a_new_setting(self):
+        first = window(6, 2, 1, 1)                              # 0.65
+        self.assertIsNone(mastery.retry_transfer_needed(first, 4))
+        self.assertEqual(mastery.retry_transfer_needed(first, 5), 3)
+
+    def test_more_questions_in_a_new_setting_can_hurt_so_the_search_starts_at_none(self):
+        # One transfer answer, wrong, is too little evidence to count on its own; a right
+        # one beside it would make the transfer term a half and pull mastery down.
+        thin = window(5, 1, 0, 1)
+        self.assertEqual(mastery.retry_transfer_needed(thin, 4), 0)
+        plain = mastery.composite(thin + [1] * 4)
+        mixed = mastery.composite(thin + [3] + [1] * 3)
+        self.assertTrue(mastery.at_gate(plain))
+        self.assertLess(mixed, plain)
+
+    def test_no_mix_completes_a_weak_window(self):
+        self.assertIsNone(mastery.retry_transfer_needed(window(5, 3, 1, 1), 5))
+
+
+class Outlook(unittest.TestCase):
+    """What perfect answers could still do for a concept that is not complete."""
+
+    def test_none_once_the_concept_is_complete(self):
+        self.assertIsNone(mastery.outlook(window(8, 0, 2, 0), True))
+
+    def test_a_near_miss_completes_with_a_four_question_retry(self):
+        self.assertEqual(mastery.outlook(window(7, 1, 1, 1), False), {
+            "retry": {"n": 4, "n_transfer": 1, "best": 0.8095, "completes": True},
+            "review": {"n": 5, "best": 0.8167, "completes_with": "5 of 5"},
+            "perfect_quizzes_needed": 1})
+
+    def test_a_retry_grows_to_five_questions_when_four_cannot_complete(self):
+        self.assertEqual(mastery.outlook(window(6, 2, 1, 1), False), {
+            "retry": {"n": 5, "n_transfer": 3, "best": 0.8, "completes": True},
+            "review": {"n": 5, "best": 0.7667, "completes_with": None},
+            "perfect_quizzes_needed": 2})
+
+    def test_a_retry_that_cannot_complete_is_practice_with_one_new_setting(self):
+        found = mastery.outlook(window(5, 3, 1, 1), False)
+        self.assertEqual(found["retry"], {"n": 4, "n_transfer": mastery.PRACTICE_TRANSFER, "best": 0.7024,
+                                          "completes": False})
+        self.assertEqual(found["perfect_quizzes_needed"], 3)
+
+    def test_a_review_that_completes_even_with_one_miss(self):
+        found = mastery.outlook([1, 1, 1], False)               # capped at 0.79 for want of evidence
+        self.assertEqual(found["review"]["completes_with"], "4 of 5 with the transfer question right")
+        self.assertEqual(found["retry"]["n_transfer"], 0)
+
+    def test_perfect_quizzes_needed_counts_up_to_the_most_it_counts_then_gives_up(self):
+        all_wrong = window(0, 20)
+        self.assertEqual(mastery.outlook(all_wrong, False)["perfect_quizzes_needed"], 3)
+        # With one-question reviews, the most it counts is too few to replace twenty wrong answers.
+        self.assertIsNone(mastery.outlook(all_wrong, False, review_n=1)["perfect_quizzes_needed"])
+
+
 if __name__ == "__main__":
     unittest.main()

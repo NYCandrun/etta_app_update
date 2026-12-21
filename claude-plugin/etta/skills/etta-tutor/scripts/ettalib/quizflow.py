@@ -6,6 +6,7 @@ plan     for a sheet across several concepts (kinds "mixed" and "milestone"):
          the engine chooses the concepts and keeps the plan for `new` to check
 new      validates the quiz the tutor wrote, draws its figures, seals its
          answer key in pending/quiz.json and returns only what the learner may see
+save     keeps the answers given so far, unchecked, when the learner stops partway
 submit   takes the learner's answers to the whole quiz and returns, for the
          tutor's eyes only, what the answer key says about them
 record   merges in the tutor's judgements and then, in ONE save, updates each
@@ -13,7 +14,7 @@ record   merges in the tutor's judgements and then, in ONE save, updates each
          and writes the quiz record and a readable report; the pending quiz is
          then deleted (listed under "removed")
 status   the quiz in progress       discard  drop it without penalty
-review   a recorded quiz again      amend    correct a recorded result, upwards only
+review   a recorded quiz again      amend    correct a recorded result, or relabel a mistake
 
 Nothing is graded before `submit` and nothing reaches the learner's record
 before `record`, so "no verdicts before the whole quiz is in" is built into
@@ -22,6 +23,7 @@ the order of the calls rather than left to good behaviour.
 
 import copy
 import math
+import re
 
 from . import chart, clock
 from . import constants as C
@@ -31,9 +33,23 @@ from .errors import EttaError
 FELT = (None, "ok", "hard")
 AMEND_BASES = {"key_error": "the answer key was wrong",
                "equivalent_answer": "the answer was equivalent to the key",
-               "regrade": "regraded"}
+               "regrade": "regraded",
+               "repeat": "it repeated an earlier question, so it is left out",
+               "not_transfer": "it did not really use the idea in a new setting, so it counts as an "
+                               "ordinary question",
+               "relabel": "the mistake was relabelled"}
+# Bases that only ever lower what a right answer counts for (the "only raise" rule does not
+# apply to them), and the basis that changes a mistake's label and nothing else.
+LOWERING_BASES = ("repeat", "not_transfer")
+RELABEL = "relabel"
 SEE_RUBRIC = "(see rubric)"
 ELLIPSIS = "\u2026"
+QUIZ_IDS_KEPT = 6            # per concept: the newest recorded quizzes on it, for the fresh-questions check
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
+          "October", "November", "December")
+DATE_WITH_YEAR_AFTER_DAYS = 300   # a date further off than this also names its year
+WORD_NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 
 # Quizzes that are not about one concept: the kind stands in for the concept
 # in the quiz id, and the title names the quiz.
@@ -57,7 +73,9 @@ SCHEDULE_FIELDS = ("mastery", "window", "ease", "interval", "due", "streak",
 # Kept by the quiz flow since part 2 ("retries" since the final release, and
 # "recent_at_day_start" since the weekly new-topic rule reads the start of the day); a
 # record made before then lacks them.
-TRACKING_FIELDS = ("recent", "completed_on", "retries", "recent_at_day_start")
+# "quiz_ids" (the newest quizzes on the concept, for the fresh-questions check) since the
+# teaching fixes.
+TRACKING_FIELDS = ("recent", "completed_on", "retries", "recent_at_day_start", "quiz_ids")
 
 INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is "
                 "wrong or the learner's answer is equivalent, override it. Score each to_judge item. "
@@ -220,7 +238,8 @@ def new(home, state, cur, concept, kind, raw, now):
         questions, warnings = quizschema.validate(raw, kind, planned, _phase_lookup(cur, None))
     else:
         title = _refuse_unless_allowed(state, cur, concept, kind, today)
-        questions, warnings = quizschema.validate(raw, kind, None, _phase_lookup(cur, concept))
+        questions, warnings = quizschema.validate(raw, kind, None, _phase_lookup(cur, concept),
+                                                  tagged=_taggable(state, cur, concept, kind))
         most = C.QUIZ_KINDS[kind][2]
         if kind == "testout" and cur.kind(concept) == "capstone" and len(questions) < most:
             warnings.append("a pass on a subject's capstone places the whole subject, so ask the "
@@ -263,12 +282,41 @@ def new(home, state, cur, concept, kind, raw, now):
     saved = store.commit(home, state, "quiz_new", payload, now)
     out = {"quiz_id": quiz_id, "kind": kind, "concept": _concept_ref(pending), "title": title,
            "n": len(questions), "questions": public, "warnings": warnings,
+           "say": how_to_answer(set(q["type"] for q in questions),
+                                (state.get("settings") or {}).get("quiz_style")),
            "dirty": _unique(dirty + saved["dirty"]), "removed": _unique(removed + saved["removed"])}
     if planned:
         out["concepts"] = planned
     if unused is not None:
         out["plan_replaced"] = _plan_summary(unused)
     return out
+
+
+# How a learner answers each type of question; `how_to_answer` lists those in the quiz.
+ANSWER_FORMS = (("multiple_choice", "the letter for a multiple-choice question"),
+                ("fill_in_blank", "a number for a fill-in"),
+                ("free_response", "your working for a written answer"))
+
+
+def how_to_answer(types, quiz_style=None):
+    """What the learner is told about answering, built from the question types and the
+    quiz_style setting only: never from a prompt, an option or the key, so it cannot give
+    an answer away, and with no counts or example values."""
+    forms = ", ".join(text for qtype, text in ANSWER_FORMS if qtype in types)
+    if quiz_style == "one":
+        start = "Answer one question per reply, in order"
+    else:
+        start = "Answer all of them in one reply, numbered to match the questions"
+    return ("%s: %s. Working on paper is welcome, and a photo of it is fine. You may leave a question "
+            "blank, but a blank counts as wrong." % (start, forms))
+
+
+def _taggable(state, cur, concept, kind):
+    """For a test-out on a subject's capstone, the concepts its questions may name with
+    "concept_id" (a concept of the subject, or one a pass would place); else None."""
+    if kind != "testout" or not concept or cur.kind(concept) != "capstone":
+        return None
+    return set(cur.domain_concepts(cur.domain(concept))) | set(placement.subject_credit_ids(state, cur, concept))
 
 
 def _refuse_unless_allowed(state, cur, concept, kind, today):
@@ -340,41 +388,75 @@ def _count_on(stored, today):
 
 
 def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None):
-    """Questions from an earlier quiz on any of these concepts are refused, the whole set or
-    any one of them: the review of that quiz showed the learner its answers. Earlier means
-    the last quiz on the concept (a failed test-out counts too) and, since there is no daily
-    limit on quizzes, every quiz on it recorded on the learner's local `today`."""
+    """Questions the learner has already seen answered are refused, the whole set or any one
+    of them: the review of the earlier quiz showed the learner its answers.
+
+    Earlier means, for each of these concepts: the recorded quizzes in its `quiz_ids` (the
+    last QUIZ_IDS_KEPT that touched it: standard, review, retry, check and test-out quizzes,
+    and mixed and milestone shares), its last test-out, and, since there is no daily limit
+    on quizzes, every quiz on it recorded on the learner's local `today`. A row saved
+    before `quiz_ids` was kept is read from its last quiz and last test-out, as before.
+
+    A question is refused when it matches an earlier one word for word
+    (quizschema.question_fingerprints), or when only its wording changed: the same numbers
+    or options and the same answer (quizschema.loose_fingerprints). The message names the
+    earlier quiz by its own title and date."""
     wanted = set(concepts)
     ids = []
     for cid in concepts:
         row = store.row(state, cid)
-        ids.extend((quiz_id, True) for quiz_id in (row.get("last_quiz"), row.get("last_testout")))
+        kept = row.get("quiz_ids")
+        recorded = list(kept) if isinstance(kept, list) else [row.get("last_quiz")]
+        ids.extend((quiz_id, True) for quiz_id in recorded + [row.get("last_testout")])
     if today is not None and wanted:
         ids.extend((quiz_id, False) for quiz_id in store.quiz_ids_on(home, today))
-    seen, earlier = set(), set()
-    for quiz_id, last in ids:
-        if not quiz_id or quiz_id in seen:
+    seen, exact, loose = set(), {}, {}
+    for quiz_id, known in ids:
+        if not isinstance(quiz_id, str) or not quiz_id or quiz_id in seen:
             continue
         old = _recorded(home, quiz_id)
-        if not last and not (wanted & ({old.get("concept")} | set(old.get("concepts") or []))):
+        if not known and not (wanted & ({old.get("concept")} | set(old.get("concepts") or []))):
             continue        # another concept's quiz today
         seen.add(quiz_id)
+        if not old:
+            continue        # its record is lost: nothing to compare with
+        source = _quiz_name(old)
         if old.get("hash") == digest:
             raise EttaError("E_STALE_QUIZ",
-                            "These are the same questions as an earlier quiz on %s." % title,
+                            "These are the same questions as the %s." % source,
                             "Write fresh questions: the review of that quiz showed the learner those answers.")
-        earlier.update(quizschema.question_fingerprints(
-            [q for q in old.get("questions") or [] if isinstance(q, dict)]))
-    if not earlier:
+        earlier = [q for q in old.get("questions") or [] if isinstance(q, dict)]
+        for mark in quizschema.question_fingerprints(earlier):
+            exact.setdefault(mark, source)
+        for mark in quizschema.loose_fingerprints(earlier):
+            if mark:
+                loose.setdefault(mark, source)
+    if not exact and not loose:
         return
-    mine = quizschema.question_fingerprints(questions)
-    reused = [q["id"] for q, mark in zip(questions, mine) if mark in earlier]
-    if reused:
-        raise EttaError("E_STALE_QUIZ",
-                        "%s %s word for word from an earlier quiz on %s."
-                        % (_names(reused), "repeats a question" if len(reused) == 1 else "repeat questions", title),
+    found = []
+    for q, mark, near in zip(questions, quizschema.question_fingerprints(questions),
+                             quizschema.loose_fingerprints(questions)):
+        if mark in exact:
+            found.append("%s repeats a question word for word from the %s." % (q["id"], exact[mark]))
+        elif near and near in loose:
+            found.append("%s copies a question from the %s under new wording (same numbers or options, "
+                         "same answer): write a new problem, not new wording." % (q["id"], loose[near]))
+    if found:
+        raise EttaError("E_STALE_QUIZ", " ".join(found),
                         "Write fresh questions in their place (new numbers or a new setting): the "
                         "review of that quiz showed the learner those answers.")
+
+
+def _quiz_name(record):
+    """A recorded quiz as a message names it: "Distance and Midpoint quiz of 2027-01-05",
+    "Distance and Midpoint test-out of ...", "Mixed review of ..."."""
+    title = record.get("title") or "earlier"
+    kind = record.get("kind")
+    if kind == "testout":
+        title += " test-out"
+    elif kind not in SHEET_KINDS and kind != "placement":
+        title += " quiz"
+    return "%s of %s" % (title, record.get("date") or "an earlier day")
 
 
 def _phase_lookup(cur, concept):
@@ -443,17 +525,27 @@ def status(home, state, now):
     if _expired(pending, now):
         return {"pending": False, "expired": pending["quiz_id"]}
     answers = pending.get("answers")
+    saved = _saved_answers(pending) if answers is None else {}
     out = {"pending": True, "quiz_id": pending["quiz_id"], "kind": pending["kind"],
            "concept": _concept_ref(pending), "title": pending.get("title"),
            "age_hours": _age_hours(pending, now),
            "phase": "awaiting_answers" if answers is None else "awaiting_judgement",
            "questions": pending["public"],
-           "answered": [q["id"] for q in pending["public"] if (answers or {}).get(q["id"])]}
+           "answered": [q["id"] for q in pending["public"] if (answers or saved).get(q["id"])]}
+    if saved:
+        # The learner's own words, as saved: never the key, never a verdict.
+        out["saved_answers"] = {q["id"]: saved[q["id"]] for q in pending["public"] if q["id"] in saved}
     if pending.get("concepts"):
         out["concepts"] = list(pending["concepts"])
     if answers is not None:
         out["next_step"] = RESUME_HINT
     return out
+
+
+def _saved_answers(pending):
+    """The answers `save` kept for a quiz not yet submitted ({question id: text})."""
+    saved = pending.get("saved_answers")
+    return dict(saved) if isinstance(saved, dict) else {}
 
 
 def discard(home, state, now):
@@ -604,18 +696,63 @@ def _concept_ref(quiz):
     return {"id": quiz["concept"], "title": quiz["title"]}
 
 
+# --- save --------------------------------------------------------------------------------
+
+def save(home, state, answers, now):
+    """Keep the answers the learner has given so far, when they stop partway through a quiz.
+
+    Nothing is checked against the key and nothing is graded: the answers wait in the open
+    quiz for `submit`, which starts from them. An answer for a question already saved
+    replaces the earlier one; an empty answer saves nothing. Saving does not extend the
+    PENDING_QUIZ_TTL_HOURS, and `discard` still drops the quiz, saved answers and all.
+    Refused once the answers are submitted (E_ANSWERS_IN), and on an expired or damaged quiz.
+    """
+    pending = _open(home, now)
+    if pending.get("answers") is not None:
+        raise EttaError("E_ANSWERS_IN",
+                        "The learner's answers to %s are already submitted, so there is nothing to save."
+                        % pending["quiz_id"],
+                        "quiz submit with a file replaces the answers; otherwise judge them and call "
+                        "quiz record.")
+    public = pending["public"]
+    if isinstance(answers, dict) and isinstance(answers.get("answers"), dict):
+        answers = answers["answers"]
+    given = _by_question(answers, public, "answers")
+    kept = _saved_answers(pending)
+    added = []
+    for q in public:
+        if q["id"] in given:
+            text = _answer_text(q["id"], given[q["id"]])
+            if text:
+                kept[q["id"]] = text
+                added.append(q["id"])
+    pending["saved_answers"] = kept
+    dirty = [store.write_pending(home, pending)]
+    answered = [q["id"] for q in public if q["id"] in kept]
+    # The history keeps which questions were saved, never the learner's words.
+    saved = store.commit(home, state, "quiz_save",
+                         {"quiz_id": pending["quiz_id"], "saved": added, "answered": len(answered)}, now)
+    return {"quiz_id": pending["quiz_id"], "saved": added, "answered": answered,
+            "missing": [q["id"] for q in public if q["id"] not in kept],
+            "dirty": _unique(dirty + saved["dirty"]), "removed": saved["removed"]}
+
+
 # --- submit ----------------------------------------------------------------------------
 
 def submit(home, state, cur, answers, now, blank_rest=False):
     """Take the learner's answers to the whole quiz and check them against the key.
 
-    The reply is for the tutor only. Submitting again replaces the answers.
+    Answers kept by `save` come first, and an answer in the file replaces a saved one
+    question by question. The reply is for the tutor only. Submitting again replaces the
+    answers.
     """
     pending = _open(home, now)
     questions = store.unseal(pending["sealed"])
-    given = _answers(answers, questions, blank_rest)
+    saved = _saved_answers(pending) if pending.get("answers") is None else {}
+    given = _answers(answers, questions, blank_rest, saved)
     objective = {q["id"]: grading.grade_objective(q, given[q["id"]]) for q in questions}
     pending["answers"] = given
+    pending.pop("saved_answers", None)
     pending["objective"] = store.seal(objective)   # sealed too: it spells out the key
     pending["submitted_at"] = clock.iso(now)
     dirty = [store.write_pending(home, pending)]
@@ -634,11 +771,13 @@ def judging(home, state, now):
                           store.unseal(pending["objective"]))
 
 
-def _answers(obj, questions, blank_rest):
-    """{question id: answer text} for every question, from an answers file."""
+def _answers(obj, questions, blank_rest, saved=None):
+    """{question id: answer text} for every question, from an answers file laid over the
+    answers saved earlier (`saved`)."""
     if isinstance(obj, dict) and isinstance(obj.get("answers"), dict):
         obj = obj["answers"]
-    given = _by_question(obj, questions, "answers")
+    given = dict(saved or {})
+    given.update(_by_question(obj, questions, "answers"))
     missing = [q["id"] for q in questions if q["id"] not in given]
     if missing and not blank_rest:
         raise EttaError("E_INCOMPLETE", "No answer for: %s." % ", ".join(missing),
@@ -730,6 +869,7 @@ def record(home, state, cur, judgements, felt, now):
     }
     if pending.get("concepts"):
         quiz["concepts"] = list(pending["concepts"])
+    _refuse_empty(quiz, "E_BAD_JUDGEMENT")
     _set_score(quiz)
     if quiz["kind"] == "placement":
         out = _record_placement(home, state, cur, quiz, now)
@@ -786,18 +926,50 @@ def _results(questions, answers, objective, judgements):
     return results
 
 
+def _refuse_empty(quiz, code):
+    """A quiz (or a sheet's share) whose every question was set aside leaves nothing to
+    record; and a placement check has no earlier quiz to repeat or transfer to judge."""
+    marked = [result["id"] for result in quiz["results"]
+              if result.get("set_aside") or result.get("not_transfer")]
+    if quiz["kind"] == "placement" and marked:
+        raise EttaError(code, "%s: a placement check takes no \"set_aside\" or \"not_transfer\"." % _names(marked),
+                        "Remove them and call the command again.")
+    for cid in _touched(quiz) or [None]:
+        if not _pairs(quiz, cid):
+            where = (" on %s" % cid) if cid and quiz["kind"] in SHEET_KINDS else ""
+            raise EttaError(code, "Every question%s was set aside, so nothing would be left to record." % where,
+                            "Set aside only the questions that repeated an earlier quiz; a quiz that was "
+                            "all repeats is better discarded and written again before it is answered.")
+
+
 def _set_score(quiz):
-    quiz["score"] = _score([result for _q, result in _pairs(quiz)])
+    quiz["score"] = _score(_pairs(quiz))
     quiz["passed"] = quiz["score"]["correct"] / quiz["score"]["total"] >= C.PASS_FRACTION
 
 
-def _score(results):
-    """{"correct", "total", "percent"}: free responses earn part marks in the percent."""
-    total = len(results)
-    correct = sum(1 for result in results if result["verdict"] == "correct")
-    points = sum(result["score"] for result in results)
-    return {"correct": correct, "total": total,
-            "percent": int(math.floor(100.0 * points / total + 0.5)) if total else 0}
+def _score(pairs):
+    """{"correct", "total", "percent"}, and "part_marks" when a written answer earned part of
+    its marks. The percent is on the pass's scale: answers counted right out of the total.
+    Part marks on written answers are listed, never added in.
+
+    `pairs` are (question, result) pairs, in question order; part_marks is a list of
+    {"question": its number in the quiz, "score", "counted": "right" or "wrong"}."""
+    total = len(pairs)
+    correct = sum(1 for _q, result in pairs if result["verdict"] == "correct")
+    out = {"correct": correct, "total": total,
+           "percent": int(math.floor(100.0 * correct / total + 0.5)) if total else 0}
+    part = [{"question": _number(result["id"]), "score": result["score"],
+             "counted": "right" if result["verdict"] == "correct" else "wrong"}
+            for _q, result in pairs if result["score"] is not None and 0 < result["score"] < 1]
+    if part:
+        out["part_marks"] = part
+    return out
+
+
+def _number(qid):
+    """A question's number in its quiz: "q10" is 10."""
+    digits = "".join(ch for ch in str(qid) if ch.isdigit())
+    return int(digits) if digits else 0
 
 
 def _record_placement(home, state, cur, quiz, now):
@@ -838,19 +1010,31 @@ def _part(quiz, cid):
     return quiz
 
 
-def _pairs(quiz, cid=None):
-    """(question, result) pairs in question order; with `cid`, only that concept's on a sheet."""
+def _pairs(quiz, cid=None, every=False):
+    """(question, result) pairs in question order; with `cid`, only that concept's on a sheet.
+
+    A question set aside at marking or by an amendment (it repeated an earlier question,
+    so the learner had seen its answer) counts for nothing: it is left out of the score,
+    the pass, the window, the schedule and the mistakes. `every` keeps it, for the
+    review and the report, which list every question."""
     by_id = {q["id"]: q for q in quiz["questions"]}
-    pairs = [(by_id[result["id"]], result) for result in quiz["results"]]
+    pairs = [(by_id[result["id"]], result) for result in quiz["results"]
+             if every or not result.get("set_aside")]
     if cid is not None and quiz["kind"] in SHEET_KINDS:
         pairs = [(q, result) for q, result in pairs if q.get("concept_id") == cid]
     return pairs
 
 
+def _as_transfer(q, result):
+    """Does this answer count as one in a new setting? Not when the tutor judged that the
+    question did not really use the idea in a new setting ("not_transfer")."""
+    return bool(q["is_transfer"]) and not result.get("not_transfer")
+
+
 def _passed_on(quiz, cid):
     """Did the learner pass this concept's part of the quiz? On a mixed sheet a concept's
     share is judged by sm2.share_passed (one slip in three or more questions passes)."""
-    score = _score([result for _q, result in _pairs(quiz, cid)])
+    score = _score(_pairs(quiz, cid))
     if score["total"] <= 0:
         return False
     if quiz["kind"] == "mixed":
@@ -896,7 +1080,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
     counted = quiz["passed"] or kind != "testout"   # a failed test-out leaves the concept as it was
     left = _left_for_later(cur, quiz) if counted and kind == "testout" else None
     if counted:
-        _seed(state, was["seeds"], quiz_day)
+        _seed(state, was["seeds"], quiz_day, quiz["quiz_id"])
         quiz["seeded"] = quiz.get("seeded", []) + was["seeds"]
         for cid in cids:
             if left and cid in left["ids"]:
@@ -904,6 +1088,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
             _part(quiz, cid)["quality"] = _update_concept(state, cur, quiz, cid, quiz_day)
         if kind == "testout":
             credited = _credit(state, cur, quiz, was["seeds"], quiz_day)
+            _finish_onboarding(state, quiz, credited)
         if kind == "milestone" and first:
             _count_milestone(state, quiz_day)
         earned = _award_xp(state, cur, quiz, cids, quiz_day, today, first)
@@ -911,6 +1096,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
         _note_failed_testout(state, cur, quiz, cids, quiz_day, first)
         if first:
             event_type = "testout_failed"
+    _keep_tagged_mistakes(state, quiz)
     gamify.touch_streak(state, quiz_day)
     for cid in cids:
         _part(quiz, cid)["after"] = store.row(state, cid)
@@ -931,7 +1117,9 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
                "n_correct": score["correct"], "total": score["total"], "percent": score["percent"],
                "quality": quiz.get("quality"),
                "questions": [_without_empty({"id": result["id"], "verdict": result["verdict"],
-                                             "pattern": result["pattern"]})
+                                             "pattern": result["pattern"],
+                                             "set_aside": result.get("set_aside"),
+                                             "not_transfer": result.get("not_transfer")})
                              for result in quiz["results"]]}
     if kind in SHEET_KINDS:
         payload["concepts"] = cids
@@ -952,17 +1140,81 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids):
 
 def _note_failed_testout(state, cur, quiz, cids, quiz_day, first):
     """A failed test-out changes nothing about where the concept stands, but what it showed
-    is kept: the diagnosed mistakes go on the concept's row (a capstone's questions name no
-    concept, so they stay in the quiz record), and the row counts the day's test-outs and
-    remembers this one so its questions are not served again."""
+    is kept: the diagnosed mistakes go on the concept's row (on a capstone's test-out, a
+    question that names the concept it tests puts its mistake on that concept, by
+    _keep_tagged_mistakes, and the rest stay in the quiz record), and the row counts the
+    day's test-outs and remembers this one, in `last_testout` and `quiz_ids`, so its
+    questions are not served again."""
     for cid in cids:
         row = store.row(state, cid)
         if first:
             row["testouts"] = {"date": quiz["date"], "n": _count_on(row.get("testouts"), quiz["date"]) + 1}
             row["last_testout"] = quiz["quiz_id"]
+            row["quiz_ids"] = _with_quiz(row, quiz["quiz_id"])
         if cur.kind(cid) != "capstone":
-            row["mistakes"] = store.merge_mistakes(_mistakes(quiz, _pairs(quiz, cid)), row["mistakes"])
+            row["mistakes"] = store.merge_mistakes(_mistakes(quiz, _own(quiz, cid)), row["mistakes"])
         store.set_row(state, cid, row)
+
+
+def _with_quiz(row, quiz_id):
+    """The row's `quiz_ids` with this quiz put first: the newest QUIZ_IDS_KEPT quizzes on the
+    concept, which quiz new checks a new quiz against. A row from before the list was kept
+    starts it from its last quiz and last test-out."""
+    earlier = row.get("quiz_ids")
+    if not isinstance(earlier, list):
+        earlier = [row.get("last_quiz"), row.get("last_testout")]
+    ids = [quiz_id] + [qid for qid in earlier if isinstance(qid, str) and qid and qid != quiz_id]
+    return ids[:QUIZ_IDS_KEPT]
+
+
+def _own(quiz, cid, pairs=None):
+    """The (question, result) pairs of a quiz that are about `cid` itself: on a capstone's
+    test-out, a question that names another concept (its concept_id) is that concept's."""
+    pairs = _pairs(quiz, cid) if pairs is None else pairs
+    return [(q, result) for q, result in pairs if q.get("concept_id") in (None, cid)]
+
+
+def _keep_tagged_mistakes(state, quiz):
+    """On a capstone's test-out a question may name the concept it tests (its concept_id).
+    Each wrong answer on such a question is kept as a mistake on that concept, pass or fail,
+    so the concept's next lesson or quiz can start from it. quiz["tagged"] keeps each such
+    concept's mistakes before and after, so an amendment can take them back."""
+    if quiz["kind"] in SHEET_KINDS:
+        return
+    own = quiz.get("concept")
+    by_concept = {}
+    for q, result in _pairs(quiz):
+        tagged = q.get("concept_id")
+        if tagged and tagged != own:
+            by_concept.setdefault(tagged, []).append((q, result))
+    if not by_concept:
+        return
+    kept = quiz.setdefault("tagged", {})
+    for cid, pairs in by_concept.items():
+        row = store.row(state, cid)
+        before = row["mistakes"]
+        row["mistakes"] = store.merge_mistakes(_mistakes(quiz, pairs), row["mistakes"])
+        kept[cid] = {"before": before, "after": row["mistakes"]}
+        store.set_row(state, cid, row)
+
+
+def _take_back_tagged_mistakes(state, quiz):
+    """Undo _keep_tagged_mistakes before an amended quiz is graded again; mistakes noted on
+    those concepts since are kept."""
+    for cid, part in (quiz.get("tagged") or {}).items():
+        _restore_mistakes_of(state, cid, part)
+
+
+def _finish_onboarding(state, quiz, credited):
+    """A test-out passed before placement places the learner as a placement would, so it
+    finishes onboarding: placement counts as skipped, and can still be taken later to add
+    more. The record says which test-out did it."""
+    if (state.get("onboarding") or {}).get("complete"):
+        return
+    state["onboarding"] = {"complete": True, "placement": {
+        "date": quiz["date"], "correct": 0, "total": 0, "passed": [], "rung": 0,
+        "seeded": int((credited or {}).get("n") or 0), "skipped": True,
+        "by_testout": quiz["quiz_id"]}}
 
 
 def _left_for_later(cur, quiz):
@@ -975,12 +1227,13 @@ def _left_for_later(cur, quiz):
     return left if left["ids"] else None
 
 
-def _seed(state, seeds, quiz_day):
-    """A passed test-out vouches for the prerequisites never started: mark them as placed."""
+def _seed(state, seeds, quiz_day, quiz_id):
+    """A passed test-out vouches for the prerequisites never started: mark them as placed,
+    by this test-out (`seeded_by` is its quiz id)."""
     due = clock.add_days(quiz_day, C.SEED_REVIEW_DAYS).isoformat()
     for cid in seeds:
         row = store.row(state, cid)
-        row.update({"seeded": True, "mastery": max(row["mastery"], C.SEED_MASTERY),
+        row.update({"seeded": True, "seeded_by": quiz_id, "mastery": max(row["mastery"], C.SEED_MASTERY),
                     "last_correct": quiz_day.isoformat(), "due": due})
         store.set_row(state, cid, row)
 
@@ -990,7 +1243,14 @@ def _credit(state, cur, quiz, seeds, quiz_day):
     capstone, the whole subject and everything beneath it (placement.credit_subject)."""
     cid = quiz["concept"]
     if cur.kind(cid) == "capstone":
+        ids = placement.subject_credit_ids(state, cur, cid)
         got = placement.credit_subject(state, cur, cid, quiz_day)
+        for sid in ids:
+            # Which test-out placed it, so a later check can say so.
+            row = store.row(state, sid)
+            if row.get("seeded"):
+                row["seeded_by"] = quiz["quiz_id"]
+                store.set_row(state, sid, row)
         quiz["subject_credit"] = cur.domain(cid)
         left = placement.subject_left_out(cur, cid)
         if left["ids"]:
@@ -1025,8 +1285,8 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
     mine = _pairs(quiz, cid)
     right = [result["verdict"] == "correct" for _q, result in mine]
     window = row["window"]
-    for (q, _result), correct in zip(mine, right):
-        window = mastery.push_window(window, correct, q["is_transfer"])
+    for (q, result), correct in zip(mine, right):
+        window = mastery.push_window(window, correct, _as_transfer(q, result))
     new_mastery = mastery.composite(window)
     if quiz["kind"] == "milestone":
         fields, quality = _milestone_schedule(row, all(right), quiz_day)
@@ -1036,18 +1296,20 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
     row.update(fields)
     row["window"] = window
     row["mastery"] = new_mastery
-    row["mistakes"] = store.merge_mistakes(_mistakes(quiz, mine), row["mistakes"])
-    entry = {"date": quiz["date"], "kind": quiz["kind"],
-             "percent": _score([result for _q, result in mine])["percent"]}
-    if quiz["kind"] == "mixed":
-        # A share may pass with one slip (sm2.share_passed), which the percent alone cannot
-        # tell; the plan and the brief read this to decide on a refresh.
+    row["mistakes"] = store.merge_mistakes(_mistakes(quiz, _own(quiz, cid, mine)), row["mistakes"])
+    entry = {"date": quiz["date"], "kind": quiz["kind"], "percent": _score(mine)["percent"],
+             "quiz_id": quiz["quiz_id"]}
+    if quiz["kind"] != "milestone":
+        # The pass mark's verdict, which the percent alone cannot always tell (a mixed
+        # sheet's share may pass with one slip); the plan and the brief read it to decide
+        # on a refresh. A milestone's two questions are not a pass or a fail.
         entry["passed"] = _passed_on(quiz, cid)
     session.push_recent(row, entry)
     if repeat:
         # Counted on the row itself, so the retry offer never depends on how
         # many quizzes `recent` still remembers.
         row["retries"] = session.count_retry(row.get("retries"), quiz["date"])
+    row["quiz_ids"] = _with_quiz(row, quiz["quiz_id"])   # before last_quiz, which it may start from
     row["last_quiz"] = quiz["quiz_id"]
     store.set_row(state, cid, row)
     if (not row.get("completed_on") and not done_before
@@ -1087,7 +1349,7 @@ def _mistakes(quiz, pairs):
     wrong = [(q, result) for q, result in pairs if result["verdict"] != "correct"]
     # Answered before blank; among them a transfer miss first (store.merge_mistakes keeps
     # the first example of a pattern).
-    wrong.sort(key=lambda pair: (pair[1]["learner_answer"] == grading.BLANK, not pair[0]["is_transfer"]))
+    wrong.sort(key=lambda pair: (pair[1]["learner_answer"] == grading.BLANK, not _as_transfer(*pair)))
     return [_without_empty({
         "date": quiz["date"],
         "q": _clip(q["prompt"], MISTAKE_Q_MAX_CHARS),
@@ -1095,7 +1357,7 @@ def _mistakes(quiz, pairs):
         "correct": _clip(result["correct_answer"] or SEE_RUBRIC, MISTAKE_ANSWER_MAX_CHARS),
         "pattern": result["pattern"],
         "note": _clip(result["note"], MISTAKE_NOTE_MAX_CHARS),
-        "transfer": bool(q["is_transfer"])}) for q, result in wrong]
+        "transfer": _as_transfer(q, result)}) for q, result in wrong]
 
 
 def _count_milestone(state, quiz_day):
@@ -1144,7 +1406,7 @@ def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today
         reply["concepts"] = outcomes
     elif outcomes:
         mine = outcomes[0]
-        for key in ("mastery", "schedule", "gate", "retry", "struggle", "missed_twice_today"):
+        for key in ("mastery", "schedule", "gate", "outlook", "retry", "struggle", "missed_twice_today"):
             if key in mine:
                 reply[key] = mine[key]
     if quiz["kind"] == "testout" and counted:
@@ -1170,7 +1432,8 @@ def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today
     if quiz["kind"] in SHEET_KINDS:
         text = _say_sheet(quiz, outcomes, today, reply.get("milestone"))
     else:
-        text = _say(cur, quiz, outcomes[0], counted, credited, reply.get("relocked", []), today)
+        text = _say(state, cur, quiz, outcomes[0], counted, credited, reply.get("relocked", []),
+                    reply.get("next_up"), was, today)
     reply["say"] = text + _say_news(reply)
     return reply
 
@@ -1184,18 +1447,21 @@ def today_minutes(state, today):
 
 
 def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
-    """Where one concept stands after the quiz: mastery, schedule, gate, retry, struggle."""
+    """Where one concept stands after the quiz: mastery, schedule, gate, retry, outlook,
+    struggle."""
     row = store.row(state, cid)
     pairs = _pairs(quiz, cid)
     status_before, status_after = was["statuses"].get(cid), now_status[cid]
     cleared = status_after == "completed"
     before_row = was["rows"][cid]
-    out = {"id": cid, "title": cur.meta(cid)["title"], "score": _score([r for _q, r in pairs]),
+    out = {"id": cid, "title": cur.meta(cid)["title"], "score": _score(pairs),
            "passed": _passed_on(quiz, cid) if quiz["kind"] in SHEET_KINDS else quiz["passed"],
            "mastery": {"before": _shown(before_row["mastery"], status_before == "completed"),
                        "after": _shown(row["mastery"], cleared),
                        "status_before": status_before, "status_after": status_after}}
     if counted:
+        out["mastery"]["why"] = _mastery_why(quiz, cid, before_row, row, status_before == "completed",
+                                             cleared, pairs)
         out["schedule"] = {"quality": _part(quiz, cid).get("quality"), "interval_days": row["interval"],
                            "next_review": row["due"]}
         if quiz["kind"] == "milestone":
@@ -1206,9 +1472,10 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     if not cleared:
         gate["why"] = _gate_why(row, counted)
     out["gate"] = gate
-    out["retry"] = {"available": _retry_available(state, row, cid, cleared, today),
-                    "needs_transfer": any(q["is_transfer"] and r["verdict"] != "correct" for q, r in pairs),
-                    "n": C.QUIZ_KINDS["retry"][0]}
+    look = mastery.outlook(row["window"], cleared) if counted and not cleared else None
+    if look is not None:
+        out["outlook"] = look
+    out["retry"] = _retry(state, row, cid, cleared, today, quiz, pairs, look)
     struggle = session.struggling(state, cur, cid, today)
     if struggle["flag"]:
         out["struggle"] = struggle
@@ -1217,20 +1484,78 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     return out
 
 
-def _retry_available(state, row, cid, cleared, today):
+def _retry(state, row, cid, cleared, today, quiz, pairs, look):
+    """The short retry: {"available", "n", "n_transfer", "needs_transfer", "can_complete"},
+    and "best" while the concept is not complete.
+
+    From mastery.outlook: n and n_transfer are the fewest questions in a new setting a
+    perfect retry needs to complete the concept (four questions if that can do it, else
+    five); when no retry can complete it today, the retry is practice of four questions,
+    one of them in a new setting. "best" is the mastery a perfect retry of that mix gives."""
+    out = {"available": _retry_available(state, row, cid, cleared, today, quiz),
+           "n": C.QUIZ_KINDS["retry"][0], "n_transfer": 0, "needs_transfer": False, "can_complete": False}
+    if look is not None:
+        out.update({"n": look["retry"]["n"], "n_transfer": look["retry"]["n_transfer"],
+                    "needs_transfer": look["retry"]["n_transfer"] >= 1,
+                    "can_complete": look["retry"]["completes"], "best": look["retry"]["best"]})
+    return out
+
+
+def _retry_available(state, row, cid, cleared, today, quiz):
     """A short retry is offered: quizzed, not completed, and today's offered retry not yet
-    taken. An offer, not a limit: the learner may always quiz again."""
-    if row["attempts"] <= 0 or cleared:
+    taken. An offer, not a limit: the learner may always quiz again. Never after a check
+    that did not hold up: that concept needs a lesson, not another quiz."""
+    if row["attempts"] <= 0 or cleared or quiz["kind"] == "check":
         return False
     return session.retries_today(state, cid, today) < C.RETRIES_OFFERED_PER_DAY
+
+
+def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
+    """One sentence on why mastery moved as it did: what the quiz added to the last
+    WINDOW answers and what dropped out of them. After an amendment, `before_row` is the
+    row as the first grading left it, and the sentence says the correction replaced it."""
+    added = len(pairs)
+    added_right = sum(1 for _q, result in pairs if result["verdict"] == "correct")
+    old = list((_part(quiz, cid).get("before") or before_row)["window"])[-C.WINDOW:]
+    new = list(row["window"])[-C.WINDOW:]
+    dropped = max(0, len(old) + added - len(new))
+    before = mastery.percent_shown(before_row["mastery"], was_complete)
+    after = mastery.percent_shown(row["mastery"], cleared)
+    if quiz.get("amended"):
+        return ("With the correction, this quiz counts %d answers (%d right), so mastery %s." % (
+            added, added_right, _moved(before, after)))
+    if not old:
+        source = "an estimate from placement" if before_row.get("seeded") else "not yet measured"
+        return ("Mastery was %s; these are your first %d answers on it (%d right), so it is now %d%%."
+                % (source, added, added_right, after))
+    moved = _moved(before, after)
+    if dropped:
+        left_right = sum(1 for answer in old[:dropped] if answer & mastery.CORRECT_BIT)
+        return ("This quiz added %d answers (%d right) and %d older answers left your last %d (%d right), "
+                "so mastery %s." % (added, added_right, dropped, C.WINDOW, left_right, moved))
+    reason = ""
+    if after < before and any(_as_transfer(q, r) and r["verdict"] != "correct" for q, r in pairs):
+        reason = ("; the missed question in a new setting counts again in the quarter of mastery "
+                  "that is about new settings")
+    return ("This quiz added %d answers (%d right). Nothing has dropped out of your last %d yet%s, "
+            "so mastery %s." % (added, added_right, C.WINDOW, reason, moved))
+
+
+def _moved(before, after):
+    """"rose from 71% to 73%", "fell from ...", or "stayed at 73%" (whole percents)."""
+    if after > before:
+        return "rose from %d%% to %d%%" % (before, after)
+    if after < before:
+        return "fell from %d%% to %d%%" % (before, after)
+    return "stayed at %d%%" % after
 
 
 def _gate_why(row, counted):
     """One short sentence on why the concept is not complete yet."""
     if not counted:
         return "The test-out was not passed, so nothing about it has changed."
-    return "Mastery is %.2f and %.2f completes it: %s." % (_shown(row["mastery"], False), C.GATE,
-                                                           _why_phrase(row))
+    return "Mastery is %d%%, and %d%% completes the topic: %s." % (
+        mastery.percent_shown(row["mastery"], False), _percent(C.GATE), _why_phrase(row))
 
 
 def _why_phrase(row):
@@ -1242,71 +1567,149 @@ def _why_phrase(row):
                 % (n, C.MIN_EVIDENCE_ROWS))
     transfer = [answer for answer in window if answer & mastery.TRANSFER_BIT]
     transfer_right = sum(1 for answer in transfer if answer & mastery.CORRECT_BIT)
+    counts = "it counts your recent answers on it across quizzes, and %d of the last %d were right" % (right, n)
     if n and len(transfer) >= C.MIN_TRANSFER_ROWS and transfer_right / len(transfer) < right / n:
-        return ("questions that use the idea in a new setting are where it slips (%d of the last %d right)"
-                % (transfer_right, len(transfer)))
-    return "%d of the last %d answers were right" % (right, n)
+        return ("%s; questions that use the idea in a new setting are where it slips (%d of the last %d right)"
+                % (counts, transfer_right, len(transfer)))
+    if len(transfer) == 1:
+        counts += ", and the one in a new setting was %s" % ("right" if transfer_right else "missed")
+    elif transfer and transfer_right == len(transfer):
+        counts += ", and all %d in a new setting" % len(transfer)
+    elif transfer:
+        counts += ", and %d of the %d in a new setting" % (transfer_right, len(transfer))
+    return counts
 
 
-def _say(cur, quiz, outcome, counted, credited, relocked, today):
+def _score_said(score):
+    """"9 of 10 right", and "(part marks on question 10)" when a written answer counted
+    wrong earned part of its marks."""
+    said = "%d of %d right" % (score["correct"], score["total"])
+    partial = [str(item["question"]) for item in score.get("part_marks") or []
+               if item["counted"] == "wrong"]
+    if partial:
+        said += " (part marks on question%s %s)" % ("" if len(partial) == 1 else "s", _names(partial))
+    return said
+
+
+def _say(state, cur, quiz, outcome, counted, credited, relocked, next_item, was, today):
     """One or two honest sentences about what the result means, in the learner's terms.
 
     True to the gate: a pass that does not complete the concept says why and
     offers the short retry now or the review when it comes back."""
     title = quiz["title"]
-    said = "%d of %d" % (quiz["score"]["correct"], quiz["score"]["total"])
+    said = _score_said(quiz["score"])
     needed = _percent(C.PASS_FRACTION)
     if not counted:
         return ("%s - not enough to test out of %s (%d%% needed). Nothing has changed: it stays "
                 "where it was in the course." % (said, title, needed))
-    row_due = outcome["schedule"]["next_review"]
-    when = _when(row_due, today)
-    gate, retry = outcome["gate"], outcome["retry"]
-    later = _retry_offer(title, retry, when)
+    back = _comes_back(title, outcome["schedule"]["next_review"], today)
+    gate = outcome["gate"]
     if quiz["kind"] == "check":
-        if gate["cleared"]:
-            return ("%s - %s holds up, so placement was right about it. Next review %s."
-                    % (said, title, when))
-        if relocked:
-            builds = _names([item["title"] for item in relocked])
-            one = len(relocked) == 1
-            text = ("%s - %s needs some work: placement counted it as known, but this check says "
-                    "otherwise. You'll want %s first, because %s %s on it, so %s until it is learned."
-                    % (said, title, title, builds, "builds" if one else "build",
-                       "that waits" if one else "those wait"))
-        else:
-            text = ("%s - %s needs some work: placement counted it as known, but this check says "
-                    "otherwise. You'll want it solid before anything builds on it." % (said, title))
-        return text + " Next, a proper lesson on %s, starting from what this check showed. %s" % (title, later)
+        return _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today)
     if quiz.get("left_for_later") and quiz["passed"]:
         return _say_left_for_later(cur, quiz, said, credited)
+    later = _retry_offer(title, outcome["retry"], _when(outcome["schedule"]["next_review"], today))
     if not quiz["passed"]:
+        text = "%s, under the %d%% pass mark for one quiz." % (said, needed)
+        if gate["cleared"]:
+            text += " %s stays complete: its mastery is %d%%." % (
+                title, mastery.percent_shown(gate["mastery"], True))
+        else:
+            text += " The topic completes when its mastery reaches %d%%; it is %d%% now." % (
+                _percent(C.GATE), mastery.percent_shown(gate["mastery"], False))
         if outcome.get("missed_twice_today"):
-            return "%s - not a pass yet (%d%% needed). %s" % (said, needed, _two_misses_advice(title, when))
-        return "%s - not a pass yet (%d%% needed). %s" % (said, needed, later)
+            return text + " " + _two_misses_advice(title, _when(outcome["schedule"]["next_review"], today))
+        return text + " " + (back + "." if gate["cleared"] else later)
     if gate["cleared"]:
-        text = "%s - a pass, and %s %s complete. Next review %s." % (
-            said, title, "is now" if gate["newly"] else "stays", when)
+        text = "%s - a pass, and %s %s complete. %s." % (
+            said, title, "is now" if gate["newly"] else "stays", back)
     else:
         text = "%s - a pass, but %s is not complete yet. %s %s" % (said, title, gate["why"], later)
     if credited and credited["n"]:
         if quiz.get("subject_credit"):
-            text += (" The rest of %s and everything it builds on - %d concepts - are now marked as "
-                     "placed (not yet verified by a quiz)." % (_subject_name(cur, quiz["subject_credit"]),
-                                                               credited["n"]))
+            text += " " + _credited_sentence(cur, credited)
         else:
             text += " %d earlier concepts are now marked as placed (not yet verified by a quiz)." % credited["n"]
     return text
 
 
+def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today):
+    """A check of a placed concept: it held up, or the concept needs a lesson (no retry)."""
+    title, cid = quiz["title"], quiz["concept"]
+    who = _placed_by(cur, was["rows"][cid].get("seeded_by"), today)
+    if outcome["gate"]["cleared"]:
+        return "%s - %s holds up, so %s was right about it. %s." % (
+            said, title, who, _comes_back(title, outcome["schedule"]["next_review"], today))
+    text = "%s - %s needs some work: %s counted it as known, but this check says otherwise." % (said, title, who)
+    if relocked:
+        builds = _names([item["title"] for item in relocked])
+        one = len(relocked) == 1
+        text += (" You'll want %s first, because %s %s on it, so %s until it is learned."
+                 % (title, builds, "builds" if one else "build", "that waits" if one else "those wait"))
+    else:
+        text += " You'll want it solid before anything builds on it."
+    text += " If we stop here, %s comes back as a lesson next time." % title
+    begun = [did for did in cur.dependents(cid)
+             if store.row(state, did)["attempts"] == 0
+             and (store.row(state, did).get("lesson_started") or store.row(state, did).get("lesson_done"))]
+    if begun:
+        return text + " Next time: a short lesson on %s first, then the quiz on %s you started." % (
+            title, cur.meta(begun[0])["title"])
+    if next_item and next_item.get("id") == cid:
+        return text         # its lesson, said above; another quiz on it now is not the way on
+    return text + _next_sentence(next_item, today)
+
+
+NEXT_PHRASES = {"new": "a lesson on %s", "continue": "back to the lesson on %s",
+                "finish_lesson": "finishing the lesson on %s", "take_quiz": "the quiz on %s",
+                "check": "a quick check of %s", "relearn": "a lesson on %s",
+                "review": "a review of %s", "retry": "a short retry on %s",
+                "testout": "the test-out on %s"}
+
+
+def _next_sentence(item, today):
+    """" Next: a lesson on Limits." from a queue item, with its day when it is not today."""
+    if not item:
+        return ""
+    text = " Next: " + NEXT_PHRASES.get(item.get("kind"), "%s") % item["title"]
+    if item.get("on") and clock.days_between(today, item["on"]):
+        text += ", " + _when(item["on"], today)
+    return text + "."
+
+
+def _placed_by(cur, seeded_by, today):
+    """Who counted a placed concept as known: "placement", "the Trigonometry Capstone
+    test-out on Monday 4 January" (from the test-out's quiz id), or, for a row from before
+    this was kept, "placement or a test-out"."""
+    if seeded_by == placement.BY_PLACEMENT:
+        return "placement"
+    match = re.match(r"^q-(\d{4})(\d{2})(\d{2})-\d{6}-(.+?)(-\d+)?$", str(seeded_by or ""))
+    if match and cur.has(match.group(4)):
+        day = "%s-%s-%s" % match.group(1, 2, 3)
+        return "the %s test-out %s" % (cur.meta(match.group(4))["title"], _when(day, today))
+    return "placement or a test-out"
+
+
+def _credited_sentence(cur, credited):
+    """What a passed capstone test-out placed, by subject: "34 concepts are now marked as
+    placed (not yet verified by a quiz), all in Linear Algebra"."""
+    by_domain = sorted(((domain, n) for domain, n in (credited.get("by_domain") or {}).items() if n),
+                       key=lambda pair: cur.domain_rank(pair[0]))
+    text = "%d %s now marked as placed (not yet verified by a quiz)" % (
+        credited["n"], "concept is" if credited["n"] == 1 else "concepts are")
+    if len(by_domain) == 1:
+        return text + ", all in %s." % _subject_name(cur, by_domain[0][0])
+    if by_domain:
+        return text + ": %s." % _names(["%d in %s" % (n, _subject_name(cur, domain)) for domain, n in by_domain])
+    return text + "."
+
+
 def _say_left_for_later(cur, quiz, said, credited):
     """A passed capstone test-out on a subject part of which rests on a later subject."""
     left = quiz["left_for_later"]
-    subject = _subject_name(cur, quiz["subject_credit"])
     text = "%s - a pass." % said
     if credited and credited["n"]:
-        text += (" %d concepts of %s and what they build on are now marked as placed (not yet verified "
-                 "by a quiz)." % (credited["n"], subject))
+        text += " " + _credited_sentence(cur, credited)
     later = [_subject_name(cur, domain) for domain in left["waits_for"]]
     titles = [title for cid, title in zip(left["ids"], left["titles"]) if cur.kind(cid) != "capstone"]
     text += (" %s %s for %s: %s, and the capstone itself, %s left for later and taught once %s "
@@ -1326,13 +1729,30 @@ def _subject_name(cur, domain):
 def _retry_offer(title, retry, when):
     """The way on for a concept not complete yet: never "nothing to do", and never a hint
     that the learner has to stop for the day. There is no daily limit on quizzes; the
-    review that comes back later is as well as another go now, not instead of it."""
-    if retry["available"]:
-        focus = " (one of them using the idea in a new setting)" if retry["needs_transfer"] else ""
-        return ("A short %d-question retry%s is available now if you'd like another go, and %s "
-                "also comes back for a short review %s." % (retry["n"], focus, title, when))
-    return ("Another quiz now is fine if you'd like one, with fresh questions, and %s also comes "
-            "back for a short review %s." % (title, when))
+    review that comes back later is as well as another go now, not instead of it. The
+    offer says honestly whether a perfect retry would complete the concept."""
+    review = "%s also comes back for a short review %s." % (title, when)
+    if not retry["available"]:
+        return "Another quiz now is fine if you'd like one, with fresh questions, and " + review
+    k = retry["n_transfer"]
+    focus = ""
+    if k:
+        focus = " (%s using the idea in a new setting)" % (
+            "one of them" if k == 1 else "%s of them" % _word(k))
+    if retry["can_complete"]:
+        return ("A short %d-question retry%s is available now if you'd like another go: %d of %d on it would "
+                "complete %s. %s" % (retry["n"], focus, retry["n"], retry["n"], title, review))
+    text = ("A short %d-question retry%s is available now as practice, but even a perfect one cannot "
+            "complete %s today" % (retry["n"], focus, title))
+    if retry.get("best") is not None:
+        text += ": it would bring mastery to about %d%%, so it would still need its next review" % (
+            mastery.percent_shown(retry["best"], False))
+    return text + ". " + review
+
+
+def _word(n):
+    """A small count in words ("two"), a larger one in digits."""
+    return WORD_NUMBERS[n] if 0 <= n < len(WORD_NUMBERS) else str(n)
 
 
 def _two_misses_advice(title, when):
@@ -1347,36 +1767,65 @@ def _two_misses_advice(title, when):
 
 
 def _say_sheet(quiz, outcomes, today, milestone):
-    said = "%d of %d" % (quiz["score"]["correct"], quiz["score"]["total"])
+    """A mixed or milestone sheet: what held up, what held up but is no longer complete,
+    and what needs another look. "Everything held up" only when nothing failed and
+    nothing fell from complete."""
+    said = _score_said(quiz["score"])
     if quiz["kind"] == "milestone":
         count = (milestone or {}).get("count")
         text = "%s on the milestone review%s." % (said, " (number %d)" % count if count else "")
     else:
         text = "%s on the mixed review." % said
-    held = [item["title"] for item in outcomes if item["passed"]]
+    passed = [item for item in outcomes if item["passed"]]
+    fell = [item for item in passed
+            if item["mastery"]["status_before"] == "completed" and not item["gate"]["cleared"]]
+    held = [item["title"] for item in passed if item not in fell]
     slipped = [item for item in outcomes if not item["passed"]]
     # A share that passes with one slip still held up, but the slip is named (MIXED_SHARE_SLIPS).
-    slips = [item["title"] for item in outcomes
-             if quiz["kind"] == "mixed" and item["passed"]
+    slips = [item["title"] for item in passed
+             if quiz["kind"] == "mixed" and item not in fell
              and item["score"]["correct"] < item["score"]["total"]]
     slip_text = " (one slip on %s)" % _names(slips) if slips else ""
-    if not slipped:
+    if not slipped and not fell:
         return text + " Everything held up%s." % slip_text
     if held:
         text += " Held up: %s%s." % (_names(held), slip_text)
-    parts = ["%s (%d of %d, back %s)" % (item["title"], item["score"]["correct"], item["score"]["total"],
-                                         _when(item["schedule"]["next_review"], today))
-             for item in slipped]
-    return text + " Needs another look: %s." % _names(parts)
+    if fell:
+        text += " Passed, but no longer complete: %s." % _names([_fell_note(quiz, item, today) for item in fell])
+    if slipped:
+        parts = ["%s (%d of %d, back %s)" % (item["title"], item["score"]["correct"], item["score"]["total"],
+                                             _when(item["schedule"]["next_review"], today))
+                 for item in slipped]
+        text += " Needs another look: %s." % _names(parts)
+    return text
+
+
+def _fell_note(quiz, item, today):
+    """"The Coordinate Plane (mastery 79%; back tomorrow; it needs a right answer in a new
+    setting)": a concept whose share passed but whose mastery fell under the gate."""
+    note = "%s (mastery %d%%; back %s" % (item["title"], mastery.percent_shown(item["gate"]["mastery"], False),
+                                          _when(item["schedule"]["next_review"], today))
+    if any(_as_transfer(q, r) and r["verdict"] != "correct" for q, r in _pairs(quiz, item["id"])):
+        note += "; it needs a right answer in a new setting"
+    return note + ")"
 
 
 def _say_news(reply):
-    """What else changed: concepts opened or closed, projects, a new level, badges."""
+    """What else changed: concepts opened or closed, projects, a new level, badges, and a
+    module or subject bonus earned mostly on placed concepts."""
     text = ""
     if reply.get("unlocked"):
         text += " Unlocked: %s." % _names([item["title"] for item in reply["unlocked"]])
     if reply.get("relocked") and reply["kind"] != "check":
         text += " Waiting again until this is solid: %s." % _names([item["title"] for item in reply["relocked"]])
+    for grant in reply.get("xp") or []:
+        reason = str(grant.get("reason") or "")
+        placed, of = grant.get("placed"), grant.get("of")
+        if (reason.startswith(("module:", "domain:")) and isinstance(placed, int) and isinstance(of, int)
+                and placed * 2 > of):
+            text += " %s bonus for %s: %d of its %d concepts are placed, not yet checked." % (
+                "Module" if reason.startswith("module:") else "Subject", grant.get("title") or reason.split(":", 1)[1],
+                placed, of)
     if reply.get("projects_unlocked"):
         text += " New project open: %s." % _names([item["title"] for item in reply["projects_unlocked"]])
     if reply.get("level"):
@@ -1397,13 +1846,26 @@ def _names(items):
     return "%s and %s" % (", ".join(shown[:-1]), shown[-1])
 
 
-def _when(due, today):
-    days = clock.days_between(today, due)
-    if days is None or days <= 0:
+def _when(day, today):
+    """"today", "tomorrow", "yesterday" or "on Monday 11 January", in English whatever the
+    computer's language; a date more than DATE_WITH_YEAR_AFTER_DAYS away also names its year."""
+    date = clock.parse_date(day) if not hasattr(day, "isoformat") else day
+    days = clock.days_between(today, date) if date is not None else None
+    if days is None or days == 0:
         return "today"
     if days == 1:
         return "tomorrow"
-    return "in %d days (%s)" % (days, due)
+    if days == -1:
+        return "yesterday"
+    text = "on %s %d %s" % (WEEKDAYS[date.weekday()], date.day, MONTHS[date.month - 1])
+    if abs(days) > DATE_WITH_YEAR_AFTER_DAYS:
+        text += " %d" % date.year
+    return text
+
+
+def _comes_back(title, due, today):
+    """"Limit Laws comes back for review on Monday 11 January"."""
+    return "%s comes back for review %s" % (title, _when(due, today))
 
 
 # --- what the learner sees ---------------------------------------------------------------
@@ -1419,13 +1881,15 @@ def review(home, quiz_id):
 
 
 def _review(quiz):
-    """One entry per question. The key's answer appears only for a wrong objective answer."""
+    """One entry per question. The key's answer appears only for a wrong objective answer.
+    A question left out of the count, or counted as an ordinary question, says so."""
     entries = []
-    for q, result in _pairs(quiz):
+    for q, result in _pairs(quiz, every=True):
         wrong = result["verdict"] != "correct"
         entry = {"id": q["id"], "concept_id": q.get("concept_id"), "prompt": q["prompt"],
                  "figure": q.get("figure"),
-                 "verdict": result["verdict"], "your_answer": result["learner_answer"]}
+                 "verdict": result["verdict"], "your_answer": result["learner_answer"],
+                 "counted": _counted_note(result)}
         if wrong and q["type"] != "free_response":
             entry["correct_answer"] = result["correct_answer"]
         entry["feedback"] = result["feedback"]
@@ -1445,7 +1909,8 @@ def _brief_review(quiz):
     short = {}
     for q, result in _pairs(quiz):
         if (result["verdict"] == "correct" and q["type"] != "free_response"
-                and not result.get("overridden") and not result.get("feedback")):
+                and not result.get("overridden") and not result.get("feedback")
+                and not result.get("not_transfer")):
             short[q["id"]] = _without_empty({"id": q["id"], "concept_id": q.get("concept_id"),
                                              "verdict": "correct"})
     return [short.get(entry["id"], entry) for entry in quiz["review"]]
@@ -1463,17 +1928,22 @@ def _report(quiz, to_home=""):
     """The learner's copy of a recorded quiz, as markdown. Every result is a word, never a
     colour or a symbol alone. `to_home` leads from the report's folder back to the home,
     for the figures' links."""
-    score = "**Score: %d of %d (%d%%)**" % (quiz["score"]["correct"], quiz["score"]["total"],
-                                            quiz["score"]["percent"])
+    score = "**Score: %d of %d right (%d%%)**" % (quiz["score"]["correct"], quiz["score"]["total"],
+                                                  quiz["score"]["percent"])
     if quiz["kind"] != "placement":
         score += " - " + ("Pass" if quiz["passed"] else "Not a pass yet")
     title = "Quiz: " + quiz["title"] if quiz.get("concept") else quiz["title"]
     parts = ["# " + title,
              "%s \u00b7 %s quiz \u00b7 %s" % (quiz["date"], quiz["kind"], quiz["quiz_id"]),
              score]
-    for number, (q, result) in enumerate(_pairs(quiz), start=1):
+    if quiz["score"].get("part_marks"):
+        parts.append(_part_marks_line(quiz["score"]["part_marks"]))
+    for number, (q, result) in enumerate(_pairs(quiz, every=True), start=1):
         correct = result["verdict"] == "correct"
-        parts.append("## Question %d - %s" % (number, "Correct" if correct else "Incorrect"))
+        heading = "## Question %d - %s" % (number, "Correct" if correct else "Incorrect")
+        if result.get("set_aside"):
+            heading += " (%s)" % grading.SET_ASIDE[result["set_aside"]]
+        parts.append(heading)
         parts.append(q["prompt"])
         figure = q.get("figure")
         if isinstance(figure, dict) and figure.get("path"):
@@ -1494,21 +1964,58 @@ def _report(quiz, to_home=""):
             if result["note"]:
                 watch += " - " + result["note"]
             parts.append("**Pattern to watch:** " + watch)
+        if result.get("not_transfer"):
+            parts.append("**Note:** %s, not one in a new setting." % grading.NOT_TRANSFER_NOTE.capitalize())
         change = (quiz.get("amended") or {}).get(q["id"])
-        if change:
+        if change and change["basis"] in LOWERING_BASES:
+            parts.append("**Amended:** after a second look, %s." % AMEND_BASES[change["basis"]])
+        elif change:
             parts.append("**Amended:** result raised after a second look (%s)." % AMEND_BASES[change["basis"]])
+        relabel = (quiz.get("relabelled") or {}).get(q["id"])
+        if relabel:
+            parts.append("**Relabelled:** the mistake was first labelled %s; %s." % (
+                (relabel["was"].get("pattern") or "without a pattern").replace("_", " "), relabel["reason"]))
     return "\n\n".join(parts) + "\n"
+
+
+def _counted_note(result):
+    """How a right answer was counted when not as usual (the review's "counted"), else None."""
+    if result.get("set_aside"):
+        return grading.SET_ASIDE[result["set_aside"]]
+    if result.get("not_transfer"):
+        return grading.NOT_TRANSFER_NOTE
+    return None
+
+
+def _part_marks_line(part_marks):
+    """The report's line on written answers that earned part of their marks."""
+    each = ["question %d earned %s of its marks (counted as %s)" % (
+        item["question"], _decimal(item["score"]), item["counted"]) for item in part_marks]
+    return ("Part marks: %s. A written answer counts as right from %s; part marks show what earned "
+            "credit but do not change the count or the pass." % ("; ".join(each), _decimal(C.FREE_RESPONSE_PASS)))
+
+
+def _decimal(value):
+    """0.5 as "0.5", 0.75 as "0.75", 1.0 as "1"."""
+    return ("%.2f" % value).rstrip("0").rstrip(".")
 
 
 # --- amend -------------------------------------------------------------------------------
 
 def amend(home, state, cur, quiz_id, changes, now):
-    """Correct a recorded quiz in the learner's favour and work its effect out again.
+    """Correct a recorded quiz and work its effect out again, or relabel a mistake.
 
-    Only a concept's most recent quiz can be amended, each question once. On a
+    A correction raises a result the key or the first judging got wrong
+    (key_error, equivalent_answer, regrade), or lowers what a right answer
+    counts for (repeat: it repeated an earlier question, so it is left out;
+    not_transfer: it did not really use the idea in a new setting). Only a
+    concept's most recent quiz can be corrected, each question once. On a
     sheet, the concepts whose questions change are worked out again, and each
     of them must not have been quizzed since. XP already given is never taken
     back; XP the corrected result earns is given.
+
+    A relabel (basis "relabel") changes only the error pattern of a wrong
+    answer, on any recorded quiz still on file, once per question: see _relabel.
     """
     quiz = store.load_quiz_record(home, quiz_id)
     if quiz.get("kind") == "placement" or not _touched(quiz):
@@ -1516,6 +2023,12 @@ def amend(home, state, cur, quiz_id, changes, now):
                         "If the learner knows a concept placement did not credit, offer a test-out: "
                         "quiz new CONCEPT --kind testout.")
     named = _by_question(changes, quiz["questions"], "changes")
+    relabels = [qid for qid, change in named.items()
+                if isinstance(change, dict) and change.get("basis") == RELABEL]
+    if relabels:
+        if len(relabels) != len(named):
+            raise _bad_amend("A relabel changes no result, so it is sent on its own, not with a correction.")
+        return _relabel(home, state, cur, quiz, named, now)
     untouched = False
     if quiz["kind"] in SHEET_KINDS:
         concept_of = {q["id"]: q.get("concept_id") for q in quiz["questions"]}
@@ -1545,9 +2058,11 @@ def amend(home, state, cur, quiz_id, changes, now):
                             "Explain the correction to the learner; the next quiz or review on the concept "
                             "records where they really stand.")
     amended = _amend_results(quiz, changes, now)
+    _refuse_empty(quiz, "E_BAD_AMEND")
     _set_score(quiz)
     today = clock.today(state.get("settings"), now)
     was = _snapshot(state, cur, quiz, today, cids)
+    _take_back_tagged_mistakes(state, quiz)
     for cid in cids:
         if untouched:
             _restore_mistakes(state, quiz, cid)
@@ -1560,11 +2075,13 @@ def amend(home, state, cur, quiz_id, changes, now):
 
 def _amend_results(quiz, changes, now):
     """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional}} to the
-    stored results. Returns the ids changed. A result only ever moves up."""
+    stored results. Returns the ids changed. A result only ever moves up, except under
+    the bases that lower what a right answer counts for (LOWERING_BASES)."""
     changes = _by_question(changes, quiz["questions"], "changes")
     if not changes:
         raise _bad_amend("There is nothing to amend: the changes file names no question.")
     qtype = {q["id"]: q["type"] for q in quiz["questions"]}
+    by_id = {q["id"]: q for q in quiz["questions"]}
     results = {result["id"]: result for result in quiz["results"]}
     log = quiz.setdefault("amended", {})
     for qid, change in changes.items():
@@ -1573,8 +2090,13 @@ def _amend_results(quiz, changes, now):
         if qid in log:
             raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been amended once." % qid,
                             "A question can be amended once. Nothing was changed.")
-        if change.get("basis") not in AMEND_BASES:
+        if change.get("basis") not in AMEND_BASES or change.get("basis") == RELABEL:
             raise _bad_amend("%s needs a basis: %s." % (qid, ", ".join(AMEND_BASES)))
+        if change["basis"] in LOWERING_BASES:
+            _lower_result(by_id[qid], result, change["basis"])
+            log[qid] = {"basis": change["basis"], "at": clock.iso(now),
+                        "was": {"verdict": result["verdict"], "score": result["score"]}}
+            continue
         if result.get("learner_answer") == grading.BLANK:
             raise _bad_amend("%s was left blank; there is nothing to credit." % qid)
         free = qtype[qid] == "free_response"
@@ -1602,6 +2124,102 @@ def _amend_results(quiz, changes, now):
     return list(changes)
 
 
+def _lower_result(q, result, basis):
+    """Mark a right answer as set aside ("repeat") or as an ordinary question
+    ("not_transfer"). Refused on a wrong or blank answer, which already counts for nothing."""
+    qid = q["id"]
+    if result["verdict"] != "correct":
+        raise _bad_amend("%s was not answered right, so %s cannot apply: it only lowers what a right "
+                         "answer counts for." % (qid, basis))
+    if basis == "repeat":
+        if result.get("set_aside"):
+            raise _bad_amend("%s is already left out." % qid)
+        result["set_aside"] = "repeat"
+    else:
+        if not q["is_transfer"] or result.get("not_transfer"):
+            raise _bad_amend("%s was not counted as a question in a new setting, so there is nothing to "
+                             "lower." % qid)
+        result["not_transfer"] = True
+
+
+def _relabel(home, state, cur, quiz, changes, now):
+    """Change the error pattern of wrong answers on a recorded quiz, and nothing else.
+
+    `changes` is {question id: {"basis": "relabel", "error_pattern", "note" (optional),
+    "reason"}}. No verdict, score, mastery or schedule changes. Allowed on any recorded
+    quiz still on file, once per question, and only for an answer that was wrong (not
+    blank). The record and report are rewritten; on the concept's kept mistakes one count
+    moves from the old pattern to the new (the old entry goes at zero; nothing moves when
+    the old one is no longer kept); the history keeps the old label, the new and the reason.
+    """
+    by_id = {q["id"]: q for q in quiz["questions"]}
+    results = {result["id"]: result for result in quiz["results"]}
+    log = quiz.setdefault("relabelled", {})
+    moves = []
+    for qid, change in changes.items():
+        result = results[qid]
+        if qid in log:
+            raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been relabelled once." % qid,
+                            "A mistake can be relabelled once. Nothing was changed.")
+        if result["verdict"] == "correct":
+            raise _bad_amend("%s was answered right, so there is no mistake to relabel." % qid)
+        if result.get("learner_answer") == grading.BLANK:
+            raise _bad_amend("%s was left blank, so there is no mistake to relabel." % qid)
+        pattern = grading.sanitize_pattern(change.get("error_pattern"))
+        reason = " ".join(str(change.get("reason") or "").split())
+        if not pattern or not reason:
+            raise _bad_amend('%s: a relabel needs the new "error_pattern" and a "reason".' % qid)
+        if pattern == result["pattern"]:
+            raise _bad_amend("%s is already labelled %s." % (qid, pattern))
+        note = " ".join(str(change.get("note") or "").split()) or None
+        log[qid] = {"at": clock.iso(now), "was": {"pattern": result["pattern"], "note": result["note"]},
+                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS)}
+        old = dict(result)
+        result.update({"pattern": pattern, "note": _clip(note, MISTAKE_NOTE_MAX_CHARS)})
+        q = by_id[qid]
+        moves.append((q.get("concept_id") or quiz.get("concept"), q, old, result))
+    for cid, q, old, new in moves:
+        if cid and cur.has(cid):
+            row = store.row(state, cid)
+            row["mistakes"] = _move_mistake(row["mistakes"], _mistakes(quiz, [(q, old)])[0],
+                                            _mistakes(quiz, [(q, new)])[0])
+            store.set_row(state, cid, row)
+    quiz["review"] = _review(quiz)
+    payload = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": quiz.get("concept"),
+               "relabelled": [{"id": qid, "was": log[qid]["was"]["pattern"], "now": results[qid]["pattern"],
+                               "reason": log[qid]["reason"]} for qid in changes]}
+    saved = store.commit(home, state, "quiz_relabel", payload, now)
+    dirty = _save_files(home, quiz)
+    return {"quiz_id": quiz["quiz_id"], "relabelled": list(changes),
+            "review": [entry for entry in quiz["review"] if entry["id"] in changes],
+            "dirty": dirty + saved["dirty"], "removed": saved["removed"]}
+
+
+def _move_mistake(kept, old, new):
+    """A row's kept mistakes with one sighting moved from `old`'s pattern to `new`'s: the old
+    entry loses one count (and goes at zero), and `new` is merged in. Unchanged when the
+    old one is no longer kept."""
+    kept = [dict(mistake) for mistake in kept]
+    for index, mistake in enumerate(kept):
+        if _mistake_key(mistake) == _mistake_key(old):
+            seen = mistake.get("count") if isinstance(mistake.get("count"), int) else 1
+            if seen > 2:
+                mistake["count"] = seen - 1
+            elif seen == 2:
+                mistake.pop("count", None)
+            else:
+                del kept[index]
+            return store.merge_mistakes([new], kept)
+    return kept
+
+
+def _mistake_key(mistake):
+    """What makes two kept mistakes the same entry (as store.merge_mistakes counts them):
+    the pattern, or for a mistake without one, its question and date."""
+    pattern = " ".join(str(mistake.get("pattern") or "").replace("_", " ").lower().split())
+    return ("pattern", pattern) if pattern else ("question", mistake.get("q"), mistake.get("date"))
+
+
 def _unit_score(qid, value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         raise _bad_amend('%s: "score" must be a number from 0 to 1.' % qid)
@@ -1620,9 +2238,17 @@ def _restore_mistakes(state, quiz, cid):
     part = _part(quiz, cid)
     if not isinstance(part.get("after"), dict) or not isinstance(part.get("before"), dict):
         return
+    _restore_mistakes_of(state, cid, {"before": part["before"]["mistakes"],
+                                      "after": part["after"]["mistakes"]})
+
+
+def _restore_mistakes_of(state, cid, part):
+    """Put a row's mistakes back to part["before"], keeping those noted since part["after"]."""
+    if not isinstance(part.get("before"), list) or not isinstance(part.get("after"), list):
+        return
     row = store.row(state, cid)
-    since = [mistake for mistake in row["mistakes"] if mistake not in part["after"]["mistakes"]]
-    row["mistakes"] = since + copy.deepcopy(part["before"]["mistakes"])
+    since = [mistake for mistake in row["mistakes"] if mistake not in part["after"]]
+    row["mistakes"] = since + copy.deepcopy(part["before"])
     store.set_row(state, cid, row)
 
 
@@ -1657,19 +2283,10 @@ def _xp_total(state):
     return (state.get("xp") or {}).get("total") or 0
 
 
-def _two_places(x):
-    """Round half up to two decimals, for display. A mastery has MASTERY_DECIMALS places,
-    so x * 100 is cleaned to that precision first (0.725 * 100 is 72.4999... in floating point)."""
-    return math.floor(round(float(x) * 100, C.MASTERY_DECIMALS) + 0.5) / 100
-
-
 def _shown(x, cleared):
-    """Mastery for display. Under the gate it never shows as the gate itself
-    (0.7975 is 0.79, not 0.80, while the concept is not complete)."""
-    shown = _two_places(x)
-    if not cleared and shown >= C.GATE:
-        shown = math.floor(round(float(x) * 100, C.MASTERY_DECIMALS)) / 100
-    return shown
+    """Mastery for display (mastery.shown): two places, and under the gate it never shows
+    as the gate itself (0.7975 is 0.79, not 0.80, while the concept is not complete)."""
+    return mastery.shown(x, cleared)
 
 
 def _percent(fraction):

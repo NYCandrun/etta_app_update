@@ -18,7 +18,9 @@ from test_flows_core_support import (HomeCase, NOW, TODAY, days_from_today, ids,
                                      seeded, small_placement, write_curriculum)
 
 from ettalib import constants as C
-from ettalib import placement, session, store
+from test_quizflow_support import answers_for, choice_quiz, judgements_for
+
+from ettalib import brief, placement, quizflow, session, store
 from ettalib.errors import EttaError
 
 LADDER = ["alg_002", "alg_004", "alg_006", "alg_009"]
@@ -53,8 +55,9 @@ def expected_seeds(rung, precalc, trig):
     return seeds
 
 
-def placed_row():
-    return {"seeded": True, "mastery": C.SEED_MASTERY, "last_correct": "2026-12-21",
+def placed_row(by="placement"):
+    """A row the placement check placed (`by` "testout" for a capstone test-out's subject credit)."""
+    return {"seeded": True, "seeded_by": by, "mastery": C.SEED_MASTERY, "last_correct": "2026-12-21",
             "due": days_from_today(C.SEED_REVIEW_DAYS)}
 
 
@@ -65,14 +68,18 @@ class ProbeTests(HomeCase):
         self.assertEqual(len(probes), C.QUIZ_KINDS["placement"][0])
 
     def test_each_probe_carries_a_brief_for_one_question(self):
+        state = self.new_state()
         for probe in placement.probes(self.cur):
             with self.subTest(probe=probe["id"]):
-                self.assertEqual(set(probe), {"id", "title", "domain", "tier", "objectives"})
+                self.assertEqual(set(probe), {"id", "title", "domain", "tier", "objectives", "error_patterns"})
                 concept = self.cur.concept(probe["id"])
                 self.assertEqual(probe["title"], concept["title"])
                 self.assertEqual(probe["domain"], concept["domain"])
                 self.assertEqual(probe["tier"], concept["tier"])
                 self.assertEqual(probe["objectives"], concept["learning_objectives"])
+                # the same error patterns as the concept's lesson brief, for wrong options that diagnose
+                lesson = brief.build(state, self.cur, probe["id"], "lesson", TODAY)
+                self.assertEqual(probe["error_patterns"], lesson["concept"]["error_patterns"])
 
 
 def assert_session_offers_reachable_work(test, state, cur, seeds):
@@ -192,7 +199,8 @@ class ApplyResultTests(HomeCase):
         self.assertEqual(out["start"]["id"], self.cur.ids()[0])
         self.assertEqual(state["concepts"], {})
         self.assertIn("from the beginning", out["say"])
-        self.assertNotIn("marked as placed", out["say"])
+        self.assertNotIn("now placed", out["say"])
+        self.assertEqual(out["seeded_by_domain"], {})
         self.assertTrue(state["onboarding"]["complete"])
 
     def test_passing_everything_opens_every_subject_the_answers_reach(self):
@@ -205,7 +213,9 @@ class ApplyResultTests(HomeCase):
                     if session.status(state, self.cur, cid, TODAY)["status"] == "available"]
         self.assertEqual(open_now, ["alg_012", "trig_003", "precalc_002"])
         self.assertIn(out["start"]["id"], open_now)
-        self.assertIn("14 earlier concepts are marked as placed", out["say"])
+        self.assertEqual(out["seeded_by_domain"], {"algebra": 11, "trigonometry": 2, "precalculus": 1})
+        self.assertEqual(sum(out["seeded_by_domain"].values()), out["seeded"])
+        self.assertIn("11 Algebra, 2 Trigonometry and 1 Pre-Calculus concept are now placed", out["say"])
 
     def test_missing_answers_count_as_wrong(self):
         state = self.new_state(placed=False)
@@ -274,7 +284,8 @@ class LatePlacementTests(HomeCase):
         self.assertFalse(placement.placed(state))
         out = placement.apply_result(self.home, state, self.cur, results_for(2), NOW + timedelta(days=3))
         self.assertEqual(out["seeded"], 4)
-        self.assertIn("4 more concepts are marked as placed", out["say"])
+        self.assertIn("4 more Algebra concepts are now placed", out["say"])
+        self.assertEqual(out["seeded_by_domain"], {"algebra": 4})
         record = state["onboarding"]["placement"]
         self.assertEqual((record["late"], record["skipped"], record["rung"], record["date"]),
                          (True, False, 2, "2026-12-24"))
@@ -368,6 +379,46 @@ class AlreadyPlacedTests(HomeCase):
                                    "--kind placement")
 
 
+class SkipAfterATestoutTests(HomeCase):
+    """A learner who passed a capstone test-out before onboarding finished keeps what it placed."""
+
+    def pass_the_algebra_capstone_testout(self, state):
+        quiz = choice_quiz("Capstone", C.QUIZ_KINDS["testout"][0], 2)
+        quizflow.new(self.home, state, self.cur, "alg_012", "testout", quiz, NOW)
+        quizflow.submit(self.home, state, self.cur, answers_for(quiz), NOW)
+        return quizflow.record(self.home, state, self.cur, judgements_for(quiz), None, NOW)
+
+    def test_a_passed_capstone_testout_before_placement_opens_the_plan(self):
+        state = self.new_state(placed=False)
+        passed = self.pass_the_algebra_capstone_testout(state)
+        self.assertIs(passed["passed"], True)
+        self.assertTrue(state["onboarding"]["complete"])
+        plan = session.build(state, self.cur, TODAY)
+        self.assertEqual(plan["mode"], "normal")
+        self.assertTrue(plan["queue"])
+        # the placement quiz can still be taken afterwards, and only adds to what is placed
+        self.assertFalse(placement.placed(state))
+        out = placement.apply_result(self.home, state, self.cur, results_for(4, True, True),
+                                     NOW + timedelta(days=1))
+        self.assertTrue(state["onboarding"]["placement"]["late"])
+        self.assertEqual(set(out["seeded_by_domain"]) - {"trigonometry", "precalculus"}, set())
+
+    def test_skip_reports_how_many_concepts_a_testout_already_placed(self):
+        state = self.new_state(placed=False)
+        placement.credit_subject(state, self.cur, "alg_012", TODAY)     # eleven algebra concepts
+        out = placement.skip(self.home, state, self.cur, NOW)
+        self.assertTrue(out["say"].startswith("Placement skipped; 11 concepts are already placed from your test-out."),
+                        out["say"])
+        self.assertNotIn("nothing is marked as known", out["say"])
+        self.assertNotIn("from the beginning", out["say"])
+        self.assertEqual(len(self.reload()["concepts"]), 11)
+
+    def test_skip_with_nothing_placed_says_so(self):
+        state = self.new_state(placed=False)
+        out = placement.skip(self.home, state, self.cur, NOW)
+        self.assertIn("Placement skipped, nothing is marked as known.", out["say"])
+
+
 class PlacedTests(unittest.TestCase):
     def test_only_a_real_placement_counts(self):
         real_record = {"date": "2026-12-21", "correct": 3, "total": 6, "passed": [], "rung": 2,
@@ -405,7 +456,7 @@ class CreditSubjectTests(HomeCase):
         self.assertEqual(out, {"n": 12, "by_domain": {"algebra": 8, "trigonometry": 4}})
         self.assertEqual(set(state["concepts"]), self.TRIG_CREDIT)
         for cid in self.TRIG_CREDIT:
-            self.assertEqual(state["concepts"][cid], placed_row(), cid)
+            self.assertEqual(state["concepts"][cid], placed_row(by="testout"), cid)
         assert_closed(self, self.cur, self.TRIG_CREDIT)
         self.assertEqual((self.reload()["seq"], self.reload()["concepts"]), (seq, {}), "the caller commits")
 
@@ -524,8 +575,10 @@ class ShippedPlacementTests(HomeCase):
         for probe in probes:
             self.assertTrue(probe["objectives"], probe["id"])
             self.assertNotEqual(self.cur.kind(probe["id"]), "capstone")
+        # Read once, from `placement probes`, never with every status: a little room for the
+        # error patterns each probe carries for its wrong options.
         size = len(json.dumps(probes, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-        self.assertLess(size, 3 * 1024)
+        self.assertLess(size, 4 * 1024)
 
     def test_every_outcome_seeds_a_closed_set_and_offers_reachable_work(self):
         for rung in range(len(self.ladder) + 1):

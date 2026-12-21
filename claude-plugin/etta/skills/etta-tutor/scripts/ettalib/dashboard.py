@@ -34,7 +34,7 @@ MARKDOWN_FILE = "PROGRESS.md"
 # --- the projected finish date ---------------------------------------------------
 
 # --- what is shown -----------------------------------------------------------------
-PATTERNS_SHOWN = 5
+PATTERNS_SHOWN = 8           # the rest are counted ("... and N more") and, on the page, folded away
 PATTERN_CONCEPTS_SHOWN = 3
 PROGRESS_WEEKS = 52         # weeks of progress over time on the page (older weeks are not drawn)
 SUMMARY_TREND_WEEKS = 5     # weeks of progress over time in progress_summary
@@ -67,7 +67,12 @@ PROJECT_MARKS = {
 }
 KIND_WORDS = {"bridge": "Bridge", "capstone": "Capstone"}
 PLAN_KIND_WORDS = {"review": "Review", "relearn": "Relearn", "check": "Check",
-                   "continue": "Continue", "new": "New"}
+                   "continue": "Continue", "new": "New", "testout": "Test-out"}
+# How the plan sentence counts each kind of queue item: (one, more than one), in this order.
+PLAN_COUNT_WORDS = (("review", ("review", "reviews")), ("check", ("check", "checks")),
+                    ("new", ("new concept", "new concepts")),
+                    ("continue", ("lesson to finish", "lessons to finish")),
+                    ("testout", ("test-out", "test-outs")))
 RESUME_STEPS = {
     "finish_quiz": "Finish the quiz",
     "grade_quiz": "Quiz to mark",
@@ -350,6 +355,7 @@ def _summary(state, cur, today, statuses):
         domains.append({"domain": entry["domain"], "display_name": entry["display_name"],
                         "completed": _n_completed(ids, statuses), "placed": _n_placed(ids, statuses),
                         "total": len(ids)})
+    patterns = _pattern_tally(state, cur)
     return {
         "date": today.isoformat(),
         "counts": session.counts(state, cur, today),
@@ -357,23 +363,43 @@ def _summary(state, cur, today, statuses):
         "target": _target(state, cur, today, statuses),
         "gamification": gamify.summary(state, today),
         "forecast": session.forecast(state, cur, today, C.FORECAST_SUMMARY_DAYS),
-        "patterns_to_watch": _patterns(state, cur),
+        "patterns_to_watch": patterns["ranked"][:PATTERNS_SHOWN],
+        "patterns_more": max(0, len(patterns["ranked"]) - PATTERNS_SHOWN),   # labels not shown
+        "mistakes_total": patterns["mistakes"],      # every recorded mistake, repeats counted
     }
 
 
 def _target(state, cur, today, statuses):
-    """Progress along the path to the learner's target domain (or the whole curriculum)."""
+    """Progress along the path to the learner's target domain (or the whole curriculum).
+
+    The path follows the learner's route, as session.pace counts it: on the direct route
+    it is the target and everything it builds on (its closure); on the full route, every
+    subject up to and including the target, in course order, and anything the target rests
+    on beyond them. `description` says which in words.
+    """
     domain = _as_dict(state.get("learner")).get("target")
     names = _domain_names(cur)
+    route = _as_dict(state.get("settings")).get("route") or C.ROUTE_DEFAULT
     if isinstance(domain, str) and domain in names:
-        on_path = cur.closure(domain)
-        ids = [cid for cid in cur.ids() if cid in on_path]
         name = names[domain]
+        if route == "direct":
+            on_path = cur.closure(domain)
+            ids = [cid for cid in cur.ids() if cid in on_path]
+            earlier = len(ids) - len(cur.domain_concepts(domain))
+            description = "%s and the %s it builds on" % (name, _count(earlier, "earlier concept"))
+            if earlier <= 0:
+                description = "%s on its own: it builds on nothing earlier" % name
+        else:
+            rank = cur.domain_rank(domain)
+            on_path = set(cur.closure(domain))
+            ids = [cid for cid in cur.ids() if cur.domain_rank(cur.domain(cid)) <= rank or cid in on_path]
+            description = "every subject up to and including %s" % name
     else:
         domain, ids, name = None, cur.ids(), "the whole curriculum"
+        description = "the whole curriculum"
     completed = _n_completed(ids, statuses)
     finish, note = _projection(state, ids, statuses, completed, today)
-    return {"domain": domain, "display_name": name,
+    return {"domain": domain, "display_name": name, "description": description,
             "held": sum(1 for cid in ids if session.held(state, cur, cid, today)),
             "completed": completed, "placed": _n_placed(ids, statuses), "total": len(ids),
             "projected_finish": finish, "projection_note": note}
@@ -403,8 +429,9 @@ def _projection(state, ids, statuses, completed, today):
     started = clock.parse_iso(state.get("created_at"))
     history_days = clock.days_between(clock.today(state.get("settings"), started), today) if started else 0
     if history_days is None or history_days < C.PACE_MIN_HISTORY_DAYS:
-        return None, ("Not enough data yet: a projected finish date appears after %d days of study history."
-                      % C.PACE_MIN_HISTORY_DAYS)
+        return None, ("Not enough data yet. A projected finish date appears after %d days of study history, "
+                      "once a concept has been completed by quiz in the last %d days."
+                      % (C.PACE_MIN_HISTORY_DAYS, C.PACE_WINDOW_DAYS))
     window = min(C.PACE_WINDOW_DAYS, history_days)
     recent = 0
     concepts = _as_dict(state.get("concepts"))
@@ -437,33 +464,55 @@ def _first_worked(row):
 
 
 def _patterns(state, cur):
-    """The mistake patterns seen most often across all concepts, most frequent first."""
+    """The mistake patterns seen most often across all concepts, most frequent first
+    (the first PATTERNS_SHOWN of them)."""
+    return _pattern_tally(state, cur)["ranked"][:PATTERNS_SHOWN]
+
+
+def _pattern_tally(state, cur):
+    """{"ranked": every mistake pattern, most frequent first, then most recently seen;
+    "mistakes": every recorded mistake, repeats counted}.
+
+    Each pattern carries its count, the day last seen, the concepts it was seen in
+    (the first PATTERN_CONCEPTS_SHOWN in course order) and the note of its newest example.
+    """
     tally = {}
+    total = 0
     for cid, row in _as_dict(state.get("concepts")).items():
         if not cur.has(cid) or not isinstance(row, dict):
             continue
         for mistake in row.get("mistakes") or []:
-            label = mistake.get("pattern") if isinstance(mistake, dict) else None
+            if not isinstance(mistake, dict):
+                continue
+            seen = mistake.get("count")
+            seen = seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
+            total += seen
+            label = mistake.get("pattern")
             if not isinstance(label, str):
                 continue
             label = " ".join(label.replace("_", " ").lower().split())
             if not label:
                 continue
-            entry = tally.setdefault(label, {"pattern": label, "count": 0, "last_seen": "", "ids": []})
-            seen = mistake.get("count")
-            entry["count"] += seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
-            entry["last_seen"] = max(entry["last_seen"], str(mistake.get("date") or ""))
+            entry = tally.setdefault(label, {"pattern": label, "count": 0, "last_seen": "", "ids": [],
+                                             "note": None, "_noted": ""})
+            entry["count"] += seen
+            when = str(mistake.get("date") or "")
+            entry["last_seen"] = max(entry["last_seen"], when)
+            note = _text(mistake.get("note"))
+            if note and (entry["note"] is None or when > entry["_noted"]):
+                entry["note"], entry["_noted"] = note, when
             if cid not in entry["ids"]:
                 entry["ids"].append(cid)
     ranked = sorted(tally.values(), key=lambda e: e["pattern"])
     ranked.sort(key=lambda e: (e["count"], e["last_seen"]), reverse=True)
     out = []
-    for entry in ranked[:PATTERNS_SHOWN]:
+    for entry in ranked:
         ids = sorted(entry["ids"], key=lambda cid: _position(cur, cid))[:PATTERN_CONCEPTS_SHOWN]
         out.append({"pattern": entry["pattern"], "count": entry["count"],
                     "last_seen": entry["last_seen"] or None,
-                    "concepts": [cur.meta(cid)["title"] for cid in ids]})
-    return out
+                    "concepts": [cur.meta(cid)["title"] for cid in ids],
+                    "note": entry["note"]})
+    return {"ranked": out, "mistakes": total}
 
 
 def _gather(home, state, cur, today, now):
@@ -499,6 +548,7 @@ def _gather(home, state, cur, today, now):
                         "trend": trend})
     summary = _summary(state, cur, today, statuses)
     return {
+        "patterns_folded": _pattern_tally(state, cur)["ranked"][PATTERNS_SHOWN:],
         "today": today,
         "learner": _as_dict(state.get("learner")),
         "summary": summary,
@@ -855,11 +905,22 @@ def _plan_sentence(plan):
             text += " Next review: %s." % _long_date(clock.parse_date(plan["next_due"]))
         return text
     # The engine's n_review counts a check with the reviews (other code reads it so); the
-    # page counts checks on their own, since a check is a measurement, not a review.
-    checks = sum(1 for item in plan["queue"] if isinstance(item, dict) and item.get("kind") == "check")
-    reviews = max(0, plan["n_review"] - checks)
-    parts = [_count(n, noun) for n, noun in ((reviews, "review"), (checks, "check"),
-                                             (plan["n_new"], "new concept")) if n]
+    # page counts checks on their own, since a check is a measurement, not a review, and
+    # a lesson already begun on its own, since it is not a new concept.
+    kinds = {}
+    for item in plan["queue"]:
+        kind = item.get("kind") if isinstance(item, dict) else None
+        kind = "review" if kind == "relearn" else kind
+        kinds[kind] = kinds.get(kind, 0) + 1
+    reviews = kinds.get("review", 0)
+    parts = []
+    for kind, (one, many) in PLAN_COUNT_WORDS:
+        n = kinds.pop(kind, 0)
+        if n:
+            parts.append("%d %s" % (n, one if n == 1 else many))
+    others = sum(kinds.values())
+    if others:
+        parts.append(_count(others, "other item"))
     listed = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
     text = "%s, about %d minutes." % (listed or _count(len(plan["queue"]), "item"),
                                       plan["estimated_minutes"])
@@ -915,6 +976,8 @@ def _html_path(view):
     placed = view["summary"]["counts"].get("unverified", 0)
     out = ['<section class="card">', "<h2>%s</h2>" % _e(heading), _bar(done, total, sentence),
            "<p>%s</p>" % _e(sentence)]
+    if target["domain"]:
+        out.append('<p class="muted small">The path: %s.</p>' % _e(target["description"]))
     if placed:
         out.append('<p class="muted small">Across the whole curriculum, %d of the completed concepts are %s: '
                    "credited by placement, and checked with a short quiz before something builds on them.</p>"
@@ -1342,13 +1405,22 @@ def _html_patterns(view):
     if not patterns:
         out.append('<p class="muted">%s</p>' % NO_PATTERNS)
     else:
-        out.append('<ul class="plain">')
-        for entry in patterns:
-            out.append('<li><strong>%s</strong> <span class="muted small">seen %s · in %s</span></li>'
-                       % (_e(entry["pattern"]), _e(_times(entry["count"])), _e(", ".join(entry["concepts"]))))
-        out.append("</ul>")
+        out.append('<p class="muted small">%s recorded in all.</p>'
+                   % _e(_count(view["summary"].get("mistakes_total", 0), "mistake")))
+        out.append('<ul class="plain">%s</ul>' % "".join(_html_pattern(entry) for entry in patterns))
+        folded = view.get("patterns_folded") or []
+        if folded:
+            # Every pattern is on this page: the ones past the first few fold away.
+            out.append("<details><summary>... and %d more</summary>" % len(folded))
+            out.append('<ul class="plain">%s</ul></details>' % "".join(_html_pattern(entry) for entry in folded))
     out.append("</section>")
     return "\n".join(out)
+
+
+def _html_pattern(entry):
+    note = ('<br><span class="small">%s</span>' % _e(entry["note"])) if entry.get("note") else ""
+    return ('<li><strong>%s</strong> <span class="muted small">seen %s · in %s</span>%s</li>'
+            % (_e(entry["pattern"]), _e(_times(entry["count"])), _e(", ".join(entry["concepts"])), note))
 
 
 def _html_badges(view):
@@ -1559,9 +1631,10 @@ def _md_plan(view):
 def _md_path(view):
     target = view["summary"]["target"]
     heading = "Path to %s" % target["display_name"] if target["domain"] else "Path through the whole curriculum"
-    return ["## " + heading, "",
-            _path_sentence(target),
-            "Projected finish: " + target["projection_note"]]
+    lines = ["## " + heading, "", _path_sentence(target)]
+    if target["domain"]:
+        lines.append("The path: %s." % _m(target["description"]))
+    return lines + ["Projected finish: " + target["projection_note"]]
 
 
 def _md_subjects(view):
@@ -1627,8 +1700,14 @@ def _md_patterns(view):
     if not patterns:
         lines.append(NO_PATTERNS)
     for entry in patterns:
-        lines.append("- %s - seen %s (%s)" % (_m(entry["pattern"]), _times(entry["count"]),
-                                              _m(", ".join(entry["concepts"]))))
+        line = "- %s - seen %s (%s)" % (_m(entry["pattern"]), _times(entry["count"]),
+                                        _m(", ".join(entry["concepts"])))
+        if entry.get("note"):
+            line += ": " + _m(entry["note"])
+        lines.append(line)
+    more = view["summary"].get("patterns_more", 0)
+    if more:
+        lines.append("- ... and %d more (see dashboard.html)" % more)
     return lines
 
 

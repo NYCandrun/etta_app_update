@@ -137,7 +137,13 @@ RECURRING_MISTAKE_MIN = 2   # a mistake pattern seen this often in a concept's r
 MISTAKES_KEPT = 5
 MISTAKES_IN_BRIEF = 3
 NOTES_KEPT = 12
-NOTE_MAX_CHARS = 240
+NOTE_MAX_CHARS = 400        # a longer note is refused, never cut
+NOTES_IN_STATUS = 3         # the newest notes the status payload carries
+PREFERENCES_KEPT = 5        # stated preferences kept apart from notes, newest first
+PREFERENCE_MAX_CHARS = 240  # a longer preference is refused, never cut
+NAME_MAX_CHARS = 120        # the learner's name and each interest; longer is refused
+GOAL_MAX_CHARS = 240        # the learner's goal; longer is refused
+REQUESTS_KEPT = 5           # lessons and test-outs the learner asked to do next, in order
 
 # --- XP, levels ----------------------------------------------------------------
 LESSON_XP = 10

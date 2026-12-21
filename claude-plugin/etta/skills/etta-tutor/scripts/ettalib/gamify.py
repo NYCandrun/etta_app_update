@@ -19,6 +19,9 @@ earned in state["badges"] ({badge id: date}); a badge, once earned, stays.
 freezes, which the app never granted. Levels follow the older app's ladder:
 level N to N+1 costs N * LEVEL_STEP XP.
 
+`xp_words` says what an XP grant was for in plain words; the command line adds it
+to every XP item it prints as "what".
+
 Nothing here writes to disk; the caller commits the state.
 """
 
@@ -117,8 +120,11 @@ def check_completions(state, cur, cid, today):
     """Module and domain bonuses that completing `cid` has just earned, each given once.
 
     A module or domain is complete when every concept in it has the status
-    "completed"; a concept placed as known but not yet quizzed counts.
-    Returns [{"amount", "reason": "module:<id>" or "domain:<name>", "title"}].
+    "completed"; a concept placed as known but not yet quizzed counts (the owner's
+    decision: the bonus still counts placed concepts). So the reply can say so, each
+    grant tells how many of the group's concepts are placed and never quizzed.
+    Returns [{"amount", "reason": "module:<id>" or "domain:<name>", "title",
+    "placed", "of"}].
     """
     meta = cur.meta(cid)
     xp = state.setdefault("xp", {})
@@ -130,6 +136,11 @@ def check_completions(state, cur, cid, today):
         found = session.statuses(state, cur, today, ids=ids)
         return all(found[each]["status"] == "completed" for each in ids)
 
+    def placed_of(grant, ids):
+        found = session.statuses(state, cur, today, ids=ids)
+        grant["placed"] = sum(1 for each in ids if found[each]["unverified"])
+        grant["of"] = len(ids)
+
     # A domain cannot be complete unless this concept's module is, so stop early.
     module_id = meta["module"]
     if not all_completed(cur.module_concepts(module_id)):
@@ -139,6 +150,7 @@ def check_completions(state, cur, cid, today):
         modules_done.append(module_id)
         grant = award(state, C.MODULE_XP, "module:" + module_id, today)
         grant["title"] = meta["module_title"]
+        placed_of(grant, cur.module_concepts(module_id))
         earned.append(grant)
 
     domain = meta["domain"]
@@ -147,8 +159,48 @@ def check_completions(state, cur, cid, today):
         domains_done.append(domain)
         grant = award(state, C.DOMAIN_XP, "domain:" + domain, today)
         grant["title"] = _domain_title(cur, domain)
+        placed_of(grant, cur.domain_concepts(domain))
         earned.append(grant)
     return earned
+
+
+def xp_words(grant, cur):
+    """What an XP grant was for, in plain words ("Graphing Linear Functions module complete").
+
+    Reads the grant's `reason` ("lesson:<id>", "quiz:<id>", "review:<id>", "mastered:<id>",
+    "module:<id>", "domain:<subject>", "milestone", or a project's own words) and the
+    curriculum for titles. An id the curriculum does not know is named as it is.
+    """
+    reason = str(grant.get("reason") or "")
+    kind, _, key = reason.partition(":")
+
+    def title(cid):
+        return cur.meta(cid)["title"] if cid and cur.has(cid) else cid
+
+    if kind == "lesson":
+        return "%s lesson finished" % title(key)
+    if kind == "quiz":
+        return "First quiz on %s" % title(key)
+    if kind == "review":
+        return "%s review passed" % title(key)
+    if kind == "mastered":
+        return "%s completed" % title(key)
+    if kind == "module":
+        return "%s module complete" % (grant.get("title") or _module_title(cur, key))
+    if kind == "domain":
+        return "%s complete" % (grant.get("title") or _domain_title(cur, key))
+    if reason == "milestone":
+        return "Monthly milestone review"
+    return reason
+
+
+def label_xp(items, cur):
+    """Add "what" (xp_words) to each XP grant in a list, in place; other values are left alone."""
+    if not isinstance(items, list):
+        return
+    for grant in items:
+        if isinstance(grant, dict) and "reason" in grant and "what" not in grant:
+            grant["what"] = xp_words(grant, cur)
 
 
 def level(total_xp):
@@ -227,14 +279,16 @@ def _subject_badges():
     for domain in C.DOMAIN_ORDER:
         words = domain.replace("_", " ")
         name, words = _SUBJECT_BADGE_NAMES.get(domain, (words.title() + " Graduate", words))
-        out.append(_badge("domain_" + domain, name, "Master all %s concepts" % words,
+        out.append(_badge("domain_" + domain, name,
+                          "Complete every %s concept (placed ones count until checked)" % words,
                           "mastery", "subject", domain))
     return out
 
 
 _ALL_BADGES = [
-    # The older app's fifteen (gamification_cmds.rs), same ids, names and wording;
-    # its XP thresholds are scaled by XP_SCALE so they mean the same progress.
+    # The older app's fifteen (gamification_cmds.rs), same ids and names; the module and
+    # subject badges now say that placed concepts count. Its XP thresholds are scaled by
+    # XP_SCALE so they mean the same progress.
     _badge("first_step", "First Step", "Complete your first quiz", "special", "quizzes", 1),
     _badge("streak_3", "Three-Day Streak", "Study for 3 days in a row", "streak", "streak", 3),
     _badge("streak_7", "Week Warrior", "Study for 7 days in a row", "streak", "streak", 7),
@@ -245,8 +299,9 @@ _ALL_BADGES = [
     _badge("mastery_10", "Decathlon", "Master 10 concepts", "mastery", "mastered", 10),
     _badge("mastery_50", "Half Century", "Master 50 concepts", "mastery", "mastered", 50),
     _badge("attempts_100", "Persistent Learner", "Complete 100 quiz attempts", "special", "quizzes", 100),
-    _badge("module_5", "Module Maven", "Complete 5 modules", "mastery", "modules", 5),
-    _badge("module_15", "Curriculum Conqueror", "Complete 15 modules", "mastery", "modules", 15),
+    _badge("module_5", "Module Maven", "Complete 5 modules (placed concepts count)", "mastery", "modules", 5),
+    _badge("module_15", "Curriculum Conqueror", "Complete 15 modules (placed concepts count)", "mastery",
+           "modules", 15),
 ] + _subject_badges() + [
     _badge("first_project", "First Project", "Pass your first project", "project", "projects", 1),
     _badge("perfect_quiz", "Perfect Score", "Score 100% on a quiz", "special", "perfect", 1),
@@ -292,10 +347,27 @@ def check_badges(state, cur, today, event=None):
     return new
 
 
-def badges(state):
-    """Every badge in BADGES order with "earned": its first date, or None while still locked."""
+# Badges earned by reaching a count: a locked one can say how far along the learner is.
+COUNTED_RULES = ("quizzes", "streak", "xp", "mastered", "modules", "projects", "capstones", "milestones")
+
+
+def badges(state, cur=None, today=None):
+    """Every badge in BADGES order with "earned": its first date, or None while still locked.
+
+    Given the curriculum and the learner's `today`, each locked badge earned by a
+    count of more than one also carries "progress" ("9 of 10"), worked out by the same
+    rules as check_badges. A first-time badge ("0 of 1") says nothing a requirement does not.
+    """
     earned = state.get("badges") if isinstance(state.get("badges"), dict) else {}
-    return [_public(badge, earned.get(badge["id"])) for badge in _ALL_BADGES]
+    out = [_public(badge, earned.get(badge["id"])) for badge in _ALL_BADGES]
+    if cur is None or today is None:
+        return out
+    facts = _BadgeFacts(state, cur, today, None)
+    for badge, shown in zip(_ALL_BADGES, out):
+        if shown["earned"] is None and badge["_rule"] in COUNTED_RULES and badge["_value"] > 1:
+            reached = min(int(facts.get(badge["_rule"])), badge["_value"])
+            shown["progress"] = "%d of %d" % (reached, badge["_value"])
+    return out
 
 
 def _public(badge, day):
@@ -435,6 +507,7 @@ def touch_streak(state, today):
     active day adds one. A date BEFORE the last active day (the clock moved
     back) changes nothing: it neither resets the streak nor rewinds the date.
     Anything else, including the first study day ever, starts the streak at 1.
+    When the day moves on, the day it moves from is kept as "previous_active".
     """
     today = _iso(today)
     streak = state.setdefault("streak", {})
@@ -449,6 +522,7 @@ def touch_streak(state, today):
     else:
         streak["current"] = 1
     streak["longest"] = max(int(streak.get("longest") or 0), streak["current"])
+    streak["previous_active"] = last if gap is not None else None   # an unreadable date is not kept
     streak["last_active"] = today
 
 
@@ -516,7 +590,9 @@ def summary(state, today):
             "xp_today": xp_on(state, today),
             "xp_7day_average": xp_average(state, today),
             "streak": {"current": current_streak(state, today),
-                       "longest": int((state.get("streak") or {}).get("longest") or 0)},
+                       "longest": int((state.get("streak") or {}).get("longest") or 0),
+                       # the last day that counted for the streak (None before the first)
+                       "last_study_day": (state.get("streak") or {}).get("last_active")},
             "week": week_summary(state, today),
             "minutes_today": minutes_today,
             "goal_minutes": int(settings.get("daily_goal_minutes") or C.GOAL_DEFAULT),
@@ -541,3 +617,11 @@ def _domain_title(cur, domain):
         if entry["domain"] == domain:
             return entry["display_name"]
     return domain
+
+
+def _module_title(cur, module_id):
+    for entry in cur.domains():
+        for module in entry.get("modules") or []:
+            if module.get("id") == module_id:
+                return module.get("title") or module_id
+    return module_id
