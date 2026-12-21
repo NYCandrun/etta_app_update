@@ -138,7 +138,22 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
 - Retry limit: at most `RETRIES_PER_DAY` retry quizzes per concept per local day (`E_RETRY_LIMIT`,
   fix: "come back tomorrow for the short review"). (final) The row keeps `"retries": {"date","n"}`,
   maintained by the quiz flow (restored on amend); it decides the limit, since `recent` keeps only the
-  newest quizzes.
+  newest quizzes. (final) The limit covers any second graded quiz on the same local day on a concept
+  that is not complete, whatever its kind; `retries` counts every same-day repeat.
+- (final) Same-day streak: a second pass on the same day does not add to the pass streak
+  (`streak = max(1, old)`), so cramming cannot earn an "easy" later.
+- (final) Early review: a review taken before its due date grows from the part of the interval that
+  has actually passed (`due - interval` to today, at least `INTERVAL_MIN`), not from the whole stored
+  interval, and never gets the expert push (that applies only on or after the due date). A second quiz
+  on the same day keeps the stored interval; the same-day guard rules there.
+- (final) Mixed-share pass: a concept's share of a mixed sheet passes with at most `MIXED_SHARE_SLIPS`
+  (1) wrong when it has at least `MIXED_SHARE_MIN_QUESTIONS` (3) questions; a shorter share must be all
+  right (`sm2.share_passed`). A share that slipped is scheduled "good", never "easy". Its `recent`
+  entry records `"passed"`, so the next plan does not price it as a refresh, and `say` names the slip.
+- (final) Milestone slip: anything wrong on a milestone sets the interval to `INTERVAL_MIN` as well as
+  bringing the concept back tomorrow, so the review that follows grows from the day it really waited.
+  A reset was chosen over halving: it is the cautious choice, at the cost that a long-held concept
+  rebuilds its interval from 1 day.
 
 ### 2.3 Session building
 Minutes: review `REVIEW_MINUTES`; review with `refresh` true (last quiz on it was not a pass)
@@ -150,7 +165,7 @@ where aged = overdue by `AGED_REVIEW_DAYS` or more.
 
 ```
 goal = minutes or settings.daily_goal_minutes ; half = goal // 2
-catch_up = n_due > 0 and (days_away >= CATCHUP_AWAY_DAYS or total due minutes > goal + half)
+catch_up = n_due > 0 and (days_away >= CATCHUP_AWAY_DAYS or total due minutes > goal + half)   # (final) see below
 catch_up:   take due items in order while the running total <= goal (always at least one); no new items
 otherwise:  take due items while the total <= half (always at least one when anything is due),
             then keep taking AGED items while the total <= goal;
@@ -194,6 +209,35 @@ minutes set aside before the reviews and priced like a review that has waited, s
 goal + `NEW_MINUTES` (property (d) still holds). `next_up` is never null while the learner has something
 to do: after today's plan it names an open retry, else the not-yet-held concept that comes back soonest
 (`"kind": "relearn"|"review"`, `"on": date`).
+
+(final) Consolidation throttle: `consolidate` is true, and no new concept is offered (a begun lesson
+still keeps its slot), when the expected review load of weak concepts exceeds `half`: the sum over
+quizzed concepts of their review minutes / interval, times 7 / `settings.days_per_week`. A concept
+counts as weak unless its mastery is >= `EXPERT_MASTERY` or its last quiz passed (`last_quiz_passed`,
+a mixed share by its own `passed`) with mastery >= `THROTTLE_HELD_MASTERY` (0.75). A concept passed
+comfortably is consolidated; the throttle exists for genuinely weak ones. Counting every concept below
+`EXPERT_MASTERY` (as shipped) throttled a learner who answers 90% right, settling near 0.875, on half or
+more of their sittings though they passed their reviews, and left 10 to 47% of the goal unused. A
+300-day simulation study on the real curriculum chose this rule over counting only mastery < `BAND_LOW`
+and over no throttle: those two broke property (a) at 15 and 30 minutes, with waits of 4 to 9 sittings,
+while this rule keeps (a) to (e) in every configuration and gives daily and stronger learners 1.1 to
+1.4 times the concepts.
+
+(final) Catch-up: `catch_up = n_due > 0 and ((days_away >= CATCHUP_AWAY_DAYS and due minutes > half)
+or due minutes > goal + half)`. Time away alone is no backlog: a learner keeping a weekly rhythm with a
+review or two due gets an ordinary sitting. The simulation also covers two days a week and one, where
+for the always-right learner at goal 30 or more no sitting is catch-up and each offers a new concept.
+
+(final) Allowance for the next due review: when nothing new is on offer (no begun lesson and no new
+candidate) and the chosen reviews take at most `half`, the next due review is taken as well if the total
+stays within goal + `REVIEW_MINUTES`, so a short sitting with nothing new is not cut to one review.
+
+(final) Checks in the plan (see 3.6): checks already recorded on the learner's local today count
+against `CHECKS_PER_SESSION`, so it is a daily limit. A new concept is never offered without its
+check: when the check and the concept do not both fit, the check comes alone (`"alone": true`, its
+reason naming the concept that follows at the next sitting), counted with the reviews, and the concept
+waits; when today's check is used, the concept waits for the next day. A lesson begun before its check
+(a `continue` item) gets the check immediately before it.
 
 ## 3. Quiz flow, grading
 
@@ -240,6 +284,9 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   milestone: all right -> ease + `MILESTONE_EASE_UP` (capped), due unchanged; anything wrong ->
   ease - `MILESTONE_EASE_DOWN` (floored) and due = tomorrow; `attempts` unchanged; one award of
   `MILESTONE_XP`; `state["milestones"] = {"last": date, "count": n}`.
+  (final) A mixed share passes with one slip on 3 or more questions, and a milestone slip resets the
+  interval to `INTERVAL_MIN` (both in 2.2). A milestone needs `MILESTONE_MIN_COMPLETED` concepts
+  completed by a quiz: placed concepts do not count.
   The stored quiz record keeps every touched concept's before/after row so `amend` works.
 - ~~Under the `exact` profile both kinds are refused (`E_NOT_IN_PROFILE`).~~
 - (final) The stored plan never vanishes silently: `quiz status` reports it (`pending: true`,
@@ -261,6 +308,23 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   `{"targeted":3,"transfer":1}` when the last quiz had a transfer miss, else `{"targeted":4}`; lesson plan
   for a `relearn` item sets `"relearn": true`; capstone lesson plan sets `"capstone": true` with the
   module titles; `learner.recent` = the row's `recent`.
+- (final) Test-out daily limit: at most `TESTOUTS_PER_DAY` (1) test-outs per concept per local day
+  (`E_TESTOUT_LIMIT`, fix: learn it with a lesson, or test out tomorrow with fresh questions).
+- (final) Failed test-out trace: a failed test-out changes no mastery, schedule or `recent` (the history
+  keeps its `testout_failed` event), but the row keeps `"testouts": {"date","n"}`, `last_testout` (the
+  quiz id, whose questions then count as stale) and, except on a capstone, its diagnosed mistakes merged
+  into `mistakes`.
+- (final) Other-subject refusal: a test-out on a concept that is not a capstone credits its unstarted
+  prerequisites in its own subject only, and is refused (`E_TESTOUT_TOO_FAR`) while the concept rests on
+  prerequisites in another subject that the learner does not hold; the fix names the earliest such
+  subject's capstone test-out. `E_LOCKED` fixes and the brief offer a test-out only when one would be
+  accepted (`session.testout_offer`).
+- (final) Capstone credit never reaches a later subject: a capstone test-out credits nothing of a later
+  subject in `DOMAIN_ORDER`, nor any concept of its own subject whose prerequisites reach one, nor what
+  only those build on (`placement.subject_credit_ids`, `subject_left_out`). For thermodynamics the
+  quantum-statistics concepts and the capstone itself wait for quantum mechanics: the test-out brief
+  lists them under `plan.leave_out` ("Ask nothing about ..."), a pass records `left_for_later` on the
+  quiz, the capstone row is not credited or scheduled, and `say` tells the learner what waits and why.
 
 ### 3.6 Checking placed concepts (added after review of an outside design note)
 Placement and subject test-outs credit many concepts from a few answers. Part 1 marks them
@@ -280,6 +344,14 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   and seeded, insert `{"kind": "check", "id": P, "for": C}` immediately before C, estimated at
   `REVIEW_MINUTES`, counted in the review half; at most `CHECKS_PER_SESSION` per sitting (the one
   for the first such C). No checks for concepts nothing in today's plan builds on.
+  (final) One check per new concept and at most one a day: checks already recorded today count
+  against `CHECKS_PER_SESSION`; a new concept one of whose direct prerequisites was checked today needs
+  no second check, and one resting on a different unchecked placement waits for the next day. A check
+  that does not fit with its concept comes alone (2.3). A skipped check is offered again before the
+  lesson: when the learner begins the lesson without it, the next plan puts the check immediately before
+  the `continue` item. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
+  `after_check` (`session.failed_check`), priced at `RELEARN_MINUTES`: a first lesson from the check's
+  mistakes.
 - Brief for a `check`: purpose "check", the concept's objectives and error patterns, the concept it
   unlocks, and the instruction to ask without teaching first (it is a measurement).
 - Dashboard and `status`: "placed, not yet checked" count next to completed; per-subject counts.
@@ -327,6 +399,11 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   files and any file newer than the snapshot.
 - Every command that deletes a file reports it in `"removed"` (bridged sandboxes copy `dirty` back and
   delete `removed`).
+- (final) The quiz file holds the answer key, and some hosts show the learner what a tool wrote. Once
+  `quiz new` has sealed a quiz it deletes the file it was given and replies `"input_removed": true`
+  (false for standard input; a file it cannot delete gives a warning instead). A file inside the
+  learner's folder or the skill's folder is refused with `E_BAD_FILE` before anything is sealed, so the
+  engine never deletes anything there; a refused quiz leaves its file to be fixed. `quiz plan` takes no file.
 - ~~`import-astrolabe PATH`: also accepts the older app's JSON export; attempts = max(1, ceil(count/10))
   and streak capped at `EASY_STREAK - 1` (the app counted answers, the plugin counts quizzes); carries
   XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.~~

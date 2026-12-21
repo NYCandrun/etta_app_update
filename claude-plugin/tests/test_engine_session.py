@@ -836,16 +836,24 @@ class BuildModes(unittest.TestCase):
 
 
 class Consolidate(unittest.TestCase):
-    """While concepts below EXPERT_MASTERY would fill more than half a sitting with
-    reviews, nothing new is started (a lesson already begun may be finished)."""
+    """While concepts not yet solid would fill more than half a sitting with reviews,
+    nothing new is started (a lesson already begun may be finished). A concept counts
+    toward that load unless its mastery is EXPERT_MASTERY or more, or its last quiz
+    passed with mastery THROTTLE_HELD_MASTERY or more (SPEC-2 2.3, final)."""
 
     CUR = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", []),
                           ("trig_001", "trigonometry", []), ("trig_002", "trigonometry", [])])
+    BELOW = 0.7     # under THROTTLE_HELD_MASTERY: a pass this weak is not yet held
 
-    def state(self, mastery=0.85, **settings):
+    def state(self, mastery=BELOW, failed=False, **settings):
         # two concepts quizzed yesterday, back tomorrow: each brings a review a day
-        rows = {cid: done(mastery=mastery, interval=1, due_in=1) for cid in ("alg_001", "alg_002")}
+        more = {"streak": 0, "recent": [{"date": days_ago(1), "kind": "review", "percent": 50}]} if failed else {}
+        rows = {cid: done(mastery=mastery, interval=1, due_in=1, **more) for cid in ("alg_001", "alg_002")}
         return make_state(rows, goal=30, **settings)
+
+    def test_the_threshold_sits_between_the_gate_band_and_expert(self):
+        self.assertLess(C.BAND_MID, C.THROTTLE_HELD_MASTERY)
+        self.assertLess(C.THROTTLE_HELD_MASTERY, C.EXPERT_MASTERY)
 
     def test_a_shaky_load_stops_new_material(self):
         # 2 concepts x REVIEW_MINUTES a day, spread over 4 sittings a week: 21 > 15
@@ -866,10 +874,35 @@ class Consolidate(unittest.TestCase):
         self.assertNotIn("consolidate", plan)
         self.assertEqual(kinds(plan), [("trig_001", "new")])
 
+    def test_a_pass_just_under_the_held_mastery_still_loads_it(self):
+        just_under = round(C.THROTTLE_HELD_MASTERY - 10 ** -C.MASTERY_DECIMALS, C.MASTERY_DECIMALS)
+        plan = session.build(self.state(mastery=just_under), self.CUR, TODAY)
+        self.assertTrue(plan["consolidate"])
+
+    def test_a_comfortable_pass_is_held(self):
+        for mastery in (C.THROTTLE_HELD_MASTERY, C.GATE, 0.85, 0.9):
+            plan = session.build(self.state(mastery=mastery), self.CUR, TODAY)
+            self.assertNotIn("consolidate", plan, mastery)
+            self.assertEqual(plan["n_new"], 1, mastery)
+
+    def test_a_failed_last_quiz_still_loads_it_whatever_the_mastery(self):
+        for mastery in (self.BELOW, C.THROTTLE_HELD_MASTERY, 0.85, 0.9):
+            plan = session.build(self.state(mastery=mastery, failed=True), self.CUR, TODAY)
+            self.assertTrue(plan["consolidate"], mastery)
+            self.assertEqual(plan["n_new"], 0, mastery)
+
+    def test_a_mixed_share_that_failed_still_loads_it(self):
+        state = self.state(mastery=0.85)
+        for cid in ("alg_001", "alg_002"):
+            state["concepts"][cid]["recent"] = [{"date": days_ago(1), "kind": "mixed", "percent": 67,
+                                                 "passed": False}]
+        self.assertTrue(session.build(state, self.CUR, TODAY)["consolidate"])
+
     def test_solid_concepts_bring_no_load(self):
-        plan = session.build(self.state(mastery=C.EXPERT_MASTERY), self.CUR, TODAY)
-        self.assertNotIn("consolidate", plan)
-        self.assertEqual(plan["n_new"], 1)
+        for failed in (False, True):
+            plan = session.build(self.state(mastery=C.EXPERT_MASTERY, failed=failed), self.CUR, TODAY)
+            self.assertNotIn("consolidate", plan, failed)
+            self.assertEqual(plan["n_new"], 1, failed)
 
 
 class ContinueKeepsItsSlot(unittest.TestCase):

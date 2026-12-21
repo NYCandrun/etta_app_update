@@ -628,9 +628,12 @@ class Errors(CliCase):
         self.assertIn("q4", reply["message"])
         self.assertIn("quiz new", reply["fix"])
         good = self.write("quiz.json", standard_quiz())
-        self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", good)
+        self.assertIs(self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", good)["input_removed"], True)
+        self.assertFalse(os.path.exists(good), "the sealed quiz file (it holds the key) is removed")
+        good = self.write("quiz.json", standard_quiz())
         reply = self.fails("E_QUIZ_PENDING", "quiz", "new", "alg_001", "--kind", "standard", "--file", good)
         self.assertIn("quiz discard", reply["fix"])
+        self.assertTrue(os.path.exists(good), "a refused quiz file is left for the tutor to fix")
         self.fails("E_QUIZ_PENDING", "quiz", "plan", "--kind", "mixed")
         self.fails("E_NOT_SUBMITTED", "quiz", "record")
         self.fails("E_NOT_SUBMITTED", "quiz", "submit")                 # no file: nothing to show again yet
@@ -1173,6 +1176,104 @@ class Part2Commands(CliCase):
         for key in ("resume", "standing", "milestone"):
             self.assertIn(key, status)
         self.assertLess(len(json.dumps(status, ensure_ascii=False).encode("utf-8")), SIZE_LIMIT)
+
+
+class QuizFileIsRemoved(CliCase):
+    """The quiz file holds the answer key and some hosts show the learner what a tool wrote,
+    so once `quiz new` has sealed a quiz the engine removes the file it was given. Never a
+    file in the learner's folder or the skill's folder: those are refused before sealing."""
+
+    def pending(self):
+        return self.etta("quiz", "status").get("pending")
+
+    def test_a_sealed_quiz_file_is_removed(self):
+        self.placed()
+        path = self.write("quiz.json", standard_quiz())
+        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertIs(reply["input_removed"], True)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(len(reply["questions"]), len(standard_quiz()))
+
+    def test_a_refused_quiz_file_is_kept_to_be_fixed(self):
+        self.placed()
+        quiz = standard_quiz()
+        del quiz[3]["options"][1]
+        path = self.write("quiz.json", quiz)
+        self.fails("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertTrue(os.path.exists(path))
+
+    def test_standard_input_has_nothing_to_remove(self):
+        self.placed()
+        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", "-",
+                          stdin=json.dumps(standard_quiz()).encode("utf-8"))
+        self.assertIs(reply["input_removed"], False)
+
+    def test_a_file_in_the_learners_folder_is_refused_and_kept(self):
+        self.placed()
+        inside = [os.path.join(self.home, "quiz.json"), os.path.join(self.home, "quizzes", "quiz.json")]
+        for path in inside:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(standard_quiz(), handle)
+            reply = self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+            self.assertIn("Etta folder", reply["message"])
+            self.assertIn("scratch", reply["fix"])
+            self.assertTrue(os.path.exists(path), path)
+            self.assertFalse(self.pending(), "nothing was sealed")
+        # the same file reached through a relative path from inside the folder
+        self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", "quiz.json",
+                   cwd=self.home)
+        self.assertTrue(os.path.exists(inside[0]))
+
+    def test_a_link_into_the_learners_folder_is_refused(self):
+        if not hasattr(os, "symlink"):
+            self.skipTest("no symbolic links here")
+        self.placed()
+        target = os.path.join(self.home, "quiz.json")
+        with open(target, "w", encoding="utf-8") as handle:
+            json.dump(standard_quiz(), handle)
+        link = os.path.join(self.scratch, "link.json")
+        folder_link = os.path.join(self.scratch, "into-etta")
+        try:
+            os.symlink(target, link)
+            os.symlink(self.home, folder_link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links cannot be made here")
+        for path in (link, os.path.join(folder_link, "quiz.json")):
+            self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertTrue(os.path.exists(target))
+        self.assertTrue(os.path.islink(link))
+
+    def test_a_file_in_the_skill_folder_is_refused_and_kept(self):
+        skill = os.path.join(self.tmp, "skill")
+        shutil.copytree(os.path.dirname(SCRIPTS), skill,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "references", "SKILL.md"))
+        engine = os.path.join(skill, "scripts", "etta.py")
+        path = os.path.join(skill, "quiz.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(standard_quiz(), handle)
+
+        def run(*args):
+            done = subprocess.run([sys.executable, "-B", engine, "--home", self.home, "--now", NOW] + list(args),
+                                  stdout=subprocess.PIPE, timeout=120, env=self.env, cwd=self.scratch)
+            return json.loads(done.stdout.decode("utf-8"))
+        self.assertIs(run("init", "--goal-minutes", "30")["ok"], True)
+        self.assertIs(run("placement", "skip")["ok"], True)
+        reply = run("quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertEqual((reply["ok"], reply["code"]), (False, "E_BAD_FILE"))
+        self.assertIn("skill", reply["message"])
+        self.assertTrue(os.path.exists(path))
+        # from a scratch file the same engine seals and removes it
+        scratch = self.write("quiz.json", standard_quiz())
+        self.assertIs(run("quiz", "new", "alg_001", "--kind", "standard", "--file", scratch)["input_removed"], True)
+        self.assertFalse(os.path.exists(scratch))
+
+    def test_a_sheet_with_no_concept_is_removed_too(self):
+        probes = self.init()["placement_probes"]
+        path = self.write("placement.json", [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"])
+                                             for probe in probes])
+        self.assertIs(self.etta("quiz", "new", "--kind", "placement", "--file", path)["input_removed"], True)
+        self.assertFalse(os.path.exists(path))
 
 
 class SkillFolderStaysClean(CliCase):

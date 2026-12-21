@@ -603,7 +603,11 @@ class _View:
         """Review minutes an average sitting can expect from concepts not yet solid.
 
         Each quizzed concept below EXPERT_MASTERY brings its review's minutes
-        once per interval, spread over settings.days_per_week sittings a week.
+        once per interval, spread over settings.days_per_week sittings a week,
+        unless its last quiz passed with mastery at or above THROTTLE_HELD_MASTERY:
+        a concept passed comfortably is consolidated, and the throttle is there for
+        genuinely weak ones (counting every completed concept under EXPERT_MASTERY
+        held back a learner who passes their reviews).
         """
         settings = self.state.get("settings") or {}
         per_week = settings.get("days_per_week") or C.DAYS_PER_WEEK_DEFAULT
@@ -612,9 +616,16 @@ class _View:
         per_day = 0.0
         for cid in self.touched():
             row = self.row(cid)
-            if row["attempts"] > 0 and self.mastery(cid) < C.EXPERT_MASTERY:
+            if row["attempts"] > 0 and self.shaky(cid):
                 per_day += _review_kind(self, cid)[1] / float(max(1, row["interval"]))
         return per_day * DAYS_IN_WEEK / per_week
+
+    def shaky(self, cid):
+        """Does this quizzed concept load the consolidation throttle (see shaky_load)?"""
+        mastery = self.mastery(cid)
+        if mastery >= C.EXPERT_MASTERY:
+            return False
+        return not (mastery >= C.THROTTLE_HELD_MASTERY and self.last_quiz_passed(cid))
 
     def begun(self, cid):
         """Any recorded activity on the concept: a lesson opened or finished, or a quiz."""

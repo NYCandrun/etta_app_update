@@ -99,6 +99,8 @@ RELEARN_MINUTES = 15        # mastery below BAND_LOW: re-teach from the recorded
 NEW_MINUTES = 20            # a new concept; also the most a plan may run over the goal
 QUIZ_MINUTES = 10           # "continue": the lesson is done, only the quiz remains
 CATCHUP_AWAY_DAYS = 7
+THROTTLE_HELD_MASTERY = 0.75    # a concept whose last quiz passed at this mastery or more no longer
+                                # holds back new material (consolidate); EXPERT_MASTERY and up never did
 ROUTES = ("full", "direct") # full: the whole curriculum in order; direct: the target's prerequisites first
 ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # suggest a break after this much study in one day

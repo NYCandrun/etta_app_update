@@ -30,6 +30,7 @@ sys.dont_write_bytecode = True   # with or without -B, never write into the skil
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+SKILL_DIR = os.path.dirname(_HERE)    # the skill's own folder: never written to, never removed from
 
 from ettalib import clock, curriculum, session, store  # noqa: E402
 from ettalib import constants as C  # noqa: E402
@@ -607,10 +608,45 @@ def cmd_placement_skip(call):
 
 
 def cmd_quiz_new(call):
+    """Seal a quiz, then remove the file it came from: that file holds the answer key, and
+    some hosts show the learner what a tool wrote. Only a scratch file is removed; one in the
+    learner's folder or the skill's folder is refused before anything is sealed."""
     from ettalib import quizflow
     args = call.args
+    removable = input_to_remove(call, args.file)
     cid = call.concept(args.concept) if args.concept and args.kind != "placement" else None
-    return quizflow.new(call.home, call.state, call.cur, cid, args.kind, read_json(args.file), call.now)
+    out = quizflow.new(call.home, call.state, call.cur, cid, args.kind, read_json(args.file), call.now)
+    out["input_removed"] = False
+    if removable:
+        try:
+            os.remove(removable)
+            out["input_removed"] = True
+        except OSError as exc:
+            out.setdefault("warnings", []).append(
+                "The quiz file %s holds the answer key and could not be removed (%s): delete it."
+                % (args.file, exc.strerror or exc))
+    return out
+
+
+def input_to_remove(call, path):
+    """The path of the tutor's input file, to be removed once it has served (None for
+    standard input). Refused (E_BAD_FILE) when the file lies in the learner's Etta folder
+    or in the skill's folder: the engine never deletes anything there."""
+    if path == "-":
+        return None
+    def real(where):
+        return os.path.normcase(os.path.realpath(where))
+    entry = os.path.join(real(os.path.dirname(os.path.abspath(path))), os.path.normcase(os.path.basename(path)))
+    places = ((real(call.home), "the learner's Etta folder"), (real(SKILL_DIR), "the skill's folder"))
+    for target in (entry, real(path)):
+        for root, name in places:
+            if target == root or target.startswith(root.rstrip(os.sep) + os.sep):
+                raise EttaError("E_BAD_FILE",
+                                "%s is inside %s. A quiz file holds the answer key and is removed "
+                                "once sealed, and nothing there is ever removed." % (path, name),
+                                "Write the quiz file to a scratch folder outside the Etta folder "
+                                "and the skill, then run quiz new again.")
+    return path
 
 
 def cmd_quiz_submit(call):

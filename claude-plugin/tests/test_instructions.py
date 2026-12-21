@@ -195,7 +195,10 @@ class EngineNotes(unittest.TestCase):
                 "within the goal plus %d minutes" % C.REVIEW_MINUTES,          # ENG-8
                 "away with more than half the goal",                           # ENG-3
                 "does not add to the pass streak",                             # ENG-2
-                "never a concept that rests on a later subject"):              # L2
+                "never a concept that rests on a later subject",               # L2
+                "its last quiz was a pass and its mastery is %d%% or more"
+                % round(C.THROTTLE_HELD_MASTERY * 100),                        # throttle, option C
+                "the throttle exists for genuinely weak ones"):
             self.assertIn(phrase, text)
 
 
