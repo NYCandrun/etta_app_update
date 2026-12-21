@@ -151,7 +151,11 @@ class Tutor:
     # --- teaching ---------------------------------------------------------------------------
 
     def sit(self, cid, kind, quiz, wrong=(), felt=None):
-        """quiz new, submit, record. Returns the record reply."""
+        """quiz new, submit, record. Returns the record reply.
+
+        Each prompt gains the number of the file it is written to, so that no question repeats
+        an earlier one with the same numbers and options (the engine refuses those as stale)."""
+        quiz = [dict(question, prompt="%s (sheet %d)" % (question["prompt"], self.files + 1)) for question in quiz]
         args = ["quiz", "new"] + ([cid] if cid else []) + ["--kind", kind, "--file", self.write(quiz)]
         made = self.call(*args)
         self.case.assertEqual(made["n"], len(quiz))
@@ -307,11 +311,13 @@ class NewLearner(Scenario):
         self.assertEqual(record["mastery"]["after"], 0.73)
         self.assertIs(record["gate"]["cleared"], False)
         self.assertEqual((record["retry"]["available"], record["retry"]["needs_transfer"]), (True, True))
-        self.assertIn("8 of 10 - a pass, but %s is not complete yet." % title(first), record["say"])
+        self.assertIn("8 of 10 right - a pass, but %s is not complete yet." % title(first), record["say"])
         self.assertIn("retry", record["say"])
         status = tutor.call("status")
         self.assertEqual(status["resume"]["id"], first)
-        self.assertIn("first_step", [badge["id"] for badge in status.get("badges_new", [])])
+        # A badge is named once, in the result that earned it, never again by the status.
+        self.assertIn("first_step", [badge["id"] for badge in record["badges"]])
+        self.assertNotIn("badges_new", status)
 
         # The retry, now: four questions, one of them a transfer question, all right.
         brief = tutor.call("brief", first, "--for", "retry")
@@ -324,7 +330,7 @@ class NewLearner(Scenario):
         # No daily limit on quizzes (the owner's decision): a third quiz the same day is
         # accepted, not refused. The learner changes their mind and it is discarded.
         again = tutor.call("quiz", "new", first, "--kind", "retry",
-                           "--file", tutor.write(choice_quiz("Again", C.QUIZ_KINDS["retry"][0])))
+                           "--file", tutor.write(choice_quiz("Again on day 0", C.QUIZ_KINDS["retry"][0])))
         self.assertEqual(again["kind"], "retry")
         tutor.call("quiz", "discard")
         self.assertStanding(tutor)
@@ -353,7 +359,7 @@ class NewLearner(Scenario):
             if fail:
                 failed = fail
                 self.assertIs(done[fail]["passed"], False)
-                self.assertIn("not a pass yet", done[fail]["say"])
+                self.assertIn("under the 80% pass mark", done[fail]["say"])
                 self.assertEqual(done[fail]["mastery"]["status_after"], "in_progress")
             for cid, reply in done.items():
                 if reply.get("quiz_kind") == "mixed" or "concepts" in reply:
@@ -379,7 +385,8 @@ class NewLearner(Scenario):
         quiz = sheet("Milestone", chosen, C.MILESTONE_QUESTIONS_PER_CONCEPT)
         held = tutor.sit(None, "milestone", quiz)
         self.assertIn("Everything held up", held["say"])
-        self.assertIn({"amount": C.MILESTONE_XP, "reason": "milestone"}, held["xp"])
+        self.assertIn({"amount": C.MILESTONE_XP, "reason": "milestone", "what": "Monthly milestone review"},
+                      held["xp"])
         self.assertEqual(tutor.state()["milestones"], {"last": tutor.on(30), "count": 1})
         self.assertIn("milestone_1", [badge["id"] for badge in held["badges"]])
         tutor.fails("E_MILESTONE_NOT_DUE", "quiz", "plan", "--kind", "milestone")
@@ -464,8 +471,18 @@ class AboveAlgebra(Scenario):
                 reach.update(CUR.ancestors(cid))
             credited = [cid for cid in reach if cid not in before and cid != capstone]
             self.assertEqual((passed["seeded"], passed["credited"]["n"]), (len(credited), len(credited)))
-            self.assertIn("The rest of %s and everything it builds on - %d concepts - are now marked as placed"
-                          % (subject_name(domain), len(credited)), passed["say"])
+            # the say counts what was placed, subject by subject
+            self.assertIn("%d concepts are now marked as placed (not yet verified by a quiz)" % len(credited),
+                          passed["say"])
+            by_domain = {}
+            for cid in credited:
+                by_domain[CUR.domain(cid)] = by_domain.get(CUR.domain(cid), 0) + 1
+            self.assertEqual(passed["credited"]["by_domain"], by_domain)
+            if len(by_domain) == 1:
+                self.assertIn("all in %s." % subject_name(domain), passed["say"])
+            else:
+                for each, n in by_domain.items():
+                    self.assertIn("%d in %s" % (n, subject_name(each)), passed["say"])
             self.assertEqual(passed["mastery"]["status_after"], "completed")
             self.assertTrue(set(CUR.domain_concepts(domain)) <= set(tutor.state()["concepts"]),
                             "a capstone's test-out vouches for the whole subject")

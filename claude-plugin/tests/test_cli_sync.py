@@ -40,7 +40,7 @@ from ettalib import curriculum, partkeys, store, sync, synccmds, syncids, syncjo
 from ettalib import syncsteps, transfer  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
-from test_quizflow_support import answers_for, judgements_for, standard_quiz  # noqa: E402
+from test_quizflow_support import answers_for, judgements_for, standard_quiz, with_set  # noqa: E402
 
 ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 ETTALIB = os.path.join(_paths.SCRIPTS_DIR, "ettalib")
@@ -480,7 +480,7 @@ class FolderKeptOnItsOwn(unittest.TestCase):
             ["quiz", "submit"],
             ["quiz", "record", "--file", self.files.write(judgements_for(quiz, ["q10"]))],
             ["quiz", "review", "@quiz_id"], ["quiz", "amend", "@quiz_id", "--file", drifted],
-            ["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(standard_quiz("B"), "quiz")],
+            ["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(with_set(standard_quiz("B"), 2), "quiz")],
             ["quiz", "discard"],
             ["chart", "--file", self.files.write(CHART)], ["dashboard"], ["progress"], ["badges"], ["forecast"],
             ["set", "daily_goal_minutes", "45"], ["set", "name", "--file", self.files.write({"text": "Ada L"})],
@@ -639,7 +639,7 @@ class LinkedReplies(LinkedTest):
                 (["chart", "--file", self.files.write(CHART)], LATER),
                 (["dashboard"], LATER),
                 (["quiz", "new", CONCEPT, "--kind", "standard", "--file",
-                  self.files.write(standard_quiz("B"), "quiz")], LATER),
+                  self.files.write(with_set(standard_quiz("B"), 2), "quiz")], LATER),
                 (["quiz", "discard"], LATER)):
             with self.subTest(command=argv[:2]):
                 minute += 1

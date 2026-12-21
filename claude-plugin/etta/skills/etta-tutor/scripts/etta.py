@@ -58,10 +58,10 @@ from ettalib.errors import EttaError  # noqa: E402
 QUIZ_STYLES = ("sheet", "one")
 MATH_STYLES = ("latex", "plain")
 UTC_OFFSET_RANGE = (-720, 840)        # minutes east of UTC: UTC-12 to UTC+14
-PROFILE_TEXT_MAX_CHARS = 120          # name, goal, one interest
 INTERESTS_KEPT = 8
 LOCKED_PROJECTS_SHOWN = 5
 ROWS_SHOWN = 20                       # differing concept ids listed by `rebuild`
+NEXT_REVIEW_TITLES_SHOWN = 5          # concepts named in the status payload's next_review_due
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
@@ -79,7 +79,10 @@ SYNC_KEEPS = ("folder", "shared")               # sync unlink --keep: which copy
 SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--record", "--page-link")
 # Stored by earlier versions and now ignored: kept in the state, never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
-LEARNER_KEYS = ("name", "goal", "target")
+LEARNER_SETTINGS = ("name", "goal", "target")          # the learner fields init and set take
+LEARNER_KEYS = LEARNER_SETTINGS + ("interests",)       # the learner fields the status payload shows
+# Settings whose change alters how long the course takes: `set` returns the new pace.
+PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
 
 
 # --- one call ----------------------------------------------------------------------------
@@ -197,8 +200,8 @@ def read_words(path):
 # --- opening a home, and the status payload ----------------------------------------------
 
 def status_payload(call):
-    """What the tutor reads at the start of every sitting."""
-    from ettalib import gamify, placement, projects, quizflow
+    """What the tutor reads at the start of every sitting, and again at its end (`done_today`)."""
+    from ettalib import gamify, projects, quizflow
 
     state, cur, today = call.state, call.cur, call.today
     learner = state.get("learner") or {}
@@ -221,27 +224,150 @@ def status_payload(call):
         "projects_available": [{"id": item["id"], "title": item["title"]}
                                for item in projects.available(state, cur, today)],
     }
+    notes = [item for item in learner.get("notes") or [] if isinstance(item, dict)]
+    if notes:
+        out["notes"] = [{"text": item.get("text"), "date": item.get("date")}
+                        for item in notes[:C.NOTES_IN_STATUS]]
+    preferences = [item.get("text") for item in learner.get("preferences") or [] if isinstance(item, dict)]
+    if preferences:
+        out["preferences"] = preferences
     if not first_run:
         out["standing"] = standing(state, cur, today)
         out["milestone"] = session.milestone(state, cur, today)
-    badges_new = recent_badges(state, today)
-    if badges_new:
-        out["badges_new"] = badges_new
-    reviews = [str(row["due"]) for cid, row in (state.get("concepts") or {}).items()
-               if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")]
-    later = [due for due in reviews if due > today.isoformat()]
+    if first_quiz(state):
+        out["first_quiz"] = True
+    rows = {cid: row for cid, row in (state.get("concepts") or {}).items()
+            if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")}
+    later = [str(row["due"]) for row in rows.values() if str(row["due"]) > today.isoformat()]
     if later:
         out["next_review"] = min(later)     # the first day after today with a review due
-    waiting = sum(1 for due in reviews if due <= today.isoformat())
+        due_then = sorted((cid for cid, row in rows.items() if str(row["due"]) == out["next_review"]),
+                          key=cur.position)
+        out["next_review_due"] = [cur.meta(cid)["title"] for cid in due_then[:NEXT_REVIEW_TITLES_SHOWN]]
+        if len(due_then) > NEXT_REVIEW_TITLES_SHOWN:
+            out["next_review_due_more"] = len(due_then) - NEXT_REVIEW_TITLES_SHOWN
+    waiting = sum(1 for row in rows.values() if str(row["due"]) <= today.isoformat())
     if waiting:
         out["due_now"] = waiting            # reviews due today or earlier, not yet taken
+    requests = request_entries(state, cur, today)
+    if requests:
+        out["requests"] = requests
+    done = done_today(call)
+    if done:
+        out["done_today"] = done
     if state.get("_recovered_from"):
         out["recovered_from"] = state["_recovered_from"]
     if state.get("_log_gap"):
         out["log_gap"] = state["_log_gap"]     # changes the history holds but could not be applied
-    if first_run:
-        out["placement_probes"] = placement.probes(cur)
     return out
+
+
+def first_quiz(state):
+    """True before the learner's first quiz of any kind: no concept quizzed, no test-out on
+    record and no placement quiz taken (a skipped placement, or none yet, does not count).
+    The tutor explains how to type maths answers once, before that quiz."""
+    from ettalib import placement
+    if placement.placed(state):
+        return False
+    for row in (state.get("concepts") or {}).values():
+        if not isinstance(row, dict):
+            continue
+        if row.get("attempts") or row.get("last_testout") or row.get("testouts"):
+            return False
+        if row.get("seeded_by") and row.get("seeded_by") != "placement":
+            return False   # placed by a test-out that passed
+    return True
+
+
+def done_today(call):
+    """What the learner did on their local today, for the end of a sitting, or None.
+
+    {"quizzes": [{"title", "kind", "score"}] in the order taken; "concepts": each concept a
+    quiz touched today, with its mastery (a percentage) at the start of the day and now;
+    "completed": concepts completed today; "lessons": lessons finished today; "xp": XP
+    earned today; "badges": badges earned today}. Empty parts are left out.
+    """
+    from ettalib import dashboard, gamify
+    state, cur, today = call.state, call.cur, call.today
+    day = today.isoformat()
+    quizzes, start = [], {}
+    for quiz_id in store.quiz_ids_on(call.home, today):
+        try:
+            record = store.load_quiz_record(call.home, quiz_id)
+        except EttaError:
+            continue     # listed but unreadable: a sandbox copy without that record
+        taken = {"title": record.get("title"), "kind": record.get("kind")}
+        score = record.get("score") if isinstance(record.get("score"), dict) else {}
+        if isinstance(score.get("correct"), int) and isinstance(score.get("total"), int):
+            taken["score"] = "%d of %d right" % (score["correct"], score["total"])
+        quizzes.append(taken)
+        parts = record.get("per_concept")
+        if not isinstance(parts, dict):
+            parts = {record["concept"]: record} if record.get("concept") else {}
+        for cid, part in parts.items():
+            before = part.get("before") if isinstance(part, dict) else None
+            if cur.has(cid) and isinstance(before, dict) and cid not in start:
+                start[cid] = before.get("mastery")    # the first quiz today shows the start of the day
+    rows = state.get("concepts") or {}
+    concepts = []
+    for cid in sorted(start, key=cur.position):
+        row = rows.get(cid) if isinstance(rows.get(cid), dict) else {}
+        concepts.append({"title": cur.meta(cid)["title"],
+                         "mastery_start": dashboard.mastery_percent(start[cid]),
+                         "mastery_now": dashboard.mastery_percent(row.get("mastery"))})
+
+    def titles_where(field):
+        found = [cid for cid, row in rows.items()
+                 if cur.has(cid) and isinstance(row, dict) and str(row.get(field) or "")[:10] == day]
+        return [cur.meta(cid)["title"] for cid in sorted(found, key=cur.position)]
+
+    out = {"quizzes": quizzes, "concepts": concepts, "completed": titles_where("completed_on"),
+           "lessons": titles_where("lesson_done"), "xp": gamify.xp_on(state, today),
+           "badges": [badge["name"] for badge in gamify.badges(state) if badge.get("earned") == day]}
+    out = {key: value for key, value in out.items() if value}
+    return out or None
+
+
+def request_entries(state, cur, today):
+    """The lessons and test-outs the learner asked to do next (`next`), in order, each with
+    its title, kind, date and standing: "open"; "locked", with the titles it needs; or
+    "waiting for its check" (a placed prerequisite is checked first; the plan holds it)."""
+    out = []
+    for request in state.get("requests") or []:
+        if not isinstance(request, dict) or not cur.has(request.get("id")):
+            continue
+        cid = request["id"]
+        entry = {"id": cid, "title": cur.meta(cid)["title"], "kind": request.get("kind"),
+                 "date": request.get("date"), "standing": "open"}
+        if request.get("kind") == "testout":
+            outside = session.testout_outside(state, cur, cid, today)
+            if outside:
+                names = {item["domain"]: item["display_name"] for item in cur.domains()}
+                entry["standing"] = "locked"
+                entry["needs"] = [names.get(domain, domain) for domain in outside]
+        else:
+            info = session.status(state, cur, cid, today)
+            if info["status"] == "locked":
+                entry["standing"] = "locked"
+                entry["needs"] = [cur.meta(pid)["title"] for pid in info["blocked_by"]]
+            elif info["status"] == "available":
+                checks = unchecked_prerequisites(state, cur, cid)
+                if checks:
+                    entry["standing"] = "waiting for its check"
+                    entry["checks"] = [cur.meta(pid)["title"] for pid in checks]
+        out.append(entry)
+    return out
+
+
+def unchecked_prerequisites(state, cur, cid):
+    """Direct prerequisites placed as known that no quiz has checked yet, in course order."""
+    rows = state.get("concepts") or {}
+    found = []
+    for pid in cur.prereqs(cid):
+        row = rows.get(pid) if isinstance(rows.get(pid), dict) else {}
+        if row.get("seeded") and not row.get("attempts"):
+            found.append(pid)
+    return sorted(found, key=cur.position)
 
 
 def standing(state, cur, today):
@@ -269,26 +395,6 @@ def standing(state, cur, today):
             out["by_subject"].append({"domain": entry["domain"], "completed": completed,
                                       "placed": placed, "total": total})
     return out
-
-
-def recent_badges(state, today):
-    """Badges earned at the learner's last sitting or since: the last day Etta was used before today, and today.
-
-    Results that earn a badge already name it; this lets the next sitting's
-    greeting mention badges the learner may not have seen.
-    """
-    from ettalib import gamify
-    activity = state.get("activity") or {}
-    days = [day for day in (activity.get("seconds") or {}) if isinstance(day, str)]
-    last = clock.parse_iso(activity.get("last_event_at"))
-    if last is not None:
-        days.append(clock.today(state.get("settings"), last).isoformat())
-    days = [day for day in days if day < today.isoformat()]
-    since = max(days) if days else today.isoformat()
-    earned = [badge for badge in gamify.badges(state)
-              if isinstance(badge.get("earned"), str) and badge["earned"] >= since]
-    earned.sort(key=lambda badge: badge["earned"], reverse=True)
-    return [{"id": badge["id"], "name": badge["name"], "earned": badge["earned"]} for badge in earned]
 
 
 def with_upgrade(call, out):
@@ -369,8 +475,8 @@ def cmd_init(call):
         else:
             warnings.append("The time zone %r is not known here; using --utc-offset instead." % args.tz)
     interests = profile.get("interests") if isinstance(profile.get("interests"), list) else []
-    learner = {key: clean_setting(cur, key, profile.get(key)) for key in LEARNER_KEYS}
-    learner["interests"] = [str(item).strip()[:PROFILE_TEXT_MAX_CHARS]
+    learner = {key: clean_setting(cur, key, profile.get(key)) for key in LEARNER_SETTINGS}
+    learner["interests"] = [within("interest", str(item).strip(), C.NAME_MAX_CHARS)
                             for item in interests if str(item).strip()][:INTERESTS_KEPT]
 
     probe = store.probe(home)
@@ -383,7 +489,41 @@ def cmd_init(call):
     if warnings:
         out["warnings"] = warnings
     out["dirty"] = state["_dirty"]
+    views = refresh_views(call, out)
+    out["say"] = "Your progress is saved in the folder %s." % short_path(home)
+    if views:
+        out["say"] += " Open %s there any time to see it." % views
+    out["say"] += (" Etta runs on Claude, so Claude reads the files in this folder during a session,"
+                   " as it does any file you share.")
+    out["pace"] = session.pace(state, cur)
     return out
+
+
+def short_path(home):
+    """The learner's folder as its last two parts ("Documents/Etta"): enough to find it,
+    without the full path of a sandbox or another person's machine."""
+    parts = [part for part in os.path.abspath(home).replace("\\", "/").split("/") if part]
+    return "/".join(parts[-2:]) or home
+
+
+def refresh_views(call, out):
+    """Write dashboard.html and PROGRESS.md and add them to the reply's dirty list.
+
+    Returns the dashboard's file name, or None when the pages could not be written: that is
+    a warning, never a failure, because the record itself is already saved.
+    """
+    from ettalib import dashboard
+    try:
+        written = dashboard.generate(call.home, call.state, call.cur, call.today, now=call.now)
+    except Exception as exc:   # a page that cannot be drawn must not undo a saved record
+        out["warnings"] = list(out.get("warnings") or []) + [
+            "dashboard.html and PROGRESS.md could not be written (%s: %s); run dashboard later."
+            % (type(exc).__name__, exc)]
+        return None
+    dirty = list(out.get("dirty") or [])
+    dirty.extend(rel for rel in written["dirty"] if rel not in dirty)
+    out["dirty"] = dirty
+    return dashboard.HTML_FILE
 
 
 # --- settings ----------------------------------------------------------------------------
@@ -413,9 +553,17 @@ def clean_setting(cur, key, value):
     if key == "target":
         return None if unset else cur.resolve_domain(text)
     if key in ("name", "goal"):
-        return None if unset else text[:PROFILE_TEXT_MAX_CHARS]
+        return None if unset else within(key, text, C.NAME_MAX_CHARS if key == "name" else C.GOAL_MAX_CHARS)
     raise EttaError("E_BAD_SETTING", "There is no setting called %r." % key,
-                    "Settings: %s." % ", ".join(SETTING_KEYS + LEARNER_KEYS))
+                    "Settings: %s." % ", ".join(SETTING_KEYS + LEARNER_SETTINGS))
+
+
+def within(field, text, limit):
+    """`text` itself when it fits in `limit` characters; longer text is refused, never cut."""
+    if len(text) > limit:
+        raise EttaError("E_BAD_SETTING", "The %s is %d characters; at most %d are kept." % (field, len(text), limit),
+                        "Shorten it and run the command again. Nothing was changed.")
+    return text
 
 
 def whole_number(key, text):
@@ -483,12 +631,15 @@ def cmd_set(call):
     raw = saveable(args.value) if args.file is None else read_words(args.file)
     value = clean_setting(call.cur, args.key, raw)
     state = call.state
-    section = "learner" if args.key in LEARNER_KEYS else "settings"
+    section = "learner" if args.key in LEARNER_SETTINGS else "settings"
     state.setdefault(section, {})[args.key] = value
     if args.key == "tz" and value:
         state["settings"]["utc_offset_minutes"] = zone_offset_minutes(value, call.now)
     saved = store.commit(call.home, state, "setting", {"key": args.key, "value": value}, call.now)
-    return with_sync(call, {"key": args.key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]})
+    out = {"key": args.key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]}
+    if args.key in PACE_SETTINGS:
+        out["pace"] = session.pace(state, call.cur)
+    return with_sync(call, out)
 
 
 # --- commands that only read ---------------------------------------------------------------
@@ -505,7 +656,13 @@ def cmd_session(call):
     if minutes is not None and minutes < 1:
         raise usage_error("--minutes must be 1 or more")
     domain = call.cur.resolve_domain(call.args.domain) if call.args.domain else None
-    return session.build(call.state, call.cur, call.today, minutes=minutes, domain=domain)
+    if not call.args.tomorrow:
+        return session.build(call.state, call.cur, call.today, minutes=minutes, domain=domain)
+    # Tomorrow's plan, read from the record as it stands: nothing is saved or logged.
+    plan = session.build(call.state, call.cur, clock.add_days(call.today, 1), minutes=minutes, domain=domain)
+    plan["note"] = ("This is tomorrow's plan as the record stands now; "
+                    "anything still done today may change it.")
+    return plan
 
 
 def cmd_brief(call):
@@ -523,8 +680,11 @@ def cmd_concept(call):
     def titled(ids):
         return [{"id": cid, "title": cur.meta(cid)["title"]} for cid in ids]
 
+    from ettalib import brief
     record["prerequisites"] = titled(record["prerequisites"])
-    record["unlocks"] = titled(cur.dependents(record["id"]))
+    # What builds on it, and what else each of those needs; without a home, everything else is needed.
+    state, today = (call.state, call.today) if call.has_home else ({}, clock.today(None, call.now))
+    record["leads_to"] = brief.leads_to(state, cur, record["id"], today)
     return {"concept": record}
 
 
@@ -562,13 +722,16 @@ def cmd_search(call):
 
 def cmd_progress(call):
     from ettalib import dashboard
-    return dashboard.progress_summary(call.state, call.cur, call.today, home=call.home)
+    out = dashboard.progress_summary(call.state, call.cur, call.today, home=call.home)
+    out["pace"] = session.pace(call.state, call.cur)
+    return out
 
 
 def cmd_badges(call):
-    """Every badge: earned ones with their date, the rest with what earns them."""
+    """Every badge: earned ones with their date, the rest with what earns them and, for
+    one earned by a count, how far along the learner is ("progress": "9 of 10")."""
     from ettalib import gamify
-    listed = gamify.badges(call.state)
+    listed = gamify.badges(call.state, call.cur, call.today)
     return {"earned": sum(1 for badge in listed if badge["earned"]), "total": len(listed),
             "badges": listed}
 
@@ -576,6 +739,33 @@ def cmd_badges(call):
 def cmd_forecast(call):
     days = max(1, min(C.FORECAST_MAX_DAYS, call.args.days))
     return {"forecast": session.forecast(call.state, call.cur, call.today, days)}
+
+
+def cmd_mistakes(call):
+    """Every kept mistake, newest first (READ ONLY): its date, concept, pattern, how often it
+    happened and the tutor's note. A mistake with no pattern named shows its question, the
+    answer given and the right answer instead, so it still reads as a mistake."""
+    cur = call.cur
+    only = cur.resolve(call.args.concept) if call.args.concept else None
+    found = []
+    for cid, row in (call.state.get("concepts") or {}).items():
+        if not cur.has(cid) or not isinstance(row, dict) or (only and cid != only):
+            continue
+        for mistake in row.get("mistakes") or []:
+            if not isinstance(mistake, dict):
+                continue
+            count = mistake.get("count")
+            entry = {"date": mistake.get("date"), "concept": cur.meta(cid)["title"], "id": cid,
+                     "pattern": mistake.get("pattern"),
+                     "count": count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1}
+            if not entry["pattern"]:
+                entry.update({key: mistake.get(key) for key in ("q", "a", "correct")})
+            if mistake.get("note"):
+                entry["note"] = mistake["note"]
+            found.append(entry)
+    found.sort(key=lambda entry: cur.position(entry["id"]))
+    found.sort(key=lambda entry: str(entry["date"] or ""), reverse=True)
+    return {"mistakes": found, "total": sum(entry["count"] for entry in found)}
 
 
 def cmd_placement_probes(call):
@@ -642,7 +832,47 @@ def cmd_lesson_done(call):
 
 def cmd_note(call):
     from ettalib import lessons
-    return with_sync(call, lessons.add_note(call.home, call.state, read_words(call.args.file), call.now))
+    return with_sync(call, lessons.add_note(call.home, call.state, read_words(call.args.file), call.now,
+                                            preference=call.args.preference))
+
+
+def cmd_next(call):
+    """What the learner agreed to do next: `next <concept>` asks for its lesson (`--testout`:
+    a test-out on it), `next` alone lists what is asked for, `next --clear` empties the list.
+    The plan serves these before course order; one leaves the list when its lesson starts
+    or its test-out is recorded."""
+    args = call.args
+    state, cur, today = call.state, call.cur, call.today
+    requests = [item for item in state.get("requests") or [] if isinstance(item, dict)]
+    if args.clear:
+        if args.concept or args.testout:
+            raise usage_error("next --clear takes no concept")
+        state["requests"] = []
+        saved = store.commit(call.home, state, "requests_cleared", {"n": len(requests)}, call.now)
+        return with_sync(call, {"cleared": len(requests), "requests": [],
+                                "dirty": saved["dirty"], "removed": saved["removed"]})
+    if not args.concept:
+        if args.testout:
+            raise usage_error("next --testout needs a concept", "next <concept> --testout")
+        return {"requests": request_entries(state, cur, today)}
+    cid = call.concept(args.concept)
+    kind = "testout" if args.testout else "lesson"
+    if any(item.get("id") == cid and item.get("kind") == kind for item in requests):
+        return {"added": False, "requests": request_entries(state, cur, today)}   # asked for already
+    if kind == "testout" and store.row(state, cid)["attempts"] > 0:
+        raise EttaError("E_ALREADY_ATTEMPTED",
+                        "%s has already been quizzed, so there is nothing to test out of." % cur.meta(cid)["title"],
+                        "Ask for its lesson instead (next %s), or take its review when the plan holds it." % cid)
+    if len(requests) >= C.REQUESTS_KEPT:
+        raise EttaError("E_USAGE",
+                        "%d requests are already waiting; at most %d are kept." % (len(requests), C.REQUESTS_KEPT),
+                        "Take one of them first, or start the list again with next --clear "
+                        "and ask for the ones that matter most. Nothing was changed.")
+    entry = {"id": cid, "kind": kind, "date": today.isoformat()}
+    state["requests"] = requests + [entry]
+    saved = store.commit(call.home, state, "request", dict(entry), call.now)
+    return with_sync(call, {"added": True, "requests": request_entries(state, cur, today),
+                            "dirty": saved["dirty"], "removed": saved["removed"]})
 
 
 def cmd_placement_skip(call):
@@ -703,11 +933,28 @@ def cmd_quiz_submit(call):
     return with_sync(call, out, recorded=False)
 
 
-def cmd_quiz_record(call):
+def cmd_quiz_save(call):
+    """Keep the answers given so far when the learner has to stop partway through a quiz."""
     from ettalib import quizflow
+    # Recorded for the shared record: a learner who stops partway may carry on from another
+    # device, so the open quiz and its saved answers are saved now, not with the next change.
+    return with_sync(call, quizflow.save(call.home, call.state, read_json(call.args.file), call.now))
+
+
+def cmd_quiz_record(call):
+    from ettalib import lessons, quizflow
     args = call.args
     judgements = read_json(args.file) if args.file else None
-    return with_sync(call, quizflow.record(call.home, call.state, call.cur, judgements, args.felt, call.now))
+    out = quizflow.record(call.home, call.state, call.cur, judgements, args.felt, call.now)
+    concept = out.get("concept") if isinstance(out.get("concept"), dict) else {}
+    if out.get("kind") == "testout" and lessons.drop_request(call.state, concept.get("id"), "testout"):
+        # The test-out the learner asked for has been taken, pass or fail: it leaves the list.
+        saved = store.commit(call.home, call.state, "request_met",
+                             {"id": concept.get("id"), "kind": "testout"}, call.now)
+        out["dirty"] = list(out.get("dirty") or []) + [rel for rel in saved["dirty"]
+                                                       if rel not in (out.get("dirty") or [])]
+        out["removed"] = list(out.get("removed") or []) + saved["removed"]
+    return with_sync(call, out)
 
 
 def cmd_quiz_discard(call):
@@ -1080,6 +1327,7 @@ def build_parser():
     sub = add(commands, "session", cmd_session, "today's study plan")
     sub.add_argument("--minutes", type=int)
     sub.add_argument("--domain", help="new concepts from this subject only (reviews still come first)")
+    sub.add_argument("--tomorrow", action="store_true", help="tomorrow's plan as the record stands now (saves nothing)")
     sub = add(commands, "brief", cmd_brief, "what to know before teaching or quizzing a concept")
     sub.add_argument("concept", nargs="+")
     sub.add_argument("--for", dest="purpose", required=True)
@@ -1103,12 +1351,20 @@ def build_parser():
     sub.add_argument("--notes-file")
     sub = add(commands, "note", cmd_note, "keep one observation about the learner")
     sub.add_argument("--file", required=True)
+    sub.add_argument("--preference", action="store_true",
+                     help="something the learner asked for, kept apart from the notes")
+    sub = add(commands, "next", cmd_next, "what the learner agreed to do next")
+    sub.add_argument("concept", nargs="*")
+    sub.add_argument("--testout", action="store_true", help="a test-out on the concept, not its lesson")
+    sub.add_argument("--clear", action="store_true", help="empty the list")
+    sub = add(commands, "mistakes", cmd_mistakes, "every kept mistake, newest first")
+    sub.add_argument("--concept")
 
     placement = group("placement", "placement probes | placement skip")
     add(placement, "probes", cmd_placement_probes, "the concepts to ask one question each about")
     add(placement, "skip", cmd_placement_skip, "start from the beginning")
 
-    quiz = group("quiz", "quiz plan | new | status | submit | record | discard | review | amend")
+    quiz = group("quiz", "quiz plan | new | status | save | submit | record | discard | review | amend")
     sub = add(quiz, "plan", cmd_quiz_plan, "choose the concepts of a mixed or milestone sheet")
     sub.add_argument("--kind", required=True, choices=("mixed", "milestone"))
     sub = add(quiz, "new", cmd_quiz_new, "seal a quiz the tutor wrote")
@@ -1116,6 +1372,8 @@ def build_parser():
     sub.add_argument("--kind", required=True, choices=sorted(C.QUIZ_KINDS))
     sub.add_argument("--file", required=True)
     add(quiz, "status", cmd_quiz_status, "the quiz in progress")
+    sub = add(quiz, "save", cmd_quiz_save, "keep the answers given so far")
+    sub.add_argument("--file", required=True)
     sub = add(quiz, "submit", cmd_quiz_submit, "the learner's answers to the whole quiz")
     sub.add_argument("--file")
     sub.add_argument("--blank-rest", action="store_true")
@@ -1262,6 +1520,9 @@ def internal_error(exc, fix):
 def finish(call, out):
     """What loading or saving noticed on the way, added to any command's reply: a restored
     marker (a file written, so it is listed in dirty) and warnings."""
+    if isinstance(out.get("xp"), list):
+        from ettalib import gamify
+        gamify.label_xp(out["xp"], call.cur)    # each grant says what it was for, in plain words
     state = call._state
     if not isinstance(state, dict):
         return out

@@ -1,11 +1,17 @@
-"""quizflow: amending a recorded quiz after the learner (rightly) disputes a result.
-Amending a mixed or milestone sheet is tested in test_quizflow_part2.py."""
+"""quizflow: amending a recorded quiz after the learner (rightly) disputes a result, after
+the tutor sees that a right answer should count for less, or to relabel a mistake.
+Amending a mixed or milestone sheet is tested in test_quizflow_part2.py.
+
+A quiz written fresh after another on the same concept carries a number of its own in
+its tag ("B 102"): the support fixture gives every multiple-choice question the same
+options and answer, so without it the fresh-questions check would see a reworded copy.
+"""
 
 import unittest
 
 from test_quizflow_support import (
-    CUR, FIRST, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz, day,
-    judgements_for, later, mc, standard_quiz)
+    CUR, FIRST, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
+    day, free, judgements_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
 
@@ -35,7 +41,9 @@ class KeyError_(AmendCase):
         self.assertEqual(reply["quiz_id"], self.quiz_id)
         self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 100})
         self.assertEqual(reply["mastery"], {"before": 0.73, "after": 1.0,
-                                            "status_before": "in_progress", "status_after": "completed"})
+                                            "status_before": "in_progress", "status_after": "completed",
+                                            "why": "With the correction, this quiz counts 10 answers (10 right), "
+                                                   "so mastery rose from 73% to 100%."})
         self.assertEqual(reply["gate"], {"cleared": True, "newly": True, "mastery": 1.0})
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 6, "next_review": day(6)})
         self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
@@ -56,8 +64,10 @@ class KeyError_(AmendCase):
         self.assertEqual(row["due"], day(6))
         self.assertEqual(row["mistakes"], [])
         self.assertEqual(row["last_quiz"], self.quiz_id)
-        self.assertEqual(row["recent"], [{"date": TODAY, "kind": "standard", "percent": 100}],
+        self.assertEqual(row["recent"], [{"date": TODAY, "kind": "standard", "percent": 100,
+                                          "quiz_id": self.quiz_id, "passed": True}],
                          "the quiz is listed once, with its new score")
+        self.assertEqual(row["quiz_ids"], [self.quiz_id], "and once among the quizzes kept for fresh questions")
         self.assertEqual(row["completed_on"], TODAY)
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
 
@@ -92,7 +102,7 @@ class KeyError_(AmendCase):
         self.assertEqual(record["before"]["attempts"], 0, "the before-row is kept for another amendment")
         self.assertEqual(record["after"], self.row())
         report = self.read("quizzes/2026-12/%s.md" % self.quiz_id)
-        self.assertIn("**Score: 9 of 10 (90%)** - Pass", report)
+        self.assertIn("**Score: 9 of 10 right (90%)** - Pass", report)
         self.assertIn("## Question 10 - Correct", report)
         self.assertIn("**Feedback:** You were right: (a) is correct.", report)
         self.assertIn("**Amended:** result raised after a second look (the answer key was wrong).", report)
@@ -106,7 +116,7 @@ class KeyError_(AmendCase):
         self.assertEqual(self.saved(), before)
 
     def test_only_the_most_recent_quiz_can_be_amended(self):
-        second = self.sit(kind="retry", quiz=choice_quiz("B", 4, 0), wrong=("q1",))
+        second = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",))
         before = self.saved()
         error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, self.quiz_id, {"q10": KEY_ERROR})
         self.assertIn(self.quiz_id, error.message)
@@ -118,7 +128,7 @@ class KeyError_(AmendCase):
         row = self.row()
         self.assertEqual(row["last_attempt"], TODAY)
         self.assertEqual(row["due"], day(6))
-        self.assertIn("Next review in 3 days (2026-12-27)", reply["say"])
+        self.assertIn("Real Number System comes back for review on Sunday 27 December", reply["say"])
         self.assertEqual(self.state["streak"]["last_active"], TODAY, "amending is not a study day")
         self.assertEqual(store.load_quiz_record(self.home, self.quiz_id)["date"], TODAY)
 
@@ -154,7 +164,8 @@ class AmendRules(AmendCase):
         return error
 
     def test_setup_is_a_fail(self):
-        self.assertEqual(self.first["score"], {"correct": 6, "total": 10, "percent": 65})
+        self.assertEqual(self.first["score"], {"correct": 6, "total": 10, "percent": 60, "part_marks": [
+            {"question": 8, "score": 0.5, "counted": "wrong"}]})
         self.assertIs(self.first["passed"], False)
 
     def test_a_verdict_only_moves_up(self):
@@ -179,7 +190,8 @@ class AmendRules(AmendCase):
     def test_two_changes_at_once_can_turn_a_fail_into_a_pass(self):
         reply = self.amend(self.quiz_id, {"q1": KEY_ERROR, "q2": {"verdict": "correct", "basis": "equivalent_answer"}})
         self.assertEqual(reply["amended"], ["q1", "q2"])
-        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 85})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80, "part_marks": [
+            {"question": 8, "score": 0.5, "counted": "wrong"}]})
         self.assertIs(reply["passed"], True)
         row = self.row()
         self.assertEqual((row["attempts"], row["streak"], row["last_correct"]), (1, 1, TODAY))
@@ -192,14 +204,16 @@ class AmendRules(AmendCase):
 
     def test_free_response_regraded_over_the_bar(self):
         reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.8}})
-        self.assertEqual(reply["score"], {"correct": 7, "total": 10, "percent": 68})
+        self.assertEqual(reply["score"], {"correct": 7, "total": 10, "percent": 70, "part_marks": [
+            {"question": 8, "score": 0.8, "counted": "right"}]})
         self.assertEqual(reply["review"][7]["verdict"], "correct")
         self.assertEqual(self.row()["window"][7], 1)
         self.assertNotIn("A explain 8", [m["q"] for m in self.row()["mistakes"]])
 
     def test_free_response_raised_but_still_short(self):
         reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.6}})
-        self.assertEqual(reply["score"], {"correct": 6, "total": 10, "percent": 66})
+        self.assertEqual(reply["score"], {"correct": 6, "total": 10, "percent": 60, "part_marks": [
+            {"question": 8, "score": 0.6, "counted": "wrong"}]})
         self.assertEqual(reply["review"][7]["verdict"], "incorrect")
         self.assertEqual(reply["review"][7]["pattern"], "no_reasoning")
         self.assertEqual(self.row()["window"][7], 0)
@@ -223,12 +237,112 @@ class AmendRules(AmendCase):
         self.assertNotIn("level", reply)
 
 
+class AmendWrittenAnswers(AmendCase):
+
+    def test_a_regrade_that_stays_under_the_bar_changes_only_the_part_marks(self):
+        self.sit(quiz=standard_quiz("A"))
+        quiz = choice_quiz("V 122", 5)
+        quiz[4] = free("V explain 5", transfer=True)
+        self.new(kind="review", quiz=quiz, now=later(days=6))
+        self.submit(answers_for(quiz), now=later(days=6))
+        first = self.record({"q5": {"score": 0.25}}, now=later(days=6))
+        self.assertEqual(first["score"]["part_marks"], [{"question": 5, "score": 0.25, "counted": "wrong"}])
+        reply = self.amend(first["quiz_id"], {"q5": {"basis": "regrade", "score": 0.5}}, now=later(days=6))
+        self.assertEqual(reply["score"], {"correct": 4, "total": 5, "percent": 80, "part_marks": [
+            {"question": 5, "score": 0.5, "counted": "wrong"}]})
+        report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
+        self.assertIn("**Score: 4 of 5 right (80%)** - Pass", report)
+        self.assertIn("Part marks: question 5 earned 0.5 of its marks (counted as wrong).", report)
+
+
+class AmendLowering(AmendCase):
+    """A right answer the tutor sees should count for less: it repeated an earlier question,
+    or it did not really use the idea in a new setting. Right answers only."""
+
+    def test_a_repeat_is_left_out_and_mastery_is_worked_out_again(self):
+        first = self.sit(wrong=("q1", "q10"))                              # 0.725
+        reply = self.amend(first["quiz_id"], {"q3": {"basis": "repeat"}})
+        self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
+        self.assertIs(reply["passed"], False)
+        row = self.row()
+        self.assertEqual(row["window"], [0] + [1] * 6 + [3, 2])
+        self.assertLess(row["mastery"], 0.725)
+        self.assertEqual(row["attempts"], 1)
+        report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
+        self.assertIn("## Question 3 - Correct (left out: repeated an earlier question)", report)
+        self.assertIn("**Amended:** after a second look, it repeated an earlier question, so it is left out.",
+                      report)
+
+    def test_a_repeat_on_a_wrong_answer_is_refused(self):
+        first = self.sit(wrong=("q1", "q10"))
+        before = self.saved()
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q1": {"basis": "repeat"}})
+        self.assertIn("q1 was not answered right", error.message)
+        self.assertEqual(self.saved(), before)
+
+    def test_not_in_a_new_setting_is_worked_out_again_from_before_the_quiz(self):
+        first = self.sit(wrong=("q1",))                                    # 0.925
+        self.assertEqual(self.row()["window"], [0] + [1] * 7 + [3, 3])
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        row = self.row()
+        self.assertEqual(row["window"], [0] + [1] * 8 + [3])
+        self.assertEqual(row["mastery"], 0.9)
+        self.assertEqual((row["attempts"], len(row["recent"])), (1, 1))
+        self.assertEqual(reply["mastery"]["before"], 0.93)
+        self.assertEqual(reply["mastery"]["after"], 0.9)
+        self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q5": {"basis": "not_transfer"}})
+
+
+class Relabel(AmendCase):
+    """A mistake's label can be corrected on any recorded quiz still on file; nothing else
+    changes."""
+
+    CHANGE = {"basis": "relabel", "error_pattern": "misreads_the_question",
+              "note": "read the sum as a product", "reason": "the working shows a misreading, not a slip"}
+
+    def test_a_relabel_on_an_older_quiz_moves_one_count_and_changes_nothing_else(self):
+        first = self.sit(wrong=("q1", "q2"))                               # both key_misconception
+        self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
+        self.assertEqual(self.row()["mistakes"][0]["count"], 2)
+        row_before = self.row()
+        reply = self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
+        self.assertEqual(reply["relabelled"], ["q1"])
+        row = self.row()
+        for field in ("window", "mastery", "due", "interval", "ease", "recent", "attempts"):
+            self.assertEqual(row[field], row_before[field], field)
+        by_pattern = {mistake["pattern"]: mistake for mistake in row["mistakes"]}
+        self.assertEqual(set(by_pattern), {KEY_MISCONCEPTION, "misreads_the_question"})
+        self.assertNotIn("count", by_pattern[KEY_MISCONCEPTION])
+        self.assertEqual(by_pattern["misreads_the_question"]["note"], "read the sum as a product")
+        record = store.load_quiz_record(self.home, first["quiz_id"])
+        self.assertEqual(record["results"][0]["verdict"], "incorrect")
+        self.assertEqual(record["results"][0]["pattern"], "misreads_the_question")
+        self.assertEqual(record["relabelled"]["q1"]["was"]["pattern"], KEY_MISCONCEPTION)
+        event = self.events("quiz_relabel")[0]
+        self.assertEqual(event["payload"]["relabelled"], [{"id": "q1", "was": KEY_MISCONCEPTION,
+                                                           "now": "misreads_the_question",
+                                                           "reason": self.CHANGE["reason"]}])
+        report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
+        self.assertIn("**Pattern to watch:** misreads the question - read the sum as a product", report)
+        self.assertIn("**Relabelled:** the mistake was first labelled key misconception; the working shows a "
+                      "misreading, not a slip.", report)
+        error = self.assertRaisesCode("E_ALREADY_AMENDED", self.amend, first["quiz_id"], {"q1": self.CHANGE})
+        self.assertIn("relabelled once", error.message)
+
+    def test_a_relabel_is_refused_on_a_right_answer(self):
+        first = self.sit(wrong=("q1",))
+        before = self.saved()
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q2": self.CHANGE})
+        self.assertIn("no mistake to relabel", error.message)
+        self.assertEqual(self.saved(), before)
+
+
 class AmendAReview(AmendCase):
 
     def test_the_review_is_regraded_on_top_of_the_first_quiz(self):
         self.sit(quiz=standard_quiz("A"))
         before_review = self.row()
-        review = self.sit(kind="review", quiz=choice_quiz("B", 5), wrong=("q1",), now=later(days=6))
+        review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",), now=later(days=6))
         xp_after_review = self.xp()
         self.assertEqual(self.row()["attempts"], 2)
 
@@ -280,7 +394,7 @@ class AmendSpecialKinds(AmendCase):
 
     def test_a_failed_testout_cannot_be_amended_once_the_concept_was_quizzed(self):
         failed = self.sit(kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2"))
-        self.sit(quiz=standard_quiz("A"), now=later(days=1))
+        self.sit(quiz=standard_quiz("B 102"), now=later(days=1))
         self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, failed["quiz_id"], {"q1": KEY_ERROR})
 
     def test_a_passed_testout_amended_does_not_seed_again(self):

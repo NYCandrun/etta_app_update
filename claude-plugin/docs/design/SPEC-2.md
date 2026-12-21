@@ -539,7 +539,10 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   records (so review and amend still work), lesson notes, project feedback and the history the dashboard
   reads. One file, bounded size, old bundles still import, import stays a dry run unless `--apply`.
 - Command line: `session --domain D`; `quiz plan --kind mixed|milestone`; `quiz new --kind mixed|milestone`;
-  `set route full|direct`; `badges`; ~~`import-etta`~~; `status` adds `resume`, `milestone`, `badges_new`;
+  `set route full|direct`; `badges`; ~~`import-etta`~~; `status` adds `resume`, `milestone`,
+  ~~`badges_new`~~ (removed: every result that earns a badge names it once, so the status does not
+  repeat it; the status now carries `notes`, `preferences`, `next_review_due`, `done_today`, `first_quiz`
+  and `requests` instead);
   `outline` shows mastery %, kind and "builds on"; `doctor` reports the curriculum id/version and counts.
 
 ## 7. Charts

@@ -8,12 +8,15 @@ and, on sheets that cover several concepts, questions that match the plan.
 
 `validate` returns the canonical questions (ids q1..qN, with the answer key).
 `redact` is the only view of them that may be shown to the learner.
+`question_fingerprints` and `loose_fingerprints` let the quiz flow refuse a
+question the learner has already seen answered, word for word or reworded.
 """
 
 import collections
 import copy
 import hashlib
 import json
+import math
 import re
 
 from . import chart, constants, mathq
@@ -37,13 +40,27 @@ USUAL_OPTION_COUNT = 4
 PUBLIC_KEYS = ("id", "type", "prompt", "options", "figure")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
 # A fill-in is compared by VALUE, so "sqrt(50)" is accepted for 5*sqrt(2) and 45000
-# for 4.5*10^4. A prompt that asks for a form is testing the form: warn.
-_FORM_WORDS = re.compile(r"\b(simplif\w*|simplest|lowest terms|reduce|rationali[sz]\w*|"
-                         r"scientific notation|standard form|exact form|expand|factori[sz]\w*|"
-                         r"in the form)\b", re.IGNORECASE)
+# for 4.5*10^4. A prompt that tells the learner what form to give the answer in may be
+# testing the form: warn. Only instructions about the answer count ("a simplified income
+# tax" is not one), and a prompt that asks for one number or one part of the result
+# (a coefficient, a real part) is not testing the form at all.
+_FORM_WORDS = re.compile(r"\b(simplify|simplified form|simplest form|lowest terms|in scientific notation|"
+                         r"in standard form|in exact form|factori[sz]e|rationali[sz]e the denominator|"
+                         r"expand)\b", re.IGNORECASE)
+_ASKS_FOR_A_PART = re.compile(r"\b(coefficient|single number|real part|imaginary part|the value of|"
+                              r"constant term)\b", re.IGNORECASE)
+# A prompt that names the precision of the answer ("to one decimal place", "to 3 significant
+# figures"): a tolerance wider than half a unit in that last place accepts wrong answers.
+_PRECISION = re.compile(r"\b(\d+|one|two|three|four|five|six)\s+(decimal\s+places?|significant\s+figures?)\b",
+                        re.IGNORECASE)
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+_EXACT = re.compile(r"exact", re.IGNORECASE)
+# The numbers written in a prompt, for the loose fingerprint: a thousands separator is
+# part of the number, a sign is not (spacing around a minus varies with the wording).
+_PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
 
 
-def validate(raw, kind, expect_concepts=None, phase_of=None):
+def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None):
     """Check and repair a quiz. Returns (canonical questions, warnings).
 
     `raw` is the parsed quiz file: a list of questions or {"questions": [...]}
@@ -54,6 +71,10 @@ def validate(raw, kind, expect_concepts=None, phase_of=None):
     mixed or milestone sheet, the planned concept ids. `phase_of(concept_id)`
     gives the curriculum phase a question belongs to (concept_id is None on a
     quiz about one concept); it is only used for authoring warnings.
+
+    `tagged`: on a quiz about one concept that may name the concept each question
+    tests (a test-out on a subject's capstone), the concept ids a question's
+    optional "concept_id" may name; None means questions name no concept.
     """
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
@@ -63,7 +84,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None):
     if items is not None:
         for number, item in enumerate(items, start=1):
             qid = "q%d" % number
-            question, found, noticed = _repair_question(item, qid, kind, phase_of)
+            question, found, noticed = _repair_question(item, qid, kind, phase_of, tagged)
             problems.extend("%s: %s" % (qid, text) for text in found)
             warnings.extend("%s: %s" % (qid, text) for text in noticed)
             if not found:
@@ -118,6 +139,55 @@ def question_fingerprints(questions):
     return out
 
 
+def loose_fingerprints(questions):
+    """One fingerprint per question, in order, or None: what stays the same when a question
+    is copied under new wording. It is made from the numbers in the prompt (sorted), the
+    option texts (sorted, case and spacing ignored), the keyed answer (the right option's
+    text, or the first accepted blank) and the figure, if any. It is made only when the
+    prompt holds at least two numbers, or the question has options and a number appears in
+    its prompt or its options: a prompt with one number or none and no options is too
+    little to tell a copy from a new question, and so are options made only of words
+    ("yes" and "no", or the names of four laws) under a prompt without numbers, which many
+    different questions share."""
+    out = []
+    for question in questions:
+        numbers = sorted(_number_key(found) for found in _PROMPT_NUMBER.findall(str(question.get("prompt", ""))))
+        options = [option for option in question.get("options") or [] if isinstance(option, dict)]
+        numbered = bool(numbers) or any(_PROMPT_NUMBER.search(str(option.get("text", ""))) for option in options)
+        if len(numbers) < 2 and not (options and numbered):
+            out.append(None)
+            continue
+        parts = ["numbers " + " ".join(numbers),
+                 "options " + "|".join(sorted(_folded(option.get("text", "")) for option in options)),
+                 "key " + _folded(_keyed_answer(question))]
+        if question.get("chart") is not None:
+            parts.append("chart " + json.dumps(question["chart"], sort_keys=True, separators=(",", ":")))
+        out.append(hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest())
+    return out
+
+
+def _keyed_answer(question):
+    """The answer the key holds: the right option's text, or the first accepted blank."""
+    for option in question.get("options") or []:
+        if isinstance(option, dict) and option.get("isCorrect"):
+            return option.get("text", "")
+    blanks = question.get("blanks") or []
+    return blanks[0] if blanks else ""
+
+
+def _number_key(text):
+    """A number as written, reduced to one form: "1,000.50" and "1000.5" are the same."""
+    text = text.replace(",", "")
+    whole, _point, fraction = text.partition(".")
+    whole = whole.lstrip("0") or "0"
+    fraction = fraction.rstrip("0")
+    return whole + ("." + fraction if fraction else "")
+
+
+def _folded(text):
+    return " ".join(str(text).split()).lower()
+
+
 def _hashed_text(question):
     text = " ".join(str(question.get("prompt", "")).split()).lower()
     if question.get("chart") is not None:
@@ -154,7 +224,7 @@ def _without_code_fence(text):
 
 # --- one question --------------------------------------------------------------
 
-def _repair_question(item, qid, kind, phase_of=None):
+def _repair_question(item, qid, kind, phase_of=None, tagged=None):
     """Returns (canonical question, problems, warnings) for one question."""
     problems, warnings = [], []
     if not isinstance(item, dict):
@@ -184,25 +254,39 @@ def _repair_question(item, qid, kind, phase_of=None):
             question["concept_id"] = concept_id.strip()
         else:
             problems.append("%s question missing concept_id" % kind)
+    elif tagged is not None:
+        concept_id = item.get("concept_id")
+        if isinstance(concept_id, str) and concept_id.strip():
+            if concept_id.strip() in tagged:
+                question["concept_id"] = concept_id.strip()
+            else:
+                problems.append("concept_id %s is not a concept this test-out covers (a concept of its "
+                                "subject, or one a pass would place)" % concept_id.strip())
 
     if qtype == "multiple_choice":
         question["options"] = _repair_options(item.get("options"), problems, warnings)
     elif qtype == "fill_in_blank":
         question["blanks"] = _repair_blanks(item.get("blanks"), problems, warnings)
         tolerance = _repair_tolerance(item, question["blanks"], problems, warnings)
+        measured = _measured(phase_of, question.get("concept_id"))
         if tolerance is not None:
             question["tolerance"] = tolerance
-        elif _measured(phase_of, question.get("concept_id")):
+            if not measured:
+                # Physics answers are measured quantities and keep their usual 1%.
+                precision = _precision_warning(question["prompt"], question["blanks"], tolerance)
+                if precision:
+                    warnings.append(precision)
+        elif measured and not _EXACT.search(question["prompt"]):
             numbers = [blank for blank in question["blanks"] if mathq.numeric_value(blank) is not None]
             if numbers:
-                warnings.append('blank "%s" is a measured quantity with no "tolerance": an answer '
-                                'rounded differently will be marked wrong; add "tolerance": 0.01 '
-                                "(1%%) or list the accepted forms" % numbers[0])
+                warnings.append('blank "%s" has no "tolerance": if this is a measured quantity, an answer '
+                                'rounded differently will be marked wrong: add "tolerance": 0.01; ignore '
+                                "this for an exact value such as a unit conversion or a count" % numbers[0])
         form = _FORM_WORDS.search(question["prompt"])
-        if form:
-            warnings.append('the prompt asks for a form ("%s"), but a fill-in is compared by value, so the '
-                            "unsimplified or unconverted answer is marked correct too; use "
-                            "multiple_choice or free_response for a question about the form" % form.group(0))
+        if form and not _ASKS_FOR_A_PART.search(question["prompt"]):
+            warnings.append('the prompt says "%s": if this blank asks for the expression itself, an equal but '
+                            "unsimplified answer is accepted too; use multiple_choice or free_response to "
+                            "test the form" % form.group(0))
         common_wrong = _repair_common_wrong(item.get("common_wrong"), question["blanks"],
                                             warnings, question.get("tolerance"))
         if common_wrong:
@@ -226,6 +310,42 @@ def _repair_question(item, qid, kind, phase_of=None):
         if figure is not None:
             question["chart"] = figure
     return question, problems, warnings
+
+
+def _precision_warning(prompt, blanks, tolerance):
+    """A warning when the prompt names the precision of the answer and the tolerance is wider
+    than half a unit in that last place, relative to the first numeric blank; else None."""
+    found = _PRECISION.search(prompt)
+    if not found:
+        return None
+    word = found.group(1).lower()
+    places = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+    values = [(blank, mathq.numeric_value(blank)) for blank in blanks]
+    values = [(blank, value) for blank, value in values if value is not None and value != 0]
+    if not values:
+        return None
+    blank, value = values[0]
+    size = abs(value)
+    if found.group(2).lower().startswith("decimal"):
+        unit = 10.0 ** -places
+    else:
+        if places < 1:
+            return None
+        unit = 10.0 ** (math.floor(math.log10(size)) - places + 1)
+    limit = unit / 2.0 / size
+    if tolerance <= limit:
+        return None
+    decimals = max(0, -int(math.floor(math.log10(unit) + 0.5)))
+    if unit / size <= tolerance * (1 + 1e-9):
+        example = "(%s would pass for %s)" % ("%.*f" % (decimals, value - unit), blank)
+    elif 0.6 * unit / size <= tolerance:
+        example = ("(%s, which is %s to the precision asked, would pass for %s)"
+                   % ("%.*f" % (decimals + 1, value - 0.6 * unit), "%.*f" % (decimals, value - unit), blank))
+    else:
+        example = "(an answer just over half a unit in the last place from %s would pass)" % blank
+    shown = ("%.*f" % (max(1, -int(math.floor(math.log10(limit))) + 1), limit)).rstrip("0").rstrip(".")
+    return ("the tolerance accepts answers that are wrong at the precision the prompt asks for %s; drop it "
+            "or keep it under %s" % (example, shown))
 
 
 def _measured(phase_of, concept_id):

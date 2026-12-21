@@ -49,7 +49,7 @@ from ettalib import lessons, projects, quizflow, replay, replayaside, store, syn
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_quizflow_support import (CUR, answers_for, choice_quiz, completed_row,  # noqa: E402
-                                   judgements_for, sheet, standard_quiz)
+                                   judgements_for, sheet, standard_quiz, with_set)
 
 START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)    # 10:00 on a Monday, learner's time
 SETTINGS = {"utc_offset_minutes": -300}          # the learner's local time is five hours behind
@@ -502,7 +502,8 @@ class PrototypeScenarioTest(ReplayCase):
         scores = {}
         for number, cid in enumerate(PLAIN):
             wrong = ("q1", "q2", "q3") if cid == "trig_001" else ()
-            mine.quiz(at(45 + 5 * number), cid, review_quiz("MR%d" % number), kind="review", wrong=wrong)
+            mine.quiz(at(45 + 5 * number), cid, with_set(review_quiz("MR%d" % number), 50), kind="review",
+                      wrong=wrong)
             scores[cid] = 2 if wrong else 5
         mine.quiz(at(72), "trig_001", choice_quiz("MRT", 4, transfers=0), kind="retry")
         mine.lesson(at(78), "alg_008", "Where two lines meet.")
@@ -1015,6 +1016,50 @@ class RefusalTest(ReplayCase):
         self.assertIs(replay.read_sitting_file, replayaside.read_sitting_file)
         self.assertTrue(callable(replay.run))
         self.assertEqual(replay.REPLAY_FILE, syncids.REPLAY_FILE)
+
+
+# --- what the teaching fixes added to the history ---------------------------------------------------
+
+class PartwayAnswersAndPreferencesTest(ReplayCase):
+    """A sitting set aside with a quiz saved partway, something the learner asked for, and a
+    request for what to do next: the saved answers wait in the reopened quiz, the preference is
+    kept, and the request is left out without a word about an unknown kind of change."""
+
+    def test_saved_answers_and_a_preference_are_carried_and_a_request_is_left_out_quietly(self):
+        mine = self.mine
+        quiz = review_quiz("MP")
+        mine.quiz(at(40), "alg_003", quiz, kind="review", record=False, answer=False)
+        given = {"q1": "b", "q2": "a"}
+        mine.command(at(42), lambda state: quizflow.save(mine.home, state, {"answers": given}, at(42)))
+        mine.command(at(44), lambda state: lessons.add_note(mine.home, state, "No more than three questions at a time",
+                                                            at(44), preference=True))
+        entry = {"id": "alg_008", "kind": "lesson", "date": "2026-12-21"}
+
+        def ask(state):
+            state["requests"] = [entry]
+            return store.commit(mine.home, state, "request", dict(entry), at(46))
+        mine.command(at(46), ask)
+        self.other.note(at(60), "Studied a little on the other device")
+        aside = self.set_aside()
+        reply = self.replay(aside)
+
+        self.assertTrue(reply["done"])
+        self.assertEqual(reply["not_carried"], [])
+        self.assertEqual(sorted(self.kinds(reply["carried"])), ["note", "quiz in progress"])
+        self.assertPlain(reply)
+        for item in reply["carried"]:
+            self.assertNotIn("does not know", item["text"])
+        pending = store.read_pending(mine.home)
+        self.assertEqual(pending.get("saved_answers"), given)
+        self.assertIsNone(pending.get("answers"))
+        state = store.load(mine.home)
+        self.assertEqual([item["text"] for item in state["learner"]["preferences"]],
+                         ["No more than three questions at a time"])
+        self.assertEqual([item["text"] for item in state["learner"]["notes"]][0],
+                         "Studied a little on the other device", "a preference is not filed among the notes")
+        self.assertHealthy()
+        again = self.replay(aside, now=at(200))
+        self.assertEqual(again["carried"], reply["carried"])
 
 
 if __name__ == "__main__":

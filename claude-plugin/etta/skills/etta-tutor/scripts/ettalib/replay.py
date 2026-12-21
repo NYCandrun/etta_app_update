@@ -31,14 +31,19 @@ What each event becomes (the table of section 7.1):
                                 were in; it is left open, as it was
   quiz_amend                    quiz amend on the replayed quiz
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
-  note                          note
+  note, preference              note (a preference with --preference)
   setting                       set with the same value. A setting both devices changed is
                                 named; the later change, by its original time, stands
   project_record                project record with the evaluation kept beside the feedback
   placement, placement_skip,    not replayed; named
   import, rebuild
   quiz_new, quiz_submit,        parts of a quiz (above); a discarded or expired quiz carries
-  quiz_discard, quiz_expired    nothing, so nothing is said about it
+  quiz_save, quiz_discard,      nothing, so nothing is said about it. Answers saved partway are
+  quiz_expired                  carried with the quiz in progress
+  quiz_relabel                  carried with its quiz when that quiz is replayed (the replayed
+                                marking uses the corrected label); named when the quiz is older
+  request, requests_cleared,    not replayed, and nothing is said: what the learner asked to do
+  request_met                   next is a short list they can ask for again
   charts and other files        copied where the newer record lacks them, with their own
                                 modification times
 
@@ -101,14 +106,16 @@ QUIZ_TYPES = ("quiz_new", "quiz_submit", "quiz_record", "testout_failed", "quiz_
               "quiz_discard", "quiz_expired")
 RECORD_TYPES = ("quiz_record", "testout_failed")
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
-SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init")
+SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
+                "request", "requests_cleared", "request_met")
 # Not replayed, and named (section 7.1).
 NAMED_TYPES = ("placement", "placement_skip", "import", "rebuild")
 
 # Which event a step writes, to tell on a later call whether an interrupted step landed.
 _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
              "quiz_record": RECORD_TYPES, "quiz_amend": ("quiz_amend",),
-             "lesson_start": ("lesson_start",), "lesson_done": ("lesson_done",), "note": ("note",),
+             "lesson_start": ("lesson_start",), "lesson_done": ("lesson_done",),
+             "note": ("note", "preference"),
              "setting": ("setting",), "project_record": ("project_record",)}
 
 # Engine refusals that are about the folder, not about the event: the replay stops, keeps its
@@ -271,7 +278,7 @@ class _Replay(object):
                 or progress.get("common_point") != point.get("seq")
                 or progress.get("set_aside_at") != self.manifest.get("set_aside_at")
                 or not isinstance(progress.get("steps"), list) or not isinstance(progress.get("quizzes"), dict)
-                or not all(isinstance(step, dict) and isinstance(step.get("action"), str)
+                or not all(isinstance(step, dict) and (step.get("action") is None or isinstance(step["action"], str))
                            for step in progress["steps"])):
             return None
         for key in ("dirty", "removed"):
@@ -343,9 +350,13 @@ class _Replay(object):
             if kind == "lesson_done":
                 step.update(rungs=payload.get("rungs"), worked=payload.get("worked"))
             return step
-        if kind == "note":
-            step.update(action="note", text=payload.get("text"))
+        if kind in ("note", "preference"):
+            step.update(action="note", text=payload.get("text"), preference=kind == "preference")
             return step
+        if kind == "quiz_relabel":
+            if payload.get("quiz_id") in recorded:
+                return _settled(step, SKIPPED)      # its quiz is replayed with the corrected label
+            return _settled(step, NOT_CARRIED, self._named(step, kind))
         if kind == "setting":
             key, value = payload.get("key"), payload.get("value")
             step.update(action="setting", key=key, value=value, other=known.other_setting(key, value))
@@ -450,7 +461,8 @@ class _Replay(object):
     def _home_holds_pending(self, pending):
         mine = store.read_pending(self.home)
         return (isinstance(mine, dict) and mine.get("hash") == pending.get("hash")
-                and mine.get("answers") == pending.get("answers"))
+                and mine.get("answers") == pending.get("answers")
+                and (mine.get("saved_answers") or {}) == (pending.get("saved_answers") or {}))
 
     @staticmethod
     def _mark_describing(steps):
@@ -486,6 +498,8 @@ class _Replay(object):
                        "folder if you still need it." % day),
             "rebuild": ("rebuild", "The repair of the record made on %s was not repeated; this record is checked "
                         "on its own." % day),
+            "quiz_relabel": ("quiz", "A correction made on %s to the kind of mistake noted on an earlier quiz "
+                             "was not added; it can be made again here if it still matters." % day),
         }
         if kind in texts:
             what, text = texts[kind]
@@ -610,6 +624,7 @@ class _Replay(object):
             except Exception:
                 raise _NotCarried("the copy of it that was set aside could not be read")
             source = {"record": None, "questions": questions, "answers": pending.get("answers"),
+                      "saved_answers": pending.get("saved_answers"),
                       "kind": pending.get("kind"), "concept": pending.get("concept"),
                       "concepts": pending.get("concepts"), "title": pending.get("title"),
                       "hash": pending.get("hash"), "felt": None}
@@ -706,6 +721,12 @@ class _Replay(object):
             if source["record"] is not None:
                 self._judgements(step["quiz"], source)   # checked before anything is started
             mine = self._quiz_open(step, state, stamp, source)
+            saved = source.get("saved_answers")
+            if (isinstance(saved, dict) and saved and mine.get("answers") is None
+                    and mine.get("saved_answers") != saved):
+                # Answers the learner saved partway through wait in the reopened quiz as well.
+                self._note_files(quizflow.save(self.home, state, {"answers": saved}, stamp))
+                mine = store.read_pending(self.home)
         except (EttaError, _NotCarried) as exc:
             self._give_up(step, stamp, exc)
             raise
@@ -839,8 +860,13 @@ class _Replay(object):
         return mine
 
     def _do_note(self, step, state, stamp):
-        out = lessons.add_note(self.home, state, step.get("text") or "", stamp)
+        preference = bool(step.get("preference"))
+        out = lessons.add_note(self.home, state, step.get("text") or "", stamp, preference=preference)
         self._note_files(out)
+        if preference:
+            text = out["preference"]["text"]
+            return CARRIED, self._item("note", step, 'What you asked for ("%s") was kept.' % text,
+                                       part='what you asked for ("%s")' % text)
         text = out["note"]["text"]
         return CARRIED, self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
 
@@ -1038,6 +1064,9 @@ class _Replay(object):
                               concept=step.get("concept"))
         if action == "note":
             text = payload.get("text") or step.get("text")
+            if step.get("preference"):
+                return self._item("note", step, 'What you asked for ("%s") was kept.' % text,
+                                  part='what you asked for ("%s")' % text)
             return self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
         if action == "setting":
             label = SETTING_WORDS.get(step.get("key"), "settings")
@@ -1147,8 +1176,8 @@ class _Known(object):
         for event in newer:
             kind, payload = event.get("type"), _payload(event)
             self.by_time.setdefault((kind, _time_key(_original_text(event))), []).append(event)
-            if kind == "note" and isinstance(payload.get("text"), str):
-                self.notes.setdefault(payload["text"], event)
+            if kind in ("note", "preference") and isinstance(payload.get("text"), str):
+                self.notes.setdefault((kind, payload["text"]), event)
             if kind == "setting" and isinstance(payload.get("key"), str):
                 self.settings.setdefault((payload["key"], _value_key(payload.get("value"))), event)
                 self.changes.setdefault(payload["key"], []).append(
@@ -1157,8 +1186,8 @@ class _Known(object):
     def match(self, event, quizzes):
         """The newer record's event holding the same action as a set-aside event, or None."""
         kind, payload = event.get("type"), _payload(event)
-        if kind == "note":
-            return self.notes.get(payload.get("text"))
+        if kind in ("note", "preference"):
+            return self.notes.get((kind, payload.get("text")))
         if kind == "setting":
             return self.settings.get((payload.get("key"), _value_key(payload.get("value"))))
         for other in self.by_time.get((kind, _time_key(_original_text(event))), []):

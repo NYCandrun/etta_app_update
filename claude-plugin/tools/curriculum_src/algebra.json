@@ -23,7 +23,14 @@
             "classifies_repeating_decimals_as_irrational",
             "confuses_whole_numbers_with_natural_numbers_on_zero",
             "thinks_negative_fractions_are_irrational",
-            "swaps_commutative_and_associative_properties"
+            "thinks_the_rationals_sit_inside_the_irrationals",
+            "classifies_every_square_root_as_irrational",
+            "thinks_zero_is_not_rational_confusing_0_over_1_with_1_over_0",
+            "orders_negatives_by_the_size_of_their_digits",
+            "miscounts_integers_strictly_between_two_numbers",
+            "swaps_commutative_and_associative_properties",
+            "calls_a_regrouping_distributive_because_brackets_appear",
+            "distributes_to_the_first_term_only"
           ],
           "difficulty_tier": 1
         },
@@ -666,7 +673,9 @@
             "multiplies_only_matching_position_terms_instead_of_all_pairs",
             "adds_coefficients_instead_of_multiplying_when_multiplying_monomials",
             "omits_middle_terms_in_foil_keeping_only_first_and_last",
-            "forgets_to_combine_like_terms_after_distribution"
+            "forgets_to_combine_like_terms_after_distribution",
+            "sign_error_when_multiplying_by_a_negative_term",
+            "leaves_out_one_product_when_expanding_multi_term_brackets"
           ],
           "difficulty_tier": 2
         },
@@ -1175,6 +1184,7 @@
           ],
           "error_patterns": [
             "places_negative_b_only_in_numerator_not_under_radical",
+            "uses_b_instead_of_negative_b_in_the_numerator",
             "forgets_2a_in_denominator_or_divides_only_one_term_by_2a",
             "computes_discriminant_as_b_squared_plus_4ac_instead_of_minus",
             "fails_to_simplify_radical_in_final_answer"

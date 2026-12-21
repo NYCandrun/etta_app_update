@@ -26,6 +26,7 @@ The key carries marker strings (KEY_*) that must never reach the learner.
 """
 
 import atexit
+import copy
 import json
 import os
 import shutil
@@ -192,6 +193,15 @@ def standard_quiz(tag="A"):
 def choice_quiz(tag, n, transfers=1):
     """`n` multiple-choice questions, the last `transfers` of them transfer questions."""
     return [mc("%s item %d" % (tag, i), transfer=i > n - transfers) for i in range(1, n + 1)]
+
+
+def with_set(quiz, number):
+    """The same quiz with a set number written into every prompt, so that the engine does not
+    take it for an earlier quiz under new wording (the helpers above differ only by a tag)."""
+    out = copy.deepcopy(quiz)
+    for question in out:
+        question["prompt"] = "%s in set %d" % (question["prompt"], number)
+    return out
 
 
 def sheet(tag, concepts, per_concept, transfer_first=False):

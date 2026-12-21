@@ -1,4 +1,6 @@
-"""Tests for quizschema: quiz validation/repair, the learner-safe view, the hash.
+"""Tests for quizschema: quiz validation/repair, the learner-safe view, the hash, the
+fingerprints that keep questions fresh and the authoring warnings; and for the grading
+marks that only lower what a right answer counts for.
 
 QuizSchemaRustTests carries the test cases of the desktop app's
 ai/quiz_schema.rs.
@@ -463,16 +465,30 @@ class WarningTests(Base):
 
 
 class FormQuestionWarningTests(Base):
-    """A fill-in is compared by value, so one that asks for a form is flagged."""
+    """A fill-in is compared by value, so one whose prompt tells the learner what form to
+    give the answer in is flagged; one that asks for a single number or part is not."""
 
     def test_a_fill_in_that_asks_for_a_form_warns(self):
         for prompt in ("Simplify sqrt(50) to simplest radical form.", "Write 6/16 in lowest terms.",
-                       "Write 45000 in scientific notation.", "Rationalise 1/sqrt(2).",
-                       "Expand (x+1)^2 and give the constant term."):
+                       "Write 45000 in scientific notation.", "Simplify 6/8.",
+                       "Rationalise the denominator of 1/sqrt(2)."):
             found = quizschema.validate([fib(prompt=prompt), free("b"), free("c")], "retry")[1]
             self.assertEqual(len(found), 1, prompt)
-            self.assertIn("compared by value", found[0])
-            self.assertTrue(found[0].startswith("q1: "))
+            self.assertIn("if this blank asks for the expression itself, an equal but unsimplified answer is "
+                          "accepted too; use multiple_choice or free_response to test the form", found[0])
+            self.assertTrue(found[0].startswith("q1: the prompt says \""))
+        found = quizschema.validate([fib(prompt="Expand (x + 3)(x - 2).", blanks=["x^2 + x - 6"],
+                                         common_wrong=None), free("b"), free("c")], "retry")[1]
+        self.assertEqual(len(found), 2)
+        self.assertIn('the prompt says "Expand"', found[1])
+
+    def test_a_prompt_that_asks_for_one_number_or_part_does_not_warn(self):
+        for prompt in ("A simplified income tax takes 20% of income over 10000. What is the tax on 25000?",
+                       "Expand (2x - 3)(x + 4). Give the coefficient of x as a single number.",
+                       "Write z = (3 + i)(2 - i) in the form a + bi and give the real part.",
+                       "Expand (x+1)^2 and give the constant term."):
+            found = quizschema.validate([fib(prompt=prompt), free("b"), free("c")], "retry")[1]
+            self.assertEqual(found, [], prompt)
 
     def test_the_same_words_in_other_question_types_and_ordinary_prompts_do_not(self):
         self.assertEqual(quizschema.validate([mc(prompt="Simplify sqrt(50)."), free("Simplify it."),
@@ -614,7 +630,9 @@ class ToleranceSchemaTests(Base):
         algebra = lambda concept_id: 1     # noqa: E731
         _, warnings = self.one(fib(blanks=["9.81"], common_wrong=None), phase_of=physics)
         self.assertEqual(len(warnings), 1)
-        self.assertIn('blank "9.81" is a measured quantity with no "tolerance"', warnings[0])
+        self.assertEqual(warnings[0], 'q1: blank "9.81" has no "tolerance": if this is a measured quantity, an '
+                                      'answer rounded differently will be marked wrong: add "tolerance": 0.01; '
+                                      "ignore this for an exact value such as a unit conversion or a count")
         self.assertEqual(self.one(fib(blanks=["9.81"], common_wrong=None), phase_of=algebra)[1], [])
         self.assertEqual(self.one(fib(blanks=["9.81"], tolerance=0.01, common_wrong=None),
                                   phase_of=physics)[1], [])
@@ -631,6 +649,164 @@ class ToleranceSchemaTests(Base):
         _, warnings = quizschema.validate(raw, "mixed", ["astro_001", "alg_001"], phase_of)
         self.assertEqual([w[:3] for w in warnings], ["q1:"])
         self.assertIn("astro_001", seen)
+
+
+    def test_an_exact_conversion_is_not_warned_about(self):
+        physics = lambda concept_id: 3     # noqa: E731
+        question = fib(prompt="Convert 2.5 km to metres, giving the exact value. ____", blanks=["2500"],
+                       common_wrong=None)
+        self.assertEqual(self.one(question, phase_of=physics)[1], [])
+
+
+class PrecisionWarningTests(Base):
+    """A tolerance wider than the precision the prompt asks for accepts wrong answers."""
+
+    one = ToleranceSchemaTests.one
+
+    def test_a_tolerance_wider_than_one_decimal_place_warns_with_real_numbers(self):
+        prompt = "Give the answer to one decimal place. ____"
+        _, warnings = self.one(fib(prompt=prompt, blanks=["13.2"], tolerance=0.01, common_wrong=None))
+        self.assertEqual(warnings, ["q1: the tolerance accepts answers that are wrong at the precision the prompt "
+                                    "asks for (13.1 would pass for 13.2); drop it or keep it under 0.0038"])
+        _, warnings = self.one(fib(prompt=prompt, blanks=["13.2"], tolerance=0.003, common_wrong=None))
+        self.assertEqual(warnings, [])
+
+    def test_significant_figures_written_as_a_word_are_read(self):
+        prompt = "Give the answer to two significant figures. ____"
+        _, warnings = self.one(fib(prompt=prompt, blanks=["0.047"], tolerance=0.05, common_wrong=None))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("(0.046 would pass for 0.047)", warnings[0])
+
+    def test_physics_answers_keep_their_usual_tolerance(self):
+        physics = lambda concept_id: 3     # noqa: E731
+        prompt = "Give the answer to 3 significant figures. ____"
+        _, warnings = self.one(fib(prompt=prompt, blanks=["13.2"], tolerance=0.01, common_wrong=None),
+                               phase_of=physics)
+        self.assertEqual(warnings, [])
+
+    def test_a_prompt_that_names_no_precision_is_left_alone(self):
+        _, warnings = self.one(fib(prompt="g = ____", blanks=["9.81"], tolerance=0.05, common_wrong=None))
+        self.assertEqual(warnings, [])
+
+
+class LooseFingerprintTests(unittest.TestCase):
+    """What stays the same when a question is copied under new wording: the numbers in the
+    prompt, the options, the keyed answer and the figure."""
+
+    def prints(self, *questions):
+        return quizschema.loose_fingerprints(list(questions))
+
+    def test_a_reworded_question_matches_and_a_new_one_does_not(self):
+        first = fib(prompt="A car travels 120 km in 2 hours. What is its average speed in km/h? ____",
+                    blanks=["60"])
+        reworded = fib(prompt="Find the mean speed, in km/h, of a car covering 120 km in 2 hours. ____",
+                       blanks=["60"])
+        new_numbers = fib(prompt="A car travels 150 km in 3 hours. What is its average speed in km/h? ____",
+                          blanks=["50"])
+        a, b, c = self.prints(first, reworded, new_numbers)
+        self.assertIsNotNone(a)
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+        strict = quizschema.question_fingerprints([first, reworded])
+        self.assertNotEqual(strict[0], strict[1], "the word-for-word fingerprint tells them apart")
+
+    def test_a_number_is_read_the_same_however_it_is_written(self):
+        a, b = self.prints(fib(prompt="A town of 1,000 people grows by 50.5 people. ____", blanks=["1050.5"]),
+                           fib(prompt="Add 50.50 people to a town of 1000. ____", blanks=["1050.5"]))
+        self.assertEqual(a, b)
+
+    def test_the_same_options_under_new_numbers_are_a_new_question(self):
+        a, b, c = self.prints(mc(prompt="What is 2 + 2?"), mc(prompt="Add 2 and 2."), mc(prompt="What is 1 + 3?"))
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+
+    def test_a_new_figure_is_a_new_question(self):
+        other = dict(LINE, funcs=[{"expr": "3*x - 1", "label": "f"}])
+        a, b = self.prints(fib(prompt="Read f(1) and f(2) from the graph. ____", chart=LINE),
+                           fib(prompt="Read f(1) and f(2) from the graph. ____", chart=other))
+        self.assertNotEqual(a, b)
+
+    def test_too_little_to_tell_a_copy_from_a_new_question(self):
+        self.assertEqual(self.prints(
+            fib(prompt="What is 7 squared? ____", blanks=["49"]),
+            free("Explain why a limit can exist where a function is undefined."),
+            mc(prompt="Which law says that force equals mass times acceleration?", options=[
+                {"text": "Newton's second law", "isCorrect": True}, {"text": "Newton's first law"},
+                {"text": "Hooke's law"}, {"text": "Ohm's law"}]),
+            mc(prompt="Is the statement always true?", options=[{"text": "yes", "isCorrect": True},
+                                                                 {"text": "no"}])),
+            [None, None, None, None])
+
+    def test_options_with_numbers_are_enough_under_a_prompt_with_none(self):
+        found = self.prints(mc(prompt="Pick the even prime."))
+        self.assertIsNotNone(found[0])
+
+
+class LoweringMarksTests(unittest.TestCase):
+    """Marks that only lower what a right answer counts for: left out as a repeat, or
+    counted as an ordinary question rather than one in a new setting."""
+
+    TRANSFER = {"id": "q9", "is_transfer": True}
+    ORDINARY = {"id": "q2", "is_transfer": False}
+
+    def refused(self, *args):
+        with self.assertRaises(EttaError) as caught:
+            grading.lowering_marks(*args)
+        self.assertEqual(caught.exception.code, "E_BAD_JUDGEMENT")
+        return caught.exception.message
+
+    def test_taken_on_a_right_answer(self):
+        self.assertEqual(grading.lowering_marks(self.ORDINARY, "correct", {"set_aside": "repeat"}),
+                         {"set_aside": "repeat"})
+        self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", {"not_transfer": True}),
+                         {"not_transfer": True})
+        self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct",
+                                                {"set_aside": "repeat", "not_transfer": True}),
+                         {"set_aside": "repeat", "not_transfer": True})
+
+    def test_nothing_to_lower_leaves_nothing(self):
+        self.assertEqual(grading.lowering_marks(self.ORDINARY, "correct", {"not_transfer": True}), {})
+        self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", {"not_transfer": False}), {})
+        self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", None), {})
+
+    def test_refused_on_a_wrong_or_blank_answer(self):
+        message = self.refused(self.ORDINARY, "incorrect", {"set_aside": "repeat"})
+        self.assertIn("q2 was not answered right", message)
+        self.refused(self.TRANSFER, "blank", {"not_transfer": True})
+
+    def test_refused_when_written_wrongly(self):
+        self.assertIn('"set_aside" takes only "repeat"',
+                      self.refused(self.ORDINARY, "correct", {"set_aside": "too easy"}))
+        self.assertIn('"not_transfer" must be true', self.refused(self.TRANSFER, "correct", {"not_transfer": "yes"}))
+
+    def test_a_judgement_carries_the_marks_only_when_they_are_set(self):
+        question = dict(fib(), id="q1", is_transfer=True)
+        objective = grading.grade_objective(question, "4")
+        plain = grading.apply_judgement(question, objective, {})
+        self.assertNotIn("set_aside", plain)
+        self.assertNotIn("not_transfer", plain)
+        marked = grading.apply_judgement(question, objective, {"not_transfer": True})
+        self.assertIs(marked["not_transfer"], True)
+        wrong = grading.grade_objective(question, "5")
+        with self.assertRaises(EttaError):
+            grading.apply_judgement(question, wrong, {"set_aside": "repeat"})
+
+
+class TaggedTestOutTests(Base):
+    """A test-out on a subject's capstone may name the concept each question tests."""
+
+    def test_a_tag_is_kept_when_the_test_out_covers_it_and_refused_when_not(self):
+        raw = quiz(8, transfer=2)
+        raw[0]["concept_id"] = "alg_002"
+        questions, _ = quizschema.validate(raw, "testout", tagged={"alg_001", "alg_002"})
+        self.assertEqual(questions[0]["concept_id"], "alg_002")
+        self.assertNotIn("concept_id", questions[1])
+        self.assertNotIn("concept_id", quizschema.redact(questions)[0])
+        raw[1]["concept_id"] = "geo_001"
+        with self.assertRaises(EttaError) as caught:
+            quizschema.validate(raw, "testout", tagged={"alg_001", "alg_002"})
+        self.assertIn("q2: concept_id geo_001 is not a concept this test-out covers (a concept of its subject, "
+                      "or one a pass would place)", caught.exception.message)
 
 
 class FigureSchemaTests(Base):

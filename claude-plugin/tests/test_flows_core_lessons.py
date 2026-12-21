@@ -73,6 +73,53 @@ class LessonStartTests(HomeCase):
         self.assertEqual(caught.exception.code, "E_UNKNOWN_CONCEPT")
 
 
+class FirstLessonTests(HomeCase):
+    """`first_lesson` tells the tutor to explain how a lesson runs, once."""
+
+    def test_a_fresh_record_starts_its_first_lesson(self):
+        state = self.new_state()
+        self.assertIs(lessons.start(self.home, state, self.cur, OPEN, NOW)["first_lesson"], True)
+
+    def test_placement_and_a_passed_testout_finish_no_lesson(self):
+        state = self.new_state()
+        seeded(state, OPEN)                                   # placed by the placement quiz
+        quizzed(state, "alg_002", mastery=0.9)                # a test-out that passed
+        out = lessons.start(self.home, state, self.cur, "alg_003", NOW)
+        self.assertIs(out["first_lesson"], True)
+
+    def test_after_one_finished_lesson_the_key_is_left_out(self):
+        state = self.new_state()
+        lessons.start(self.home, state, self.cur, OPEN, NOW)
+        lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=10))
+        quizzed(state, OPEN, mastery=0.9)
+        out = lessons.start(self.home, state, self.cur, LOCKED, NOW + timedelta(minutes=20))
+        self.assertNotIn("first_lesson", out)
+
+    def test_starting_the_same_unfinished_lesson_again_is_still_the_first(self):
+        state = self.new_state()
+        lessons.start(self.home, state, self.cur, OPEN, NOW)
+        again = lessons.start(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=5))
+        self.assertIs(again["first_lesson"], True)
+
+
+class RequestTests(HomeCase):
+    def test_starting_a_requested_lesson_takes_it_off_the_list(self):
+        state = self.new_state()
+        state["requests"] = [{"id": OPEN, "kind": "testout", "date": "2026-12-20"},
+                             {"id": OPEN, "kind": "lesson", "date": "2026-12-20"},
+                             {"id": "alg_003", "kind": "lesson", "date": "2026-12-20"}]
+        lessons.start(self.home, state, self.cur, OPEN, NOW)
+        self.assertEqual(self.reload()["requests"], [{"id": OPEN, "kind": "testout", "date": "2026-12-20"},
+                                                     {"id": "alg_003", "kind": "lesson", "date": "2026-12-20"}])
+
+    def test_drop_request_says_whether_there_was_one(self):
+        state = {"requests": [{"id": OPEN, "kind": "lesson", "date": "2026-12-20"}]}
+        self.assertFalse(lessons.drop_request(state, OPEN, "testout"))
+        self.assertTrue(lessons.drop_request(state, OPEN, "lesson"))
+        self.assertEqual(state["requests"], [])
+        self.assertFalse(lessons.drop_request({}, OPEN, "lesson"))
+
+
 class LessonDoneTests(HomeCase):
     def test_xp_is_given_exactly_once_across_repeated_calls(self):
         state = self.new_state()
@@ -107,13 +154,15 @@ class LessonDoneTests(HomeCase):
         saved = self.reload()
         self.assertEqual(saved["concepts"][OPEN],
                          {"lesson_started": "2026-12-21", "lesson_done": "2026-12-21", "awards": "l"})
-        self.assertEqual(saved["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21"})
+        self.assertEqual(saved["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21",
+                                           "previous_active": None})
         self.assertFalse(os.path.exists(os.path.join(self.home, "lessons")))
 
         # the next day the streak grows and lesson_done moves to the latest lesson
         lessons.done(self.home, saved, self.cur, OPEN, NOW + timedelta(days=1))
         saved = self.reload()
         self.assertEqual(saved["streak"]["current"], 2)
+        self.assertEqual(saved["streak"]["previous_active"], "2026-12-21")   # the study day before
         self.assertEqual(saved["concepts"][OPEN]["lesson_done"], "2026-12-22")
         self.assertEqual(saved["concepts"][OPEN]["lesson_started"], "2026-12-21")
 
@@ -340,14 +389,23 @@ class AddNoteTests(HomeCase):
         self.assertEqual(texts[0], "observation %d" % (C.NOTES_KEPT + 2))
         self.assertEqual(texts[-1], "observation 3")
 
-    def test_long_note_is_cut_with_an_ellipsis(self):
+    def test_a_long_note_is_refused_never_cut(self):
         state = self.new_state()
+        self.assertEqual(C.NOTE_MAX_CHARS, 400)
         exactly = "a" * C.NOTE_MAX_CHARS
         self.assertEqual(lessons.add_note(self.home, state, exactly, NOW)["note"]["text"], exactly)
-        out = lessons.add_note(self.home, state, "b" * (C.NOTE_MAX_CHARS + 1), NOW)
-        text = out["note"]["text"]
-        self.assertEqual(len(text), C.NOTE_MAX_CHARS)
-        self.assertEqual(text, "b" * (C.NOTE_MAX_CHARS - 1) + "\u2026")
+        self.assertEqual(self.reload()["learner"]["notes"][0]["text"], exactly)     # saved whole
+        seq = self.reload()["seq"]
+        with self.assertRaises(EttaError) as caught:
+            lessons.add_note(self.home, state, "b" * (C.NOTE_MAX_CHARS + 1), NOW)
+        error = caught.exception
+        self.assertEqual(error.code, "E_NOTE_TOO_LONG")
+        self.assertEqual(error.message, "The note is 401 characters; at most 400 are kept. Nothing was saved.")
+        self.assertEqual(error.fix, "Shorten it, with any date or agreed next step first, or split it into "
+                                    "two notes, then run note again.")
+        saved = self.reload()
+        self.assertEqual(saved["seq"], seq)
+        self.assertEqual([note["text"] for note in saved["learner"]["notes"]], [exactly])
 
     def test_whitespace_is_collapsed_to_one_line(self):
         state = self.new_state()
@@ -382,6 +440,58 @@ class AddNoteTests(HomeCase):
         saved = self.reload()
         self.assertEqual(saved["xp"]["total"], 0)
         self.assertIsNone(saved["streak"]["last_active"])
+
+
+class PreferenceTests(HomeCase):
+    """A preference the learner stated is kept apart from the notes, so notes never push it out."""
+
+    def test_a_preference_is_kept_apart_from_the_notes(self):
+        state = self.new_state()
+        out = lessons.add_note(self.home, state, "No badge talk, please", NOW, preference=True)
+        self.assertEqual(out["preference"], {"date": "2026-12-21", "text": "No badge talk, please"})
+        self.assertEqual(out["preferences"], 1)
+        saved = self.reload()
+        self.assertEqual(saved["learner"]["preferences"], [{"date": "2026-12-21", "text": "No badge talk, please"}])
+        self.assertEqual(saved["learner"]["notes"], [])
+        last = self.events()[-1]
+        self.assertEqual((last["type"], last["payload"]), ("preference", {"text": "No badge talk, please"}))
+
+    def test_many_later_notes_never_push_a_preference_out(self):
+        state = self.new_state()
+        lessons.add_note(self.home, state, "Three questions at a time at most", NOW, preference=True)
+        for n in range(C.NOTES_KEPT):
+            lessons.add_note(self.home, state, "observation %d" % n, NOW + timedelta(days=1))
+        self.assertEqual([item["text"] for item in self.reload()["learner"]["preferences"]],
+                         ["Three questions at a time at most"])
+
+    def test_only_the_newest_preferences_are_kept_and_the_reply_names_the_one_dropped(self):
+        state = self.new_state()
+        for n in range(C.PREFERENCES_KEPT):
+            out = lessons.add_note(self.home, state, "preference %d" % n, NOW, preference=True)
+            self.assertNotIn("dropped", out)
+        out = lessons.add_note(self.home, state, "one more", NOW, preference=True)
+        self.assertEqual(out["dropped"], ["preference 0"])
+        texts = [item["text"] for item in self.reload()["learner"]["preferences"]]
+        self.assertEqual(texts, ["one more", "preference 4", "preference 3", "preference 2", "preference 1"])
+
+    def test_saying_a_preference_again_moves_it_to_the_top(self):
+        state = self.new_state()
+        lessons.add_note(self.home, state, "short sessions", NOW, preference=True)
+        lessons.add_note(self.home, state, "plain words", NOW, preference=True)
+        lessons.add_note(self.home, state, "short sessions", NOW + timedelta(days=2), preference=True)
+        self.assertEqual(state["learner"]["preferences"], [
+            {"date": "2026-12-23", "text": "short sessions"},
+            {"date": "2026-12-21", "text": "plain words"},
+        ])
+
+    def test_a_long_preference_is_refused(self):
+        state = self.new_state()
+        lessons.add_note(self.home, state, "p" * C.PREFERENCE_MAX_CHARS, NOW, preference=True)
+        with self.assertRaises(EttaError) as caught:
+            lessons.add_note(self.home, state, "p" * (C.PREFERENCE_MAX_CHARS + 1), NOW, preference=True)
+        self.assertEqual(caught.exception.code, "E_NOTE_TOO_LONG")
+        self.assertIn("The preference is 241 characters; at most 240 are kept.", caught.exception.message)
+        self.assertEqual(len(self.reload()["learner"]["preferences"]), 1)
 
 
 class ClipTests(unittest.TestCase):

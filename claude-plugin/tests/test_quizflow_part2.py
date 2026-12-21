@@ -12,7 +12,7 @@ from test_quizflow_support import (
     QuizCase, answers_for, choice_quiz, completed_row, day, fib, judgements_for, later, mc,
     sheet, standard_quiz)
 from ettalib import constants as C
-from ettalib import gamify, placement, quizflow, quizschema, session, sm2, store
+from ettalib import gamify, mastery, placement, quizflow, quizschema, session, sm2, store
 
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 LINE = {"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]}
@@ -21,6 +21,10 @@ LINE = {"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain
 def recent_pass(offset=-6, kind="standard"):
     return [{"date": day(offset), "kind": kind, "percent": 100}]
 
+
+# A quiz written fresh after another on the same concept carries a number of its own in
+# its tag ("R 118"): the support fixture gives every multiple-choice question the same
+# options and answer, so without it the fresh-questions check would see a reworded copy.
 
 class SheetCase(QuizCase):
     """Helpers for mixed and milestone sheets."""
@@ -50,14 +54,14 @@ class GateAndRetry(SheetCase):
 
     def test_the_plan_offers_one_retry_a_day_and_never_refuses_another(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))           # 0.6: not complete
-        first = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"),
+        first = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"),
                          now=later(minutes=10))
         self.assertEqual(first["retry"]["available"], False, "the retry offered today is taken")
         self.assertNotIn("retry is available", first["say"])
         self.assertIn("comes back for a short review tomorrow", first["say"])
         for n, kind in enumerate(("retry", "review", "standard"), 2):
-            quiz = {"retry": choice_quiz("Q", 4, 0), "review": choice_quiz("V", 5),
-                    "standard": standard_quiz("S")}[kind]
+            quiz = {"retry": choice_quiz("Q 117", 4, 0), "review": choice_quiz("V 122", 5),
+                    "standard": standard_quiz("S 119")}[kind]
             reply = self.sit(kind=kind, quiz=quiz, wrong=("q1", "q2"), now=later(minutes=10 * n))
             self.assertEqual(reply["kind"], kind)
             self.assertEqual(self.row()["due"], day(1), "it still comes back tomorrow")
@@ -66,16 +70,16 @@ class GateAndRetry(SheetCase):
     def test_a_second_quiz_of_any_kind_takes_the_offered_retry_and_another_is_allowed(self):
         # A same-day review is as much a second go as a retry: it uses up the offer, not a limit.
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        second = self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q5",), now=later(minutes=10))
+        second = self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q5",), now=later(minutes=10))
         self.assertIs(second["retry"]["available"], False)
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(minutes=20))["kind"],
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("R 118", 4, 0), now=later(minutes=20))["kind"],
                          "retry")
 
     def test_a_concept_completed_on_a_third_quiz_today_still_comes_back_tomorrow(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not complete
-        second = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(minutes=10))
+        second = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), now=later(minutes=10))
         self.assertIs(second["gate"]["cleared"], False)
-        reply = self.sit(kind="retry", quiz=choice_quiz("Q", 5, 1), now=later(minutes=20))
+        reply = self.sit(kind="retry", quiz=choice_quiz("Q 117", 5, 1), now=later(minutes=20))
         self.assertIs(reply["gate"]["cleared"], True)
         self.assertEqual((self.row()["interval"], self.row()["due"]), (C.INTERVAL_MIN, day(1)),
                          "a pass on a third quiz the same day never pushes the review out")
@@ -83,33 +87,35 @@ class GateAndRetry(SheetCase):
 
     def test_every_quiz_the_same_day_still_needs_fresh_questions(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
-        self.assertRaisesCode("E_STALE_QUIZ", self.new, kind="retry", quiz=choice_quiz("R", 4, 0),
+        self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, kind="retry", quiz=choice_quiz("R 118", 4, 0),
                               now=later(minutes=20))
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Fresh", 4, 0),
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Fresh 199", 4, 0),
                                   now=later(minutes=20))["kind"], "retry")
 
     def test_recent_keeps_the_newest_quizzes(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",))
-        self.sit(kind="review", quiz=choice_quiz("V", 5), now=later(days=1))
-        self.sit(kind="review", quiz=choice_quiz("W", 5), wrong=("q1",), now=later(days=2))
+        retry = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",))
+        review = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
+        last = self.sit(kind="review", quiz=choice_quiz("W 123", 5), wrong=("q1",), now=later(days=2))
         recent = self.row()["recent"]
         self.assertEqual(len(recent), C.RECENT_QUIZZES_KEPT)
-        self.assertEqual(recent, [{"date": day(2), "kind": "review", "percent": 80},
-                                  {"date": day(1), "kind": "review", "percent": 100},
-                                  {"date": TODAY, "kind": "retry", "percent": 75}])
+        self.assertEqual(recent, [
+            {"date": day(2), "kind": "review", "percent": 80, "quiz_id": last["quiz_id"], "passed": True},
+            {"date": day(1), "kind": "review", "percent": 100, "quiz_id": review["quiz_id"], "passed": True},
+            {"date": TODAY, "kind": "retry", "percent": 75, "quiz_id": retry["quiz_id"], "passed": False}])
+        self.assertEqual(len(self.row()["quiz_ids"]), 4, "the fresh-questions check keeps more than recent")
         self.assertEqual(self.saved()["concepts"][FIRST]["recent"], recent)
 
     def test_the_start_of_the_day_is_kept_when_a_quiz_pushes_an_older_one_out(self):
         # The weekly new-topic rule reads the quizzes as they stood at the start of the day.
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q1",), now=later(days=1))
-        self.sit(kind="review", quiz=choice_quiz("W", 5), wrong=("q1",), now=later(days=2))
+        self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q1",), now=later(days=1))
+        self.sit(kind="review", quiz=choice_quiz("W 123", 5), wrong=("q1",), now=later(days=2))
         self.assertNotIn("recent_at_day_start", self.row())
         start = self.row()["recent"]
-        self.sit(kind="review", quiz=choice_quiz("X", 5), wrong=("q1", "q2", "q3"), now=later(days=3))
-        reply = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",),
+        self.sit(kind="review", quiz=choice_quiz("X 124", 5), wrong=("q1", "q2", "q3"), now=later(days=3))
+        reply = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",),
                          now=later(days=3, minutes=10))
         kept = {"date": day(3), "recent": start}
         self.assertEqual(self.row()["recent_at_day_start"], kept)
@@ -122,9 +128,9 @@ class GateAndRetry(SheetCase):
     def test_completed_on_is_the_first_day_it_was_completed(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))          # 0.725: not yet
         self.assertNotIn("completed_on", self.row())
-        self.sit(kind="review", quiz=choice_quiz("V", 5), now=later(days=1))
+        self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
         self.assertEqual(self.row()["completed_on"], day(1))
-        self.sit(kind="review", quiz=choice_quiz("W", 5), now=later(days=7))
+        self.sit(kind="review", quiz=choice_quiz("W 123", 5), now=later(days=7))
         self.assertEqual(self.row()["completed_on"], day(1))
 
     def test_a_state_written_before_part_2_still_records(self):
@@ -132,7 +138,8 @@ class GateAndRetry(SheetCase):
         self.set_rows({FIRST: completed_row(due=day(0), streak=1, attempts=1, last_quiz=None)})
         store.write_pending(self.home, {"quiz_id": None, "closed": {"quiz_id": "q-1", "how": "recorded"}})
         reply = self.sit(kind="review", quiz=choice_quiz("V", 5))
-        self.assertEqual(self.row()["recent"], [{"date": TODAY, "kind": "review", "percent": 100}])
+        self.assertEqual(self.row()["recent"], [{"date": TODAY, "kind": "review", "percent": 100,
+                                                 "quiz_id": reply["quiz_id"], "passed": True}])
         self.assertNotIn("completed_on", self.row(), "it was completed before quizzes kept the date")
         self.assertEqual(reply["gate"], {"cleared": True, "newly": False, "mastery": 1.0})
         self.assertIn("stays complete", reply["say"])
@@ -147,29 +154,30 @@ class GateAndRetry(SheetCase):
     def test_the_row_counts_todays_retries(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
         self.assertNotIn("retries", self.row())
-        reply = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"))
+        reply = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"))
         self.assertEqual(self.row()["retries"], {"date": TODAY, "n": 1})
         self.assertEqual(self.saved()["concepts"][FIRST]["retries"], {"date": TODAY, "n": 1})
         # Amending the retry re-grades the same quiz: it is still one retry.
         self.amend(reply["quiz_id"], {"q1": KEY_ERROR})
         self.assertEqual(self.row()["retries"], {"date": TODAY, "n": 1})
         # The next day starts a new count.
-        self.sit(kind="retry", quiz=choice_quiz("S", 4, 0), wrong=("q1", "q2"), now=later(days=1))
+        self.sit(kind="retry", quiz=choice_quiz("S 119", 4, 0), wrong=("q1", "q2"), now=later(days=1))
         self.assertEqual(self.row()["retries"], {"date": day(1), "n": 1})
 
     def test_questions_from_any_quiz_on_the_concept_today_are_refused(self):
         # With no daily limit, "fresh questions" must cover every quiz taken today, not only
         # the last one: the first quiz's review showed its answers an hour ago.
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
+        self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=standard_quiz("A"), now=later(minutes=20))
-        self.assertIn("an earlier quiz", error.message)
-        reused = standard_quiz("B")
+        self.assertEqual(error.message, "These are the same questions as the Real Number System quiz of 2026-12-21.")
+        reused = standard_quiz("B 102")
         reused[2] = standard_quiz("A")[2]
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reused, now=later(minutes=20))
         self.assertIn("q3 repeats a question", error.message)
-        # on a later day only the last quiz counts, as before
-        self.assertEqual(self.new(quiz=standard_quiz("A"), now=later(days=1))["kind"], "standard")
+        # on a later day the last few quizzes still count, not only the last one
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=standard_quiz("A"), now=later(days=1))
+        self.assertEqual(self.new(quiz=standard_quiz("B 102"), now=later(days=1))["kind"], "standard")
 
     def test_the_retry_field_decides_the_offer_even_when_recent_has_moved_on(self):
         # "recent" keeps only the newest quizzes, so it cannot be the only witness.
@@ -182,12 +190,12 @@ class GateAndRetry(SheetCase):
         row["retries"] = {"date": day(-1), "n": C.RETRIES_OFFERED_PER_DAY + 3}      # yesterday's count is spent
         store.set_row(self.state, FIRST, row)
         self.assertIs(session.retry_available(self.state, CUR, FIRST, TODAY), True)
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0))["kind"], "retry")
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q 117", 4, 0))["kind"], "retry")
 
     def test_a_retired_engine_profile_setting_does_not_change_the_offer(self):
         self.state["settings"]["engine_profile"] = "exact"
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        reply = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",), now=later(minutes=10))
+        reply = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",), now=later(minutes=10))
         self.assertIs(reply["retry"]["available"], False)
 
 
@@ -212,7 +220,7 @@ class ProjectsAndBadges(QuizCase):
         reply = self.sit(cid=SECOND, quiz=standard_quiz("B"))
         self.assertEqual(reply["projects_unlocked"], [{"id": "alg_proj_01", "title": "Order Matters"}])
         self.assertIn("New project open: Order Matters.", reply["say"])
-        again = self.sit(cid=SECOND, kind="review", quiz=choice_quiz("C", 5), now=later(days=6))
+        again = self.sit(cid=SECOND, kind="review", quiz=choice_quiz("C 103", 5), now=later(days=6))
         self.assertEqual(again["projects_unlocked"], [])
 
     def test_badges_are_earned_once_and_saved(self):
@@ -288,7 +296,7 @@ class Figures(QuizCase):
     def test_the_same_prompt_over_a_new_figure_is_not_stale(self):
         quiz = self.quiz()
         self.sit(quiz=quiz)
-        other = standard_quiz("G")       # fresh questions, but q1's prompt is the same over a new line
+        other = standard_quiz("G 107")       # fresh questions, but q1's prompt is the same over a new line
         other[0] = dict(mc("What is the slope of the line shown?"), chart=LINE)
         other[0]["chart"] = dict(LINE, funcs=[{"expr": "3*x - 2", "label": "f"}])
         self.assertEqual(self.new(quiz=other, now=later(days=6))["n"], 10)
@@ -338,7 +346,7 @@ class Tolerance(QuizCase):
         quiz = choice_quiz("P", 7, 2) + [fib("v = ____ m/s")]
         reply = self.new(cid=PHYSICS, kind="testout", quiz=quiz)
         self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn('q8: blank "%s" is a measured quantity' % KEY_NUMBER, reply["warnings"][0])
+        self.assertIn('q8: blank "%s" has no "tolerance": if this is a measured quantity' % KEY_NUMBER, reply["warnings"][0])
         quizflow.discard(self.home, self.state, START)
         quiz[-1]["tolerance"] = 0.02
         self.assertEqual(self.new(cid=PHYSICS, kind="testout", quiz=quiz)["warnings"], [])
@@ -353,7 +361,8 @@ class Check(QuizCase):
 
     def setUp(self):
         super().setUp()
-        placed = {"seeded": True, "mastery": C.SEED_MASTERY, "due": day(60), "last_correct": day(-10)}
+        placed = {"seeded": True, "seeded_by": "placement", "mastery": C.SEED_MASTERY, "due": day(60),
+                  "last_correct": day(-10)}
         self.set_rows({"alg_001": placed, "alg_002": placed, "alg_003": placed})
 
     def test_a_check_is_only_for_a_placed_concept_never_quizzed(self):
@@ -374,7 +383,8 @@ class Check(QuizCase):
         row = self.row("alg_003")
         self.assertEqual(row["attempts"], 1)
         self.assertEqual(len(row["window"]), 6)
-        self.assertEqual(row["recent"], [{"date": TODAY, "kind": "check", "percent": 83}])
+        self.assertEqual(row["recent"], [{"date": TODAY, "kind": "check", "percent": 83,
+                                          "quiz_id": reply["quiz_id"], "passed": True}])
         self.assertEqual(row["completed_on"], TODAY)
         self.assertEqual(reply["mastery"]["status_before"], "completed")
         self.assertEqual(reply["mastery"]["status_after"], "completed")
@@ -382,8 +392,9 @@ class Check(QuizCase):
         self.assertEqual(reply["gate"]["newly"], True, "checked for the first time")
         self.assertEqual(reply["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_003"},
                                        {"amount": C.MASTERED_XP, "reason": "mastered:alg_003"}])
-        self.assertTrue(reply["say"].startswith("5 of 6 - Variables and Expressions holds up, so placement "
-                                                "was right about it."), reply["say"])
+        self.assertTrue(reply["say"].startswith("5 of 6 right - Variables and Expressions holds up, so "
+                                                "placement was right about it. Variables and Expressions comes "
+                                                "back for review on "), reply["say"])
         self.assertNotIn("relocked", reply)
 
     def test_a_check_that_does_not_hold_locks_what_builds_on_it(self):
@@ -393,25 +404,32 @@ class Check(QuizCase):
         self.assertEqual(reply["mastery"]["status_after"], "in_progress")
         self.assertEqual(reply["gate"]["cleared"], False)
         self.assertEqual([item["id"] for item in reply["relocked"]], ["alg_004", "alg_005"])
-        self.assertIs(reply["retry"]["available"], True)
+        self.assertIs(reply["retry"]["available"], False, "a check that did not hold up needs a lesson")
         self.assertEqual(reply["say"].split(" Badge earned:")[0],
-                         "4 of 6 - Variables and Expressions needs some work: placement counted it as known, "
-                         "but this check says otherwise. You'll want Variables and Expressions first, because "
-                         "Properties of Operations and Combining Like Terms build on it, so those wait until "
-                         "it is learned. Next, a proper lesson on Variables and Expressions, starting from "
-                         "what this check showed. A short 4-question retry is available now if you'd like "
-                         "another go, and Variables and Expressions also comes back for a short review "
-                         "tomorrow.")
+                         "4 of 6 right - Variables and Expressions needs some work: placement counted it as "
+                         "known, but this check says otherwise. You'll want Variables and Expressions first, "
+                         "because Properties of Operations and Combining Like Terms build on it, so those wait "
+                         "until it is learned. If we stop here, Variables and Expressions comes back as a "
+                         "lesson next time.")
+        self.assertNotIn("retry", reply["say"])
         self.assertEqual(reply["xp"], [], "no review XP for a check that was not passed")
         self.assertEqual(session.status(self.state, CUR, "alg_004", START.date())["status"], "locked")
 
-    def test_after_a_failed_check_next_up_names_the_retry_then_the_review(self):
+    def test_after_a_failed_check_next_up_names_its_lesson_not_a_retry(self):
+        # A check has no retry (its reply says so): the placed concept it showed was never
+        # learned needs its first lesson, so next_up names that, as the plan will show it.
         reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1), wrong=("q1", "q2"))
         self.assertEqual(session.build(self.state, CUR, START.date())["queue"], [],
                          "nothing else is open today in this small course")
-        self.assertEqual((reply["next_up"]["kind"], reply["next_up"]["id"]), ("retry", "alg_003"))
-        self.assertIn("retry is open today", reply["next_up"]["why"])
-        retried = self.sit(cid="alg_003", kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"))
+        self.assertIs(reply["retry"]["available"], False)
+        nxt = reply["next_up"]
+        self.assertEqual((nxt["kind"], nxt["id"], nxt["on"]), ("relearn", "alg_003", day(1)))
+        self.assertIs(nxt["after_check"], True)
+        self.assertIn("its check showed it was never learned", nxt["why"])
+        self.assertIn("comes back as a lesson next time", reply["say"])
+        # A learner who wants another quiz now may still take one (there is no daily limit);
+        # after it, the concept comes back tomorrow.
+        retried = self.sit(cid="alg_003", kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"))
         self.assertIs(retried["retry"]["available"], False)
         nxt = retried["next_up"]
         self.assertEqual((nxt["id"], nxt["on"]), ("alg_003", day(1)))
@@ -422,6 +440,43 @@ class Check(QuizCase):
         reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
         self.assertEqual(reply["next_up"]["kind"], "new")
         self.assertIn("alg_003", CUR.prereqs(reply["next_up"]["id"]))
+
+    def test_a_check_names_the_test_out_that_placed_the_concept(self):
+        self.set_rows({"alg_003": {"seeded_by": "q-20261218-150000-alg_010"}})
+        reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
+        self.assertIn("so the Solving One-Variable Linear Equations test-out on Friday 18 December was "
+                      "right about it.", reply["say"])
+
+    def test_a_check_of_a_row_that_does_not_say_who_placed_it(self):
+        row = store.row(self.state, "alg_003")
+        del row["seeded_by"]
+        store.set_row(self.state, "alg_003", row)
+        reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1), wrong=("q1", "q2"))
+        self.assertIn("placement or a test-out counted it as known", reply["say"])
+
+    def test_a_failed_check_under_a_lesson_begun_says_what_comes_next_time(self):
+        self.set_rows({"alg_004": {"lesson_started": day(-1)}})
+        reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1), wrong=("q1", "q2"))
+        self.assertTrue(reply["say"].split(" Badge earned:")[0].endswith(
+            "If we stop here, Variables and Expressions comes back as a lesson next time. Next time: a short "
+            "lesson on Variables and Expressions first, then the quiz on Properties of Operations you "
+            "started."), reply["say"])
+
+
+class SayingWhenAndWhatNext(QuizCase):
+
+    def test_days_are_named_in_english(self):
+        today = START.date()
+        self.assertEqual([quizflow._when(day(n), today) for n in (0, 1, -1)], ["today", "tomorrow", "yesterday"])
+        self.assertEqual(quizflow._when(day(6), today), "on Sunday 27 December")
+        self.assertEqual(quizflow._when(day(400), today), "on Tuesday 25 January 2028")
+
+    def test_the_next_sentence_names_the_item_and_its_day(self):
+        item = {"id": "alg_004", "title": "Properties of Operations", "kind": "new"}
+        self.assertEqual(quizflow._next_sentence(item, START.date()), " Next: a lesson on Properties of Operations.")
+        self.assertEqual(quizflow._next_sentence(dict(item, kind="review", on=day(2)), START.date()),
+                         " Next: a review of Properties of Operations, on Wednesday 23 December.")
+        self.assertEqual(quizflow._next_sentence(None, START.date()), "")
 
 # --- test-out on a capstone, placement taken later -------------------------------------------
 
@@ -440,8 +495,10 @@ class CapstoneTestOut(QuizCase):
             self.assertEqual((row["seeded"], row["attempts"]), (True, 0), cid)
         self.assertEqual(self.row(FIRST)["attempts"], 1)
         self.assertEqual(self.row(CAPSTONE)["attempts"], 1)
-        self.assertIn("The rest of Algebra and everything it builds on - %d concepts - are now marked "
-                      "as placed" % len(expected), reply["say"])
+        self.assertIn("%d concepts are now marked as placed (not yet verified by a quiz), all in Algebra."
+                      % len(expected), reply["say"])
+        for cid in expected:
+            self.assertEqual(self.row(cid)["seeded_by"], reply["quiz_id"], "the test-out that placed it")
         opened = [item["id"] for item in reply["unlocked"]]
         self.assertIn("trig_001", opened)
         self.assertIn(PHYSICS, opened)
@@ -449,6 +506,41 @@ class CapstoneTestOut(QuizCase):
         self.assertEqual(record["credited"], reply["credited"])
         self.assertEqual(record["subject_credit"], "algebra")
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
+
+    def test_a_credit_across_subjects_names_each_subject(self):
+        expected = placement.subject_credit_ids(self.state, CUR, "trig_010")
+        by_domain = {}
+        for cid in expected:
+            by_domain[CUR.domain(cid)] = by_domain.get(CUR.domain(cid), 0) + 1
+        self.assertEqual(set(by_domain), {"algebra", "trigonometry"})
+        reply = self.sit(cid="trig_010", kind="testout", quiz=choice_quiz("T", 10, 2))
+        self.assertIn("%d concepts are now marked as placed (not yet verified by a quiz): %d in Algebra and %d "
+                      "in Trigonometry." % (len(expected), by_domain["algebra"], by_domain["trigonometry"]),
+                      reply["say"])
+
+    def test_a_learner_holding_the_earlier_subject_hears_only_the_capstones_subject(self):
+        self.set_rows({cid: completed_row() for cid in CUR.domain_concepts("algebra")})
+        expected = placement.subject_credit_ids(self.state, CUR, "trig_010")
+        reply = self.sit(cid="trig_010", kind="testout", quiz=choice_quiz("T", 10, 2))
+        self.assertIn("%d concepts are now marked as placed (not yet verified by a quiz), all in Trigonometry."
+                      % len(expected), reply["say"])
+        self.assertNotIn("in Algebra", reply["say"])
+
+    def test_a_wrong_answer_on_a_question_naming_its_concept_is_kept_on_that_concept(self):
+        quiz = choice_quiz("T", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id="alg_004")
+        reply = self.sit(cid=CAPSTONE, kind="testout", quiz=quiz, wrong=("q1",))
+        self.assertIs(reply["passed"], True)
+        self.assertEqual([mistake["q"] for mistake in self.row("alg_004")["mistakes"]], ["T item 1"])
+        self.assertIs(self.row("alg_004")["seeded"], True)
+        self.assertEqual(self.row(CAPSTONE)["mistakes"], [], "the capstone keeps only its own questions' mistakes")
+        self.assertIn("Subject bonus for Algebra:", reply["say"])
+
+    def test_a_question_may_name_only_a_concept_the_test_out_covers(self):
+        quiz = choice_quiz("T", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id="trig_001")
+        error = self.assertRaisesCode("E_BAD_QUIZ", self.new, cid=CAPSTONE, kind="testout", quiz=quiz)
+        self.assertIn("trig_001 is not a concept this test-out covers", error.message)
 
     def test_a_short_capstone_test_out_is_warned_about(self):
         reply = self.new(cid=CAPSTONE, kind="testout", quiz=choice_quiz("T", 8, 2))
@@ -461,6 +553,20 @@ class CapstoneTestOut(QuizCase):
         reply = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2))
         self.assertEqual(reply["credited"], {"n": 7, "by_domain": {"algebra": 7}})
         self.assertEqual(reply["seeded"], 7)
+
+
+class TestOutBeforePlacement(QuizCase):
+    placed = False
+
+    def test_a_capstone_test_out_passed_before_placement_finishes_onboarding(self):
+        self.assertFalse(self.state["onboarding"]["complete"])
+        reply = self.sit(cid=CAPSTONE, kind="testout", quiz=choice_quiz("T", 10, 2))
+        self.assertIs(reply["passed"], True)
+        self.assertEqual(self.state["onboarding"], {"complete": True, "placement": {
+            "date": TODAY, "correct": 0, "total": 0, "passed": [], "rung": 0, "seeded": reply["seeded"],
+            "skipped": True, "by_testout": reply["quiz_id"]}})
+        self.assertEqual(self.saved()["onboarding"], self.state["onboarding"])
+        self.assertIs(placement.placed(self.state), False, "a placement can still be taken later")
 
 
 class LatePlacement(QuizCase):
@@ -508,25 +614,26 @@ class AdviceAfterTwoMisses(SheetCase):
         reply = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3", "q4", "q5"))
         self.assertIs(reply["passed"], False)
         self.assertNotIn("missed_twice_today", reply)
-        self.assertIn("retry is available now", reply["say"])
+        self.assertIn("4-question retry (one of them using the idea in a new setting) is available now",
+                      reply["say"])
         self.assertNotIn("two misses", reply["say"])
         self.assertNeverSaysStop(reply["say"])
 
     def test_the_second_miss_the_same_day_carries_the_advice_in_the_result(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3", "q4", "q5"))
-        second = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"),
+        second = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"),
                           now=later(minutes=10))
         self.assertIs(second["missed_twice_today"], True)
         for words in self.ADVICE:
             self.assertIn(words, second["say"])
         self.assertNeverSaysStop(second["say"])
         # advice, not a lock: a third quiz is accepted
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0), now=later(minutes=20))["kind"],
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q 117", 4, 0), now=later(minutes=20))["kind"],
                          "retry")
 
     def test_a_pass_that_does_not_complete_never_says_stop(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        retry = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",), now=later(minutes=10))
+        retry = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",), now=later(minutes=10))
         self.assertIs(retry["retry"]["available"], False)
         self.assertNotIn("missed_twice_today", retry)
         self.assertIn("Another quiz now is fine if you'd like one", retry["say"])
@@ -534,13 +641,13 @@ class AdviceAfterTwoMisses(SheetCase):
 
     def test_no_advice_after_a_pass_in_between_or_a_miss_on_another_day(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3", "q4", "q5"))
-        nextday = self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q1", "q2", "q3"),
+        nextday = self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q1", "q2", "q3"),
                            now=later(days=1))
         self.assertIs(nextday["passed"], False)
         self.assertNotIn("missed_twice_today", nextday, "the first miss was yesterday")
         self.assertNotIn("two misses", nextday["say"])
-        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(days=1, minutes=10))      # a pass
-        third = self.sit(kind="review", quiz=choice_quiz("W", 5), wrong=("q1", "q2", "q3"),
+        self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), now=later(days=1, minutes=10))      # a pass
+        third = self.sit(kind="review", quiz=choice_quiz("W 123", 5), wrong=("q1", "q2", "q3"),
                          now=later(days=1, minutes=20))
         self.assertNotIn("missed_twice_today", third, "a pass came in between")
         self.assertNotIn("two misses", third["say"])
@@ -690,7 +797,8 @@ class Mixed(SheetCase):
             self.assertEqual(len(self.row(cid)["window"]), len(rows_before[cid]["window"]) + 3)
             self.assertEqual(self.row(cid)["recent"][0],
                              {"date": TODAY, "kind": "mixed", "percent": 33 if cid == weak else 100,
-                      "passed": cid != weak})
+                              "quiz_id": reply["quiz_id"], "passed": cid != weak})
+            self.assertEqual(self.row(cid)["quiz_ids"][0], reply["quiz_id"])
             self.assertIn("gate", outcomes[cid])
             self.assertIn("retry", outcomes[cid])
         self.assertEqual(len(self.row(weak)["mistakes"]), 1, "two misses, one diagnosed misconception")
@@ -725,7 +833,8 @@ class Mixed(SheetCase):
         for field, value in expected.items():
             self.assertEqual(self.row(planned[0])[field], value, field)
         self.assertEqual(self.row(planned[0])["recent"][0],
-                         {"date": TODAY, "kind": "mixed", "percent": 100, "passed": True})
+                         {"date": TODAY, "kind": "mixed", "percent": 100, "quiz_id": reply["quiz_id"],
+                          "passed": True})
         self.assertEqual(len(self.row(planned[0])["recent"]), 2, "listed once")
         self.assertEqual(self.row(planned[0])["mistakes"], [])
         for cid, row in untouched.items():
@@ -738,6 +847,38 @@ class Mixed(SheetCase):
         error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], {"q4": KEY_ERROR})
         self.assertIn("%s (%s) has been quizzed since" % (CUR.meta(planned[1])["title"], planned[1]),
                       error.message)
+
+    def test_a_question_from_an_earlier_quiz_on_one_concept_is_refused_on_the_sheet(self):
+        earlier = choice_quiz("V 122", 5)
+        self.sit(kind="review", quiz=earlier)
+        self.set_rows({FIRST: {"due": day(0)}})
+        planned = self.planned()
+        self.assertIn(FIRST, planned)
+        quiz = sheet("S", planned, 3)
+        first = [n for n, q in enumerate(quiz) if q["concept_id"] == FIRST][0]
+        quiz[first] = dict(earlier[1], concept_id=FIRST)
+        error = self.assertRaisesCode("E_STALE_QUIZ", quizflow.new, self.home, self.state, CUR, None, "mixed",
+                                      quiz, START)
+        self.assertEqual(error.message, "q%d repeats a question word for word from the Real Number System "
+                                        "quiz of 2026-12-21." % (first + 1))
+
+    def test_a_share_that_passes_but_falls_from_complete_is_named(self):
+        # 0.85 before; a share of three with its question in a new setting missed passes (one
+        # slip), but mastery falls to 0.79.
+        window = [1] * 13 + [3] * 5 + [2] * 2
+        self.set_rows({FIRST: {"window": window, "mastery": mastery.composite(window)}})
+        planned = self.planned()
+        quiz = sheet("S", planned, 3, transfer_first=True)
+        slip = "q%d" % ([n for n, q in enumerate(quiz) if q["concept_id"] == FIRST][0] + 1)
+        quizflow.new(self.home, self.state, CUR, None, "mixed", quiz, START)
+        self.submit(answers_for(quiz, wrong=(slip,)))
+        reply = self.record(judgements_for(quiz))
+        outcome = [item for item in reply["concepts"] if item["id"] == FIRST][0]
+        self.assertIs(outcome["passed"], True)
+        self.assertEqual(outcome["mastery"]["after"], 0.79)
+        self.assertNotIn("Everything held up", reply["say"])
+        self.assertIn("Passed, but no longer complete: Real Number System (mastery 79%; back ", reply["say"])
+        self.assertIn("; it needs a right answer in a new setting)", reply["say"])
 
 # --- the milestone --------------------------------------------------------------------------
 
@@ -798,15 +939,17 @@ class Milestone(SheetCase):
             for field in ("due", "attempts", "interval", "streak"):
                 self.assertEqual(row[field], before[cid][field], (cid, field))
             self.assertEqual(row["last_attempt"], TODAY)
-            self.assertEqual(row["recent"][0], {"date": TODAY, "kind": "milestone", "percent": 100})
+            self.assertEqual(row["recent"][0], {"date": TODAY, "kind": "milestone", "percent": 100,
+                                                "quiz_id": reply["quiz_id"]})
             self.assertEqual(len(row["window"]), len(before[cid]["window"]) + C.MILESTONE_QUESTIONS_PER_CONCEPT)
         self.assertEqual(self.state["milestones"], {"last": TODAY, "count": 1})
         self.assertIn({"amount": C.MILESTONE_XP, "reason": "milestone"}, reply["xp"])
         self.assertEqual(reply["milestone"], {"count": 1, "next_on": day(C.MILESTONE_EVERY_DAYS)})
         self.assertIn("milestone_1", [badge["id"] for badge in reply["badges"]])
         self.assertIn("on the milestone review (number 1).", reply["say"])
-        self.assertIn("Needs another look: %s (1 of 2, back in 15 days (%s))"
-                      % (CUR.meta(slipped)["title"], day(15)), reply["say"])
+        self.assertEqual(day(15), "2027-01-05")
+        self.assertIn("Needs another look: %s (1 of 2, back on Tuesday 5 January)"
+                      % CUR.meta(slipped)["title"], reply["say"])
         self.assertEqual(self.saved()["milestones"], self.state["milestones"])
         # Not due again for a month.
         error = self.assertRaisesCode("E_MILESTONE_NOT_DUE", self.plan, "milestone", now=later(days=1))

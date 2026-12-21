@@ -8,6 +8,10 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 2. `apply_judgement` merges in the tutor's judgement: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
    favour) an override when the key was wrong or the answer was equivalent.
+   Two marks can only lower what a right answer counts for: "set_aside":
+   "repeat" leaves out a question that repeated an earlier one (the learner had
+   seen its answer), and "not_transfer": true counts a transfer question that
+   did not really use the idea in a new setting as an ordinary question.
 
 Correctness always comes from the canonical question, never from the caller.
 """
@@ -19,6 +23,9 @@ from .errors import EttaError
 
 BLANK = "(blank)"
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
+# "set_aside" reasons a judgement may give, and what the report says about each.
+SET_ASIDE = {"repeat": "left out: repeated an earlier question"}
+NOT_TRANSFER_NOTE = "counted as an ordinary question"
 
 
 # --- step 1: the answer key --------------------------------------------------
@@ -159,7 +166,8 @@ def judgement_problem(question, objective, judgement):
 
 def apply_judgement(question, objective, judgement):
     """Final result for one question: {"verdict", "score", "feedback",
-    "pattern", "note", "overridden"}.
+    "pattern", "note", "overridden"}, plus "set_aside": "repeat" or
+    "not_transfer": True when the judgement asks for them (right answers only).
 
     `objective` is what `grade_objective` returned (None for a free response).
     """
@@ -186,7 +194,7 @@ def apply_judgement(question, objective, judgement):
         pattern = (sanitize_pattern(judgement.get("error_pattern"))
                    or sanitize_pattern((objective or {}).get("misconception")))
         note = _clean(judgement.get("note"), one_line=True)
-    return {
+    out = {
         "verdict": verdict,
         "score": score,
         "feedback": _clean(judgement.get("feedback")),
@@ -194,6 +202,48 @@ def apply_judgement(question, objective, judgement):
         "note": note,
         "overridden": overridden,
     }
+    out.update(lowering_marks(question, verdict, judgement))
+    return out
+
+
+def lowering_marks(question, verdict, judgement):
+    """{"set_aside": "repeat"} and/or {"not_transfer": True} from a judgement, checked.
+
+    Both only ever lower what an answer counts for, so they are taken on a right answer
+    alone: on a wrong or blank one they would change nothing but the record's honesty,
+    and they are refused (E_BAD_JUDGEMENT). "not_transfer" on a question that is not a
+    transfer question changes nothing and is left out.
+    """
+    judgement = judgement if isinstance(judgement, dict) else {}
+    qid = question.get("id", "?")
+    out = {}
+    reason = judgement.get("set_aside")
+    if reason is not None:
+        if reason not in SET_ASIDE:
+            raise EttaError("E_BAD_JUDGEMENT",
+                            '%s: "set_aside" takes only %s, not %r.' % (qid, " or ".join(
+                                '"%s"' % key for key in SET_ASIDE), reason),
+                            'Write "set_aside": "repeat" for a question that repeated an earlier one, '
+                            "or leave it out.")
+        _refuse_unless_right(qid, verdict, '"set_aside"')
+        out["set_aside"] = reason
+    flag = judgement.get("not_transfer")
+    if flag is not None and flag is not False:
+        if flag is not True:
+            raise EttaError("E_BAD_JUDGEMENT", '%s: "not_transfer" must be true.' % qid,
+                            'Write "not_transfer": true, or leave it out.')
+        _refuse_unless_right(qid, verdict, '"not_transfer"')
+        if question.get("is_transfer"):
+            out["not_transfer"] = True
+    return out
+
+
+def _refuse_unless_right(qid, verdict, what):
+    if verdict != "correct":
+        raise EttaError("E_BAD_JUDGEMENT",
+                        "%s was not answered right, so %s cannot apply: it only lowers what a right "
+                        "answer counts for, and a wrong or blank answer already counts for nothing." % (qid, what),
+                        "Remove %s from this judgement and call quiz record again." % what)
 
 
 def _usable_score(value):

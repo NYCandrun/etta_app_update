@@ -305,7 +305,9 @@ def new_state(settings, learner, now):
         "onboarding": {"complete": False, "placement": None},
         "concepts": {},
         "xp": {"total": 0, "modules": [], "domains": [], "projects": []},
-        "streak": {"current": 0, "longest": 0, "last_active": None},
+        # previous_active: the study day before last_active, so a greeting can say how long
+        # the learner was away even after today's first change has moved last_active on.
+        "streak": {"current": 0, "longest": 0, "last_active": None, "previous_active": None},
         "activity": {"seconds": {}, "last_event_at": None, "last_event_kind": None},
         "projects": {},
     }
