@@ -142,13 +142,15 @@ class TheTutorIsToldTest(unittest.TestCase):
         rule = [paragraph for paragraph in voice.split("\n\n") if "American English" in paragraph]
         self.assertEqual(len(rule), 1, "one rule on American English in the Voice section")
         rule = rule[0]
-        self.assertTrue(rule.startswith("Always write in American English"), rule)
-        for part in ("spelling", "terms", "dates", "whatever spelling the learner uses"):
-            self.assertIn(part, rule)
-        for part in ("When the learner uses a British word", "answer with the American one", "headings included"):
+        self.assertTrue(rule.startswith("Always write in American English yourself"), rule)
+        for part in ("spelling", "terms", "dates"):
             self.assertIn(part, rule)
         for escape in ("unless", "except", "preference"):
-            self.assertNotIn(escape, rule, "the rule has no exception")
+            self.assertNotIn(escape, rule, "the rule has no exception for the tutor's own writing")
+        # The learner's own writing is left alone: British English from them is fine.
+        for part in ("A learner may write in British English, and that is fine", "do not correct it",
+                     "count it as a mistake", "quote their words as they wrote them"):
+            self.assertIn(part, rule)
 
     def test_both_helper_agents_are_told(self):
         names = sorted(name for name in os.listdir(AGENTS_DIR) if name.endswith(".md"))
