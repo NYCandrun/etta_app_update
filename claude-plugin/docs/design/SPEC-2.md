@@ -166,7 +166,12 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   explanation is not landing, tells the tutor to suggest re-teaching from a different angle (the next
   rung of the explanation ladder), a break, or switching to another topic for a while, and leaves the
   choice to the learner: another quiz now is allowed, with fresh questions. A milestone does not count
-  as a miss, and a mixed-sheet share counts by its own `passed` mark.
+  as a miss, and a mixed-sheet share counts by its own `passed` mark. The advice also comes at once,
+  in the result of the quiz that is the second miss: it carries `missed_twice_today: true`, and its
+  `say` suggests a different angle, a break or something else for a while, and leaves the choice to
+  the learner (`session.missed_twice_today` decides both). No result's `say` implies the learner has
+  to stop for the day: the review that comes back later is mentioned as well as the retry or another
+  quiz now, never instead of it.
 - (final) Same-day streak: a second pass on the same day does not add to the pass streak
   (`streak = max(1, old)`), so cramming cannot earn an "easy" later.
 - (final) Early review: a review taken before its due date grows from the part of the interval that
@@ -177,10 +182,28 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   (1) wrong when it has at least `MIXED_SHARE_MIN_QUESTIONS` (3) questions; a shorter share must be all
   right (`sm2.share_passed`). A share that slipped is scheduled "good", never "easy". Its `recent`
   entry records `"passed"`, so the next plan does not price it as a refresh, and `say` names the slip.
-- (final) Milestone slip: anything wrong on a milestone sets the interval to `INTERVAL_MIN` as well as
+- ~~(final) Milestone slip: anything wrong on a milestone sets the interval to `INTERVAL_MIN` as well as
   bringing the concept back tomorrow, so the review that follows grows from the day it really waited.
   A reset was chosen over halving: it is the cautious choice, at the cost that a long-held concept
-  rebuilds its interval from 1 day.
+  rebuilds its interval from 1 day.~~
+- (final, the owner's decision) Milestone slip, proportionate: anything wrong on a concept's milestone
+  share lowers the ease by `MILESTONE_EASE_DOWN` as before and multiplies the interval by
+  `MILESTONE_SLIP_INTERVAL_FACTOR` (0.5, so halved), never below `INTERVAL_MIN`. The review comes that
+  many days after the milestone, or on the date it was already due if that is sooner (a milestone never
+  pushes a review out), and never before tomorrow. Why: one wrong answer in two questions is weak
+  evidence, and the reset cost learners who take the milestone a share of their concepts. Measured with
+  the shipped simulation and a learner who takes the milestone whenever the plan counts it (one probe
+  learner, the rest of the engine unchanged), the 80%-right learner completes in 300 days, under the
+  reset and under halving, on the usual seed: 63 and 64 at 15 minutes every day, 39 and 45 at 15 four
+  days a week, 107 and 106 at 30 every day, 52 and 55 at 30 four days a week. Averaged over five seeds:
+  59.0 and 64.8, 36.6 and 43.0, 101.8 and 103.2, 48.8 and 52.6 (a learner who never takes the
+  milestone: 68.0, 49.2, 115.8 and 58.6). Under the reset that learner had a review wait four sittings
+  in 3 of the 20 runs, breaking the three-sitting promise; under halving no run did. The always-right
+  learner never slips, so its days to finish are the same under both rules: 1099 at 15 every day, 2644
+  at 15 four days a week, 635 at 30 every day, 1396 at 30 four days a week (without the milestone:
+  1074, 2707, 660 and 1426). Taking the milestone still gives that learner a three-sitting wait at 15
+  minutes four days a week, under either rule; the shipped simulation, whose learner does not take the
+  milestone, keeps every promise. The milestone stays optional and never displaces new material.
 
 ### 2.3 Session building
 Minutes: review `REVIEW_MINUTES`; review with `refresh` true (last quiz on it was not a pass)
@@ -243,11 +266,12 @@ probe learner who takes it whenever it is counted breaks the promise that no rev
 two sittings (property (a) above) for the always-right learner at 15 minutes four days a week (a wait
 of 3), and the 80% learner completes fewer concepts in 300 days in
 7 of 8 daily and four-days-a-week configurations (7 to 22% fewer, one seed each). Part of that loss
-comes from the slip rule: a slip on a two-question share brings a completed concept back the next day
+comes from the slip rule: a slip on a two-question share brought a completed concept back the next day
 with its interval reset to 1; with a slip changing the ease only, that learner completed more concepts
 in every configuration, though still fewer than without milestones in 6 of 8. Taking the
 milestone in place of a new concept slows the always-right learner at 15 and 30 minutes by up to a
-tenth. These are for the owner to decide.
+tenth. (final, the owner's decision) The slip now halves the interval instead of resetting it (2.2,
+with the measured effect), and the milestone stays optional and never displaces new material.
 Modes: `first_run`, `normal`, `catch_up`, `all_caught_up`, `maintenance` (everything completed, reviews
 due - sized by the rules above), `finished` (everything completed, nothing due).
 `build(..., domain=D)` / `next_up(..., domain=D)`: restrict NEW candidates to subject D (reviews unchanged).
@@ -305,6 +329,16 @@ so one new topic comes in; the topics still settling stay in their reviews; and 
 mastered like any other. Milestones, placement and test-outs do not count toward the pass test. In
 the shipped simulation the rule fires for the 80%-right learner on 13 of 300 sittings at 15 minutes
 every day, 17 of 172 at 30 minutes four days a week and 9 of 300 at 30 minutes every day.
+(final, the owner's decision) The rule is steady through the day: it decides from the record as it
+stood at the start of the learner's local day, so a plan that starts with nothing new does not gain a
+new concept after the first review is recorded (the final check saw exactly that), and one that offers
+a new concept does not take it back. Condition (2) reads only quizzes dated before today, in the
+`WEEKLY_NEW_AFTER_DAYS` days before today. Because `recent` keeps only the newest quizzes, a quiz today
+could push an older one out; so the first time that happens on a day, `session.push_recent` keeps the
+list as it stood (`"recent_at_day_start": {"date", "recent"}` on the row, restored on amend), and
+`session.recent_before` reads it for the rest of that day. Condition (1) already held all day: a lesson
+started or finished today counts, since the day's new material has then come in, and a lesson begun
+keeps its slot anyway.
 
 (final) Catch-up: `catch_up = n_due > 0 and ((days_away >= CATCHUP_AWAY_DAYS and due minutes > half)
 or due minutes > goal + half)`. Time away alone is no backlog: a learner keeping a weekly rhythm with a
@@ -365,10 +399,11 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
 - `record`, per concept in the sheet: push its answers to its window, recompute mastery, save mistakes.
   mixed: schedule with `update_etta2` on that concept's own n_correct/n_total; review XP rules apply.
   milestone: all right raises the ease by `MILESTONE_EASE_UP` (capped) and leaves the due date alone;
-  anything wrong lowers the ease by `MILESTONE_EASE_DOWN` (floored) and sets the due date to tomorrow; `attempts` unchanged; one award of
+  anything wrong lowers the ease by `MILESTONE_EASE_DOWN` (floored) and (final) halves the interval
+  (2.2); `attempts` unchanged; one award of
   `MILESTONE_XP`; `state["milestones"] = {"last": date, "count": n}`.
-  (final) A mixed share passes with one slip on 3 or more questions, and a milestone slip resets the
-  interval to `INTERVAL_MIN` (both in 2.2). A milestone needs `MILESTONE_MIN_COMPLETED` concepts
+  (final) A mixed share passes with one slip on 3 or more questions, and a milestone slip halves the
+  interval, never below `INTERVAL_MIN` (both in 2.2). A milestone needs `MILESTONE_MIN_COMPLETED` concepts
   completed by a quiz: placed concepts do not count.
   The stored quiz record keeps every touched concept's before/after row so `amend` works.
 - ~~Under the `exact` profile both kinds are refused (`E_NOT_IN_PROFILE`).~~

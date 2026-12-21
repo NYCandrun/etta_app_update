@@ -84,4 +84,6 @@ Before the first sheet, give the one-time primer on typing maths answers (below)
 
 Run `ETTA status` (or use `start` from placement) and begin straight away; if the plan starts with a `check`, do that first (see `quizzes.md`). First lessons after placement are often marked `warm_start` in the brief: pitch them one band up (`teaching.md`). The first sitting should end with one concept learned and quizzed; that is what makes a second sitting likely.
 
+Early in the first lesson, tell the learner once that they can say "I don't get it" at any point and you will explain it a different way each time (the explanation ladder in `teaching.md`), and that a specific question gets a direct answer.
+
 Early in the first lesson, write one short formula and ask if it looks right. If the learner sees raw dollar signs and backslashes, run `ETTA set math_style plain` and write maths in plain text from then on.

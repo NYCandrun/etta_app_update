@@ -854,16 +854,22 @@ def _plan_sentence(plan):
         if plan.get("next_due"):
             text += " Next review: %s." % _long_date(clock.parse_date(plan["next_due"]))
         return text
-    parts = [_count(n, noun) for n, noun in ((plan["n_review"], "review"), (plan["n_new"], "new concept")) if n]
-    text = "%s, about %d minutes." % (" and ".join(parts) or _count(len(plan["queue"]), "item"),
+    # The engine's n_review counts a check with the reviews (other code reads it so); the
+    # page counts checks on their own, since a check is a measurement, not a review.
+    checks = sum(1 for item in plan["queue"] if isinstance(item, dict) and item.get("kind") == "check")
+    reviews = max(0, plan["n_review"] - checks)
+    parts = [_count(n, noun) for n, noun in ((reviews, "review"), (checks, "check"),
+                                             (plan["n_new"], "new concept")) if n]
+    listed = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
+    text = "%s, about %d minutes." % (listed or _count(len(plan["queue"]), "item"),
                                       plan["estimated_minutes"])
     if mode == "catch_up":
         text = ("Catch-up session: %s due in all, so reviews come first and nothing new is added today. "
                 % _count(plan["n_due_total"], "review")) + text
     elif mode in ("finished", "maintenance"):
         text = "Every concept is completed; these reviews keep it fresh. " + text
-    elif plan["n_due_total"] > plan["n_review"]:
-        later = plan["n_due_total"] - plan["n_review"]
+    elif plan["n_due_total"] > reviews:
+        later = plan["n_due_total"] - reviews
         text += " %d more %s due and will follow in later sessions." % (
             later, "review is" if later == 1 else "reviews are")
     return text

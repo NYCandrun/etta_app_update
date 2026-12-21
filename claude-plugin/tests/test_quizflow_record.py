@@ -461,7 +461,8 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["say"],
                          "8 of 10 - a pass, but Real Number System is not complete yet. " + why
                          + " A short 4-question retry (one of them using the idea in a new setting) is "
-                         "available now, or Real Number System comes back for a short review tomorrow."
+                         "available now if you'd like another go, and Real Number System also comes back "
+                         "for a short review tomorrow."
                          + badges_said(reply))
         self.assertNotIn("nothing to do", reply["say"])
         row = self.row()
@@ -485,8 +486,8 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertIs(reply["passed"], False)
         self.assertEqual(reply["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(1)})
         self.assertEqual(reply["say"], "5 of 10 - not a pass yet (80% needed). A short 4-question retry is "
-                                       "available now, or Real Number System comes back for a short "
-                                       "review tomorrow." + badges_said(reply))
+                                       "available now if you'd like another go, and Real Number System "
+                                       "also comes back for a short review tomorrow." + badges_said(reply))
         self.assertEqual(reply["gate"]["why"], "Mastery is 0.63 and 0.80 completes it: 5 of the last 10 "
                                                "answers were right.")
         row = self.row()

@@ -101,6 +101,24 @@ class GateAndRetry(SheetCase):
                                   {"date": TODAY, "kind": "retry", "percent": 75}])
         self.assertEqual(self.saved()["concepts"][FIRST]["recent"], recent)
 
+    def test_the_start_of_the_day_is_kept_when_a_quiz_pushes_an_older_one_out(self):
+        # The weekly new-topic rule reads the quizzes as they stood at the start of the day.
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q1",), now=later(days=1))
+        self.sit(kind="review", quiz=choice_quiz("W", 5), wrong=("q1",), now=later(days=2))
+        self.assertNotIn("recent_at_day_start", self.row())
+        start = self.row()["recent"]
+        self.sit(kind="review", quiz=choice_quiz("X", 5), wrong=("q1", "q2", "q3"), now=later(days=3))
+        reply = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",),
+                         now=later(days=3, minutes=10))
+        kept = {"date": day(3), "recent": start}
+        self.assertEqual(self.row()["recent_at_day_start"], kept)
+        self.assertEqual(self.saved()["concepts"][FIRST]["recent_at_day_start"], kept)
+        self.assertEqual(session.recent_before(self.row(), later(days=3).date()), start)
+        # amending the day's last quiz grades it again and keeps the start of the day
+        self.amend(reply["quiz_id"], {"q1": KEY_ERROR}, now=later(days=3, minutes=20))
+        self.assertEqual(self.row()["recent_at_day_start"], kept)
+
     def test_completed_on_is_the_first_day_it_was_completed(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))          # 0.725: not yet
         self.assertNotIn("completed_on", self.row())
@@ -381,8 +399,9 @@ class Check(QuizCase):
                          "but this check says otherwise. You'll want Variables and Expressions first, because "
                          "Properties of Operations and Combining Like Terms build on it, so those wait until "
                          "it is learned. Next, a proper lesson on Variables and Expressions, starting from "
-                         "what this check showed. A short 4-question retry is available now, or Variables "
-                         "and Expressions comes back for a short review tomorrow.")
+                         "what this check showed. A short 4-question retry is available now if you'd like "
+                         "another go, and Variables and Expressions also comes back for a short review "
+                         "tomorrow.")
         self.assertEqual(reply["xp"], [], "no review XP for a check that was not passed")
         self.assertEqual(session.status(self.state, CUR, "alg_004", START.date())["status"], "locked")
 
@@ -468,6 +487,78 @@ class LatePlacement(QuizCase):
 
 
 # --- mixed sheets ---------------------------------------------------------------------------
+
+class AdviceAfterTwoMisses(SheetCase):
+    """The quiz result never implies the learner has to stop for the day, and after the
+    second miss in a row on a concept the same day it carries the advice itself (a different
+    angle, a break, or something else for a while), leaving the choice to the learner."""
+
+    ADVICE = ("two misses on %s today" % FIRST_TITLE, "different angle", "take a break",
+              "switch to something else", "Your choice", "another quiz now is fine too",
+              "fresh questions")
+
+    def assertNeverSaysStop(self, say):
+        # The review that comes back later is "also", never the only way on.
+        self.assertIn("also comes back", say)
+        self.assertEqual(say.count("comes back"), say.count("also comes back"), say)
+        for words in ("for today", "come back tomorrow", "that's it", "no more"):
+            self.assertNotIn(words, say)
+
+    def test_a_first_miss_offers_the_retry_now_and_no_advice(self):
+        reply = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3", "q4", "q5"))
+        self.assertIs(reply["passed"], False)
+        self.assertNotIn("missed_twice_today", reply)
+        self.assertIn("retry is available now", reply["say"])
+        self.assertNotIn("two misses", reply["say"])
+        self.assertNeverSaysStop(reply["say"])
+
+    def test_the_second_miss_the_same_day_carries_the_advice_in_the_result(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3", "q4", "q5"))
+        second = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"),
+                          now=later(minutes=10))
+        self.assertIs(second["missed_twice_today"], True)
+        for words in self.ADVICE:
+            self.assertIn(words, second["say"])
+        self.assertNeverSaysStop(second["say"])
+        # advice, not a lock: a third quiz is accepted
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0), now=later(minutes=20))["kind"],
+                         "retry")
+
+    def test_a_pass_that_does_not_complete_never_says_stop(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        retry = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",), now=later(minutes=10))
+        self.assertIs(retry["retry"]["available"], False)
+        self.assertNotIn("missed_twice_today", retry)
+        self.assertIn("Another quiz now is fine if you'd like one", retry["say"])
+        self.assertNeverSaysStop(retry["say"])
+
+    def test_no_advice_after_a_pass_in_between_or_a_miss_on_another_day(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3", "q4", "q5"))
+        nextday = self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q1", "q2", "q3"),
+                           now=later(days=1))
+        self.assertIs(nextday["passed"], False)
+        self.assertNotIn("missed_twice_today", nextday, "the first miss was yesterday")
+        self.assertNotIn("two misses", nextday["say"])
+        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(days=1, minutes=10))      # a pass
+        third = self.sit(kind="review", quiz=choice_quiz("W", 5), wrong=("q1", "q2", "q3"),
+                         now=later(days=1, minutes=20))
+        self.assertNotIn("missed_twice_today", third, "a pass came in between")
+        self.assertNotIn("two misses", third["say"])
+
+    def test_a_missed_mixed_share_then_a_missed_quiz_the_same_day_brings_the_advice(self):
+        # A share of a mixed sheet counts by its "passed" mark, as in the brief.
+        due = ["alg_001", "alg_002", "alg_003", "alg_019"]
+        self.set_rows({cid: completed_row(due=day(0), recent=recent_pass()) for cid in due})
+        planned = [item["id"] for item in self.plan("mixed")["concepts"]]
+        weak = planned[0]
+        _started, _quiz, sheet_reply = self.sit_sheet("mixed", planned, 3, wrong=("q1", "q2"))
+        self.assertTrue(all("missed_twice_today" not in item for item in sheet_reply["concepts"]))
+        reply = self.sit(cid=weak, kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"),
+                         now=later(minutes=15))
+        self.assertIs(reply["missed_twice_today"], True)
+        self.assertIn("two misses on %s today" % CUR.meta(weak)["title"], reply["say"])
+        self.assertNeverSaysStop(reply["say"])
+
 
 class Mixed(SheetCase):
     settings = {"daily_goal_minutes": 60}
@@ -693,10 +784,12 @@ class Milestone(SheetCase):
         slipped, held = chosen[0], chosen[1:]
         row = self.row(slipped)
         self.assertAlmostEqual(row["ease"], before[slipped]["ease"] - C.MILESTONE_EASE_DOWN)
-        self.assertEqual(row["due"], day(1))
-        # The interval matches the due date, so the review that follows grows
-        # from the day it waited, not from the long interval just slipped on.
-        self.assertEqual(row["interval"], C.INTERVAL_MIN)
+        # The owner's decision: one wrong answer in two is weak evidence, so a slip halves
+        # the interval (30 days to 15) rather than resetting it to 1 day, as it used to.
+        # The interval matches the due date, so the review that follows grows from the
+        # day of the milestone.
+        self.assertEqual(row["interval"], int(30 * C.MILESTONE_SLIP_INTERVAL_FACTOR))
+        self.assertEqual(row["due"], day(int(30 * C.MILESTONE_SLIP_INTERVAL_FACTOR)))
         for field in ("attempts", "streak"):
             self.assertEqual(row[field], before[slipped][field], field)
         for cid in held:
@@ -712,14 +805,33 @@ class Milestone(SheetCase):
         self.assertEqual(reply["milestone"], {"count": 1, "next_on": day(C.MILESTONE_EVERY_DAYS)})
         self.assertIn("milestone_1", [badge["id"] for badge in reply["badges"]])
         self.assertIn("on the milestone review (number 1).", reply["say"])
-        self.assertIn("Needs another look: %s (1 of 2, back tomorrow)" % CUR.meta(slipped)["title"],
-                      reply["say"])
+        self.assertIn("Needs another look: %s (1 of 2, back in 15 days (%s))"
+                      % (CUR.meta(slipped)["title"], day(15)), reply["say"])
         self.assertEqual(self.saved()["milestones"], self.state["milestones"])
         # Not due again for a month.
         error = self.assertRaisesCode("E_MILESTONE_NOT_DUE", self.plan, "milestone", now=later(days=1))
         self.assertIn(day(C.MILESTONE_EVERY_DAYS), error.message)
         self.assertEqual(len(self.plan("milestone", now=later(days=C.MILESTONE_EVERY_DAYS))["concepts"]),
                          C.MILESTONE_MAX_CONCEPTS)
+
+    def test_a_slip_halves_the_interval_and_never_pushes_a_review_out(self):
+        today = START.date()
+
+        def slip(interval, due):
+            row = completed_row(interval=interval, due=due, ease=2.5)
+            fields, quality = quizflow._milestone_schedule(row, False, today)
+            self.assertEqual(quality, "slipped")
+            self.assertAlmostEqual(fields["ease"], 2.5 - C.MILESTONE_EASE_DOWN)
+            return fields["interval"], fields["due"]
+
+        self.assertEqual(C.MILESTONE_SLIP_INTERVAL_FACTOR, 0.5)
+        self.assertEqual(slip(40, day(10)), (20, day(10)), "due sooner already: that date stays")
+        self.assertEqual(slip(40, day(30)), (20, day(20)), "halved, from the milestone")
+        self.assertEqual(slip(9, day(9)), (4, day(4)))
+        self.assertEqual(slip(3, day(3)), (C.INTERVAL_MIN, day(1)))
+        self.assertEqual(slip(1, day(1)), (C.INTERVAL_MIN, day(1)), "never below one day")
+        self.assertEqual(slip(20, day(-3)), (10, day(1)), "overdue: back tomorrow, not today")
+        self.assertEqual(slip(20, None), (10, day(10)))
 
     def test_amending_a_milestone_is_exact_and_never_counts_it_twice(self):
         chosen, before, reply = self.record_one(wrong=("q1",))

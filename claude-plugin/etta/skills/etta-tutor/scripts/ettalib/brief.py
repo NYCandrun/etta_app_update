@@ -333,7 +333,7 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     if info["status"] == "locked" and purpose not in ("testout",):
         notes.append("Locked: teach or review the prerequisites under blocked_by first"
                      + session.testout_offer(state, cur, cid, situation["today"]))
-    missed_twice = _missed_twice_today(row, situation["today"])
+    missed_twice = session.missed_twice_today(row, situation["today"])
     if missed_twice:
         notes.append(MISSED_TWICE_NOTE)
     if purpose in LESSON_PURPOSES:
@@ -517,17 +517,6 @@ def _correct_needed(total):
         if mastery.at_gate(mastery.composite(window)):
             return right
     return total
-
-
-def _missed_twice_today(row, today):
-    """The two newest quizzes on this concept were both missed, both today (a milestone,
-    a look back rather than a test, does not count)."""
-    recent = [quiz for quiz in (row.get("recent") or []) if isinstance(quiz, dict)][:2]
-    if len(recent) < 2:
-        return False
-    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
-    return all(str(quiz.get("date"))[:10] == day and quiz.get("kind") != "milestone"
-               and not session.quiz_passed(quiz) for quiz in recent)
 
 
 def _module_titles(cur, domain, skip=()):

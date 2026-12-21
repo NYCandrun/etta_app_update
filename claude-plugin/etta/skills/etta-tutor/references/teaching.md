@@ -124,7 +124,7 @@ The brief or a quiz result may carry `struggle` with a `detour` list: prerequisi
 
 Say it plainly and kindly: this concept leans on an earlier one that may not be solid yet, and a short visit there will make this one easier. Then check (a placed one: a `check` quiz) or review the first detour concept, and come back. Do not keep drilling the stuck concept.
 
-**Two misses on one day.** There is no daily limit on quizzes, so a learner may keep trying. But when a concept's last two quizzes were both missed today (the brief carries `plan.missed_twice_today`), a third try straight away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the explanation ladder), a break, or switching to another topic for a while and coming back, and let the learner choose. If they want another quiz now, give it, with fresh questions.
+**Two misses on one day.** There is no daily limit on quizzes, so a learner may keep trying. But when a concept's last two quizzes were both missed today (the second quiz's result carries `missed_twice_today` and says so in its `say`, and the concept's brief carries `plan.missed_twice_today`), a third try straight away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the explanation ladder), a break, or switching to another topic for a while and coming back, and let the learner choose. If they want another quiz now, give it, with fresh questions.
 
 ## Maths formatting
 

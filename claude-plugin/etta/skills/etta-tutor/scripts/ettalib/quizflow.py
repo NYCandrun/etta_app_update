@@ -54,9 +54,10 @@ MISTAKE_NOTE_MAX_CHARS = 200
 # these back as they stood before the quiz and grades it again.
 SCHEDULE_FIELDS = ("mastery", "window", "ease", "interval", "due", "streak",
                    "attempts", "last_attempt", "last_correct")
-# Kept by the quiz flow since part 2 ("retries" since the final release); a record
-# made before then lacks them.
-TRACKING_FIELDS = ("recent", "completed_on", "retries")
+# Kept by the quiz flow since part 2 ("retries" since the final release, and
+# "recent_at_day_start" since the weekly new-topic rule reads the start of the day); a
+# record made before then lacks them.
+TRACKING_FIELDS = ("recent", "completed_on", "retries", "recent_at_day_start")
 
 INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is "
                 "wrong or the learner's answer is equivalent, override it. Score each to_judge item. "
@@ -1042,8 +1043,7 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
         # A share may pass with one slip (sm2.share_passed), which the percent alone cannot
         # tell; the plan and the brief read this to decide on a refresh.
         entry["passed"] = _passed_on(quiz, cid)
-    earlier = [item for item in (row.get("recent") or []) if isinstance(item, dict)]
-    row["recent"] = ([entry] + earlier)[:C.RECENT_QUIZZES_KEPT]
+    session.push_recent(row, entry)
     if repeat:
         # Counted on the row itself, so the retry offer never depends on how
         # many quizzes `recent` still remembers.
@@ -1058,22 +1058,28 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
 
 
 def _milestone_schedule(row, all_right, quiz_day):
-    """The milestone rule: it nudges the ease and never pushes a review out.
+    """The milestone rule: it nudges the schedule in proportion and never pushes a review out.
 
     All right: ease up by MILESTONE_EASE_UP (capped), the due date unchanged.
-    Anything wrong: ease down by MILESTONE_EASE_DOWN (floored), due tomorrow, and
-    the interval set to match (INTERVAL_MIN), so the review that follows grows
-    from the day it actually waited, not from the long interval just slipped on.
+    Anything wrong (one wrong answer in two is weak evidence, so this is a slip, not a
+    reset): ease down by MILESTONE_EASE_DOWN (floored), and the interval multiplied by
+    MILESTONE_SLIP_INTERVAL_FACTOR (halved, never below INTERVAL_MIN). The review comes
+    that many days after the milestone, or sooner if it was already due sooner, and
+    never before tomorrow, since the milestone has just asked about it.
     Attempts and streak are left alone; the dates record the sitting.
     """
     day = quiz_day.isoformat()
     if all_right:
         return {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
                 "last_attempt": day, "last_correct": day}, "held"
+    held = row.get("interval") or C.INTERVAL_MIN
+    interval = max(C.INTERVAL_MIN, int(held * C.MILESTONE_SLIP_INTERVAL_FACTOR))
+    due = clock.add_days(quiz_day, interval)
+    was_due = clock.parse_date(row.get("due"))
+    if was_due is not None and was_due < due:
+        due = max(was_due, clock.add_days(quiz_day, C.INTERVAL_MIN))
     return {"ease": max(C.EASE_MIN, row["ease"] - C.MILESTONE_EASE_DOWN),
-            "interval": C.INTERVAL_MIN,
-            "due": clock.add_days(quiz_day, C.INTERVAL_MIN).isoformat(),
-            "last_attempt": day}, "slipped"
+            "interval": interval, "due": due.isoformat(), "last_attempt": day}, "slipped"
 
 
 def _mistakes(quiz, pairs):
@@ -1138,7 +1144,7 @@ def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today
         reply["concepts"] = outcomes
     elif outcomes:
         mine = outcomes[0]
-        for key in ("mastery", "schedule", "gate", "retry", "struggle"):
+        for key in ("mastery", "schedule", "gate", "retry", "struggle", "missed_twice_today"):
             if key in mine:
                 reply[key] = mine[key]
     if quiz["kind"] == "testout" and counted:
@@ -1206,6 +1212,8 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     struggle = session.struggling(state, cur, cid, today)
     if struggle["flag"]:
         out["struggle"] = struggle
+    if counted and session.missed_twice_today(row, today):
+        out["missed_twice_today"] = True
     return out
 
 
@@ -1273,6 +1281,8 @@ def _say(cur, quiz, outcome, counted, credited, relocked, today):
     if quiz.get("left_for_later") and quiz["passed"]:
         return _say_left_for_later(cur, quiz, said, credited)
     if not quiz["passed"]:
+        if outcome.get("missed_twice_today"):
+            return "%s - not a pass yet (%d%% needed). %s" % (said, needed, _two_misses_advice(title, when))
         return "%s - not a pass yet (%d%% needed). %s" % (said, needed, later)
     if gate["cleared"]:
         text = "%s - a pass, and %s %s complete. Next review %s." % (
@@ -1314,12 +1324,26 @@ def _subject_name(cur, domain):
 
 
 def _retry_offer(title, retry, when):
-    """The way on for a concept not complete yet: never "nothing to do"."""
+    """The way on for a concept not complete yet: never "nothing to do", and never a hint
+    that the learner has to stop for the day. There is no daily limit on quizzes; the
+    review that comes back later is as well as another go now, not instead of it."""
     if retry["available"]:
         focus = " (one of them using the idea in a new setting)" if retry["needs_transfer"] else ""
-        return ("A short %d-question retry%s is available now, or %s comes back for a short review %s."
-                % (retry["n"], focus, title, when))
-    return "%s comes back for a short review %s." % (title, when)
+        return ("A short %d-question retry%s is available now if you'd like another go, and %s "
+                "also comes back for a short review %s." % (retry["n"], focus, title, when))
+    return ("Another quiz now is fine if you'd like one, with fresh questions, and %s also comes "
+            "back for a short review %s." % (title, when))
+
+
+def _two_misses_advice(title, when):
+    """After the second miss in a row on a concept the same day: advice, not a lock. A third
+    try straight away rarely helps, so suggest another way in, and leave the choice open."""
+    return ("That is two misses on %s today, and a third try straight away rarely helps: it "
+            "usually means it needs explaining a different way, not more tries. We could go "
+            "through it again from a different angle, take a break, or switch to something else "
+            "for a while and come back to it. Your choice: another quiz now is fine too, with "
+            "fresh questions, and %s also comes back for a short review %s."
+            % (title, title, when))
 
 
 def _say_sheet(quiz, outcomes, today, milestone):

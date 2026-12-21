@@ -1073,6 +1073,106 @@ class WeeklyNewConcept(unittest.TestCase):
         self.assertNotIn("weekly_new", tomorrow, "the next one waits another week")
 
 
+class WeeklyNewConceptHoldsAllDay(unittest.TestCase):
+    """The weekly new-topic rule decides from the evidence as it stood at the start of the
+    learner's local day (quizzes before today, lessons started or finished before today),
+    so the plan does not switch it on or off as the sitting goes on. A lesson started
+    today still means the rule is not needed."""
+
+    CUR = WeeklyNewConcept.CUR
+    PASSING = WeeklyNewConcept.PASSING
+    weak = WeeklyNewConcept.weak
+    state = WeeklyNewConcept.state
+
+    def quiz_today(self, state, cid, percent):
+        row = dict(state["concepts"][cid])
+        session.push_recent(row, {"date": TODAY.isoformat(), "kind": "review", "percent": percent})
+        state["concepts"][cid] = row
+
+    def test_a_quiz_today_does_not_switch_the_rule_on(self):
+        # Two passing quizzes in the week before today: one short of the three it needs.
+        state = self.state(recent=[{"date": days_ago(1), "kind": "review", "percent": 100}])
+        self.assertTrue(session.build(state, self.CUR, TODAY)["consolidate"])
+        self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
+        self.quiz_today(state, "alg_001", 100)          # a third pass, but today
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertTrue(plan["consolidate"])
+        self.assertNotIn("weekly_new", plan, "the start of the day said nothing new")
+        self.assertEqual(session.build(state, self.CUR, days_ago(-1)).get("weekly_new"), "alg_003",
+                         "tomorrow today's quiz counts")
+
+    def test_a_quiz_today_does_not_switch_the_rule_off(self):
+        state = self.state()
+        self.assertEqual(session.build(state, self.CUR, TODAY)["weekly_new"], "alg_003")
+        self.quiz_today(state, "alg_001", 100)
+        self.quiz_today(state, "alg_002", 100)
+        self.assertEqual(session.build(state, self.CUR, TODAY)["weekly_new"], "alg_003")
+
+    def test_a_quiz_that_pushes_an_older_one_out_of_recent_changes_nothing_today(self):
+        # At the start of the day: 3 of 5 passing (60%), so nothing new.
+        state = self.state(n_weak=2)
+        state["concepts"]["alg_001"]["recent"] = [
+            {"date": days_ago(1), "kind": "review", "percent": 100},
+            {"date": days_ago(2), "kind": "review", "percent": 40},
+            {"date": days_ago(3), "kind": "review", "percent": 40}]
+        state["concepts"]["alg_002"]["recent"] = [
+            {"date": days_ago(1), "kind": "review", "percent": 100},
+            {"date": days_ago(2), "kind": "review", "percent": 100}]
+        self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
+        # A quiz today pushes the oldest miss out of alg_001's three; read without the
+        # start of the day, that would be 3 of 4 (75%) and switch the rule on.
+        self.quiz_today(state, "alg_001", 100)
+        row = state["concepts"]["alg_001"]
+        self.assertEqual(len(row["recent"]), C.RECENT_QUIZZES_KEPT)
+        self.assertEqual(row["recent_at_day_start"]["date"], TODAY.isoformat())
+        self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
+        # the next day, the kept snapshot is from an earlier day and no longer read
+        tomorrow = days_ago(-1)
+        self.assertEqual(session.recent_before(row, tomorrow), row["recent"])
+
+    def test_a_lesson_started_today_means_the_rule_is_not_needed(self):
+        state = self.state()
+        cid = session.build(state, self.CUR, TODAY)["weekly_new"]
+        state["concepts"][cid] = {"lesson_started": TODAY.isoformat()}
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertNotIn("weekly_new", plan)
+        self.assertEqual(kinds(plan), [(cid, "continue")], "the begun lesson keeps its slot")
+        state["concepts"][cid]["lesson_done"] = TODAY.isoformat()
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertNotIn("weekly_new", plan, "the week's new concept has come in")
+        self.assertEqual([item for item in plan["queue"] if item["kind"] == "new"], [])
+
+
+class PushRecent(unittest.TestCase):
+    """session.push_recent keeps the newest quizzes and, the first time a quiz today pushes
+    one from an earlier day out, the list as it stood at the start of the day."""
+
+    def entry(self, offset, percent=100):
+        return {"date": days_ago(offset), "kind": "review", "percent": percent}
+
+    def test_no_snapshot_while_nothing_from_an_earlier_day_is_pushed_out(self):
+        row = {"recent": [self.entry(1)]}
+        session.push_recent(row, self.entry(0))
+        self.assertEqual(row["recent"], [self.entry(0), self.entry(1)])
+        self.assertNotIn("recent_at_day_start", row)
+
+    def test_the_first_push_out_today_keeps_the_start_and_later_ones_keep_it(self):
+        start = [self.entry(1), self.entry(2), self.entry(3)]
+        row = {"recent": list(start)}
+        session.push_recent(row, self.entry(0, 50))
+        self.assertEqual(row["recent_at_day_start"], {"date": TODAY.isoformat(), "recent": start})
+        session.push_recent(row, self.entry(0, 60))
+        session.push_recent(row, self.entry(0, 70))
+        self.assertEqual(row["recent_at_day_start"]["recent"], start)
+        self.assertEqual(session.recent_before(row, TODAY), start)
+        self.assertEqual([quiz["date"] for quiz in row["recent"]], [TODAY.isoformat()] * 3)
+
+    def test_a_snapshot_from_an_earlier_day_is_dropped(self):
+        row = {"recent": [self.entry(1)], "recent_at_day_start": {"date": days_ago(1), "recent": []}}
+        session.push_recent(row, self.entry(0))
+        self.assertNotIn("recent_at_day_start", row)
+
+
 class ContinueKeepsItsSlot(unittest.TestCase):
     """The throttles limit NEW concepts only: a lesson already begun always keeps its slot,
     priced like a review that has waited, so the plan may run to goal + NEW_MINUTES."""

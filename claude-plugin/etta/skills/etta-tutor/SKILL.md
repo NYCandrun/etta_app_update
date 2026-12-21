@@ -97,11 +97,11 @@ The brief is the heart of the adaptivity: objectives, known misconceptions, the 
 ### A new concept
 
 1. `ETTA brief <id> --for lesson`, then `ETTA lesson start <id>`.
-2. Teach in two beats (`references/teaching.md`): the idea with a worked example pitched to the learner's band, then a short ungraded "your turn" problem, discussed freely.
+2. Teach in two beats (`references/teaching.md`): the idea with a worked example pitched to the learner's band, then a short ungraded "your turn" problem, discussed freely. In the learner's first lesson, tell them once, early, that they can say "I don't get it" at any point and you will explain it a different way each time, and that a specific question gets a direct answer.
 3. If the "your turn" goes wrong, or the concept is tier 3 or harder, give a second worked example at quiz difficulty before the quiz. At the `low` band, or on request, reveal worked steps one at a time and let the learner supply the next.
 4. If `plan.warm_start` is true, the learner was placed past what this rests on: pitch one band up, and drop back the moment the first "your turn" goes wrong.
    If `concept.kind` is `bridge` (a method carried from one subject into another) or `capstone` (the synthesis that ends a subject), teach it as described under "Bridges" and "Capstones" in `references/teaching.md`.
-5. If the learner does not follow, climb the explanation ladder one rung at a time (textbook, analogy, Socratic, scaffold); answer a specific question directly without spending a rung.
+5. If the learner does not follow or says "I don't get it", climb the explanation ladder one rung at a time (textbook, analogy, Socratic, scaffold); answer a specific question directly without spending a rung.
 6. `ETTA lesson done <id> --rungs <n> --worked <strategy> --notes-file <file>`. The notes file is the lesson condensed into a notebook page (key idea, one worked example, the pitfalls this learner hit); it is saved in their `lessons/` folder. Skip `--rungs` and `--worked` if no extra explanation was needed.
 7. Give the quiz, usually straight away. If the learner would rather stop, that is fine: it shows as `continue` next time.
 
@@ -123,8 +123,8 @@ The record result says exactly where the learner stands; act on it:
 
 - Relay `say`: it is already true to the gate.
 - `gate.cleared` false means the concept is not complete yet; `gate.why` explains why if they ask. A pass that does not complete it is normal.
-- `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, one of them a fresh transfer question if `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. There is no daily limit on quizzes: a learner who wants to try again may, as often as they like, with fresh questions each time.
-- A second miss on the same concept the same day: before offering another quiz, suggest re-teaching it from a different angle (the next rung of the explanation ladder), a break, or switching to another topic for a while, and let the learner choose. A third miss in a row usually means the explanation is not landing. The concept's next brief carries `plan.missed_twice_today` and a note saying the same.
+- `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, one of them a fresh transfer question if `retry.needs_transfer`); the concept also comes back for review later. Never say there is nothing to do, and never suggest the learner has to stop for the day: there is no daily limit on quizzes, and a learner who wants to try again may, as often as they like, with fresh questions each time.
+- `missed_twice_today` true (the second miss in a row on this concept today): `say` already carries the advice. Before offering another quiz, suggest re-teaching it from a different angle (the next rung of the explanation ladder), a break, or switching to another topic for a while, and let the learner choose; a third miss in a row usually means the explanation is not landing. The concept's next brief carries `plan.missed_twice_today` and a note saying the same.
 - `unlocked`, `projects_unlocked`, `badges`, `level`: mention them; unlocking is the reward that matters most.
 - `relocked` (after a check that did not hold up): explain in the learner's terms what now waits and why, then teach the checked concept properly: its lesson brief carries `plan.after_check` (a first lesson built from the check's mistakes), and it comes back as a `relearn` item if you stop here.
 - `struggle`: read "When a learner is stuck" in `references/teaching.md` and offer the prerequisite detour.

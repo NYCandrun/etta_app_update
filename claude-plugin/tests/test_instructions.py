@@ -193,7 +193,9 @@ class EngineNotes(unittest.TestCase):
                 "At most %d check a day" % C.CHECKS_PER_SESSION,               # checks are a daily limit
                 "the check comes alone",                                       # never a lesson without it
                 "completed by a quiz",                                         # milestone
-                "starting again from %d day" % C.INTERVAL_MIN,                 # a milestone slip
+                # a milestone slip halves the interval (the owner's decision; it used to reset it)
+                "review interval by %s, halving it (never below %d day)"
+                % (C.MILESTONE_SLIP_INTERVAL_FACTOR, C.INTERVAL_MIN),
                 "within the goal plus %d minutes" % C.REVIEW_MINUTES,          # one more review
                 "away with more than half the goal",                           # catch-up
                 "does not add to the pass streak",                             # same-day pass
@@ -206,12 +208,16 @@ class EngineNotes(unittest.TestCase):
                 "at least %d%% of at least %d quizzes" % (round(C.WEEKLY_NEW_PASS_SHARE * 100),
                                                          C.WEEKLY_NEW_MIN_QUIZZES),
                 "the newest %d quizzes kept per concept" % C.RECENT_QUIZZES_KEPT,
+                # the weekly rule is steady through the day
+                "as it stood at the start of the learner's day",
+                "those taken in the %d days before today" % C.WEEKLY_NEW_AFTER_DAYS,
                 "never in catch-up",
                 "the weak topics that hold new material back may be passing only about half the time",
                 # no daily limit on quizzes; advice after two misses on one day
                 "No daily limit on quizzes",
                 "the plan offers %d short retry that day" % C.RETRIES_OFFERED_PER_DAY,
-                "its brief advises re-teaching it from a different angle, a break, or switching",
+                # the advice comes in the second miss's own result as well as in the brief
+                "and the concept's brief advise re-teaching it from a different angle, a break, or switching",
                 # urgent reviews by time waited; the milestone priced
                 "the one that has waited longest first",
                 "the plan prices it at %d minutes a concept" % C.MILESTONE_MINUTES_PER_CONCEPT):
@@ -236,6 +242,25 @@ class Onboarding(unittest.TestCase):
             self.assertIn(number, headings, phrase)
             self.assertIn(" ".join(phrase.lower().split()[-3:]), headings[number].lower(),
                           "%r (step %s) is under %r" % (phrase, number, headings[number]))
+
+
+class ExplainItAnotherWay(unittest.TestCase):
+    """The desktop apps had an always-visible "I don't get it" button; the plugin has the
+    same explanation ladder, so the learner is told, once and early in the first lesson,
+    that they can ask."""
+
+    def test_the_first_lesson_tells_the_learner_they_can_say_i_dont_get_it(self):
+        onboarding = read(os.path.join(SKILL_DIR, "references", "onboarding.md"))
+        step = " ".join(onboarding.split("## 7. First lesson", 1)[1].split("\n## ", 1)[0].split())
+        skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
+        new_concept = " ".join(skill.split("### A new concept", 1)[1].split("\n### ", 1)[0].split())
+        for name, text in (("onboarding.md step 7", step), ("SKILL.md, a new concept", new_concept)):
+            self.assertIn('say "I don\'t get it" at any point', text, name)
+            self.assertIn("explain it a different way each time", text, name)
+            self.assertIn("a specific question gets a direct answer", text, name)
+            self.assertIn("first lesson", text, name)
+        teaching = read(os.path.join(SKILL_DIR, "references", "teaching.md"))
+        self.assertIn("## The explanation ladder", teaching)
 
 
 class Decisions(unittest.TestCase):

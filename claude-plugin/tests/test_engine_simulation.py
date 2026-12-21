@@ -87,7 +87,7 @@ def record(state, cid, today, kind, given):
             "percent": int(100.0 * n_correct / len(given) + 0.5)}
     if kind == "mixed":
         quiz["passed"] = sm2.share_passed(n_correct, len(given))     # as quizflow writes it
-    row["recent"] = ([quiz] + row["recent"])[:C.RECENT_QUIZZES_KEPT]
+    session.push_recent(row, quiz)                                    # as quizflow keeps it
     state["concepts"][cid] = row
 
 

@@ -153,7 +153,7 @@ The record result carries `score`, `passed`, `review`, `mastery`, `gate`, `retry
 
 - `gate.cleared` true: the concept is complete (`gate.newly` if this quiz did it).
 - `gate.cleared` false: not complete yet, and `gate.why` says why in one sentence. A pass that does not complete is common and normal.
-- `retry.available` true: offer the short retry now (`retry.n` questions, including one fresh transfer question when `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. When `retry.available` is false, today's offered retry is taken or not needed; another quiz is still allowed if the learner wants one, as often as they like. After a second miss on the same concept the same day (the next brief carries `plan.missed_twice_today`), suggest re-teaching it from a different angle, a break or another topic for a while, and leave the choice to them.
+- `retry.available` true: offer the short retry now (`retry.n` questions, including one fresh transfer question when `retry.needs_transfer`); the concept also comes back for review later. Never say there is nothing to do, and never suggest the learner has to stop for the day. When `retry.available` is false, today's offered retry is taken or not needed; another quiz is still allowed if the learner wants one, as often as they like. After a second miss in a row on the same concept the same day, the result carries `missed_twice_today: true` and its `say` gives the advice: re-teaching it from a different angle, a break, or another topic for a while, with the choice left to the learner. The concept's next brief carries `plan.missed_twice_today` too.
 
 Reference values for a first ten-question quiz with two transfer questions (mastery is shown to two places):
 
@@ -196,7 +196,7 @@ Both cover several concepts in one sheet, and the engine picks the concepts:
 3. `quiz new --kind mixed --file <sheet.json>`, with no concept. Then the usual protocol.
 4. The result has `concepts[]`, one entry per concept with its own score, mastery, gate, retry and schedule, and a `say` naming what held up and what needs another look. A concept's share of a mixed sheet is short, so on a share of three or more questions one slip still passes (scheduled as a "good" review, never an "easy" one), and `say` names the slip.
 
-Offer a mixed sheet when `session` shows `mixed_option` (the plan's minutes already assume it); if the learner prefers separate reviews, the sitting runs longer. Offer the milestone when `session.milestone.due` is true, as a monthly look back; it is not a test they can fail, and a slip just brings that concept back tomorrow. Its minutes are `milestone.est_minutes`: with `counted: true` they are already in the plan's estimate; with `counted: false` they are not, so offer it as an extra with its minutes said, or for another sitting.
+Offer a mixed sheet when `session` shows `mixed_option` (the plan's minutes already assume it); if the learner prefers separate reviews, the sitting runs longer. Offer the milestone when `session.milestone.due` is true, as a monthly look back; it is not a test they can fail, and a slip just brings that concept back sooner (its review interval is halved; `say` gives the day). Its minutes are `milestone.est_minutes`: with `counted: true` they are already in the plan's estimate; with `counted: false` they are not, so offer it as an extra with its minutes said, or for another sitting.
 
 ## Amending
 

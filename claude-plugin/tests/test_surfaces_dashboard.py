@@ -340,6 +340,21 @@ class HtmlTest(SmallCase):
         self.assertIn("1 more review is due and will follow in later sessions.",
                       dashboard._plan_sentence(dict(plan, n_due_total=2)))
 
+    def test_plan_sentence_counts_a_check_on_its_own(self):
+        """The engine's n_review counts a check with the reviews; the page names it as a check,
+        and a check is not taken for one of the due reviews when counting those left for later."""
+        queue = [{"kind": "review"}, {"kind": "review"}, {"kind": "check"}, {"kind": "new"}]
+        plan = {"mode": "normal", "queue": queue, "n_review": 3, "n_new": 1, "n_due_total": 2,
+                "estimated_minutes": 30}
+        self.assertEqual(dashboard._plan_sentence(plan), "2 reviews, 1 check and 1 new concept, about 30 minutes.")
+        self.assertIn("1 more review is due", dashboard._plan_sentence(dict(plan, n_due_total=3)))
+        alone = {"mode": "normal", "queue": [{"kind": "check"}], "n_review": 1, "n_new": 0, "n_due_total": 0,
+                 "estimated_minutes": 6}
+        self.assertEqual(dashboard._plan_sentence(alone), "1 check, about 6 minutes.")
+        plain = {"mode": "normal", "queue": [{"kind": "review"}, {"kind": "new"}], "n_review": 1, "n_new": 1,
+                 "n_due_total": 1, "estimated_minutes": 21}
+        self.assertEqual(dashboard._plan_sentence(plain), "1 review and 1 new concept, about 21 minutes.")
+
     def test_plan_words_for_every_item_kind(self):
         for kind in ("review", "relearn", "check", "continue", "new"):
             self.assertTrue(dashboard.PLAN_KIND_WORDS[kind][0].isupper(), kind)

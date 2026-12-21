@@ -84,6 +84,9 @@ MILESTONE_MAX_CONCEPTS = 10
 MILESTONE_QUESTIONS_PER_CONCEPT = 2
 MILESTONE_EASE_UP = 0.05
 MILESTONE_EASE_DOWN = 0.1
+MILESTONE_SLIP_INTERVAL_FACTOR = 0.5   # a wrong answer on a concept's milestone share multiplies its
+                                       # review interval by this (never below INTERVAL_MIN): one wrong
+                                       # answer in two is weak evidence, so it is not a reset
 MILESTONE_XP = 30
 MILESTONE_MINUTES_PER_CONCEPT = 2   # the plan prices the milestone sheet at about a minute a question
 PENDING_QUIZ_TTL_HOURS = 48

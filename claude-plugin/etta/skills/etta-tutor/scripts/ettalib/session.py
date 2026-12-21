@@ -404,6 +404,54 @@ def quiz_passed(entry):
             and percent >= C.PASS_FRACTION * PERCENT)
 
 
+def push_recent(row, entry):
+    """Put a quiz's `recent` entry ({"date", "kind", "percent"}, newest first) on the row,
+    keeping RECENT_QUIZZES_KEPT. The quiz flow and the simulation both call this.
+
+    The weekly new-topic rule reads the quizzes as they stood at the start of the
+    learner's day, but a quiz today can push an older one out of `recent`. So the first
+    time that happens on a day, the row keeps `recent_at_day_start` ({"date", "recent"}:
+    the list just before), and the rule reads that for the rest of the day. A snapshot
+    from an earlier day is dropped.
+    """
+    day = str(entry.get("date"))[:10]
+    earlier = [item for item in (row.get("recent") or []) if isinstance(item, dict)]
+    row["recent"] = ([entry] + earlier)[:C.RECENT_QUIZZES_KEPT]
+    start = row.get("recent_at_day_start")
+    if isinstance(start, dict) and start.get("date") == day:
+        return
+    pushed_out = earlier[C.RECENT_QUIZZES_KEPT - 1:]
+    if any(str(item.get("date"))[:10] < day for item in pushed_out):
+        row["recent_at_day_start"] = {"date": day, "recent": earlier}
+    else:
+        row.pop("recent_at_day_start", None)
+
+
+def recent_before(row, today):
+    """The row's `recent` quizzes as they stood at the start of the learner's local `today`:
+    those dated before today, read from `recent_at_day_start` when a quiz today pushed
+    one out (see push_recent)."""
+    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
+    start = row.get("recent_at_day_start")
+    entries = row.get("recent") or []
+    if isinstance(start, dict) and start.get("date") == day and isinstance(start.get("recent"), list):
+        entries = start["recent"]
+    return [quiz for quiz in entries if isinstance(quiz, dict) and str(quiz.get("date"))[:10] < day]
+
+
+def missed_twice_today(row, today):
+    """The two newest quizzes on this concept were both missed, both on the learner's local
+    `today` (a milestone, a look back rather than a test, does not count as a miss). The
+    quiz result and the concept's briefs then carry advice: a different angle, a break, or
+    something else for a while, with the choice left to the learner."""
+    recent = [quiz for quiz in (row.get("recent") or []) if isinstance(quiz, dict)][:2]
+    if len(recent) < 2:
+        return False
+    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
+    return all(str(quiz.get("date"))[:10] == day and quiz.get("kind") != "milestone"
+               and not quiz_passed(quiz) for quiz in recent)
+
+
 def failed_check(row):
     """A placed concept whose only quizzes are a check it did not pass, and never taught:
     the learner showed they do not know it, so it needs a first lesson, pitched no higher
@@ -769,7 +817,9 @@ class _View:
 
     def new_lately(self):
         """A lesson was started or finished in the last WEEKLY_NEW_AFTER_DAYS days (True
-        before any lesson, so the weekly rule never fires for a learner who has none)."""
+        before any lesson, so the weekly rule never fires for a learner who has none).
+        Lessons before today decide it, so the answer holds all day; a lesson started or
+        finished today also counts, since new material has then come in today."""
         last = None
         for cid in self.touched():
             row = self.row(cid)
@@ -781,15 +831,17 @@ class _View:
 
     def recent_quizzes_passing(self):
         """At least WEEKLY_NEW_PASS_SHARE of the learner's recent quizzes passed, out of
-        WEEKLY_NEW_MIN_QUIZZES or more. It reads each concept's `recent` (the newest
-        RECENT_QUIZZES_KEPT quizzes) for those taken in the last WEEKLY_NEW_AFTER_DAYS
-        days, of the kinds in WEEKLY_NEW_QUIZ_KINDS; a mixed sheet's share is judged by
-        the "passed" mark the quiz flow writes on it."""
+        WEEKLY_NEW_MIN_QUIZZES or more. It reads each concept's newest RECENT_QUIZZES_KEPT
+        quizzes as they stood at the start of the learner's day (recent_before), those
+        taken in the WEEKLY_NEW_AFTER_DAYS days before today, of the kinds in
+        WEEKLY_NEW_QUIZ_KINDS; a mixed sheet's share is judged by the "passed" mark the
+        quiz flow writes on it. Quizzes taken today do not count, so the day's answer
+        does not change as the sitting goes on."""
         since = clock.add_days(self.today, -C.WEEKLY_NEW_AFTER_DAYS).isoformat()
         seen = passed = 0
         for cid in self.touched():
-            for quiz in self.row(cid)["recent"]:
-                if not isinstance(quiz, dict) or quiz.get("kind") not in WEEKLY_NEW_QUIZ_KINDS:
+            for quiz in recent_before(self.row(cid), self.today):
+                if quiz.get("kind") not in WEEKLY_NEW_QUIZ_KINDS:
                     continue
                 if str(quiz.get("date"))[:10] < since:
                     continue
