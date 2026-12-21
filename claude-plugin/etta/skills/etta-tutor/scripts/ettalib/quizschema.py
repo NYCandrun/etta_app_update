@@ -308,8 +308,9 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
     # Etta is written in American English, and a quiz is the tutor's own writing: refused here,
     # it is rewritten before the learner sees it. Accepted answers ("blanks") are not checked,
     # because a learner may type a British spelling and still be right.
-    for found, better in american.first_problems(shown + [question.get("rubric")]):
-        problems.append('is in British English ("%s"): write it in American English (%s)' % (found, better))
+    use = american.american_forms(shown + [question.get("rubric")])
+    if use:
+        problems.append("is not in American English; use: %s" % "; ".join(use))
     if item.get("chart") is not None:
         figure = _repair_chart(item["chart"], problems, warnings)
         if figure is not None:

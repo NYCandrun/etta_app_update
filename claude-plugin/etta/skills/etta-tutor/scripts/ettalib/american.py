@@ -52,7 +52,7 @@ SPELLING = [
      r"|mobil|steril|social|commercial|legal|moral|natural|neutral|orthogonal|renormal"
      r"|linear|global|centr|trivial|contextual|conceptual|actual|individual|italic|alphabet"
      r"|anonym|homogen|prior|secular|sensit|sympath|terror|union|urban|verbal|vocal)"
-     r"is(?=e|ed|es|ing|ation|ations|er|ers|able)", "the same word with z"),
+     r"is(?=e|ed|es|ing|ation|ations|er|ers|able)", r"\1iz"),
     (r"ageing", "aging"), (r"sceptic", "skeptic"), (r"artefact", "artifact"),
     (r"aluminium", "aluminum"), (r"sulphur", "sulfur"), (r"programme(?!r|d)", "program"),
     (r"whilst", "while"), (r"amongst", "among"), (r"focuss", "focus"), (r"mould", "mold"),
@@ -108,13 +108,24 @@ def problems_in(text):
         line = _ALLOWED.sub(" ", line)
         for pattern, better in _SPELLING:
             for match in pattern.finditer(line):
-                found.append((number, _word_around(line, match), better))
+                word = _word_around(line, match)
+                found.append((number, word, _american(word, pattern, better)))
         for pattern, better in _WORDING:
             for match in pattern.finditer(line):
                 found.append((number, match.group(0), better))
         for match in DAY_FIRST.finditer(line):
             found.append((number, match.group(0), "the month first, as in \"December 21\""))
     return found
+
+
+def _american(word, pattern, better):
+    """The American spelling of `word`, in the same letter case."""
+    def swap(match):
+        new, old = match.expand(better), match.group(0)
+        if old.isupper():
+            return new.upper()
+        return new[:1].upper() + new[1:] if old[:1].isupper() else new
+    return pattern.sub(swap, word)
 
 
 def _word_around(line, match):
@@ -126,13 +137,15 @@ def _word_around(line, match):
     return line[start:end]
 
 
-def first_problems(texts, limit=3):
-    """Up to `limit` distinct (found, use instead) pairs from several pieces of text."""
-    seen = []
+def american_forms(texts, limit=4):
+    """What to write instead, for up to `limit` distinct problems in several pieces of text.
+    Only the American forms are given: the words to change are the writer's own, and a reply
+    that repeated them would put them in front of the tutor a second time."""
+    use = []
     for text in texts:
         if not isinstance(text, str):
             continue
-        for _line, found, better in problems_in(text):
-            if (found, better) not in seen:
-                seen.append((found, better))
-    return seen[:limit]
+        for _line, _found, better in problems_in(text):
+            if better not in use:
+                use.append(better)
+    return use[:limit]

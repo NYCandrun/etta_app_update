@@ -42,10 +42,24 @@ def text_files(root):
     return paths
 
 
+def names_under(root):
+    """Every file and folder name under `root` (and `root` itself), whatever kind of file it is."""
+    paths = [root]
+    if os.path.isdir(root):
+        for folder, folders, names in os.walk(root):
+            folders[:] = sorted(name for name in folders if name not in SKIPPED_FOLDERS)
+            paths += [os.path.join(folder, name) for name in folders + sorted(names)]
+    return paths
+
+
 def scan(roots):
-    """["path:line: found -> use instead"] for every problem in the text files under `roots`."""
+    """["path:line: found -> use instead"] for every problem in the text files under `roots`,
+    and "path: name: found -> use instead" for every file or folder whose name has one."""
     report = []
     for root in roots:
+        for path in names_under(root):
+            for _number, found, better in problems_in(os.path.basename(path)):
+                report.append("%s: name: %s -> %s" % (path, found, better))
         for path in text_files(root):
             try:
                 with open(path, encoding="utf-8") as handle:

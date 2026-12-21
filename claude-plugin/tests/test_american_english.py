@@ -19,7 +19,9 @@ refuses a quiz the tutor wrote with British wording in it, which is checked here
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from datetime import date
 
@@ -111,6 +113,20 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
     def test_the_design_documents_and_the_marketplace_file(self):
         self.check(_paths.DESIGN_DIR, MARKETPLACE)
 
+    def test_file_and_folder_names_are_checked_too(self):
+        """A name is read like any other text, so a British word in one counts."""
+        folder = tempfile.mkdtemp(prefix="etta-names-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.makedirs(os.path.join(folder, "colour-notes"))
+        for name in ("judgements.json", "plain.md", os.path.join("colour-notes", "picture.png")):
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write("{}")
+        report = american_english.scan([folder])
+        self.assertEqual(len(report), 2, report)
+        self.assertTrue(any("judgements.json: name: judgements -> judgments" in line for line in report), report)
+        self.assertTrue(any("colour-notes: name: colour -> color" in line for line in report), report)
+        self.assertGreater(len(american_english.names_under(_paths.PLUGIN_DIR)), 80)
+
 
 class TheTutorIsToldTest(unittest.TestCase):
     """The tutor writes every lesson and quiz itself, so no test can read them ahead of time.
@@ -164,18 +180,20 @@ class QuizzesAreHeldToItTest(unittest.TestCase):
         self.assertEqual(len(questions), 10)
 
     def test_british_wording_anywhere_a_learner_reads_is_refused(self):
-        for field, text, word in (("prompt", "What colour is the sky? (set 1)", "colour"),
-                                  ("explanation", "Factorise the left side first.", "Factorise"),
-                                  ("prompt", "Find the centre of the circle. (set 2)", "centre"),
-                                  ("prompt", "The pass mark is 80%. Is 7 of 10 a pass? (set 3)", "pass mark"),
-                                  ("prompt", "A train leaves on 21 December. When does it arrive? (set 4)", "21 December")):
+        for field, text, written, use in (
+                ("prompt", "What colour is the sky? (set 1)", "colour", "color"),
+                ("explanation", "Factorise the left side first.", "Factorise", "Factorize"),
+                ("prompt", "Find the centre of the circle. (set 2)", "centre", "center"),
+                ("prompt", "The pass mark is 80%. Is 7 of 10 a pass? (set 3)", "pass mark", "passing score"),
+                ("prompt", "A train leaves on 21 December. When does it arrive? (set 4)", "21 December", "December 21")):
             with self.subTest(field=field, text=text):
                 quiz = standard_quiz("British")
                 quiz[0] = dict(quiz[0], **{field: text})
                 said = self.refused(quiz)
-                self.assertIn("is in British English", said)
-                self.assertIn(word, said)
-                self.assertIn("American English", said)
+                self.assertIn("q1: is not in American English; use: ", said)
+                self.assertIn(use, said)
+                self.assertNotIn(written, said, "the reply gives the American form and does not repeat the other")
+                self.assertEqual(british(said), [], "the engine's own reply stays American")
 
     def test_a_british_option_is_refused(self):
         quiz = standard_quiz("Options")
@@ -183,7 +201,9 @@ class QuizzesAreHeldToItTest(unittest.TestCase):
         options = [dict(option) for option in quiz[index]["options"]]
         options[-1]["text"] = "the grey one"
         quiz[index] = dict(quiz[index], options=options)
-        self.assertIn("grey", self.refused(quiz))
+        said = self.refused(quiz)
+        self.assertIn("gray", said)
+        self.assertNotIn("grey", said)
 
     def test_an_accepted_answer_may_be_british(self):
         """A learner who types "colour" for a blank is still right, so accepted answers are not checked."""
