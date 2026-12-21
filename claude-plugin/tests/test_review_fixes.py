@@ -1,7 +1,7 @@
 """Fixes from the pre-release review: the record, the platform and the command line.
 
-Each test names the review finding (or lead decision) it covers. The engine, quiz and
-plan fixes are tested beside the code they change (test_engine_session, test_quizflow_*,
+Each test class says in its docstring which problem it guards against. The engine, quiz
+and plan fixes are tested beside the code they change (test_engine_session, test_quizflow_*,
 test_grading*, test_flows_core_*); these are the ones with no natural home there.
 """
 
@@ -84,7 +84,7 @@ class HomeCase(unittest.TestCase):
 
 
 class TailWithAHole(HomeCase):
-    """REC-1: replaying the log after an older snapshot checks that no change is skipped."""
+    """Replaying the log after an older snapshot checks that no change is skipped."""
 
     def build_six_days(self):
         for n in range(1, 7):
@@ -139,7 +139,7 @@ class TailWithAHole(HomeCase):
 
 
 class OneCommandAtATime(HomeCase):
-    """REC-2: a save that would overwrite another command's change is refused."""
+    """A save that would overwrite another command's change is refused."""
 
     def test_the_second_of_two_overlapping_commands_saves_nothing(self):
         first, second = store.load(self.home), store.load(self.home)
@@ -172,7 +172,7 @@ class OneCommandAtATime(HomeCase):
 
 
 class MissingMarker(HomeCase):
-    """REC-4: a record whose etta.json went missing is found, opened and repaired."""
+    """A record whose etta.json went missing is found, opened and repaired."""
 
     def setUp(self):
         super().setUp()
@@ -212,7 +212,8 @@ class MissingMarker(HomeCase):
 
 
 class WorkingCopies(HomeCase):
-    """REC-5 / INST-1 to INST-4: what a bridged working copy is told."""
+    """What a bridged working copy (a copy in the sandbox of a folder the scripts cannot
+    write) is told."""
 
     def test_export_counts_what_this_folder_does_not_hold(self):
         for n in range(1, 4):
@@ -282,7 +283,7 @@ class WorkingCopies(HomeCase):
 
 
 class TimeZones(unittest.TestCase):
-    """INST-6: with no zone data at all, the fix names --utc-offset."""
+    """With no time-zone data at all, the fix names --utc-offset."""
 
     def test_no_zone_data_says_to_pass_an_offset(self):
         with mock.patch.object(clock, "ZoneInfo", None):
@@ -299,7 +300,7 @@ class TimeZones(unittest.TestCase):
 
 
 class IsolatedPython(unittest.TestCase):
-    """INST-7: the engine finds its own library under python3 -I (no script folder on sys.path)."""
+    """The engine finds its own library under python3 -I (no script folder on sys.path)."""
 
     def test_selfcheck_runs_isolated_from_another_folder(self):
         work = tempfile.mkdtemp(prefix="etta-isolated-")
@@ -313,7 +314,7 @@ class IsolatedPython(unittest.TestCase):
 
 
 class StatusDates(HomeCase):
-    """ENG-11 (tutor): next_review is never a date already past; what is due now is counted."""
+    """next_review is never a date already past; what is due now is counted."""
 
     def test_next_review_is_the_first_day_after_today(self):
         state = store.load(self.home)
@@ -326,7 +327,7 @@ class StatusDates(HomeCase):
 
 
 class ChartKeys(unittest.TestCase):
-    """L6: a key a chart does not know is reported, never silently replaced by a default."""
+    """A key a chart does not know is reported, never silently replaced by a default."""
 
     def test_a_misspelt_key_is_named_with_the_known_keys(self):
         spec, problems, _ = chart.check({"funcs": [{"expr": "x^2"}], "domian": [0, 4]})
@@ -356,7 +357,7 @@ NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 
 
 class ReadmeCounts(unittest.TestCase):
-    """L8: the README's counts of concepts, subjects and projects are those of the built data."""
+    """The README's counts of concepts, subjects and projects are those of the built data."""
 
     def number(self, text):
         return int(text) if text.isdigit() else NUMBER_WORDS[text.lower()]

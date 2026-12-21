@@ -70,15 +70,16 @@ The status payload may also carry `recovered_from` (tell the learner in one line
 | `continue` | A lesson already begun; `est_minutes` 10 means only the quiz is left |
 | `new` | A lesson, then its first quiz |
 
-Reviews come first on purpose: retrieval practice at the start is where spaced repetition pays off, and it warms up what the new material rests on.
+Reviews come first on purpose: retrieval practice at the start is where spaced repetition pays off, and it warms up what the new material rests on. Among reviews that have already waited, the one that has waited longest comes first.
 
 Other fields worth acting on:
 
 - `mode`: `normal`; `catch_up` (a backlog of reviews, usually after a break: reviews only, reassure them that this is normal and short); `all_caught_up` (nothing due now: say when `next_due` is); `maintenance` (everything learned, these reviews keep it fresh); `finished`; `first_run`.
 - `over_goal_by` above 0: say so plainly ("about 10 minutes over your goal today").
-- `consolidate: true`: no new concept today, because the recent ones need to settle first; say so plainly. Their reviews would otherwise crowd out everything else within weeks, and new material on shaky ground costs more later.
+- `consolidate: true`: no new concept today (unless `weekly_new`, below, adds one), because the recent ones need to settle first; say so plainly. Their reviews would otherwise crowd out everything else within weeks, and new material on shaky ground costs more later.
+- `weekly_new` (with `consolidate: true`): the weekly new-topic rule. When weak topics have held new material back for a week with no lesson started or finished, and most of the learner's recent quizzes pass, the plan adds one new concept anyway (the id in `weekly_new`; its `why` says so). Tell the learner in a sentence: it has been a week without anything new and most of their recent quizzes are passing, so one new topic comes in; the topics still settling stay in their reviews; and the new one needs mastering like any other before what builds on it opens.
 - `mixed_option`: three or more plain reviews are due, and up to four of them (marked `in_mixed`) can be one interleaved sheet. Offer it first. The plan's minutes already assume it: each of those reviews is counted at about 4 minutes as part of the sheet, not 6 on its own, which is what lets a short daily goal keep everything learned in rotation. If the learner would rather take them one by one, that is fine, but say the sitting will run longer (four separate reviews are about 24 minutes, not 16).
-- `milestone.due`: offer the monthly milestone review.
+- `milestone.due`: offer the monthly milestone review. With `counted: true` its minutes (`est_minutes`) are already in the plan; with `counted: false` there is no room for it today, so offer it as an extra ("about 20 more minutes") or for next time.
 - Minutes are estimates from the gaps between engine calls: always say "about".
 
 Honour what the learner wants: "I only have ten minutes" is `session --minutes 10`; "no new material today" means do the reviews and stop; "next in calculus" is `session --domain single_variable_calculus`; a named topic is a `brief` on that concept (`search <words>` finds the id when the name is loose or matches several).
@@ -122,7 +123,8 @@ The record result says exactly where the learner stands; act on it:
 
 - Relay `say`: it is already true to the gate.
 - `gate.cleared` false means the concept is not complete yet; `gate.why` explains why if they ask. A pass that does not complete it is normal.
-- `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, one of them a fresh transfer question if `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. While a concept is not complete it gets one more quiz a day after its first, of any kind; the next is refused (`E_RETRY_LIMIT`: "come back tomorrow for the short review"), because a third try the same day measures short-term memory, not learning.
+- `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, one of them a fresh transfer question if `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. There is no daily limit on quizzes: a learner who wants to try again may, as often as they like, with fresh questions each time.
+- A second miss on the same concept the same day: before offering another quiz, suggest re-teaching it from a different angle (the next rung of the explanation ladder), a break, or switching to another topic for a while, and let the learner choose. A third miss in a row usually means the explanation is not landing. The concept's next brief carries `plan.missed_twice_today` and a note saying the same.
 - `unlocked`, `projects_unlocked`, `badges`, `level`: mention them; unlocking is the reward that matters most.
 - `relocked` (after a check that did not hold up): explain in the learner's terms what now waits and why, then teach the checked concept properly: its lesson brief carries `plan.after_check` (a first lesson built from the check's mistakes), and it comes back as a `relearn` item if you stop here.
 - `struggle`: read "When a learner is stuck" in `references/teaching.md` and offer the prerequisite detour.
@@ -192,10 +194,9 @@ Write mathematics in LaTeX with dollar delimiters unless `settings.math_style` i
 | `E_ANSWERS_IN` | The answers are in, so the quiz cannot be discarded | `quiz submit` with no file shows the lists again; judge them, then `quiz record` |
 | `E_PENDING_CORRUPT` | The quiz in progress is damaged (`quiz status` shows `phase: "damaged"`) | Tell the learner it was lost; `quiz discard`; write a fresh quiz |
 | `E_BAD_QUIZ` | Your quiz file broke a rule | Fix what the message lists, call `quiz new` again |
-| `E_STALE_QUIZ` | A question repeats the last quiz or test-out on that concept | Write fresh questions in place of the ids it names |
+| `E_STALE_QUIZ` | A question repeats the last quiz or test-out on that concept, or a quiz on it earlier today | Write fresh questions in place of the ids it names |
 | `E_BAD_JUDGEMENT` | A judgement the record cannot take (a blank credited, a right answer marked wrong, an override without a basis) | Correct that judgement as the message says; a blank is never credited |
 | `E_LOCKED` | Prerequisites not yet held | Say what blocks it; offer the blocker, or a test-out when the fix offers one |
-| `E_RETRY_LIMIT` | The concept had its quiz and one more today | "Come back tomorrow for the short review" |
 | `E_TESTOUT_LIMIT` | Already tested out of today | Teach it, or test out tomorrow with fresh questions |
 | `E_TESTOUT_TOO_FAR` | The test-out would vouch for a subject the learner does not hold | Offer the capstone test-out the fix names, or carry on with the plan |
 | `E_NOT_PLACED`, `E_ALREADY_ATTEMPTED` | Wrong kind for this concept | Use the kind the fix names (`review` once it has been quizzed) |

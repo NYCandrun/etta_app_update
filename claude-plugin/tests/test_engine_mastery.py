@@ -14,7 +14,7 @@ def window(nontransfer_right=0, nontransfer_wrong=0, transfer_right=0, transfer_
 
 
 def a(correct, transfer):
-    """Same helper as the Rust tests: one attempt -> one window entry."""
+    """Same helper as the Rust tests: one attempt makes one window entry."""
     return mastery.entry(correct, transfer)
 
 

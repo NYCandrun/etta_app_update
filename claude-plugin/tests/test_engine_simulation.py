@@ -9,9 +9,13 @@ two learners do everything in each day's plan for at least MIN_DAYS days
 
 Each quiz is recorded the way quizflow records it: the answers go into the
 window, mastery is recomputed, one SM-2 update, and the quiz is added to
-`recent`. A review in the plan's mixed sheet is MIXED_QUESTIONS_PER_CONCEPT
-plain questions; any other review is a review quiz with one transfer question;
-a new concept is a lesson and then a standard quiz with two transfer questions.
+`recent` (a mixed sheet's share with the "passed" mark quizflow writes on it,
+since a share may pass with one slip). A review in the plan's mixed sheet is
+MIXED_QUESTIONS_PER_CONCEPT plain questions; any other review is a review quiz
+with one transfer question; a new concept is a lesson and then a standard quiz
+with two transfer questions. The learner never takes the monthly milestone
+(the plan prices it, and counts it only when it fits beside everything else, so
+not taking it leaves every plan's queue as it is).
 
 The promises, checked at every sitting:
   (a) no due review waits more than two sittings (three for the 80% learner):
@@ -81,6 +85,8 @@ def record(state, cid, today, kind, given):
     row["mastery"] = score
     quiz = {"date": today.isoformat(), "kind": kind,
             "percent": int(100.0 * n_correct / len(given) + 0.5)}
+    if kind == "mixed":
+        quiz["passed"] = sm2.share_passed(n_correct, len(given))     # as quizflow writes it
     row["recent"] = ([quiz] + row["recent"])[:C.RECENT_QUIZZES_KEPT]
     state["concepts"][cid] = row
 
@@ -96,7 +102,7 @@ def simulate(cur, goal, weekdays, p_right, seed, max_days=None):
                        days_per_week=len(weekdays))
     total = len(cur.ids())
     max_days = max_days or max(MIN_DAYS, MAX_DAYS_PER_CONCEPT * total)
-    first_due = {}          # concept -> index of the first sitting at which it was due
+    first_due = {}          # by concept: index of the first sitting at which it was due
     log = {"longest_wait": 0, "no_review": [], "over_limit": [], "locked": [], "bad_count": [],
            "finished_on_day": None, "sittings": 0, "reviews": 0, "days": 0, "catch_up": 0,
            "new": 0}

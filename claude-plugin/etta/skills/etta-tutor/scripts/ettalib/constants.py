@@ -13,14 +13,15 @@ CURRICULUM_VERSION = 4
 # --- mastery -------------------------------------------------------------------
 WINDOW = 20                 # answers kept per concept
 GATE = 0.8                  # unlock gate and "completed" bar
-BAND_LOW = 0.3              # mastery < 0.3 -> "low"
-BAND_MID = 0.6              # mastery <= 0.6 -> "mid", else "high"
+BAND_LOW = 0.3              # mastery below this is the "low" band
+BAND_MID = 0.6              # mastery up to this is "mid"; above it, "high"
 DECAY_TAU_DAYS = 14.0       # effective = mastery * exp(-days overdue / (14 * max(ease, 1)))
 MIN_EVIDENCE_ROWS = 6       # fewer answers than this caps mastery ...
 MIN_EVIDENCE_CAP = 0.79     # ... just under the gate
 MIN_TRANSFER_ROWS = 2       # transfer term needs this many transfer answers
 # The desktop apps' "consistency" term (1 - 4p(1-p)) is a function of accuracy alone,
-# so it is left out. (The names keep their old suffix; nothing stored depends on them.)
+# so it is left out. Mastery weighs accuracy and transfer accuracy as below. (The names keep
+# the suffix of the engine's old profile name; nothing stored depends on them.)
 W_ACCURACY_ETTA2 = 0.75
 W_TRANSFER_ETTA2 = 0.25
 MASTERY_DECIMALS = 4        # round before comparing with GATE
@@ -34,18 +35,19 @@ EASE_DOWN = 0.2
 EASE_UP = 0.1
 INTERVAL_MIN = 1
 INTERVAL_MAX = 180
-FIRST_GROWTH_DAYS = 6       # interval 1 -> 6, then interval * ease
+FIRST_GROWTH_DAYS = 6       # an interval of 1 day grows to this; after that, interval times ease
 EASY_STREAK = 3
 FORCE_REVIEW_DAYS = 60      # a quizzed concept with no review date is served first after this long
 PASS_FRACTION = 0.8         # quiz fraction correct that counts as a pass
 FAIL_FRACTION = 0.6         # below this the quiz is "failed"
 EASY_FRACTION = 0.9
 OVERDUE_GRACE_DAYS = 7      # a completed prerequisite still unlocks this long after its due date
-AGED_REVIEW_DAYS = 2        # a review overdue this long is served before anything else
+AGED_REVIEW_DAYS = 2        # a review overdue this long is served before anything else; such urgent
+                            # reviews are served longest-waiting first
 EXPERT_MASTERY = 0.95       # passed review at or above this mastery (not felt hard) ...
 EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
-RETRIES_PER_DAY = 1         # retry quizzes per concept per local day; also the quizzes of any kind
-                            # after the day's first on a concept not yet complete
+RETRIES_OFFERED_PER_DAY = 1 # short retries the plan offers per concept per local day; an offer, not
+                            # a limit: a learner who wants to keep going may always quiz again
 TESTOUTS_PER_DAY = 1        # test-outs per concept per local day
 
 # --- grading -----------------------------------------------------------------
@@ -83,6 +85,7 @@ MILESTONE_QUESTIONS_PER_CONCEPT = 2
 MILESTONE_EASE_UP = 0.05
 MILESTONE_EASE_DOWN = 0.1
 MILESTONE_XP = 30
+MILESTONE_MINUTES_PER_CONCEPT = 2   # the plan prices the milestone sheet at about a minute a question
 PENDING_QUIZ_TTL_HOURS = 48
 
 # --- session -----------------------------------------------------------------
@@ -101,6 +104,12 @@ QUIZ_MINUTES = 10           # "continue": the lesson is done, only the quiz rema
 CATCHUP_AWAY_DAYS = 7
 THROTTLE_HELD_MASTERY = 0.75    # a concept whose last quiz passed at this mastery or more no longer
                                 # holds back new material (consolidate); EXPERT_MASTERY and up never did
+WEEKLY_NEW_AFTER_DAYS = 7   # the weekly new-topic rule: while weak concepts hold new material back
+                            # (never in catch-up), one new concept is offered anyway when no lesson
+                            # was started or finished in this many days ...
+WEEKLY_NEW_PASS_SHARE = 0.65    # ... and at least this share of the recent quizzes passed (the newest
+                                # RECENT_QUIZZES_KEPT per concept, taken in those days) ...
+WEEKLY_NEW_MIN_QUIZZES = 3  # ... out of at least this many, and every urgent review still fits
 ROUTES = ("full", "direct") # full: the whole curriculum in order; direct: the target's prerequisites first
 ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # suggest a break after this much study in one day
@@ -141,7 +150,7 @@ MASTERED_XP = 20            # once per concept, first time it is completed
 MODULE_XP = 50
 DOMAIN_XP = 100
 PROJECT_XP = 50
-LEVEL_STEP = 400            # level N -> N+1 costs N * 400 XP
+LEVEL_STEP = 400            # going from level N to level N+1 costs N times this much XP
 LEVEL_TITLES = (
     "Curious Novice", "Eager Learner", "Knowledge Seeker", "Rising Scholar",
     "Diligent Student", "Sharp Mind", "Dedicated Thinker", "Skilled Analyst",

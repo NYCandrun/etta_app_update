@@ -225,7 +225,7 @@ def new(home, state, cur, concept, kind, raw, now):
             warnings.append("a pass on a subject's capstone places the whole subject, so ask the "
                             "test-out's full %d questions, sampling every module" % most)
     digest = quizschema.content_hash(questions)
-    _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title, questions)
+    _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title, questions, today)
 
     local = clock.local_now(state.get("settings"), now)
     quiz_id = _new_quiz_id(home, local, concept or kind)
@@ -318,18 +318,13 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
         raise EttaError("E_NOT_ATTEMPTED",
                         "A %s quiz follows an earlier quiz, and %s has none yet." % (kind, title),
                         "Use --kind standard.")
-    if kind == "retry" and session.retries_today(state, concept, today) >= C.RETRIES_PER_DAY:
-        raise EttaError("E_RETRY_LIMIT",
-                        "Today's retry on %s is used (%d a day)." % (title, C.RETRIES_PER_DAY),
-                        "Come back tomorrow for the short review.")
-    if (attempts > 0 and info["status"] != "completed"
-            and session.retries_today(state, concept, today) >= C.RETRIES_PER_DAY):
-        # The daily limit is on the concept, not the kind: after the day's first quiz on a
-        # concept not yet complete, RETRIES_PER_DAY more of any kind, then tomorrow.
-        raise EttaError("E_RETRY_LIMIT",
-                        "%s has had its quiz and today's retry (%d more a day while it is not "
-                        "complete), so another %s quiz today would be cramming." % (title, C.RETRIES_PER_DAY, kind),
-                        "Come back tomorrow for the short review.")
+    # There is no daily limit on quizzes (the owner's decision): a learner who wants to
+    # keep going may. The record stays honest without one: every quiz needs fresh
+    # questions (_refuse_stale), and a second quiz on the same day never pushes the
+    # review out (sm2.update_etta2). After two misses in a row on one day, the brief
+    # advises a different angle, a break or another topic, and leaves the choice to the
+    # learner. Test-outs keep their daily limit above: a guessed pass would credit whole
+    # stretches of the curriculum.
     return title
 
 
@@ -343,34 +338,42 @@ def _count_on(stored, today):
     return 0
 
 
-def _refuse_stale(home, state, concepts, digest, title, questions=()):
-    """Questions from the last quiz on any of these concepts are refused, the whole set or
-    any one of them: the review of that quiz showed the learner its answers. A failed
-    test-out counts as a last quiz here too."""
-    seen, earlier = set(), set()
+def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None):
+    """Questions from an earlier quiz on any of these concepts are refused, the whole set or
+    any one of them: the review of that quiz showed the learner its answers. Earlier means
+    the last quiz on the concept (a failed test-out counts too) and, since there is no daily
+    limit on quizzes, every quiz on it recorded on the learner's local `today`."""
+    wanted = set(concepts)
+    ids = []
     for cid in concepts:
         row = store.row(state, cid)
-        for last in (row.get("last_quiz"), row.get("last_testout")):
-            if not last or last in seen:
-                continue
-            seen.add(last)
-            old = _recorded(home, last)
-            if old.get("hash") == digest:
-                raise EttaError("E_STALE_QUIZ",
-                                "These are the same questions as the last quiz on %s." % title,
-                                "Write fresh questions: the last review showed the learner those answers.")
-            earlier.update(quizschema.question_fingerprints(
-                [q for q in old.get("questions") or [] if isinstance(q, dict)]))
+        ids.extend((quiz_id, True) for quiz_id in (row.get("last_quiz"), row.get("last_testout")))
+    if today is not None and wanted:
+        ids.extend((quiz_id, False) for quiz_id in store.quiz_ids_on(home, today))
+    seen, earlier = set(), set()
+    for quiz_id, last in ids:
+        if not quiz_id or quiz_id in seen:
+            continue
+        old = _recorded(home, quiz_id)
+        if not last and not (wanted & ({old.get("concept")} | set(old.get("concepts") or []))):
+            continue        # another concept's quiz today
+        seen.add(quiz_id)
+        if old.get("hash") == digest:
+            raise EttaError("E_STALE_QUIZ",
+                            "These are the same questions as an earlier quiz on %s." % title,
+                            "Write fresh questions: the review of that quiz showed the learner those answers.")
+        earlier.update(quizschema.question_fingerprints(
+            [q for q in old.get("questions") or [] if isinstance(q, dict)]))
     if not earlier:
         return
     mine = quizschema.question_fingerprints(questions)
     reused = [q["id"] for q, mark in zip(questions, mine) if mark in earlier]
     if reused:
         raise EttaError("E_STALE_QUIZ",
-                        "%s %s word for word from the last quiz on %s."
+                        "%s %s word for word from an earlier quiz on %s."
                         % (_names(reused), "repeats a question" if len(reused) == 1 else "repeat questions", title),
-                        "Write fresh questions in their place (new numbers or a new setting): the last "
-                        "review showed the learner those answers.")
+                        "Write fresh questions in their place (new numbers or a new setting): the "
+                        "review of that quiz showed the learner those answers.")
 
 
 def _phase_lookup(cur, concept):
@@ -1012,7 +1015,8 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
     Returns the schedule's quality.
     """
     row = store.row(state, cid)
-    # A second quiz on this concept the same day (or any retry) is what the daily limit counts.
+    # A second quiz on this concept the same day (or any retry) uses up the retry the plan
+    # offers today (RETRIES_OFFERED_PER_DAY); it never stops another quiz.
     repeat = quiz["kind"] == "retry" or row.get("last_attempt") == quiz["date"]
     # Completed by an earlier quiz (a row from before quizzes kept the date): the day
     # it was completed is not known, so none is made up.
@@ -1041,7 +1045,7 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
     earlier = [item for item in (row.get("recent") or []) if isinstance(item, dict)]
     row["recent"] = ([entry] + earlier)[:C.RECENT_QUIZZES_KEPT]
     if repeat:
-        # Counted on the row itself, so the daily limit never depends on how
+        # Counted on the row itself, so the retry offer never depends on how
         # many quizzes `recent` still remembers.
         row["retries"] = session.count_retry(row.get("retries"), quiz["date"])
     row["last_quiz"] = quiz["quiz_id"]
@@ -1206,10 +1210,11 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
 
 
 def _retry_available(state, row, cid, cleared, today):
-    """A short retry may follow: quizzed, not completed, and today's retry unused."""
+    """A short retry is offered: quizzed, not completed, and today's offered retry not yet
+    taken. An offer, not a limit: the learner may always quiz again."""
     if row["attempts"] <= 0 or cleared:
         return False
-    return session.retries_today(state, cid, today) < C.RETRIES_PER_DAY
+    return session.retries_today(state, cid, today) < C.RETRIES_OFFERED_PER_DAY
 
 
 def _gate_why(row, counted):

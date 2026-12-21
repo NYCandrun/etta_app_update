@@ -10,7 +10,7 @@ Contents: kinds · the quiz file · authoring rules · numbers, units and tolera
 |---|---|---|---|
 | `standard` | First quiz after a lesson, or a full re-quiz | 10 (8 to 12) | Mix below; at least one transfer question |
 | `review` | A concept due for review | 5 (4 to 6) | At least one transfer question |
-| `retry` | Same day, after a quiz that did not complete the concept and after you went through the misses | 4 (3 to 5) | Aimed at the misses; a concept not yet complete gets one more quiz a day after its first, of any kind |
+| `retry` | Same day, after a quiz that did not complete the concept and after you went through the misses | 4 (3 to 5) | Aimed at the misses; the plan offers one a day, and there is no daily limit if the learner wants to keep going |
 | `testout` | The learner says they already know a concept never quizzed | 8 (6 to 10); a capstone 10 | Pass at 80%; one a day per concept; a fail changes no mastery or schedule |
 | `check` | A placed concept, before something that builds on it | exactly 6 | At most 1 transfer question; ask without teaching |
 | `placement` | First run, or later after a skip | exactly 6 | One per probe concept, see `onboarding.md` |
@@ -71,7 +71,7 @@ These protect fairness. A learner marked wrong by a badly built question loses t
 - **Difficulty by band:** low 1 to 2, conceptual and definitional; mid 2 to 3, procedural and applied; high 3 to 5, analysis, proof and transfer.
 - **Type mix:** at least two types in a standard quiz.
 - **Aim at this learner:** if the brief has `mistakes`, include two or three questions probing those exact misunderstandings, worded differently.
-- **Fresh every time:** never reuse a question from the concept's last quiz or last test-out (the review revealed those answers); the engine rejects any such question with `E_STALE_QUIZ`, naming its id.
+- **Fresh every time:** never reuse a question from the concept's last quiz, its last test-out or any quiz on it earlier today (the review revealed those answers); the engine rejects any such question with `E_STALE_QUIZ`, naming its id.
 - **No answer-revealing hints** in prompts, and no unreasonable precision.
 - **Check your own key** as you write: work each question before you seal it. Act on the `warnings` that `quiz new` returns.
 
@@ -153,7 +153,7 @@ The record result carries `score`, `passed`, `review`, `mastery`, `gate`, `retry
 
 - `gate.cleared` true: the concept is complete (`gate.newly` if this quiz did it).
 - `gate.cleared` false: not complete yet, and `gate.why` says why in one sentence. A pass that does not complete is common and normal.
-- `retry.available` true: offer the short retry now (`retry.n` questions, including one fresh transfer question when `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. When `retry.available` is false, today's retry is used or not needed.
+- `retry.available` true: offer the short retry now (`retry.n` questions, including one fresh transfer question when `retry.needs_transfer`), or the review tomorrow. Never say there is nothing to do. When `retry.available` is false, today's offered retry is taken or not needed; another quiz is still allowed if the learner wants one, as often as they like. After a second miss on the same concept the same day (the next brief carries `plan.missed_twice_today`), suggest re-teaching it from a different angle, a break or another topic for a while, and leave the choice to them.
 
 Reference values for a first ten-question quiz with two transfer questions (mastery is shown to two places):
 
@@ -196,7 +196,7 @@ Both cover several concepts in one sheet, and the engine picks the concepts:
 3. `quiz new --kind mixed --file <sheet.json>`, with no concept. Then the usual protocol.
 4. The result has `concepts[]`, one entry per concept with its own score, mastery, gate, retry and schedule, and a `say` naming what held up and what needs another look. A concept's share of a mixed sheet is short, so on a share of three or more questions one slip still passes (scheduled as a "good" review, never an "easy" one), and `say` names the slip.
 
-Offer a mixed sheet when `session` shows `mixed_option` (the plan's minutes already assume it); if the learner prefers separate reviews, the sitting runs longer. Offer the milestone when `session.milestone.due` is true, as a monthly look back; it is not a test they can fail, and a slip just brings that concept back tomorrow.
+Offer a mixed sheet when `session` shows `mixed_option` (the plan's minutes already assume it); if the learner prefers separate reviews, the sitting runs longer. Offer the milestone when `session.milestone.due` is true, as a monthly look back; it is not a test they can fail, and a slip just brings that concept back tomorrow. Its minutes are `milestone.est_minutes`: with `counted: true` they are already in the plan's estimate; with `counted: false` they are not, so offer it as an extra with its minutes said, or for another sitting.
 
 ## Amending
 

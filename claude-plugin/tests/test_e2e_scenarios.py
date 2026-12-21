@@ -317,13 +317,16 @@ class NewLearner(Scenario):
         brief = tutor.call("brief", first, "--for", "retry")
         self.assertEqual((brief["plan"]["kind"], brief["plan"]["n_questions"]), ("retry", C.QUIZ_KINDS["retry"][0]))
         retried = tutor.sit(first, "retry", choice_quiz("Retry", C.QUIZ_KINDS["retry"][0], transfers=1))
-        # All fourteen answers: 12 right, transfer 2 of 3 -> 0.75 x 12/14 + 0.25 x 2/3 = 0.81, complete.
+        # All fourteen answers: 12 right, transfer 2 of 3, so mastery is 0.75 times 12/14 plus 0.25 times 2/3, about 0.81: complete.
         self.assertEqual((retried["mastery"]["after"], retried["mastery"]["status_after"]), (0.81, "completed"))
         self.assertIn("now complete", retried["say"])
         self.assertTrue(retried["unlocked"])
-        refused = tutor.fails("E_RETRY_LIMIT", "quiz", "new", first, "--kind", "retry",
-                              "--file", tutor.write(choice_quiz("Again", C.QUIZ_KINDS["retry"][0])))
-        self.assertIn("tomorrow", refused["fix"])
+        # No daily limit on quizzes (the owner's decision): a third quiz the same day is
+        # accepted, not refused. The learner changes their mind and it is discarded.
+        again = tutor.call("quiz", "new", first, "--kind", "retry",
+                           "--file", tutor.write(choice_quiz("Again", C.QUIZ_KINDS["retry"][0])))
+        self.assertEqual(again["kind"], "retry")
+        tutor.call("quiz", "discard")
         self.assertStanding(tutor)
 
         # Days 1-29: whatever the plan says, two new concepts a day at most. On day 3 the first

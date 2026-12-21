@@ -306,6 +306,40 @@ class HtmlTest(SmallCase):
         self.assertIn("No new concept today", notes[3])
         self.assertEqual(dashboard._plan_notes({"mode": "normal", "queue": [], "over_goal_by": 0}), [])
 
+    def test_plan_notes_give_the_true_reason_and_honour_the_weekly_new_topic_rule(self):
+        """The page says why the plan runs over the goal from what the plan holds, and on a day
+        the weekly new-topic rule adds a concept it does not also say "no new concept today"."""
+        def notes(queue, **extra):
+            plan = {"mode": "normal", "queue": queue, "goal_minutes": 15, "over_goal_by": 11}
+            plan.update(extra)
+            return dashboard._plan_notes(plan)
+        self.assertIn("so that a short daily goal still has room for something new",
+                      notes([{"kind": "review"}, {"kind": "new"}])[0])
+        self.assertIn("so that the lesson already begun is finished",
+                      notes([{"kind": "review"}, {"kind": "continue"}])[0])
+        self.assertIn("so that reviews which have waited are not left waiting longer",
+                      notes([{"kind": "review"}, {"kind": "review"}])[0])
+        weekly = notes([{"kind": "review"}, {"kind": "new"}], consolidate=True, weekly_new="alg_028")
+        self.assertEqual(len(weekly), 2)
+        self.assertIn("One new concept today", weekly[1])
+        self.assertNotIn("No new concept today", " ".join(weekly))
+
+    def test_a_check_names_what_it_comes_before_once(self):
+        """The engine's `why` for a check already says what it comes before; the page does not repeat it."""
+        view = {"titles": {"alg_004": "Four"}}
+        item = {"kind": "check", "id": "alg_002", "for": "alg_004",
+                "why": "placed, not yet checked; a quick check before Four"}
+        self.assertEqual(dashboard._plan_why(item, view), "placed, not yet checked; a quick check before Four")
+        self.assertEqual(dashboard._plan_why(dict(item, why=""), view), "a quick check before Four")
+
+    def test_plan_sentence_counts_the_reviews_left_for_later(self):
+        plan = {"mode": "normal", "queue": [{"kind": "review"}], "n_review": 1, "n_new": 0,
+                "estimated_minutes": 6}
+        self.assertIn("2 more reviews are due and will follow in later sessions.",
+                      dashboard._plan_sentence(dict(plan, n_due_total=3)))
+        self.assertIn("1 more review is due and will follow in later sessions.",
+                      dashboard._plan_sentence(dict(plan, n_due_total=2)))
+
     def test_plan_words_for_every_item_kind(self):
         for kind in ("review", "relearn", "check", "continue", "new"):
             self.assertTrue(dashboard.PLAN_KIND_WORDS[kind][0].isupper(), kind)

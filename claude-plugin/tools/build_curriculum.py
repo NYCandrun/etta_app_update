@@ -121,7 +121,7 @@ def _pick(record, fields, where, optional=(), dropped=None):
 
 
 def convert_domain(source, where, dropped=None):
-    """One source domain record -> the record written to <domain>.json. Modules and
+    """Turn one source domain record into the record written to <domain>.json. Modules and
     concepts keep the order of the file."""
     if dropped is None:
         dropped = set()

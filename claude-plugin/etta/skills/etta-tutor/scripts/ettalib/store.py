@@ -1220,6 +1220,22 @@ def save_quiz_record(home, record):
     return [rel]
 
 
+def quiz_ids_on(home, day):
+    """Ids of the recorded quizzes whose ids carry the local day `day` (a date), in order."""
+    stamp = day.strftime("%Y%m%d")
+    folder = os.path.join(home, QUIZZES_DIR, "%s-%s" % (stamp[:4], stamp[4:6]))
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        quiz_id = name[:-len(".json")]
+        if name.endswith(".json") and quiz_id.startswith("q-%s-" % stamp) and _QUIZ_ID.match(quiz_id):
+            out.append(quiz_id)
+    return out
+
+
 def load_quiz_record(home, quiz_id):
     record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
     if not isinstance(record, dict):

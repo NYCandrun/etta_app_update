@@ -338,9 +338,9 @@ class Journey(unittest.TestCase):
         self.used = set()            # commands that have succeeded
         self.flags = set()           # flags that have been part of a successful command
         self.grants = []             # every XP grant the engine reported: (reason, local date)
-        self.sat = {}                # concept id -> quizzes recorded on it
-        self.expected = {}           # concept id -> the row this test expects (schedule, window)
-        self.before = {}             # quiz id -> what `amend` needs to work the quiz out again
+        self.sat = {}                # by concept id: quizzes recorded on it
+        self.expected = {}           # by concept id: the row this test expects (schedule, window)
+        self.before = {}             # by quiz id: what `amend` needs to work the quiz out again
         self.quiz_open = False       # whether a quiz should be in progress
         self.streak = (0, 0, None)   # (current, longest, last active day) as the spec's rule gives
 
@@ -1333,7 +1333,7 @@ class Journey(unittest.TestCase):
                    ("target", "astrophysics", "astrophysics")]
         for key, value, stored in changes:
             if key in ("name", "goal"):
-                # the learner's own words: never on the command line (L5), only from a file
+                # the learner's own words: never on the command line, only from a file
                 self.fails("E_USAGE", "set", key, value)
                 reply = self.etta("set", key, "--file", self.write(key + ".txt", value))
             else:

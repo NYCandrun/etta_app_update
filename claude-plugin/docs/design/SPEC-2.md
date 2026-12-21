@@ -2,11 +2,15 @@
 
 > **Note (final integration).** The `exact` engine profile and both desktop-app imports
 > (`import-astrolabe`, `import-etta`, the import map) were removed: the two desktop apps were
-> prototypes with no users. The sections that described them are struck through below. The engine
-> once called `etta2` is now simply "the engine"; a record that still carries
-> `settings.engine_profile` loads and the field is ignored. The rule that concept and project ids never
+> prototypes with no users. The sections that described them are struck through below. There is
+> now one engine, called simply "the engine" (its old profile name survives only inside a few
+> function and constant names, such as `update_etta2` and `W_ACCURACY_ETTA2`, which are kept); a
+> record that still carries `settings.engine_profile` loads and the field is ignored. The rule that concept and project ids never
 > change subject or meaning stays (`TESTS/fixtures/legacy_ids.json`). Decisions taken at final
-> integration are marked "(final)".
+> integration are marked "(final)". Notes marked "after the pace study" come from a simulation
+> study of how fast learners of different abilities progress: 300 simulated days on the real
+> curriculum, at each daily goal, studying every day or four days a week, run to choose how the
+> plan holds new material back for weak concepts and how it offers something new each week.
 
 Part 1 (`SPEC.md`) produced a working engine. This part closes the gaps found by
 (a) the scope audit of both apps (`audits/scope-audit.md`), (b) the build agents' own
@@ -34,7 +38,7 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
     docs/design/...                        specs, research, audits
 ```
 That is where everything ends up. **While part 2 is being built the files stay where part 1 put
-them**, and the lead moves them at packaging time:
+them**, and they are moved at packaging time:
 `SKILL` = `/home/user/etta_app_update/claude-plugin/etta/skills/etta-tutor`, `TESTS` = `/home/user/etta_app_update/claude-plugin/tests`,
 `TOOLS` = `/home/user/etta_app_update/claude-plugin/tools`, docs in `/home/user/etta_app_update/claude-plugin/docs/design`,
 plugin wrapper (commands, agents, README, manifest) already in `/home/user/etta_app_update/claude-plugin/etta`.
@@ -44,8 +48,8 @@ To make the move a one-line change, every test finds the skill through one helpe
 else in the tests or tools spells out a repository path.
 
 Rules from part 1 still hold: Python 3.8 syntax, standard library only, no network, never
-write inside the skill folder at runtime, every number in `constants.py` (the lead has
-already added the constants named below - import them, do not re-declare), every actionable
+write inside the skill folder at runtime, every number in `constants.py` (the constants named
+below are already there: import them, do not re-declare them), every actionable
 failure is an `EttaError(code, message, fix)`, learner text never travels in argv, tests never
 use the real clock. Each agent edits only the files it owns plus its own tests; everyone
 keeps the whole suite green for the files they own and reports anything they could not do.
@@ -109,9 +113,9 @@ order by `position`.
 
 ## 2. Engine
 
-### 2.1 Mastery ~~(etta2 only; `exact` is untouched)~~
+### 2.1 Mastery ~~(the default profile only; `exact` is untouched)~~
 The app's "consistency" term is `1 - 4p(1-p)`, a function of accuracy alone; it made a clean
-8/10 score 0.74 and left a passing learner locked out for days. etta2 now uses
+8/10 score 0.74 and left a passing learner locked out for days. The engine now uses
 ```
 mastery = W_ACCURACY_ETTA2 * accuracy + W_TRANSFER_ETTA2 * transfer_accuracy      (0.75 / 0.25)
 ```
@@ -119,10 +123,10 @@ over the last `WINDOW` answers; `transfer_accuracy` falls back to `accuracy` whe
 fewer than `MIN_TRANSFER_ROWS` transfer answers; the result is capped at `MIN_EVIDENCE_CAP` while the
 window holds fewer than `MIN_EVIDENCE_ROWS` answers; round to `MASTERY_DECIMALS` places before any
 comparison with `GATE` (so 9/10 with one transfer miss is exactly 0.8 and clears).
-Reference ladder the tests must assert (first standard quiz, two transfer questions):
-10/10 -> 1.0; 9/10 -> 0.925, or 0.8 if the miss was a transfer question; 8/10 -> 0.85, or 0.725 with one
-transfer miss; 7/10 -> 0.775; then a perfect 4-question retry (with one fresh transfer question when a
-transfer question was missed) lifts 0.725 -> about 0.81 and 0.775 -> about 0.84.
+Reference ladder the tests must assert (first standard quiz, two transfer questions): 10 of 10 gives
+1.0; 9 of 10 gives 0.925, or 0.8 if the miss was a transfer question; 8 of 10 gives 0.85, or 0.725 with
+one transfer miss; 7 of 10 gives 0.775. A perfect 4-question retry after that (with one fresh transfer
+question when a transfer question was missed) lifts 0.725 to about 0.81 and 0.775 to about 0.84.
 Sitting-level consistency is still visible to the tutor: each row keeps `recent`, the last
 `RECENT_QUIZZES_KEPT` quizzes as `{"date","kind","percent"}`, newest first.
 
@@ -135,11 +139,34 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   "hard": the ease still drops and the interval grows the ordinary way.
 - Same-day guard unchanged. `update_etta2` also returns nothing new; `quizflow` maintains `recent`
   and `completed_on` (first date the concept is completed with attempts > 0).
-- Retry limit: at most `RETRIES_PER_DAY` retry quizzes per concept per local day (`E_RETRY_LIMIT`,
-  fix: "come back tomorrow for the short review"). (final) The row keeps `"retries": {"date","n"}`,
-  maintained by the quiz flow (restored on amend); it decides the limit, since `recent` keeps only the
-  newest quizzes. (final) The limit covers any second graded quiz on the same local day on a concept
-  that is not complete, whatever its kind; `retries` counts every same-day repeat.
+- ~~Retry limit: at most `RETRIES_PER_DAY` retry quizzes per concept per local day (`E_RETRY_LIMIT`,
+  fix: "come back tomorrow for the short review").~~ (final) The row keeps `"retries": {"date","n"}`,
+  maintained by the quiz flow (restored on amend), since `recent` keeps only the newest quizzes;
+  `retries` counts every same-day repeat. ~~The limit covers any second graded quiz on the same local
+  day on a concept that is not complete, whatever its kind.~~
+- (owner's decision, after the pace study) No daily limit on quizzes. Telling a learner who wants to
+  keep going to stop is bad teaching, so a learner may try again as often as they like.
+  `E_RETRY_LIMIT` and `RETRIES_PER_DAY` are gone, and so is every refusal of a quiz for being one too
+  many today. The plan still offers `RETRIES_OFFERED_PER_DAY` (1) short retry a day (`retry.available`,
+  `next_up`, `resume`), read from `retries`; it is an offer, not a limit. What protects the record
+  stays:
+  - every quiz needs fresh questions (`E_STALE_QUIZ`). The guard now also refuses questions from any
+    quiz on the concept recorded on the learner's local today, not only from the last quiz and the last
+    test-out, since a learner may take several in a day (`store.quiz_ids_on` lists that day's quiz
+    records). On a later day only the last quiz counts, as before;
+  - the same-day guard: a second quiz on one day never pushes the review out, a second pass that day
+    does not add to the pass streak, and a concept completed on a same-day retry still comes back the
+    next day;
+  - the one-a-day limit on test-outs (`E_TESTOUT_LIMIT`), which protects the credit for whole stretches
+    of the curriculum from guessing.
+
+  Advice in place of a lock: when a concept's two newest quizzes were both missed on the learner's
+  local today, its brief (for a lesson, an explanation, a quiz, a review or a retry) carries
+  `plan.missed_twice_today` and a note. The note says that a third miss in a row usually means the
+  explanation is not landing, tells the tutor to suggest re-teaching from a different angle (the next
+  rung of the explanation ladder), a break, or switching to another topic for a while, and leaves the
+  choice to the learner: another quiz now is allowed, with fresh questions. A milestone does not count
+  as a miss, and a mixed-sheet share counts by its own `passed` mark.
 - (final) Same-day streak: a second pass on the same day does not add to the pass streak
   (`streak = max(1, old)`), so cramming cannot earn an "easy" later.
 - (final) Early review: a review taken before its due date grows from the part of the interval that
@@ -161,7 +188,13 @@ Minutes: review `REVIEW_MINUTES`; review with `refresh` true (last quiz on it wa
 `RELEARN_MINUTES`; new concept `NEW_MINUTES`; `continue` with the lesson already done `QUIZ_MINUTES`.
 
 Due items sort by (aged first, blocking first, effective mastery ascending, canonical position),
-where aged = overdue by `AGED_REVIEW_DAYS` or more.
+where aged = overdue by `AGED_REVIEW_DAYS` or more. (final, after the pace study) Overdue reviews are
+served in order of how long they have waited. Urgent items (aged, or already due at the last sitting)
+come first, ordered among themselves by days waited, longest first: days since the review date, or,
+for a quizzed concept with no review date, days since its last good quiz. Ties fall back to the rest
+of the key (holding back unstarted work, then the most faded, then course position). Reviews that are
+not urgent keep the old order. Why: ordered by mastery alone, a completed concept could wait behind
+concepts under the gate that come back every day (one simulated run had a 9-sitting wait).
 
 ```
 goal = minutes or settings.daily_goal_minutes ; half = goal // 2
@@ -178,6 +211,19 @@ at least 300 days on the real curriculum: (a) no due review waits more than two 
 the 80% learner) after first becoming due; (b) a sitting with anything due always serves at least one
 review; (c) the always-right learner finishes the whole curriculum; (d) estimated minutes never exceed
 goal + NEW_MINUTES; (e) nothing the learner has started ever shows as locked.
+(final, after the pace study) The simulation records a mixed-sheet share the way the quiz flow does,
+with its `passed` mark (`sm2.share_passed`), so a share passed with one slip is not mistaken for a
+miss. Re-measured on the final engine with the test's own `simulate` (one run per configuration), the
+always-right learner finishes all 550 concepts in 365 days at 60 minutes every day, 660 at 30 every
+day, 1074 at 15 every day, 1426 at 30 minutes four days a week and 2707 at 15 four days a week, the
+same as before the weekly rule, the new review order and the milestone pricing. The 80%-right learner,
+who never forgets between sittings, completes in 300 days: 71 concepts at 15 minutes every day, 48 at
+15 four days a week, 115 at 30 every day, 67 at 30 four days a week, 149 at 45 every day, 75 at 45
+four days a week, 173 at 60 every day and 85 at 60 four days a week. onboarding.md quotes the
+always-right figures and three of the 80%-right ones. Its range for real learners ("roughly 5 to 80
+concepts in the first 300 days at 30 minutes") comes from the pace study's learners who improve
+gradually or struggle and who forget between sittings; re-run on the final engine they completed 4 to
+79 concepts across runs (5.3 to 76 on average per configuration), so the range stands.
 
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in
@@ -188,6 +234,20 @@ for the rest (shortest route to the target first, everything else afterwards).
 `"kind": "review"|"relearn"|"continue"|"new"` and reviews `"refresh": bool`;
 `"mixed_option": {"concepts":[ids],"est_minutes":n}` when `MIXED_MIN_DUE` or more plain reviews were
 selected (see 3.4); `"milestone": {"due": true, "last": date|null}` when a monthly milestone review is due.
+(final, after the pace study) The milestone is priced: `"milestone"` also carries `"est_minutes"`
+(`MILESTONE_MINUTES_PER_CONCEPT` per concept it would cover) and `"counted"`. It is counted in
+`estimated_minutes` when the total stays within goal + `NEW_MINUTES`; nothing in the queue gives way
+for it. When it does not fit, `counted` is false: the tutor offers it as an extra, with its minutes
+said, or for a later sitting, and it stays due. The simulation's learner still does not take it. A
+probe learner who takes it whenever it is counted breaks the promise that no review waits more than
+two sittings (property (a) above) for the always-right learner at 15 minutes four days a week (a wait
+of 3), and the 80% learner completes fewer concepts in 300 days in
+7 of 8 daily and four-days-a-week configurations (7 to 22% fewer, one seed each). Part of that loss
+comes from the slip rule: a slip on a two-question share brings a completed concept back the next day
+with its interval reset to 1; with a slip changing the ease only, that learner completed more concepts
+in every configuration, though still fewer than without milestones in 6 of 8. Taking the
+milestone in place of a new concept slows the always-right learner at 15 and 30 minutes by up to a
+tenth. These are for the owner to decide.
 Modes: `first_run`, `normal`, `catch_up`, `all_caught_up`, `maintenance` (everything completed, reviews
 due - sized by the rules above), `finished` (everything completed, nothing due).
 `build(..., domain=D)` / `next_up(..., domain=D)`: restrict NEW candidates to subject D (reviews unchanged).
@@ -219,9 +279,32 @@ comfortably is consolidated; the throttle exists for genuinely weak ones. Counti
 `EXPERT_MASTERY` (as shipped) throttled a learner who answers 90% right, settling near 0.875, on half or
 more of their sittings though they passed their reviews, and left 10 to 47% of the goal unused. A
 300-day simulation study on the real curriculum chose this rule over counting only mastery < `BAND_LOW`
-and over no throttle: those two broke property (a) at 15 and 30 minutes, with waits of 4 to 9 sittings,
-while this rule keeps (a) to (e) in every configuration and gives daily and stronger learners 1.1 to
+and over no throttle: those two broke the two-sitting promise (property (a)) at 15 and 30 minutes,
+with waits of 4 to 9 sittings, while this rule keeps all five properties in every configuration and gives daily and stronger learners 1.1 to
 1.4 times the concepts.
+
+(final, the owner's decision after the pace study) Something new every week: while the consolidation
+throttle holds new material back (never in catch-up) and no lesson is begun, the plan keeps one new
+concept (`"weekly_new": id`, in the slot a begun lesson would have; its `why` says why it was added)
+when (1) no lesson was started or finished in the last `WEEKLY_NEW_AFTER_DAYS` days; (2) the recent
+quizzes mostly pass: at least `WEEKLY_NEW_PASS_SHARE` of at least `WEEKLY_NEW_MIN_QUIZZES` quizzes,
+reading each concept's `recent` (the newest `RECENT_QUIZZES_KEPT`) for those of the last
+`WEEKLY_NEW_AFTER_DAYS` days, of kinds standard, review, mixed, retry and check (a mixed share by its
+`passed`); (3) every urgent review fits beside it, with its check when it needs one, within goal +
+`NEW_MINUTES`, and a check is still allowed today when it needs one. The new concept still needs
+mastery `GATE` like any other. Why: learners who improve gradually saw a new concept in only 11 to 17%
+of sittings, because a concept just met comes back daily until it reaches the gate; the rule gives
+learners on 15 minutes a day about 13 to 18% more concepts in 300 days and shortens the longest wait for
+something new by a few days, with no change to what counts as held. What it costs: some due reviews
+that have not yet waited move to the next sitting, and the pass test reads all the learner's work: the
+weak concepts that hold new material back were passing only about half the time when it fired.
+So the `why` of the new item ends "added although weaker topics are still settling: nothing new for
+7 days, and most recent quizzes across all topics are passing", and the instructions have the tutor
+tell the learner just that: a week has passed with nothing new and most of their recent quizzes pass,
+so one new topic comes in; the topics still settling stay in their reviews; and the new one must be
+mastered like any other. Milestones, placement and test-outs do not count toward the pass test. In
+the shipped simulation the rule fires for the 80%-right learner on 13 of 300 sittings at 15 minutes
+every day, 17 of 172 at 30 minutes four days a week and 9 of 300 at 30 minutes every day.
 
 (final) Catch-up: `catch_up = n_due > 0 and ((days_away >= CATCHUP_AWAY_DAYS and due minutes > half)
 or due minutes > goal + half)`. Time away alone is no backlog: a learner keeping a weekly rhythm with a
@@ -281,8 +364,8 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   must have 2 to 4 questions (milestone: 1 to 3).
 - `record`, per concept in the sheet: push its answers to its window, recompute mastery, save mistakes.
   mixed: schedule with `update_etta2` on that concept's own n_correct/n_total; review XP rules apply.
-  milestone: all right -> ease + `MILESTONE_EASE_UP` (capped), due unchanged; anything wrong ->
-  ease - `MILESTONE_EASE_DOWN` (floored) and due = tomorrow; `attempts` unchanged; one award of
+  milestone: all right raises the ease by `MILESTONE_EASE_UP` (capped) and leaves the due date alone;
+  anything wrong lowers the ease by `MILESTONE_EASE_DOWN` (floored) and sets the due date to tomorrow; `attempts` unchanged; one award of
   `MILESTONE_XP`; `state["milestones"] = {"last": date, "count": n}`.
   (final) A mixed share passes with one slip on 3 or more questions, and a milestone slip resets the
   interval to `INTERVAL_MIN` (both in 2.2). A milestone needs `MILESTONE_MIN_COMPLETED` concepts
@@ -461,3 +544,15 @@ checked against `constants.py` by a test). Then add, briefly and in the right pl
     concept, as a quick measurement, not a lesson; act on the result; the learner may skip it (the
     concept stays placed and the next sitting offers it again).
 19. Study minutes are estimates: say "about".
+20. (final) The weekly new-topic rule: what it is (engine.md, "the daily plan") and what the tutor says
+    when a new topic comes in this way (SKILL.md, the `weekly_new` field).
+21. (final) No daily limit on quizzes: nothing in the instructions refuses or discourages another
+    quiz for being one too many. After a second miss on a concept the same day, the tutor suggests
+    re-teaching from another angle, a break or another topic, and the learner chooses (SKILL.md,
+    teaching.md, quizzes.md, engine.md). A test checks that the old refusal is gone.
+22. (final) The plan's minutes: overdue reviews are served longest-waiting first, and the monthly
+    milestone carries its own minutes, counted in the plan's estimate only when it fits; otherwise the
+    tutor offers it as an extra with its minutes said, or for another sitting.
+23. (final) Onboarding's timescales (onboarding.md, step 3) are the re-measured ones in 2.3, with the
+    advice "If you can, study more days rather than longer. If four days a week is what fits, make it
+    at least 30 minutes."

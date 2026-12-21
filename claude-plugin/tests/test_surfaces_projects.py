@@ -169,7 +169,8 @@ class RecordCase(SmallHomeCase):
 @needs_gamify
 class RecordTest(RecordCase):
     def test_end_to_end_fail_then_pass(self):
-        """locked -> available -> brief -> a failed attempt -> a pass that pays XP exactly once."""
+        """A project goes from locked to available, then its brief, a failed attempt, and a pass
+        that pays XP exactly once."""
         engine_before = self.engine_fields()
         xp_before = self.state["xp"]["total"]
         projects.brief(self.home, self.state, self.cur, PID, NOW)

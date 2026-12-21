@@ -17,7 +17,7 @@ QUALITIES = ("failed", "hard", "good", "easy")
 
 
 def grow(interval, ease):
-    """The next interval after a successful review: 1 -> 6 days, then x ease."""
+    """The next interval after a successful review: from 1 day to 6, then times the ease."""
     if interval <= 1:
         days = C.FIRST_GROWTH_DAYS
     else:

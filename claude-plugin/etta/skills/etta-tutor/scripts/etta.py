@@ -437,7 +437,7 @@ def zone_data():
 def cmd_set(call):
     args = call.args
     if args.key in ("name", "goal") and args.value is not None:
-        # Learner-typed text never goes on the command line (L5).
+        # Learner-typed text never goes on the command line: a shell mangles maths and quotes.
         raise usage_error("set %s takes its text from a file, never the command line" % args.key,
                           "Write the learner's words to a file, then: set %s --file <file>." % args.key)
     if (args.value is None) == (args.file is None):

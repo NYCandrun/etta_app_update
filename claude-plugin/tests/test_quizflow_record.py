@@ -137,7 +137,7 @@ class PerfectStandardQuiz(QuizCase):
     def test_review_lists_every_question_without_the_key(self):
         review = self.reply["review"]
         self.assertEqual([entry["id"] for entry in review], ["q%d" % n for n in range(1, 11)])
-        # Review ENG-12: a question the key marked right is listed by id and verdict only.
+        # A question the key marked right is listed by id and verdict only, to keep the reply short.
         self.assertEqual(review[0], {"id": "q1", "verdict": "correct"})
         self.assertEqual(review[7], {"id": "q8", "prompt": "A explain 8", "verdict": "correct",
                                      "your_answer": "my reasoning for q8"})
@@ -324,7 +324,7 @@ class Mistakes(QuizCase):
 
     def test_answered_mistakes_come_before_blanks_and_the_list_is_capped(self):
         # q1 and q9 show the same diagnosed misconception: one entry, counted twice, with
-        # the transfer miss as its example (review ENG-4 of the tutor run).
+        # the transfer miss as its example.
         reply = self.sit(wrong=("q1", "q9"), blank=("q2",))
         mistakes = self.row()["mistakes"]
         self.assertEqual([m["q"] for m in mistakes], ["A apply 9", "A choose 2"])
@@ -714,7 +714,7 @@ class TestOut(QuizCase):
         self.assertEqual(reply["say"], "5 of 8 - not enough to test out of Solving One-Variable Linear "
                                        "Equations (80% needed). Nothing has changed: it stays where it "
                                        "was in the course.")
-        # What the test-out showed is kept (review ENG-10 of the tutor run): the diagnosed
+        # What the test-out showed is kept: the diagnosed
         # mistakes, the day's count and the quiz's id. Nothing about where it stands changes.
         self.assertEqual(set(self.state["concepts"]), {self.TARGET})
         row = self.row(self.TARGET)
@@ -734,7 +734,8 @@ class TestOut(QuizCase):
         self.assertDirtyExists(reply)
         self.assertIn("Incorrect", self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]))
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
-        # Another attempt is allowed, but not the same day (review QZ-4), and not with these questions.
+        # Another attempt is allowed, but not the same day (one test-out per concept a day), and not
+        # with these questions.
         error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.TARGET, kind="testout",
                                       quiz=choice_quiz("U", 8, 2))
         self.assertIn("tomorrow", error.fix)

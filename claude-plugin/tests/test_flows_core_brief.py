@@ -345,7 +345,7 @@ class PlanTests(LearnerWithHistory):
         self.assertEqual(plan["notes"], [
             "Re-test the listed mistakes with fresh numbers.",
             "Aim the 'below' questions at the shaky prerequisites.",
-            "Write new questions: questions from the last quiz are rejected.",
+            "Write new questions: questions from the last quiz, or from any quiz on it today, are rejected.",
         ])
 
     def test_review_plan_relearns_when_mastery_is_low(self):
@@ -397,10 +397,44 @@ class PlanTests(LearnerWithHistory):
         self.set_row(TARGET, mistakes=mistakes)
         self.assertEqual(self.build("retry", home=None)["plan"]["mix"], {"targeted": 4})
 
-    def test_retry_once_today_is_used_says_so(self):
+    # The owner removed the daily limit on quizzes. This test used to assert that the brief
+    # said a second retry would be refused; now nothing is refused, and two misses in a row
+    # on one day bring advice instead (the tests below).
+    def test_a_retry_taken_today_brings_no_refusal(self):
         self.set_row(TARGET, recent=[{"date": TODAY.isoformat(), "kind": "retry", "percent": 50}] + RECENT)
-        notes = self.build("retry")["plan"]["notes"]
-        self.assertTrue(any("E_RETRY_LIMIT" in note for note in notes))
+        plan = self.build("retry")["plan"]
+        self.assertFalse(any("refuse" in note for note in plan["notes"]), plan["notes"])
+        self.assertNotIn("missed_twice_today", plan, "one miss today, the other on an earlier day")
+
+    def test_two_misses_today_bring_advice_not_a_lock(self):
+        today = TODAY.isoformat()
+        self.set_row(TARGET, recent=[{"date": today, "kind": "retry", "percent": 50},
+                                     {"date": today, "kind": "standard", "percent": 60}] + RECENT[:1])
+        for purpose in ("retry", "review", "quiz", "lesson", "explain"):
+            plan = self.build(purpose)["plan"]
+            self.assertIs(plan.get("missed_twice_today"), True, purpose)
+            self.assertIn(brief.MISSED_TWICE_NOTE, plan["notes"], purpose)
+        for words in ("different angle", "a break", "something else", "Leave the choice to the learner"):
+            self.assertIn(words, brief.MISSED_TWICE_NOTE)
+
+    def test_no_advice_unless_both_misses_were_today(self):
+        today, yesterday = TODAY.isoformat(), days_from_today(-1)
+        for recent in ([{"date": today, "kind": "retry", "percent": 100},
+                        {"date": today, "kind": "standard", "percent": 60}],       # a pass in between
+                       [{"date": today, "kind": "retry", "percent": 50},
+                        {"date": yesterday, "kind": "standard", "percent": 60}],   # one yesterday
+                       [{"date": today, "kind": "mixed", "percent": 67, "passed": True},
+                        {"date": today, "kind": "standard", "percent": 60}],       # a share passed with a slip
+                       [{"date": today, "kind": "milestone", "percent": 50},
+                        {"date": today, "kind": "standard", "percent": 60}],       # a look back, not a test
+                       [{"date": today, "kind": "standard", "percent": 60}]):
+            self.set_row(TARGET, recent=recent)
+            plan = self.build("retry")["plan"]
+            self.assertNotIn("missed_twice_today", plan, recent)
+            self.assertNotIn(brief.MISSED_TWICE_NOTE, plan["notes"], recent)
+        self.set_row(TARGET, recent=[{"date": today, "kind": "mixed", "percent": 67, "passed": False},
+                                     {"date": today, "kind": "standard", "percent": 60}])
+        self.assertIs(self.build("review")["plan"].get("missed_twice_today"), True)
 
     def test_retry_on_a_completed_concept_says_none_is_needed(self):
         self.set_row(TARGET, mastery=0.9, streak=1)
@@ -620,7 +654,7 @@ class FreshLearnerTests(HomeCase):
         state = self.new_state()
         seeded(state, "alg_001")
         learner = brief.build(state, self.cur, "alg_001", "quiz", TODAY)["learner"]
-        # a placed concept never comes due, so no review date is shown (L4)
+        # a placed concept never comes due, so no review date is shown
         self.assertEqual(learner, {"status": "completed", "unverified": True,
                                    "mastery": round(C.SEED_MASTERY, 2), "band": "high", "attempts": 0})
 

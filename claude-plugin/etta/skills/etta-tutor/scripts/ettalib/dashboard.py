@@ -838,7 +838,9 @@ def _html_plan(view):
 def _plan_why(item, view):
     why = _text(item.get("why"))
     if item.get("kind") == "check" and item.get("for") in view["titles"]:
-        why = "; ".join(part for part in (why, "a quick check before %s" % view["titles"][item["for"]]) if part)
+        before = "a quick check before %s" % view["titles"][item["for"]]
+        if before not in why:   # the engine's own `why` usually says it already
+            why = "; ".join(part for part in (why, before) if part)
     return why
 
 
@@ -861,8 +863,9 @@ def _plan_sentence(plan):
     elif mode in ("finished", "maintenance"):
         text = "Every concept is completed; these reviews keep it fresh. " + text
     elif plan["n_due_total"] > plan["n_review"]:
-        text += " %s more are due and will follow in later sessions." % _count(
-            plan["n_due_total"] - plan["n_review"], "review")
+        later = plan["n_due_total"] - plan["n_review"]
+        text += " %d more %s due and will follow in later sessions." % (
+            later, "review is" if later == 1 else "reviews are")
     return text
 
 
@@ -871,17 +874,31 @@ def _plan_notes(plan):
     notes = []
     over = _whole(plan.get("over_goal_by"))
     if over > 0 and plan["queue"]:
-        notes.append("That is about %d minutes over your daily goal of %d, so that reviews which "
-                     "have waited are not left waiting longer." % (over, _whole(plan.get("goal_minutes"))))
+        notes.append("That is about %d minutes over your daily goal of %d, %s."
+                     % (over, _whole(plan.get("goal_minutes")), _over_goal_reason(plan["queue"])))
     mixed = _as_dict(plan.get("mixed_option"))
     if isinstance(mixed.get("concepts"), list) and len(mixed["concepts"]) > 1:
         notes.append("%d of the reviews can be taken together as one mixed sheet (about %d min)."
                      % (len(mixed["concepts"]), _whole(mixed.get("est_minutes"))))
     if _as_dict(plan.get("milestone")).get("due"):
         notes.append("The monthly milestone review is due: a short look back across what you have completed.")
-    if plan.get("consolidate"):
+    if plan.get("consolidate") and plan.get("weekly_new"):
+        notes.append("One new concept today although some recent ones are still settling: nothing new "
+                     "has been started for a week and most of your recent quizzes are passing. The ones "
+                     "still settling keep their reviews.")
+    elif plan.get("consolidate"):
         notes.append("No new concept today: the recent ones need to settle first.")
     return notes
+
+
+def _over_goal_reason(queue):
+    """Why a plan may run over the goal, from what it holds (references/engine.md, the daily plan)."""
+    kinds = set(_as_dict(item).get("kind") for item in queue)
+    if "continue" in kinds:
+        return "so that the lesson already begun is finished"
+    if "new" in kinds:
+        return "so that a short daily goal still has room for something new"
+    return "so that reviews which have waited are not left waiting longer"
 
 
 def _html_path(view):

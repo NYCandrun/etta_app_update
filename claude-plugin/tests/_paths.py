@@ -32,6 +32,7 @@ SCRIPTS_DIR = _setting("SCRIPTS_DIR", os.path.join(SKILL_DIR, "scripts"))
 DATA_DIR = _setting("DATA_DIR", os.path.join(SKILL_DIR, "data"))
 TOOLS_DIR = _setting("TOOLS_DIR", os.path.join(_BASE, "tools"))
 CURRICULUM_SRC_DIR = _setting("CURRICULUM_SRC_DIR", os.path.join(TOOLS_DIR, "curriculum_src"))
+DESIGN_DIR = _setting("DESIGN_DIR", os.path.join(_BASE, "docs", "design"))   # design documents, not shipped
 FIXTURES_DIR = os.path.join(_HERE, "fixtures")
 # {"concepts": {id: subject}, "projects": {id: subject}}: every id the curriculum has ever
 # shipped. Learner records are keyed by these ids, so none may disappear or change subject.

@@ -463,7 +463,7 @@ class WarningTests(Base):
 
 
 class FormQuestionWarningTests(Base):
-    """Review QZ-2: a fill-in is compared by value, so one that asks for a form is flagged."""
+    """A fill-in is compared by value, so one that asks for a form is flagged."""
 
     def test_a_fill_in_that_asks_for_a_form_warns(self):
         for prompt in ("Simplify sqrt(50) to simplest radical form.", "Write 6/16 in lowest terms.",

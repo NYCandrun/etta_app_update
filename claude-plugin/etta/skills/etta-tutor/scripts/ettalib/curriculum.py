@@ -261,10 +261,10 @@ class Curriculum:
     def __init__(self, data_dir=None):
         self.data_dir = data_dir or DATA_DIR
         self.files_read = []     # every data file opened so far, in order
-        self._domain_data = {}   # domain -> parsed <domain>.json
-        self._records = {}       # concept or project id -> its full authored record
-        self._ancestors = {}     # concept id -> list, filled on demand
-        self._closures = {}      # domain -> set, filled on demand
+        self._domain_data = {}   # by domain: its parsed <domain>.json
+        self._records = {}       # by concept or project id: its full authored record
+        self._ancestors = {}     # by concept id: its ancestors, filled on demand
+        self._closures = {}      # by domain: its closure, filled on demand
         self._index = self._read(INDEX_FILE)
         try:
             # what the data says it is (doctor compares it with constants)

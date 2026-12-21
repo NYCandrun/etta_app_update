@@ -127,7 +127,8 @@ class CommandsAndFlags(unittest.TestCase):
                     self.assertNotIn("--now", span, "%s shows --now (tests only): %s" % (rel, span))
 
     def test_learner_words_for_name_and_goal_go_in_a_file(self):
-        # L5: `set name Sam` is refused with E_USAGE; only `set name --file <file>` works.
+        # `set name Sam` is refused with E_USAGE (learner words travel in files); only
+        # `set name --file <file>` works.
         for rel, text in docs().items():
             for span in code_spans(text):
                 match = re.search(r"\bset (name|goal) (?!--file)\S", span)
@@ -158,7 +159,7 @@ class ErrorCodes(unittest.TestCase):
         # E_PENDING_CORRUPT, E_BAD_JUDGEMENT, E_STATE_UNRECOVERABLE, E_UNKNOWN_QUIZ).
         table = read(os.path.join(SKILL_DIR, "SKILL.md")).split("## When things go wrong", 1)[1]
         for code in ("E_BUSY", "E_ANSWERS_IN", "E_TESTOUT_LIMIT", "E_TESTOUT_TOO_FAR", "E_PENDING_CORRUPT",
-                     "E_BAD_JUDGEMENT", "E_STATE_UNRECOVERABLE", "E_UNKNOWN_QUIZ", "E_RETRY_LIMIT",
+                     "E_BAD_JUDGEMENT", "E_STATE_UNRECOVERABLE", "E_UNKNOWN_QUIZ",
                      "E_STALE_QUIZ", "E_USAGE", "E_LOCKED", "E_QUIZ_PENDING", "E_INTERNAL"):
             self.assertIn(code, self.ENGINE_CODES)
             self.assertRegex(table, r"\|[^\n]*`%s`[^\n]*\|" % code, "%s is not in SKILL.md's table" % code)
@@ -166,7 +167,8 @@ class ErrorCodes(unittest.TestCase):
 
 class FrontMatter(unittest.TestCase):
     def test_every_front_matter_is_plain_yaml(self):
-        # INST-5: commands/progress.md had an unquoted ": " in its description.
+        # commands/progress.md once had an unquoted ": " in its description, which a strict
+        # YAML reader refuses.
         self.assertEqual(_package_tool().frontmatter_problems(PLUGIN_DIR), [])
 
     def test_skill_description_limits(self):
@@ -186,25 +188,46 @@ class EngineNotes(unittest.TestCase):
         text = " ".join(read(os.path.join(SKILL_DIR, "references", "engine.md")).split())
         for phrase in (
                 "a share of %d or more questions passes with %d wrong answer"
-                % (C.MIXED_SHARE_MIN_QUESTIONS, C.MIXED_SHARE_SLIPS),        # ENG-4
-                "At most %d test-out per concept per local day" % C.TESTOUTS_PER_DAY,   # QZ-4
-                "At most %d check a day" % C.CHECKS_PER_SESSION,               # ENG-3 (tutor), L1
-                "the check comes alone",                                       # L1
+                % (C.MIXED_SHARE_MIN_QUESTIONS, C.MIXED_SHARE_SLIPS),        # a mixed share allows a slip
+                "At most %d test-out per concept per local day" % C.TESTOUTS_PER_DAY,   # test-out limit
+                "At most %d check a day" % C.CHECKS_PER_SESSION,               # checks are a daily limit
+                "the check comes alone",                                       # never a lesson without it
                 "completed by a quiz",                                         # milestone
-                "starting again from %d day" % C.INTERVAL_MIN,                 # ENG-6
-                "within the goal plus %d minutes" % C.REVIEW_MINUTES,          # ENG-8
-                "away with more than half the goal",                           # ENG-3
-                "does not add to the pass streak",                             # ENG-2
-                "never a concept that rests on a later subject",               # L2
+                "starting again from %d day" % C.INTERVAL_MIN,                 # a milestone slip
+                "within the goal plus %d minutes" % C.REVIEW_MINUTES,          # one more review
+                "away with more than half the goal",                           # catch-up
+                "does not add to the pass streak",                             # same-day pass
+                "never a concept that rests on a later subject",               # capstone credit
                 "its last quiz was a pass and its mastery is %d%% or more"
-                % round(C.THROTTLE_HELD_MASTERY * 100),                        # throttle, option C
-                "the throttle exists for genuinely weak ones"):
+                % round(C.THROTTLE_HELD_MASTERY * 100),                        # who loads the throttle
+                "the throttle exists for genuinely weak ones",
+                # the weekly new-topic rule, in the owner's terms
+                "no lesson has been started or finished in the last %d days" % C.WEEKLY_NEW_AFTER_DAYS,
+                "at least %d%% of at least %d quizzes" % (round(C.WEEKLY_NEW_PASS_SHARE * 100),
+                                                         C.WEEKLY_NEW_MIN_QUIZZES),
+                "the newest %d quizzes kept per concept" % C.RECENT_QUIZZES_KEPT,
+                "never in catch-up",
+                "the weak topics that hold new material back may be passing only about half the time",
+                # no daily limit on quizzes; advice after two misses on one day
+                "No daily limit on quizzes",
+                "the plan offers %d short retry that day" % C.RETRIES_OFFERED_PER_DAY,
+                "its brief advises re-teaching it from a different angle, a break, or switching",
+                # urgent reviews by time waited; the milestone priced
+                "the one that has waited longest first",
+                "the plan prices it at %d minutes a concept" % C.MILESTONE_MINUTES_PER_CONCEPT):
             self.assertIn(phrase, text)
+
+    def test_the_daily_quiz_limit_is_gone_from_the_instructions(self):
+        # The owner removed the daily limit on quizzes: no instruction may tell the tutor
+        # that a quiz will be refused for being one too many today.
+        for rel, text in docs().items():
+            self.assertNotIn("E_RETRY_LIMIT", text, rel)
+            self.assertNotIn("one more quiz a day", " ".join(text.split()).lower(), rel)
 
 
 class Onboarding(unittest.TestCase):
     def test_step_references_name_the_step(self):
-        # INST-9: "create the home (step 3)" pointed at the welcome questions.
+        # "create the home (step 3)" once pointed at the welcome questions.
         text = read(os.path.join(SKILL_DIR, "references", "onboarding.md"))
         headings = dict(re.findall(r"^## (\d+)\. (.+)$", text, re.MULTILINE))
         found = re.findall(r"([A-Za-z][A-Za-z ]+?) \(step (\d+)", text)
@@ -217,7 +240,7 @@ class Onboarding(unittest.TestCase):
 
 class Decisions(unittest.TestCase):
     def test_a_check_comes_alone_rather_than_being_skipped(self):
-        # L1: a new concept is never planned without its check.
+        # A new concept is never planned without its check.
         skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
         teaching = read(os.path.join(SKILL_DIR, "references", "teaching.md"))
         for name, text in (("SKILL.md", skill), ("teaching.md", teaching)):
@@ -228,7 +251,7 @@ class Decisions(unittest.TestCase):
         self.assertIn("next sitting", skill.split("### Checks", 1)[1].split("\n## ", 1)[0])
 
     def test_a_capstone_test_out_leaves_later_subjects_for_later(self):
-        # L2: no quantum statistics in a thermodynamics test-out; nothing waiting for a later
+        # No quantum statistics in a thermodynamics test-out; nothing waiting for a later
         # subject is credited.
         quizzes = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
         onboarding = read(os.path.join(SKILL_DIR, "references", "onboarding.md"))
@@ -242,7 +265,7 @@ class Decisions(unittest.TestCase):
             self.assertIn("leave_out", text, name)
 
     def test_the_record_goes_where_it_lasts(self):
-        # INST-8: durability depends on where Claude Code runs, not on its name.
+        # Durability depends on where Claude Code runs, not on its name.
         skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
         onboarding = read(os.path.join(SKILL_DIR, "references", "onboarding.md"))
         self.assertNotIn("durable (Claude Code)", skill)
@@ -250,7 +273,7 @@ class Decisions(unittest.TestCase):
             self.assertRegex(text, r"Claude Code on the web or in (any|a) cloud session", name)
 
     def test_the_quiz_file_is_known_to_hold_the_key(self):
-        # QZ-6: some hosts show a written file to the learner; the tutor must know that.
+        # Some hosts show a written file to the learner; the tutor must know that.
         quizzes = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
         section = quizzes.split("## The quiz file", 1)[1].split("\n## ", 1)[0]
         self.assertIn("answer key", section)
@@ -261,6 +284,57 @@ class Decisions(unittest.TestCase):
         for rel, text in docs().items():
             for word in ("desktop app", "Astrolabe", "import-etta", "import-astrolabe", "Tauri"):
                 self.assertNotIn(word, text, rel)
+
+
+class PlainEnglish(unittest.TestCase):
+    """The owner asked for the writing to be in plain English. Shorthand that only makes
+    sense to someone who read the internal review reports must not come back into the
+    shipped plugin or the design documents: review finding codes (QZ-, ENG-, REC- or INST-
+    followed by a number), the lead's decision codes (L1 to L8) and abbreviations of study
+    days such as "x4/wk" (write "four days a week").
+
+    Checked: every text file of the shipped plugin except the curriculum content, where L1
+    to L5 are the Lagrange points of physics, and the design documents: SPEC-2.md, SPEC.md
+    and the audits and panel folders. The research folder is left out: it reports on the
+    earlier apps' source files, and its L1, L3 and so on are line numbers in them."""
+
+    PATTERNS = (
+        (re.compile(r"\b(?:QZ|ENG|REC|INST)-[0-9]+\b"), "a review finding code"),
+        (re.compile(r"\bL[1-8]\b"), "a lead decision code"),
+        (re.compile(r"\bx ?[0-9]+ ?/ ?wk\b|\b[0-9]+ ?x ?/ ?wk\b|/ ?wk\b", re.IGNORECASE),
+         "an abbreviation of days a week"),
+    )
+    TEXT_ENDINGS = (".md", ".py", ".json", ".txt", ".html")
+
+    def shipped_files(self):
+        content = os.path.join(SKILL_DIR, "data", "curriculum")
+        found = []
+        for root, dirs, files in os.walk(PLUGIN_DIR):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            if os.path.abspath(root).startswith(os.path.abspath(content)):
+                continue
+            found.extend(os.path.join(root, name) for name in files if name.endswith(self.TEXT_ENDINGS))
+        return found
+
+    def design_files(self):
+        design = _paths.DESIGN_DIR
+        specs = [os.path.join(design, "SPEC-2.md"), os.path.join(design, "SPEC.md")]
+        for path in specs:
+            self.assertTrue(os.path.isfile(path), "design document missing: %s" % path)
+        for folder in ("audits", "panel"):
+            specs.extend(sorted(glob.glob(os.path.join(design, folder, "*.md"))))
+        return specs
+
+    def test_no_review_codes_decision_codes_or_day_abbreviations(self):
+        files = self.shipped_files()
+        self.assertIn(os.path.join(SKILL_DIR, "SKILL.md"), files)
+        found = []
+        for path in files + self.design_files():
+            for number, line in enumerate(read(path).split("\n"), 1):
+                for pattern, what in self.PATTERNS:
+                    for match in pattern.finditer(line):
+                        found.append("%s:%d: %s (%s)" % (path, number, match.group(0), what))
+        self.assertEqual(found, [], "\n".join(found))
 
 
 if __name__ == "__main__":

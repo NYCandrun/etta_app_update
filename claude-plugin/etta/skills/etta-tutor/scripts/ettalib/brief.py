@@ -63,6 +63,13 @@ SHAKY_SHOWN = 6             # shaky prerequisites listed (the rest are counted i
 NOTES_IN_BRIEF = 5
 STRATEGIES_SHOWN = 3
 PERCENT = 100
+# Advice, not a lock: there is no daily limit on quizzes, but a third miss in a row is
+# usually a sign that the explanation is not landing.
+MISSED_TWICE_NOTE = ("The last two quizzes on this concept, both today, were missed. A third miss in a row "
+                     "usually means the explanation is not landing, not that the learner needs more tries. "
+                     "Suggest one of: re-teaching it from a different angle (the next rung of the explanation "
+                     "ladder), a break, or switching to something else for a while and coming back. Leave the "
+                     "choice to the learner: another quiz now is allowed, with fresh questions.")
 
 
 def build(state, cur, cid, purpose, today, home=None, for_concept=None):
@@ -326,8 +333,14 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     if info["status"] == "locked" and purpose not in ("testout",):
         notes.append("Locked: teach or review the prerequisites under blocked_by first"
                      + session.testout_offer(state, cur, cid, situation["today"]))
+    missed_twice = _missed_twice_today(row, situation["today"])
+    if missed_twice:
+        notes.append(MISSED_TWICE_NOTE)
     if purpose in LESSON_PURPOSES:
-        return _lesson_plan(state, cur, cid, purpose, band, row, mistakes, notes, situation)
+        plan = _lesson_plan(state, cur, cid, purpose, band, row, mistakes, notes, situation)
+        if missed_twice:
+            plan["missed_twice_today"] = True
+        return plan
 
     kind = QUIZ_KIND_FOR[purpose]
     mix = dict(QUIZ_MIX[kind])
@@ -335,6 +348,8 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     difficulty = DIFFICULTY_BY_BAND[band]
     attempted = row["attempts"] > 0
     plan = {"kind": kind}
+    if missed_twice:
+        plan["missed_twice_today"] = True
     if purpose == "testout":
         # A test-out claims the concept is already known, so it is never pitched
         # at beginner level, whatever the (empty) record says.
@@ -391,8 +406,8 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
             notes.append("One question per listed mistake, with fresh numbers; a transfer question is not required.")
         elif attempted:
             notes.append("No mistakes on record to target. Use a review instead.")
-        if attempted:
-            notes.extend(_retry_limits(state, cid, info, situation["today"]))
+        if attempted and info["status"] == "completed":
+            notes.append("Already completed: no retry is needed; a review comes when it is due.")
     elif purpose == "review" and situation["after_check"]:
         plan["after_check"] = True
         notes.append("Placed, then its check showed it was never learned: teach it as a first lesson from "
@@ -408,7 +423,7 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     if shaky and "below" in mix:
         notes.append("Aim the 'below' questions at the shaky prerequisites.")
     if row.get("last_quiz") or row.get("last_testout"):
-        notes.append("Write new questions: questions from the last quiz are rejected.")
+        notes.append("Write new questions: questions from the last quiz, or from any quiz on it today, are rejected.")
     plan.update({"n_questions": n_questions, "mix": mix, "difficulty": list(difficulty), "notes": notes})
     return plan
 
@@ -504,13 +519,15 @@ def _correct_needed(total):
     return total
 
 
-def _retry_limits(state, cid, info, today):
-    if info["status"] == "completed":
-        return ["Already completed: no retry is needed; a review comes when it is due."]
-    if session.retries_today(state, cid, today) >= C.RETRIES_PER_DAY:
-        return ["Today's retry is used: quiz new refuses another (E_RETRY_LIMIT). Come back tomorrow "
-                "for the short review."]
-    return []
+def _missed_twice_today(row, today):
+    """The two newest quizzes on this concept were both missed, both today (a milestone,
+    a look back rather than a test, does not count)."""
+    recent = [quiz for quiz in (row.get("recent") or []) if isinstance(quiz, dict)][:2]
+    if len(recent) < 2:
+        return False
+    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
+    return all(str(quiz.get("date"))[:10] == day and quiz.get("kind") != "milestone"
+               and not session.quiz_passed(quiz) for quiz in recent)
 
 
 def _module_titles(cur, domain, skip=()):

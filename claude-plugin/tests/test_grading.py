@@ -140,7 +140,9 @@ class NormaliseAndToleranceTests(unittest.TestCase):
 
 
 class SmallNumbersAndCase(unittest.TestCase):
-    """Review QZ-1 and QZ-9: a slip the key cannot see is never auto-marked correct."""
+    """A slip that is easy to miss is never auto-marked correct: a power-of-ten slip on a
+    small value is marked wrong, and a text answer that matches only when letter case is
+    ignored (mW against MW) goes to the tutor to judge."""
 
     def test_a_power_of_ten_slip_on_a_small_value_is_incorrect(self):
         for answer, key in (("4.5*10^(-11)", "4.5*10^(-10)"), ("4.5*10^(-12)", "4.5*10^(-10)"),

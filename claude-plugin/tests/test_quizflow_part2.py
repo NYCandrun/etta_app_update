@@ -43,23 +43,51 @@ class SheetCase(QuizCase):
 
 class GateAndRetry(SheetCase):
 
-    def test_one_retry_a_day(self):
+    # The owner removed the daily limit on quizzes (telling a learner who wants to keep going
+    # to stop is bad teaching). These tests used to assert that a third quiz on the same day
+    # was refused; they now assert that the plan offers one retry and never refuses another,
+    # and that what protects the record without blocking the learner still holds.
+
+    def test_the_plan_offers_one_retry_a_day_and_never_refuses_another(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))           # 0.6: not complete
-        first = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"))
-        self.assertEqual(first["retry"]["available"], False, "today's retry is used")
+        first = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"),
+                         now=later(minutes=10))
+        self.assertEqual(first["retry"]["available"], False, "the retry offered today is taken")
         self.assertNotIn("retry is available", first["say"])
         self.assertIn("comes back for a short review tomorrow", first["say"])
-        error = self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("Q", 4, 0))
-        self.assertEqual(error.fix, "Come back tomorrow for the short review.")
-        self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0), now=later(days=1))["kind"], "retry")
+        for n, kind in enumerate(("retry", "review", "standard"), 2):
+            quiz = {"retry": choice_quiz("Q", 4, 0), "review": choice_quiz("V", 5),
+                    "standard": standard_quiz("S")}[kind]
+            reply = self.sit(kind=kind, quiz=quiz, wrong=("q1", "q2"), now=later(minutes=10 * n))
+            self.assertEqual(reply["kind"], kind)
+            self.assertEqual(self.row()["due"], day(1), "it still comes back tomorrow")
+        self.assertEqual(self.row()["retries"], {"date": TODAY, "n": 4})
 
-    def test_the_daily_limit_counts_any_second_quiz_on_a_concept_not_complete(self):
-        # Review ENG-2: a same-day review is as much a second go as a retry.
+    def test_a_second_quiz_of_any_kind_takes_the_offered_retry_and_another_is_allowed(self):
+        # A same-day review is as much a second go as a retry: it uses up the offer, not a limit.
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q5",))
-        self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("R", 4, 0))
-        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(days=1))["kind"], "retry")
+        second = self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q5",), now=later(minutes=10))
+        self.assertIs(second["retry"]["available"], False)
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(minutes=20))["kind"],
+                         "retry")
+
+    def test_a_concept_completed_on_a_third_quiz_today_still_comes_back_tomorrow(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not complete
+        second = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), now=later(minutes=10))
+        self.assertIs(second["gate"]["cleared"], False)
+        reply = self.sit(kind="retry", quiz=choice_quiz("Q", 5, 1), now=later(minutes=20))
+        self.assertIs(reply["gate"]["cleared"], True)
+        self.assertEqual((self.row()["interval"], self.row()["due"]), (C.INTERVAL_MIN, day(1)),
+                         "a pass on a third quiz the same day never pushes the review out")
+        self.assertEqual(self.row()["streak"], 1, "nor does it add to the pass streak")
+
+    def test_every_quiz_the_same_day_still_needs_fresh_questions(self):
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, kind="retry", quiz=choice_quiz("R", 4, 0),
+                              now=later(minutes=20))
+        self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Fresh", 4, 0),
+                                  now=later(minutes=20))["kind"], "retry")
 
     def test_recent_keeps_the_newest_quizzes(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
@@ -111,23 +139,38 @@ class GateAndRetry(SheetCase):
         self.sit(kind="retry", quiz=choice_quiz("S", 4, 0), wrong=("q1", "q2"), now=later(days=1))
         self.assertEqual(self.row()["retries"], {"date": day(1), "n": 1})
 
-    def test_the_retry_field_decides_the_limit_even_when_recent_has_moved_on(self):
+    def test_questions_from_any_quiz_on_the_concept_today_are_refused(self):
+        # With no daily limit, "fresh questions" must cover every quiz taken today, not only
+        # the last one: the first quiz's review showed its answers an hour ago.
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=standard_quiz("A"), now=later(minutes=20))
+        self.assertIn("an earlier quiz", error.message)
+        reused = standard_quiz("B")
+        reused[2] = standard_quiz("A")[2]
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reused, now=later(minutes=20))
+        self.assertIn("q3 repeats a question", error.message)
+        # on a later day only the last quiz counts, as before
+        self.assertEqual(self.new(quiz=standard_quiz("A"), now=later(days=1))["kind"], "standard")
+
+    def test_the_retry_field_decides_the_offer_even_when_recent_has_moved_on(self):
         # "recent" keeps only the newest quizzes, so it cannot be the only witness.
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
         row = store.row(self.state, FIRST)
         row["recent"] = []
-        row["retries"] = {"date": TODAY, "n": C.RETRIES_PER_DAY}
+        row["retries"] = {"date": TODAY, "n": C.RETRIES_OFFERED_PER_DAY}
         store.set_row(self.state, FIRST, row)
-        self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("Q", 4, 0))
-        row["retries"] = {"date": day(-1), "n": C.RETRIES_PER_DAY + 3}      # yesterday's count is spent
+        self.assertIs(session.retry_available(self.state, CUR, FIRST, TODAY), False)
+        row["retries"] = {"date": day(-1), "n": C.RETRIES_OFFERED_PER_DAY + 3}      # yesterday's count is spent
         store.set_row(self.state, FIRST, row)
+        self.assertIs(session.retry_available(self.state, CUR, FIRST, TODAY), True)
         self.assertEqual(self.new(kind="retry", quiz=choice_quiz("Q", 4, 0))["kind"], "retry")
 
-    def test_a_retired_engine_profile_setting_does_not_lift_the_limit(self):
+    def test_a_retired_engine_profile_setting_does_not_change_the_offer(self):
         self.state["settings"]["engine_profile"] = "exact"
         self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
-        self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",))
-        self.assertRaisesCode("E_RETRY_LIMIT", self.new, kind="retry", quiz=choice_quiz("Q", 4, 0))
+        reply = self.sit(kind="retry", quiz=choice_quiz("R", 4, 0), wrong=("q1",), now=later(minutes=10))
+        self.assertIs(reply["retry"]["available"], False)
 
 
 class ReviewExperience(QuizCase):
@@ -651,7 +694,7 @@ class Milestone(SheetCase):
         row = self.row(slipped)
         self.assertAlmostEqual(row["ease"], before[slipped]["ease"] - C.MILESTONE_EASE_DOWN)
         self.assertEqual(row["due"], day(1))
-        # Review ENG-6: the interval matches the due date, so the review that follows grows
+        # The interval matches the due date, so the review that follows grows
         # from the day it waited, not from the long interval just slipped on.
         self.assertEqual(row["interval"], C.INTERVAL_MIN)
         for field in ("attempts", "streak"):

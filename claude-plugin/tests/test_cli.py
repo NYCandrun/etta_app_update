@@ -538,7 +538,7 @@ class Settings(CliCase):
                 "target": ("Linear Algebra", "linear_algebra")}
         for key, (typed, stored) in good.items():
             self.assertEqual(self.etta("set", key, typed)["value"], stored, key)
-        # name and goal are the learner's own words: from a file only (L5)
+        # name and goal are the learner's own words: from a file only, never the command line
         for key, (typed, stored) in {"goal": ("calculus for work", "calculus for work"),
                                      "name": ("none", None)}.items():
             self.assertEqual(self.etta("set", key, "--file", self.write(key + ".txt", typed))["value"],
@@ -563,7 +563,7 @@ class Settings(CliCase):
         self.fails("E_UNKNOWN_DOMAIN", "set", "target", "alchemy")
         self.fails("E_USAGE", "set", "name")
         self.fails("E_USAGE", "set", "name", "Sam", "--file", self.write("n.json", "Sam"))
-        # learner text is never taken from the command line (L5)
+        # learner text is never taken from the command line
         for key in ("name", "goal"):
             reply = self.fails("E_USAGE", "set", key, "Sam")
             self.assertIn("set %s --file" % key, reply["fix"])
@@ -721,7 +721,7 @@ class LearnerText(CliCase):
         self.assertEqual(note["note"]["text"], "likes rockets ? a lot")
         goal = self.etta("set", "goal", "--file", self.write("goal.json", '"physics \\udc00"'))
         self.assertEqual(goal["value"], "physics ?")
-        # an odd byte in an argument is refused cleanly (learner text never goes in argv, L5),
+        # an odd byte in an argument is refused cleanly (learner text never goes on the command line),
         # and a file that is not UTF-8 says how to write it
         self.fails("E_USAGE", "set", "name", os.fsdecode(b"Zo\xff"))
         path = os.path.join(self.scratch, "name.txt")

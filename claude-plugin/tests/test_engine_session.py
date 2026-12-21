@@ -11,7 +11,8 @@ import unittest
 
 from test_engine_support import TODAY, FakeCurriculum, RankedCurriculum, days_ago, make_state
 from ettalib import constants as C
-from ettalib import session
+from ettalib import mastery as mastery_calc
+from ettalib import session, sm2
 from ettalib.errors import EttaError
 
 CHAIN = FakeCurriculum([
@@ -52,6 +53,9 @@ def pool(n_due, n_new=12, row=solid):
     due_ids, due_concepts = flat(n_due)
     _, new_concepts = flat(n_new, "trig", "trigonometry")
     return FakeCurriculum(due_concepts + new_concepts), {cid: row() for cid in due_ids}
+
+
+MILESTONE_MINUTES = C.MILESTONE_MINUTES_PER_CONCEPT * C.MILESTONE_MAX_CONCEPTS
 
 
 def review_minutes(n_plain):
@@ -293,10 +297,14 @@ class BuildSlots(unittest.TestCase):
 
     def plan(self, goal, n_due, **state_args):
         cur, concepts = pool(n_due)
-        return session.build(make_state(concepts, goal=goal, **state_args), cur, TODAY)
+        state = make_state(concepts, goal=goal, **state_args)
+        # A milestone taken today: with ten or more concepts completed one would otherwise be
+        # due, and its minutes are priced in the plan (see MilestoneMinutes).
+        state["milestones"] = {"last": TODAY.isoformat(), "count": 1}
+        return session.build(state, cur, TODAY)
 
     def test_slots_for_each_goal(self):
-        expected = {  # goal -> {plain reviews due: (review slots, new slots)}
+        expected = {  # by goal: {number of plain reviews due: (review slots, new slots)}
             15: {0: (0, 1), 1: (1, 1), 2: (1, 1), 5: (1, 1)},
             30: {0: (0, 1), 1: (1, 1), 2: (2, 1), 3: (3, 1), 8: (3, 1)},
             45: {0: (0, 2), 1: (1, 1), 3: (3, 1), 5: (5, 1), 12: (5, 1)},
@@ -348,7 +356,7 @@ class BuildSlots(unittest.TestCase):
 
     def test_a_week_away_with_one_review_due_is_a_normal_session(self):
         # A weekly learner keeping their rhythm is not catching up: time away counts
-        # only with a real backlog, more than half the goal of review (ENG-3).
+        # only with a real backlog, more than half the goal of review.
         plan = self.plan(30, 1, last_active=days_ago(C.CATCHUP_AWAY_DAYS))
         self.assertEqual((plan["mode"], plan["days_away"]), ("normal", C.CATCHUP_AWAY_DAYS))
         self.assertEqual((plan["n_review"], plan["n_new"]), (1, 1))
@@ -466,6 +474,30 @@ class BuildOrdering(unittest.TestCase):
         plan = session.build(state, cur, TODAY)
         self.assertEqual([i["id"] for i in plan["queue"] if i["kind"] == "review"], expected)
         self.assertEqual(session.due_reviews(state, cur, TODAY), expected)
+
+    def test_urgent_reviews_longest_waiting_first(self):
+        # A completed concept that has waited three days must not wait behind concepts under
+        # the gate that come back every day, however faded those are.
+        cur = FakeCurriculum([("alg_%03d" % n, "algebra", []) for n in range(1, 6)])
+        state = make_state({
+            "alg_001": done(mastery=0.5, due_in=-2, interval=1),
+            "alg_002": done(mastery=0.4, due_in=-2, interval=1),
+            "alg_003": done(mastery=0.9, due_in=-3, interval=20),
+            "alg_004": done(mastery=0.6, due_in=-1, interval=1),     # waited since the last sitting
+            "alg_005": done(mastery=0.3, due_in=0, interval=1),      # due today: not urgent yet
+        }, last_active=days_ago(1))
+        self.assertEqual(session.due_reviews(state, cur, TODAY),
+                         ["alg_003", "alg_002", "alg_001", "alg_004", "alg_005"])
+
+    def test_the_longest_waiting_review_is_served_when_only_one_fits(self):
+        # Catch-up at the shortest goal serves the first review in order at least: the one
+        # that has waited longest, not the most faded.
+        cur = FakeCurriculum([("alg_%03d" % n, "algebra", []) for n in range(1, 5)])
+        rows = {"alg_%03d" % n: done(mastery=0.3, due_in=-2, interval=1, streak=0) for n in range(1, 4)}
+        rows["alg_004"] = done(mastery=0.9, due_in=-5, interval=20)
+        plan = session.build(make_state(rows, goal=15, last_active=days_ago(1)), cur, TODAY)
+        self.assertEqual(plan["mode"], "catch_up")
+        self.assertEqual(plan["queue"][0]["id"], "alg_004")
 
     def test_ties_follow_the_curriculum_position(self):
         concepts = [("alg_001", "algebra", []), ("alg_002", "algebra", []), ("alg_003", "algebra", [])]
@@ -643,8 +675,9 @@ class Checks(unittest.TestCase):
         self.assertNotIn("check", [kind for _, kind in kinds(plan)])
 
     def test_a_new_concept_never_goes_without_its_check(self):
-        # L1 (ENG-1): a 15-minute goal with one review due. The check (6) and the new
-        # lesson (20) do not both fit, so the check comes alone and the lesson waits.
+        # A new concept is never planned without its check. A 15-minute goal with one review
+        # due: the check (6) and the new lesson (20) do not both fit, so the check comes
+        # alone and the lesson waits.
         rows = self.placed(alg_005=solid(due_in=0))
         plan = session.build(make_state(rows, goal=15, new_per_session=1), self.TREE, TODAY)
         self.assertEqual(kinds(plan), [("alg_005", "review"), ("alg_001", "check")])
@@ -679,7 +712,7 @@ class Checks(unittest.TestCase):
                                     "goal %d, %d due: %s" % (goal, n_due, kinds(plan)))
 
     def test_a_check_taken_today_counts_against_the_daily_limit(self):
-        # ENG-3 (tutor): at most CHECKS_PER_SESSION checks a day, not a plan. alg_002 was
+        # At most CHECKS_PER_SESSION checks a day, counting those already taken, not per plan. alg_002 was
         # checked today: alg_003 builds on it and had its one check (SPEC-2 3.6), so it goes
         # ahead; alg_004 rests only on unchecked alg_001 and waits for tomorrow's check;
         # alg_005 needs nothing.
@@ -692,7 +725,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(kinds(plan)[:2], [("alg_001", "check"), ("alg_003", "new")])
 
     def test_a_lesson_begun_before_its_check_gets_the_check_first(self):
-        # ENG-1: the learner skipped the check and started the lesson; the check is
+        # The learner skipped the check and started the lesson; the check is
         # still offered, just before the lesson continues.
         rows = self.placed(alg_003={"lesson_started": days_ago(1)})
         plan = session.build(make_state(rows, goal=30, new_per_session=1), self.TREE, TODAY)
@@ -703,7 +736,7 @@ class Checks(unittest.TestCase):
 class ShortSittings(unittest.TestCase):
 
     def test_with_nothing_new_a_review_one_minute_over_is_still_taken(self):
-        # ENG-8 (tutor): nothing new can be offered, a plain review (6) and a refresh (10)
+        # Nothing new can be offered, and a plain review (6) and a refresh (10)
         # are due on a 15-minute goal: both are planned (16 <= 15 + REVIEW_MINUTES),
         # rather than a 6-minute sitting.
         cur = FakeCurriculum(flat(2)[1])
@@ -717,7 +750,7 @@ class ShortSittings(unittest.TestCase):
         self.assertEqual(len(plan["queue"]), 1)
 
     def test_a_weekly_learner_with_one_review_due_still_gets_new_material(self):
-        # ENG-3: days_per_week 1 means seven days away every sitting; that alone is no backlog.
+        # days_per_week 1 means seven days away every sitting; that alone is no backlog.
         cur, concepts = pool(1)
         plan = session.build(make_state(concepts, goal=30, last_active=days_ago(7), days_per_week=1),
                              cur, TODAY)
@@ -905,6 +938,141 @@ class Consolidate(unittest.TestCase):
             self.assertEqual(plan["n_new"], 1, failed)
 
 
+class WeeklyNewConcept(unittest.TestCase):
+    """The weekly new-topic rule (the owner's decision): while weak concepts hold new
+    material back, after WEEKLY_NEW_AFTER_DAYS days with no lesson started or finished,
+    when the recent quizzes mostly pass (WEEKLY_NEW_PASS_SHARE of at least
+    WEEKLY_NEW_MIN_QUIZZES) and every urgent review fits, one new concept is kept anyway.
+    Never in catch-up; the new concept still needs mastery GATE like any other."""
+
+    CUR = FakeCurriculum([("alg_%03d" % n, "algebra", []) for n in range(1, 9)]
+                         + [("trig_001", "trigonometry", []), ("trig_002", "trigonometry", ["alg_003"])])
+    PASSING = [{"date": days_ago(1), "kind": "review", "percent": 100},
+               {"date": days_ago(2), "kind": "mixed", "percent": 67, "passed": True}]
+
+    def weak(self, due_in=1, lesson_days=C.WEEKLY_NEW_AFTER_DAYS, recent=None):
+        # passed last time but under THROTTLE_HELD_MASTERY, back daily: it loads the throttle
+        return done(mastery=0.7, interval=1, due_in=due_in, lesson_done=days_ago(lesson_days),
+                    recent=list(self.PASSING if recent is None else recent))
+
+    def state(self, n_weak=2, goal=30, **row_args):
+        rows = {"alg_%03d" % (n + 1): self.weak(**row_args) for n in range(n_weak)}
+        return make_state(rows, goal=goal, last_active=days_ago(1))
+
+    def test_it_fires_after_seven_days_with_nothing_new(self):
+        plan = session.build(self.state(), self.CUR, TODAY)
+        self.assertTrue(plan["consolidate"])
+        self.assertEqual(plan["weekly_new"], "alg_003")              # the next concept in order
+        self.assertEqual(kinds(plan), [("alg_003", "new")])
+        why = plan["queue"][0]["why"]
+        self.assertIn("nothing new for %d days" % C.WEEKLY_NEW_AFTER_DAYS, why)
+        self.assertIn("most recent quizzes across all topics are passing", why)
+
+    def test_not_before_seven_days(self):
+        plan = session.build(self.state(lesson_days=C.WEEKLY_NEW_AFTER_DAYS - 1), self.CUR, TODAY)
+        self.assertTrue(plan["consolidate"])
+        self.assertNotIn("weekly_new", plan)
+        self.assertEqual(plan["queue"], [])
+        # a lesson started lately counts as much as one finished
+        state = self.state(lesson_days=30)
+        state["concepts"]["alg_001"]["lesson_started"] = days_ago(2)
+        self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
+        # and a learner who never had a lesson is not in a week without one
+        state = self.state()
+        for row in state["concepts"].values():
+            row.pop("lesson_done")
+        self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
+
+    def test_not_with_a_low_pass_rate(self):
+        failing = [{"date": days_ago(1), "kind": "review", "percent": 100},
+                   {"date": days_ago(2), "kind": "review", "percent": 40}]          # half pass
+        plan = session.build(self.state(recent=failing), self.CUR, TODAY)
+        self.assertTrue(plan["consolidate"])
+        self.assertNotIn("weekly_new", plan)
+        # a mixed share that slipped twice did not pass, whatever its percent
+        slipped = [{"date": days_ago(1), "kind": "review", "percent": 100},
+                   {"date": days_ago(2), "kind": "mixed", "percent": 67, "passed": False}]
+        self.assertNotIn("weekly_new", session.build(self.state(recent=slipped), self.CUR, TODAY))
+
+    def test_the_pass_share_is_at_least_the_constant(self):
+        def at(n_pass, n_fail):
+            recent = ([{"date": days_ago(1), "kind": "review", "percent": 100}] * n_pass
+                      + [{"date": days_ago(1), "kind": "review", "percent": 50}] * n_fail)
+            state = self.state(n_weak=1)
+            state["concepts"]["alg_002"] = self.weak(recent=[])
+            state["concepts"]["alg_001"]["recent"] = recent
+            return "weekly_new" in session.build(state, self.CUR, TODAY)
+        self.assertGreaterEqual(2 / 3.0, C.WEEKLY_NEW_PASS_SHARE)
+        self.assertTrue(at(2, 1))                       # 67%
+        self.assertLess(1 / 2.0, C.WEEKLY_NEW_PASS_SHARE)
+        self.assertFalse(at(1, 1))                      # 50%, and only two quizzes
+
+    def test_not_with_fewer_than_three_quizzes(self):
+        old = [{"date": days_ago(1), "kind": "review", "percent": 100},
+               {"date": days_ago(C.WEEKLY_NEW_AFTER_DAYS + 1), "kind": "review", "percent": 100}]
+        plan = session.build(self.state(recent=old), self.CUR, TODAY)          # two in the last week
+        self.assertTrue(plan["consolidate"])
+        self.assertNotIn("weekly_new", plan)
+        # milestones, placements and test-outs measure something else and do not count
+        others = [{"date": days_ago(1), "kind": kind, "percent": 100}
+                  for kind in ("milestone", "placement", "testout")]
+        state = self.state(recent=others)
+        self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
+
+    def test_not_when_the_urgent_reviews_do_not_fit(self):
+        # Seven weak concepts waiting since the last sitting: 4 x MIXED + 3 x REVIEW = 34
+        # minutes, and with a new concept that is over goal + NEW_MINUTES.
+        state = self.state(n_weak=7, due_in=-1)
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertEqual(plan["mode"], "normal")
+        self.assertTrue(plan["consolidate"])
+        self.assertNotIn("weekly_new", plan)
+        self.assertEqual(plan["n_review"], 7)
+        # Five fit beside it (22 + 20 <= 50), and all five are still served.
+        plan = session.build(self.state(n_weak=5, due_in=-1), self.CUR, TODAY)
+        self.assertEqual(plan["weekly_new"], "alg_006")
+        self.assertEqual((plan["n_review"], plan["n_new"]), (5, 1))
+        self.assertLessEqual(plan["estimated_minutes"], 30 + C.NEW_MINUTES)
+
+    def test_never_in_catch_up(self):
+        # goal 15: six reviews due (28 minutes) are more than goal + half, so catch-up,
+        # though everything else the rule asks for holds
+        state = self.state(n_weak=6, goal=15, due_in=0)
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertEqual(plan["mode"], "catch_up")
+        self.assertNotIn("weekly_new", plan)
+        self.assertEqual(plan["n_new"], 0)
+
+    def test_not_while_a_begun_lesson_has_the_slot(self):
+        state = self.state()
+        state["concepts"]["trig_001"] = {"lesson_started": days_ago(C.WEEKLY_NEW_AFTER_DAYS)}
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertNotIn("weekly_new", plan)
+        self.assertEqual(kinds(plan), [("trig_001", "continue")])
+
+    def test_the_new_concept_still_needs_the_gate(self):
+        state = self.state()
+        cid = session.build(state, self.CUR, TODAY)["weekly_new"]
+        # its lesson and a first quiz that passes but leaves it short: 8 of 10, a transfer miss
+        row = session.learner_row(state, cid)
+        window = []
+        for n in range(10):
+            window = mastery_calc.push_window(window, n not in (0, 9), n >= 8)
+        score = mastery_calc.composite(window)
+        fields, _ = sm2.update_etta2(row, 8, 10, None, TODAY, score)
+        row.update(fields, window=window, mastery=score, lesson_done=TODAY.isoformat(),
+                   recent=[{"date": TODAY.isoformat(), "kind": "standard", "percent": 80}])
+        state["concepts"][cid] = row
+        self.assertLess(score, C.GATE)
+        self.assertEqual(status(state, cid, self.CUR)["status"], "in_progress")
+        self.assertEqual(status(state, "trig_002", self.CUR)["status"], "locked")
+        self.assertEqual(row["due"], days_ago(-1), "back tomorrow, like any concept under the gate")
+        state["streak"]["last_active"] = TODAY.isoformat()
+        tomorrow = session.build(state, self.CUR, days_ago(-1))
+        self.assertIn((cid, "review"), kinds(tomorrow))
+        self.assertNotIn("weekly_new", tomorrow, "the next one waits another week")
+
+
 class ContinueKeepsItsSlot(unittest.TestCase):
     """The throttles limit NEW concepts only: a lesson already begun always keeps its slot,
     priced like a review that has waited, so the plan may run to goal + NEW_MINUTES."""
@@ -953,7 +1121,7 @@ class NextUpAfterThePlan(unittest.TestCase):
 
     def test_then_the_soonest_relearn_or_review_with_its_date(self):
         state = make_state({"alg_001": done(mastery=0.2, due_in=1, streak=0,
-                                            retries={"date": TODAY.isoformat(), "n": C.RETRIES_PER_DAY})})
+                                            retries={"date": TODAY.isoformat(), "n": C.RETRIES_OFFERED_PER_DAY})})
         item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
         self.assertEqual((item["id"], item["kind"], item["on"]), ("alg_001", "relearn", days_ago(-1)))
 
@@ -1012,7 +1180,8 @@ class Milestone(unittest.TestCase):
         self.assertEqual(session.milestone(state, cur, TODAY),
                          {"due": True, "last": None, "completed": C.MILESTONE_MIN_COMPLETED,
                           "needed": C.MILESTONE_MIN_COMPLETED, "next_on": None})
-        self.assertEqual(session.build(state, cur, TODAY)["milestone"], {"due": True, "last": None})
+        self.assertEqual(session.build(state, cur, TODAY)["milestone"],
+                         {"due": True, "last": None, "est_minutes": MILESTONE_MINUTES, "counted": True})
 
     def test_placed_concepts_do_not_count(self):
         state, cur = self.state(C.MILESTONE_MIN_COMPLETED - 1, seeded=5)
@@ -1027,7 +1196,64 @@ class Milestone(unittest.TestCase):
         state, cur = self.state(C.MILESTONE_MIN_COMPLETED, last=days_ago(C.MILESTONE_EVERY_DAYS))
         self.assertTrue(session.milestone(state, cur, TODAY)["due"])
         self.assertEqual(session.build(state, cur, TODAY)["milestone"],
-                         {"due": True, "last": days_ago(C.MILESTONE_EVERY_DAYS)})
+                         {"due": True, "last": days_ago(C.MILESTONE_EVERY_DAYS),
+                          "est_minutes": MILESTONE_MINUTES, "counted": True})
+
+
+class MilestoneMinutes(unittest.TestCase):
+    """The monthly milestone is priced in the plan's minutes when it is due: counted when the
+    whole stays within goal + NEW_MINUTES, with nothing in the queue giving way for it;
+    otherwise not counted (it can be taken as an extra, and it stays due)."""
+
+    def state(self, goal, rows=None, n_new=2):
+        ids, concepts = flat(C.MILESTONE_MIN_COMPLETED)
+        new_ids, new_concepts = flat(n_new, "trig", "trigonometry")
+        state = make_state(dict({cid: done() for cid in ids}, **(rows or {})), goal=goal)
+        return state, FakeCurriculum(concepts + new_concepts), new_ids
+
+    def test_the_minutes_cover_every_concept_the_sheet_asks_about(self):
+        self.assertEqual(MILESTONE_MINUTES, C.MILESTONE_MINUTES_PER_CONCEPT
+                         * min(C.MILESTONE_MIN_COMPLETED, C.MILESTONE_MAX_CONCEPTS))
+
+    def test_counted_when_it_fits(self):
+        state, cur, new_ids = self.state(goal=30)
+        plan = session.build(state, cur, TODAY)
+        self.assertEqual(kinds(plan), [(new_ids[0], "new")])
+        self.assertEqual(plan["milestone"], {"due": True, "last": None, "est_minutes": MILESTONE_MINUTES,
+                                             "counted": True})
+        self.assertEqual(plan["estimated_minutes"], C.NEW_MINUTES + MILESTONE_MINUTES)
+        self.assertEqual(plan["over_goal_by"], C.NEW_MINUTES + MILESTONE_MINUTES - 30)
+
+    def test_not_counted_and_nothing_gives_way_when_it_does_not_fit(self):
+        state, cur, new_ids = self.state(goal=15)
+        plan = session.build(state, cur, TODAY)
+        self.assertEqual(kinds(plan), [(new_ids[0], "new")])
+        self.assertEqual(plan["milestone"], {"due": True, "last": None, "est_minutes": MILESTONE_MINUTES,
+                                             "counted": False})
+        self.assertEqual(plan["estimated_minutes"], C.NEW_MINUTES)
+
+    def test_a_plan_with_only_the_milestone_still_has_something_to_do(self):
+        state, cur, _ = self.state(goal=30, n_new=0)
+        plan = session.build(state, cur, TODAY)
+        self.assertEqual(plan["queue"], [])
+        self.assertIs(plan["milestone"]["counted"], True)
+        self.assertEqual((plan["mode"], plan["estimated_minutes"]), ("maintenance", MILESTONE_MINUTES))
+
+    def test_never_over_the_limit_and_the_queue_is_the_plan_s_own(self):
+        for goal in C.GOAL_CHOICES:
+            for n_due in (0, 2, 5, 9):
+                rows = {"alg_%03d" % (i + 1): done(due_in=0) for i in range(n_due)}
+                state, cur, _ = self.state(goal=goal, rows=rows, n_new=4)
+                plan = session.build(state, cur, TODAY)
+                label = "goal %d, %d due" % (goal, n_due)
+                self.assertLessEqual(plan["estimated_minutes"], goal + C.NEW_MINUTES, label)
+                counted = plan["milestone"]["counted"]
+                self.assertEqual(plan["estimated_minutes"],
+                                 sum(item["est_minutes"] for item in plan["queue"])
+                                 + (MILESTONE_MINUTES if counted else 0), label)
+                state["milestones"] = {"last": TODAY.isoformat(), "count": 1}
+                self.assertEqual(plan["queue"], session.build(state, cur, TODAY)["queue"], label)
+
 
 class CountsNextUpForecast(unittest.TestCase):
 
@@ -1063,8 +1289,8 @@ class CountsNextUpForecast(unittest.TestCase):
     def test_forecast(self):
         ids = ["alg_%03d" % (i + 1) for i in range(12)]
         cur = FakeCurriculum([(cid, "algebra", []) for cid in ids])
-        concepts = {cid: done(due_in=-2) for cid in ids[:6]}           # six overdue -> day 0
-        concepts["alg_007"] = done(due_in=0)                           # due today -> day 0
+        concepts = {cid: done(due_in=-2) for cid in ids[:6]}           # six overdue: counted on day 0
+        concepts["alg_007"] = done(due_in=0)                           # due today: day 0
         concepts["alg_008"] = done(due_in=1)
         concepts["alg_009"] = done(due_in=3)
         concepts["alg_010"] = done(due_in=3)
@@ -1200,7 +1426,7 @@ class Resume(unittest.TestCase):
                       "today's retry is used, so the review comes back tomorrow"})
 
     def test_a_retry_is_offered_only_on_the_day_of_the_quiz(self):
-        # ENG-6 (tutor): on a later day the step is the plan's review, not a retry.
+        # On a later day the step is the plan's review, not a retry.
         state = make_state({"alg_003": done(mastery=0.6, last_attempt=days_ago(2), due_in=0)})
         self.assertEqual(session.resume(state, self.CUR, TODAY), {
             "id": "alg_003", "title": "Title of alg_003", "step": "review",
@@ -1226,7 +1452,7 @@ class Retries(unittest.TestCase):
                             "alg_002": done(mastery=0.7, recent=recent),
                             "alg_003": done(mastery=0.9)})
         self.assertTrue(session.retry_available(state, CHAIN, "alg_001", TODAY))
-        self.assertEqual(C.RETRIES_PER_DAY, 1)
+        self.assertEqual(C.RETRIES_OFFERED_PER_DAY, 1)
         self.assertFalse(session.retry_available(state, CHAIN, "alg_002", TODAY))
         self.assertTrue(session.retry_available(state, CHAIN, "alg_002", days_ago(-1)))
         self.assertFalse(session.retry_available(state, CHAIN, "alg_003", TODAY))   # completed

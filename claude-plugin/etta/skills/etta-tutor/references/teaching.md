@@ -19,7 +19,7 @@ Contents: using the brief · lesson structure · worked examples and step-by-ste
 - `what_worked` - explanation styles that have landed for this learner. Lead with those.
 - `profile` - goal, target, interests, your earlier notes, and `placement` (`rung`, `correct`, `total`) when a placement was taken.
 - `struggle` - present when the engine sees a learner stuck. See "When a learner is stuck".
-- `plan` - what to do. For a lesson: `depth` (`fundamentals`, `standard` or `advanced`, from the band), and flags `reinforce` (mistakes exist), `warm_start`, `relearn`, `reteach`, `after_check`, `capstone` with `modules`, plus `notes`. For a quiz: `kind`, `n_questions`, `mix`, `difficulty`, `notes`, and for a capstone test-out `modules` and `leave_out`. Follow it.
+- `plan` - what to do. For a lesson: `depth` (`fundamentals`, `standard` or `advanced`, from the band), and flags `reinforce` (mistakes exist), `warm_start`, `relearn`, `reteach`, `after_check`, `capstone` with `modules`, plus `notes`. For a quiz: `kind`, `n_questions`, `mix`, `difficulty`, `notes`, and for a capstone test-out `modules` and `leave_out`. Either may carry `missed_twice_today` (see "Two misses on one day" under "When a learner is stuck"). Follow it.
 
 ## Lesson structure
 
@@ -123,6 +123,8 @@ If the learner says something you taught was wrong, take it seriously and re-der
 The brief or a quiz result may carry `struggle` with a `detour` list: prerequisites that were placed but never checked, then weak ones. Six or more answers with mastery still under 0.3 and no recent pass means the gap is underneath this concept, not in it.
 
 Say it plainly and kindly: this concept leans on an earlier one that may not be solid yet, and a short visit there will make this one easier. Then check (a placed one: a `check` quiz) or review the first detour concept, and come back. Do not keep drilling the stuck concept.
+
+**Two misses on one day.** There is no daily limit on quizzes, so a learner may keep trying. But when a concept's last two quizzes were both missed today (the brief carries `plan.missed_twice_today`), a third try straight away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the explanation ladder), a break, or switching to another topic for a while and coming back, and let the learner choose. If they want another quiz now, give it, with fresh questions.
 
 ## Maths formatting
 

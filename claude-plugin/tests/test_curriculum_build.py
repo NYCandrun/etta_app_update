@@ -315,7 +315,8 @@ class BuildFailures(TempDirCase):
 # --- the placement table rules, on a small graph ----------------------------------
 
 def placement_files():
-    """algebra   alg_m01: alg_001 -> alg_002
+    """A small graph; "a -> b" means b rests on a, and brackets list other prerequisites.
+       algebra   alg_m01: alg_001 -> alg_002
                  alg_m02: alg_003 (alg_002) -> alg_004
                  alg_m03: alg_005 (alg_004), alg_006 (alg_001, added later), alg_010 (alg_006)
                  alg_m04: alg_007 (alg_005) -> alg_008

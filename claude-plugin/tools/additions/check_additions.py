@@ -70,7 +70,8 @@ OLDER_FINGERPRINT = "a58e478f319419024c3e122984f2977ecc1cfcdcda0f1c0c4951954cb97
 KINDS = ("topic", "bridge", "capstone")
 MATCHES = ("same", "covered", "added", "dropped")
 CAPSTONE_MODULE = "Capstone"
-MAX_TERMINALS = 8          # capstone rule: more terminals than this -> module-last
+MAX_TERMINALS = 8          # capstone rule: with more terminal concepts than this, the capstone
+                           # rests on the last concept of each module instead
 
 ADDITION_FIELDS = ("id", "title", "kind", "module", "new_module_title", "after",
                    "prerequisites", "learning_objectives", "error_patterns",

@@ -47,7 +47,7 @@ Day files are named by the learner's local date (the status payload's `today`), 
 Some steps need more of the folder than the working copy holds; copy the file before the step:
 
 - **Before `quiz amend <quiz_id>`**, that quiz's record, `quizzes/<month>/<quiz_id>.json` (`E_UNKNOWN_QUIZ` names the path when it is missing).
-- **Before `quiz new` on a concept quizzed before**, its newest quiz record (the newest `quizzes/<month>/q-...-<concept id>.json`, found by name), so the engine can refuse repeated questions.
+- **Before `quiz new` on a concept quizzed before**, its newest quiz record (the newest `quizzes/<month>/q-...-<concept id>.json`, found by name) and every quiz record from the learner's today (names starting `q-<today's date as YYYYMMDD>-`), so the engine can refuse questions repeated from the last quiz or from any quiz on that concept today.
 - **On `E_STATE_UNRECOVERABLE`**, the learner's whole `history/` folder, and `state.json.bak` and `backups/` if present; then run the command again. Never `init` over an existing record.
 
 Tell the learner once that you are working through a copy and saving after each step. `rebuild` on a working copy reports `log_incomplete`: that is expected (it holds one day of history); keep the snapshot. An `export` from a working copy lacks what was not copied: the reply counts it under `left_out` (`missing_quiz_records`, `missing_history_events`) with a warning. Export where the whole folder is reachable, or copy `quizzes/` and `history/` into the working copy and export again.

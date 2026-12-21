@@ -336,7 +336,7 @@ class Refusals(unittest.TestCase):
         self.refused("SKILL.md fails")
 
     def test_front_matter_a_strict_yaml_parser_refuses(self):
-        # INST-5: an unquoted ": " inside a value is a YAML error ("mapping values are not
+        # An unquoted ": " inside a value is a YAML error ("mapping values are not
         # allowed here"); Claude Code tolerates it, a stricter host may drop the command.
         self.write("commands/extra.md", "---\ndescription: Show progress: where things stand\n---\n\nBody.\n")
         self.write("agents/extra.md", "---\nname: extra\ndescription: [a list, not text]\n---\n\nBody.\n")
