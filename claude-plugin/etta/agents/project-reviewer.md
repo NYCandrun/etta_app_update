@@ -30,3 +30,5 @@ Reply with exactly this JSON object and nothing else:
  "patterns": [{"concept_id": "id from the brief, or empty", "concept": "its name, only when the brief lists no id", "pattern": "short_snake_case_label", "note": "what they did, in one line"}],
  "files": ["names of the files you reviewed"]}
 ```
+
+Always write in American English: spelling ("color", "center"), terms ("math", "factor", "parentheses") and dates ("December 21").

@@ -19,7 +19,7 @@ import json
 import math
 import re
 
-from . import chart, constants, mathq
+from . import american, chart, constants, mathq
 from .errors import EttaError
 
 QUESTION_TYPES = ("multiple_choice", "fill_in_blank", "free_response")
@@ -305,6 +305,11 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
     if any(_CHART_FENCE.search(text) for text in shown):
         problems.append('contains an etta-chart block; text is never drawn, so put the figure in '
                         'the question\'s "chart" field (or keep charts for lessons)')
+    # Etta is written in American English, and a quiz is the tutor's own writing: refused here,
+    # it is rewritten before the learner sees it. Accepted answers ("blanks") are not checked,
+    # because a learner may type a British spelling and still be right.
+    for found, better in american.first_problems(shown + [question.get("rubric")]):
+        problems.append('is in British English ("%s"): write it in American English (%s)' % (found, better))
     if item.get("chart") is not None:
         figure = _repair_chart(item["chart"], problems, warnings)
         if figure is not None:

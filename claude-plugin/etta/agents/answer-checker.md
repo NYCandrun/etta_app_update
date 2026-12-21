@@ -26,3 +26,5 @@ key_is: right | wrong | not_given
 no_option_correct: yes | no | not_multiple_choice
 reason: <one or two sentences, including the first wrong step if the learner is incorrect>
 ```
+
+Always write in American English: spelling ("color", "center"), terms ("math", "factor", "parentheses") and dates ("December 21").
