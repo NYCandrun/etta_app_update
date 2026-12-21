@@ -64,10 +64,10 @@ class TheCheckerTest(unittest.TestCase):
                 self.assertTrue(british("x = %s(1)" % name), name)
 
     def test_british_wording_is_caught(self):
-        for phrase in ("The pass mark is 80%.", "You earned part marks on question 3.", "Start straight away.",
-                       "Carry on with the plan.", "Show your working.", "Put it in brackets.", "End with a full stop.",
-                       "Is this for your GCSE?", "Shall I go ahead?", "It is different to the last one.",
-                       "Change the clock in autumn.", "Half marks on question 10.", "I'll match my working to it.",
+        for phrase in ("The pass mark is 80%.", "You earned part marks on question 3.",
+                       "Show your working.", "Put it in round brackets.", "Is this for your GCSE?",
+                       "Is this for your A-levels?", "Half marks on question 10.",
+                       "I'll match my working to it.", "Simplify the surd.",
                        "How quizzes are marked", "I mark a written answer against a rubric."):
             with self.subTest(phrase=phrase):
                 self.assertTrue(british(phrase), phrase)
@@ -85,6 +85,40 @@ class TheCheckerTest(unittest.TestCase):
                 "The analyses agree, the organism is optimistic, and the cancellation of terms is exercise 3. "
                 "Otherwise, advise the enrolled student to fulfill the promise and raise the question.")
         self.assertEqual(british(text), [])
+
+    def test_correct_mathematics_and_physics_is_never_called_british(self):
+        """The engine refuses a quiz on these rules without reading the sentence, so a rule that
+        fires on correct American mathematics or physics would make the tutor change the subject
+        matter. Each of these was once refused."""
+        for sentence in (
+                "Why are the endpoints of a closed interval written in brackets?",
+                "An ordered pair is written in parentheses; a matrix is often written in brackets.",
+                "A level curve of f(x, y) is a set where f is constant.",
+                "A level surface of the potential is called an equipotential.",
+                "Trace the working fluid: see the working fluid enter the turbine.",
+                "Compare the engine with the working substance of a Carnot cycle.",
+                "The car comes to a full stop after 40 m.",
+                "The ball moves straight away from the wall.",
+                "Find the charge carried on each plate.",
+                "Show that cos(x+y) = cosx cosy - sinx siny.",
+                "NGC stands for New General Catalogue.",
+                "The Trapezium cluster lies in the Orion Nebula.",
+                "In American usage a trapezium has no parallel sides.",
+                "On the autumn equinox the Sun crosses the celestial equator.",
+                "A train timetable gives departure times.",
+                "Convert furlongs per fortnight to meters per second.",
+                "You will use this in future lessons.",
+                "Analysis paralysis is common here.",
+                "The force looks different to an observer on the train.",
+                "Use a dot to mark the point, then draw a line to mark it clearly.",
+                "During the holidays the pendulum clock ran slow.",
+                "Shall I differentiate first, or substitute?",
+                "The organist plays a note of 440 Hz.",
+                "The sixth form of the equation is the easiest to integrate.",
+                "The point is marked P on the diagram, and the work is marked W.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(british(sentence), [])
 
     def test_names_that_only_look_british_pass(self):
         self.assertEqual(british('<svg aria-labelledby="t"> \\mathsf{x} the Ising model'), [])

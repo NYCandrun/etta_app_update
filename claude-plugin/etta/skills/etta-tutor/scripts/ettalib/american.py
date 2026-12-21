@@ -4,6 +4,13 @@ Etta is written in American English throughout. This module is the one definitio
 British: spelling, wording and day-first dates. The engine uses it to refuse a quiz the tutor
 wrote with British wording in it; the development tools use it to check every file.
 
+A rule belongs here only if it can never fire on correct American mathematics or physics, because
+the engine acts on it without reading the sentence. "In brackets" is not British when the sentence
+is about a closed interval or a matrix, and "a full stop" is not punctuation when a car comes to
+one, so neither is listed. Wording that depends on its context is left to the tutor, who is told
+to write in American English and can read the sentence. `tests/test_american_english.py` holds
+ordinary sentences that must stay accepted.
+
 Spelling is matched inside names too, so `E_BAD_JUDGEMENT` and `judgements_for` are caught.
 """
 
@@ -17,8 +24,10 @@ SPELLING = [
     (r"afterwards", "afterward"), (r"backwards", "backward"), (r"towards", "toward"),
     (r"upwards", "upward"), (r"downwards", "downward"), (r"onwards", "onward"),
     (r"inwards", "inward"), (r"outwards", "outward"), (r"forwards(?![a-z])", "forward"),
-    (r"analogue", "analog"), (r"catalogue", "catalog"),
-    (r"analyse(?!s)", "analyze"), (r"analysing", "analyzing"), (r"paralys", "paralyz"),
+    (r"analogue", "analog"),
+    # Lower case only: the "New General Catalogue" and the "Henry Draper Catalogue" are names.
+    (r"(?-i:catalogue)", "catalog"),
+    (r"analyse(?!s)", "analyze"), (r"analysing", "analyzing"), (r"paralys(?=e|ing)", "paralyz"),
     (r"catalys(?=e|ing)", "catalyz"),
     (r"behaviour", "behavior"), (r"neighbour", "neighbor"), (r"colour", "color"),
     (r"favour", "favor"), (r"honour", "honor"), (r"labour", "labor"), (r"humour", "humor"),
@@ -41,7 +50,7 @@ SPELLING = [
     (r"dreamt", "dreamed"),
     (r"maths(?![a-z])", "math"),
     (r"practis(?=e|ed|es|ing)", "practic"),
-    (r"organis(?!m)", "organiz"), (r"optimis(?=e|ing|ation)", "optimiz"),
+    (r"organis(?=e|ing|ation|able)", "organiz"), (r"optimis(?=e|ing|ation)", "optimiz"),
     (r"synthesis(?=e[ds]|ing)", "synthesiz"), (r"emphasis(?=e[ds]|ing)", "emphasiz"),
     (r"(normal|recogn|sanit|serial|summar|initial|capital|general|priorit|rational|token"
      r"|parameter|personal|notar|apolog|special|minim|maxim|categor|util|real|final|standard"
@@ -58,36 +67,38 @@ SPELLING = [
     (r"whilst", "while"), (r"amongst", "among"), (r"focuss", "focus"), (r"mould", "mold"),
     (r"per cent(?![a-z])", "percent"), (r"anticlockwise", "counterclockwise"),
     (r"aeroplane", "airplane"), (r"manoeuvre", "maneuver"), (r"(?<![a-z])tyres?(?![a-z])", "tire"),
-    (r"cheque", "check"), (r"(?<![a-z])plough", "plow"), (r"(?<![a-z])cosy", "cozy"),
+    (r"cheque", "check"), (r"(?<![a-z])plough", "plow"),
     (r"storey", "story"), (r"enquir", "inquir"), (r"encyclopaedia", "encyclopedia"),
     (r"mediaeval", "medieval"), (r"anaemi", "anemi"), (r"paediatric", "pediatric"),
 ]
 
 # (British wording, the American wording). Matched as whole words, without regard to case.
+# Left out on purpose, because each is also correct American mathematics, physics or plain usage:
+# "in brackets" (square brackets), "trapezium" (a different shape in American usage, and a star
+# cluster), "a full stop", "straight away from", "carried on", "A level curve", "the working
+# fluid", "autumn", "timetable", "fortnight", "holidays", "in future lessons", "different to an
+# observer", "shall I", "one-off", "revise for", and "work" or a "question" being "marked" (work is
+# a quantity that a diagram marks W, and a question can be marked with a star).
+_AFTER_WORKING = r"(?= (to|for|is|was|and|shows?|out|here|below|above|so|if)\b|[.,;:!?)]|$)"
 WORDING = [
     (r"pass marks?", "passing score"), (r"part marks?", "partial credit"),
     (r"half marks", "half credit"), (r"full marks", "full credit"), (r"top marks", "a top score"),
-    (r"mark(ing)? schemes?", "rubric"), (r"straight away", "right away"), (r"full stops?", "period"),
-    (r"carr(y|ies|ying|ied) on", "continue"), (r"at the weekend", "on the weekend"),
-    (r"at weekends", "on weekends"), (r"in future", "in the future"), (r"one-off", "one-time"),
-    (r"different to", "different from"), (r"shall I", "should I"), (r"shan't", "won't"),
-    (r"fortnight(ly)?", "two weeks"), (r"autumn", "fall"), (r"GCSEs?", "an American exam"),
-    (r"(?-i:A[- ]levels?)", "an American exam"), (r"sixth form", "high school"),
-    (r"(show|shows|showing|showed|check|checks|checking|see) (your|their|the|my|his|her) working",
-     "show your work"),
-    (r"with the working", "with the work shown"),
-    (r"revis(e|ing) for", "study for"), (r"have a go", "try"), (r"timetables?", "schedule"),
-    (r"at university", "in college"), (r"round brackets", "parentheses"),
-    (r"in brackets", "in parentheses"), (r"surds?", "radical"), (r"trapeziums?", "trapezoid"),
-    (r"noughts?", "zero"), (r"zed", "zee"), (r"rubbish", "garbage or nonsense"),
-    (r"whilst", "while"), (r"queue(d|s|ing)? up", "line up"), (r"holidays", "vacation"),
-    (r"to mark (it|them|the quiz|the answers?|your)", "to grade"),
+    (r"mark(ing)? schemes?", "rubric"), (r"at the weekend", "on the weekend"),
+    (r"at weekends", "on weekends"), (r"in future(?=[.,;:!?]|$)", "in the future"),
+    (r"shan't", "won't"), (r"GCSEs?", "an American exam"),
+    (r"(?-i:A-levels?|A levels)", "an American exam"), (r"sixth form(er|ers| college)", "high school"),
+    (r"(show|shows|showing|showed|check|checks|checking|see) (your|their|the|my|his|her) working"
+     + _AFTER_WORKING, "show your work"),
+    (r"with the working" + _AFTER_WORKING, "with the work shown"),
+    (r"have a go", "try"), (r"at university", "in college"), (r"round brackets", "parentheses"),
+    (r"surds?", "radical"), (r"noughts?", "zero"), (r"zed", "zee"),
+    (r"rubbish", "garbage or nonsense"), (r"queue(d|s|ing)? up", "line up"),
+    (r"to mark (the quiz|your (quiz|answers?))", "to grade"),
     (r"quiz to mark", "quiz to grade"), (r"ready to be marked", "ready to be graded"),
-    (r"(my|your|their|his|her) working(?= (to|for|is|was|and|shows?|out|here|below|above|so|if)\b|[.,;:!?)])",
-     "my work, your work"),
-    (r"(quiz|quizzes|answers?|work|tests?) (get|gets|is|are|was|were|will be|be) marked(?! (wrong|right|as|correct|incorrect|with|in_|`))",
+    (r"(my|your|their|his|her) working" + _AFTER_WORKING, "my work, your work"),
+    (r"(quiz|quizzes|answers?|tests?) (get|gets|is|are|was|were|will be|be) marked(?! (wrong|right|as|correct|incorrect|with|in_|`))",
      "graded"),
-    (r"(I|we|I'll|we'll|to) mark (a|an|the|your|each|every) (written |free[- ]response )?(answers?|quiz|quizzes|work|tests?|questions?)(?! (wrong|right|as|correct|incorrect))",
+    (r"(I|we|I'll|we'll|to) mark (a|an|the|your|each|every) (written |free[- ]response )?(answers?|quiz|quizzes|tests?)(?! (wrong|right|as|correct|incorrect))",
      "grade"),
 ]
 
