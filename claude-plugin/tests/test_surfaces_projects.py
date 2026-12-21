@@ -273,7 +273,7 @@ class RecordTest(RecordCase):
         text = self.feedback(out)
         self.assertIn("# Feedback: " + TITLE, text)
         self.assertIn("Score: 55 out of 100 - Not passed yet", text)
-        self.assertIn("pass mark %d" % C.PROJECT_PASS_SCORE, text)
+        self.assertIn("passing score %d" % C.PROJECT_PASS_SCORE, text)
         self.assertIn("A clear model with one slip.", text)
         self.assertIn("- Every step is justified", text)
         self.assertIn("- State the domain of the model", text)
@@ -319,7 +319,7 @@ class RecordTest(RecordCase):
 
     def test_pass_mark_and_rounding(self):
         self.assertFalse(self.record(score=C.PROJECT_PASS_SCORE - 1)["passed"])
-        out = self.record(score=C.PROJECT_PASS_SCORE - 0.5)   # shown as the pass mark, so it counts
+        out = self.record(score=C.PROJECT_PASS_SCORE - 0.5)   # shown as the passing score, so it counts
         self.assertEqual((out["score"], out["passed"]), (C.PROJECT_PASS_SCORE, True))
 
     def test_a_pass_stays_a_pass_and_keeps_the_best_score(self):
@@ -358,7 +358,7 @@ class RecordTest(RecordCase):
             result(patterns=["sign_error"]),
             result(patterns=[{"concept_id": "nope_999", "pattern": "x"}]),
             result(patterns=[{"concept_id": "alg_005", "pattern": "<>`"}]),
-            result(next_steps="practise more"),
+            result(next_steps="practice more"),
             result(next_steps=["one", 2]),
             result(next_steps=["one", "two", "three", "four"]),
             result(corrections={"wrong": "a", "right": "b"}),

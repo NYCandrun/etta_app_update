@@ -10,7 +10,7 @@ of the newer record, through the engine's own functions in this process:
 The engine cannot merge two states: spaced repetition depends on order, and two logs share
 sequence numbers. So nothing is merged and nothing is invented. A recorded quiz goes through
 quiz new, submit and record again with the same questions, the learner's own answers and the
-tutor's own judgements, and the engine works out mastery, schedules and XP from the combined
+tutor's own judgments, and the engine works out mastery, schedules and XP from the combined
 order. Every XP grant is guarded by the engine itself (once per concept, once per day for a
 review, once per project), so nothing is ever granted twice.
 
@@ -41,7 +41,7 @@ What each event becomes (the table of section 7.1):
   quiz_save, quiz_discard,      nothing, so nothing is said about it. Answers saved partway are
   quiz_expired                  carried with the quiz in progress
   quiz_relabel                  carried with its quiz when that quiz is replayed (the replayed
-                                marking uses the corrected label); named when the quiz is older
+                                grading uses the corrected label); named when the quiz is older
   request, requests_cleared,    not replayed, and nothing is said: what the learner asked to do
   request_met                   next is a short list they can ask for again
   charts and other files        copied where the newer record lacks them, with their own
@@ -119,7 +119,7 @@ _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
              "setting": ("setting",), "project_record": ("project_record",)}
 
 # Engine refusals that are about the folder, not about the event: the replay stops, keeps its
-# progress, and the next call carries on from the same event.
+# progress, and the next call continues from the same event.
 _STOP_CODES = ("E_BUSY", "E_WRITE_FAILED", "E_READONLY", "E_NO_HOME", "E_STATE_UNRECOVERABLE",
                "E_NEWER_SCHEMA", "E_BAD_PATH")
 
@@ -129,13 +129,13 @@ LEARNER_KEYS = ("name", "goal", "target")
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
                 "math_style", "route", "tz", "utc_offset_minutes")
 SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_session": "number of new topics a sitting",
-                 "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "maths style",
+                 "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "math style",
                  "route": "route through the course", "tz": "time zone",
                  "utc_offset_minutes": "time zone offset", "name": "name", "goal": "goal",
                  "target": "target subject"}
 VALUE_WORDS = {("quiz_style", "sheet"): "all questions at once", ("quiz_style", "one"): "one question at a time",
-               ("math_style", "latex"): "typeset maths", ("math_style", "plain"): "plain-text maths",
-               ("route", "full"): "the whole course in order", ("route", "direct"): "straight towards the target"}
+               ("math_style", "latex"): "typeset math", ("math_style", "plain"): "plain-text math",
+               ("route", "full"): "the whole course in order", ("route", "direct"): "straight toward the target"}
 
 # A quiz id, as the engine makes them: q-YYYYMMDD-HHMMSS-<concept or kind>[-n].
 _QUIZ_ID = re.compile(r"q-\d{8}-\d{6}-[A-Za-z0-9_-]+")
@@ -180,7 +180,7 @@ def run(home, aside_dir, now=None, cur=None, limit=None):
     is the time of the replay (a datetime or ISO text; the clock when None): work from an
     earlier day is stamped no earlier than this. `cur` is the curriculum (the shipped one when
     None). With `limit`, at most that many events are replayed in this call and "done" stays
-    False while more remain; the next call carries on.
+    False while more remain; the next call continues.
 
     Returns, all of it metadata (no answer key, no file contents):
       "done"          True once every event has been dealt with and the files copied
@@ -201,7 +201,7 @@ def run(home, aside_dir, now=None, cur=None, limit=None):
     Refusals: E_SYNC_WRONG_RECORD when the set-aside sitting belongs to another learner
     (nothing is changed); E_BAD_FILE when the set-aside copy cannot be read (replayaside).
     A failure of the folder itself (E_BUSY, E_WRITE_FAILED and the like) stops the replay with
-    that error; the progress is kept and the next call carries on.
+    that error; the progress is kept and the next call continues.
     """
     if limit is not None and (type(limit) is not int or limit < 1):
         raise ValueError("limit is a whole number of events, 1 or more, not %r" % (limit,))
@@ -736,7 +736,7 @@ class _Replay(object):
         try:
             source = self._source(step["quiz"])
             if source["record"] is not None:
-                self._judgements(step["quiz"], source)   # checked before anything is started
+                self._judgments(step["quiz"], source)   # checked before anything is started
             mine = self._quiz_open(step, state, stamp, source)
             saved = source.get("saved_answers")
             if (isinstance(saved, dict) and saved and mine.get("answers") is None
@@ -755,7 +755,7 @@ class _Replay(object):
         try:
             source = self._source(step["quiz"])
             if source["record"] is not None:
-                self._judgements(step["quiz"], source)
+                self._judgments(step["quiz"], source)
             mine = self._quiz_open(step, state, stamp, source)
             if source["answers"] is not None and mine.get("answers") != source["answers"]:
                 self._note_files(quizflow.submit(self.home, state, self.cur, {"answers": source["answers"]}, stamp))
@@ -770,11 +770,11 @@ class _Replay(object):
             return SKIPPED, None
         try:
             source = self._source(step["quiz"])
-            judgements = self._judgements(step["quiz"], source)
+            judgments = self._judgments(step["quiz"], source)
             mine = self._quiz_open(step, state, stamp, source)
             if mine.get("answers") != source["answers"]:
                 self._note_files(quizflow.submit(self.home, state, self.cur, {"answers": source["answers"]}, stamp))
-            out = quizflow.record(self.home, state, self.cur, judgements, source.get("felt"), stamp)
+            out = quizflow.record(self.home, state, self.cur, judgments, source.get("felt"), stamp)
         except (EttaError, _NotCarried) as exc:
             self._give_up(step, stamp, exc)
             raise
@@ -784,7 +784,7 @@ class _Replay(object):
 
     def _give_up(self, step, stamp, exc):
         """A quiz that cannot be carried: one this replay started is taken back, unless the
-        failure is the folder's own (then the next call carries on with it)."""
+        failure is the folder's own (then the next call continues with it)."""
         if isinstance(exc, EttaError) and exc.code in _STOP_CODES:
             return
         self.progress["quizzes"][step["quiz"]]["state"] = "not carried"
@@ -809,15 +809,15 @@ class _Replay(object):
         return CARRIED, self._item("quiz", step, "The correction to the %s from %s was added." % (words, self._date_of(step)),
                                    part="the correction to the %s" % words, quiz_id=quiz_id, now=target)
 
-    def _judgements(self, quiz_id, source):
-        """The tutor's judgements of a recorded quiz, worked out again from its record, checked to
+    def _judgments(self, quiz_id, source):
+        """The tutor's judgments of a recorded quiz, worked out again from its record, checked to
         give the very same result for every question. Raises _NotCarried when they cannot."""
         record = source["record"]
         if record is None:
             raise _NotCarried("it was never marked")
-        found = _rebuilt_judgements(record, self._recorded_patterns(quiz_id))
+        found = _rebuilt_judgments(record, self._recorded_patterns(quiz_id))
         if found is None:
-            raise _NotCarried("its marking could not be repeated exactly")
+            raise _NotCarried("its grading could not be repeated exactly")
         return found
 
     def _recorded_patterns(self, quiz_id):
@@ -1053,7 +1053,7 @@ class _Replay(object):
         source = self._source(step["quiz"])
         words = self._words_of(step["quiz"])
         if source.get("answers") is not None:
-            text = "The %s you were in the middle of is open again, with your answers in, ready to be marked." % words
+            text = "The %s you were in the middle of is open again, with your answers in, ready to be graded." % words
             part = "the %s you were in the middle of (open again, with your answers in)" % words
         else:
             text = "The %s you were in the middle of is open again, waiting for your answers." % words
@@ -1120,13 +1120,13 @@ class _Replay(object):
             return str(pid)
 
     def _date(self, when):
-        """'21 December' (with the year when it is not this year), in the learner's local time."""
+        """'December 21' (with the year when it is not this year), in the learner's local time."""
         if when is None:
             return "an earlier sitting"
         day = clock.today(self.settings, when)
-        text = "%d %s" % (day.day, MONTHS[day.month - 1])
+        text = "%s %d" % (MONTHS[day.month - 1], day.day)
         if day.year != clock.today(self.settings, self.now).year:
-            text += " %d" % day.year
+            text += ", %d" % day.year
         return text
 
     def _date_of(self, step):
@@ -1167,7 +1167,7 @@ class _Replay(object):
         target = max(days_to)
         to_name = self._date(datetime(target.year, target.month, target.day, 12, tzinfo=timezone.utc))
         text = ("The work from %s is recorded under %s, the day it was added here, so it does not count "
-                "towards the study streak for %s." % (_join(names), to_name, _join(names, "or")))
+                "toward the study streak for %s." % (_join(names), to_name, _join(names, "or")))
         return {"from": [day.isoformat() for day in sorted(days_from)], "to": target.isoformat(), "text": text}
 
     def _pending_result(self):
@@ -1468,8 +1468,8 @@ def _engine_reason(exc):
     return message[:1].lower() + message[1:] if message else "Etta could not add it"
 
 
-def _rebuilt_judgements(record, recorded_patterns):
-    """{"judgements": {question id: judgement}} that give, question by question, the result the
+def _rebuilt_judgments(record, recorded_patterns):
+    """{"judgments": {question id: judgment}} that give, question by question, the result the
     record holds as it was first recorded (an amended question as it stood before the amendment),
     or None when they cannot be made to (a record changed by hand, or from another engine)."""
     questions = record.get("questions")
@@ -1495,29 +1495,29 @@ def _rebuilt_judgements(record, recorded_patterns):
                 verdict, score, overridden = was.get("verdict"), was.get("score"), False
                 pattern, note = recorded_patterns.get(qid), None
             objective = grading.grade_objective(question, answers[qid])
-            judgement = {}
+            judgment = {}
             if objective is None:
-                judgement["score"] = score
+                judgment["score"] = score
             elif objective["verdict"] == "uncertain":
-                judgement["verdict"] = verdict
+                judgment["verdict"] = verdict
             elif objective["verdict"] == "incorrect" and verdict == "correct":
-                judgement.update(override="correct", basis="key_error")
+                judgment.update(override="correct", basis="key_error")
             if verdict == "incorrect":
                 if pattern:
-                    judgement["error_pattern"] = pattern
+                    judgment["error_pattern"] = pattern
                 if note:
-                    judgement["note"] = note
+                    judgment["note"] = note
             if result.get("feedback"):
-                judgement["feedback"] = result["feedback"]
-            again = grading.apply_judgement(question, objective, judgement)
+                judgment["feedback"] = result["feedback"]
+            again = grading.apply_judgment(question, objective, judgment)
             if (again["verdict"], again["score"], again["pattern"]) != (verdict, score, pattern) \
                     or (overridden and not again["overridden"]):
                 return None
-            if judgement:
-                out[qid] = judgement
+            if judgment:
+                out[qid] = judgment
     except (EttaError, KeyError, TypeError, ValueError, AttributeError):
         return None
-    return {"judgements": out}
+    return {"judgments": out}
 
 
 def _amend_changes(record, names):

@@ -318,11 +318,11 @@ def init_home(home, settings, learner, now=None):
     now = now or clock.now()
     marker_path = os.path.join(home, constants.MARKER_FILE)
     if os.path.exists(marker_path):
-        raise EttaError("E_ALREADY_INITIALISED", "This folder is already an Etta home.",
+        raise EttaError("E_ALREADY_INITIALIZED", "This folder is already an Etta home.",
                         "Open it with `open --home` instead of running init again.")
     if os.path.exists(os.path.join(home, STATE_FILE)) or os.path.isdir(os.path.join(home, HISTORY_DIR)):
         # Never start over on top of someone's progress just because the marker went missing.
-        raise EttaError("E_ALREADY_INITIALISED",
+        raise EttaError("E_ALREADY_INITIALIZED",
                         "This folder holds Etta learner data but its %s marker is missing." % constants.MARKER_FILE,
                         "Open it with: open --home %s (the engine restores the marker). Never run init "
                         "over an existing record." % home)

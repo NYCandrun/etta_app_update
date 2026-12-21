@@ -15,7 +15,7 @@ from unittest import mock
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_EXPLANATION, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC,
     OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, completed_row, day, fib,
-    free, judgements_for, later, mc, standard_quiz)
+    free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import gamify, mastery, placement, quizflow, session, sm2, store
 
@@ -46,55 +46,55 @@ class RecordRefusals(QuizCase):
         quizflow.discard(self.home, self.state, START)
         self.assertRaisesCode("E_NO_PENDING_QUIZ", self.record, {})
 
-    def test_every_missing_judgement_is_listed(self):
+    def test_every_missing_judgment_is_listed(self):
         answers = answers_for(self.quiz)
         answers["answers"]["q6"] = "2x + 1"             # the checker cannot read this
         self.submit(answers)
-        error = self.assertRaisesCode("E_MISSING_JUDGEMENT", self.record, {"judgements": {}})
+        error = self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, {"judgments": {}})
         self.assertIn("q6", error.message)
         self.assertIn("q8", error.message)
         self.assertNotIn("q7", error.message)
-        error = self.assertRaisesCode("E_MISSING_JUDGEMENT", self.record, {"q6": {"verdict": "correct"}})
+        error = self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, {"q6": {"verdict": "correct"}})
         self.assertNotIn("q6", error.message)
         self.assertIn("q8", error.message)
         # Still there to be recorded properly.
         self.assertEqual(self.row()["attempts"], 0)
-        self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_judgement")
+        self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_judgment")
         reply = self.record({"q6": {"verdict": "correct"}, "q8": {"score": 1}})
         self.assertEqual(reply["score"]["correct"], 10)
 
     def test_an_unusable_score_counts_as_missing(self):
         self.submit(answers_for(self.quiz))
         for bad in ({"q8": {"score": "high"}}, {"q8": {"feedback": "nice"}}, {"q8": 1}):
-            self.assertRaisesCode("E_MISSING_JUDGEMENT", self.record, bad)
+            self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, bad)
 
-    def test_judgement_for_an_unknown_question(self):
+    def test_judgment_for_an_unknown_question(self):
         self.submit(answers_for(self.quiz))
         error = self.assertRaisesCode("E_UNKNOWN_QUESTION", self.record, {"q8": {"score": 1}, "q12": {"score": 1}})
         self.assertIn("q12", error.message)
 
     def test_bad_felt(self):
         self.submit(answers_for(self.quiz))
-        self.assertRaisesCode("E_BAD_FELT", self.record, judgements_for(self.quiz), felt="awful")
+        self.assertRaisesCode("E_BAD_FELT", self.record, judgments_for(self.quiz), felt="awful")
 
     def test_a_bad_override_records_nothing(self):
         self.submit(answers_for(self.quiz, wrong=("q1",)))
-        judgements = judgements_for(self.quiz)
-        judgements["judgements"]["q1"] = {"override": "correct"}            # no basis
-        self.assertRaisesCode("E_BAD_JUDGEMENT", self.record, judgements)
-        judgements["judgements"]["q1"] = {"override": "incorrect"}
-        judgements["judgements"]["q2"] = {"verdict": "incorrect"}           # q2 matched the key
-        self.assertRaisesCode("E_BAD_JUDGEMENT", self.record, judgements)
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"override": "correct"}            # no basis
+        self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        judgments["judgments"]["q1"] = {"override": "incorrect"}
+        judgments["judgments"]["q2"] = {"verdict": "incorrect"}           # q2 matched the key
+        self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
         self.assertEqual(self.state["concepts"], {})
         self.assertEqual(self.events("quiz_record"), [])
 
     def test_a_leftover_pending_copy_cannot_be_recorded_twice(self):
         self.submit(answers_for(self.quiz))
         leftover = self.read("pending/quiz.json")
-        self.record(judgements_for(self.quiz))
+        self.record(judgments_for(self.quiz))
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write(leftover)                      # as if the deletion never reached this copy
-        error = self.assertRaisesCode("E_ALREADY_RECORDED", self.record, judgements_for(self.quiz))
+        error = self.assertRaisesCode("E_ALREADY_RECORDED", self.record, judgments_for(self.quiz))
         self.assertIn("quiz discard", error.fix)
         self.assertEqual(self.row()["attempts"], 1)
         self.assertEqual(self.xp(), C.QUIZ_XP + C.MASTERED_XP)
@@ -138,7 +138,7 @@ class PerfectStandardQuiz(QuizCase):
         self.assertEqual(reply["next_up"]["kind"], "new")
         self.assertTrue(reply["say"].startswith(
             "10 of 10 right - a pass, and Real Number System is now complete. Real Number System comes "
-            "back for review on Sunday 27 December. Unlocked: Order of Operations, Variables and Expressions and "
+            "back for review on Sunday, December 27. Unlocked: Order of Operations, Variables and Expressions and "
             "The Coordinate Plane. Badge earned: "), reply["say"])
         self.assertEqual(reply["removed"], ["pending/quiz.json"])
 
@@ -225,7 +225,7 @@ class PerfectStandardQuiz(QuizCase):
         self.assertRaisesCode("E_UNKNOWN_QUIZ", quizflow.review, self.home, "q-20200101-000000-alg_001")
 
 
-class Judgements(QuizCase):
+class Judgments(QuizCase):
 
     def setUp(self):
         super().setUp()
@@ -234,9 +234,9 @@ class Judgements(QuizCase):
 
     def record_with(self, answers, extra):
         self.submit(answers)
-        judgements = judgements_for(self.quiz)
-        judgements["judgements"].update(extra)
-        return self.record(judgements)
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"].update(extra)
+        return self.record(judgments)
 
     def test_override_of_a_wrong_key(self):
         reply = self.record_with(answers_for(self.quiz, wrong=("q1",)),
@@ -283,7 +283,7 @@ class Judgements(QuizCase):
     def test_free_response_just_under_the_bar_fails(self):
         reply = self.record_with(answers_for(self.quiz), {"q8": {"score": 0.69, "feedback": "Nearly."}})
         self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 90,
-                                          "part_marks": [{"question": 8, "score": 0.69, "counted": "wrong"}]})
+                                          "partial_credit": [{"question": 8, "score": 0.69, "counted": "wrong"}]})
         self.assertEqual(reply["review"][7], {"id": "q8", "prompt": "A explain 8", "verdict": "incorrect",
                                               "your_answer": "my reasoning for q8", "feedback": "Nearly."})
         self.assertEqual(self.row()["window"][7], 0)
@@ -292,7 +292,7 @@ class Judgements(QuizCase):
     def test_free_response_at_the_bar_passes(self):
         reply = self.record_with(answers_for(self.quiz), {"q8": {"score": C.FREE_RESPONSE_PASS}})
         self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 100,
-                                          "part_marks": [{"question": 8, "score": C.FREE_RESPONSE_PASS,
+                                          "partial_credit": [{"question": 8, "score": C.FREE_RESPONSE_PASS,
                                                           "counted": "right"}]})
         self.assertEqual(reply["review"][7]["verdict"], "correct")
         self.assertEqual(self.row()["window"][7], 1)
@@ -313,20 +313,20 @@ class Judgements(QuizCase):
 
     def test_felt_hard_from_the_file_or_the_flag(self):
         self.submit(answers_for(self.quiz))
-        judgements = judgements_for(self.quiz)
-        judgements["felt"] = "hard"
-        reply = self.record(judgements)
+        judgments = judgments_for(self.quiz)
+        judgments["felt"] = "hard"
+        reply = self.record(judgments)
         self.assertEqual(reply["schedule"]["quality"], "hard")
         self.assertEqual(self.row()["ease"], C.EASE_DEFAULT - C.EASE_DOWN)
         self.assertEqual(store.load_quiz_record(self.home, reply["quiz_id"])["felt"], "hard")
 
     def test_the_flag_wins_over_the_file(self):
         self.submit(answers_for(self.quiz))
-        judgements = judgements_for(self.quiz)
-        judgements["felt"] = "hard"
-        self.assertEqual(self.record(judgements, felt="ok")["schedule"]["quality"], "good")
+        judgments = judgments_for(self.quiz)
+        judgments["felt"] = "hard"
+        self.assertEqual(self.record(judgments, felt="ok")["schedule"]["quality"], "good")
 
-    def test_no_judgements_needed_when_everything_is_keyed(self):
+    def test_no_judgments_needed_when_everything_is_keyed(self):
         quizflow.discard(self.home, self.state, START)
         quiz = choice_quiz("K", 10, 2)
         self.new(quiz=quiz)
@@ -385,9 +385,9 @@ class WhatTheLearnerSees(QuizCase):
         self.status_before = quizflow.status(self.home, self.state, START)
         self.submitted = self.submit(answers_for(self.quiz, wrong=("q1", "q7", "q8")))
         self.status_after = quizflow.status(self.home, self.state, START)
-        judgements = judgements_for(self.quiz, wrong=("q8",))
-        judgements["judgements"]["q8"]["feedback"] = "The idea is missing."
-        self.reply = self.record(judgements)
+        judgments = judgments_for(self.quiz, wrong=("q8",))
+        judgments["judgments"]["q8"]["feedback"] = "The idea is missing."
+        self.reply = self.record(judgments)
 
     def test_nothing_before_record_carries_the_key(self):
         for shown in (self.started, self.status_before, self.status_after):
@@ -424,11 +424,11 @@ class WhatTheLearnerSees(QuizCase):
         self.new(kind="retry", quiz=quiz, now=later(hours=1))
         self.submit({"q1": "one", "q2": "two", "q3": "", "q4": "four"}, now=later(hours=1))
         reply = self.record({"q1": {"score": 0.2}, "q2": {"score": 0.9}, "q4": {"score": 0.5}}, now=later(hours=1))
-        # The percent counts answers counted right (one in four); part marks are listed, not added in.
-        self.assertEqual(reply["score"], {"correct": 1, "total": 4, "percent": 25, "part_marks": [
+        # The percent counts answers counted right (one in four); partial credit is listed, not added in.
+        self.assertEqual(reply["score"], {"correct": 1, "total": 4, "percent": 25, "partial_credit": [
             {"question": 1, "score": 0.2, "counted": "wrong"}, {"question": 2, "score": 0.9, "counted": "right"},
             {"question": 4, "score": 0.5, "counted": "wrong"}]})
-        self.assertTrue(reply["say"].startswith("1 of 4 right (part marks on questions 1 and 4),"), reply["say"])
+        self.assertTrue(reply["say"].startswith("1 of 4 right (partial credit on questions 1 and 4),"), reply["say"])
         for entry in reply["review"]:
             self.assertNotIn("correct_answer", entry)
         self.assertEqual(reply["review"][2]["your_answer"], "(blank)")
@@ -510,7 +510,7 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["score"], {"correct": 5, "total": 10, "percent": 50})
         self.assertIs(reply["passed"], False)
         self.assertEqual(reply["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(1)})
-        self.assertEqual(reply["say"], "5 of 10 right, under the 80% pass mark for one quiz. The topic "
+        self.assertEqual(reply["say"], "5 of 10 right, under the 80% passing score for one quiz. The topic "
                                        "completes when its mastery reaches 80%; it is 63% now. A short "
                                        "4-question retry (one of them using the idea in a new setting) is "
                                        "available now as practice, but even a perfect one cannot complete "
@@ -543,7 +543,7 @@ class OneUpdatePerQuiz(QuizCase):
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz), now=later(hours=20))
-        reply = self.record(judgements_for(quiz), now=later(hours=20))      # 11:00 the next day
+        reply = self.record(judgments_for(quiz), now=later(hours=20))      # 11:00 the next day
         self.assertEqual(self.row()["last_attempt"], day(1))
         self.assertEqual(reply["schedule"]["next_review"], day(1 + 6))
         self.assertIn("quizzes/2026-12/q-20261221-150000-alg_001.json", reply["dirty"])
@@ -867,7 +867,7 @@ class Placement(QuizCase):
 
 
 class OneScoreScale(QuizCase):
-    """The percent and the pass both count the answers counted right; part marks on written
+    """The percent and the pass both count the answers counted right; partial credit on written
     answers are listed, never added in."""
 
     def test_nine_right_and_a_half_marked_written_answer(self):
@@ -877,12 +877,12 @@ class OneScoreScale(QuizCase):
         self.submit(answers_for(quiz))
         reply = self.record({"q8": {"score": 1}, "q10": {"score": 0.5}})
         self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 90,
-                                          "part_marks": [{"question": 10, "score": 0.5, "counted": "wrong"}]})
-        self.assertTrue(reply["say"].startswith("9 of 10 right (part marks on question 10) - a pass"),
+                                          "partial_credit": [{"question": 10, "score": 0.5, "counted": "wrong"}]})
+        self.assertTrue(reply["say"].startswith("9 of 10 right (partial credit on question 10) - a pass"),
                         reply["say"])
         report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
         self.assertIn("**Score: 9 of 10 right (90%)** - Pass", report)
-        self.assertIn("Part marks: question 10 earned 0.5 of its marks (counted as wrong).", report)
+        self.assertIn("Partial credit: question 10 earned 0.5 of its credit (counted as wrong).", report)
 
     def test_a_test_out_with_a_half_mark_is_judged_on_the_count(self):
         quiz = choice_quiz("T", 8, 2)
@@ -892,7 +892,7 @@ class OneScoreScale(QuizCase):
         reply = self.record({"q3": {"score": 0.5}})
         self.assertEqual(reply["score"]["percent"], 75)
         self.assertIs(reply["passed"], False)
-        self.assertTrue(reply["say"].startswith("6 of 8 right (part marks on question 3) - not enough to "
+        self.assertTrue(reply["say"].startswith("6 of 8 right (partial credit on question 3) - not enough to "
                                                 "test out"), reply["say"])
 
     def test_six_of_eight_and_a_half_mark_is_stored_as_not_passed(self):
@@ -932,9 +932,9 @@ class LoweringMarks(QuizCase):
 
     def record_with(self, wrong, extra):
         self.submit(answers_for(self.quiz, wrong=wrong))
-        judgements = judgements_for(self.quiz, wrong=wrong)
-        judgements["judgements"].update(extra)
-        return self.record(judgements)
+        judgments = judgments_for(self.quiz, wrong=wrong)
+        judgments["judgments"].update(extra)
+        return self.record(judgments)
 
     def test_a_right_answer_set_aside_is_left_out_of_the_score_and_the_window(self):
         reply = self.record_with(("q1",), {"q3": {"set_aside": "repeat"}})
@@ -952,9 +952,9 @@ class LoweringMarks(QuizCase):
 
     def test_setting_aside_a_wrong_answer_is_refused(self):
         self.submit(answers_for(self.quiz, wrong=("q1",)))
-        judgements = judgements_for(self.quiz)
-        judgements["judgements"]["q1"] = {"set_aside": "repeat"}
-        error = self.assertRaisesCode("E_BAD_JUDGEMENT", self.record, judgements)
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"set_aside": "repeat"}
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
         self.assertIn("q1", error.message)
         self.assertEqual(self.state["concepts"], {})
 
@@ -971,9 +971,9 @@ class LoweringMarks(QuizCase):
 
     def test_counting_a_wrong_answer_as_ordinary_is_refused(self):
         self.submit(answers_for(self.quiz, wrong=("q9",)))
-        judgements = judgements_for(self.quiz)
-        judgements["judgements"]["q9"] = {"not_transfer": True}
-        self.assertRaisesCode("E_BAD_JUDGEMENT", self.record, judgements)
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q9"] = {"not_transfer": True}
+        self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
 
 
 class WhatMasteryNeeds(QuizCase):
@@ -1060,8 +1060,8 @@ class Report(QuizCase):
         report = self.read(path)
         self.assertTrue(report.startswith("# Quiz: Real Number System\n\n2026-12-21 \u00b7 standard quiz \u00b7 "
                                           + reply["quiz_id"]))
-        self.assertIn("**Score: 8 of 10 right (80%)** - Pass\n\nPart marks: question 8 earned 0.75 of its marks "
-                      "(counted as right). A written answer counts as right from 0.7; part marks show what "
+        self.assertIn("**Score: 8 of 10 right (80%)** - Pass\n\nPartial credit: question 8 earned 0.75 of its credit "
+                      "(counted as right). A written answer counts as right from 0.7; partial credit shows what "
                       "earned credit but do not change the count or the pass.", report)
         self.assertIn("## Question 1 - Incorrect\n\nA choose 1\n\n- a) first choice\n- b) second choice", report)
         self.assertIn("**Your answer:** first choice\n\n**Correct answer:** second choice\n\n"

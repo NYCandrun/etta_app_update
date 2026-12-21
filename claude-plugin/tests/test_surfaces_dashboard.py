@@ -183,14 +183,14 @@ class HtmlTest(SmallCase):
         self.assertIn("--page:#ffffff", printed)
         self.assertIn("--ink:#000000", printed)
 
-    def test_every_colour_has_a_dark_value(self):
+    def test_every_color_has_a_dark_value(self):
         css = dashboard.CSS
         light = css[css.index(":root{"):css.index("}", css.index(":root{"))]
         dark_start = css.index("@media (prefers-color-scheme:dark)")
         dark = css[dark_start:css.index("}}", dark_start)]
         for name in re.findall(r"(--[a-z0-9]+):", light):
             self.assertIn(name + ":", dark, name)
-        # Inside the rules, colours are only ever the variables.
+        # Inside the rules, colors are only ever the variables.
         rules = css[css.index("}}", dark_start):css.index("@media print")]
         self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,6}\b", rules), [])
 
@@ -250,12 +250,12 @@ class HtmlTest(SmallCase):
         _, page, _ = self.generate()
         seen = visible(page)
         self.assertIn("Goal: physics", seen)
-        self.assertIn("Working towards Pre-Calculus", seen)
+        self.assertIn("Working toward Pre-Calculus", seen)
         self.assertIn("Eager Learner · 1,130 XP", seen)       # 1130 XP is level 2 (400 for the first level)
         self.assertIn("Day streak 5", seen)
         self.assertIn("Study today about 18 min", seen)
         self.assertIn("estimated from your activity", seen)
-        self.assertIn("730 of 800 XP towards the next level",
+        self.assertIn("730 of 800 XP toward the next level",
                       [value for _, name, value in parse(page).attributes if name == "aria-label"])
 
     def test_study_minutes_are_always_about(self):
@@ -306,7 +306,7 @@ class HtmlTest(SmallCase):
         self.assertIn("No new concept today", notes[3])
         self.assertEqual(dashboard._plan_notes({"mode": "normal", "queue": [], "over_goal_by": 0}), [])
 
-    def test_plan_notes_give_the_true_reason_and_honour_the_weekly_new_topic_rule(self):
+    def test_plan_notes_give_the_true_reason_and_honor_the_weekly_new_topic_rule(self):
         """The page says why the plan runs over the goal from what the plan holds, and on a day
         the weekly new-topic rule adds a concept it does not also say "no new concept today"."""
         def notes(queue, **extra):
@@ -406,7 +406,7 @@ class HtmlTest(SmallCase):
         self.assertEqual(forecast.count("<tr>"), 15)           # header row and 14 days
         self.assertIn("- Today: 1 (includes anything overdue)", text)
 
-    def test_every_chart_is_labelled(self):
+    def test_every_chart_is_labeled(self):
         self.mixed_learner()
         page = self.generate()[1]
         for svg in re.findall(r"<svg[^>]*>", page):
@@ -418,13 +418,13 @@ class HtmlTest(SmallCase):
         _, page, text = self.generate()
         seen = visible(section(page, "Projects"))
         self.assertIn("Submitted Model a Line", seen)
-        self.assertIn("score 55 of 100, pass mark 70", seen)
+        self.assertIn("score 55 of 100, passing score 70", seen)
         self.assertIn("2 locked projects", seen)
         self.assertIn("Project journal", seen)
         self.assertIn("%s Model a Line 55 of 100 ↻ Revise Clear <i>steps</i>" % dashboard._short_date(day(-2), True),
                       seen)
         self.assertIn("%s Model a Line 40 of 100 ↻ Revise" % dashboard._short_date(day(-9), True), seen)
-        self.assertLess(seen.index(day(-2)[-2:].lstrip("0") + " Dec"), seen.index(day(-9)[-2:].lstrip("0") + " Dec"))
+        self.assertLess(seen.index("Dec " + day(-2)[-2:].lstrip("0")), seen.index("Dec " + day(-9)[-2:].lstrip("0")))
         self.assertIn("• Submitted: Model a Line", text)
         self.assertIn("- 🔒 Locked: 2 projects", text)
         self.assertIn("Project journal, newest first:", text)
@@ -551,7 +551,7 @@ class ResumeTest(SmallCase):
         self.assertIn("Finish the quiz %s" % self.title("alg_003"), self.resume_card(page))
         self.assertIn("Finish the quiz - %s (Algebra)" % self.title("alg_003"), text)
         self.pending(answers={"q1": "because"})
-        self.assertIn("Quiz to mark %s" % self.title("alg_003"), self.resume_card(self.generate()[1]))
+        self.assertIn("Quiz to grade %s" % self.title("alg_003"), self.resume_card(self.generate()[1]))
 
     def test_a_sheet_on_several_concepts_is_named_by_its_kind(self):
         self.mixed_learner()
@@ -608,7 +608,7 @@ class SubjectMapTest(SmallCase):
         nodes = self.nodes(self.map_svg(self.generate()[1]))
         self.assertEqual(nodes["Linear Algebra"], ("s-completed", "Linear Algebra Completed · 2 of 2"))
 
-    def test_status_is_carried_by_shape_as_well_as_colour(self):
+    def test_status_is_carried_by_shape_as_well_as_color(self):
         css = dashboard.CSS
         self.assertIn(".map .s-locked .box{stroke:var(--axis);stroke-width:1.5;stroke-dasharray:5 4}", css)
         self.assertIn(".map .s-completed .box{fill:var(--track)", css)
@@ -696,7 +696,7 @@ def assert_sound_map(case, domains):
 class ProgressSeriesTest(SmallCase):
     """History written by real commits on past days; the last week is read from the state."""
 
-    created = NOW - timedelta(days=21)        # Sunday 29 November: the week of Monday 23 November
+    created = NOW - timedelta(days=21)        # Sunday, November 29: the week of Monday, November 23
 
     def commit_on(self, offset, **rows):
         for cid, fields in rows.items():
@@ -802,19 +802,19 @@ class ProgressSeriesTest(SmallCase):
         svg = svg_with_title(page, "pt-title")
         self.assertIn("Concepts completed, week by week", svg)
         self.assertEqual(svg.count('class="hit"'), 4)
-        self.assertIn("Week of 14 Dec 2026: 3 concepts completed, average mastery 80%", svg)
-        self.assertIn("From 0 concepts in the week of 23 Nov 2026 to 3 concepts in the week of 14 Dec 2026.", svg)
+        self.assertIn("Week of Dec 14, 2026: 3 concepts completed, average mastery 80%", svg)
+        self.assertIn("From 0 concepts in the week of Nov 23, 2026 to 3 concepts in the week of Dec 14, 2026.", svg)
         progress = section(page, "Progress over time")
         self.assertEqual(progress.count("<tr>"), 1 + 4 + 1 + len(self.cur.domains()))
         seen = visible(progress)
-        self.assertIn("30 Nov 2026 1 75%", seen)
-        self.assertIn("Algebra 3 (+3 since 23 Nov)", seen)
+        self.assertIn("Nov 30, 2026 1 75%", seen)
+        self.assertIn("Algebra 3 (+3 since Nov 23)", seen)
         self.assertIn("Pre-Calculus 0 not started", seen)
         self.assertEqual(progress.count('class="spark"'), 2)          # algebra and trigonometry were started
-        self.assertIn("Algebra, average mastery: 75% in the week of 30 Nov 2026, 90% now", progress)
+        self.assertIn("Algebra, average mastery: 75% in the week of Nov 30, 2026, 90% now", progress)
         self.assertIn("## Progress over time", text)
-        self.assertIn("| 7 Dec 2026 | 2 | 75% |", text)
-        self.assertIn("| 14 Dec 2026 | 3 | 80% |", text)
+        self.assertIn("| Dec 7, 2026 | 2 | 75% |", text)
+        self.assertIn("| Dec 14, 2026 | 3 | 80% |", text)
 
     def test_progress_summary_weekly(self):
         self.three_weeks()
@@ -1171,7 +1171,7 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
 
     def test_the_history_length_is_counted_in_the_learners_local_days(self):
         self.state["settings"]["utc_offset_minutes"] = 600
-        # 20:00 UTC on 6 Dec is already 7 Dec for this learner: 13 local days before 20 Dec.
+        # 20:00 UTC on Dec 6 is already Dec 7 for this learner: 13 local days before Dec 20.
         self.state["created_at"] = "2026-12-06T20:00:00Z"
         self.complete(self.path_ids(1)[0], on=-2)
         self.assertIn("Not enough data yet", self.target()["projection_note"])

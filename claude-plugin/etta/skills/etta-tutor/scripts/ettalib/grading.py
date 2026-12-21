@@ -5,9 +5,9 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 1. `grade_objective` checks multiple-choice and fill-in-the-blank answers
    against the answer key. A typed answer the checker cannot read comes back
    "uncertain" rather than wrong.
-2. `apply_judgement` merges in the tutor's judgement: a score for free
+2. `apply_judgment` merges in the tutor's judgment: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
-   favour) an override when the key was wrong or the answer was equivalent.
+   favor) an override when the key was wrong or the answer was equivalent.
    Two marks can only lower what a right answer counts for: "set_aside":
    "repeat" leaves out a question that repeated an earlier one (the learner had
    seen its answer), and "not_transfer": true counts a transfer question that
@@ -23,7 +23,7 @@ from .errors import EttaError
 
 BLANK = "(blank)"
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
-# "set_aside" reasons a judgement may give, and what the report says about each.
+# "set_aside" reasons a judgment may give, and what the report says about each.
 SET_ASIDE = {"repeat": "left out: repeated an earlier question"}
 NOT_TRANSFER_NOTE = "counted as an ordinary question"
 
@@ -107,7 +107,7 @@ def _grade_fill_in_blank(question, text):
     verdict = mathq.compare(text, blanks, tolerance)
     misconception = None
     if text and verdict != "correct":
-        # A known wrong answer is recognised within the same tolerance, and its
+        # A known wrong answer is recognized within the same tolerance, and its
         # misconception travels with the result whether the verdict is
         # "incorrect" (a number) or "uncertain" (text the tutor must judge).
         for wrong in question.get("common_wrong") or []:
@@ -141,96 +141,96 @@ def explanation_feedback(question):
     return _clean(question.get("explanation"))
 
 
-# --- step 2: the tutor's judgement -------------------------------------------
+# --- step 2: the tutor's judgment -------------------------------------------
 
-def judgement_problem(question, objective, judgement):
-    """Why `judgement` cannot settle this question, or None when it can.
+def judgment_problem(question, objective, judgment):
+    """Why `judgment` cannot settle this question, or None when it can.
 
     A free response needs {"score": 0..1}; an "uncertain" fill-in-the-blank
     needs {"verdict": "correct" | "incorrect"}. Everything else is already
     settled by the key.
     """
-    judgement = judgement if isinstance(judgement, dict) else {}
+    judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     if objective is None:
-        if _usable_score(judgement.get("score")):
+        if _usable_score(judgment.get("score")):
             return None
         return '%s is a free response and needs {"score": a number from 0 to 1}' % qid
     if objective.get("verdict") == "uncertain":
-        if _adjudicated_verdict(judgement) is not None:
+        if _adjudicated_verdict(judgment) is not None:
             return None
         return ('%s could not be checked automatically and needs '
                 '{"verdict": "correct" or "incorrect"}' % qid)
     return None
 
 
-def apply_judgement(question, objective, judgement):
+def apply_judgment(question, objective, judgment):
     """Final result for one question: {"verdict", "score", "feedback",
     "pattern", "note", "overridden"}, plus "set_aside": "repeat" or
-    "not_transfer": True when the judgement asks for them (right answers only).
+    "not_transfer": True when the judgment asks for them (right answers only).
 
     `objective` is what `grade_objective` returned (None for a free response).
     """
-    judgement = judgement if isinstance(judgement, dict) else {}
-    missing = judgement_problem(question, objective, judgement)
+    judgment = judgment if isinstance(judgment, dict) else {}
+    missing = judgment_problem(question, objective, judgment)
     if missing:
-        raise EttaError("E_MISSING_JUDGEMENT", missing,
-                        "Add a judgement for this question and call quiz record again.")
+        raise EttaError("E_MISSING_JUDGMENT", missing,
+                        "Add a judgment for this question and call quiz record again.")
 
     overridden = False
     if objective is None:
-        score = min(1.0, max(0.0, float(judgement["score"])))
+        score = min(1.0, max(0.0, float(judgment["score"])))
         verdict = "correct" if score >= constants.FREE_RESPONSE_PASS else "incorrect"
     elif objective["verdict"] == "uncertain":
-        verdict = _adjudicated_verdict(judgement)
+        verdict = _adjudicated_verdict(judgment)
         score = 1.0 if verdict == "correct" else 0.0
     else:
         verdict, score = objective["verdict"], objective["score"]
-        if _override_to_correct(question, objective, judgement):
+        if _override_to_correct(question, objective, judgment):
             verdict, score, overridden = "correct", 1.0, True
 
     pattern = note = None
     if verdict == "incorrect":
-        pattern = (sanitize_pattern(judgement.get("error_pattern"))
+        pattern = (sanitize_pattern(judgment.get("error_pattern"))
                    or sanitize_pattern((objective or {}).get("misconception")))
-        note = _clean(judgement.get("note"), one_line=True)
+        note = _clean(judgment.get("note"), one_line=True)
     out = {
         "verdict": verdict,
         "score": score,
-        "feedback": _clean(judgement.get("feedback")),
+        "feedback": _clean(judgment.get("feedback")),
         "pattern": pattern,
         "note": note,
         "overridden": overridden,
     }
-    out.update(lowering_marks(question, verdict, judgement))
+    out.update(lowering_marks(question, verdict, judgment))
     return out
 
 
-def lowering_marks(question, verdict, judgement):
-    """{"set_aside": "repeat"} and/or {"not_transfer": True} from a judgement, checked.
+def lowering_marks(question, verdict, judgment):
+    """{"set_aside": "repeat"} and/or {"not_transfer": True} from a judgment, checked.
 
     Both only ever lower what an answer counts for, so they are taken on a right answer
     alone: on a wrong or blank one they would change nothing but the record's honesty,
-    and they are refused (E_BAD_JUDGEMENT). "not_transfer" on a question that is not a
+    and they are refused (E_BAD_JUDGMENT). "not_transfer" on a question that is not a
     transfer question changes nothing and is left out.
     """
-    judgement = judgement if isinstance(judgement, dict) else {}
+    judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     out = {}
-    reason = judgement.get("set_aside")
+    reason = judgment.get("set_aside")
     if reason is not None:
         if reason not in SET_ASIDE:
-            raise EttaError("E_BAD_JUDGEMENT",
+            raise EttaError("E_BAD_JUDGMENT",
                             '%s: "set_aside" takes only %s, not %r.' % (qid, " or ".join(
                                 '"%s"' % key for key in SET_ASIDE), reason),
                             'Write "set_aside": "repeat" for a question that repeated an earlier one, '
                             "or leave it out.")
         _refuse_unless_right(qid, verdict, '"set_aside"')
         out["set_aside"] = reason
-    flag = judgement.get("not_transfer")
+    flag = judgment.get("not_transfer")
     if flag is not None and flag is not False:
         if flag is not True:
-            raise EttaError("E_BAD_JUDGEMENT", '%s: "not_transfer" must be true.' % qid,
+            raise EttaError("E_BAD_JUDGMENT", '%s: "not_transfer" must be true.' % qid,
                             'Write "not_transfer": true, or leave it out.')
         _refuse_unless_right(qid, verdict, '"not_transfer"')
         if question.get("is_transfer"):
@@ -240,10 +240,10 @@ def lowering_marks(question, verdict, judgement):
 
 def _refuse_unless_right(qid, verdict, what):
     if verdict != "correct":
-        raise EttaError("E_BAD_JUDGEMENT",
+        raise EttaError("E_BAD_JUDGMENT",
                         "%s was not answered right, so %s cannot apply: it only lowers what a right "
                         "answer counts for, and a wrong or blank answer already counts for nothing." % (qid, what),
-                        "Remove %s from this judgement and call quiz record again." % what)
+                        "Remove %s from this judgment and call quiz record again." % what)
 
 
 def _usable_score(value):
@@ -252,36 +252,36 @@ def _usable_score(value):
     return not math.isnan(value)
 
 
-def _adjudicated_verdict(judgement):
+def _adjudicated_verdict(judgment):
     """The tutor's decision on an uncertain answer. {"override": "correct"} is
     read as the same decision, since nothing was decided yet to override."""
     for key in ("verdict", "override"):
-        if judgement.get(key) in ("correct", "incorrect"):
-            return judgement[key]
+        if judgment.get(key) in ("correct", "incorrect"):
+            return judgment[key]
     return None
 
 
-def _override_to_correct(question, objective, judgement):
+def _override_to_correct(question, objective, judgment):
     """True when the tutor validly overrides a keyed "incorrect" to "correct".
 
     Overrides only ever help the learner: an answer the key marked correct
     stays correct, so a wrong key can never cost the learner a mark.
     """
     qid = question.get("id", "?")
-    override = judgement.get("override")
+    override = judgment.get("override")
     fix = ('To change a keyed verdict use {"override": "correct", "basis": "key_error" or '
-           '"equivalent_answer"}; otherwise remove "override"/"verdict" from this judgement.')
+           '"equivalent_answer"}; otherwise remove "override"/"verdict" from this judgment.')
     if objective["verdict"] == "correct":
-        if "incorrect" in (override, judgement.get("verdict")):
+        if "incorrect" in (override, judgment.get("verdict")):
             raise EttaError(
-                "E_BAD_JUDGEMENT",
+                "E_BAD_JUDGMENT",
                 "%s matched the answer key; a correct answer cannot be overridden to incorrect." % qid,
                 "Remove the override for this question and call quiz record again.")
         return False
     if override is None:
-        if judgement.get("verdict") == "correct":
+        if judgment.get("verdict") == "correct":
             raise EttaError(
-                "E_BAD_JUDGEMENT",
+                "E_BAD_JUDGMENT",
                 '%s was marked incorrect by the answer key; "verdict" alone cannot change that.' % qid,
                 fix)
         return False
@@ -290,12 +290,12 @@ def _override_to_correct(question, objective, judgement):
     if objective.get("learner_answer") == BLANK:
         # Mastery comes only from the learner's own answers: a non-answer has nothing to credit.
         raise EttaError(
-            "E_BAD_JUDGEMENT",
+            "E_BAD_JUDGMENT",
             "%s was left blank; there is nothing to credit." % qid,
             "Remove the override for this question and call quiz record again.")
-    if override != "correct" or judgement.get("basis") not in OVERRIDE_BASES:
+    if override != "correct" or judgment.get("basis") not in OVERRIDE_BASES:
         raise EttaError(
-            "E_BAD_JUDGEMENT",
+            "E_BAD_JUDGMENT",
             "%s has an override without a valid basis." % qid,
             fix)
     return True

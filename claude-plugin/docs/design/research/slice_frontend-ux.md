@@ -1,6 +1,6 @@
 Root for all citations: `/home/user/etta_app_update/` (paths below are relative to it). Read-only; nothing modified. No memory notes were used.
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 
 Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/quiz/:id` → review → "Next up" (`src/App.tsx:68-79`).
 
@@ -12,7 +12,7 @@ Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/qu
   - "Start Learning" and "Continue where you left off: {title}";
   - a static curriculum map with status dots;
   - a searchable concept list grouped by domain.
-- **Lesson** (`src/pages/LessonPage.tsx`): streamed markdown, math and charts. Two buttons: "I don't get it" and "Ready for quiz". Each "I don't get it" replaces one explanation card, labelled with its strategy.
+- **Lesson** (`src/pages/LessonPage.tsx`): streamed markdown, math and charts. Two buttons: "I don't get it" and "Ready for quiz". Each "I don't get it" replaces one explanation card, labeled with its strategy.
 - **Quiz** (`src/pages/QuizPage.tsx`): "Question i of N", one at a time, "Next" then "Finish quiz". Then "Quiz complete — You scored P% (c of n correct)" with a collapsible per-question review and "Next up: {title}".
 - **Progress**: a placeholder only ("built in a later milestone", `src/pages/placeholders.tsx:6-14`). There is no v1 progress UX to port from this checkout.
 - **Settings** (`src/pages/SettingsPage.tsx`): API key, model picker and connection test, theme, daily goal, "Export data" to `etta-export-YYYY-MM-DD.json` (`:192`).
@@ -25,7 +25,7 @@ Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/qu
 - Only `daily_goal_minutes` is persisted. The goal id is local state and does not change the curriculum (`:19-23`, `:63`).
 
 **Lesson escalation ladder** (`LessonPage.tsx:14-22`, `:168-202`, `:236`, `:330`)
-- `STRATEGIES = ["textbook","analogy","socratic","scaffold"]`, labelled "Textbook explanation", "Analogy / visual", "Socratic questioning", "Scaffold to prerequisite".
+- `STRATEGIES = ["textbook","analogy","socratic","scaffold"]`, labeled "Textbook explanation", "Analogy / visual", "Socratic questioning", "Scaffold to prerequisite".
 - Each press uses the current rung, then advances by one; it is capped at the last rung, so scaffold repeats.
 - At the last rung the button reads "I still don't get it".
 - The fixed user input is "I don't understand this yet.".
@@ -66,7 +66,7 @@ Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/qu
 - Data chart: `{"kind":"line"|"scatter"|"bar","data":[{"label","points":[[x,y],...]}],"categories":[...],"title","xlabel","ylabel"}`.
   - Non-finite points are skipped and empty series dropped.
   - `categories` is for bar labels.
-- No colour or style fields. The body cap is 8192 UTF-8 bytes (`chartSpec.ts:14`). An invalid spec falls back to a raw code block.
+- No color or style fields. The body cap is 8192 UTF-8 bytes (`chartSpec.ts:14`). An invalid spec falls back to a raw code block.
 - `expr` grammar (`src/lib/plotExpr.ts:17-27`, `:48-77`):
   - the variable is `x`;
   - operators are `+ - * / ^`; `^` is right-associative, and `-x^2` means `-(x^2)`;
@@ -81,7 +81,7 @@ Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/qu
   - auto y-range uses the 2nd to 98th percentile plus 5% padding; data charts pad y by 8%;
   - bars have a zero baseline, are grouped, and take 70% of the group width;
   - about 5 "nice" ticks (steps of 1, 2, 5, 10);
-  - series are told apart by colour plus dash, marker shape or hatch;
+  - series are told apart by color plus dash, marker shape or hatch;
   - alt text is derived from labels and ranges, never from the raw `expr`.
 
 **Study time** (`src/lib/useStudyTimer.ts`)
@@ -97,14 +97,14 @@ Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/qu
 - `AppLayout` sidebar, drawer and skip link, `OnboardingGate`, skeletons, toasts, `InlineError` with Retry: app chrome.
 - Offline notices and the cached-lesson probe: no meaning in chat.
 - Leave guards: a chat can simply be resumed.
-- Stream cancel and supersede tokens, single-flight refs, `quizId` nonce, `retryToken` and the "Save results" banner, StrictMode guards: these are IPC race defences. The skill needs only "write state once after grading".
+- Stream cancel and supersede tokens, single-flight refs, `quizId` nonce, `retryToken` and the "Save results" banner, StrictMode guards: these are IPC race defenses. The skill needs only "write state once after grading".
 - Hand-rolled markdown parser, DOMPurify, error boundary: the host renders markdown.
 - `plotExpr` as a no-`eval` CSP workaround: only needed if charts are rendered by a bundled script that takes model-authored expressions.
 - Curriculum map overlay geometry (998×762, 402 positions): decorative. The app itself says the list is the real navigation (`DashboardPage.tsx:20-22`).
 
 ## Gotchas / invariants the port must keep
 
-1. **No per-question correctness before the whole quiz is finished.** The button is "Next" or "Finish quiz", deliberately not "Check Answer" (`labels.ts:7-9`). The answer key, `isCorrect`, accepted blanks, rubric and explanation never reach the UI before grading (`contract.ts:10-13`, `:68-71`). In a skill Claude holds the key itself, so this becomes a behavioural rule: no hints, no "correct!" between questions, grade as a batch.
+1. **No per-question correctness before the whole quiz is finished.** The button is "Next" or "Finish quiz", deliberately not "Check Answer" (`labels.ts:7-9`). The answer key, `isCorrect`, accepted blanks, rubric and explanation never reach the UI before grading (`contract.ts:10-13`, `:68-71`). In a skill Claude holds the key itself, so this becomes a behavioral rule: no hints, no "correct!" between questions, grade as a batch.
 2. **What the review reveals, and only after grading** (`QuizPage.tsx:626-668`):
    - the verdict as text ("Correct" / "Incorrect");
    - the prompt and the learner's answer (multiple-choice id mapped to option text; empty shown as "(blank)");
@@ -115,8 +115,8 @@ Flow: `/onboarding` → `/placement` → `/dashboard` ⇄ `/lesson/:id` → `/qu
 4. Placement is one-shot and is never regenerated on re-entry (`PlacementPage.tsx:75-83`). Both finishing and skipping complete onboarding.
 5. The score is shown even if saving fails, but "Next up" appears only once the result is recorded (`QuizPage.tsx:569`, `:605-623`).
 6. A failed or truncated lesson must not lead into a quiz (`LessonPage.tsx:237-246`).
-7. The explanation card is labelled with the strategy that produced it, not the next rung (`LessonPage.tsx:44-47`).
-8. Status is never conveyed by colour alone: always text or a glyph. Keep this in any generated HTML or markdown.
+7. The explanation card is labeled with the strategy that produced it, not the next rung (`LessonPage.tsx:44-47`).
+8. Status is never conveyed by color alone: always text or a glyph. Keep this in any generated HTML or markdown.
 9. Quiz output must not contain `etta-chart`; charts are for lesson and explain modes only (`system_prompt.txt:158`).
 10. The prompt tells the model to avoid bare `log` and to write `*` explicitly (`system_prompt.txt:183-184`), although the parser accepts both.
 

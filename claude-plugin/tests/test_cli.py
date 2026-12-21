@@ -21,7 +21,7 @@ import tempfile
 import unittest
 
 import _paths
-from test_quizflow_support import answers_for, choice_quiz, judgements_for, mc, sheet, standard_quiz
+from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz
 from ettalib import clock, curriculum, session, store
 from ettalib import constants as C
 
@@ -146,7 +146,7 @@ class CliCase(unittest.TestCase):
         self.etta("quiz", "new", concept, "--kind", kind, "--file", quiz_file, now=at(minute))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong)),
                   now=at(minute + 5))
-        return self.etta("quiz", "record", "--file", self.write("judgements.json", judgements_for(quiz, wrong)),
+        return self.etta("quiz", "record", "--file", self.write("judgments.json", judgments_for(quiz, wrong)),
                          now=at(minute + 7))
 
 
@@ -322,7 +322,7 @@ class Init(CliCase):
 
     def test_init_twice_is_refused(self):
         self.init()
-        self.fails("E_ALREADY_INITIALISED", "init", "--goal-minutes", "30")
+        self.fails("E_ALREADY_INITIALIZED", "init", "--goal-minutes", "30")
 
     def test_init_checks_its_arguments_before_creating_anything(self):
         self.fails("E_BAD_SETTING", "init", "--goal-minutes", "20")
@@ -467,12 +467,12 @@ class FirstDay(CliCase):
         self.assertEqual([item["id"] for item in submitted["to_verify"]], ["q3", "q10"])
         self.assertEqual([item["id"] for item in submitted["to_judge"]], ["q8"])
         self.assertEqual(self.etta("quiz", "submit", now=at(51))["to_judge"], submitted["to_judge"])
-        judgements = {"judgements": {"q8": {"score": 0.9, "feedback": "Clear reasoning."},
+        judgments = {"judgments": {"q8": {"score": 0.9, "feedback": "Clear reasoning."},
                                      "q10": {"error_pattern": "misapplies_in_context", "note": "used the wrong unit"}},
                       "felt": "ok"}
-        result = self.etta("quiz", "record", "--file", self.write("judgements.json", judgements), now=at(55))
+        result = self.etta("quiz", "record", "--file", self.write("judgments.json", judgments), now=at(55))
         self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 80,
-                                           "part_marks": [{"question": 8, "score": 0.9, "counted": "right"}]})
+                                           "partial_credit": [{"question": 8, "score": 0.9, "counted": "right"}]})
         self.assertIs(result["passed"], True)
         # SPEC-2 2.1: 0.75 * 8/10 + 0.25 * (1 of 2 transfer) = 0.725, under the gate.
         self.assertEqual((result["mastery"]["after"], result["mastery"]["status_after"]), (0.73, "in_progress"))
@@ -752,8 +752,8 @@ class LearnerText(CliCase):
         submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", answers))
         self.assertEqual([item["learner_answer"] for item in submitted["to_judge"]],
                          [TRICKY, TRICKY + "\nsecond line"])
-        judgements = {"q6": {"verdict": "incorrect", "note": TRICKY}, "q8": {"score": 0.2, "feedback": TRICKY}}
-        result = self.etta("quiz", "record", "--file", self.write("judgements.json", judgements))
+        judgments = {"q6": {"verdict": "incorrect", "note": TRICKY}, "q8": {"score": 0.2, "feedback": TRICKY}}
+        result = self.etta("quiz", "record", "--file", self.write("judgments.json", judgments))
         self.assertEqual(result["review"][5]["your_answer"], TRICKY)
         self.assertEqual(result["review"][7]["your_answer"], TRICKY + "\nsecond line")
         self.assertEqual(result["review"][7]["feedback"], TRICKY)
@@ -789,8 +789,8 @@ class LearnerText(CliCase):
         text = json.dumps(answers).replace("HALF", "half \\ud800 of a pair")
         submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", text))
         self.assertEqual(submitted["to_judge"][0]["learner_answer"], "half ? of a pair")
-        judgements = json.dumps({"q8": {"score": 0.2, "feedback": "HALF"}}).replace("HALF", "see \\udfff")
-        result = self.etta("quiz", "record", "--file", self.write("judgements.json", judgements))
+        judgments = json.dumps({"q8": {"score": 0.2, "feedback": "HALF"}}).replace("HALF", "see \\udfff")
+        result = self.etta("quiz", "record", "--file", self.write("judgments.json", judgments))
         self.assertEqual(result["review"][7]["your_answer"], "half ? of a pair")
         self.assertEqual(result["review"][7]["feedback"], "see ?")
         state = self.state()

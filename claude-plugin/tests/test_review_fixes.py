@@ -199,7 +199,7 @@ class MissingMarker(HomeCase):
         os.remove(self.path("state.json"))       # only the log and backups are left
         with self.assertRaises(EttaError) as caught:
             store.init_home(self.home, SETTINGS, LEARNER)
-        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALISED")
+        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALIZED")
         self.assertIn("open --home", caught.exception.fix)
         self.assertNotIn("different folder", caught.exception.fix)
 
@@ -333,7 +333,7 @@ class StatusDates(HomeCase):
 class ChartKeys(unittest.TestCase):
     """A key a chart does not know is reported, never silently replaced by a default."""
 
-    def test_a_misspelt_key_is_named_with_the_known_keys(self):
+    def test_a_misspelled_key_is_named_with_the_known_keys(self):
         spec, problems, _ = chart.check({"funcs": [{"expr": "x^2"}], "domian": [0, 4]})
         self.assertIsNotNone(spec)
         self.assertEqual(len(problems), 1)
@@ -346,8 +346,8 @@ class ChartKeys(unittest.TestCase):
     def test_keys_inside_functions_and_series_are_checked_too(self):
         _, problems, _ = chart.check({"funcs": [{"expr": "x", "lable": "line"}]})
         self.assertIn('function 1: unknown key "lable"', problems[0])
-        _, problems, _ = chart.check({"kind": "line", "data": [{"points": [[0, 1]], "colour": "red"}]})
-        self.assertIn('series 1: unknown key "colour"', problems[0])
+        _, problems, _ = chart.check({"kind": "line", "data": [{"points": [[0, 1]], "color": "red"}]})
+        self.assertIn('series 1: unknown key "color"', problems[0])
 
     def test_a_spec_with_only_known_keys_has_no_problems(self):
         _, problems, _ = chart.check({"title": "t", "xlabel": "x", "ylabel": "y", "domain": [-1, 1],

@@ -35,7 +35,7 @@ etta-tutor/
     concepts/<domain>.json    12 files, minified (251 KB measured)
     projects.json             38 projects (22 KB measured)
     meta.json                 version, orders, rungs, levels, badges (~6 KB)
-  evals/evals.json            10 behavioural evals
+  evals/evals.json            10 behavioral evals
 
 <connected folder>/Etta/
   etta-state.json             state, a cache of the log (<150 KB)
@@ -81,7 +81,7 @@ etta.py set KEY VALUE | export | import FILE | sync --from FILE | doctor [--rebu
 - Claude writes the quiz to a temp file: app schema plus `concept_id` per question, `error_pattern` per distractor, and optional `tolerance` and `common_wrong` on fill-ins. `quiz open` validates and repairs as the app does (minimum 3, one correct option, alias repair, renumber), shuffles options, stores the key in `.pending/` and returns the redacted sheet.
 - Lengths: new 5 (2 at level, 1 below, 1 above, 1 transfer; at least 2 types); review 2 per concept, up to 4 concepts per sheet (3 if only one is due); placement 5; `quiz_length: 10` restores 4/2/2/2.
 - Answers are typed, in any format. The widget is for non-math choices only, never quiz questions. `quiz_style: "one"` asks one question per turn; `submit --partial` returns only `saved 2/5`.
-- `quiz submit` grades multiple choice and fill-ins, then returns the final review or, if any exist, only the free-response items with rubrics. Claude scores those; `quiz record` clamps, applies the 0.7 pass mark, sanitises patterns and writes everything as one unit.
+- `quiz submit` grades multiple choice and fill-ins, then returns the final review or, if any exist, only the free-response items with rubrics. Claude scores those; `quiz record` clamps, applies the 0.7 passing score, sanitizes patterns and writes everything as one unit.
 - Blanks count wrong against the full count. A pending quiz under 48 hours old resumes; an older one is discarded without penalty. Recording deletes it, so a retake regenerates.
 
 **D5 Engine.** Ported exactly: window 20, 0.50/0.25/0.25, `grow`, the Failed/Good/Easy updates, clamps, half-away rounding, seeds at 0.85 without decay.
@@ -107,7 +107,7 @@ etta.py set KEY VALUE | export | import FILE | sync --from FILE | doctor [--rebu
 **D11 Packaging.** Bare skill in v1, laid out to drop into `etta/skills/etta-tutor/`. Plugin commands later (`/etta:today`, `/etta:review`, `/etta:map`, `/etta:project`). No sub-agents: they add latency to every quiz. Reminders are opt-in, offered after the third session, as a scheduled task with "Require this computer"; `wrap` always states the next due date.
 
 **D12 SKILL.md.** Sections: session start (25 lines), folder and guest mode (30), session loop (45), lessons (35), quizzes (55), review and retry (30), explain and remediation (30), projects and charts (25), wrap-up (20), command table (25), never-do list (10). All `$` math examples live in references.
-Description: "Etta is a personal adaptive tutor that takes an adult learner from algebra through trigonometry, precalculus, calculus, linear algebra, differential equations, mechanics, electromagnetism, thermodynamics and quantum mechanics to astrophysics, across 421 prerequisite-linked concepts. It teaches short interactive lessons, gives quizzes and spaced reviews, grades answers, tracks mastery, streaks and XP, runs placement and projects, and keeps progress in a folder on the learner's computer. Use when the user wants to study, learn, practise or be quizzed in maths or physics over time, says 'today's session', 'continue my lessons', 'quiz me', 'what's due', 'show my progress', mentions Etta or Astrolabe, or wants to import or export Etta progress. Not for one-off homework answers."
+Description: "Etta is a personal adaptive tutor that takes an adult learner from algebra through trigonometry, precalculus, calculus, linear algebra, differential equations, mechanics, electromagnetism, thermodynamics and quantum mechanics to astrophysics, across 421 prerequisite-linked concepts. It teaches short interactive lessons, gives quizzes and spaced reviews, grades answers, tracks mastery, streaks and XP, runs placement and projects, and keeps progress in a folder on the learner's computer. Use when the user wants to study, learn, practice or be quizzed in math or physics over time, says 'today's session', 'continue my lessons', 'quiz me', 'what's due', 'show my progress', mentions Etta or Astrolabe, or wants to import or export Etta progress. Not for one-time homework answers."
 
 **D13 Pedagogy.**
 - Lesson in two beats: hook, core and one worked example (350 words) ending in an ungraded "your turn"; then a second example built on the reply, pitfalls and connection.
@@ -135,7 +135,7 @@ Description: "Etta is a personal adaptive tutor that takes an adult learner from
 Eight assistant messages and about ten script calls; the plan estimates 23 minutes.
 
 ## 5. Top risks and detection
-1. **The honesty rule is behavioural.** Claude wrote the key and could hint or grade by eye. Detect with the "was 2 right?" eval on three models and a `doctor` check that every recorded quiz has an `open` event before its answers.
+1. **The honesty rule is behavioral.** Claude wrote the key and could hint or grade by eye. Detect with the "was 2 right?" eval on three models and a `doctor` check that every recorded quiz has an `open` event before its answers.
 2. **An unreachable folder fragments progress.** Carry files can be lost, and atomic rename on a bridged folder is unverified. Detect by logging `home_status` per session, the sha256 re-read after every write, and a carry-then-sync round-trip test.
 3. **Uncalibrated engine changes.** The 0.5/0.8 bands, halving on Hard, 2-question reviews and prerequisite credit may be too lenient or pile up reviews. Detect with the simulator and `doctor --stats`: lapse rate after Good, backlog trend, days blocked.
 4. **Module placement over-seeds** from five answers. Detect by counting early struggle events whose weak prerequisites are unverified seeds; if common, use two questions per rung.

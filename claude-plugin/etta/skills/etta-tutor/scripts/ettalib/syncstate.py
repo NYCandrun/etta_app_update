@@ -5,7 +5,7 @@ The files (section 4), each a JSON object that starts {"app": "Etta", "kind": ..
 
   link.json     the artifact's slug, the record id, the learner's created_at and name, this
                 device's id (random) and label, when the folder was linked, any per-call
-                limit learnt from a refusal, and which files kept on this device only the
+                limit learned from a refusal, and which files kept on this device only the
                 learner has been told about (section 2.2 says the tutor tells them once). A
                 folder without it is not linked and behaves exactly as before the shared
                 record existed.
@@ -377,7 +377,7 @@ def make_link(slug, learner, label, now=None, device=None, call_limit=None):
     `learner` is {"created_at", "name"} (the state's created_at and the learner's name; a name
     of None is kept as ""). The record id is worked out from created_at, so it always belongs
     to the learner. `device` is a new random id unless given; `label` says what kind of device
-    this is, in words ("computer", "phone chat"); `call_limit` is a per-call limit learnt from a
+    this is, in words ("computer", "phone chat"); `call_limit` is a per-call limit learned from a
     refusal ({"documents": n, "bytes": n}, either or both), or None."""
     _check_slug(slug)
     created_at, name = _checked_learner(learner)
@@ -417,14 +417,14 @@ def _checked_call_limit(limit):
     if limit is None:
         return None
     if not isinstance(limit, dict) or not limit:
-        raise ValueError("a learnt call limit is {\"documents\": n, \"bytes\": n}, not %r" % (limit,))
+        raise ValueError("a learned call limit is {\"documents\": n, \"bytes\": n}, not %r" % (limit,))
     out = {}
     for name, value in limit.items():
         if name not in (syncsteps.LIMIT_DOCUMENTS, syncsteps.LIMIT_BYTES):
-            raise ValueError("a learnt call limit names documents and bytes, not %r" % (name,))
+            raise ValueError("a learned call limit names documents and bytes, not %r" % (name,))
         whole = _whole(value)
         if whole is None or whole < 1:
-            raise ValueError("a learnt call limit is a whole number from 1, not %r" % (value,))
+            raise ValueError("a learned call limit is a whole number from 1, not %r" % (value,))
         out[name] = whole
     return out
 
@@ -448,7 +448,7 @@ def _link_problem(link):
     try:
         link["call_limit"] = _checked_call_limit(link.get("call_limit"))
     except ValueError:
-        return "its learnt call limit is not whole numbers from 1"
+        return "its learned call limit is not whole numbers from 1"
     return None
 
 
@@ -542,7 +542,7 @@ def update_link(home, changes):
 
 
 def set_call_limit(home, limit):
-    """Keep a per-call limit learnt from a refusal ({"documents": n, "bytes": n}, as
+    """Keep a per-call limit learned from a refusal ({"documents": n, "bytes": n}, as
     syncsteps.learn_limit gives it), or None to forget it. Returns the link as written."""
     return update_link(home, {"call_limit": limit})
 

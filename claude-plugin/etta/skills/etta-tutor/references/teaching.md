@@ -1,19 +1,19 @@
 # Teaching
 
-Contents: using the brief · lesson structure · worked examples and step-by-step reveal · shortcuts and quick checks · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · maths formatting · visuals · keeping it human · scope
+Contents: using the brief · lesson structure · worked examples and step-by-step reveal · shortcuts and quick checks · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
 
 ## Using the brief
 
 `ETTA brief <concept> --for <purpose>` returns all you need to teach this learner this concept, so you never read their folder. Fields, and what to do with them:
 
-- `concept.objectives` - what the learner should be able to do afterwards. Cover all of them; the quiz tests them and nothing else.
+- `concept.objectives` - what the learner should be able to do afterward. Cover all of them; the quiz tests them and nothing else.
 - `concept.error_patterns` - common misconceptions here. In a lesson, pre-empt the two or three most likely; in a quiz, build wrong options from them.
 - `concept.kind` - present for a `bridge` or a `capstone`; see "Bridges" and "Capstones".
 - `concept.prerequisites` and `leads_to` - where this sits. `leads_to` lists what builds on this concept; one with `also_needs` opens only once those are held too. Only a quiz result's `unlocked` list says what has opened. A long list is capped; `n_prerequisites` gives the full count.
 - `learner.band` - `low`, `mid` or `high`; sets depth (below). For a concept not yet quizzed it comes from what it rests on: `mid` when every direct prerequisite is completed (placed counts) or its last test-out came close, `low` otherwise (`band_from` says which). `learner.status`, `unverified`, `review_due`, `blocked_by`.
 - `learner.attempts`, `streak`, `ease`, `days_since_last` - trajectory. Many attempts with low mastery means the previous angle is not working: change the angle, do not repeat it louder. A long gap means start with recall. Ease under 2.0: more scaffolding, simpler numbers. Ease above 2.5 and a streak: edge cases and connections.
 - `learner.recent` - the last few quizzes (`date`, `day`, `kind`, `percent` of answers right, `passed`, `quiz_id`, newest first): whether results are steady or swinging. `learner.completed_on` - when it was first completed.
-- `learner.testout` - the last test-out on this concept: date, score and the mark needed. A failed test-out changes no mastery, but it is on the record.
+- `learner.testout` - the last test-out on this concept: date, score and the score needed. A failed test-out changes no mastery, but it is on the record.
 - `mistakes` - the questions this learner actually got wrong, what they answered, the right answer and the diagnosed misconception. These outrank the generic error patterns. The same pattern is kept once, with a `count` of how often it happened (transfer misses first). A re-teach, relearn, refresh or after-check brief lists every kept mistake: the newest three in full, older ones as date, pattern and count, which is enough to say "this has come up four times".
 - When you mention the learner's history (a mistake, an earlier quiz, praise), say only what the brief shows, with its date or day as given; no "always", "every time" or "last time" unless the dates show it. "Your record shows" is for their own `mistakes` and `recurring_patterns`, not the concept's `error_patterns`; describe a habit in its label's words or from its stored note.
 - `recurring_patterns` - misconceptions that keep appearing across this concept and its prerequisites, with their counts added up. Name the pattern to the learner; a recurring slip is usually a habit worth making explicit.
@@ -44,7 +44,7 @@ Depth by band:
 - `mid` (0.3 to 0.6): standard depth; edge cases and common variations.
 - `high` (above 0.6): nuance, why the method works, proofs or derivations where they illuminate, links to later material.
 
-A request the learner has made about depth (in `profile.notes`, such as "university level, with proofs") outranks the band for the lesson; keep the quiz within the plan's range, towards its top.
+A request the learner has made about depth (in `profile.notes`, such as "university level, with proofs") outranks the band for the lesson; keep the quiz within the plan's range, toward its top.
 
 **Warm start.** When `plan.warm_start` is true the record shows the learner is past the beginner stage here: placed past everything this concept rests on, or a near miss on its test-out. Pitch the lesson one band up, as the plan's `depth` already does, and drop back to the plain version the moment the first "your turn" goes wrong; the first quiz follows the same band. Starting too low bores a capable learner; starting too high is fixed within one exchange.
 
@@ -103,16 +103,16 @@ A bridge is a short concept that carries a method from one subject into another:
 
 - Name both ends: where the method came from (its prerequisites, often in an earlier subject, recalled in a line or two) and where it is going (`leads_to`, often in a later one).
 - Work the example in the destination subject's language and units, with realistic numbers.
-- Say when the method applies and when it does not (independence, small errors, the assumptions of the model). That judgement is the point of the concept.
+- Say when the method applies and when it does not (independence, small errors, the assumptions of the model). That judgment is the point of the concept.
 - Quiz it mostly through transfer: problems from the destination subject that need the method.
 
 ## Capstones
 
-A subject's capstone is a synthesis: nothing new, everything connected. It opens only when the whole subject is held, or with the subject's capstone test-out (thermodynamics' leaves its quantum-statistics topics and the capstone itself for later). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quizzes.md`. Afterwards, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+A subject's capstone is a synthesis: nothing new, everything connected. It opens only when the whole subject is held, or with the subject's capstone test-out (thermodynamics' leaves its quantum-statistics topics and the capstone itself for later). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quizzes.md`. Afterward, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
 
 ## The subject you leave and come back to
 
-SKILL.md says why thermodynamics' quantum statistics waits for quantum mechanics, and that the capstone test-out leaves it out. When it happens, tell the learner why: Planck's distribution and Fermi-Dirac statistics come from counting quantum states, so the thermodynamics is far clearer afterwards; otherwise an unfinished subject looks like a gap they failed to close. When they come back, open each lesson by connecting the quantum idea they now have to the thermodynamics they left. A test-out on one of these topics is refused (`E_TESTOUT_TOO_FAR`) until the quantum mechanics beneath it is held.
+SKILL.md says why thermodynamics' quantum statistics waits for quantum mechanics, and that the capstone test-out leaves it out. When it happens, tell the learner why: Planck's distribution and Fermi-Dirac statistics come from counting quantum states, so the thermodynamics is far clearer afterward; otherwise an unfinished subject looks like a gap they failed to close. When they come back, open each lesson by connecting the quantum idea they now have to the thermodynamics they left. A test-out on one of these topics is refused (`E_TESTOUT_TOO_FAR`) until the quantum mechanics beneath it is held.
 
 ## Practice and drills
 
@@ -132,21 +132,21 @@ The brief or a quiz result may carry `struggle` with a `detour` list: prerequisi
 
 Say it plainly and kindly: this concept leans on an earlier one that may not be solid yet, and a short visit there will help. Then check (a placed one: a `check` quiz) or review the first detour concept, and come back. Do not keep drilling the stuck concept.
 
-**Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try straight away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while, and let the learner choose; if they want another quiz now, give it, with fresh questions.
+**Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try right away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while, and let the learner choose; if they want another quiz now, give it, with fresh questions.
 
-## Maths formatting
+## Math formatting
 
 - LaTeX for all mathematics: inline with single dollar delimiters, display with double: `$x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$`.
 - Only the mathematics goes inside the delimiters. Keep each inline expression short. Write each expression once, never LaTeX and plain text side by side.
-- `\text{}` for words inside maths, `\begin{aligned}` for multi-line derivations. Plain numbers in running text need no delimiters. A literal currency amount takes a backslash before the dollar sign.
-- Put a negative number in brackets when it follows an operator: $-5 \times (-8)$, $3 - (-2)$.
+- `\text{}` for words inside math, `\begin{aligned}` for multi-line derivations. Plain numbers in running text need no delimiters. A literal currency amount takes a backslash before the dollar sign.
+- Put a negative number in parentheses when it follows an operator: $-5 \times (-8)$, $3 - (-2)$.
 - If `math_style` is `plain`: no LaTeX at all. Write `x^2`, `sqrt(2)`, `(a+b)/c`, `pi`, one derivation step per line.
 
 ## Visuals
 
 A visual should earn its place: a function plot for shape, roots, asymptotes or a transformation; a data chart for measured points; a markdown table for a discrete mapping. See `charts.md`. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
 
-For a number line, use the chart command with a `scatter` chart, one labelled series per point at y = 0 (for example `{"label": "-1/2", "points": [[-0.5, 0]]}`), and say each position in words as well ("-1/2 is halfway between -1 and 0"). Do not rely on a hand-aligned text diagram: one character out of place puts a point on the wrong mark.
+For a number line, use the chart command with a `scatter` chart, one labeled series per point at y = 0 (for example `{"label": "-1/2", "points": [[-0.5, 0]]}`), and say each position in words as well ("-1/2 is halfway between -1 and 0"). Do not rely on a hand-aligned text diagram: one character out of place puts a point on the wrong mark.
 
 ## Keeping it human
 

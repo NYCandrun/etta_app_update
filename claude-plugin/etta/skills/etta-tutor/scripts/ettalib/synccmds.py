@@ -130,9 +130,9 @@ def _settings(state):
 
 
 def _day_words(day, this_year):
-    """A date in words: "12 December", with the year when it is not this year."""
-    text = "%d %s" % (day.day, _MONTHS[day.month - 1])
-    return text if day.year == this_year else "%s %d" % (text, day.year)
+    """A date in words: "December 12", with the year when it is not this year."""
+    text = "%s %d" % (_MONTHS[day.month - 1], day.day)
+    return text if day.year == this_year else "%s, %d" % (text, day.year)
 
 
 def _shell_word(text):
@@ -174,7 +174,7 @@ def _events_after(home, seq):
 
 def _last_saved_item(home, seq, settings, this_year):
     """The last piece of work at or before sequence number `seq`, in words ("the note written on
-    4 January"), or None when there is none."""
+    January 4"), or None when there is none."""
     last = None
     for path in store.history_paths(home):
         for event in store.events_in(path):

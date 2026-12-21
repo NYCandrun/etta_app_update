@@ -223,7 +223,7 @@ def _checked_record_id(rec):
 # --- the names inside .etta-sync/ (section 4) -----------------------------------------------------
 
 SYNC_DIR = partkeys.SYNC_DIR    # ".etta-sync", in the learner's folder; never carried or exported
-LINK_FILE = "link.json"         # artifact, record id, learner, this device's id and label, learnt limits
+LINK_FILE = "link.json"         # artifact, record id, learner, this device's id and label, learned limits
 BASE_FILE = "base.json"         # the head this folder last loaded or confirmed, and what it does not hold
 INDEX_FILE = "index.json"       # size, modification time and SHA-256 of each carried file at the base
 STEP_FILE = "step.json"         # where `sync next` is

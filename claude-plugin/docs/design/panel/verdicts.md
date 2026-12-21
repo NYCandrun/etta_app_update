@@ -77,7 +77,7 @@
   choice: One `engine_profile` flag with `exact` kept for fixture verification; latency dropped; explicit seed lists in `placement.json`. Which fixes default on is for the pedagogy judges; from this lens, prefer one profile flag over fidelity's seven switches.
   why: None of (a) to (g) depends on a platform feature once latency is gone. A single profile and data-driven placement give the fewest code paths. All three sets of re-picked anchors are valid ids with the stated tiers (checked against the older curriculum).
 **D6 study minutes** winner=local-first
-  choice: Derive minutes from history event timestamps with capped gaps (5 minutes, 12 inside a lesson), labelled estimated; credit lazily at the next `open` as learner does; optionally present the goal weekly.
+  choice: Derive minutes from history event timestamps with capped gaps (5 minutes, 12 inside a lesson), labeled estimated; credit lazily at the next `open` as learner does; optionally present the goal weekly.
   why: It needs no separate clock file and no extra write per call (fidelity stamps `pending/session.json` on every call), and it does not need a wrap-up.
 **D7 gamification** winner=fidelity
   choice: Exactly-once ledger keyed by source, with events in history; state holds a total and compact per-concept award bits; levels and badges derived at render time; announce at wrap-up only. The XP table and level cost are a product choice.
@@ -93,7 +93,7 @@
   why: Leanest surface with an explicit no-network guarantee and a text mirror; local-first's extra files each cost a copy-back.
 **D11 packaging and reminders** winner=learner
   choice: Self-contained skill as the primary deliverable; a thin optional plugin wrapper with commands only; no sub-agents by default. Reminders opt-in, specified as in local-first but read-only (no dashboard write); `wrap` always states the next due date. Offer a pure-cloud reminder with the due dates written into its instructions for when the computer is off.
-  why: A bare skill has the simplest install and fewest plan and org prerequisites. Commands are verified and cost one JSON file; sub-agents are the part with unverified filesystem behaviour.
+  why: A bare skill has the simplest install and fewest plan and org prerequisites. Commands are verified and cost one JSON file; sub-agents are the part with unverified filesystem behavior.
 **D12 SKILL.md and description** winner=local-first
   choice: Local-first's outline (golden rules, modes, command table, recovery table, degradation matrix) trimmed to about 330 lines and under 5k tokens; no dollar signs in the body; table of contents in every reference over 100 lines; add `compatibility` frontmatter. Description: fidelity's text plus "Astrolabe" and "a scheduled Etta review"; drop "I don't get it" and "teach me".
   why: The recovery table and degradation matrix are what make the platform fallbacks happen in practice. All three descriptions are under 1,024 characters (885, 783, 873).
@@ -129,7 +129,7 @@
 - Forward-compatibility guard: an older skill version opening a folder with a newer `schema_version` or curriculum version must refuse to write. Also no stated update path for a bare skill.
 - SQLite import details: both apps use WAL (/home/user/etta_app/src-tauri/src/db/init.rs:20, /home/user/etta_app_update/src-tauri/src/db.rs:49), so a copied `.db` without sidecars is stale; the database lives outside the connected folder; the `sqlite3` module is unverified in the sandbox.
 - Chat attachments as an alternative to the folder for project submissions, photographed working and import files, which works when Desktop is offline.
-- Reminder fallbacks: a pure-cloud reminder that needs no computer, and behaviour when a scheduled run's permission request goes unanswered.
+- Reminder fallbacks: a pure-cloud reminder that needs no computer, and behavior when a scheduled run's permission request goes unanswered.
 - Tool-call approval friction: none counts permission prompts per session or tells the learner to allow the script once.
 - Privacy note for the learner that folder contents opened by a session are processed on Anthropic's servers (research gotcha 10).
 - Protocol for several learners or several Etta folders under the connected roots (learner returns `multiple` but no selection rule).
@@ -150,14 +150,14 @@
 + Target-aware ordering and 'distance to target' use the real graph. I measured the astrophysics closure at 258 of 421 concepts.
 + The test-out quiz gives the learner an evidence-based way to skip material.
 + The simulator asserts learner-facing invariants: due reviews served within two sessions, no re-lock while on schedule, weekly load within capacity.
-- Short quizzes break the mastery gate, and the design does not analyse this. On a 5-question sheet with one transfer item, a single ordinary miss gives mastery 0.74 and a single transfer miss gives 0.49. With one transfer row at 0, mastery cannot exceed 0.75 until a transfer item is answered correctly or 20 answers pass, and the 2-question reviews do not specify transfer items. Combined with its own rule 'mastery under 0.8 forces interval 1', any slip on a new-concept quiz still sends the concept back tomorrow and keeps dependents locked.
+- Short quizzes break the mastery gate, and the design does not analyze this. On a 5-question sheet with one transfer item, a single ordinary miss gives mastery 0.74 and a single transfer miss gives 0.49. With one transfer row at 0, mastery cannot exceed 0.75 until a transfer item is answered correctly or 20 answers pass, and the 2-question reviews do not specify transfer items. Combined with its own rule 'mastery under 0.8 forces interval 1', any slip on a new-concept quiz still sends the concept back tomorrow and keeps dependents locked.
 - No bridge mode. It assumes sandbox scripts can search and write the connected folder, but the platform report says cloud tasks fetch copies. Losing progress is the top churn risk, and the carry-file sync is only a manual fallback.
 - Two-question reviews give a three-level grade (0, 0.5, 1) per concept, and one slip halves the interval. The 0.5/0.8 bands, the -0.15 ease step and prerequisite credit are uncalibrated, as the design admits.
 - Placement over-seeds. Rung 4 probes alg_053 (Domain and Range, 12 ancestors, none in modules 9 to 11) yet seeds modules 9 to 12: rational expressions, radicals, quadratics and functions.
 - The 350-word cap on lesson beat 1 and the 200-word note cards are hard caps that will be too tight for tier-3 material such as the formal definition of a limit. Depth should follow band and tier.
 - Answers are passed as an inline shell JSON argument. Apostrophes, backslashes and LaTeX in free-response text will be mangled; a file should be used.
 - No guard against same-day repeats lengthening the interval. The retry quiz's effect on the schedule is unspecified.
-- The key stays in the tutor's context. Sheets remove the mid-quiz leak, but 'grade by eye' and soft challenges remain behavioural.
+- The key stays in the tutor's context. Sheets remove the mid-quiz leak, but 'grade by eye' and soft challenges remain behavioral.
 - The init example uses astro_001 as the target, which has only 25 ancestors. The learner would reach the first astrophysics concept and then fall back to rank order.
 ## local-first: 6
 + The v2 engine is the default and fixes what a learner would notice: score-banded quality, a Hard signal from self-report or two or more explain rungs (the best replacement for latency), and same-day repeats that never lengthen an interval.
@@ -166,7 +166,7 @@
 + Richest notebook: condensed lesson pages, quiz reports, journal, dashboard with error patterns and a 30-day forecast, and a text twin.
 + Bridge mode, a recovery ladder and conflict-copy union give the most robust persistence story.
 + Review length adapts to ease and streak (5, or 3 when strong). Mastery is capped at 0.79 until the window has 6 rows, the only minimum-evidence rule among the three.
-+ The amend taxonomy (key_error, equivalent_answer, ambiguous_prompt voids the question, shown_work) and the needs_judgement pass for fill-ins that fail only the text fallback make grading honest.
++ The amend taxonomy (key_error, equivalent_answer, ambiguous_prompt voids the question, shown_work) and the needs_judgment pass for fill-ins that fail only the text fallback make grading honest.
 + A failed project records patterns and never touches the schedule, and an isolated reviewer limits sycophancy.
 - The default is one question per turn with 10-question quizzes and 5-question reviews. Its own day has 25 answer turns, a 'how did that feel?' turn and about 13 tool calls per quiz. The '31 minutes' is not credible, and sheet mode is only an option.
 - The review reserve is still max(1, cap//3), which is 1 at the default goal. Its own walkthrough shows 4 due and 1 served. The gatekeeper rule adds reviews but not capacity.
@@ -190,7 +190,7 @@
 - Placement at 4 of 5 seeds all 28 trigonometry concepts even when the single trigonometry probe was missed.
 - Unparsed fill-in answers are marked wrong and the learner is invited to challenge, instead of being adjudicated before the verdict.
 - A fixed UTC offset drifts at daylight-saving changes. Same-day retakes update SM-2 each time, so cramming inflates intervals.
-- Its guiding rule (anything that changes what is recorded defaults off) optimises for parity with an app the learner is leaving, not for the learner.
+- Its guiding rule (anything that changes what is recorded defaults off) optimizes for parity with an app the learner is leaving, not for the learner.
 
 ## per decision
 **D1 curriculum** winner=learner
@@ -200,10 +200,10 @@
   choice: JSON snapshot plus append-only history, with local-first's open probe (direct, bridge or trial), recovery ladder and conflict union. Add fidelity's rule that each event stores its computed result, and learner's guest carry file. Before building, test live how sandbox scripts reach the folder, and keep state compact in case it must pass through file tools.
   why: Lost progress ends a months-long habit faster than anything else. Learner has no bridge mode, and replaying history under a changed engine would rewrite the learner's past.
 **D3 CLI** winner=learner
-  choice: Learner's bookend surface (start, quiz open/submit/record, lesson-done, wrap; about 10 calls a sitting, with a short 'say' field). Pass answers and judgements by file, never as inline shell JSON. Add local-first's error codes with a fix hint.
+  choice: Learner's bookend surface (start, quiz open/submit/record, lesson-done, wrap; about 10 calls a sitting, with a short 'say' field). Pass answers and judgments by file, never as inline shell JSON. Add local-first's error codes with a fix hint.
   why: Tool calls are latency the learner feels. Thirteen calls per quiz is not tolerable daily.
 **D4 quiz protocol** winner=learner
-  choice: Sheets by default with a one-per-turn option. The script holds the key and grades objective items. Free response is two-phase with clamping and the 0.7 pass mark. Fill-ins that are uncertain or fail only the text fallback are adjudicated before any verdict. Add fidelity's blank lint and retake content-hash check; use typed answers only for quiz items; resume pending quizzes within 48 hours. No quiz-writer agent on the hot path. Length: 5 or 6 for a 15 or 30 minute goal, the app's 10 (as two half-sheets) for longer goals, with at least one transfer item in every review.
+  choice: Sheets by default with a one-per-turn option. The script holds the key and grades objective items. Free response is two-phase with clamping and the 0.7 passing score. Fill-ins that are uncertain or fail only the text fallback are adjudicated before any verdict. Add fidelity's blank lint and retake content-hash check; use typed answers only for quiz items; resume pending quizzes within 48 hours. No quiz-writer agent on the hot path. Length: 5 or 6 for a 15 or 30 minute goal, the app's 10 (as two half-sheets) for longer goals, with at least one transfer item in every review.
   why: A batch reply removes the mid-quiz leak without sub-agent latency and lets the learner work on paper. Length has to be set together with the mastery gate (see D5).
 **D5 adaptive engine** winner=learner
   choice: (a) Learner's reviews-first time budget and catch-up mode. (b) Score bands, with local-first's same-day-repeat guard. (c) Local-first's Hard from optional self-report or two or more explain rungs, folded into the answer message. (d) Learner's schedule-based gate where started concepts never re-lock. (e) A placement sheet with two questions per rung, contiguous rungs, conservative seed lists like local-first's, and learner's test-out. (f) Consistency 0 below 50% accuracy. (g) Learner's distractor tags and common_wrong. Keep an 'exact' profile for fixtures only. Recalibrate the gate for short quizzes: use the transfer term only with at least 2 transfer rows, and simulate sittings-to-Completed by quiz length.
@@ -230,7 +230,7 @@
   choice: Learner's outline with onboarding in a reference file, a short unbendable-rules block at the top (fidelity) and a failure and degradation table (local-first). No dollar-sign math in the body. Description as in learner, plus 'graded only after the whole quiz is submitted'.
   why: Keeps the body about the daily loop, which is what is loaded on every sitting.
 **D13 pedagogy features** winner=learner
-  choice: Two-beat interactive lesson without a hard word cap (depth by band and tier). Ladder with local-first's visual rung and labelled strategy; a real question does not use a rung; prerequisite detour at the top. Mistake-targeted lessons and quizzes with a short retry. Struggle detour with unverified seeds first. Local-first's amend bases, with Claude re-deriving before upholding.
+  choice: Two-beat interactive lesson without a hard word cap (depth by band and tier). Ladder with local-first's visual rung and labeled strategy; a real question does not use a rung; prerequisite detour at the top. Mistake-targeted lessons and quizzes with a short retry. Struggle detour with unverified seeds first. Local-first's amend bases, with Claude re-deriving before upholding.
   why: Active practice and targeted retry are the pedagogical core. The amend taxonomy keeps challenges honest.
 **D14 import and export** winner=local-first
   choice: Older-app database import by id (read-only copy), newer-app export via the 71 title matches plus a seeding proposal the learner confirms, dry-run first, and a restorable export that includes streak, seeds and onboarding.
@@ -243,7 +243,7 @@
 - Learner: the thesis says one slip no longer resets a schedule, but its own rule (d) forces interval 1 whenever mastery is under 0.8. On a 5-question sheet any single miss gives 0.74 (ordinary item) or 0.49 (the one transfer item), by the app's formula. The claim holds only for ease.
 - Learner: with one transfer row at 0, composite mastery cannot exceed 0.75 however many non-transfer answers follow. The 2-question reviews do not specify transfer items, so the concept can stay un-Completed and its dependents locked for up to 20 answers.
 - Local-first D5(d): the tau change reaches 0.8 on the due date only for mastery exactly 1.0 (exp(-1/4.5) = 0.8007). At mastery 0.9 with interval 15 it crosses 0.8 on day 8. The gap is narrowed, not closed.
-- Fidelity D5(a) is labelled 'Fixed', but the default gives 1 review slot while default (b) returns every imperfect 10-question quiz the next day. At 90% per-question accuracy P(10/10) is 0.35, so 2 new concepts create about 1.3 reviews a day against 1 served.
+- Fidelity D5(a) is labeled 'Fixed', but the default gives 1 review slot while default (b) returns every imperfect 10-question quiz the next day. At 90% per-question accuracy P(10/10) is 0.35, so 2 new concepts create about 1.3 reviews a day against 1 served.
 - Fidelity's '24 minutes' and local-first's '31 minutes' days rest on the app's 8-minutes-per-concept constant (session.rs MINUTES_PER_CONCEPT). Nothing supports that figure for a lesson plus a 10-question one-per-turn quiz in chat.
 - Learner placement: rung 4's probe alg_053 has 12 ancestors, none in alg_m09 to alg_m11, yet seeds alg_m09 to alg_m12. Rung 3's probe alg_047 sits in alg_m11, which only rung 4 seeds. Checked against /home/user/etta_app/src-tauri/resources/curriculum/algebra.json.
 - Learner's 'init --target astro_001' is right about 25 ancestors but misleading as a goal. The full astrophysics domain closure is 258 concepts, and astro_047 alone has 204 ancestors.
@@ -262,7 +262,7 @@
 - Cumulative checkpoints. There are no module or domain mixed tests, and no monthly milestone review (the README promised one and it was never built). Projects are the only integrative assessment.
 - Short-session and learner agency controls: 'I only have 10 minutes', 'skip new today', 'more practice on this'. Only learner's test-out and catch-up come close.
 - Long-conversation hygiene. A learner may keep one Cowork chat for weeks, and old quizzes and plans in context go stale. No design says to re-run the start step when the date changes, treat the state file as the only truth, or suggest a fresh conversation per sitting.
-- A one-time primer on typing maths answers (sqrt(2)/2, x^2, pi) and what the checker accepts, so learners are not marked wrong for notation.
+- A one-time primer on typing math answers (sqrt(2)/2, x^2, pi) and what the checker accepts, so learners are not marked wrong for notation.
 
 
 ######## JUDGE engineering
@@ -300,7 +300,7 @@
 + Enumerated amend bases; project submissions snapshotted by name and sha256 with a strict JSON score; reviewer runs in an isolated context.
 + Monotonic-mastery fix checked: consistency = 0 below 0.5 accuracy is monotonic for every window up to 20 and the Rust mastery fixtures still hold.
 + Import from an older-app SQLite database carries the last 20 answers per concept, so mastery can be recomputed under the new formula.
-- The v2 default changes five engine behaviours at once. 'Only never-attempted concepts can show Locked' abandons gating on effective mastery for started concepts.
+- The v2 default changes five engine behaviors at once. 'Only never-attempted concepts can show Locked' abandons gating on effective mastery for started concepts.
 - The tau change does not close the gap it targets except at mastery exactly 1.0: at mastery 0.86 (9 of 10) the concept crosses 0.8 at about a third of its interval (4.9 days at interval 15), so the extra due rule overrides SM-2 for most concepts.
 - Quality is computed from the sum of partial scores while mastery uses booleans; the app never lets partial scores affect scheduling.
 - 'Trigonometry starves on the real graph' is not supported by my simulation (see errors), so the outside-frontier slot rule fixes an unshown problem.
@@ -309,7 +309,7 @@
 - One tokenizer for both grammars risks plot features (implicit multiplication, functions) leaking into grading, where the app deliberately returns None.
 - errors{pattern:{n,last}} and seen_prompts are unbounded and keyed by model-written text.
 - Amend replays one quiz from its 'before' snapshot; later quizzes on the same concept are not handled.
-- Five-rung ladder adds 'visual' from the older app without labelling it a change.
+- Five-rung ladder adds 'visual' from the older app without labeling it a change.
 - Largest build: about 4,300 lines, two agents, six commands.
 ## learner: 5.5
 + Measured claims verified: astro_001 has 25 ancestors; ancestor-only seeding leaves 28 algebra concepts unseeded; 122 modules; alg_048 is Completing the Square.
@@ -320,7 +320,7 @@
 + Acknowledges that the XP clamp must rise from 100 to 250.
 + The session arithmetic in the worked day is consistent with its own formulas (4 reviews + 1 new = 23 minutes).
 - No exact profile. The Rust session, gating and classify fixtures cannot be carried, so the port cannot be regression-tested against the source.
-- Unlabelled constant changes: struggle at attempt_count >= 2 and mastery < 0.5 (source: >= 3 and < 0.3); Hard ease −0.15 (source −0.2); default new concepts 2 (source 3).
+- Unlabeled constant changes: struggle at attempt_count >= 2 and mastery < 0.5 (source: >= 3 and < 0.3); Hard ease −0.15 (source −0.2); default new concepts 2 (source 3).
 - Placement rung 3 probes alg_047, which is in alg_m11, but seeds alg_m07-08. Rung 4 (alg_053, Domain and Range) seeds m09-m11, 13 concepts on rationals, radicals and quadratics it does not test.
 - No copy-in/copy-out mode: it assumes scripts reach the connected folder directly, where the research says the cloud task fetches copies. If that holds, every session falls into guest mode.
 - Five-question quizzes against the unchanged composite and 0.8 gate: 4 of 5 gives 0.69–0.74, and missing the single transfer item gives 0.49, so only a perfect first quiz completes a concept. Two-question reviews often carry no transfer row.
@@ -338,13 +338,13 @@
   choice: Older-repo content with ids verbatim; relax the pattern to ^[a-z][a-z0-9]{1,7}_[0-9]{3}$; ids never reused, retirements in an alias table (learner). Add fidelity's concept ID --for lesson|quiz|review scoped output and its orphans bucket for unknown ids. Load domains in the fixed domain-rank order, not directory order. Keep authored tiers 1–3. Build-time validate runs the six checks.
   why: Verbatim ids avoid rewriting 421 ids, their prerequisite references and the projects, and keep by-id import of older-app data. Fidelity's rewrite makes every prefix collide with newer-app ids of different meaning. I confirmed the relaxed pattern passes all 421 ids.
 **D2** winner=local-first
-  choice: JSON snapshot plus monthly append-only history, no SQLite on the folder. Marker-file discovery; open probes write, rename and read-back and reports direct/bridge/trial; only data/ is copied in bridge mode; checksum, .bak, backups, rebuild. From fidelity: each event stores inputs and the computed result, rebuild folds results, every command accepts --today, and a lock file. From learner: sha256 re-read after write and a guest carry file. Drop the hash chain in favour of a per-line checksum. Stamp engine profile and version on each event.
+  choice: JSON snapshot plus monthly append-only history, no SQLite on the folder. Marker-file discovery; open probes write, rename and read-back and reports direct/bridge/trial; only data/ is copied in bridge mode; checksum, .bak, backups, rebuild. From fidelity: each event stores inputs and the computed result, rebuild folds results, every command accepts --today, and a lock file. From learner: sha256 re-read after write and a guest carry file. Drop the hash chain in favor of a per-line checksum. Stamp engine profile and version on each event.
   why: Local-first has the most complete recovery chain and the smallest bridge payload. Fidelity's results-in-journal rule is what keeps history stable when constants change. The hash chain blocks the conflict-copy merge local-first needs.
 **D3** winner=fidelity
   choice: Fidelity's command set and one-module-per-Rust-file layout, with local-first's error contract ({ok:false, code, fix}, exit 2) and --home on every call. Accept answers in one batch file. Learner text always goes through a file, never a shell argument. Route placement through the quiz pipeline, not placement record --results. Outputs at most 2 KB.
   why: The module layout maps one to one onto the Rust sources, which is the cheapest way to audit the port. Fidelity's surface also has doctor, rebuild, selftest --profile and curriculum validate. Its placement command is the one piece to replace.
 **D4** winner=fidelity
-  choice: Script-sealed key; a quiz-author sub-agent writes the quiz and calls quiz new itself when available, inline otherwise, with key_holder logged. New quizzes 10 questions (4/2/2/2), reviews 5 (2/1/1/1), 5 on request. Answers saved with no verdict returned; submit requires an exact permutation, explicit blanks count wrong. Two-phase grade with one atomic record; the judgement phase also covers fill-ins that failed only the text fallback (local-first). Offer the learner's sheet presentation as a style, using the same batch submit. Retake checked by content hash. Pending quiz resumes; discard after 7 days without penalty. quiz new deletes the keyed temp file.
+  choice: Script-sealed key; a quiz-author sub-agent writes the quiz and calls quiz new itself when available, inline otherwise, with key_holder logged. New quizzes 10 questions (4/2/2/2), reviews 5 (2/1/1/1), 5 on request. Answers saved with no verdict returned; submit requires an exact permutation, explicit blanks count wrong. Two-phase grade with one atomic record; the judgment phase also covers fill-ins that failed only the text fallback (local-first). Offer the learner's sheet presentation as a style, using the same batch submit. Retake checked by content hash. Pending quiz resumes; discard after 7 days without penalty. quiz new deletes the keyed temp file.
   why: Fidelity gives the strongest enforcement (tutor never sees the key, grading exists only inside submit) and ports quiz_schema.rs exactly. Ten questions with two transfer items is what the composite and the 0.8 gate were tuned for; at five, one missed transfer item gives 0.49.
 **D5** winner=local-first
   choice: Local-first's single profile switch, with exact reproducing Rust and used by selftest. Default profile: (a) reserve = min(due, max(1, cap//3)), new = min(budget, cap − reserve); (b) score thresholds on correct/n booleans, not summed partial scores, with mastery under 0.8 forcing interval 1 (learner); (c) latency None, Hard only from an optional self-report; (d) decide by simulation between learner's schedule gate and the review-clause approach, because the clause approach makes concepts due at a third of their interval or sooner; (e) fidelity's probes (tiers 1,2,3,1,1) with seed lists as data in placement.json; (f) consistency = 0 below 0.5 accuracy; (g) distractor tags recorded by the script. Drop local-first's outside-frontier slot rule.
@@ -393,7 +393,7 @@
 - local-first: 'a perfect concept reaches 0.8 on its due date' holds only at mastery exactly 1.0 (0.8007 at interval 15). At mastery 0.86 the concept crosses 0.8 after 4.9 days of a 15-day interval.
 - local-first: domain award of 250 XP exceeds the app's 0..100 per-event clamp and is not flagged (learner flags the same change).
 - local-first: ambiguous_prompt voiding a question conflicts with scoring against the canonical question count.
-- local-first: the five-rung ladder with 'visual' is not the newer app's four-rung ladder; 'visual' comes from the older app and the mix is unlabelled.
+- local-first: the five-rung ladder with 'visual' is not the newer app's four-rung ladder; 'visual' comes from the older app and the mix is unlabeled.
 - local-first (caveat, not an error): 'no forward references in file order' is true only when domains are loaded in domain-rank order (0 forward references); in directory order there are 96.
 - Verified correct, for the record: precalc_001 has 13 ancestors; the linear rule seeds 84; fidelity's probe tiers 1,2,3,1,1; astro_001 has 25 ancestors; 28 algebra concepts unseeded by ancestors alone; tiers 90/229/102; single root; 15 badges, 12 titles, N×100 in the older app; description lengths 885, 783, 873.
 - Not verified: fidelity's count of 93 Rust tests (one plausible 15-module subset does sum to 93; the crate has 141 #[test] in total) and learner's 251 KB for minified concept files (the curriculum report gives about 285.6 KB for the full set). Nothing was run in Cowork by me or by any design.

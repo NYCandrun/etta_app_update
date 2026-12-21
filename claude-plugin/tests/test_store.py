@@ -107,14 +107,14 @@ class InitAndLoad(StoreCase):
         self.init()
         with self.assertRaises(EttaError) as caught:
             self.init()
-        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALISED")
+        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALIZED")
 
     def test_init_refuses_to_start_over_on_data_without_a_marker(self):
         self.init()
         os.remove(self.path("etta.json"))
         with self.assertRaises(EttaError) as caught:
             self.init()
-        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALISED")
+        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALIZED")
         self.assertTrue(os.path.exists(self.path("state.json")))
 
     def test_load_without_marker(self):
@@ -284,7 +284,7 @@ class Commit(StoreCase):
 
     def test_event_date_and_file_follow_the_local_day(self):
         self.init()
-        _state, result = self.commit_row("2027-01-01T03:00:00Z")      # still 31 December at UTC-5
+        _state, result = self.commit_row("2027-01-01T03:00:00Z")      # still December 31 at UTC-5
         self.assertEqual(result["dirty"][0], "history/2026-12/2026-12-31.jsonl")
         self.assertEqual(read_events(self.home)[-1]["date"], "2026-12-31")
 
@@ -558,7 +558,7 @@ class History(StoreCase):
         self.assertEqual(read.call_count, store.TAIL_SCAN_DAY_FILES)
 
     def test_a_local_date_that_moves_back_never_writes_into_an_older_day_file(self):
-        # 03:00Z on 22 December is still the 21st at UTC-5. The learner then turns out to be
+        # 03:00Z on December 22 is still the 21st at UTC-5. The learner then turns out to be
         # at UTC+2 (the 22nd), and is corrected back to UTC-5: the local date goes back a day.
         self.init()
         self.commit_row("2026-12-22T03:00:00Z", attempts=1)

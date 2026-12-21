@@ -4,7 +4,7 @@ a record (docs/design/SYNC.md, sections 1.3, 1.4, 5.4, 6.2, 7.4 and 8.2).
 Each move is played end to end the way a tutor would play it: the command (ettalib/synccmds.py),
 then every step it prints, carried out by the tutor of tests/sync_driver.py against the stand-in
 store of tests/sync_fake_store.py. What is checked is what matters to the learner: which copy
-holds what afterwards, that nothing is lost or combined across learners, that a full copy is
+holds what afterward, that nothing is lost or combined across learners, that a full copy is
 kept before a folder with history changes, and what the learner is told.
 """
 
@@ -539,7 +539,7 @@ class Unlinking(MovesTest):
         self.computer.surface.refuse("quota", times=10)
         self.computer.now = self.at(7, days=1)
         out = self.unlink_all(self.computer, synccmds.KEEP_FOLDER)
-        day = "%d January" % self.at(5).day
+        day = "January %d" % self.at(5).day
         self.assertIn("This folder has a note on", out["say"])
         self.assertIn("your shared record stops at the note written on %s" % day, out["say"])
         self.assertEqual(notes_of(self.home), ["Saved on Monday.", "Written when the store was full."])

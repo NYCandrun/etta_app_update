@@ -21,7 +21,7 @@ attach to a chat.
 export_bundle(home, state, now)    the `export` command: exports/etta-export-<local date>.zip
 export_zip(home, out_path)         an export of this folder written to out_path; the sync
                                    commands use it for the copies made before a link
-import_bundle(home, path, apply)   the `import` command. A zip is recognised by its first
+import_bundle(home, path, apply)   the `import` command. A zip is recognized by its first
                                    bytes. A JSON export (versions 2 and 3, written before the
                                    zip) imports exactly as before. A dry run unless `apply`.
 import_zip(home, zip_path)         an export zip brought into a fresh home
@@ -87,7 +87,7 @@ _ZIP_START = b"PK"                         # every zip file starts with these tw
 _ZIP_EARLIEST = (1980, 1, 1, 0, 0, 0)      # a zip's own time stamps run from 1980 ...
 _ZIP_LATEST = (2107, 12, 31, 23, 59, 58)   # ... to 2107, in local time, to two seconds
 _MEMBER_ATTRIBUTES = 0o100644 << 16        # an ordinary file, readable by everyone, as zip tools expect
-_LATEST_MTIME_NS = 32503680000 * 10 ** 9   # 1 January 3000: a later recorded time is not restored
+_LATEST_MTIME_NS = 32503680000 * 10 ** 9   # January 1, 3000: a later recorded time is not restored
 _ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, zlib.error, RuntimeError,
                     NotImplementedError, ValueError)
 
@@ -388,14 +388,14 @@ def _export_say(shown, inside, size, complete, left_out):
 
 
 def describe_key(key):
-    """A part key in words: "quiz-2026-12-3" is "the quiz records of 15 to 21 December 2026"."""
+    """A part key in words: "quiz-2026-12-3" is "the quiz records of December 15 to 21, 2026"."""
     match = _DATED_KEY.fullmatch(str(key))
     if match:
         kind, year, month, week = match.group(1), int(match.group(2)), int(match.group(3)), int(match.group(4))
         first = (week - 1) * 7 + 1
         last = min(week * 7, calendar.monthrange(year, month)[1])
         days = "%d" % first if first >= last else "%d to %d" % (first, last)
-        return "%s of %s %s %d" % (_DATED_WHAT[kind], days, _MONTHS[month - 1], year)
+        return "%s of %s %s, %d" % (_DATED_WHAT[kind], _MONTHS[month - 1], days, year)
     if key.startswith(partkeys.LESSONS_PREFIX):
         return "the lesson notes for %s" % key[len(partkeys.LESSONS_PREFIX):].replace("_", " ")
     if key.startswith(partkeys.PROJECT_PREFIX):
@@ -412,7 +412,7 @@ def describe_key(key):
 def import_bundle(home, path, apply=False, now=None, cur=None):
     """The `import` command: restore an export file into this home. A dry run unless `apply` is true.
 
-    A zip (recognised by its first bytes) goes to import_zip. A JSON export (versions 2 and 3)
+    A zip (recognized by its first bytes) goes to import_zip. A JSON export (versions 2 and 3)
     is restored as before: applying needs a fresh home (nothing learned there yet: onboarding
     not done, no concept rows, no XP, no projects), otherwise E_HOME_NOT_EMPTY. Concept rows the
     curriculum does not know are kept (a newer skill may know them) and listed. The records that

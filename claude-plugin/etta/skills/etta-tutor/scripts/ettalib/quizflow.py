@@ -9,7 +9,7 @@ new      validates the quiz the tutor wrote, draws its figures, seals its
 save     keeps the answers given so far, unchecked, when the learner stops partway
 submit   takes the learner's answers to the whole quiz and returns, for the
          tutor's eyes only, what the answer key says about them
-record   merges in the tutor's judgements and then, in ONE save, updates each
+record   merges in the tutor's judgments and then, in ONE save, updates each
          concept's mastery, review schedule and mistakes, awards XP and badges,
          and writes the quiz record and a readable report; the pending quiz is
          then deleted (listed under "removed")
@@ -18,7 +18,7 @@ review   a recorded quiz again      amend    correct a recorded result, or relab
 
 Nothing is graded before `submit` and nothing reaches the learner's record
 before `record`, so "no verdicts before the whole quiz is in" is built into
-the order of the calls rather than left to good behaviour.
+the order of the calls rather than left to good behavior.
 """
 
 import copy
@@ -37,7 +37,7 @@ AMEND_BASES = {"key_error": "the answer key was wrong",
                "repeat": "it repeated an earlier question, so it is left out",
                "not_transfer": "it did not really use the idea in a new setting, so it counts as an "
                                "ordinary question",
-               "relabel": "the mistake was relabelled"}
+               "relabel": "the mistake was relabeled"}
 # Bases that only ever lower what a right answer counts for (the "only raise" rule does not
 # apply to them), and the basis that changes a mistake's label and nothing else.
 LOWERING_BASES = ("repeat", "not_transfer")
@@ -159,7 +159,7 @@ def _milestone_concepts(state, cur, today):
         else:
             why = "the last one was on %s; the next is due on %s" % (info["last"], info["next_on"])
         raise EttaError("E_MILESTONE_NOT_DUE", "The milestone review is not due: %s." % why,
-                        "Carry on with today's plan; `session` shows the milestone when it is due.")
+                        "Continue with today's plan; `session` shows the milestone when it is due.")
     attempted = [cid for cid in (state.get("concepts") or {})
                  if cur.has(cid) and store.row(state, cid)["attempts"] > 0]
     found = session.statuses(state, cur, today, ids=attempted)
@@ -295,7 +295,7 @@ def new(home, state, cur, concept, kind, raw, now):
 # How a learner answers each type of question; `how_to_answer` lists those in the quiz.
 ANSWER_FORMS = (("multiple_choice", "the letter for a multiple-choice question"),
                 ("fill_in_blank", "a number for a fill-in"),
-                ("free_response", "your working for a written answer"))
+                ("free_response", "your work for a written answer"))
 
 
 def how_to_answer(types, quiz_style=None):
@@ -529,7 +529,7 @@ def status(home, state, now):
     out = {"pending": True, "quiz_id": pending["quiz_id"], "kind": pending["kind"],
            "concept": _concept_ref(pending), "title": pending.get("title"),
            "age_hours": _age_hours(pending, now),
-           "phase": "awaiting_answers" if answers is None else "awaiting_judgement",
+           "phase": "awaiting_answers" if answers is None else "awaiting_judgment",
            "questions": pending["public"],
            "answered": [q["id"] for q in pending["public"] if (answers or saved).get(q["id"])]}
     if saved:
@@ -834,7 +834,7 @@ def _judging_lists(pending, questions, objective):
             else:
                 item["accepted"] = q["blanks"]
                 item["tolerance"] = q.get("tolerance")
-                # A known wrong answer the checker recognised, even in a form it cannot read.
+                # A known wrong answer the checker recognized, even in a form it cannot read.
                 item["misconception"] = keyed["misconception"]
             item["explanation"] = q["explanation"]
             to_judge.append(_without_empty(item))
@@ -852,10 +852,10 @@ def _judging_lists(pending, questions, objective):
 
 # --- record ----------------------------------------------------------------------------
 
-def record(home, state, cur, judgements, felt, now):
+def record(home, state, cur, judgments, felt, now):
     """Grade the submitted quiz for good and save everything it changes, in one commit."""
     pending = _submitted(home, now)
-    judgements, felt = _judgements(judgements, felt)
+    judgments, felt = _judgments(judgments, felt)
     questions = store.unseal(pending["sealed"])
     today = clock.today(state.get("settings"), now)
     quiz = {
@@ -865,11 +865,11 @@ def record(home, state, cur, judgements, felt, now):
         "hash": pending["hash"], "felt": felt, "questions": questions,
         "answers": pending["answers"],
         "results": _results(questions, pending["answers"],
-                            store.unseal(pending["objective"]), judgements),
+                            store.unseal(pending["objective"]), judgments),
     }
     if pending.get("concepts"):
         quiz["concepts"] = list(pending["concepts"])
-    _refuse_empty(quiz, "E_BAD_JUDGEMENT")
+    _refuse_empty(quiz, "E_BAD_JUDGMENT")
     _set_score(quiz)
     if quiz["kind"] == "placement":
         out = _record_placement(home, state, cur, quiz, now)
@@ -890,35 +890,35 @@ def record(home, state, cur, judgements, felt, now):
     return out
 
 
-def _judgements(obj, felt):
-    """(judgements by question, felt) from a judgements file: {"judgements": {...}, "felt": ...}
-    or the bare {question id: judgement} object. The `felt` argument wins over the file's."""
+def _judgments(obj, felt):
+    """(judgments by question, felt) from a judgments file: {"judgments": {...}, "felt": ...}
+    or the bare {question id: judgment} object. The `felt` argument wins over the file's."""
     obj = dict(obj) if isinstance(obj, dict) else ({} if obj is None else obj)
     if isinstance(obj, dict):
         from_file = obj.pop("felt", None)     # always taken out: it is not a question id
         felt = felt or from_file
-        if "judgements" in obj:
-            obj = obj["judgements"] or {}
+        if "judgments" in obj:
+            obj = obj["judgments"] or {}
     if felt not in FELT:
         raise EttaError("E_BAD_FELT", "felt must be \"hard\" or \"ok\", not %r." % (felt,),
                         "Leave it out unless the learner said how the quiz felt.")
     return obj, felt
 
 
-def _results(questions, answers, objective, judgements):
+def _results(questions, answers, objective, judgments):
     """One final result per question, in question order: the key's verdict with the tutor's
-    judgement merged in, plus what the learner wrote and what the key holds."""
-    judged = _by_question(judgements, questions, "judgements")
-    problems = [grading.judgement_problem(q, objective[q["id"]], judged.get(q["id"]))
+    judgment merged in, plus what the learner wrote and what the key holds."""
+    judged = _by_question(judgments, questions, "judgments")
+    problems = [grading.judgment_problem(q, objective[q["id"]], judged.get(q["id"]))
                 for q in questions]
     problems = [problem for problem in problems if problem]
     if problems:
-        raise EttaError("E_MISSING_JUDGEMENT", "; ".join(problems) + ".",
-                        "Add these to the judgements file and call quiz record again.")
+        raise EttaError("E_MISSING_JUDGMENT", "; ".join(problems) + ".",
+                        "Add these to the judgments file and call quiz record again.")
     results = []
     for q in questions:
         keyed = objective[q["id"]]          # None for a free response that was answered
-        result = grading.apply_judgement(q, keyed, judged.get(q["id"]))
+        result = grading.apply_judgment(q, keyed, judged.get(q["id"]))
         result["id"] = q["id"]
         result["learner_answer"] = keyed["learner_answer"] if keyed else answers[q["id"]]
         result["correct_answer"] = keyed["correct_answer"] if keyed else None
@@ -948,11 +948,11 @@ def _set_score(quiz):
 
 
 def _score(pairs):
-    """{"correct", "total", "percent"}, and "part_marks" when a written answer earned part of
-    its marks. The percent is on the pass's scale: answers counted right out of the total.
-    Part marks on written answers are listed, never added in.
+    """{"correct", "total", "percent"}, and "partial_credit" when a written answer earned part of
+    its credit. The percent is on the pass's scale: answers counted right out of the total.
+    Partial credit on written answers is listed, never added in.
 
-    `pairs` are (question, result) pairs, in question order; part_marks is a list of
+    `pairs` are (question, result) pairs, in question order; partial_credit is a list of
     {"question": its number in the quiz, "score", "counted": "right" or "wrong"}."""
     total = len(pairs)
     correct = sum(1 for _q, result in pairs if result["verdict"] == "correct")
@@ -962,7 +962,7 @@ def _score(pairs):
              "counted": "right" if result["verdict"] == "correct" else "wrong"}
             for _q, result in pairs if result["score"] is not None and 0 < result["score"] < 1]
     if part:
-        out["part_marks"] = part
+        out["partial_credit"] = part
     return out
 
 
@@ -1013,7 +1013,7 @@ def _part(quiz, cid):
 def _pairs(quiz, cid=None, every=False):
     """(question, result) pairs in question order; with `cid`, only that concept's on a sheet.
 
-    A question set aside at marking or by an amendment (it repeated an earlier question,
+    A question set aside at grading or by an amendment (it repeated an earlier question,
     so the learner had seen its answer) counts for nothing: it is left out of the score,
     the pass, the window, the schedule and the mistakes. `every` keeps it, for the
     review and the report, which list every question."""
@@ -1300,7 +1300,7 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
     entry = {"date": quiz["date"], "kind": quiz["kind"], "percent": _score(mine)["percent"],
              "quiz_id": quiz["quiz_id"]}
     if quiz["kind"] != "milestone":
-        # The pass mark's verdict, which the percent alone cannot always tell (a mixed
+        # The passing score's verdict, which the percent alone cannot always tell (a mixed
         # sheet's share may pass with one slip); the plan and the brief read it to decide
         # on a refresh. A milestone's two questions are not a pass or a fail.
         entry["passed"] = _passed_on(quiz, cid)
@@ -1581,13 +1581,13 @@ def _why_phrase(row):
 
 
 def _score_said(score):
-    """"9 of 10 right", and "(part marks on question 10)" when a written answer counted
-    wrong earned part of its marks."""
+    """"9 of 10 right", and "(partial credit on question 10)" when a written answer counted
+    wrong earned part of its credit."""
     said = "%d of %d right" % (score["correct"], score["total"])
-    partial = [str(item["question"]) for item in score.get("part_marks") or []
+    partial = [str(item["question"]) for item in score.get("partial_credit") or []
                if item["counted"] == "wrong"]
     if partial:
-        said += " (part marks on question%s %s)" % ("" if len(partial) == 1 else "s", _names(partial))
+        said += " (partial credit on question%s %s)" % ("" if len(partial) == 1 else "s", _names(partial))
     return said
 
 
@@ -1610,7 +1610,7 @@ def _say(state, cur, quiz, outcome, counted, credited, relocked, next_item, was,
         return _say_left_for_later(cur, quiz, said, credited)
     later = _retry_offer(title, outcome["retry"], _when(outcome["schedule"]["next_review"], today))
     if not quiz["passed"]:
-        text = "%s, under the %d%% pass mark for one quiz." % (said, needed)
+        text = "%s, under the %d%% passing score for one quiz." % (said, needed)
         if gate["cleared"]:
             text += " %s stays complete: its mastery is %d%%." % (
                 title, mastery.percent_shown(gate["mastery"], True))
@@ -1679,7 +1679,7 @@ def _next_sentence(item, today):
 
 def _placed_by(cur, seeded_by, today):
     """Who counted a placed concept as known: "placement", "the Trigonometry Capstone
-    test-out on Monday 4 January" (from the test-out's quiz id), or, for a row from before
+    test-out on Monday, January 4" (from the test-out's quiz id), or, for a row from before
     this was kept, "placement or a test-out"."""
     if seeded_by == placement.BY_PLACEMENT:
         return "placement"
@@ -1757,8 +1757,8 @@ def _word(n):
 
 def _two_misses_advice(title, when):
     """After the second miss in a row on a concept the same day: advice, not a lock. A third
-    try straight away rarely helps, so suggest another way in, and leave the choice open."""
-    return ("That is two misses on %s today, and a third try straight away rarely helps: it "
+    try right away rarely helps, so suggest another way in, and leave the choice open."""
+    return ("That is two misses on %s today, and a third try right away rarely helps: it "
             "usually means it needs explaining a different way, not more tries. We could go "
             "through it again from a different angle, take a break, or switch to something else "
             "for a while and come back to it. Your choice: another quiz now is fine too, with "
@@ -1847,7 +1847,7 @@ def _names(items):
 
 
 def _when(day, today):
-    """"today", "tomorrow", "yesterday" or "on Monday 11 January", in English whatever the
+    """"today", "tomorrow", "yesterday" or "on Monday, January 11", in English whatever the
     computer's language; a date more than DATE_WITH_YEAR_AFTER_DAYS away also names its year."""
     date = clock.parse_date(day) if not hasattr(day, "isoformat") else day
     days = clock.days_between(today, date) if date is not None else None
@@ -1857,14 +1857,14 @@ def _when(day, today):
         return "tomorrow"
     if days == -1:
         return "yesterday"
-    text = "on %s %d %s" % (WEEKDAYS[date.weekday()], date.day, MONTHS[date.month - 1])
+    text = "on %s, %s %d" % (WEEKDAYS[date.weekday()], MONTHS[date.month - 1], date.day)
     if abs(days) > DATE_WITH_YEAR_AFTER_DAYS:
-        text += " %d" % date.year
+        text += ", %d" % date.year
     return text
 
 
 def _comes_back(title, due, today):
-    """"Limit Laws comes back for review on Monday 11 January"."""
+    """"Limit Laws comes back for review on Monday, January 11"."""
     return "%s comes back for review %s" % (title, _when(due, today))
 
 
@@ -1926,7 +1926,7 @@ def _save_files(home, quiz):
 
 def _report(quiz, to_home=""):
     """The learner's copy of a recorded quiz, as markdown. Every result is a word, never a
-    colour or a symbol alone. `to_home` leads from the report's folder back to the home,
+    color or a symbol alone. `to_home` leads from the report's folder back to the home,
     for the figures' links."""
     score = "**Score: %d of %d right (%d%%)**" % (quiz["score"]["correct"], quiz["score"]["total"],
                                                   quiz["score"]["percent"])
@@ -1936,8 +1936,8 @@ def _report(quiz, to_home=""):
     parts = ["# " + title,
              "%s \u00b7 %s quiz \u00b7 %s" % (quiz["date"], quiz["kind"], quiz["quiz_id"]),
              score]
-    if quiz["score"].get("part_marks"):
-        parts.append(_part_marks_line(quiz["score"]["part_marks"]))
+    if quiz["score"].get("partial_credit"):
+        parts.append(_partial_credit_line(quiz["score"]["partial_credit"]))
     for number, (q, result) in enumerate(_pairs(quiz, every=True), start=1):
         correct = result["verdict"] == "correct"
         heading = "## Question %d - %s" % (number, "Correct" if correct else "Incorrect")
@@ -1971,9 +1971,9 @@ def _report(quiz, to_home=""):
             parts.append("**Amended:** after a second look, %s." % AMEND_BASES[change["basis"]])
         elif change:
             parts.append("**Amended:** result raised after a second look (%s)." % AMEND_BASES[change["basis"]])
-        relabel = (quiz.get("relabelled") or {}).get(q["id"])
+        relabel = (quiz.get("relabeled") or {}).get(q["id"])
         if relabel:
-            parts.append("**Relabelled:** the mistake was first labelled %s; %s." % (
+            parts.append("**Relabeled:** the mistake was first labeled %s; %s." % (
                 (relabel["was"].get("pattern") or "without a pattern").replace("_", " "), relabel["reason"]))
     return "\n\n".join(parts) + "\n"
 
@@ -1987,11 +1987,11 @@ def _counted_note(result):
     return None
 
 
-def _part_marks_line(part_marks):
-    """The report's line on written answers that earned part of their marks."""
-    each = ["question %d earned %s of its marks (counted as %s)" % (
-        item["question"], _decimal(item["score"]), item["counted"]) for item in part_marks]
-    return ("Part marks: %s. A written answer counts as right from %s; part marks show what earned "
+def _partial_credit_line(partial_credit):
+    """The report's line on written answers that earned part of their credit."""
+    each = ["question %d earned %s of its credit (counted as %s)" % (
+        item["question"], _decimal(item["score"]), item["counted"]) for item in partial_credit]
+    return ("Partial credit: %s. A written answer counts as right from %s; partial credit shows what earned "
             "credit but do not change the count or the pass." % ("; ".join(each), _decimal(C.FREE_RESPONSE_PASS)))
 
 
@@ -2154,13 +2154,13 @@ def _relabel(home, state, cur, quiz, changes, now):
     """
     by_id = {q["id"]: q for q in quiz["questions"]}
     results = {result["id"]: result for result in quiz["results"]}
-    log = quiz.setdefault("relabelled", {})
+    log = quiz.setdefault("relabeled", {})
     moves = []
     for qid, change in changes.items():
         result = results[qid]
         if qid in log:
-            raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been relabelled once." % qid,
-                            "A mistake can be relabelled once. Nothing was changed.")
+            raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been relabeled once." % qid,
+                            "A mistake can be relabeled once. Nothing was changed.")
         if result["verdict"] == "correct":
             raise _bad_amend("%s was answered right, so there is no mistake to relabel." % qid)
         if result.get("learner_answer") == grading.BLANK:
@@ -2170,7 +2170,7 @@ def _relabel(home, state, cur, quiz, changes, now):
         if not pattern or not reason:
             raise _bad_amend('%s: a relabel needs the new "error_pattern" and a "reason".' % qid)
         if pattern == result["pattern"]:
-            raise _bad_amend("%s is already labelled %s." % (qid, pattern))
+            raise _bad_amend("%s is already labeled %s." % (qid, pattern))
         note = " ".join(str(change.get("note") or "").split()) or None
         log[qid] = {"at": clock.iso(now), "was": {"pattern": result["pattern"], "note": result["note"]},
                     "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS)}
@@ -2186,11 +2186,11 @@ def _relabel(home, state, cur, quiz, changes, now):
             store.set_row(state, cid, row)
     quiz["review"] = _review(quiz)
     payload = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": quiz.get("concept"),
-               "relabelled": [{"id": qid, "was": log[qid]["was"]["pattern"], "now": results[qid]["pattern"],
+               "relabeled": [{"id": qid, "was": log[qid]["was"]["pattern"], "now": results[qid]["pattern"],
                                "reason": log[qid]["reason"]} for qid in changes]}
     saved = store.commit(home, state, "quiz_relabel", payload, now)
     dirty = _save_files(home, quiz)
-    return {"quiz_id": quiz["quiz_id"], "relabelled": list(changes),
+    return {"quiz_id": quiz["quiz_id"], "relabeled": list(changes),
             "review": [entry for entry in quiz["review"] if entry["id"] in changes],
             "dirty": dirty + saved["dirty"], "removed": saved["removed"]}
 

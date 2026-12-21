@@ -1,6 +1,6 @@
 Slice: adaptive engine + grading of `/home/user/etta_app_update/src-tauri/src/` (paths below are relative to it). Read-only; nothing modified. No memory notes were used. Two things I did not expect and you should decide on before porting: at default settings new concepts can take every session slot so reviews never appear, and a single wrong answer in a quiz resets the concept's schedule.
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 - Each concept is Locked, Unlocked (never tried), In progress or Completed. A concept opens only when every prerequisite's decayed mastery is at least 0.8, so a long break can re-lock later material.
 - A quiz is graded as a unit, and one schedule update happens per quiz, not per question.
 - Typing `0.5` for `1/2` is accepted. Free-response answers get a 0–1 score plus feedback and pass at 0.7.
@@ -74,11 +74,11 @@ It uses `is_correct` only; partial `score` never feeds mastery.
 **Grading** (`grading/mod.rs`, `grading/math_eq.rs`)
 - **Multiple choice** (`mod.rs:40-62`): correct iff `trim(answer)` equals, ASCII case-insensitively, the id of the first option with `isCorrect`. Score 1 or 0; `correct_answer` is that option's text.
 - **Fill in blank** (`mod.rs:64-85`): correct iff any accepted `blank` is `equivalent` to the answer. `correct_answer = " or ".join(blanks)`.
-- **`equivalent(a, b)`** (`math_eq.rs:18-40`): if both evaluate to finite numbers, equal iff `x == y or d <= 1e-9 or d <= 1e-9 * max(|x|, |y|)`. Otherwise compare normalised text: trim, strip trailing `=`, trim, delete `$` and spaces, ASCII-lowercase.
-- **`eval`** (`math_eq.rs:44-64`): trim; strip a leading `x=` then `x =`; delete `$`, `,` and all whitespace; empty → None; tokenise; parse; reject leftover tokens or a non-finite result.
+- **`equivalent(a, b)`** (`math_eq.rs:18-40`): if both evaluate to finite numbers, equal iff `x == y or d <= 1e-9 or d <= 1e-9 * max(|x|, |y|)`. Otherwise compare normalized text: trim, strip trailing `=`, trim, delete `$` and spaces, ASCII-lowercase.
+- **`eval`** (`math_eq.rs:44-64`): trim; strip a leading `x=` then `x =`; delete `$`, `,` and all whitespace; empty → None; tokenize; parse; reject leftover tokens or a non-finite result.
   - Tokens (`:79-140`): `+ - * / ^ ( )`, numbers as runs of digits and `.`, and the lowercase identifiers `pi`, `e`, `sqrt`. Anything else returns None.
   - Grammar (`:161-234`): `expr := term ((+|-) term)*`; `term := factor ((*|/) factor)*`; `factor := unary ('^' factor)?`; `unary := '-' unary | atom`; `atom := Num | '(' expr ')' | 'sqrt' '(' expr ')'`.
-- **Free response** (`mod.rs:91-109`, `commands_ai.rs:847-870, 971-983`): Claude grades against `rubric` (default "Grade for correctness.") and returns `{score 0–1, feedback, error_pattern | null}`. Score is clamped; `is_correct = score >= 0.7`; blank feedback becomes None. `error_pattern` is sanitised: drop `<`, `>` and backticks, collapse whitespace, cap at 120 characters.
+- **Free response** (`mod.rs:91-109`, `commands_ai.rs:847-870, 971-983`): Claude grades against `rubric` (default "Grade for correctness.") and returns `{score 0–1, feedback, error_pattern | null}`. Score is clamped; `is_correct = score >= 0.7`; blank feedback becomes None. `error_pattern` is sanitized: drop `<`, `>` and backticks, collapse whitespace, cap at 120 characters.
 - **Explanation**: the question's `explanation` is returned as feedback only after grading.
 - **Quiz score** (`commands_ai.rs:961-966`): `sum(score) / canonical question count`. Display only.
 - **Input bounds** (`validate.rs:54-58`): answer at most 4000 characters; latency None or 0..600000 ms.

@@ -59,7 +59,7 @@ def curve_paths(root):
 class ParseFunctionSpecTests(unittest.TestCase):
     """app: parseChartSpec - function plots"""
 
-    def test_normalises_a_valid_spec_and_compiles_each_expr(self):
+    def test_normalizes_a_valid_spec_and_compiles_each_expr(self):
         spec = chart.parse_spec({
             "title": "Parabola", "xlabel": "x", "ylabel": "y", "domain": [-4, 4],
             "funcs": [{"expr": "x^2", "label": "parent"}, {"expr": "(x-2)^2+1", "label": "shift"}],
@@ -110,7 +110,7 @@ class ParseFunctionSpecTests(unittest.TestCase):
 class ParseDataSpecTests(unittest.TestCase):
     """app: parseChartSpec - data charts"""
 
-    def test_normalises_each_kind(self):
+    def test_normalizes_each_kind(self):
         for kind in ("line", "scatter", "bar"):
             spec = chart.parse_spec({"kind": kind, "data": [{"label": "s1", "points": [[0, 0], [1, 2], [2, 4]]}]})
             self.assertEqual(spec["type"], "data")
@@ -191,7 +191,7 @@ class ParseTotalityTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(chart.parse_spec(bad))
 
-    def test_deeply_nested_and_unserialisable_input_is_none(self):
+    def test_deeply_nested_and_unserializable_input_is_none(self):
         self.assertIsNone(chart.parse_spec("[" * 5000))
         self.assertIsNone(chart.parse_spec({"funcs": [{"expr": "x"}], "extra": object()}))
 
@@ -379,7 +379,7 @@ class DescriptionTests(unittest.TestCase):
         self.assertNotIn("x^2", desc)
         self.assertNotIn("(x-2)^2+1", desc)
 
-    def test_function_desc_for_one_unlabelled_curve(self):
+    def test_function_desc_for_one_unlabeled_curve(self):
         _, root = render({"domain": [0, 1], "range": [0, 2], "funcs": [{"expr": "x"}]})
         self.assertEqual(tags(root, "desc")[0].text,
                          "Graph of 1 function over x in [0, 1], y in [0, 2]. Curves: curve 1.")
@@ -498,13 +498,13 @@ class LegendAndSeriesTests(unittest.TestCase):
         _, root = render({"funcs": [{"expr": "x"}, {"expr": "x^2", "label": "b"}]})
         self.assertIn("f1(x)", texts(root))
 
-    def test_no_legend_for_a_single_unlabelled_series(self):
+    def test_no_legend_for_a_single_unlabeled_series(self):
         _, root = render({"funcs": [{"expr": "x"}]})
         self.assertNotIn("f1(x)", texts(root))
         _, root = render({"kind": "line", "data": [{"points": [[0, 0], [1, 1]]}]})
         self.assertNotIn("series 1", texts(root))
 
-    def test_a_single_labelled_series_still_shows_its_label(self):
+    def test_a_single_labeled_series_still_shows_its_label(self):
         _, root = render({"funcs": [{"expr": "x", "label": "identity"}]})
         self.assertIn("identity", texts(root))
 
@@ -520,14 +520,14 @@ class LegendAndSeriesTests(unittest.TestCase):
         for _, x, _ in path_steps(curve_paths(root)[0].get("d")):
             self.assertLessEqual(x, frame_right + 0.01)
 
-    def test_colour_and_dash_pairs_are_unique_across_20_series(self):
+    def test_color_and_dash_pairs_are_unique_across_20_series(self):
         """app: color+dash pairs are unique across 20 series (co-prime cycles)"""
         funcs = [{"expr": "x+%d" % i, "label": "s%d" % i} for i in range(20)]
         _, root = render({"domain": [-2, 2], "funcs": funcs})
         pairs = [(p.get("stroke"), p.get("stroke-dasharray")) for p in curve_paths(root)]
         self.assertEqual(len(pairs), 20)
         self.assertEqual(len(set(pairs)), 20)
-        # Told apart without colour too: the first four differ by dash alone.
+        # Told apart without color too: the first four differ by dash alone.
         self.assertEqual(len({dash for _, dash in pairs[:4]}), 4)
         # The legend samples repeat the same pairs, in order.
         samples = [(l.get("stroke"), l.get("stroke-dasharray")) for l in tags(root, "line") if l.get("stroke-linecap")]

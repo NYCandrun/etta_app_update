@@ -801,7 +801,7 @@
             "Write the motion of a plucked or struck string as a sum of standing waves, matching the initial displacement and velocity with Fourier sine coefficients"
           ],
           "error_patterns": [
-            "omits_the_factor_one_half_when_splitting_the_initial_shape_into_two_travelling_waves",
+            "omits_the_factor_one_half_when_splitting_the_initial_shape_into_two_traveling_waves",
             "imposes_the_initial_displacement_but_ignores_the_initial_velocity",
             "uses_a_decaying_exponential_time_factor_as_in_the_heat_equation",
             "forgets_to_divide_velocity_coefficients_by_the_mode_frequency"
@@ -818,13 +818,13 @@
           ],
           "learning_objectives": [
             "Solve Laplace's equation in a rectangle with one nonzero edge by separation of variables, using sine modes along that edge and sinh in the other direction, and superpose to handle several nonzero edges",
-            "Solve Laplace's equation in a disk in polar coordinates, discarding terms unbounded at the centre and matching a Fourier series to the boundary values",
+            "Solve Laplace's equation in a disk in polar coordinates, discarding terms unbounded at the center and matching a Fourier series to the boundary values",
             "Use the maximum principle, uniqueness, and the mean-value property to check and interpret steady-state temperature and electrostatic-potential solutions"
           ],
           "error_patterns": [
             "uses_oscillating_solutions_in_both_variables_instead_of_sinh_in_one",
             "imposes_nonzero_data_on_several_edges_at_once_instead_of_superposing",
-            "keeps_r_to_the_minus_n_or_log_r_terms_that_blow_up_at_the_centre",
+            "keeps_r_to_the_minus_n_or_log_r_terms_that_blow_up_at_the_center",
             "expects_a_steady_temperature_maximum_inside_the_region"
           ],
           "difficulty_tier": 3
@@ -902,14 +902,14 @@
     {
       "id": "diffeq_proj_01",
       "title": "Predator-Prey Dynamics (Lotka-Volterra)",
-      "description": "Model a predator-prey ecosystem with the Lotka-Volterra system x' = ax − bxy, y' = −cy + dxy. Find both equilibria and linearize: the origin is a saddle, but the coexistence point linearizes to a centre, the borderline case in which linearization cannot decide stability. Settle it by solving the separable orbit equation dy/dx = y'/x' to show that V = dx − c ln x + by − a ln y is constant along every orbit, so the orbits are closed. Then simulate one orbit in a spreadsheet with Euler's method and with RK4 at the same step size, and compare how well each keeps V constant.",
+      "description": "Model a predator-prey ecosystem with the Lotka-Volterra system x' = ax − bxy, y' = −cy + dxy. Find both equilibria and linearize: the origin is a saddle, but the coexistence point linearizes to a center, the borderline case in which linearization cannot decide stability. Settle it by solving the separable orbit equation dy/dx = y'/x' to show that V = dx − c ln x + by − a ln y is constant along every orbit, so the orbits are closed. Then simulate one orbit in a spreadsheet with Euler's method and with RK4 at the same step size, and compare how well each keeps V constant.",
       "required_concepts": [
         "diffeq_024",
         "diffeq_010",
         "diffeq_040"
       ],
       "learning_objectives": [
-        "Find and linearize the equilibria of the Lotka-Volterra system, recognizing the coexistence point as the borderline centre case",
+        "Find and linearize the equilibria of the Lotka-Volterra system, recognizing the coexistence point as the borderline center case",
         "Derive the conserved quantity from the separable orbit equation and use it to show that the orbits are closed",
         "Simulate orbits with Euler's method and RK4 and use the drift in the conserved quantity to compare their accuracy"
       ]
@@ -931,7 +931,7 @@
     {
       "id": "diffeq_proj_03",
       "title": "Solving an RLC Circuit with Laplace Transforms",
-      "description": "Analyze a series RLC circuit L q'' + R q' + q/C = E(t) whose source is switched on to a constant E₀ at t = 0, switched off at t = T, and later hit by a brief voltage spike modelled as A δ(t − t₁) with t₁ > T. Use the Laplace transform with unit step and delta functions to find the charge and the current, and sketch or plot them (by hand or in a spreadsheet) for underdamped values of R, L and C.",
+      "description": "Analyze a series RLC circuit L q'' + R q' + q/C = E(t) whose source is switched on to a constant E₀ at t = 0, switched off at t = T, and later hit by a brief voltage spike modeled as A δ(t − t₁) with t₁ > T. Use the Laplace transform with unit step and delta functions to find the charge and the current, and sketch or plot them (by hand or in a spreadsheet) for underdamped values of R, L and C.",
       "required_concepts": [
         "diffeq_017",
         "diffeq_020",

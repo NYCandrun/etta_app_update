@@ -1,6 +1,6 @@
 # Etta: one learner record shared across devices
 
-Design for the build. Written 21 December 2026 and revised the same day, first after review and then after the owner's decisions: three ways to keep a record, all first-class and interoperable; saving after every recorded change on every device; the lean load deferred; the phone probe shortened. Where this document and `SPEC-2.md` disagree about the shared record, this document wins; on everything else `SPEC-2.md` stands. Priorities, in order: teaching quality, an honest and durable record, token efficiency.
+Design for the build. Written December 21, 2026 and revised the same day, first after review and then after the owner's decisions: three ways to keep a record, all first-class and interoperable; saving after every recorded change on every device; the lean load deferred; the phone probe shortened. Where this document and `SPEC-2.md` disagree about the shared record, this document wins; on everything else `SPEC-2.md` stands. Priorities, in order: teaching quality, an honest and durable record, token efficiency.
 
 ## Summary
 
@@ -50,7 +50,7 @@ Each move is one command plus the `sync next` loop. Nothing is deleted by Etta: 
 
 The engine compares the learner, then the history files line by line. An `import` event carries no study, so it does not count as work when comparing.
 
-| Case | How it is recognised | What happens | Learner asked? |
+| Case | How it is recognized | What happens | Learner asked? |
 |---|---|---|---|
 | Different learners | `created_at` differs | Refused, `E_SYNC_WRONG_RECORD` (this folder belongs to another learner's record); nothing written. The tutor offers to keep them separate (this folder becomes a second learner in the same page, `--new`) or to put the shared record into a new folder and leave this one untouched. Two learners' histories are never combined: placement and every schedule differ | Yes |
 | The same history | The folder's last event line is the store's newest event line | Linked; nothing moves | No |
@@ -59,7 +59,7 @@ The engine compares the learner, then the history files line by line. An `import
 | Both have work | Neither, but they share an earlier line | Three choices: combine (recommended: the folder's events after the newest shared line are set aside and replayed onto the shared record, 7.1), keep the shared record (the folder is replaced; its copy is in the before-link zip), keep the folder (the shared record is replaced after the engine writes it to `exports/etta-shared-before-link-<date>.zip`) | Yes |
 | No shared history | No common line (for example a folder rebuilt from an older JSON export) | The same choices without "combine": the histories cannot be lined up safely | Yes |
 
-What the learner is asked, for example: "This folder and your shared record both have work the other lacks: this folder has 4 quizzes from 10 to 12 December that the shared record doesn't. I recommend adding them on top of the shared record; anything that can't be carried I'll name. Either way I'll keep a full copy of this folder first. Shall I go ahead?"
+What the learner is asked, for example: "This folder and your shared record both have work the other lacks: this folder has 4 quizzes from December 10 to 12 that the shared record doesn't. I recommend adding them on top of the shared record; anything that can't be carried I'll name. Either way I'll keep a full copy of this folder first. Should I go ahead?"
 
 ## 2. Layout and commit protocol in the store
 
@@ -101,9 +101,9 @@ Left out of the store, by rule:
 
 ### 2.3 Parts, slices and slots
 
-A part is the files of one key, packed as **one stream**: a JSON index (each file's path, size, SHA-256 and modification time in nanoseconds as text, and a list of deleted paths, empty except in `loose`) followed by the files' bytes in path order, compressed together (xz where Python has `lzma`, otherwise zlib; the codec is recorded) and base64 encoded. The index inside the stream means no slice carries a long file list. Compressing first and slicing afterwards keeps near-identical files (`state.json` and its `.bak`) in one dictionary, which fixes the growth problem the re-check found.
+A part is the files of one key, packed as **one stream**: a JSON index (each file's path, size, SHA-256 and modification time in nanoseconds as text, and a list of deleted paths, empty except in `loose`) followed by the files' bytes in path order, compressed together (xz where Python has `lzma`, otherwise zlib; the codec is recorded) and base64 encoded. The index inside the stream means no slice carries a long file list. Compressing first and slicing afterward keeps near-identical files (`state.json` and its `.bak`) in one dictionary, which fixes the growth problem the re-check found.
 
-The stream is cut into slices so that each slice document, serialised exactly as it will be sent, is at most 250,000 bytes (the store's limit is 262,144). The engine measures the real serialised document, not an estimate.
+The stream is cut into slices so that each slice document, serialized exactly as it will be sent, is at most 250,000 bytes (the store's limit is 262,144). The engine measures the real serialized document, not an estimate.
 
 Part id: `<key>_<6 characters of the content hash><4 random characters>`, fresh for every save plan, so a part id is never reused.
 
@@ -154,7 +154,7 @@ The engine builds a save plan by comparing the folder with the base head (the he
 
 Calls:
 
-- **The commit call** holds the head (with the base head's version expected, or create-only for a first save, together with the directory entry), and as many slices as fit: at most 49 documents and 900 KiB a call (the store allows 50 and 960 KiB). A smaller limit learnt from a refusal on a surface (10) is kept in `link.json` and used from then on.
+- **The commit call** holds the head (with the base head's version expected, or create-only for a first save, together with the directory entry), and as many slices as fit: at most 49 documents and 900 KiB a call (the store allows 50 and 960 KiB). A smaller limit learned from a refusal on a surface (10) is kept in `link.json` and used from then on.
 - **Earlier calls**, only when the slices do not fit beside the head (a first save, or an unusually large sitting): new slots only, create-only. Reused slots are written only in the commit call, except in the one-document-a-call fallback of section 10.
 - Every document is a whole-document `set` from a file.
 
@@ -218,7 +218,7 @@ Applying a load writes into `.etta-sync/incoming/` first, checks everything ther
 Deferred from the first build by the owner's decision. Recorded here so the store layout stays compatible: adding it later changes no stored record.
 
 - **What it does.** A fresh working copy loads only what a sitting needs: `core`, `loose`, `charts`, the `log` parts holding the newest three history day files, the open week's `quiz` and `report` parts, and for each concept due within two days the `quiz` parts holding its last quiz and last test-out. The saving device would list these part ids in the head's `hot` field, capped at 1.2 MB of quiz parts. A fresh load becomes the head plus two or three queries of at most 30 ids, about 1.1 MB after a heavy year and 1.3 to 1.9 MB after three, about 1,500 to 2,000 tokens.
-- **Partial folders.** `.etta-sync/loaded.json` would list the loaded keys and the head's full key set. A key counts as loaded if it is listed or absent from that head (a new week, subject or project). Commands that need an unloaded part raise `E_NOT_LOADED` naming the read; the repeated-question check is never skipped on a partial folder, while a whole folder keeps today's behaviour; `dashboard`, `export`, `rebuild` and history recovery need every `log` key; unlinking a partial folder is refused.
+- **Partial folders.** `.etta-sync/loaded.json` would list the loaded keys and the head's full key set. A key counts as loaded if it is listed or absent from that head (a new week, subject or project). Commands that need an unloaded part raise `E_NOT_LOADED` naming the read; the repeated-question check is never skipped on a partial folder, while a whole folder keeps today's behavior; `dashboard`, `export`, `rebuild` and history recovery need every `log` key; unlinking a partial folder is refused.
 - **Saves from a partial folder** never replace what they did not load: only loaded keys are repacked, and writes or deletions under unloaded keys go into `loose`, which readers apply last and a device holding the key folds in at its next save.
 - **Already in place for it:** per-week part keys, part ids queryable by field, readers that ignore unknown head fields, the reserved `loose` key and deleted-path lists, both applied by the first build's unpacker.
 
@@ -228,7 +228,7 @@ Sync state lives inside the learner's folder in `.etta-sync/`. `store.py` adds i
 
 | File | Holds |
 |---|---|
-| `link.json` | artifact slug, record id, learner `created_at` and name, this device's id (random) and label, when linked, any per-call limit learnt from a refusal |
+| `link.json` | artifact slug, record id, learner `created_at` and name, this device's id (random) and label, when linked, any per-call limit learned from a refusal |
 | `base.json` | the head this folder last loaded or confirmed, its version, this folder's own chain of confirmed heads, and any key whose part failed its check and is not held (6.5) |
 | `index.json` | size, modification time and SHA-256 of each carried file at the base, so a save hashes only files that changed |
 | `step.json` | where `sync next` is: the step it last printed, what it waits for, and this sitting's surface |
@@ -279,7 +279,7 @@ The state machine does internally what earlier drafts made separate commands: lo
 
 When the folder is linked, every command that records a change adds `"sync": {"step": ...}`: the write step of a plan already built. On every device, not only on phones. Recorded changes: `quiz record`, `quiz amend`, `lesson done`, `project record`, `note`, `set`, placement results, `import`, and `open` when it records a curriculum upgrade.
 
-`quiz new`, `quiz submit`, `quiz discard`, `lesson start`, `project brief`, `chart` and `dashboard` add `"sync": "later"`. They are steps towards a recorded change, and their files go with the next save. If a chat's sandbox is lost in the middle of a quiz, the questions and the learner's answers are still in the conversation, and the tutor issues the quiz again (6.5); a computer folder keeps them anyway.
+`quiz new`, `quiz submit`, `quiz discard`, `lesson start`, `project brief`, `chart` and `dashboard` add `"sync": "later"`. They are steps toward a recorded change, and their files go with the next save. If a chat's sandbox is lost in the middle of a quiz, the questions and the learner's answers are still in the conversation, and the tutor issues the quiz again (6.5); a computer folder keeps them anyway.
 
 While a save's outcome is unknown, replies carry `"sync": {"then": "sync next --check"}` instead of a new plan. An unlinked folder's replies carry no `sync` field.
 
@@ -376,10 +376,10 @@ Every message says exactly what was and was not saved.
 | A reply is lost, or the chat was interrupted mid-save | `if_no_reply` (or `sync next --check` in a new turn): an immediate resend with the same key, then a head read decides | Nothing, unless work was lost |
 | A save of several calls stopped partway | `sync next`; it resumes or plans again. The record was never locked | Nothing |
 | Rate limit | The `wait` step, then a fresh plan | Nothing |
-| A part fails its check on load | `sync next` reads once more (a save may have landed between reads). A failed core: the newest kept core is loaded and the history since it replayed. Another failed part: loaded without it; its key is marked "not held" in `base.json`, saves leave its entry untouched, and `export` names it in `left_out`. A computer whose folder holds those files intact repairs it with `sync verify` | "One part of your saved record didn't pass its check: [which: for example, the quiz records from the week of 15 December]. Everything else is loaded. [If it matters today: what we can't do.]" |
+| A part fails its check on load | `sync next` reads once more (a save may have landed between reads). A failed core: the newest kept core is loaded and the history since it replayed. Another failed part: loaded without it; its key is marked "not held" in `base.json`, saves leave its entry untouched, and `export` names it in `left_out`. A computer whose folder holds those files intact repairs it with `sync verify` | "One part of your saved record didn't pass its check: [which: for example, the quiz records from the week of December 15]. Everything else is loaded. [If it matters today: what we can't do.]" |
 | The store is full, or refuses a call for size | `sync sitting-file`, offer the file. On a computer the folder still holds the work | Phone: "Today's work is not saved to your record yet. Please download this file now so nothing is lost; next time I can add it back." Computer: "Today's work is saved in your Etta folder on this computer, but your shared record is full, so it isn't on your other devices yet." |
-| The sandbox was reset during the chat (no working copy, or a write's file is missing) | `sync next --start` again: reload from the store. Work since the last confirmed save is gone from the sandbox; an unfinished quiz is issued again from the questions in the conversation, and a quiz recorded after the last save is re-entered from the conversation (same questions, the learner's answers, the tutor's judgements) | "This chat's workspace was reset. Your record is safe up to [the last saved item]; I've [re-entered or re-issued] [what]." |
-| `E_SYNC_NEWER_FORMAT` or `E_NEWER_SCHEMA` (the record was saved by a newer Etta) | Stop using the record on this device | "Your record was last saved by a newer version of Etta than the one in this chat, so I can't open it here. To fix it, update the Etta skill: [in Claude Code, the plugin update; in claude.ai, upload the new skill file in Claude's settings, from a computer browser or the desktop app]. Until then I can explain topics and practise with you, but I can't see your plan or save anything." |
+| The sandbox was reset during the chat (no working copy, or a write's file is missing) | `sync next --start` again: reload from the store. Work since the last confirmed save is gone from the sandbox; an unfinished quiz is issued again from the questions in the conversation, and a quiz recorded after the last save is re-entered from the conversation (same questions, the learner's answers, the tutor's judgments) | "This chat's workspace was reset. Your record is safe up to [the last saved item]; I've [re-entered or re-issued] [what]." |
+| `E_SYNC_NEWER_FORMAT` or `E_NEWER_SCHEMA` (the record was saved by a newer Etta) | Stop using the record on this device | "Your record was last saved by a newer version of Etta than the one in this chat, so I can't open it here. To fix it, update the Etta skill: [in Claude Code, the plugin update; in claude.ai, upload the new skill file in Claude's settings, from a computer browser or the desktop app]. Until then I can explain topics and practice with you, but I can't see your plan or save anything." |
 | `E_SYNC_WRONG_RECORD` | Stop; check which learner this folder belongs to | "This folder belongs to a different learner's record, so I haven't touched either." |
 
 ## 7. Two devices, and work brought back later
@@ -396,7 +396,7 @@ The engine cannot merge two sittings' states: spaced-repetition updates depend o
 
 | Event | Replayed by | Carried? |
 |---|---|---|
-| `quiz_record` (with its `quiz_new` and `quiz_submit`) | Same questions, the learner's answers, the tutor's judgements, through `quiz new`, `submit` and `record` | Yes, unless the engine refuses it: a mixed or milestone sheet whose reviews the other device already took (`E_NOT_ENOUGH_DUE`), or a test-out over its daily limit |
+| `quiz_record` (with its `quiz_new` and `quiz_submit`) | Same questions, the learner's answers, the tutor's judgments, through `quiz new`, `submit` and `record` | Yes, unless the engine refuses it: a mixed or milestone sheet whose reviews the other device already took (`E_NOT_ENOUGH_DUE`), or a test-out over its daily limit |
 | A quiz in progress (sealed, not recorded) | `quiz new` with the same questions from the set-aside pending file, then `submit` if answers were in | Yes, unless a question now repeats one the other device asked |
 | `quiz_amend` | `quiz amend` on the replayed quiz | Yes, if that quiz was replayed |
 | `lesson_start`, `lesson_done` | The same commands with the set-aside notes, rungs and strategy | Yes; XP is never granted twice |
@@ -438,7 +438,7 @@ Today `export` caps the file at 16 MiB and, after a heavy year, left out 924 of 
 
 Import:
 
-- Recognised by its first bytes. JSON exports (versions 2 and 3) import exactly as today.
+- Recognized by its first bytes. JSON exports (versions 2 and 3) import exactly as today.
 - A zip is checked before anything is written: every member path against the carried patterns (no absolute paths, no `..`, nothing into `.etta-sync/`), size limits (64 MB a file, 2 GB in all), every SHA-256.
 - Only into a fresh home, as today. The fresh home's own files from `init` (its state, marker and the `init` day file) are removed first; the exported files are written verbatim with their recorded times through `store.write_raw`; an `import` event is appended after the exported history's last sequence number. The history is whole, so `rebuild` works.
 
@@ -455,7 +455,7 @@ Artifact data is not in the account's data export and is erased with the artifac
 ## 9. Privacy and honesty
 
 - **Who can read the record:** the account owner. The artifact is private (its link fails for anyone else) and its rules require the owner level for `etta/`.
-- **If the page is shared or published:** the page shows one sentence and runs no code. Viewers and contributors are below the owner level, so the rules keep the data unreadable to them. Rules are not encryption: an Editor in a Team organisation could later publish looser rules. `references/sync.md` tells the learner never to share this page.
+- **If the page is shared or published:** the page shows one sentence and runs no code. Viewers and contributors are below the owner level, so the rules keep the data unreadable to them. Rules are not encryption: an Editor in a Team organization could later publish looser rules. `references/sync.md` tells the learner never to share this page.
 - **Answer keys:** the open quiz's key travels inside the core, sealed as today, then compressed and encoded. The tutor never prints part contents; `sync` commands print only metadata.
 - **Tampering:** the same as with local files today. The learner owns the store. Hashes and the checksum catch accidental damage, not deliberate edits. Nothing claims to be tamper-proof.
 - **Leftover copies:** saved reads are removed after use where the surface allows (5.3); `out/` holds a save until it is confirmed; `aside/` holds a sitting until its replay is saved; before-link zips stay in `exports/` until the learner deletes them; a chat's sandbox disappears with the chat; the conversation holds only paths, ids, versions and sizes.
@@ -475,7 +475,7 @@ Two short checks settle the rest. **Nothing in the build waits for either**: the
 | Can a phone chat create and publish a page and declare a database? | Probe, first item | Phone-only learners create the record once in a browser chat on a computer, or in Claude Code; otherwise trial mode, said plainly (6.2) |
 | Can it list or search the learner's own artifacts by title, and tell own from shared? | Probe | The link (6.2); no change to the build |
 | Can it list a collection to a file and follow pages? Query with `in` to a file? Its page size, and the largest file it saves? Does a single large document come in parts? | Probe | A listing replaced by a query on `rec` with pages; failing that, reads by part id in queries of 30. A very large file limit is unlikely to matter: a page is about 2.5 MB |
-| Can it write several documents from files in one call, all or nothing, with expected versions and a retry key? How many documents and bytes a call? | Probe: a two-document write with one stale version must write neither | Fewer documents a call: learnt from the refusal (5.1). One document a call: slices first, head last still holds (2.6 covers a stop), about 6 calls a save. Without a retry key: the head is read before any resend (2.5). Without expected versions the shared record is unsafe there, and phone sittings fall back to trial mode |
+| Can it write several documents from files in one call, all or nothing, with expected versions and a retry key? How many documents and bytes a call? | Probe: a two-document write with one stale version must write neither | Fewer documents a call: learned from the refusal (5.1). One document a call: slices first, head last still holds (2.6 covers a stop), about 6 calls a save. Without a retry key: the head is read before any resend (2.5). Without expected versions the shared record is unsafe there, and phone sittings fall back to trial mode |
 | Can the chat offer a sandbox file for download, and how large? | Probe | The sitting file and the monthly copy need a computer |
 | Is `lzma` in the phone sandbox's Python? | Probe (one line) | The record uses zlib on every device (`sync verify` repacks) |
 | Time per call on the phone | Probe | Informs the load-time wording; the lean load (3.2) becomes more urgent if a fresh load passes about a minute |
@@ -521,7 +521,7 @@ Two short checks settle the rest. **Nothing in the build waits for either**: the
 - A sandbox reset in the middle of a sitting: reload, nothing in the store damaged.
 - A linked folder on a surface without tools records locally; the next sitting with tools saves or replays it.
 
-**Replay** (`tests/test_sync_replay.py`): two devices on one day with quizzes, a quiz in progress, a lesson, a note, a setting changed on both, a project record, and a mixed sheet (named, not carried); a replay interrupted and resumed; a sitting that had in fact landed is not replayed onto itself; a computer sitting replayed days later; `doctor` healthy and `rebuild` identical afterwards; the prototype's two-device scenario carries its 6 quizzes and the lesson.
+**Replay** (`tests/test_sync_replay.py`): two devices on one day with quizzes, a quiz in progress, a lesson, a note, a setting changed on both, a project record, and a mixed sheet (named, not carried); a replay interrupted and resumed; a sitting that had in fact landed is not replayed onto itself; a computer sitting replayed days later; `doctor` healthy and `rebuild` identical afterward; the prototype's two-device scenario carries its 6 quizzes and the lesson.
 
 All new tests: Python 3.8 syntax and standard library only.
 
@@ -596,7 +596,7 @@ Not in the first build, by decision: the lean load and everything that exists on
 7. Same-key resends could loop: keys are reused only for an immediate resend, every later retry plans afresh, and the store check settles key lifetime (2.5, 10).
 8. First use and finding the record on a phone rested on unproven abilities: page creation leads the probe with an honest fallback, only the learner's own artifacts are accepted, the link works without search, and "Pro" became "the tools work here" (6.1, 6.2, 10).
 9. A key absent from the head must count as loaded: deferred with the lean load, where the rule is recorded (3.2).
-10. A loud repeated-question check broke a test and could block a concept: deferred with the lean load; whole folders keep today's behaviour and the test is untouched (3.2).
+10. A loud repeated-question check broke a test and could block a concept: deferred with the lean load; whole folders keep today's behavior and the test is untouched (3.2).
 11. Replay could stop on an unloaded record and replay saved work: working copies are whole, replay is resumable, and events already in the record are dropped first (7.1).
 12. A kept folder's load was larger than stated: it reads the head, then only the changed parts by id (3.1).
 13. Lean load counts ignored the 30-value limit: queries are split at 30; the lean figures moved to 3.2 and the whole-load figures are in 3.1 and 6.4.

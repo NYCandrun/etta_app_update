@@ -54,7 +54,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, session  # noqa: E402
 
 CUR = curriculum.default()
-DAY_ZERO = date(2026, 12, 20)            # day 1 is Monday 21 December 2026
+DAY_ZERO = date(2026, 12, 20)            # day 1 is Monday, December 21, 2026
 NO_HOME = object()
 
 # Every command of spec section 11, and every flag: the journey must use each at least once.
@@ -581,12 +581,12 @@ class Journey(unittest.TestCase):
         for marker in KEY_MARKERS:
             self.assertNotIn(marker, text)
 
-    def sit(self, cid, kind, quiz, answers, judgements=None, wrong=(), felt=None, blank_rest=False,
+    def sit(self, cid, kind, quiz, answers, judgments=None, wrong=(), felt=None, blank_rest=False,
             unjudged_first=False):
         """new, submit, record - and check the result against the spec's arithmetic.
 
         `wrong` names the questions that must end up marked incorrect. Returns the record reply.
-        `unjudged_first` first tries to record with no judgements (refused), and to discard
+        `unjudged_first` first tries to record with no judgments (refused), and to discard
         the quiz once its answers are in (refused too).
         """
         name = kind + ".json"
@@ -605,19 +605,19 @@ class Journey(unittest.TestCase):
 
         extra = ["--blank-rest"] if blank_rest else []
         submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", answers), *extra, after=12)
-        self.assertEqual(self.etta("quiz", "status")["phase"], "awaiting_judgement")
+        self.assertEqual(self.etta("quiz", "status")["phase"], "awaiting_judgment")
         self.assertLearnerSafe(self.etta("quiz", "status"))
         self.assertLearnerSafe(self.etta("status")["pending_quiz"])
         if unjudged_first:
-            self.fails("E_MISSING_JUDGEMENT", "quiz", "record")
+            self.fails("E_MISSING_JUDGMENT", "quiz", "record")
             self.assertIn("quiz record", self.fails("E_ANSWERS_IN", "quiz", "discard")["fix"])
 
         row_before = self.row(cid)
         statuses_before = self.statuses()
         concepts_before = self.state()["concepts"]
         record_args = ["quiz", "record"]
-        if judgements is not None:
-            record_args += ["--file", self.write("judgements.json", {"judgements": judgements})]
+        if judgments is not None:
+            record_args += ["--file", self.write("judgments.json", {"judgments": judgments})]
         if felt:
             record_args += ["--felt", felt]
         # What the result must be is settled before the engine is asked for it.
@@ -765,7 +765,7 @@ class Journey(unittest.TestCase):
         self.day_10_settings()
         self.day_10_views_and_health()
         self.other_homes()
-        self.afterwards()
+        self.afterward()
 
     def day_1_arrive_and_place(self):
         self.goto(1)
@@ -788,7 +788,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(created["pace"]["target"], "astrophysics")
         self.assertIs(created["first_quiz"], True)
         self.assertEqual(created["session"]["mode"], "first_run")
-        self.fails("E_ALREADY_INITIALISED", "init", "--goal-minutes", 30)
+        self.fails("E_ALREADY_INITIALIZED", "init", "--goal-minutes", 30)
         found = self.etta("open", "--root", self.root, home=NO_HOME)
         self.assertEqual((found["found"], found["home"], found["first_run"]), (1, self.home, True))
         self.assertEqual(self.etta("open")["home"], self.home)
@@ -897,7 +897,7 @@ class Journey(unittest.TestCase):
         self.assertEqual((plan["kind"], plan["n_questions"]), ("standard", 10))
         self.assertEqual(sum(plan["mix"].values()), 10)
 
-        # Eight of ten: q8 is a free response that earns half marks, q10 a transfer
+        # Eight of ten: q8 is a free response that earns half credit, q10 a transfer
         # question missed with a slip the key can name. q5 is answered with the
         # option's text, q2/q3/q4 in the other spellings a learner uses for a letter.
         quiz = first_quiz()
@@ -909,13 +909,13 @@ class Journey(unittest.TestCase):
         self.etta("quiz", "new", cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
                   then=self.opened)
         self.etta("quiz", "discard", then=self.closed)
-        judgements = {"q8": {"score": 0.5, "feedback": "Half of it: you named the method.",
+        judgments = {"q8": {"score": 0.5, "feedback": "Half of it: you named the method.",
                              "error_pattern": "skips the <check>", "note": "did not say why the LCM matters"}}
-        result = self.sit(cid, "standard", quiz, answers, judgements, wrong=("q8", "q10"), unjudged_first=True)
+        result = self.sit(cid, "standard", quiz, answers, judgments, wrong=("q8", "q10"), unjudged_first=True)
 
-        # half marks on a written answer are listed, never added in: it counts as wrong
+        # half credit on a written answer are listed, never added in: it counts as wrong
         self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 80,
-                                           "part_marks": [{"question": 8, "score": 0.5, "counted": "wrong"}]})
+                                           "partial_credit": [{"question": 8, "score": 0.5, "counted": "wrong"}]})
         self.assertMastery(result, {"before": 0.0, "after": 0.73, "status_before": "in_progress",
                                              "status_after": "in_progress"})
         self.assertEqual(result["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(2)})
@@ -1032,14 +1032,14 @@ class Journey(unittest.TestCase):
         # form the checker cannot read, which the tutor accepts; q8 earns 0.9.
         quiz = quiz_of("Day 3 applications of systems", 10, 2, "mmmmmffr")
         answers = answers_to(quiz, wrong=("q1", "q2", "q6", "q9", "q10"), override={"q7": "about 31,337 units"})
-        judgements = {"q7": {"verdict": "correct"}, "q8": {"score": 0.9},
+        judgments = {"q7": {"verdict": "correct"}, "q8": {"score": 0.9},
                       "q1": {"error_pattern": "misreads_the_story", "note": "swapped price and quantity"}}
-        failed = self.sit(cid, "standard", quiz, answers, judgements,
+        failed = self.sit(cid, "standard", quiz, answers, judgments,
                           wrong=("q1", "q2", "q6", "q9", "q10"), felt="hard")
         self.assertEqual(failed["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(4)})
         self.assertMastery(failed, {"before": 0.0, "after": 0.38, "status_before": "in_progress",
                                              "status_after": "in_progress"})
-        self.assertIn("under the 80% pass mark", failed["say"])
+        self.assertIn("under the 80% passing score", failed["say"])
         row = self.row(cid)
         self.assertEqual((row["ease"], row["last_correct"]), (C.EASE_DEFAULT - C.EASE_DOWN, None))
         # five wrong answers, three distinct mistakes: the slip made on q2, q9 and q10 is kept
@@ -1087,7 +1087,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(status["session"]["days_away"], 2)
         first = status["session"]["queue"][0]
         self.assertEqual((first["id"], first["kind"]), ("alg_027", "review"))
-        self.assertEqual(unblocked(first["why"]), "due since Thursday 24 December; last quiz was under the pass mark")
+        self.assertEqual(unblocked(first["why"]), "due since Thursday, December 24; last quiz was under the passing score")
 
         pid = "alg_proj_02"
         listing = self.etta("project", "list")
@@ -1192,9 +1192,9 @@ class Journey(unittest.TestCase):
         self.assertIs(plan["consolidate"], True)
         self.assertNotIn("mixed_option", plan, "a refresh is not a plain review, so two are not enough")
         self.assertEqual([(item["id"], item["kind"], unblocked(item["why"]), item["refresh"]) for item in plan["queue"]],
-                         [("alg_027", "review", "due since Thursday 24 December; last quiz was under the pass mark",
+                         [("alg_027", "review", "due since Thursday, December 24; last quiz was under the passing score",
                            True),
-                          (cid, "review", "due since Monday 28 December", False),
+                          (cid, "review", "due since Monday, December 28", False),
                           ("alg_051", "review", "due today", False)])
         self.assertEqual(self.etta("forecast")["forecast"][0],
                          {"date": day(9), "due": 3, "ids": ["alg_026", "alg_027", "alg_051"],
@@ -1380,7 +1380,7 @@ class Journey(unittest.TestCase):
         for key, value in (("daily_goal_minutes", "20"), ("new_concepts_per_session", "0"),
                            ("days_per_week", "8"), ("quiz_style", "essay"), ("math_style", "mathml"),
                            ("engine_profile", "exact"), ("tz", "Mars/Olympus"), ("utc_offset_minutes", "9000"),
-                           ("target", "alchemy"), ("colour", "blue")):
+                           ("target", "alchemy"), ("color", "blue")):
             self.fails("E_UNKNOWN_DOMAIN" if key == "target" else "E_BAD_SETTING", "set", key, value)
         self.assertEqual(len([event for event in self.events() if event["type"] == "setting"]) - events_before, made)
         settings = self.state()["settings"]
@@ -1485,7 +1485,7 @@ class Journey(unittest.TestCase):
         # Nothing is placed, so the first session starts at the first concept.
         self.assertEqual(self.etta("session", home=home)["queue"][0]["id"], CUR.ids()[0])
 
-    def afterwards(self):
+    def afterward(self):
         """Every command and flag was used, and nothing was written outside the learner's folders."""
         self.assertEqual(sorted(set(COMMANDS) - self.used), [], "commands of spec section 11 never run")
         self.assertEqual(sorted(set(FLAGS) - self.flags), [], "flags never used")

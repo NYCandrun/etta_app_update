@@ -1,6 +1,6 @@
 Paths are relative to `/home/user/etta_app_update/src-tauri/src/` unless absolute. Read-only; nothing modified. No memory notes existed, so nothing here comes from memory.
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 - **First run:** a 5-question placement micro-quiz, or "skip, let me pick". The result picks a starting concept and silently marks all its prerequisites as done.
 - **Daily session:** an interleaved queue of new and review concepts, sized by the daily goal.
 - **Per concept:** lesson, then "Ready for quiz" (+10 XP, once), then a quiz of at least 3 questions, graded per question with feedback (+20 XP, once). Mastery and next-review date update, and concepts unlock when prerequisites reach 0.8.
@@ -51,7 +51,7 @@ Related grading constants:
 - New concepts: unlocked, unattempted, not seeded; ordered frontier domain first, then phase rank, then id.
 - Reviews (`attempt_count > 0`): `next_review <= today` (null counts as due), or `last_correct` at least 60 days old, or effective below 0.6 (356-372). Sorted by same-domain-as-new first, then lowest effective mastery.
 - New and review are interleaved alternately; estimate is 8 minutes per concept.
-- Lesson personalisation: mastery band is low under 0.3, mid up to 0.6, high above (`ai/mod.rs:19-27`); the 3 most recent distinct `error_pattern_detected` values drive a "reinforced" lesson (`commands_ai.rs:564-590`).
+- Lesson personalization: mastery band is low under 0.3, mid up to 0.6, high above (`ai/mod.rs:19-27`); the 3 most recent distinct `error_pattern_detected` values drive a "reinforced" lesson (`commands_ai.rs:564-590`).
 
 **XP contract (`gamification.rs`)**
 - `LESSON_XP = 10`, `QUIZ_XP = 20` (31-32).

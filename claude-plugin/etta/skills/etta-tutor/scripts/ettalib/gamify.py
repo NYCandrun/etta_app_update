@@ -62,7 +62,7 @@ def award_once_concept(state, cid, flag, amount, reason, day=None):
     """Award XP for a concept unless its row already carries `flag`. None if it does.
 
     This stores the concept's row. A caller holding its own copy of that row
-    must read it again afterwards (or call this after its own set_row).
+    must read it again afterward (or call this after its own set_row).
     """
     if flag not in AWARD_FLAGS or len(flag) != 1:
         raise ValueError("award flag must be one of %r, got %r" % (AWARD_FLAGS, flag))
@@ -608,7 +608,7 @@ def _iso(day):
 
 
 def _local_today(state):
-    """The learner's local date now (honours ETTA_NOW, as every command's clock does)."""
+    """The learner's local date now (honors ETTA_NOW, as every command's clock does)."""
     return clock.today(state.get("settings")).isoformat()
 
 

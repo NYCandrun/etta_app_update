@@ -14,12 +14,12 @@ command line printed is parsed, so a wrong flag in a printed step fails the test
     tutor = Tutor(store, store.surface("phone"), kind="chat")   a chat, its working copies in a root
     tutor.start(slug=store.slug, root=sandbox)                   `sync next --start ...`, to "ready"
     tutor.next()  tutor.check()  tutor.closing()                 the other ways in
-    tutor.follow(reply)                                          carry on from a printed step
+    tutor.follow(reply)                                          continue from a printed step
 
 A test can make something happen between two steps with `tutor.before_call`, a function given
 each read or write step just before it is made (another device saving between the pages of a
 listing, say). When the surface's sitting stops (SittingStopped), the driver stops where it is
-and returns {"stopped": True}; the next sitting carries on with `sync next --check` or
+and returns {"stopped": True}; the next sitting continues with `sync next --check` or
 `--start`, as a tutor would.
 
 Helpers for the learner's own work: new_learner (the engine's init), note, chart (a named chart
@@ -41,7 +41,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from ettalib import lessons, quizflow, store, sync, syncstate  # noqa: E402
 from sync_fake_store import ReplyLost, SittingStopped, StoreRefused, version_of  # noqa: E402
-from test_quizflow_support import CUR, answers_for, judgements_for, standard_quiz  # noqa: E402
+from test_quizflow_support import CUR, answers_for, judgments_for, standard_quiz  # noqa: E402
 
 NANOSECONDS = 10 ** 9
 MOST_STEPS = 400            # more steps than any sitting needs: a loop is a failure, not a hang
@@ -311,7 +311,7 @@ def quiz(home, when, cid="alg_001", tag="q", wrong=()):
     later = when + timedelta(minutes=1)
     stamp(home, quizflow.submit(home, store.load(home), CUR, answers_for(sheet, wrong), later).get("dirty"), later)
     last = when + timedelta(minutes=2)
-    stamp(home, quizflow.record(home, store.load(home), CUR, judgements_for(sheet, wrong), None, last).get("dirty"),
+    stamp(home, quizflow.record(home, store.load(home), CUR, judgments_for(sheet, wrong), None, last).get("dirty"),
           last)
     return out["quiz_id"]
 

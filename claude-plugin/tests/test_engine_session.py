@@ -531,8 +531,8 @@ class BuildOrdering(unittest.TestCase):
                    if i["kind"] == "review")
         self.assertEqual(why, {
             "alg_001": "due today",
-            "alg_002": "due since Saturday 19 December",
-            "alg_003": "due since Tuesday 15 December",
+            "alg_002": "due since Saturday, December 19",
+            "alg_003": "due since Tuesday, December 15",
             "alg_004": "last correct 61 days ago",
             "alg_005": "due today; Title of alg_006 waits until this is complete",
             "alg_007": "due today",
@@ -543,10 +543,10 @@ class BuildOrdering(unittest.TestCase):
         cur = FakeCurriculum([("alg_001", "algebra", [])])
         saturday, monday = days_ago(1), days_ago(-1)
         plan = session.build(make_state({"alg_001": done(due=saturday)}), cur, monday)
-        self.assertEqual(plan["queue"][0]["why"], "due since Saturday 19 December")
+        self.assertEqual(plan["queue"][0]["why"], "due since Saturday, December 19")
         # a date in another year says the year
         plan = session.build(make_state({"alg_001": done(due="2025-12-27")}), cur, TODAY)
-        self.assertEqual(plan["queue"][0]["why"], "due since Saturday 27 December 2025")
+        self.assertEqual(plan["queue"][0]["why"], "due since Saturday, December 27, 2025")
 
     def test_new_concepts_follow_domain_rank_then_position(self):
         concepts = [("trig_002", "trigonometry", []), ("trig_001", "trigonometry", []),
@@ -794,7 +794,7 @@ class ReviewKinds(unittest.TestCase):
         for cid in ("alg_002", "alg_004"):
             self.assertEqual((items[cid]["kind"], items[cid]["refresh"], items[cid]["est_minutes"]),
                              ("review", True, C.REFRESH_MINUTES), cid)
-            self.assertEqual(items[cid]["why"], "due today; last quiz was under the pass mark")
+            self.assertEqual(items[cid]["why"], "due today; last quiz was under the passing score")
         self.assertEqual(plan["n_review"], 4)    # relearn counts as a review
         self.assertEqual(session.plain_reviews(plan), ["alg_001"])
         self.assertNotIn("mixed_option", plan)
@@ -1507,7 +1507,7 @@ class Resume(unittest.TestCase):
                          {"id": "alg_001", "title": "Title of alg_001", "step": "finish_quiz",
                           "quiz_id": "q1",
                           "reason": "a quiz was started and is waiting for answers"})
-        answered = dict(waiting, phase="awaiting_judgement")
+        answered = dict(waiting, phase="awaiting_judgment")
         self.assertEqual(session.resume(state, self.CUR, TODAY, pending=answered)["step"], "grade_quiz")
         # the raw pending file has the concept as a bare id
         raw = {"quiz_id": "q2", "kind": "review", "concept": "alg_004", "title": "Title of alg_004",
@@ -1759,7 +1759,7 @@ class Requests(unittest.TestCase):
                      ("alg_004", "algebra", ["alg_003"]),
                      ("alg_cap", "algebra", ["alg_001", "alg_002", "alg_004"]),
                      ("trig_001", "trigonometry", ["alg_cap"]), ("trig_cap", "trigonometry", ["trig_001"])])
-    ASKED = days_ago(1)          # Saturday 19 December
+    ASKED = days_ago(1)          # Saturday, December 19
 
     def state(self, *requests, **args):
         args.setdefault("new_per_session", 1)
@@ -1770,7 +1770,7 @@ class Requests(unittest.TestCase):
     def test_a_lesson_request_comes_before_course_order(self):
         plan = session.build(self.state(("alg_003", "lesson")), self.CUR, TODAY)
         self.assertEqual(kinds(plan), [("alg_003", "new")])
-        self.assertEqual(plan["queue"][0]["why"], "you asked for this on Saturday 19 December")
+        self.assertEqual(plan["queue"][0]["why"], "you asked for this on Saturday, December 19")
         self.assertEqual(kinds(session.build(self.state(), self.CUR, TODAY)), [("alg_001", "new")])
 
     def test_a_lesson_request_gets_its_check_first(self):
@@ -1783,7 +1783,7 @@ class Requests(unittest.TestCase):
         self.assertEqual(plan["queue"], [{
             "id": "trig_cap", "title": "Title of trig_cap", "domain": "trigonometry", "kind": "testout",
             "est_minutes": session.TESTOUT_MINUTES["capstone"],
-            "why": "you asked for this on Saturday 19 December"}])
+            "why": "you asked for this on Saturday, December 19"}])
         self.assertEqual((plan["n_review"], plan["n_new"], plan["mode"]), (0, 1, "normal"))
         # a single concept's test-out is shorter, and takes the place of its lesson
         plan = session.build(self.state(("alg_002", "testout")), self.CUR, TODAY)
@@ -1950,7 +1950,7 @@ class TheDayHoldsStill(unittest.TestCase):
 
 
 class MinutesToday(unittest.TestCase):
-    """Time already studied today counts towards the goal; it never changes the plan itself."""
+    """Time already studied today counts toward the goal; it never changes the plan itself."""
 
     def state(self, seconds):
         cur, concepts = pool(1)
@@ -2001,7 +2001,7 @@ class Pace(unittest.TestCase):
         self.assertLess(direct["to_target"], full["to_target"])
         self.assertTrue(direct["say"].startswith("The direct route to Single-Variable Calculus is %d concepts: "
                                                  % direct["to_target"]))
-        self.assertIn("then all %d of Single-Variable Calculus; the rest of the course comes afterwards."
+        self.assertIn("then all %d of Single-Variable Calculus; the rest of the course comes afterward."
                       % len(cur.domain_concepts(calculus)), direct["say"])
 
     def test_by_subject_is_in_course_order_and_within_each_total(self):

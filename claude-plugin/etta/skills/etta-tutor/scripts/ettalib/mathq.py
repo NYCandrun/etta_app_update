@@ -4,7 +4,7 @@ Port of the desktop app's `grading/math_eq.rs`. Both sides are EVALUATED to a
 number and compared within a tolerance, so "1/2", "0.5" and "$0.50$" all agree.
 Anything the small parser cannot read falls back to a text comparison.
 
-`evaluate` and `normalise` reproduce the Rust behaviour exactly, quirks
+`evaluate` and `normalize` reproduce the Rust behavior exactly, quirks
 included. Two of the app's quirks are not kept, because each credited a wrong
 answer: its absolute allowance of MATH_TOLERANCE near zero (any small number
 matched any other: a power-of-ten slip on G was "correct"), now kept only for
@@ -169,7 +169,7 @@ class _Parser:
 
 # Rust floats never raise: 1/0 is infinity and sqrt(-1) is NaN, and such a value
 # can still lead to a finite result (1/(1/0) is 0). These helpers give Python's
-# float operations the same behaviour.
+# float operations the same behavior.
 
 def _divide(a, b):
     try:
@@ -203,14 +203,14 @@ def _power(base, exponent):
 
 # --- the Rust text fallback and `equivalent` ---------------------------------
 
-def normalise(text):
+def normalize(text):
     """Text form used when a side is not numeric: trimmed, no trailing '=',
     no '$' or spaces, ASCII lower case."""
     return _text_form(text).translate(_ASCII_LOWER)
 
 
 def _text_form(text):
-    """normalise() without the lower-casing: what `compare` matches text on.
+    """normalize() without the lower-casing: what `compare` matches text on.
 
     Case carries meaning in a unit or symbol (mW and MW differ by 10^9), so
     `compare` treats a match that needs the case ignored as uncertain."""
@@ -239,7 +239,7 @@ def equivalent(a, b):
     x, y = evaluate(a), evaluate(b)
     if x is not None and y is not None:
         return _close(x, y)
-    return normalise(a) == normalise(b)
+    return normalize(a) == normalize(b)
 
 
 # --- what grading uses -------------------------------------------------------
@@ -288,7 +288,7 @@ def compare(answer, accepted, tolerance=None):
                 return "correct"
         elif _text_form(answer) == _text_form(item):
             return "correct"
-        elif normalise(answer) == normalise(item):
+        elif normalize(answer) == normalize(item):
             case_only = True
     if not answer.strip():
         return "incorrect"

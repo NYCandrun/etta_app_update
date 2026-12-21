@@ -80,7 +80,7 @@ Concept by concept, the curriculum is good. Most of the 421 concepts have specif
 | Quantum mechanics basics: finite well, momentum operator in position space, measurement postulate, variational method, ladder operators, WKB | Standard Griffiths chapters. Several are used by the projects. | Quantum mechanics modules 2–4 and 8. | Partly (finite well, measurement, variational) |
 | Calculus extras: hyperbolic functions, binomial series, average value, polar calculus | Used by mechanics (terminal velocity), relativity and astrophysics approximations. | Calculus modules 4, 8, 12 and 14. | Partly |
 | Thermodynamics: reversible vs irreversible processes, Stirling's approximation, heat transfer | Entropy and the move from counting microstates to temperature rest on them. | Thermodynamics modules 1, 3 and 6. | No |
-| Linear algebra: Invertible Matrix Theorem, column picture Ax = b | The organising results of a first course. | Linear algebra modules 1 and 3. | Yes |
+| Linear algebra: Invertible Matrix Theorem, column picture Ax = b | The organizing results of a first course. | Linear algebra modules 1 and 3. | Yes |
 | Differential equations: phase line and stability, reduction of order | Bridges to diffeq_024, and justifies the repeated-root solution. | Differential equations modules 1 and 4. | Yes |
 | Astrophysics: Cepheids, galaxy clusters, s- and r-process nucleosynthesis | astro_003 relies on Cepheids; clusters are the classic dark-matter evidence; astro_045 assumes heavy-element origins. | Astrophysics modules 5 and 9. | Partly (clusters, nucleosynthesis) |
 | Precalculus: circles, logistic functions, fraction and percent review | Basic objects that later concepts and precalc_proj_01 use. | Precalculus and algebra module 1. | Partly |
@@ -129,7 +129,7 @@ Concept by concept, the curriculum is good. Most of the 421 concepts have specif
 |---|---|
 | mech_001 | calc1_024 / calc1_028 (integration), trig_026 (vectors) |
 | mech_005 | trig_026, trig_006 (vectors, right triangles for inclines) |
-| mech_016 | mech_014 (centre of mass), mvc_022 (spherical integrals) |
+| mech_016 | mech_014 (center of mass), mvc_022 (spherical integrals) |
 | mech_025 | precalc_019, precalc_021 (ellipses, conics) |
 | em_008 | diffeq_027, linalg_027, mvc_022 |
 | em_010, em_018 | em_007 (capacitors); em_010 also diffeq_005 |
@@ -153,7 +153,7 @@ Concept by concept, the curriculum is good. Most of the 421 concepts have specif
 **Graph-level oddities.**
 - *Subjects open too early.* Astrophysics opens after 25 concepts (astro_001), against the spec's "all of Phase 3". Trigonometry opens after 2 algebra concepts (trig_001 needs only alg_001 and alg_019). Linear algebra reaches no calculus at all, though the spec places it after single-variable calculus. Thermodynamics (thermo_001 needs only mvc_010) reaches no mechanics, though the spec makes mechanics its prerequisite.
 - *Opens late.* Quantum mechanics needs 132 concepts before qm_001, partly because of the thermodynamics link in problem 3 above.
-- *Dead ends that should gate something.* em_007 Capacitance (should gate em_010, em_018), em_014 Magnetic dipoles (qm_020, astro_021), linalg_017 Complex eigenvalues (diffeq_023, quantum mechanics), linalg_021 Least squares (data-fitting projects), calc1_013 Inverse-function derivatives and calc1_015 (integration), calc1_017 Linear approximation (physics approximations), qm_020 Measurement (qm_030 entanglement), mech_014 Centre of mass (mech_016), diffeq_021 Dirac delta (point charges, delta potentials), thermo_006 Heat capacity (thermo_005 uses Cv).
+- *Dead ends that should gate something.* em_007 Capacitance (should gate em_010, em_018), em_014 Magnetic dipoles (qm_020, astro_021), linalg_017 Complex eigenvalues (diffeq_023, quantum mechanics), linalg_021 Least squares (data-fitting projects), calc1_013 Inverse-function derivatives and calc1_015 (integration), calc1_017 Linear approximation (physics approximations), qm_020 Measurement (qm_030 entanglement), mech_014 Center of mass (mech_016), diffeq_021 Dirac delta (point charges, delta potentials), thermo_006 Heat capacity (thermo_005 uses Cv).
 - *Reversed order.* thermo_019 before qm_021 (problem 3). Hubble's law (astro_036) after the Friedmann equations (astro_035). astro_030 before cosmology and astro_042. thermo_005 uses Cv and γ before thermo_006 defines them. Algebra's Functions module comes after the quadratic-function graphing that uses function notation (alg_050 cannot reach alg_052).
 - *Over-gating.* mech_030 requires mvc_015 Lagrange multipliers (tier 3), which no objective uses, but cannot reach potential energy (mech_010), which it does use. astro_043 (lensing) requires all of large-scale structure. calc1_001 (epsilon-delta) gates all of calculus.
 - *Very long chains.* The deepest concept (astro_029) sits at the end of a 71-concept chain. That is natural for a curriculum of this length and not a defect in itself, but it makes every missing link in that chain more costly.
@@ -162,14 +162,14 @@ Concept by concept, the curriculum is good. Most of the 421 concepts have specif
 
 - **Projects need material nothing teaches.** Logistic growth (precalc_proj_01), parametric curves (calc1_proj_01), Euler angles (mech_proj_02), chaos and Runge-Kutta (mech_proj_01), the Ising model and Metropolis rule (thermo_proj_02), transfer functions and Bode plots (em_proj_01), the finite and double well (qm_proj_01), tensor products and measurement (qm_proj_03), isochrones (astro_proj_01), Lane-Emden polytropes (astro_proj_02), chi-squared fitting and luminosity distance (astro_proj_03), the sound horizon and angular-diameter distance (astro_proj_04).
 - **Required-concept lists are often wrong.** em_proj_02 requires Biot-Savart instead of retarded potentials. astro_proj_02 requires separable ODEs instead of numerical methods. mech_proj_02 requires Noether's theorem instead of the inertia tensor. alg_proj_01 lists rationalizing but not square roots. precalc_proj_03 lists the binomial theorem, which it does not use.
-- **Scientific problems.** diffeq_proj_01 asks the learner to classify the Lotka-Volterra centre by linearization, which is the inconclusive case, and Euler's method visibly drifts on its closed orbits. diffeq_proj_02 asks for critical damping in a car suspension, which real suspensions deliberately avoid. trig_proj_02 predicts sunrise times from a day-length fit. mvc_proj_01 is not a well-posed Lagrange-multiplier problem. thermo_proj_03 only repeats thermo_020's own objective. alg_proj_04 asks the learner to derive a height function from physics not yet taught.
+- **Scientific problems.** diffeq_proj_01 asks the learner to classify the Lotka-Volterra center by linearization, which is the inconclusive case, and Euler's method visibly drifts on its closed orbits. diffeq_proj_02 asks for critical damping in a car suspension, which real suspensions deliberately avoid. trig_proj_02 predicts sunrise times from a day-length fit. mvc_proj_01 is not a well-posed Lagrange-multiplier problem. thermo_proj_03 only repeats thermo_020's own objective. alg_proj_04 asks the learner to derive a height function from physics not yet taught.
 - **Coverage.** Astrophysics has 4 projects for 14 modules, with none on compact objects, galaxies and dark matter, or exoplanets. Neither example in the product spec (mass of Jupiter from its moons; distance to Andromeda by two methods) appears. Many projects in physics and astrophysics require programming, which no concept prepares.
 - **Good projects.** trig_proj_03 (geometric proof of the addition formulas), em_proj_03 (displacement current), linalg_proj_01–03, calc1_proj_03 and qm_proj_02 are well chosen and well scoped.
 
 ## What is good and should not be touched
 
 - The concept granularity (one idea per roughly 20-minute lesson) and the three-objective format work well across the curriculum.
-- Most error patterns are real, specific misconceptions a teacher would recognise, for example alg_033 squares_binomial_as_a_squared_plus_b_squared, trig_020 divides_both_sides_by_trig_function_losing_solutions, calc1_035 assumes_integral_converges_because_integrand_approaches_zero, em_003 uses_total_charge_instead_of_enclosed_charge_in_gauss_law, qm_008 uses_n_instead_of_n_plus_half_in_energy_levels, astro_044 forgets_radial_velocity_gives_minimum_mass_not_true_mass.
+- Most error patterns are real, specific misconceptions a teacher would recognize, for example alg_033 squares_binomial_as_a_squared_plus_b_squared, trig_020 divides_both_sides_by_trig_function_losing_solutions, calc1_035 assumes_integral_converges_because_integrand_approaches_zero, em_003 uses_total_charge_instead_of_enclosed_charge_in_gauss_law, qm_008 uses_n_instead_of_n_plus_half_in_energy_levels, astro_044 forgets_radial_velocity_gives_minimum_mass_not_true_mass.
 - The subject sequences are well built: factoring (alg_034–038), the polynomial-zeros chain, the logarithm concepts, FTC split into three, the complete Calc II applications, the Laplace-transform sequence, series and Frobenius feeding quantum mechanics, the multivariable sequence from vectors to Stokes, perturbation theory through selection rules, and the laws of thermodynamics.
 - Several good cross-subject links already exist: mech_022 and mech_028 rest on linalg_015; qm_028/029 feed astro_006 and astro_025; em_024 feeds radiation pressure in astrophysics; thermo_021 feeds white dwarfs.
 - Mechanics, linear algebra and quantum mechanics reach further than most self-study paths: non-inertial frames, the inertia tensor, Hamiltonian mechanics, four-vectors, the SVD, entanglement.
@@ -301,11 +301,11 @@ Severity: **H** high, **M** medium, **L** low. Findings marked † were re-grade
 | mech_017 | prerequisites / scope | H | F = ma not upstream; three lessons in one; no rotational kinetic energy or statics anywhere. | Add mech_006; split. |
 | mech_001 | prerequisites | H | Integration not upstream. | Add calc1_028. |
 | mech_025 | scope_too_big | H | Three lessons; central-force theory untaught; conics not upstream. | Split; add prerequisites. |
-| mech_016 | prerequisites | M | Centre of mass and spherical integrals not upstream. | Add mech_014 and mvc_022. |
+| mech_016 | prerequisites | M | Center of mass and spherical integrals not upstream. | Add mech_014 and mvc_022. |
 | mech_024 | prerequisites | M | Angular momentum not upstream. | Add mech_018. |
 | mech_030 | prerequisites | M | Potential energy not upstream; unused Lagrange multipliers required. | Swap mvc_015 for mech_011. |
 | mech_005 | prerequisites | M | 2D vectors not upstream. | Add trig_026. |
-| mech_014 | scope_too_big | M | Centre of mass and rocket equation are unrelated lessons. | Split. |
+| mech_014 | scope_too_big | M | Center of mass and rocket equation are unrelated lessons. | Split. |
 | mech_012 | correctness | M | The F = dp/dt variable-mass pattern is itself a trap. | Move it to the rocket concept and reword. |
 | mech_029 | scope_too_big | M | The asymmetric top needs elliptic functions; Euler angles are absent. | Limit scope; add Euler angles. |
 | mech_031 | objectives | M | Calculus of variations is untaught. | New concept. |
@@ -392,7 +392,7 @@ Severity: **H** high, **M** medium, **L** low. Findings marked † were re-grade
 | astro_026 | prerequisites | M | Doppler and 21-cm not upstream. | Add astro_008 and astro_024. |
 | astro_044 | prerequisites | M | Eclipse geometry and luminosity not upstream. | Add astro_010 and astro_005. |
 | astro_046 | prerequisites | M | qm_010 irrelevant; relic freeze-out needs astro_038. | Swap. |
-| astro_005 | prerequisites | M | Colour indices without magnitudes. | Add astro_002. |
+| astro_005 | prerequisites | M | Color indices without magnitudes. | Add astro_002. |
 | astro_002 | duplicate | M | Distance modulus duplicated in astro_003; atmospheric windows bundled in. | Merge; move. |
 | astro_008 | ordering | M | Cosmological redshift taught early; weaker mech_036 anchor. | Refocus; use mech_037. |
 | astro_027 | ordering | M | Uses lensing, CMB and large-scale-structure evidence before they are taught. | Limit to cluster dynamics. |

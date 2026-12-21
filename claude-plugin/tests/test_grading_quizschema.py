@@ -471,7 +471,7 @@ class FormQuestionWarningTests(Base):
     def test_a_fill_in_that_asks_for_a_form_warns(self):
         for prompt in ("Simplify sqrt(50) to simplest radical form.", "Write 6/16 in lowest terms.",
                        "Write 45000 in scientific notation.", "Simplify 6/8.",
-                       "Rationalise the denominator of 1/sqrt(2)."):
+                       "Rationalize the denominator of 1/sqrt(2)."):
             found = quizschema.validate([fib(prompt=prompt), free("b"), free("c")], "retry")[1]
             self.assertEqual(len(found), 1, prompt)
             self.assertIn("if this blank asks for the expression itself, an equal but unsimplified answer is "
@@ -653,7 +653,7 @@ class ToleranceSchemaTests(Base):
 
     def test_an_exact_conversion_is_not_warned_about(self):
         physics = lambda concept_id: 3     # noqa: E731
-        question = fib(prompt="Convert 2.5 km to metres, giving the exact value. ____", blanks=["2500"],
+        question = fib(prompt="Convert 2.5 km to meters, giving the exact value. ____", blanks=["2500"],
                        common_wrong=None)
         self.assertEqual(self.one(question, phase_of=physics)[1], [])
 
@@ -752,7 +752,7 @@ class LoweringMarksTests(unittest.TestCase):
     def refused(self, *args):
         with self.assertRaises(EttaError) as caught:
             grading.lowering_marks(*args)
-        self.assertEqual(caught.exception.code, "E_BAD_JUDGEMENT")
+        self.assertEqual(caught.exception.code, "E_BAD_JUDGMENT")
         return caught.exception.message
 
     def test_taken_on_a_right_answer(self):
@@ -779,17 +779,17 @@ class LoweringMarksTests(unittest.TestCase):
                       self.refused(self.ORDINARY, "correct", {"set_aside": "too easy"}))
         self.assertIn('"not_transfer" must be true', self.refused(self.TRANSFER, "correct", {"not_transfer": "yes"}))
 
-    def test_a_judgement_carries_the_marks_only_when_they_are_set(self):
+    def test_a_judgment_carries_the_marks_only_when_they_are_set(self):
         question = dict(fib(), id="q1", is_transfer=True)
         objective = grading.grade_objective(question, "4")
-        plain = grading.apply_judgement(question, objective, {})
+        plain = grading.apply_judgment(question, objective, {})
         self.assertNotIn("set_aside", plain)
         self.assertNotIn("not_transfer", plain)
-        marked = grading.apply_judgement(question, objective, {"not_transfer": True})
+        marked = grading.apply_judgment(question, objective, {"not_transfer": True})
         self.assertIs(marked["not_transfer"], True)
         wrong = grading.grade_objective(question, "5")
         with self.assertRaises(EttaError):
-            grading.apply_judgement(question, wrong, {"set_aside": "repeat"})
+            grading.apply_judgment(question, wrong, {"set_aside": "repeat"})
 
 
 class TaggedTestOutTests(Base):

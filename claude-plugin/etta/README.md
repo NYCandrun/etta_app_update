@@ -1,6 +1,6 @@
 # Etta
 
-Etta is an adaptive maths and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics, one concept at a time: a placement check, lessons pitched to the learner, quizzes that are graded only once the whole quiz is in, spaced reviews, mastery-gated progress through 550 concepts in twelve subjects, 43 projects, charts, badges, and a progress dashboard.
+Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics, one concept at a time: a placement check, lessons pitched to the learner, quizzes that are graded only once the whole quiz is in, spaced reviews, mastery-gated progress through 550 concepts in twelve subjects, 43 projects, charts, badges, and a progress dashboard.
 
 Claude does the teaching. A bundled engine (plain Python, standard library only, no network) does everything that has to be exact: grading objective answers, mastery, review scheduling, what is unlocked, XP and streaks, and reading and writing the learner's record.
 
@@ -12,9 +12,9 @@ Claude does the teaching. A bundled engine (plain Python, standard library only,
 
 ## Installing
 
-Etta comes as three files, in the `downloads` folder of its repository (`NYCandrun/etta` on GitHub): `etta.plugin` (the whole plugin), `etta-plugin.zip` (the same file under a `.zip` name, for upload forms that accept only `.zip`) and `etta-tutor.skill` (the tutor skill alone). Whichever you use, "Code execution and file creation" must be on under Settings > Capabilities (newer layouts call it "Create and edit files"); on Team and Enterprise plans an administrator must also allow Cowork, plugins and skills for the organisation.
+Etta comes as three files, in the `downloads` folder of its repository (`NYCandrun/etta` on GitHub): `etta.plugin` (the whole plugin), `etta-plugin.zip` (the same file under a `.zip` name, for upload forms that accept only `.zip`) and `etta-tutor.skill` (the tutor skill alone). Whichever you use, "Code execution and file creation" must be on under Settings > Capabilities (newer layouts call it "Create and edit files"); on Team and Enterprise plans an administrator must also allow Cowork, plugins and skills for the organization.
 
-**Cowork.** Open Plugins in the sidebar (or claude.ai/customize/plugins), choose Add, then Upload plugin, and pick `etta-plugin.zip`. Turn it on. Cowork loads the plugins enabled on your Claude account when a session starts, so start a new session afterwards. The commands below are typed with the plugin's name in front, for example `/etta:today`. Uploading again saves a new version.
+**Cowork.** Open Plugins in the sidebar (or claude.ai/customize/plugins), choose Add, then Upload plugin, and pick `etta-plugin.zip`. Turn it on. Cowork loads the plugins enabled on your Claude account when a session starts, so start a new session afterward. The commands below are typed with the plugin's name in front, for example `/etta:today`. Uploading again saves a new version.
 
 **Claude Code.** Add the repository as a marketplace and install the plugin from it:
 

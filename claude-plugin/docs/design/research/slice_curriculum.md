@@ -2,7 +2,7 @@
 
 Paths: NEW = `/home/user/etta_app_update`, OLD = `/home/user/etta_app`.
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 - 12 subjects in 4 phases, algebra to astrophysics. Each is split into modules, then concepts.
 - A concept is locked until every prerequisite has effective mastery >= 0.8 (`GATE_THRESHOLD`, NEW `src-tauri/src/adaptive/mastery_calc.rs:40`; used in `adaptive/session.rs:177-203`).
 - Each concept's `title`, `difficulty_tier`, `learning_objectives` and `error_patterns` are injected into the lesson/quiz prompt (`src-tauri/src/ai/prompt.rs:122-134`).
@@ -102,7 +102,7 @@ The Rust loader reads only `domain`, `modules[].id`, and the six concept fields 
 - **Concepts:** different sets. 174 ids are shared but only 10 of those have the same title; 74 titles overlap overall.
 - **Richness:** OLD is far richer.
   - 1,671 unique topic-specific error patterns (mean 52 characters), against 10 in NEW.
-  - Specific objectives, with Unicode maths in 137 concepts.
+  - Specific objectives, with Unicode math in 137 concepts.
   - A real graph: 0 to 3 prerequisites per concept, 177 cross-subject edges onto specific concepts (e.g. `calc1_010 <- [calc1_009, trig_015]`), single root `alg_001`.
 - **Validity of OLD:** no dangling prerequisites, no cycles, no forward references within a subject. It passes every NEW check except the id pattern: 203 ids fail (`calc1`, `astro`, `linalg`, `diffeq`, `precalc`, `thermo`).
 

@@ -1,6 +1,6 @@
 Slice: product-level design intent. Source: `/home/user/etta_app_update/README.md` (all 984 lines read; cited as `R:line`), plus `/home/user/etta_app_update/Makefile` and `/home/user/etta_app_update/package.json`. Everything below is README-stated intent; I did not check it against the Rust source. No memory notes were used.
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 - Adult learner goes from algebra to astrophysics; all lessons and quizzes are generated on demand, all state is local, no accounts (R:3-11).
 - First run: onboarding (learning goal, daily goal 15/30/45/60 min, theme) → 5-question placement or skip → dashboard → session → lesson/quiz (R:680-689).
 - Dashboard shows "Today's session" (new + due reviews, interleaved, with a time estimate), a daily-goal ring, "Continue where you left off: {title}", and a browsable concept list with Completed / In progress / Available / Locked (R:762-776).
@@ -104,7 +104,7 @@ Slice: product-level design intent. Source: `/home/user/etta_app_update/README.m
 - Reserved or unused: `mastery_snapshots`, `submissions`/projects (v1.1+), `reasoning_model`, streak freezes, levels and badges.
 
 ## Gotchas / invariants the port must keep
-- In a skill, Claude writes the quiz, holds the key and talks to the learner in one context. H10 becomes a behavioural rule plus a script boundary: save the canonical quiz to state before asking, show only redacted questions, grade MC and fill-in with a script, reveal `correctAnswer` and `feedback` only after the whole quiz is submitted.
+- In a skill, Claude writes the quiz, holds the key and talks to the learner in one context. H10 becomes a behavioral rule plus a script boundary: save the canonical quiz to state before asking, show only redacted questions, grade MC and fill-in with a script, reveal `correctAnswer` and `feedback` only after the whole quiz is submitted.
 - A score is always N-of-canonical-N; skipped questions count wrong, and omission cannot inflate it.
 - Mastery, SM-2, XP and streak writes must happen atomically with recording a quiz, and "build session" must be read-only.
 - Gating must use the decayed value at read time, never the stored `mastery_score`.
@@ -124,9 +124,9 @@ Slice: product-level design intent. Source: `/home/user/etta_app_update/README.m
 - Whether the content cache has any role. Offline replay is moot, but persisting the pending quiz is mandatory for grading.
 - Where learner state lives in Cowork (JSON vs SQLite file) and whether it persists across sessions.
 - The README contradicts itself on `mastery_snapshots`: "nothing writes it" (R:245-247) vs exported as learning-path history (R:843).
-- `notifications_enabled` has no described behaviour.
+- `notifications_enabled` has no described behavior.
 
-## The 10 behaviours that define "Etta" (ranked)
+## The 10 behaviors that define "Etta" (ranked)
 1. A prerequisite-gated path from algebra to astrophysics over a 402-concept DAG, unlocking at decayed mastery ≥ 0.8.
 2. Quizzes graded honestly: key hidden until the full submit, deterministic MC and math-equivalence grading, rubric-graded free response.
 3. Composite mastery (accuracy, consistency, transfer) over the last 20 attempts.

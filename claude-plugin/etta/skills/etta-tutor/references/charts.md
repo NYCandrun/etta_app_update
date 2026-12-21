@@ -1,6 +1,6 @@
 # Charts
 
-Use a chart in a lesson or explanation when seeing the shape does work that words cannot: a function's behaviour, a transformation, a relationship in data. A chart should earn its place; most lessons need none. (Graphs inside quiz questions use the same spec in the question's `"chart"` field; see "Figures" in `quizzes.md`.)
+Use a chart in a lesson or explanation when seeing the shape does work that words cannot: a function's behavior, a transformation, a relationship in data. A chart should earn its place; most lessons need none. (Graphs inside quiz questions use the same spec in the question's `"chart"` field; see "Figures" in `quizzes.md`.)
 
 ## Making one
 
@@ -32,9 +32,9 @@ Rules:
 
 - Function plot: `funcs` is a list of `{"expr", "label"}`. `domain` is `[xmin, xmax]` (default -10 to 10). `range` is `[ymin, ymax]`; leave it out to fit automatically, set it when an asymptote would flatten the interesting part.
 - Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories"` for the x labels; text or numbers (`[2019, 2020, 2021]`) both work.
-- Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colours or styles; series are told apart by colour and by dash or marker.
-- Keep it small: a few series, a clear title, labelled axes with units for physics.
-- Use only the keys above. An unknown key (a misspelt `xlabel`, a `color`) is named in a warning with the keys that are known, because it was ignored and the picture may not be what you meant; in a quiz figure it is an error.
+- Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colors or styles; series are told apart by color and by dash or marker.
+- Keep it small: a few series, a clear title, labeled axes with units for physics.
+- Use only the keys above. An unknown key (a misspelled `xlabel`, a `color`) is named in a warning with the keys that are known, because it was ignored and the picture may not be what you meant; in a quiz figure it is an error.
 
 ## Labels are plain text
 

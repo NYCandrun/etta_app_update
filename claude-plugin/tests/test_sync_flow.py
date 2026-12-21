@@ -256,7 +256,7 @@ class Saving(FlowTest):
         self.assertEqual(self.computer.said, [])
         self.assertEqual(sync.status_brief(self.home)["unsaved"], False)
         self.assertStoreHolds(self.home)
-        # A step towards a recorded change, and a change with nothing left to save, say "later".
+        # A step toward a recorded change, and a change with nothing left to save, say "later".
         self.assertEqual(sync.reply_field(self.home, recorded=False), sync.LATER)
         self.assertEqual(sync.reply_field(self.home, recorded=True, now=self.at(9)), sync.LATER)
 

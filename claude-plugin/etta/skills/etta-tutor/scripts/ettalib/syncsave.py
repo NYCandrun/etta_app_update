@@ -40,7 +40,7 @@ Every function the `sync next` state machine calls returns a result, a dict whos
              the newer record and replay this sitting on top of it (section 7.1)
   cannot     this save cannot be made from here (the store is full, this surface may not
              use the record, a single document is too large for this surface's calls, or
-             the store keeps refusing for a reason Etta does not recognise). result["kind"]
+             the store keeps refusing for a reason Etta does not recognize). result["kind"]
              says which; result["say"] is what to tell the learner; result["sitting_file"]
              is True in a chat, where the work should go into a sitting file (section 8.2)
   nothing    there is nothing to do: nothing changed since the base, or no save is waiting
@@ -134,7 +134,7 @@ WHY_CHECK = "check"             # an outcome nobody knows (a new turn, `sync nex
 WHY_LOST = "lost"               # the reply was lost
 WHY_MISMATCH = "mismatch"       # the reply gave a version other than the one expected
 WHY_CONFLICT = "conflict"       # the store refused a version
-WHY_UNKNOWN = "unknown"         # the store refused for a reason Etta does not recognise
+WHY_UNKNOWN = "unknown"         # the store refused for a reason Etta does not recognize
 WHYS = (WHY_CHECK, WHY_LOST, WHY_MISMATCH, WHY_CONFLICT, WHY_UNKNOWN)
 
 THEN_CHECK = "sync next --check"
@@ -441,11 +441,11 @@ def refused(home, first_line, now=None, state=None):
     _mark_refused(home, record, line, counted=not size)
     if size:
         call = record["calls"][number]
-        learnt = syncsteps.learn_limit(kind, len(call["documents"]), sum(item["bytes"] for item in call["documents"]),
+        learned = syncsteps.learn_limit(kind, len(call["documents"]), sum(item["bytes"] for item in call["documents"]),
                                        record.get("limit"), line)
-        if learnt is None:
+        if learned is None:
             return _cannot(home, CANNOT_TOO_LARGE, "The store refused even a single document in one call: %s." % line)
-        syncstate.set_call_limit(home, learnt)
+        syncstate.set_call_limit(home, learned)
         return plan(home, state=state, now=now)
     if kind == syncsteps.RATE:
         return _result(WAIT, step=syncsteps.wait_step(), plan=record["plan"], reason=syncsteps.REFUSAL_WORDS[kind])
@@ -683,7 +683,7 @@ def _mark_refused(home, record, reason, fresh_slots=False, unknown=False, commit
     A call still waiting for its reply may have been made, so its reused slots are dropped
     too; except the commit call when `commit_landed` is False (the head shows it did not
     land, and a call is made whole or not at all). `counted` False: this try does not count
-    towards SAVE_ATTEMPTS. `reset`: the tries start again from nothing (after giving up, so
+    toward SAVE_ATTEMPTS. `reset`: the tries start again from nothing (after giving up, so
     that a later save tries afresh)."""
     maybe = []
     for call in record["calls"]:
@@ -792,7 +792,7 @@ _SAY_COMPUTER = {
     CANNOT_REFUSED: "Today's work is saved in your Etta folder on this computer, but saving it to your shared record "
                     "didn't work just now, so it isn't on your other devices yet. I'll try again next time.",
     CANNOT_RECORD_MISSING: "Today's work is saved in your Etta folder on this computer, but your shared record "
-                           "can't be found any more, so it isn't on your other devices.",
+                           "can't be found anymore, so it isn't on your other devices.",
 }
 
 

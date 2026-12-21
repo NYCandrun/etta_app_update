@@ -11,7 +11,7 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
-    day, free, judgements_for, later, mc, standard_quiz)
+    day, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
 
@@ -128,7 +128,7 @@ class KeyError_(AmendCase):
         row = self.row()
         self.assertEqual(row["last_attempt"], TODAY)
         self.assertEqual(row["due"], day(6))
-        self.assertIn("Real Number System comes back for review on Sunday 27 December", reply["say"])
+        self.assertIn("Real Number System comes back for review on Sunday, December 27", reply["say"])
         self.assertEqual(self.state["streak"]["last_active"], TODAY, "amending is not a study day")
         self.assertEqual(store.load_quiz_record(self.home, self.quiz_id)["date"], TODAY)
 
@@ -164,7 +164,7 @@ class AmendRules(AmendCase):
         return error
 
     def test_setup_is_a_fail(self):
-        self.assertEqual(self.first["score"], {"correct": 6, "total": 10, "percent": 60, "part_marks": [
+        self.assertEqual(self.first["score"], {"correct": 6, "total": 10, "percent": 60, "partial_credit": [
             {"question": 8, "score": 0.5, "counted": "wrong"}]})
         self.assertIs(self.first["passed"], False)
 
@@ -190,7 +190,7 @@ class AmendRules(AmendCase):
     def test_two_changes_at_once_can_turn_a_fail_into_a_pass(self):
         reply = self.amend(self.quiz_id, {"q1": KEY_ERROR, "q2": {"verdict": "correct", "basis": "equivalent_answer"}})
         self.assertEqual(reply["amended"], ["q1", "q2"])
-        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80, "part_marks": [
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80, "partial_credit": [
             {"question": 8, "score": 0.5, "counted": "wrong"}]})
         self.assertIs(reply["passed"], True)
         row = self.row()
@@ -204,7 +204,7 @@ class AmendRules(AmendCase):
 
     def test_free_response_regraded_over_the_bar(self):
         reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.8}})
-        self.assertEqual(reply["score"], {"correct": 7, "total": 10, "percent": 70, "part_marks": [
+        self.assertEqual(reply["score"], {"correct": 7, "total": 10, "percent": 70, "partial_credit": [
             {"question": 8, "score": 0.8, "counted": "right"}]})
         self.assertEqual(reply["review"][7]["verdict"], "correct")
         self.assertEqual(self.row()["window"][7], 1)
@@ -212,7 +212,7 @@ class AmendRules(AmendCase):
 
     def test_free_response_raised_but_still_short(self):
         reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.6}})
-        self.assertEqual(reply["score"], {"correct": 6, "total": 10, "percent": 60, "part_marks": [
+        self.assertEqual(reply["score"], {"correct": 6, "total": 10, "percent": 60, "partial_credit": [
             {"question": 8, "score": 0.6, "counted": "wrong"}]})
         self.assertEqual(reply["review"][7]["verdict"], "incorrect")
         self.assertEqual(reply["review"][7]["pattern"], "no_reasoning")
@@ -239,20 +239,20 @@ class AmendRules(AmendCase):
 
 class AmendWrittenAnswers(AmendCase):
 
-    def test_a_regrade_that_stays_under_the_bar_changes_only_the_part_marks(self):
+    def test_a_regrade_that_stays_under_the_bar_changes_only_the_partial_credit(self):
         self.sit(quiz=standard_quiz("A"))
         quiz = choice_quiz("V 122", 5)
         quiz[4] = free("V explain 5", transfer=True)
         self.new(kind="review", quiz=quiz, now=later(days=6))
         self.submit(answers_for(quiz), now=later(days=6))
         first = self.record({"q5": {"score": 0.25}}, now=later(days=6))
-        self.assertEqual(first["score"]["part_marks"], [{"question": 5, "score": 0.25, "counted": "wrong"}])
+        self.assertEqual(first["score"]["partial_credit"], [{"question": 5, "score": 0.25, "counted": "wrong"}])
         reply = self.amend(first["quiz_id"], {"q5": {"basis": "regrade", "score": 0.5}}, now=later(days=6))
-        self.assertEqual(reply["score"], {"correct": 4, "total": 5, "percent": 80, "part_marks": [
+        self.assertEqual(reply["score"], {"correct": 4, "total": 5, "percent": 80, "partial_credit": [
             {"question": 5, "score": 0.5, "counted": "wrong"}]})
         report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
         self.assertIn("**Score: 4 of 5 right (80%)** - Pass", report)
-        self.assertIn("Part marks: question 5 earned 0.5 of its marks (counted as wrong).", report)
+        self.assertIn("Partial credit: question 5 earned 0.5 of its credit (counted as wrong).", report)
 
 
 class AmendLowering(AmendCase):
@@ -306,7 +306,7 @@ class Relabel(AmendCase):
         self.assertEqual(self.row()["mistakes"][0]["count"], 2)
         row_before = self.row()
         reply = self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
-        self.assertEqual(reply["relabelled"], ["q1"])
+        self.assertEqual(reply["relabeled"], ["q1"])
         row = self.row()
         for field in ("window", "mastery", "due", "interval", "ease", "recent", "attempts"):
             self.assertEqual(row[field], row_before[field], field)
@@ -317,17 +317,17 @@ class Relabel(AmendCase):
         record = store.load_quiz_record(self.home, first["quiz_id"])
         self.assertEqual(record["results"][0]["verdict"], "incorrect")
         self.assertEqual(record["results"][0]["pattern"], "misreads_the_question")
-        self.assertEqual(record["relabelled"]["q1"]["was"]["pattern"], KEY_MISCONCEPTION)
+        self.assertEqual(record["relabeled"]["q1"]["was"]["pattern"], KEY_MISCONCEPTION)
         event = self.events("quiz_relabel")[0]
-        self.assertEqual(event["payload"]["relabelled"], [{"id": "q1", "was": KEY_MISCONCEPTION,
+        self.assertEqual(event["payload"]["relabeled"], [{"id": "q1", "was": KEY_MISCONCEPTION,
                                                            "now": "misreads_the_question",
                                                            "reason": self.CHANGE["reason"]}])
         report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
         self.assertIn("**Pattern to watch:** misreads the question - read the sum as a product", report)
-        self.assertIn("**Relabelled:** the mistake was first labelled key misconception; the working shows a "
+        self.assertIn("**Relabeled:** the mistake was first labeled key misconception; the working shows a "
                       "misreading, not a slip.", report)
         error = self.assertRaisesCode("E_ALREADY_AMENDED", self.amend, first["quiz_id"], {"q1": self.CHANGE})
-        self.assertIn("relabelled once", error.message)
+        self.assertIn("relabeled once", error.message)
 
     def test_a_relabel_is_refused_on_a_right_answer(self):
         first = self.sit(wrong=("q1",))

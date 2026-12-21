@@ -15,7 +15,7 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC, SECOND, START,
-    QuizCase, answers_for, choice_quiz, fib, free, judgements_for, later, mc, standard_quiz)
+    QuizCase, answers_for, choice_quiz, fib, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import quizflow, store
 
@@ -173,11 +173,11 @@ class FreshQuestions(QuizCase):
     def test_a_reworded_copy_with_the_same_numbers_and_answer_is_refused(self):
         first = standard_quiz("A")
         first[5] = plate("A rectangular plate has a perimeter of 34 cm and a diagonal of 13 cm. "
-                         "What is its area in square centimetres?")
+                         "What is its area in square centimeters?")
         self.sit(quiz=first)
         reworded = standard_quiz("B 102")
         reworded[5] = plate("A metal sheet is cut as a rectangle whose diagonal measures 13 cm and whose "
-                            "perimeter is 34 cm. Find its area in square centimetres.")
+                            "perimeter is 34 cm. Find its area in square centimeters.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reworded, now=later(days=6))
         self.assertEqual(error.message, "q6 copies a question from the Real Number System quiz of 2026-12-21 "
                                         "under new wording (same numbers or options, same answer): write a "
@@ -233,7 +233,7 @@ class HowToAnswer(QuizCase):
         with_free = quizflow.how_to_answer({"multiple_choice", "fill_in_blank", "free_response"})
         self.assertEqual(with_free,
                          "Answer all of them in one reply, numbered to match the questions: the letter for a "
-                         "multiple-choice question, a number for a fill-in, your working for a written answer. "
+                         "multiple-choice question, a number for a fill-in, your work for a written answer. "
                          "Working on paper is welcome, and a photo of it is fine. You may leave a question "
                          "blank, but a blank counts as wrong.")
         self.assertNotEqual(with_free, quizflow.how_to_answer({"multiple_choice", "fill_in_blank"}))
@@ -279,7 +279,7 @@ class SaveAnswers(QuizCase):
         reply = self.submit(rest, now=later(minutes=2))
         self.assertEqual([item["id"] for item in reply["to_verify"]], ["q1"])
         self.assertEqual(reply["blank"], [])
-        recorded = self.record(judgements_for(standard_quiz()), now=later(minutes=3))
+        recorded = self.record(judgments_for(standard_quiz()), now=later(minutes=3))
         self.assertEqual(recorded["score"]["correct"], 9)
         self.assertNotIn("saved_answers", store.read_pending(self.home) or {})
 
@@ -343,7 +343,7 @@ class PendingQuiz(QuizCase):
         self.new(quiz=quiz)
         self.submit(answers_for(quiz), now=later(hours=40))
         # 50 hours after it was made, but only 10 after the learner handed it in.
-        reply = self.record(judgements_for(quiz), now=later(hours=50))
+        reply = self.record(judgments_for(quiz), now=later(hours=50))
         self.assertEqual(reply["score"]["correct"], 10)
 
     def test_an_expired_bad_replacement_leaves_the_old_quiz_alone(self):
@@ -365,12 +365,12 @@ class PendingQuiz(QuizCase):
                                   "answered": []})
         self.assertNoKey(status)
 
-    def test_status_while_awaiting_judgement(self):
+    def test_status_while_awaiting_judgment(self):
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q1",), blank=("q2", "q8")))
         status = quizflow.status(self.home, self.state, START)
-        self.assertEqual(status["phase"], "awaiting_judgement")
+        self.assertEqual(status["phase"], "awaiting_judgment")
         self.assertEqual(status["answered"], ["q1", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
         self.assertIn("quiz record", status["next_step"])
         self.assertNoKey(status)
@@ -476,7 +476,7 @@ class Submit(QuizCase):
         self.assertEqual(first["auto_correct"], [])
         second = self.submit(answers_for(self.quiz))
         self.assertEqual(len(second["auto_correct"]), 9)
-        result = self.record(judgements_for(self.quiz))
+        result = self.record(judgments_for(self.quiz))
         self.assertEqual(result["score"]["correct"], 10)
         self.assertEqual(self.row()["attempts"], 1)
         self.assertEqual(len(self.events("quiz_submit")), 2)

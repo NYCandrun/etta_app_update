@@ -70,7 +70,7 @@ Tags: **[V:Sx]** = verified in the cited source; **[U]** = unverified (recollect
 - **JSON-schema prompting and parsing of LLM output.** Claude writes lessons directly; keep only rubrics and constraints as instructions.
 - **In-app reminders and timers.** Replaced by scheduled tasks [V:S24].
 - **Settings UI.** Replaced by "Instructions for Claude" and project instructions [V:S1].
-- **SQLite as a requirement.** A JSON state file handled by a stdlib script is simpler. `sqlite3` is probably available in the sandbox's Python, but its behaviour on a desktop-bridged folder is untested [U].
+- **SQLite as a requirement.** A JSON state file handled by a stdlib script is simpler. `sqlite3` is probably available in the sandbox's Python, but its behavior on a desktop-bridged folder is untested [U].
 
 ## Gotchas / invariants the port must keep
 1. Do mastery updates, scheduling and grading arithmetic in bundled scripts, not prose: "Prefer scripts for deterministic operations" [V:S5]. Scripts must handle a missing or corrupt state file themselves ("solve, don't defer") [V:S5].
@@ -122,4 +122,4 @@ Tags: **[V:Sx]** = verified in the cited source; **[U]** = unverified (recollect
 - S24 https://claude.com/docs/cowork/scheduled-tasks.md
 - S25 https://claude.com/docs/plugins/build.md
 
-Caveat: S8, S10, S14 and S17 to S20 and S23 were read through a summarising fetcher, so their quotes are second-hand; the `claude.com/docs`, `platform.claude.com`, `agentskills.io` and GitHub pages were read raw. Downloaded copies are in `/tmp/claude-0/s/597588452013/scratchpad/docs/`.
+Caveat: S8, S10, S14 and S17 to S20 and S23 were read through a summarizing fetcher, so their quotes are second-hand; the `claude.com/docs`, `platform.claude.com`, `agentskills.io` and GitHub pages were read raw. Downloaded copies are in `/tmp/claude-0/s/597588452013/scratchpad/docs/`.

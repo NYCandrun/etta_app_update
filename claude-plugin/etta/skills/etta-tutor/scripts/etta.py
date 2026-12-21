@@ -23,7 +23,7 @@ when its .etta-sync/link.json exists. On a linked folder only:
   - a command that records a change (quiz record, quiz amend, lesson done,
     project record, note, set, placement skip and the placement quiz, import,
     rebuild --apply, and open when it records a curriculum upgrade) adds
-    "sync": {"step": the write that saves it}; a step towards a recorded change
+    "sync": {"step": the write that saves it}; a step toward a recorded change
     (quiz new, quiz submit, quiz discard, lesson start, project brief, chart,
     dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,
     either adds "sync": {"then": "sync next --check"}
@@ -265,7 +265,7 @@ def status_payload(call):
 def first_quiz(state):
     """True before the learner's first quiz of any kind: no concept quizzed, no test-out on
     record and no placement quiz taken (a skipped placement, or none yet, does not count).
-    The tutor explains how to type maths answers once, before that quiz."""
+    The tutor explains how to type math answers once, before that quiz."""
     from ettalib import placement
     if placement.placed(state):
         return False
@@ -623,7 +623,7 @@ def zone_data():
 def cmd_set(call):
     args = call.args
     if args.key in ("name", "goal") and args.value is not None:
-        # Learner-typed text never goes on the command line: a shell mangles maths and quotes.
+        # Learner-typed text never goes on the command line: a shell mangles math and quotes.
         raise usage_error("set %s takes its text from a file, never the command line" % args.key,
                           "Write the learner's words to a file, then: set %s --file <file>." % args.key)
     if (args.value is None) == (args.file is None):
@@ -936,7 +936,7 @@ def cmd_quiz_submit(call):
 def cmd_quiz_save(call):
     """Keep the answers given so far when the learner has to stop partway through a quiz."""
     from ettalib import quizflow
-    # Recorded for the shared record: a learner who stops partway may carry on from another
+    # Recorded for the shared record: a learner who stops partway may continue from another
     # device, so the open quiz and its saved answers are saved now, not with the next change.
     return with_sync(call, quizflow.save(call.home, call.state, read_json(call.args.file), call.now))
 
@@ -944,8 +944,8 @@ def cmd_quiz_save(call):
 def cmd_quiz_record(call):
     from ettalib import lessons, quizflow
     args = call.args
-    judgements = read_json(args.file) if args.file else None
-    out = quizflow.record(call.home, call.state, call.cur, judgements, args.felt, call.now)
+    judgments = read_json(args.file) if args.file else None
+    out = quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now)
     concept = out.get("concept") if isinstance(out.get("concept"), dict) else {}
     if out.get("kind") == "testout" and lessons.drop_request(call.state, concept.get("id"), "testout"):
         # The test-out the learner asked for has been taken, pass or fail: it leaves the list.
@@ -1037,7 +1037,7 @@ def cmd_rebuild(call):
             raise EttaError("E_LOG_INCOMPLETE",
                             "The history log here is missing %d change(s) the snapshot holds, so "
                             "rebuilding from it would lose progress." % (ahead + missing),
-                            "Nothing was changed. Keep the snapshot and carry on. If the snapshot "
+                            "Nothing was changed. Keep the snapshot and continue. If the snapshot "
                             "itself is wrong, restore a file from backups/ or an export instead.")
     if call.args.apply and not out["identical"]:
         payload = {"sections": sections, "concepts": len(rows)}
@@ -1062,7 +1062,7 @@ def with_sync(call, out, recorded=True):
     """A command's reply with the "sync" field of section 5.2, on a linked folder only.
 
     `recorded` True: the command recorded a change, and the field is {"step": the write that
-    saves it} (or "later" when nothing needs saving). False: a step towards a recorded change,
+    saves it} (or "later" when nothing needs saving). False: a step toward a recorded change,
     whose files go with the next save, and the field is "later". While an earlier save's outcome
     is unknown, either is {"then": "sync next --check"}. A folder that is not linked gets no
     field, and nothing of the sync modules is imported for it."""

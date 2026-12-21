@@ -8,7 +8,7 @@ What is checked here:
   - Every action and flag of `sync` is on the command line and reaches the sync modules as
     given, and wrong command lines are refused with nothing changed.
   - On a linked folder, a command that records a change carries the write that saves it, a
-    step towards one carries "later", and while a save's outcome is unknown every such reply
+    step toward one carries "later", and while a save's outcome is unknown every such reply
     carries the check instead. open and status say whether the folder is linked, has unsaved
     work, or has a save whose outcome is unknown.
   - The tutor of tests/sync_driver.py, playing whole sittings against the stand-in store, works
@@ -40,7 +40,7 @@ from ettalib import curriculum, partkeys, store, sync, synccmds, syncids, syncjo
 from ettalib import syncsteps, transfer  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
-from test_quizflow_support import answers_for, judgements_for, standard_quiz, with_set  # noqa: E402
+from test_quizflow_support import answers_for, judgments_for, standard_quiz, with_set  # noqa: E402
 
 ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 ETTALIB = os.path.join(_paths.SCRIPTS_DIR, "ettalib")
@@ -478,7 +478,7 @@ class FolderKeptOnItsOwn(unittest.TestCase):
             ["quiz", "status"],
             ["quiz", "submit", "--file", self.files.write(answers_for(quiz, ["q10"]))],
             ["quiz", "submit"],
-            ["quiz", "record", "--file", self.files.write(judgements_for(quiz, ["q10"]))],
+            ["quiz", "record", "--file", self.files.write(judgments_for(quiz, ["q10"]))],
             ["quiz", "review", "@quiz_id"], ["quiz", "amend", "@quiz_id", "--file", drifted],
             ["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(with_set(standard_quiz("B"), 2), "quiz")],
             ["quiz", "discard"],
@@ -603,7 +603,7 @@ class LinkedTest(unittest.TestCase):
         steps = [(["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")], LATER),
                  (["quiz", "submit", "--file", self.files.write(answers_for(quiz, ["q10"]))], LATER),
                  (["quiz", "submit"], LATER),          # the judging lists again
-                 (["quiz", "record", "--file", self.files.write(judgements_for(quiz, ["q10"]))], RECORDED)]
+                 (["quiz", "record", "--file", self.files.write(judgments_for(quiz, ["q10"]))], RECORDED)]
         for number, (argv, expected) in enumerate(steps):
             out = tutor.command(argv, self.at(minute + number))
             self.check_field(out, expected, argv)
@@ -624,7 +624,7 @@ class LinkedTest(unittest.TestCase):
 
 class LinkedReplies(LinkedTest):
 
-    def test_a_recorded_change_carries_its_save_and_a_step_towards_one_carries_later(self):
+    def test_a_recorded_change_carries_its_save_and_a_step_toward_one_carries_later(self):
         recorded = self.quiz(self.computer, 10)
         self.assertSaved()
         minute = 20
@@ -648,7 +648,7 @@ class LinkedReplies(LinkedTest):
                 if expected == RECORDED:
                     self.assertEqual(self.computer.carry(out)["step"], "ready", self.computer.steps[-3:])
                     self.assertSaved()
-        # What the steps towards a change wrote goes with the next save.
+        # What the steps toward a change wrote goes with the next save.
         self.assertIs(self.computer.command(["status"], self.at(40))["sync"]["unsaved"], True)
         last = self.computer.command(["note", "--file", self.files.write({"text": "Drew a parabola."})], self.at(41))
         self.assertEqual(self.computer.carry(last)["step"], "ready")
@@ -690,7 +690,7 @@ class LinkedReplies(LinkedTest):
         opened = self.cli.ok(["open", "--root", self.tmp], now=self.at(3))
         self.assertEqual((opened["found"], opened["sync"]), (1, saved))
         self.assertEqual(self.computer.command(["open"], self.at(3))["sync"], saved)
-        # A chart is a step towards a change: it is unsaved until the next save.
+        # A chart is a step toward a change: it is unsaved until the next save.
         self.computer.command(["chart", "--file", self.files.write(CHART)], self.at(4))
         self.assertEqual(self.computer.command(["status"], self.at(5))["sync"], dict(saved, unsaved=True))
         self.assertEqual(self.computer.command(["open"], self.at(5))["sync"], dict(saved, unsaved=True))

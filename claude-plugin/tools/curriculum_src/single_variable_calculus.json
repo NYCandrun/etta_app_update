@@ -344,7 +344,7 @@
           "learning_objectives": [
             "Define sinh, cosh and tanh from eˣ and e⁻ˣ and prove identities such as cosh²x − sinh²x = 1",
             "Differentiate the hyperbolic functions and the inverse hyperbolic functions, using sinh⁻¹x = ln(x + √(x² + 1))",
-            "Recognise hyperbolic functions in the catenary y = a cosh(x/a), and check by differentiation that v = v_T tanh(gt/v_T) satisfies dv/dt = g(1 − v²/v_T²)"
+            "Recognize hyperbolic functions in the catenary y = a cosh(x/a), and check by differentiation that v = v_T tanh(gt/v_T) satisfies dv/dt = g(1 − v²/v_T²)"
           ],
           "error_patterns": [
             "assumes_cosh_squared_plus_sinh_squared_equals_one",
@@ -410,7 +410,7 @@
           "learning_objectives": [
             "Derive Newton's iteration xₙ₊₁ = xₙ − f(xₙ)/f′(xₙ) from the tangent-line approximation",
             "Carry out Newton iterations to approximate a root, such as √5 or the solution of cos x = x, to a required number of decimal places",
-            "Recognise when Newton's method fails or misleads: a zero or near-zero derivative, iterates that cycle, or convergence to an unwanted root from a poor starting guess"
+            "Recognize when Newton's method fails or misleads: a zero or near-zero derivative, iterates that cycle, or convergence to an unwanted root from a poor starting guess"
           ],
           "error_patterns": [
             "inverts_ratio_as_f_prime_over_f_in_newton_step",
@@ -494,7 +494,7 @@
           ],
           "learning_objectives": [
             "Determine intervals of increase and decrease and classify critical points with the first derivative test",
-            "Apply the second derivative test to classify critical points and recognise when it is inconclusive",
+            "Apply the second derivative test to classify critical points and recognize when it is inconclusive",
             "Determine intervals of concavity and locate inflection points from the sign of the second derivative"
           ],
           "error_patterns": [
@@ -886,13 +886,13 @@
             "precalc_030"
           ],
           "learning_objectives": [
-            "Check that a function is a probability density, normalise it, and compute probabilities P(a ≤ X ≤ b) and the cumulative distribution function as integrals",
+            "Check that a function is a probability density, normalize it, and compute probabilities P(a ≤ X ≤ b) and the cumulative distribution function as integrals",
             "Compute the mean, variance and standard deviation of a continuous random variable from μ = ∫ x f(x) dx and σ² = ∫ (x − μ)² f(x) dx",
             "Apply the uniform, exponential and Gaussian (normal) distributions, using P(X > t) = e^(−λt) for the exponential and the 68–95–99.7 rule for the Gaussian"
           ],
           "error_patterns": [
             "treats_density_value_as_the_probability_of_that_value",
-            "forgets_to_normalise_density_before_computing_probabilities",
+            "forgets_to_normalize_density_before_computing_probabilities",
             "takes_the_peak_of_the_density_as_its_mean",
             "confuses_cumulative_distribution_function_with_density"
           ],
@@ -1162,7 +1162,7 @@
             "chooses_wrong_comparison_series_in_limit_comparison_test",
             "concludes_from_a_comparison_inequality_that_points_the_wrong_way",
             "applies_comparison_tests_to_series_with_negative_terms",
-            "treats_a_limit_ratio_of_zero_or_infinity_as_proving_the_same_behaviour"
+            "treats_a_limit_ratio_of_zero_or_infinity_as_proving_the_same_behavior"
           ],
           "difficulty_tier": 2
         },
@@ -1194,7 +1194,7 @@
           ],
           "learning_objectives": [
             "Apply the ratio test to series whose terms involve factorials and exponentials",
-            "Apply the root test to series whose terms are nth powers, and recognise that both tests are inconclusive when the limit is 1",
+            "Apply the root test to series whose terms are nth powers, and recognize that both tests are inconclusive when the limit is 1",
             "Choose a suitable convergence test for a given series and justify the choice"
           ],
           "error_patterns": [

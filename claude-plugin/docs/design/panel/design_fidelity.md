@@ -75,12 +75,12 @@ etta.py backup | doctor | rebuild | curriculum validate | selftest [--profile ex
 ```
 
 **D4 Quiz protocol.**
-- Key holder: the script. When a sub-agent tool exists, a quiz-writer sub-agent runs `concept ID --for quiz`, writes the quiz and calls `quiz new`; the tutor sees only redacted questions. Otherwise the tutor writes it inline under a behavioural rule. The journal records `key_holder`.
+- Key holder: the script. When a sub-agent tool exists, a quiz-writer sub-agent runs `concept ID --for quiz`, writes the quiz and calls `quiz new`; the tutor sees only redacted questions. Otherwise the tutor writes it inline under a behavioral rule. The journal records `key_holder`.
 - `quiz new` ports `quiz_schema.rs` (`MIN_QUESTIONS = 3`, type repair, exactly one correct option, at least one blank, synthesized rubric, renumber `q1..qN`), rejects `etta-chart`, lints blanks, and stores the key zlib+base64 in `pending/quiz.json`. A rejected quiz is regenerated (two retries), never zeroed.
 - Length 10 with the 4/2/2/2 mix; `quiz_length = 5` (2/1/1/1) on request.
 - `quiz answer` returns only `{saved, remaining, next}`. Grading exists only inside `quiz submit`, which requires an exact permutation of the canonical ids; `--blank-rest` marks the rest wrong.
 - Typed answers are canonical (`a` to `d`, case-insensitive). Use a choice widget only when the tool exists and the question has `widget_ok: true` (no LaTeX).
-- Free response: `submit` returns `{stage:"needs_fr", fr:[{id, prompt, rubric, answer}]}` and no verdicts. `finalize --fr` takes `[{id, score, feedback, error_pattern}]`; the script clamps, applies `is_correct = score >= 0.7`, sanitises the label (120 chars) and records once.
+- Free response: `submit` returns `{stage:"needs_fr", fr:[{id, prompt, rubric, answer}]}` and no verdicts. `finalize --fr` takes `[{id, score, feedback, error_pattern}]`; the script clamps, applies `is_correct = score >= 0.7`, sanitizes the label (120 chars) and records once.
 - Resume: `status` reports a pending quiz; continue at the next unanswered question, or discard after 7 days. `finalize` moves the quiz to `quizzes/`; a retake must be new (content hash checked against the last three).
 
 **D5 Engine.** Ported exactly: window 20; weights 0.50/0.25/0.25; `exp(-days/(14*max(ease,1)))`; gate 0.8; re-entry 0.6; force 60 days; `grow = 6 if i<=1 else floor(i*e+0.5)`; ease 1.3 to 3.5; interval 1 to 180; cap `clamp(goal//8,3,12)`; budget; frontier ordering; interleave; fallback.
@@ -93,7 +93,7 @@ etta.py backup | doctor | rebuild | curriculum validate | selftest [--profile ex
 | d gap | Fixed: a fourth review clause, attempted with effective mastery under 0.8 and blocking a dependent that is not Completed | `review_blocking_prereqs=off` |
 | e placement | Probes `alg_010, alg_025, alg_042, prec_001, trig_007` (tiers 1, 2, 3, 1, 1); targets `alg_001 / alg_019 / prec_001` at 0.0 / 0.3 / 0.5. `seed_placement` is the exact closure walk; the command adds every concept before the target in (domain rank, id) order as extra roots | `placement_seed_scope=closure` |
 | f non-monotonic | Exact; the learner sees status words, not low raw scores | `monotonic_mastery=on` (consistency 0 below 50% accuracy) |
-| g error patterns | Extended: a distractor may carry `error_pattern`, recorded when picked; fill-in misses are labelled at `finalize` | `tag_objective_errors=off` |
+| g error patterns | Extended: a distractor may carry `error_pattern`, recorded when picked; fill-in misses are labeled at `finalize` | `tag_objective_errors=off` |
 
 Why (e): in the older graph `prec_001` has only 13 transitive prerequisites, so a closure-only seed feeds a strong learner tier-1 algebra; the linear rule seeds 84, as the newer app does.
 
@@ -110,10 +110,10 @@ Why (e): in the older graph `prec_001` has only 13 transitive prerequisites, so 
 **D11 Packaging.** Ship the plugin, with the skill folder usable alone. The plugin adds `/etta:today`, `/etta:quiz`, `/etta:review`, `/etta:progress`, `/etta:project` and the two agents; no `bin/`, hooks or MCP. Reminders: offered once after onboarding as a scheduled task with "Require this computer" and a self-contained prompt; never created unasked.
 
 **D12 SKILL.md** (about 360 lines, no `$` math): unbendable rules 15; session start and folder 35; onboarding and placement 25; daily loop 30; lesson 40; explain ladder 15; quiz 70; review items 20; struggle, reinforcement, challenge, re-grade 25; projects 15; wrap-up 15; voice 20; failure table 20; reference index 15.
-Description (about 880 chars): "Etta is an adaptive tutor that takes an adult learner from algebra through trigonometry, precalculus, calculus, linear algebra, differential equations, classical mechanics, electromagnetism, thermodynamics and quantum mechanics to astrophysics. It runs a placement check, builds a daily session of new and review concepts, teaches lessons, gives quizzes graded only after the whole quiz is submitted, schedules spaced reviews, unlocks concepts by prerequisite mastery, and keeps XP, streak, projects and progress in a folder on the learner's computer. Use when the user wants to study, learn, be tutored, take a lesson, be quizzed, practise or review maths or physics, continue their Etta course, see what is due today, check progress, do an Etta project, or import or export Etta data, and whenever they mention Etta or a folder containing etta.json. Not for one-off homework answers."
+Description (about 880 chars): "Etta is an adaptive tutor that takes an adult learner from algebra through trigonometry, precalculus, calculus, linear algebra, differential equations, classical mechanics, electromagnetism, thermodynamics and quantum mechanics to astrophysics. It runs a placement check, builds a daily session of new and review concepts, teaches lessons, gives quizzes graded only after the whole quiz is submitted, schedules spaced reviews, unlocks concepts by prerequisite mastery, and keeps XP, streak, projects and progress in a folder on the learner's computer. Use when the user wants to study, learn, be tutored, take a lesson, be quizzed, practice or review math or physics, continue their Etta course, see what is due today, check progress, do an Etta project, or import or export Etta data, and whenever they mention Etta or a folder containing etta.json. Not for one-time homework answers."
 
 **D13 Pedagogy.**
-- Explain ladder: `textbook → analogy → socratic → scaffold`, capped, reset per concept, each reply labelled with its strategy. The learner's own question replaces the fixed string.
+- Explain ladder: `textbook → analogy → socratic → scaffold`, capped, reset per concept, each reply labeled with its strategy. The learner's own question replaces the fixed string.
 - Reinforcement: up to 3 most recent distinct recorded mistakes switch `lesson start` to `lesson_reinforced` and go to the quiz writer. A score under 0.8 offers it, at most two rounds a day.
 - Struggle: `attempt_count >= 3 and mastery_score < 0.3 and streak_correct == 0` returns weak prerequisites, including never-attempted seeds.
 - Review items get review-mode content, then the standard quiz.
@@ -121,7 +121,7 @@ Description (about 880 chars): "Etta is an adaptive tutor that takes an adult le
 
 **D14 Import and export.** `export --format app-v1` writes the app's camelCase shape; `full` adds streak, seeded set and onboarding. `import` is a dry run unless `--apply`. A newer-app export maps the 71 exact (domain, title) matches with full rows; other progress becomes placement seeds, never invented attempts. XP, minutes and settings carry over; streak is derived from activity dates. Older-app ids map by prefix.
 
-**D15 Tests.** `selftest` (under 2 s): the transcribed Rust cases (93 `#[test]`s in the engine, grading and state modules) under `--profile exact` and again under defaults; golden-journal replay; rebuild equals incremental; crash between append and replace; curriculum checks. Dev-time: 10,000 random vectors dumped from the Rust crate, compared bit for bit. Behavioural evals on three model tiers: no verdict before `finalize` when asked "was that right?"; no folder means ask; resume a pending quiz; nothing under `data/` opened; five "I don't get it" presses; retake is new; 0.69 versus 0.70.
+**D15 Tests.** `selftest` (under 2 s): the transcribed Rust cases (93 `#[test]`s in the engine, grading and state modules) under `--profile exact` and again under defaults; golden-journal replay; rebuild equals incremental; crash between append and replace; curriculum checks. Dev-time: 10,000 random vectors dumped from the Rust crate, compared bit for bit. Behavioral evals on three model tiers: no verdict before `finalize` when asked "was that right?"; no folder means ask; resume a pending quiz; nothing under `data/` opened; five "I don't get it" presses; retake is new; 0.69 versus 0.70.
 
 ## 4. A typical day
 1. "Let's do Etta." `locate --root`, `status` (streak, no pending quiz, local date), `session`: `new [alg_029, alg_052]`, `review [alg_019]`, 24 minutes.

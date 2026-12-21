@@ -229,14 +229,14 @@ def answers_for(quiz, wrong=(), blank=()):
     return {"answers": out}
 
 
-def judgements_for(quiz, wrong=(), blank=()):
-    """The judgements those answers need: a score for every answered free response."""
+def judgments_for(quiz, wrong=(), blank=()):
+    """The judgments those answers need: a score for every answered free response."""
     out = {}
     for number, question in enumerate(quiz, start=1):
         qid = "q%d" % number
         if question["type"] == "free_response" and qid not in blank:
             out[qid] = {"score": 0.0 if qid in wrong else 1.0}
-    return {"judgements": out}
+    return {"judgments": out}
 
 
 def completed_row(**changes):
@@ -284,15 +284,15 @@ class QuizCase(unittest.TestCase):
     def submit(self, answers, now=START, blank_rest=False):
         return quizflow.submit(self.home, self.state, CUR, answers, now, blank_rest=blank_rest)
 
-    def record(self, judgements=None, felt=None, now=START):
-        return quizflow.record(self.home, self.state, CUR, judgements, felt, now)
+    def record(self, judgments=None, felt=None, now=START):
+        return quizflow.record(self.home, self.state, CUR, judgments, felt, now)
 
     def sit(self, cid=FIRST, kind="standard", quiz=None, wrong=(), blank=(), felt=None, now=START):
         """A whole quiz: new, submit, record. Returns the record reply."""
         quiz = standard_quiz() if quiz is None else quiz
         self.new(cid, kind, quiz, now)
         self.submit(answers_for(quiz, wrong, blank), now)
-        return self.record(judgements_for(quiz, wrong, blank), felt, now)
+        return self.record(judgments_for(quiz, wrong, blank), felt, now)
 
     def set_rows(self, rows):
         """Put concept rows in place (and save them) before a test drives the flow."""

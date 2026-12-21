@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the files a learner or an organisation installs Etta from.
+"""Build the files a learner or an organization installs Etta from.
 
     python3 -B tools/package.py [--out DIR] [--plugin-dir DIR] [--validator PATH|none]
 

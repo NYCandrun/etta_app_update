@@ -588,7 +588,7 @@ class BadgeListTests(unittest.TestCase):
                  ("mastery_10", "Decathlon", "Master 10 concepts"),
                  ("mastery_50", "Half Century", "Master 50 concepts"),
                  ("attempts_100", "Persistent Learner", "Complete 100 quiz attempts"),
-                 # placed concepts count towards these, and the wording says so
+                 # placed concepts count toward these, and the wording says so
                  ("module_5", "Module Maven", "Complete 5 modules (placed concepts count)"),
                  ("module_15", "Curriculum Conqueror", "Complete 15 modules (placed concepts count)"),
                  ("domain_algebra", "Algebra Graduate",

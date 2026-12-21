@@ -71,7 +71,7 @@ def doubles(value):
 
 
 class FolderTest(unittest.TestCase):
-    """A fresh Etta folder made by init, in a temporary folder removed afterwards."""
+    """A fresh Etta folder made by init, in a temporary folder removed afterward."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-syncstate-")
@@ -333,7 +333,7 @@ class LinkFile(FolderTest):
         self.assertEqual(read["call_limit"], {"documents": 3})
         self.assertEqual(syncstate.update_link(self.home, {"label": "laptop"})["codec"], "zlib")
 
-    def test_the_label_and_a_learnt_limit_change_but_not_the_identity(self):
+    def test_the_label_and_a_learned_limit_change_but_not_the_identity(self):
         link = self.link()
         changed = syncstate.set_call_limit(self.home, {"documents": 5, "bytes": 300000})
         self.assertEqual(changed["call_limit"], {"documents": 5, "bytes": 300000})

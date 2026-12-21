@@ -7,7 +7,7 @@ Paths: `OLD` = /home/user/etta_app (Astrolabe), `NEW` = /home/user/etta_app_upda
 - **Curriculum data from OLD.** NEW's curriculum is placeholder text: all 402 concepts have templated objectives ("State the precise definition behind X") and only 10 distinct `error_patterns` tuples exist. OLD has 421 concepts, each with 3 unique objectives and about 4 concept-specific error patterns, plus 38 projects.
 - **IDs do not line up.** Prefixes differ (OLD `calc1_/mech_/linalg_/precalc_/astro_/diffeq_/thermo_`; NEW `svc_/cm_/lin_/prec_/astr_/de_/thm_`). Even `alg_NNN` numbers name different concepts, and only 71 (domain, title) pairs match. Take the OLD data wholesale and re-pick NEW's placement anchors (`alg_013`, `alg_017`, `alg_024`, `prec_001`, `trig_007`).
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 - **Daily session:** up to 10 due reviews and 3 new concepts, interleaved, about 10 minutes per concept.
 - **Per concept:** lesson (hook, explanation, 2+ worked examples, pitfalls, connection), then a 10-question quiz (multiple choice, fill-in-blank, free response).
 - **Explain again:** "I don't get it" cycles explanation strategies.
@@ -28,7 +28,7 @@ Paths: `OLD` = /home/user/etta_app (Astrolabe), `NEW` = /home/user/etta_app_upda
 - **Session** (`session_builder.rs:20-22, 73-119`): reviews limited to the current domain (started modules only) plus the most recently completed domain. Recent means `last_correct` within 7 days.
 - **Interleave** (`T/engine/interleave.rs:5-7, 79-108`): 20% new, 30% recent, 50% review; repeating pattern review, recent, review, new.
 - **Struggle** (`T/engine/struggle.rs:4-6, 25-47`): `attempt_count ≥ 3 && mastery < 0.3 && streak_correct == 0`; revisit prerequisites with mastery <0.8.
-- **Reinforcement loop** (OLD/src/routes/Quiz.tsx:117-160, 274; QuizShell.tsx:217, 328): pass mark 80%, at most 2 rounds. Mistakes are passed as `Question / Student answered / Correct answer / Why wrong` (Quiz.tsx:39-46).
+- **Reinforcement loop** (OLD/src/routes/Quiz.tsx:117-160, 274; QuizShell.tsx:217, 328): passing score 80%, at most 2 rounds. Mistakes are passed as `Question / Student answered / Correct answer / Why wrong` (Quiz.tsx:39-46).
 - **Explanation ladder** (`T/commands/ai_cmds.rs:339-356`): `default, analogy, visual (ASCII/tables), step_by_step, basics_review`, indexed by `attempt % 5`. NEW's prompt uses `textbook|analogy|socratic|scaffold`.
 - **Grading** (`quiz_cmds.rs:296-354`):
   - Multiple choice: option-id equality.
@@ -63,7 +63,7 @@ Paths: `OLD` = /home/user/etta_app (Astrolabe), `NEW` = /home/user/etta_app_upda
 - **Ordering:** concepts load `ORDER BY domain, module, title` (`concepts.rs:83`), which is alphabetical. "Next new concept" and diagnostic probe positions therefore ignore curriculum order. Port with explicit module `order` plus concept sequence.
 - **Project scoring bug:** evaluate mode returns Markdown but `parse_project_score` expects JSON (`project_cmds.rs:253-275`). Every project scores 0.5, counts as failed, resets the streak and applies SM-2 Failed. The `projects` JSON is never loaded; the Project view lists submissions.
 - **Dead transfer term:** `is_transfer` is hardcoded false (`quiz_cmds.rs:366`), and partial-credit scores never reach mastery (binary only).
-- **Diagnostic is mostly self-report:** 5 of 10 hardcoded probes use IDs that don't exist (`pre_/svc_/la_/cm_`). It writes no mastery and auto-enrols in the lowest-scoring domain, likely an advanced one. Use NEW's placement instead.
+- **Diagnostic is mostly self-report:** 5 of 10 hardcoded probes use IDs that don't exist (`pre_/svc_/la_/cm_`). It writes no mastery and auto-enrolls in the lowest-scoring domain, likely an advanced one. Use NEW's placement instead.
 - **Streak:** only updates through the frontend `award_xp`; `streak_freeze_active` is never read.
 - **Gating in OLD is raw, not decayed, and intra-domain only;** there are 177 cross-domain prerequisite edges. Decide policy deliberately.
 - **README promises not implemented in OLD:** monthly milestone review, 60-day resurfacing, re-entry below 0.6. NEW has constants for the last two.

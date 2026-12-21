@@ -407,7 +407,7 @@
           ],
           "learning_objectives": [
             "Find complex eigenvalues and eigenvectors of real matrices",
-            "Factor a real 2×2 matrix with eigenvalues a ± bi as A = PCP⁻¹ with C = [[a, −b], [b, a]], and use it to describe the iterates of xₖ₊₁ = Axₖ as spiralling inward or outward",
+            "Factor a real 2×2 matrix with eigenvalues a ± bi as A = PCP⁻¹ with C = [[a, −b], [b, a]], and use it to describe the iterates of xₖ₊₁ = Axₖ as spiraling inward or outward",
             "Interpret complex eigenvalues geometrically as rotation-scaling"
           ],
           "error_patterns": [

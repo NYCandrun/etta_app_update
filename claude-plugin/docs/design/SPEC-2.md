@@ -251,7 +251,7 @@ gradually or struggle and who forget between sittings; re-run on the final engin
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in
 order, as both apps did), and when `route == "direct"` it is 0 for concepts in `closure(target)` and 1
-for the rest (shortest route to the target first, everything else afterwards).
+for the rest (shortest route to the target first, everything else afterward).
 
 `build()` result additions: `"goal_minutes"`, `"over_goal_by"` (0 when it fits), items carry
 `"kind": "review"|"relearn"|"continue"|"new"` and reviews `"refresh": bool`;
@@ -498,7 +498,7 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
 `dashboard.html` and `PROGRESS.md` gain: a "pick up where you left off" line (`session.resume`);
 mastery % beside every started concept (also in `outline`); markers for bridge and capstone concepts;
 "builds on: ..." per subject; a twelve-node subject map as inline SVG (dependency arrows from
-`domain_prereqs`, completed/total per node, status by shape/word as well as colour); progress over time
+`domain_prereqs`, completed/total per node, status by shape/word as well as color); progress over time
 (weekly series of concepts completed and average mastery of started concepts per subject, rebuilt from
 the history files by the script - Claude never reads them); badges (earned with date, locked with
 requirement); XP today against the 7-day average (study minutes are estimated from the gaps between script calls:

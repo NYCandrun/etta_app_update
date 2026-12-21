@@ -8,7 +8,7 @@ gives the same numbers in compact form for the tutor to quote in chat.
 dashboard.html is one self-contained file: inline CSS and inline SVG, no
 script, no links, nothing fetched. It follows the reader's light or dark
 setting, folds to a single column on a phone and prints on white. A status is
-always shown as a mark or shape AND a word, never by colour alone. Every piece
+always shown as a mark or shape AND a word, never by color alone. Every piece
 of text that came from the learner, the tutor or the curriculum is escaped
 before it goes into the page. Lists that grow with time are bounded (weeks of
 progress shown, project submissions kept), so the page stays a sensible size
@@ -75,7 +75,7 @@ PLAN_COUNT_WORDS = (("review", ("review", "reviews")), ("check", ("check", "chec
                     ("testout", ("test-out", "test-outs")))
 RESUME_STEPS = {
     "finish_quiz": "Finish the quiz",
-    "grade_quiz": "Quiz to mark",
+    "grade_quiz": "Quiz to grade",
     "finish_lesson": "Finish the lesson",
     "take_quiz": "Take the quiz",
     "retry": "Short retry",
@@ -119,9 +119,9 @@ MAP_PORT_STEP = 16          # spacing of arrow ends along a box edge
 MAP_LANE_MARGIN = 10        # room kept between a detouring arrow and a box
 MAP_ARROW = 7               # arrowhead length
 
-# Colours: one accent for every bar, meter and line (blue, checked for both themes),
-# a paler step of the same blue for the unfilled track, grey inks for text, and a
-# mid grey for the subject map's arrows. Print uses the light values on white.
+# Colors: one accent for every bar, meter and line (blue, checked for both themes),
+# a paler step of the same blue for the unfilled track, gray inks for text, and a
+# mid gray for the subject map's arrows. Print uses the light values on white.
 CSS = """
 :root{color-scheme:light dark;--page:#f9f9f9;--surface:#ffffff;--ink:#191919;--ink2:#666666;
 --line:rgba(11,11,11,.10);--axis:#c2c2c2;--accent:#257de0;--track:#cce3fd;--good:#006c10;--edge:#8a8a8a}
@@ -771,7 +771,7 @@ def _html_header(view):
         facts.append("Goal: %s" % _e(_text(learner["goal"])))
     target = view["summary"]["target"]
     if target["domain"]:
-        facts.append("Working towards %s" % _e(target["display_name"]))
+        facts.append("Working toward %s" % _e(target["display_name"]))
     out = ["<header>", '<p class="eyebrow">Etta · %s</p>' % _e(_long_date(view["today"])),
            "<h1>%s</h1>" % (_e(name) if name else "Your progress")]
     if facts:
@@ -814,7 +814,7 @@ def _html_tiles(view):
         study_note += " · a good moment for a break"
     tiles = [
         _tile("Level", str(_whole(level.get("level")) or 1), level_note,
-              _bar(into, cost, "%d of %d XP towards the next level" % (into, cost)) if cost > 0 else ""),
+              _bar(into, cost, "%d of %d XP toward the next level" % (into, cost)) if cost > 0 else ""),
         _tile("Day streak", str(_whole(streak.get("current"))),
               "longest %s" % _count(_whole(streak.get("longest")), "day")),
         _tile("This week", "%d of %d" % (days, days_goal), week_note,
@@ -1014,7 +1014,7 @@ def _map_layout(domains):
 
     Layers by longest chain of prerequisites (a subject sits below everything it
     builds on); inside a layer, subjects are ordered by where their prerequisites
-    sit, then by curriculum order, and centred.
+    sit, then by curriculum order, and centered.
     """
     order = [d["domain"] for d in domains]
     prereqs = {d["domain"]: [p for p in d["builds_on"] if p in order and p != d["domain"]] for d in domains}
@@ -1057,7 +1057,7 @@ def _map_layout(domains):
 
 def _map_edges(place, width, layer, prereqs):
     """Each arrow as a list of waypoints' x (start, lane or None, end), with ports spread along the box edges."""
-    centre = {name: x + MAP_NODE_W / 2.0 for name, (x, _) in place.items()}
+    center = {name: x + MAP_NODE_W / 2.0 for name, (x, _) in place.items()}
     by_layer = {}
     for name, number in layer.items():
         by_layer.setdefault(number, []).append(name)
@@ -1066,22 +1066,22 @@ def _map_edges(place, width, layer, prereqs):
         for source in sources:
             lane = None
             if layer[target] - layer[source] > 1:
-                lane = _free_lane(centre[source], centre[target], width, place,
+                lane = _free_lane(center[source], center[target], width, place,
                                   [by_layer.get(n, []) for n in range(layer[source] + 1, layer[target])])
             edges.append({"from": source, "to": target, "lane": lane})
     # Spread the arrow ends along each edge of a box, in the order they leave or arrive.
     outgoing, incoming = {}, {}
     for edge in edges:
-        leave_towards = edge["lane"] if edge["lane"] is not None else centre[edge["to"]]
-        arrive_from = edge["lane"] if edge["lane"] is not None else centre[edge["from"]]
-        outgoing.setdefault(edge["from"], []).append((leave_towards, edge))
+        leave_toward = edge["lane"] if edge["lane"] is not None else center[edge["to"]]
+        arrive_from = edge["lane"] if edge["lane"] is not None else center[edge["from"]]
+        outgoing.setdefault(edge["from"], []).append((leave_toward, edge))
         incoming.setdefault(edge["to"], []).append((arrive_from, edge))
     for ends, key in ((outgoing, "x0"), (incoming, "x1")):
         for name, items in ends.items():
             items.sort(key=lambda item: item[0])
             step = min(MAP_PORT_STEP, (MAP_NODE_W - 2 * MAP_PORT_STEP) / float(max(1, len(items) - 1)))
             for n, (_, edge) in enumerate(items):
-                edge[key] = centre[name] + (n - (len(items) - 1) / 2.0) * step
+                edge[key] = center[name] + (n - (len(items) - 1) / 2.0) * step
     return edges
 
 
@@ -1226,7 +1226,7 @@ def _html_progress(view):
 
 
 def _trend_svg(series):
-    """A line of concepts completed, week by week, labelled at its end."""
+    """A line of concepts completed, week by week, labeled at its end."""
     weeks, values, levels = series["weeks"], series["completed"], series["mastery"]
     n = len(weeks)
     ticks = _nice_ticks(max(values))
@@ -1363,7 +1363,7 @@ def _html_forecast(view):
 
 
 def _forecast_svg(days):
-    """A column per day, each labelled with its count, so no value axis is needed."""
+    """A column per day, each labeled with its count, so no value axis is needed."""
     band = (CHART_W - 2 * CHART_SIDE) / float(len(days))
     width = min(COLUMN_MAX_WIDTH, band * 0.6)
     base = CHART_H - CHART_BOTTOM
@@ -1376,23 +1376,23 @@ def _forecast_svg(days):
     previous_month = None
     for n, day in enumerate(days):
         when = clock.parse_date(day["date"])
-        centre = CHART_SIDE + band * (n + 0.5)
+        center = CHART_SIDE + band * (n + 0.5)
         if day["due"]:
             height = max(2.0, (base - CHART_TOP) * day["due"] / float(tallest))
-            left, top, r = centre - width / 2, base - height, min(COLUMN_CORNER, height)
+            left, top, r = center - width / 2, base - height, min(COLUMN_CORNER, height)
             path = ("M%.1f,%.1f V%.1f Q%.1f,%.1f %.1f,%.1f H%.1f Q%.1f,%.1f %.1f,%.1f V%.1f Z"
                     % (left, base, top + r, left, top, left + r, top,
                        left + width - r, left + width, top, left + width, top + r, base))
             out.append('<g><title>%s</title><path class="col" d="%s"/><text class="num" x="%.1f" y="%.1f">%d</text></g>'
                        % (_e("%s: %s" % (_day_label(day["date"], n), _count(day["due"], "review"))),
-                          path, centre, top - 6, day["due"]))
+                          path, center, top - 6, day["due"]))
         number = str(when.day)
         if previous_month is not None and when.month != previous_month:
-            number += " " + MONTHS[when.month - 1][:3]
+            number = MONTHS[when.month - 1][:3] + " " + number
         previous_month = when.month
         weekday = "Today" if n == 0 else WEEKDAYS[when.weekday()]
         out.append('<text%s x="%.1f" y="%d">%s</text><text x="%.1f" y="%d">%s</text>'
-                   % (' class="now"' if n == 0 else "", centre, base + 17, weekday, centre, base + 33, number))
+                   % (' class="now"' if n == 0 else "", center, base + 17, weekday, center, base + 33, number))
     out.append('<line class="base" x1="%d" y1="%.1f" x2="%d" y2="%.1f"/>'
                % (CHART_SIDE, base + 0.5, CHART_W - CHART_SIDE, base + 0.5))
     out.append("</svg>")
@@ -1501,7 +1501,7 @@ def _project_notes(project):
     if project["status"] == "passed":
         notes.append("best score %s of 100" % project.get("score"))
     elif project["status"] == "submitted":
-        notes.append("score %s of 100, pass mark %d: revise and resubmit"
+        notes.append("score %s of 100, passing score %d: revise and resubmit"
                      % (project.get("score"), C.PROJECT_PASS_SCORE))
     if project["status"] != "passed" and project["missing"]:
         needs = ", ".join(project["missing"])
@@ -1821,15 +1821,15 @@ def _times(n):
 
 
 def _long_date(d):
-    return "%d %s %d" % (d.day, MONTHS[d.month - 1], d.year)
+    return "%s %d, %d" % (MONTHS[d.month - 1], d.day, d.year)
 
 
 def _short_date(date_text, with_year=False):
     d = clock.parse_date(date_text)
     if d is None:
         return str(date_text)
-    text = "%d %s" % (d.day, MONTHS[d.month - 1][:3])
-    return text + (" %d" % d.year if with_year else "")
+    text = "%s %d" % (MONTHS[d.month - 1][:3], d.day)
+    return text + (", %d" % d.year if with_year else "")
 
 
 def _journal_date(entry):
@@ -1845,7 +1845,7 @@ def _day_label(date_text, offset):
     if offset == 0:
         return "Today"
     d = clock.parse_date(date_text)
-    return "%s %d %s" % (WEEKDAYS[d.weekday()], d.day, MONTHS[d.month - 1][:3])
+    return "%s, %s %d" % (WEEKDAYS[d.weekday()], MONTHS[d.month - 1][:3], d.day)
 
 
 def _monday(day):

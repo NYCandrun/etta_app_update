@@ -37,8 +37,8 @@ What it models
   rounded, and 3.0 comes back as 3.
 - Everything a call does is logged in store.log, so a test can count calls.
 
-Store behaviours that section 10 of the design still has to settle are switches, given to
-FakeStore (the store's own behaviour) or to a Surface (one device's tools):
+Store behaviors that section 10 of the design still has to settle are switches, given to
+FakeStore (the store's own behavior) or to a Surface (one device's tools):
 
   create_only_without_version  True: a write without ifVersion is refused on an existing
                                document. False: it overwrites, as on a store with no

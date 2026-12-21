@@ -1,4 +1,4 @@
-"""Safe maths-expression compiler for function plots (port of src/lib/plotExpr.ts).
+"""Safe math-expression compiler for function plots (port of src/lib/plotExpr.ts).
 
 `compile("x^2 - 1")` turns tutor-written text into a Python function of x. It
 is a small hand-written parser: nothing is ever passed to eval/exec, and only

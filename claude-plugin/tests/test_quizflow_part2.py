@@ -9,7 +9,7 @@ import unittest
 
 from test_quizflow_support import (
     CAPSTONE, CUR, FIRST, FIRST_TITLE, KEY_NUMBER, PHYSICS, SECOND, START, TODAY,
-    QuizCase, answers_for, choice_quiz, completed_row, day, fib, judgements_for, later, mc,
+    QuizCase, answers_for, choice_quiz, completed_row, day, fib, judgments_for, later, mc,
     sheet, standard_quiz)
 from ettalib import constants as C
 from ettalib import gamify, mastery, placement, quizflow, quizschema, session, sm2, store
@@ -39,7 +39,7 @@ class SheetCase(QuizCase):
         quiz = sheet(tag, concepts, per_concept)
         started = quizflow.new(self.home, self.state, CUR, None, kind, quiz, now)
         self.submit(answers_for(quiz, wrong), now)
-        reply = self.record(judgements_for(quiz, wrong), now=now)
+        reply = self.record(judgments_for(quiz, wrong), now=now)
         return started, quiz, reply
 
 
@@ -265,7 +265,7 @@ class Figures(QuizCase):
         quiz = self.quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q1",)))
-        reply = self.record(judgements_for(quiz))
+        reply = self.record(judgments_for(quiz))
         report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
         self.assertIn("![Figure for question 1](../../charts/%s-q1.svg)" % reply["quiz_id"], report)
         self.assertIn("| x | f |", report)
@@ -444,7 +444,7 @@ class Check(QuizCase):
     def test_a_check_names_the_test_out_that_placed_the_concept(self):
         self.set_rows({"alg_003": {"seeded_by": "q-20261218-150000-alg_010"}})
         reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
-        self.assertIn("so the Solving One-Variable Linear Equations test-out on Friday 18 December was "
+        self.assertIn("so the Solving One-Variable Linear Equations test-out on Friday, December 18 was "
                       "right about it.", reply["say"])
 
     def test_a_check_of_a_row_that_does_not_say_who_placed_it(self):
@@ -468,14 +468,14 @@ class SayingWhenAndWhatNext(QuizCase):
     def test_days_are_named_in_english(self):
         today = START.date()
         self.assertEqual([quizflow._when(day(n), today) for n in (0, 1, -1)], ["today", "tomorrow", "yesterday"])
-        self.assertEqual(quizflow._when(day(6), today), "on Sunday 27 December")
-        self.assertEqual(quizflow._when(day(400), today), "on Tuesday 25 January 2028")
+        self.assertEqual(quizflow._when(day(6), today), "on Sunday, December 27")
+        self.assertEqual(quizflow._when(day(400), today), "on Tuesday, January 25, 2028")
 
     def test_the_next_sentence_names_the_item_and_its_day(self):
         item = {"id": "alg_004", "title": "Properties of Operations", "kind": "new"}
         self.assertEqual(quizflow._next_sentence(item, START.date()), " Next: a lesson on Properties of Operations.")
         self.assertEqual(quizflow._next_sentence(dict(item, kind="review", on=day(2)), START.date()),
-                         " Next: a review of Properties of Operations, on Wednesday 23 December.")
+                         " Next: a review of Properties of Operations, on Wednesday, December 23.")
         self.assertEqual(quizflow._next_sentence(None, START.date()), "")
 
 # --- test-out on a capstone, placement taken later -------------------------------------------
@@ -872,7 +872,7 @@ class Mixed(SheetCase):
         slip = "q%d" % ([n for n, q in enumerate(quiz) if q["concept_id"] == FIRST][0] + 1)
         quizflow.new(self.home, self.state, CUR, None, "mixed", quiz, START)
         self.submit(answers_for(quiz, wrong=(slip,)))
-        reply = self.record(judgements_for(quiz))
+        reply = self.record(judgments_for(quiz))
         outcome = [item for item in reply["concepts"] if item["id"] == FIRST][0]
         self.assertIs(outcome["passed"], True)
         self.assertEqual(outcome["mastery"]["after"], 0.79)
@@ -948,7 +948,7 @@ class Milestone(SheetCase):
         self.assertIn("milestone_1", [badge["id"] for badge in reply["badges"]])
         self.assertIn("on the milestone review (number 1).", reply["say"])
         self.assertEqual(day(15), "2027-01-05")
-        self.assertIn("Needs another look: %s (1 of 2, back on Tuesday 5 January)"
+        self.assertIn("Needs another look: %s (1 of 2, back on Tuesday, January 5)"
                       % CUR.meta(slipped)["title"], reply["say"])
         self.assertEqual(self.saved()["milestones"], self.state["milestones"])
         # Not due again for a month.

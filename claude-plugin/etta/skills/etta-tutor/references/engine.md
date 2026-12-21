@@ -19,7 +19,7 @@ Bands used to pitch lessons and quizzes: low under 0.3, mid up to 0.6, high abov
 
 ## Passing and completing
 
-- A quiz is a **pass** when 80% of its answers are right. A written answer counts as right at 0.7 of its rubric or more; part marks below that are listed in the result and the report but never added in, so the percentage shown, the pass, mastery and the schedule all count answers right.
+- A quiz is a **pass** when 80% of its answers are right. A written answer counts as right at 0.7 of its rubric or more; partial credit below that is listed in the result and the report but never added in, so the percentage shown, the pass, mastery and the schedule all count answers right.
 - A concept is **completed** when mastery reaches 0.8.
 
 These differ on purpose, and the record result always says which happened (`gate`). A first ten-question quiz with two transfer questions completes the concept at 10 of 10 and at 9 of 10 (exactly 0.8 when the miss was a transfer question). 8 of 10 completes it only if both transfer questions were right; with one missed it is a pass that leaves the concept short, and so is 7 of 10. The exact values for each score are in `quizzes.md` under "What the result means". When a pass does not complete the concept: after a first quiz, a short retry or the next review often finishes it; once older misses sit in the last 20 answers it can take several quizzes. The result's `outlook` says what the next one could do.
@@ -38,7 +38,7 @@ After each quiz the concept gets a next review date (spaced repetition, a varian
 | 90% or more on a third pass in a row | Easy: ease up 0.1, the interval grows faster |
 | Learner said it felt hard | Treated as Hard even when passed: ease down 0.2, so later intervals grow more slowly (the interval is halved only after a quiz that was not a pass) |
 
-Ease stays between 1.3 and 3.5; intervals between 1 and 180 days, and long intervals are honoured: a solid concept may not come back for months. Further rules:
+Ease stays between 1.3 and 3.5; intervals between 1 and 180 days, and long intervals are honored: a solid concept may not come back for months. Further rules:
 
 - While mastery is below 0.8 the concept comes back the next day whatever the score (it is not yet held, and what depends on it is waiting).
 - A second quiz on the same day can shorten the schedule but never lengthen it, and a second pass that day does not add to the pass streak, so cramming neither pushes a review out nor earns an "easy" later.
@@ -99,7 +99,7 @@ How it is filled: a lesson the learner has begun and not yet been quizzed on alw
   The rule decides from the record as it stood at the start of the learner's day, so the day's answer does not change as the sitting goes on: quizzes taken today count from tomorrow, a plan that starts with nothing new does not gain a new concept once the first review is recorded, and one that offers a new concept does not take it back. It is never in catch-up. The new concept must still reach 0.8 like any other, and its `why` says why it was added. Be plain about what this means: most of the learner's work is passing, but the weak topics that hold new material back may be passing only about half the time; their reviews stay in the plan, and some that have not yet waited move to the next sitting. While the learner's quizzes are mostly failing, correcting comes first and nothing new is added.
 - **Maintenance**: everything is completed and these reviews keep it fresh. **Finished**: everything completed, nothing due.
 - **Requests.** When the learner agrees what comes next, `ETTA next <concept>` (or with `--testout`) records it; up to five wait in order. After the reviews that have already waited, requests fill the new-material slots before course order. A lesson request comes as a `new` item (its check first, under the one-check-a-day rule). A test-out request comes as a `testout` item (about 15 minutes for a capstone, 10 for a single concept), skipped when the test-out would be refused or was taken today. Requests never override catch-up or consolidation, and one is removed when its lesson starts or its test-out is recorded.
-- **Route.** With `route` "full" (the default) new concepts come in curriculum order, the whole course. With "direct" the concepts the target subject builds on come first, from each earlier subject in course order, subject by subject, then the target; everything else comes afterwards.
+- **Route.** With `route` "full" (the default) new concepts come in curriculum order, the whole course. With "direct" the concepts the target subject builds on come first, from each earlier subject in course order, subject by subject, then the target; everything else comes afterward.
 - **Subject.** `session --domain D` takes new concepts from subject D only; reviews still come first. `domain_blocked` names the first locked concept there and what it needs.
 
 ## Mixed sheets and milestones
@@ -132,7 +132,7 @@ There is no timer in a chat. Minutes are estimated from the gaps between engine 
 
 ## Work from two devices
 
-This applies only to a learner who keeps a shared record (`sync.md`). When two devices both studied and one saved first, the engine does not merge the two records: spaced repetition depends on the order of events. It replays the actions of the sitting that could not be saved, in their original order, on top of the newer record: each quiz with the same questions, the learner's answers and the tutor's judgements, and each lesson, note, setting and project review. Mastery, schedules and XP are then worked out from the combined order, as if the learner had done everything on one device, and XP is never granted twice.
+This applies only to a learner who keeps a shared record (`sync.md`). When two devices both studied and one saved first, the engine does not merge the two records: spaced repetition depends on the order of events. It replays the actions of the sitting that could not be saved, in their original order, on top of the newer record: each quiz with the same questions, the learner's answers and the tutor's judgments, and each lesson, note, setting and project review. Mastery, schedules and XP are then worked out from the combined order, as if the learner had done everything on one device, and XP is never granted twice.
 
 - Each replayed event is stamped at its original time, or 60 seconds after the newest event already in the record if that is later. When that would move it off its own day, it goes under today's date instead: a sitting from an earlier day counts under today, and the day streak does not get that earlier day back.
 - Anything already in the newer record is not replayed again. Placement, imports and rebuilds are never replayed. A quiz the engine would now refuse is named rather than carried: a mixed or milestone sheet whose reviews the other device already took, a test-out beyond the day's limit, or a question the other device already asked. The engine's words say what was and was not carried.

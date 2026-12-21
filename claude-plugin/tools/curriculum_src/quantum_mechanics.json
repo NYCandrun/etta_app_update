@@ -346,12 +346,12 @@
           "learning_objectives": [
             "Write the WKB wave function in classically allowed and forbidden regions and state when it is valid (potential nearly constant over a wavelength)",
             "Apply the Bohr-Sommerfeld condition ∮p dx = (n + ½)h to estimate bound-state energies and check it against the exact harmonic-oscillator spectrum",
-            "Compute the tunnelling probability T ≈ exp(−2∫κ dx) through a broad barrier and evaluate the Gamow factor exp(−√(E_G/E)) for two nuclei approaching across their Coulomb barrier"
+            "Compute the tunneling probability T ≈ exp(−2∫κ dx) through a broad barrier and evaluate the Gamow factor exp(−√(E_G/E)) for two nuclei approaching across their Coulomb barrier"
           ],
           "error_patterns": [
             "applies_the_wkb_formula_at_classical_turning_points",
             "omits_the_one_half_in_bohr_sommerfeld_quantization",
-            "omits_the_factor_of_two_in_the_tunnelling_exponent",
+            "omits_the_factor_of_two_in_the_tunneling_exponent",
             "treats_the_coulomb_barrier_as_a_rectangular_barrier_of_peak_height"
           ],
           "difficulty_tier": 3
@@ -970,7 +970,7 @@
           ],
           "learning_objectives": [
             "Apply the exponential decay law N = N₀e^(−λt), the half-life t½ = ln 2/λ and the activity λN to compute decay rates and ages",
-            "Explain alpha decay as tunnelling through the Coulomb barrier and relate the steep fall of half-life with decay energy (Geiger-Nuttall) to the Gamow factor",
+            "Explain alpha decay as tunneling through the Coulomb barrier and relate the steep fall of half-life with decay energy (Geiger-Nuttall) to the Gamow factor",
             "Write balanced β⁻, β⁺, electron-capture and neutron-capture reactions conserving charge, nucleon number and lepton number, and explain the continuous β spectrum by the neutrino"
           ],
           "error_patterns": [
@@ -992,7 +992,7 @@
           "learning_objectives": [
             "Compute reaction Q-values from masses and express the reaction rate per unit volume between two species as n₁n₂⟨σv⟩",
             "Estimate the Coulomb barrier between two nuclei and compare it with the thermal energy k_BT in a stellar core",
-            "Derive the Gamow peak from the product of the Maxwell-Boltzmann factor e^(−E/k_BT) and the tunnelling factor e^(−√(E_G/E)) and explain the steep temperature dependence of thermonuclear rates"
+            "Derive the Gamow peak from the product of the Maxwell-Boltzmann factor e^(−E/k_BT) and the tunneling factor e^(−√(E_G/E)) and explain the steep temperature dependence of thermonuclear rates"
           ],
           "error_patterns": [
             "thinks_fusion_requires_thermal_energies_above_the_coulomb_barrier",
@@ -1027,7 +1027,7 @@
           ],
           "learning_objectives": [
             "Choose and justify an exact, operator, perturbative, variational, or semiclassical (WKB) method for an unfamiliar quantum system",
-            "Combine wave mechanics, angular momentum algebra, exchange symmetry and tunnelling to predict energies, probabilities and decay or reaction rates",
+            "Combine wave mechanics, angular momentum algebra, exchange symmetry and tunneling to predict energies, probabilities and decay or reaction rates",
             "Check a result against normalization, selection rules, and the classical limit, and interpret it"
           ],
           "error_patterns": [
@@ -1056,7 +1056,7 @@
       "learning_objectives": [
         "Turn the Schrodinger equation into a finite-difference matrix eigenvalue problem and solve a small case by hand",
         "Validate numerical results against known analytic solutions",
-        "Explain the splitting of the double-well ground level into even and odd states by tunnelling between the wells"
+        "Explain the splitting of the double-well ground level into even and odd states by tunneling between the wells"
       ]
     },
     {

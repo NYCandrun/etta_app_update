@@ -958,7 +958,7 @@ def _note_presence(machine, head):
 
 def _stage_replay(machine, stage, event):
     """Replay every set-aside sitting not yet replayed, oldest first (replay.run is resumable: an
-    interrupted call carries on where it stopped)."""
+    interrupted call continues where it stopped)."""
     home = machine.home
     for aside in syncstate.aside_dirs(home):
         name = os.path.basename(aside)
@@ -1046,7 +1046,7 @@ def reply_field(home, recorded=True, state=None, now=None, cur=None):
                       project record, note, set, placement results, import, an open that
                       recorded a curriculum upgrade): {"step": the write step of the save just
                       planned}. Its outcome goes to `sync next --wrote`, `--refused` or `--lost`.
-      recorded False  a step towards a recorded change (quiz new, submit, discard, lesson
+      recorded False  a step toward a recorded change (quiz new, submit, discard, lesson
                       start, project brief, chart, dashboard): "later"; its files go with the
                       next save.
 

@@ -163,7 +163,7 @@ def skip(home, state, cur, now):
     refuse_if_placed(state)
     if (state.get("onboarding") or {}).get("complete"):
         raise EttaError("E_ALREADY_PLACED", "Onboarding is already complete; there is nothing to skip.",
-                        "Carry on with the session. A placement quiz can still be taken later: "
+                        "Continue with the session. A placement quiz can still be taken later: "
                         "quiz new --kind placement.")
     today = clock.today(state.get("settings"), now)
     record = {"date": today.isoformat(), "correct": 0, "total": 0, "passed": [],

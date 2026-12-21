@@ -36,7 +36,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import lessons, partkeys, projects, quizflow, replayaside, store, syncids  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-from test_quizflow_support import CUR, answers_for, completed_row, judgements_for, standard_quiz  # noqa: E402
+from test_quizflow_support import CUR, answers_for, completed_row, judgments_for, standard_quiz  # noqa: E402
 
 START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)
 SETTINGS = {"utc_offset_minutes": -300}          # the learner's local time is five hours behind
@@ -134,7 +134,7 @@ class Device(object):
         self.command(later, lambda state: quizflow.submit(self.home, state, CUR, answers_for(quiz), later))
         if record:
             last = when + timedelta(minutes=2)
-            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgements_for(quiz), None, last))
+            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgments_for(quiz), None, last))
         return out["quiz_id"]
 
     def lesson(self, when, cid, notes):
@@ -704,7 +704,7 @@ class SittingFileTest(AsideCase):
         self.study_on_both()
         replayaside.set_aside(self.computer.home, self.point, self.aside_path(), store_home=self.phone.home)
         self.exports = self.computer.path("exports")
-        # 02:00 UTC on 22 December is still 21 December for this learner.
+        # 02:00 UTC on December 22 is still December 21 for this learner.
         self.written = replayaside.write_sitting_file(self.aside_path(), self.exports,
                                                       now=datetime(2026, 12, 22, 2, 0, tzinfo=timezone.utc))
         self.zip_path = self.written["path"]

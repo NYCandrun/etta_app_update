@@ -761,7 +761,7 @@
           ],
           "error_patterns": [
             "thinks_white_dwarfs_are_supported_by_thermal_pressure",
-            "gets_inverse_mass_radius_relation_backwards_for_white_dwarfs",
+            "gets_inverse_mass_radius_relation_backward_for_white_dwarfs",
             "confuses_chandrasekhar_limit_with_tolman_oppenheimer_volkoff_limit",
             "forgets_degeneracy_pressure_is_independent_of_temperature"
           ],

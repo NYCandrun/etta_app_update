@@ -147,7 +147,7 @@ Etta/
 ```python
 def discover(roots: list[str]) -> list[dict]      # find Etta homes: root itself, root/Etta, and one level of subfolders; [{"home","learner","last_active","schema_version"}]
 def probe(home) -> dict                           # create-if-missing dir, write/rename/read-back a temp file; {"writable":bool,"atomic_rename":bool,"detail":str}
-def init_home(home, settings, learner, now=None) -> dict   # creates marker + fresh state (seq 0) + "init" event; EttaError E_ALREADY_INITIALISED if marker exists
+def init_home(home, settings, learner, now=None) -> dict   # creates marker + fresh state (seq 0) + "init" event; EttaError E_ALREADY_INITIALIZED if marker exists
 def load(home) -> dict                            # returns state. Order: state.json (parse + checksum ok) -> state.json.bak -> newest backups/ -> rebuild(history) ; sets state["_recovered_from"] when not from state.json (transient key, never saved). EttaError E_NO_HOME if no marker, E_NEWER_SCHEMA if schema_version > SCHEMA_VERSION (fix: update the skill), E_STATE_UNRECOVERABLE.
 def new_state(settings, learner, now) -> dict
 def row(state, cid) -> dict ; def set_row(state, cid, row) -> None
@@ -169,7 +169,7 @@ def load_quiz_record(home, quiz_id) -> dict       # EttaError E_UNKNOWN_QUIZ
 def write_text(home, relpath, text) -> str        # atomic write of a learner-facing file inside home; returns relpath; refuses paths that escape home
 def slug(text) -> str
 ```
-Transient keys in state start with `_` and are stripped before writing. `commit` must work when `home` was freshly initialised and when history folders do not exist. No file locking in the first version.
+Transient keys in state start with `_` and are stripped before writing. `commit` must work when `home` was freshly initialized and when history folders do not exist. No file locking in the first version.
 
 ## 3. Engine (`mastery.py`, `sm2.py`, `session.py`) - ~~two profiles~~ one engine (final: `exact` removed)
 
@@ -237,7 +237,7 @@ The engine's own rules (the profile then named "etta2"):
 ### mathq.py - port of grading/math_eq.rs, same quirks kept for "exact" equivalence, plus an explicit uncertainty signal
 ```python
 def evaluate(text) -> float|None          # exactly the Rust `eval` (strip leading "x=" / "x =", delete $ , and whitespace, tokens + - * / ^ ( ) numbers pi e sqrt; unary minus binds tighter than ^, so -2^2 == 4; reject leftovers / non-finite)
-def normalise(text) -> str                # Rust text normalisation
+def normalize(text) -> str                # Rust text normalization
 def equivalent(a, b) -> bool              # Rust `equivalent`
 def compare(answer, accepted: list[str]) -> str   # "correct" | "incorrect" | "uncertain"
 ```
@@ -265,11 +265,11 @@ Additions: count must be within QUIZ_KINDS[kind] min..max (error); kind standard
 def grade_objective(question, answer) -> dict   # multiple choice: {"verdict":"correct"|"incorrect","score":1.0|0.0,"correct_answer": text of the correct option,"learner_answer": option text or raw,"misconception": option's misconception or None}
                                                 # fill-in: verdict from mathq.compare ("uncertain" possible, score None then); "correct_answer": " or ".join(blanks); misconception from common_wrong when the answer is equivalent to one of them
                                                 # a blank or missing answer is "incorrect", learner_answer "(blank)"
-def apply_judgement(question, objective, judgement) -> dict   # merge the tutor's judgement into a final {"verdict","score","feedback","pattern","note","overridden":bool}
+def apply_judgment(question, objective, judgment) -> dict   # merge the tutor's judgment into a final {"verdict","score","feedback","pattern","note","overridden":bool}
 def sanitize_pattern(text) -> str|None          # Rust: drop < > and backticks, collapse whitespace, cap ERROR_PATTERN_MAX_CHARS; empty -> None
 ```
 multiple choice answer matching: trim, case-insensitive match on option id; also accept "(b)", "b)", "B." and an exact case-insensitive match on the option text.
-`apply_judgement` rules: free_response requires judgement {"score":0..1}, clamped; the verdict is correct exactly when score >= FREE_RESPONSE_PASS. "uncertain" fill-in requires judgement {"verdict":"correct"|"incorrect"}. An "incorrect" objective item may carry {"override":"correct","basis":"key_error"|"equivalent_answer"}, which makes the verdict correct, the score 1 and overridden true. A "correct" objective item cannot be overridden to incorrect. Any wrong final verdict may carry "error_pattern" (sanitised) and "note"; if absent, pattern falls back to the objective `misconception`.
+`apply_judgment` rules: free_response requires judgment {"score":0..1}, clamped; the verdict is correct exactly when score >= FREE_RESPONSE_PASS. "uncertain" fill-in requires judgment {"verdict":"correct"|"incorrect"}. An "incorrect" objective item may carry {"override":"correct","basis":"key_error"|"equivalent_answer"}, which makes the verdict correct, the score 1 and overridden true. A "correct" objective item cannot be overridden to incorrect. Any wrong final verdict may carry "error_pattern" (sanitized) and "note"; if absent, pattern falls back to the objective `misconception`.
 
 ## 5. Quiz flow (`quizflow.py`) - sealed key, two-phase grading, one atomic record
 
@@ -277,17 +277,17 @@ Only one pending quiz exists at a time. The tutor writes the quiz itself (it see
 
 ```python
 def new(home, state, cur, concept, kind, raw, now) -> dict
-def status(home, state, now) -> dict        # {"pending":false} or {"pending":true,"quiz_id","kind","concept","age_hours","phase":"awaiting_answers"|"awaiting_judgement","questions":[redacted],"answered":[ids]}
+def status(home, state, now) -> dict        # {"pending":false} or {"pending":true,"quiz_id","kind","concept","age_hours","phase":"awaiting_answers"|"awaiting_judgment","questions":[redacted],"answered":[ids]}
 def submit(home, state, cur, answers, now, blank_rest=False) -> dict
-def record(home, state, cur, judgements, felt, now) -> dict
+def record(home, state, cur, judgments, felt, now) -> dict
 def discard(home, state, now) -> dict
 def amend(home, state, cur, quiz_id, changes, now) -> dict
 def review(home, quiz_id) -> dict           # the stored learner-facing review of a recorded quiz
 ```
 - `new`: kind in QUIZ_KINDS. `concept` is a concept id (resolved by the CLI); for placement it is None. EttaError E_QUIZ_PENDING if a pending quiz exists and is younger than PENDING_QUIZ_TTL_HOURS (fix: finish it with `quiz status` or `quiz discard`); an older one is discarded silently (event "quiz_expired"). kind "standard"/"review"/"retry" require the concept not locked (E_LOCKED with blocked_by titles; fix mentions test-out); "review"/"retry" require attempts > 0; "testout" allowed on any concept with attempts == 0. Retake check: reject (E_STALE_QUIZ) if content_hash equals the concept's last recorded quiz's hash. Writes pending/quiz.json {"quiz_id":"q-YYYYMMDD-HHMMSS-<concept or placement>","kind","concept","created_at","date","public":[redacted],"sealed":seal(canonical),"hash","answers":null,"objective":null}; commits event "quiz_new" (payload: quiz_id, kind, concept, n). Returns {"quiz_id","kind","concept","n","questions":[redacted],"warnings":[...],"dirty":[...]}.
-- `submit`: answers = {"q1":"b",...}. Every question id must be present (E_INCOMPLETE listing missing ids; with blank_rest missing ones become blank) and no unknown ids (E_UNKNOWN_QUESTION). Answers longer than ANSWER_MAX_CHARS are truncated. Runs grade_objective for multiple choice/fill-in, stores answers + objective results in the pending file (phase awaiting_judgement), commits event "quiz_submit" (no answers in payload). Returns for the TUTOR'S EYES ONLY: {"quiz_id","auto_correct":[ids],"to_verify":[{"id","type","prompt","learner_answer","key":correct_answer,"explanation","misconception"}] (objective items marked incorrect),"to_judge":[{"id","type","prompt","learner_answer","rubric" or "accepted":[blanks],"explanation"}] (free response + uncertain fill-in),"instructions": a fixed sentence: "Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is wrong or the learner's answer is equivalent, override it. Score each to_judge item. Diagnose the misconception behind every wrong answer. Then call quiz record."}. Calling submit twice replaces the answers (allowed until record).
-- `record`: judgements = {"q3":{"score":0.8,"feedback":"...","error_pattern":null},"q5":{"override":"correct","basis":"key_error","feedback":"..."},"q6":{"error_pattern":"sign_error","note":"dropped the negative when dividing"}}; felt in (None,"ok","hard"). E_NOT_SUBMITTED if phase is awaiting_answers; E_MISSING_JUDGEMENT if any to_judge id lacks a usable judgement. Then, as ONE commit:
-  1. final per-question results via grading.apply_judgement; n_correct = count of verdict correct; total = number of canonical questions; percent = floor(100*sum(score)/total + 0.5).
+- `submit`: answers = {"q1":"b",...}. Every question id must be present (E_INCOMPLETE listing missing ids; with blank_rest missing ones become blank) and no unknown ids (E_UNKNOWN_QUESTION). Answers longer than ANSWER_MAX_CHARS are truncated. Runs grade_objective for multiple choice/fill-in, stores answers + objective results in the pending file (phase awaiting_judgment), commits event "quiz_submit" (no answers in payload). Returns for the TUTOR'S EYES ONLY: {"quiz_id","auto_correct":[ids],"to_verify":[{"id","type","prompt","learner_answer","key":correct_answer,"explanation","misconception"}] (objective items marked incorrect),"to_judge":[{"id","type","prompt","learner_answer","rubric" or "accepted":[blanks],"explanation"}] (free response + uncertain fill-in),"instructions": a fixed sentence: "Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is wrong or the learner's answer is equivalent, override it. Score each to_judge item. Diagnose the misconception behind every wrong answer. Then call quiz record."}. Calling submit twice replaces the answers (allowed until record).
+- `record`: judgments = {"q3":{"score":0.8,"feedback":"...","error_pattern":null},"q5":{"override":"correct","basis":"key_error","feedback":"..."},"q6":{"error_pattern":"sign_error","note":"dropped the negative when dividing"}}; felt in (None,"ok","hard"). E_NOT_SUBMITTED if phase is awaiting_answers; E_MISSING_JUDGMENT if any to_judge id lacks a usable judgment. Then, as ONE commit:
+  1. final per-question results via grading.apply_judgment; n_correct = count of verdict correct; total = number of canonical questions; percent = floor(100*sum(score)/total + 0.5).
   2. kind placement: call placement.apply_result (section 7) and stop (no per-concept quiz bookkeeping).
   3. kind testout: passed = n_correct/total >= PASS_FRACTION. If not passed: change nothing on the concept; event "testout_failed"; return with "passed": false. If passed: seed every ancestor that has attempts == 0 and is not seeded (seeded true, mastery SEED_MASTERY, due today+SEED_REVIEW_DAYS, last_correct today), then continue as a standard quiz.
   4. before = copy of the concept row. window = push each answer (correct, is_transfer) in question order. mastery = composite(window, profile). Schedule via update_etta2(row, n_correct, total, felt, today, mastery) or update_exact(row, [verdict==correct...], None, tier, today). Mistakes: for each wrong answer, newest first, prepend {"date","q":prompt,"a":learner_answer,"correct":correct_answer or "(see rubric)","pattern","note"}; keep MISTAKES_KEPT. row["last_quiz"] = quiz_id.
@@ -300,7 +300,7 @@ def review(home, quiz_id) -> dict           # the stored learner-facing review o
            "struggle":{...} when flagged,"next_up":{...},"say": one or two honest sentences in the learner's terms (e.g. "8 of 10 - a pass, but one more short review tomorrow before the next topic unlocks."),"dirty":[...]}.
 - `amend(quiz_id, changes)`: changes = {"q4":{"verdict":"correct","basis":"key_error"|"equivalent_answer"|"regrade","score":optional}}; only for the concept's most recent recorded quiz (row.last_quiz == quiz_id) else E_AMEND_TOO_LATE; each question amended at most once; a verdict can only move to "correct" (or a free-response score up). Restores the stored `before` row, re-runs step 4-5 arithmetic with the corrected results (XP is never taken back; newly earned XP is granted), updates the quiz record + report, commits "quiz_amend". Returns the same shape as record.
 - `discard`: clears pending without penalty, event "quiz_discard".
-- The .md report: title, date, score line, then per question: prompt, "Your answer", verdict word (Correct / Incorrect), correct answer when wrong, explanation, feedback, "Pattern to watch". Status is always a word, never colour alone.
+- The .md report: title, date, score line, then per question: prompt, "Your answer", verdict word (Correct / Incorrect), correct answer when wrong, explanation, feedback, "Pattern to watch". Status is always a word, never color alone.
 
 ## 6. Gamification (`gamify.py`) and lessons (`lessons.py`)
 ```python
@@ -358,7 +358,7 @@ Returns (omit empty fields):
 ```python
 plotexpr.compile(expr) -> callable(x) -> float     # grammar and limits of plotExpr.ts (variable x; + - * / ^ right-assoc with -x^2 == -(x^2); functions sin cos tan asin acos atan sinh cosh tanh exp ln log log10 log2 sqrt abs floor ceil round; constants pi e; implicit multiplication after a number or ')'; limits 256 chars, 512 tokens, depth 32); raises ValueError
 chart.parse_spec(obj) -> dict|None                 # chartSpec.ts rules (function plot when `funcs` present; data chart kinds line|scatter|bar; defaults; drops bad series)
-chart.render_svg(spec) -> str                      # static, self-contained SVG, no script, with <title> and <desc>; 640x400 viewBox; 240 samples; break the path at non-finite values or more than 4 times the y-span outside the window; auto y-range from 2nd-98th percentile + 5% padding; data charts pad 8%; about 5 nice ticks; series told apart by colour AND dash/marker; legend when > 1 series
+chart.render_svg(spec) -> str                      # static, self-contained SVG, no script, with <title> and <desc>; 640x400 viewBox; 240 samples; break the path at non-finite values or more than 4 times the y-span outside the window; auto y-range from 2nd-98th percentile + 5% padding; data charts pad 8%; about 5 nice ticks; series told apart by color AND dash/marker; legend when > 1 series
 chart.value_table(spec, rows=7) -> str             # small markdown table of sample values, for chat and for surfaces that cannot show the file
 chart.make(home, spec_obj, name=None) -> dict      # writes charts/<slug>.svg in the learner home; returns {"path","table","dirty"}; EttaError E_BAD_CHART with a fix when the spec is invalid
 ```
@@ -369,7 +369,7 @@ This parser is completely separate from `mathq` (opposite unary-minus rule on pu
 dashboard.generate(home, state, cur, today, profile=None) -> dict   # writes dashboard.html (self-contained: inline CSS + inline SVG, no script, no network, light/dark via prefers-color-scheme) and PROGRESS.md; returns {"paths":[...],"dirty":[...]}
 dashboard.progress_summary(state, cur, today, profile=None) -> dict # compact numbers for chat: counts, per-domain {"domain","display_name","completed","total"}, target {"domain","held","total","projected_finish"}, gamification summary, forecast (7 days), patterns_to_watch (top 5 patterns by frequency across mistakes)
 ```
-Dashboard content: header (learner name/goal, level + XP, day streak, week progress, minutes today against goal - labelled "estimated"); today's plan (session.build queue); path to target with a progress bar and an honest projected finish date (from concepts newly completed in the last 28 days; "not enough data yet" under 14 days of history); per-domain cards with progress and, per module, the concepts with status glyph AND word (✓ Completed, ✓ Placed (unverified), • In progress, ○ Available, 🔒 Locked, plus "review due"); 14-day review forecast as an inline SVG bar chart; patterns to watch; projects. All learner/model-supplied text is HTML-escaped.
+Dashboard content: header (learner name/goal, level + XP, day streak, week progress, minutes today against goal - labeled "estimated"); today's plan (session.build queue); path to target with a progress bar and an honest projected finish date (from concepts newly completed in the last 28 days; "not enough data yet" under 14 days of history); per-domain cards with progress and, per module, the concepts with status glyph AND word (✓ Completed, ✓ Placed (unverified), • In progress, ○ Available, 🔒 Locked, plus "review due"); 14-day review forecast as an inline SVG bar chart; patterns to watch; projects. All learner/model-supplied text is HTML-escaped.
 
 ```python
 projects.available(state, cur, today, profile=None) -> list[dict]   # projects whose required concepts are all completed (status completed, seeded counts) and not yet passed
@@ -378,7 +378,7 @@ projects.brief(home, state, cur, pid, now) -> dict                  # writes pro
 projects.record(home, state, cur, pid, result, now) -> dict         # result {"score":0-100,"summary","strengths":[...],"improvements":[...],"patterns":[{"concept_id","pattern","note"}],"files":["names only"]}; writes feedback-<date>.md; pass at PROJECT_PASS_SCORE -> PROJECT_XP once (xp.projects); patterns are appended to the named concepts' mistakes (q = "Project: <title>"); NEVER touches mastery, windows or schedules; event "project_record"
 transfer.export_bundle(home, state, now) -> dict                    # writes exports/etta-export-<date>.json = {"app":"Etta","kind":"skill-export","export_version":2,"exported_at","state": full state without transient keys}; returns {"path","dirty"}
 transfer.import_bundle(home, path, apply=False) -> dict             # skill-export only; dry run reports what would change (counts); apply requires a fresh home (seq 0, onboarding incomplete) or raises E_HOME_NOT_EMPTY; event "import"
-transfer.import_astrolabe(home, state, cur, db_path, now, apply=False) -> dict   # older desktop app SQLite (table `concepts`: id, mastery_score, ease_factor, interval_days, next_review, last_correct, attempt_count, streak_correct - inspect OLD src-tauri/src/db/init.rs for the real schema). Open a COPY read-only (sqlite3 file: URI, mode=ro; if the sqlite3 module is missing raise E_NO_SQLITE with a fix). For each row whose id exists in the curriculum and attempt_count > 0: carry mastery (clamped), ease, interval, due, last_correct, attempts, streak; window synthesised as nothing (empty) so mastery is kept as imported until the next quiz... NOTE: because composite() recomputes mastery from the window, store imported mastery by synthesising a window of 10 rows with round(10*mastery) correct, non-transfer. Dry run returns counts + unknown ids.   # REMOVED (final): desktop-app import / exact profile
+transfer.import_astrolabe(home, state, cur, db_path, now, apply=False) -> dict   # older desktop app SQLite (table `concepts`: id, mastery_score, ease_factor, interval_days, next_review, last_correct, attempt_count, streak_correct - inspect OLD src-tauri/src/db/init.rs for the real schema). Open a COPY read-only (sqlite3 file: URI, mode=ro; if the sqlite3 module is missing raise E_NO_SQLITE with a fix). For each row whose id exists in the curriculum and attempt_count > 0: carry mastery (clamped), ease, interval, due, last_correct, attempts, streak; window synthesized as nothing (empty) so mastery is kept as imported until the next quiz... NOTE: because composite() recomputes mastery from the window, store imported mastery by synthesizing a window of 10 rows with round(10*mastery) correct, non-transfer. Dry run returns counts + unknown ids.   # REMOVED (final): desktop-app import / exact profile
 ```
 
 ## 11. CLI (`scripts/etta.py`)
@@ -411,4 +411,4 @@ rebuild [--apply]                        rebuild state from history; reports dif
 doctor                                   environment + data health: python version, zoneinfo/sqlite3/zlib availability, home writable, state checksum, curriculum validate, history line count, pending quiz age
 curriculum validate
 ```
-A.json for submit is {"answers":{"q1":"b",...}} (a bare {"q1":"b"} object is accepted too). J.json for record is {"judgements":{...},"felt":"hard"} (felt may also come from the flag).
+A.json for submit is {"answers":{"q1":"b",...}} (a bare {"q1":"b"} object is accepted too). J.json for record is {"judgments":{...},"felt":"hard"} (felt may also come from the flag).

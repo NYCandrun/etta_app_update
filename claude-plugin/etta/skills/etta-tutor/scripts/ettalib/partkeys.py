@@ -23,7 +23,7 @@ to the Etta folder, with "/" between names):
 
 W is the week of the month: 1 for days 1 to 7, 2 for 8 to 14, 3 for 15 to 21,
 4 for 22 to 28 and 5 for 29 to 31. A file that looks like one of the dated
-kinds but whose date does not exist (a 31 June, say) is an `other` file.
+kinds but whose date does not exist (a June 31, say) is an `other` file.
 
 part_key returns None for a file that is never carried:
 

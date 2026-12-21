@@ -1,7 +1,7 @@
 """Tests for the stand-in artifact store (tests/sync_fake_store.py).
 
 The shared-record tests trust this stand-in to behave as the real store does (section 11.1 of
-docs/design/SYNC.md), so each behaviour it promises is checked here on its own.
+docs/design/SYNC.md), so each behavior it promises is checked here on its own.
 """
 
 import ast

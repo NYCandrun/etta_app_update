@@ -21,8 +21,8 @@ Public entry points:
   plain_text           the label clean-up; spec_hash: names charts with no usable title
 
 The SVG is one self-contained file: no script, no links, no web fonts, fixed
-colours on its own white background so it reads the same in light and dark
-viewers. Series are told apart by colour AND by dash pattern (lines), marker
+colors on its own white background so it reads the same in light and dark
+viewers. Series are told apart by color AND by dash pattern (lines), marker
 shape (scatter) or hatch angle (bars).
 
 The constants below belong to the chart renderer only, so they live here rather
@@ -84,8 +84,8 @@ INK = "#191919"
 INK_MUTED = "#666666"
 GRID = "#e7e7e7"
 FRAME = "#c2c2c2"
-# Five colours and four dash patterns: the pair repeats only after 20 series.
-# This order keeps neighbouring colours apart for colour-blind readers.
+# Five colors and four dash patterns: the pair repeats only after 20 series.
+# This order keeps neighboring colors apart for color-blind readers.
 SERIES_COLORS = ("#257de0", "#f47230", "#00b894", "#6a4ce2", "#ec4647")
 DASHES = ("", "6 4", "2 4", "8 3 2 3")
 SHAPES = ("circle", "square", "triangle", "diamond", "cross")
@@ -111,7 +111,7 @@ FIX = ('Send one JSON object. Function plot: {"funcs":[{"expr":"x^2","label":"pa
 # be wrong ends in None (or, when asked for, one EttaError) - never a crash.
 
 def parse_spec(obj, strict=False):
-    """Normalise a chart spec (a dict, or its JSON text).
+    """Normalize a chart spec (a dict, or its JSON text).
 
     Returns the spec to draw, or None when nothing can be drawn. With
     strict=True it raises EttaError E_BAD_CHART instead of returning None, and
@@ -180,7 +180,7 @@ def check(obj):
 
 _TOO_BIG = "the spec is larger than %d bytes" % BODY_MAX_BYTES
 
-# Every key a spec may use; anything else is reported, so a misspelt "domian" is not
+# Every key a spec may use; anything else is reported, so a misspelled "domian" is not
 # silently drawn with the default range.
 SPEC_KEYS = ("funcs", "domain", "range", "kind", "data", "categories", "title", "xlabel", "ylabel")
 FUNC_KEYS = ("expr", "label")
@@ -404,7 +404,7 @@ def _parse_categories(raw, problems, simplified):
 _SUPERSCRIPT = dict(zip("0123456789+-−=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿⁱ"))
 _SUBSCRIPT = dict(zip("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎"))
 
-# Symbols that sit next to what follows them in maths: "$\Delta t$" is Δt.
+# Symbols that sit next to what follows them in math: "$\Delta t$" is Δt.
 _ORDINARY = {
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε",
     "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "θ", "iota": "ι", "kappa": "κ",
@@ -438,7 +438,7 @@ _OPERATOR_NAMES = ("sin", "cos", "tan", "sec", "csc", "cot", "arcsin", "arccos",
                    "tanh", "log", "ln", "lg", "exp", "lim", "max", "min", "det", "arg")
 LATEX_DEPTH_MAX = 8         # braces inside braces this deep are flattened, not read further
 
-# $...$ the way Markdown maths reads it: no space just inside either dollar,
+# $...$ the way Markdown math reads it: no space just inside either dollar,
 # and no digit straight after the closing one, so "$5 and $10" is money.
 _MATH_SPAN = re.compile(r"\$\$(.+?)\$\$|\$(?=\S)([^$]*?\S)\$(?!\d)", re.DOTALL)
 _PLAIN_POWER = re.compile(r"\^([+-]?\d+)(?![.\d])")
@@ -453,7 +453,7 @@ def plain_text(text):
     if not has_markup:
         return _PLAIN_POWER.sub(lambda m: _script(m.group(1), True), text), False
     work = re.sub("[\x00-\x02]", "", text)
-    # A real dollar sign: escaped (\$) or a unit in brackets, "Cost ($)".
+    # A real dollar sign: escaped (\$) or a unit in parentheses, "Cost ($)".
     work = work.replace("\\$", _DOLLAR).replace("($)", "(%s)" % _DOLLAR)
     work = _MATH_SPAN.sub(lambda m: _MATH_ON + (m.group(1) if m.group(1) is not None else m.group(2)) + _MATH_OFF,
                           work)
@@ -610,7 +610,7 @@ def _script(text, superscript):
 
 
 def _grouped(text):
-    """`text`, in brackets when it has more than one term (a fraction's top or bottom)."""
+    """`text`, in parentheses when it has more than one term (a fraction's top or bottom)."""
     return "(%s)" % text if any(ch in text for ch in " +-−*/·×") else text
 
 
@@ -655,7 +655,7 @@ def _fmt(value, step=None):
 def _ticks(low, high, count=TICK_COUNT):
     """(about `count` round tick values across [low, high], the step between them)."""
     span = high - low
-    if not 1e-300 < span < 1e300:   # empty or reversed axis; also spans float maths cannot split
+    if not 1e-300 < span < 1e300:   # empty or reversed axis; also spans float math cannot split
         return [low], 0.0
     raw_step = span / count
     magnitude = math.pow(10, math.floor(math.log10(raw_step)))
@@ -892,7 +892,7 @@ def _axes(scale, xlabel, ylabel, x_ticks=True):
         out.append(_el("line", {"x1": float(left), "y1": py, "x2": float(right), "y2": py, "stroke": GRID}))
         out.append(_label(left - 8, py + 4, _fmt(tick, step), anchor="end"))
     # The x- and y-axis themselves, when zero is inside the window (not in the
-    # app; a maths plot is hard to read without them).
+    # app; a math plot is hard to read without them).
     if x_ticks and scale.xdom[0] < 0 < scale.xdom[1]:
         px = scale.x(0.0)
         out.append(_el("line", {"x1": px, "y1": float(top), "x2": px, "y2": float(bottom), "stroke": INK_MUTED}))
@@ -910,7 +910,7 @@ def _axes(scale, xlabel, ylabel, x_ticks=True):
 
 
 def _marker(shape, cx, cy, r, color):
-    """One scatter mark. The shape, not only the colour, says which series it is."""
+    """One scatter mark. The shape, not only the color, says which series it is."""
     if shape == "square":
         return _el("rect", {"x": cx - r, "y": cy - r, "width": r * 2.0, "height": r * 2.0, "fill": color})
     if shape == "triangle":
@@ -1224,9 +1224,9 @@ def _data_table(spec, rows):
 def value_table(spec, rows=7, hide_expressions=False):
     """A small markdown table of the chart's values. `spec` must come from parse_spec.
 
-    An unlabelled function's column is headed by its expression, which helps in
+    An unlabeled function's column is headed by its expression, which helps in
     a lesson; hide_expressions=True heads it f(x) instead (a quiz figure must
-    not print the formula a question may ask the learner to recognise).
+    not print the formula a question may ask the learner to recognize).
     """
     if spec["type"] == "function":
         return _function_table(spec, rows, hide_expressions)
@@ -1264,7 +1264,7 @@ def make(home, spec_obj, name=None, store=None):
 def figure(home, spec, stem, store=None):
     """A quiz question's figure: draw `spec` into charts/<stem>.svg in the
     learner home and return {"path", "table"} (the same value table a lesson
-    chart gets, except that an unlabelled curve is headed f(x), never by its
+    chart gets, except that an unlabeled curve is headed f(x), never by its
     formula). The path is the only file written; the caller adds it to "dirty".
 
     `spec` is the question's raw chart (a dict or JSON text), or what

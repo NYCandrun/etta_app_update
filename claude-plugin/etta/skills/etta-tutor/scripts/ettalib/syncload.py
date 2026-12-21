@@ -26,7 +26,7 @@ LOAD_ROUNDS rounds with the head still moving, the load stops and says so
 
 Where a load is kept, in .etta-sync/incoming/
 ---------------------------------------------
-  load.json       the reads made so far and what comes next, so each `sync next` carries on
+  load.json       the reads made so far and what comes next, so each `sync next` continues
   docs/<id>.json  every document read ({"id", "version", "data"}), the newest version kept;
                   the file the read saved is removed once it is used (syncsteps.remove_used)
   record/         the parts that passed every check, unpacked as an ordinary folder with their
@@ -245,10 +245,10 @@ def _now_text(now):
 
 
 def _date_words(text):
-    """2026-12-14 as "14 December 2026"; anything else as given."""
+    """2026-12-14 as "December 14, 2026"; anything else as given."""
     try:
         year, month, day = (int(part) for part in str(text).split("-"))
-        return "%d %s %d" % (day, _MONTHS[month - 1], year)
+        return "%s %d, %d" % (_MONTHS[month - 1], day, year)
     except (ValueError, IndexError):
         return str(text)
 
@@ -1423,7 +1423,7 @@ def finish_pending(home, now=None):
     """Finish a load that was interrupted while being moved into place: None when there is none.
 
     The moves are made again from the start, exactly as planned (writing a file that is already
-    in place is skipped). When what the apply needs cannot be read any more, the half-applied
+    in place is skipped). When what the apply needs cannot be read anymore, the half-applied
     mark is removed and {"applied": False, "status": "abandoned", "reason"} comes back: the next
     load compares the folder with the record afresh, and keys whose files already match the
     record count as the same, so nothing is lost."""

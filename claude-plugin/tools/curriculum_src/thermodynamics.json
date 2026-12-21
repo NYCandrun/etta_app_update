@@ -709,7 +709,7 @@
     {
       "id": "thermo_proj_02",
       "title": "Monte Carlo Simulation of the Ising Model",
-      "description": "Spins s = ±1 on a square lattice have energy E = −J Σ sᵢsⱼ summed over nearest-neighbour pairs. In a spreadsheet, list the 16 states of a 2 × 2 lattice (four bonds around the square), compute Z, ⟨E⟩ and ⟨|M|⟩ exactly as functions of k_BT/J, then reproduce them by Metropolis sampling: pick a spin, flip it if ΔE ≤ 0, otherwise flip it with probability e^(−ΔE/k_BT), using a column of random numbers. To locate the phase transition of a large lattice, treat each spin as a paramagnet in the mean field of its four neighbours, solve m = tanh(4Jm/k_BT) by iteration to get k_BT_c = 4J, and compare with Onsager's exact k_BT_c ≈ 2.27J (optionally, code a 20 × 20 Metropolis simulation to watch ⟨|M|⟩ collapse there); deliver tables and plots of ⟨E⟩ and ⟨|M|⟩ against temperature.",
+      "description": "Spins s = ±1 on a square lattice have energy E = −J Σ sᵢsⱼ summed over nearest-neighbor pairs. In a spreadsheet, list the 16 states of a 2 × 2 lattice (four bonds around the square), compute Z, ⟨E⟩ and ⟨|M|⟩ exactly as functions of k_BT/J, then reproduce them by Metropolis sampling: pick a spin, flip it if ΔE ≤ 0, otherwise flip it with probability e^(−ΔE/k_BT), using a column of random numbers. To locate the phase transition of a large lattice, treat each spin as a paramagnet in the mean field of its four neighbors, solve m = tanh(4Jm/k_BT) by iteration to get k_BT_c = 4J, and compare with Onsager's exact k_BT_c ≈ 2.27J (optionally, code a 20 × 20 Metropolis simulation to watch ⟨|M|⟩ collapse there); deliver tables and plots of ⟨E⟩ and ⟨|M|⟩ against temperature.",
       "required_concepts": [
         "thermo_016",
         "thermo_017",

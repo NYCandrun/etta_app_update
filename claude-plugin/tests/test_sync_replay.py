@@ -23,7 +23,7 @@ What is checked:
   or repetition;
 - a computer's sitting replayed days later goes under today's date and says so;
 - placement, a placement skip, an import and a rebuild are named, not replayed;
-- doctor is healthy and rebuild identical afterwards;
+- doctor is healthy and rebuild identical afterward;
 - the prototype's two-device scenario carries its 6 quizzes and the lesson, and names the mixed
   review it cannot carry.
 """
@@ -49,7 +49,7 @@ from ettalib import lessons, projects, quizflow, replay, replayaside, store, syn
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_quizflow_support import (CUR, answers_for, choice_quiz, completed_row,  # noqa: E402
-                                   judgements_for, sheet, standard_quiz, with_set)
+                                   judgments_for, sheet, standard_quiz, with_set)
 
 START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)    # 10:00 on a Monday, learner's time
 SETTINGS = {"utc_offset_minutes": -300}          # the learner's local time is five hours behind
@@ -150,7 +150,7 @@ class Device(object):
             self.command(later, lambda state: quizflow.submit(self.home, state, CUR, answers_for(quiz, wrong), later))
         if record:
             last = when + timedelta(minutes=2)
-            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgements_for(quiz, wrong),
+            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgments_for(quiz, wrong),
                                                              felt, last))
         return out["quiz_id"]
 
@@ -421,8 +421,8 @@ class TwoDevicesOneDayTest(ReplayCase):
         quiz = review_quiz("MP")
         self.assertEqual(pending["answers"], answers_for(quiz)["answers"])
         status = quizflow.status(self.mine.home, store.load(self.mine.home), at(121))
-        self.assertEqual(status["phase"], "awaiting_judgement")
-        out = quizflow.record(self.mine.home, store.load(self.mine.home), CUR, judgements_for(quiz), None, at(122))
+        self.assertEqual(status["phase"], "awaiting_judgment")
+        out = quizflow.record(self.mine.home, store.load(self.mine.home), CUR, judgments_for(quiz), None, at(122))
         self.assertEqual(out["score"]["correct"], 5, "the tutor can mark it as usual")
 
     def test_files_the_newer_record_lacks_are_copied_and_quiz_files_are_not_doubled(self):
@@ -780,7 +780,7 @@ class QuizCasesTest(ReplayCase):
         later = at(45)
         self.mine.command(later, lambda state: quizflow.submit(self.mine.home, state, CUR, answers_for(quiz), later))
         last = at(46)
-        self.mine.command(last, lambda state: quizflow.record(self.mine.home, state, CUR, judgements_for(quiz),
+        self.mine.command(last, lambda state: quizflow.record(self.mine.home, state, CUR, judgments_for(quiz),
                                                               None, last))
         aside = self.set_aside(point=point)
         reply = self.replay(aside)
@@ -816,8 +816,8 @@ class QuizCasesTest(ReplayCase):
         self.assertEqual(reply["carried"], [])
         self.assertEqual(self.kinds(reply["not_carried"]), ["placement", "placement", "import", "rebuild", "other"])
         texts = [item["text"] for item in reply["not_carried"]]
-        self.assertIn("placement check from 21 December was not added", texts[0])
-        self.assertIn("Skipping placement on 21 December", texts[1])
+        self.assertIn("placement check from December 21 was not added", texts[0])
+        self.assertIn("Skipping placement on December 21", texts[1])
         self.assertIn("update Etta on this device", texts[4])
         self.assertEqual(history_lines(mine.home), lines, "none of them is replayed")
 
@@ -852,14 +852,14 @@ class DaysLaterTest(ReplayCase):
         tomorrow = at(24 * 60)
         self.other.note(tomorrow, "Studied on the phone")
         aside = self.set_aside()
-        today = START + timedelta(days=3, hours=1)              # 24 December, 11:00 for the learner
+        today = START + timedelta(days=3, hours=1)              # December 24, 11:00 for the learner
         reply = self.replay(aside, now=today)
         self.assertTrue(reply["done"])
         self.assertEqual(self.kinds(reply["carried"]), ["quiz", "note"])
         self.assertEqual(reply["moved"]["from"], ["2026-12-21"])
         self.assertEqual(reply["moved"]["to"], "2026-12-24")
-        self.assertIn("The work from 21 December is recorded under 24 December", reply["say"])
-        self.assertIn("study streak for 21 December", reply["say"])
+        self.assertIn("The work from December 21 is recorded under December 24", reply["say"])
+        self.assertIn("study streak for December 21", reply["say"])
         replayed = self.replayed()
         self.assertEqual(replayed[0]["at"], iso(today))
         self.assertTrue(all(event["date"] == "2026-12-24" for event in replayed))
@@ -1071,7 +1071,7 @@ class PartwayAnswersAndPreferencesTest(ReplayCase):
         other = self.other
         point = mine.last_seq()
         other.command(at(50), lambda state: quizflow.submit(other.home, state, CUR, answers_for(quiz), at(50)))
-        other.command(at(51), lambda state: quizflow.record(other.home, state, CUR, judgements_for(quiz), None, at(51)))
+        other.command(at(51), lambda state: quizflow.record(other.home, state, CUR, judgments_for(quiz), None, at(51)))
         mine.note(at(55), "Wrote this before seeing the other device's work")
         aside = self.set_aside(point=point)
         reply = self.replay(aside)

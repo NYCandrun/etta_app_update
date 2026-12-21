@@ -8,7 +8,7 @@ What is promised:
     files beyond the size limits, links, and any part the shared record could not vouch for
     ("not held"). The reply says whether the export is complete, and gives a sentence to relay.
   - Above 25 MB the reply warns that the file is too large to rely on attaching to a chat.
-  - An import is recognised by its first bytes. A zip is checked whole before anything is
+  - An import is recognized by its first bytes. A zip is checked whole before anything is
     written, goes only into a fresh home, arrives byte for byte with its exact modification
     times, and gets one import event after its history, so rebuild works. JSON exports of
     versions 2 and 3 still import.
@@ -46,7 +46,7 @@ START = datetime(2026, 12, 14, 15, 0, 0, tzinfo=timezone.utc)
 EXPORTED = datetime(2026, 12, 20, 15, 0, 0, tzinfo=timezone.utc)
 LATER = datetime(2026, 12, 25, 16, 0, 0, tzinfo=timezone.utc)
 QUIZ_ID = "q-20261218-101500-alg_001"
-OLD_NANOSECONDS = 1234567890123456789       # 13 February 2009, with every digit of the nanoseconds set
+OLD_NANOSECONDS = 1234567890123456789       # February 13, 2009, with every digit of the nanoseconds set
 
 
 def snapshot(folder):
@@ -270,7 +270,7 @@ class ExportContents(ExportCase):
         out, zip_path = self.export()
         self.assertIs(out["complete"], False)
         self.assertEqual(out["left_out"][-1], {"key": "quiz-2026-12-3", "reason": transfer.REASON_NOT_HELD,
-                                               "what": "the quiz records of 15 to 21 December 2026"})
+                                               "what": "the quiz records of December 15 to 21, 2026"})
         self.assertEqual([item for item in out["left_out"] if item.get("key") == "core"], [],
                          "the core is never left out: the folder runs on it")
         with zipfile.ZipFile(zip_path) as archive:
@@ -278,16 +278,16 @@ class ExportContents(ExportCase):
         self.assertNotIn("quizzes/2026-12/%s.json" % QUIZ_ID, names)
         self.assertIn("quizzes/2026-12/%s.md" % QUIZ_ID, names, "the report is another part")
         self.assertIn("state.json", names)
-        self.assertIn("This device does not hold the quiz records of 15 to 21 December 2026, so it is not in it.",
+        self.assertIn("This device does not hold the quiz records of December 15 to 21, 2026, so it is not in it.",
                       out["say"])
         self.assertNotIn("lacks", out["say"], "a record left out with its part is not counted again as missing")
 
     def test_parts_are_described_in_words(self):
         cases = {
-            "quiz-2026-12-3": "the quiz records of 15 to 21 December 2026",
-            "log-2026-12-5": "the history of 29 to 31 December 2026",
-            "report-2027-02-4": "the quiz reports and figures of 22 to 28 February 2027",
-            "log-2028-02-5": "the history of 29 February 2028",
+            "quiz-2026-12-3": "the quiz records of December 15 to 21, 2026",
+            "log-2026-12-5": "the history of December 29 to 31, 2026",
+            "report-2027-02-4": "the quiz reports and figures of February 22 to 28, 2027",
+            "log-2028-02-5": "the history of February 29, 2028",
             "lessons-single_variable_calculus": "the lesson notes for single variable calculus",
             "project-alg_proj_01": "the files of project alg_proj_01",
             "charts": "the charts", "views": "the dashboard and progress page",
@@ -473,7 +473,7 @@ class ZipImport(ExportCase):
         (line,) = after[len(before):].splitlines()
         self.assertEqual((json.loads(line)["type"], json.loads(line)["seq"]), ("import", state["seq"] + 1))
 
-    def test_rebuild_and_doctor_are_content_afterwards(self):
+    def test_rebuild_and_doctor_are_content_afterward(self):
         self.run_etta(self.fresh, "import", self.zip_path, "--apply")
         self.assertEqual(self.run_etta(self.fresh, "rebuild"),
                          {"ok": True, "identical": True, "sections_that_differ": [], "concepts_that_differ": 0,

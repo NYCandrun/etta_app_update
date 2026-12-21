@@ -1,4 +1,4 @@
-"""Tests for mathq (answer equivalence) and grading (verdicts and judgements).
+"""Tests for mathq (answer equivalence) and grading (verdicts and judgments).
 
 The classes named *Rust* carry the test cases of the desktop app's
 grading/math_eq.rs, grading/mod.rs and util.rs (sanitize_error_pattern).
@@ -121,11 +121,11 @@ class EvaluateTests(unittest.TestCase):
         self.assertIsNone(mathq.numeric_value("1,0000"))
 
 
-class NormaliseAndToleranceTests(unittest.TestCase):
-    def test_normalise(self):
-        self.assertEqual(mathq.normalise("  $X = 4$ = "), "x=4")
-        self.assertEqual(mathq.normalise("No Solution=="), "nosolution")
-        self.assertEqual(mathq.normalise("\u00c9"), "\u00c9")     # ASCII-only lower-casing
+class NormalizeAndToleranceTests(unittest.TestCase):
+    def test_normalize(self):
+        self.assertEqual(mathq.normalize("  $X = 4$ = "), "x=4")
+        self.assertEqual(mathq.normalize("No Solution=="), "nosolution")
+        self.assertEqual(mathq.normalize("\u00c9"), "\u00c9")     # ASCII-only lower-casing
 
     def test_trailing_equals_is_text_equal(self):
         self.assertTrue(mathq.equivalent("4=", "4"))
@@ -240,14 +240,14 @@ class GradingRustTests(unittest.TestCase):
         self.assertIsNone(grading.explanation_feedback(fib()))   # never ""
 
     def test_free_response_keeps_model_feedback(self):
-        final = grading.apply_judgement(free(), None, {
+        final = grading.apply_judgment(free(), None, {
             "score": 0.8,
             "feedback": "Good reasoning; cite the definition next time.",
             "error_pattern": "skips_justification",
         })
         self.assertEqual(final["verdict"], "correct")
         self.assertEqual(final["feedback"], "Good reasoning; cite the definition next time.")
-        final = grading.apply_judgement(free(), None, {"score": 0.2, "feedback": "   "})
+        final = grading.apply_judgment(free(), None, {"score": 0.2, "feedback": "   "})
         self.assertIsNone(final["feedback"])
 
     def test_sanitize_error_pattern_strips_injection_carriers_and_caps(self):
@@ -357,12 +357,12 @@ class FillInBlankTests(unittest.TestCase):
             self.assertEqual(g["learner_answer"], "(blank)")
             self.assertIsNone(g["misconception"])
 
-    def test_blank_free_response_is_incorrect_without_a_judgement(self):
+    def test_blank_free_response_is_incorrect_without_a_judgment(self):
         g = grading.grade_objective(free(), "  ")
         self.assertEqual((g["verdict"], g["score"]), ("incorrect", 0.0))
         self.assertEqual(g["learner_answer"], "(blank)")
         self.assertIsNone(g["correct_answer"])
-        final = grading.apply_judgement(free(), g, None)
+        final = grading.apply_judgment(free(), g, None)
         self.assertEqual((final["verdict"], final["score"]), ("incorrect", 0.0))
 
 
@@ -425,7 +425,7 @@ class ToleranceTests(unittest.TestCase):
         self.assertEqual(g["correct_answer"], "9.81 (within 1%)")
         self.assertEqual(grading.grade_objective(self.question(tolerance=None), "9.8")["verdict"], "incorrect")
 
-    def test_a_known_wrong_answer_is_recognised_within_the_tolerance(self):
+    def test_a_known_wrong_answer_is_recognized_within_the_tolerance(self):
         g = grading.grade_objective(self.question(), "-9.8")
         self.assertEqual(g["verdict"], "incorrect")
         self.assertEqual(g["misconception"], "sign_error")
@@ -437,12 +437,12 @@ class ToleranceTests(unittest.TestCase):
         self.assertEqual(grading.tolerance_text(0.02), "2%")
 
 
-# --- grading: the tutor's judgement --------------------------------------------
+# --- grading: the tutor's judgment --------------------------------------------
 
-class ApplyJudgementTests(unittest.TestCase):
-    def assert_error(self, code, question, objective, judgement):
+class ApplyJudgmentTests(unittest.TestCase):
+    def assert_error(self, code, question, objective, judgment):
         with self.assertRaises(EttaError) as caught:
-            grading.apply_judgement(question, objective, judgement)
+            grading.apply_judgment(question, objective, judgment)
         self.assertEqual(caught.exception.code, code)
         self.assertIn(question["id"], caught.exception.message)
         self.assertTrue(caught.exception.fix)
@@ -451,23 +451,23 @@ class ApplyJudgementTests(unittest.TestCase):
     def test_free_response_pass_mark(self):
         self.assertEqual(constants.FREE_RESPONSE_PASS, 0.7)
         for score, verdict in [(0.7, "correct"), (0.69, "incorrect"), (1, "correct"), (0, "incorrect")]:
-            final = grading.apply_judgement(free(), None, {"score": score})
+            final = grading.apply_judgment(free(), None, {"score": score})
             self.assertEqual(final["verdict"], verdict, score)
             self.assertEqual(final["score"], float(score))
             self.assertFalse(final["overridden"])
 
     def test_free_response_score_is_clamped(self):
-        self.assertEqual(grading.apply_judgement(free(), None, {"score": 1.7})["score"], 1.0)
-        low = grading.apply_judgement(free(), None, {"score": -3})
+        self.assertEqual(grading.apply_judgment(free(), None, {"score": 1.7})["score"], 1.0)
+        low = grading.apply_judgment(free(), None, {"score": -3})
         self.assertEqual((low["score"], low["verdict"]), (0.0, "incorrect"))
 
     def test_free_response_needs_a_usable_score(self):
-        for judgement in [None, {}, {"feedback": "nice"}, {"score": "0.8"}, {"score": None},
+        for judgment in [None, {}, {"feedback": "nice"}, {"score": "0.8"}, {"score": None},
                           {"score": True}, {"score": float("nan")}, {"verdict": "correct"}]:
-            self.assert_error("E_MISSING_JUDGEMENT", free(), None, judgement)
+            self.assert_error("E_MISSING_JUDGMENT", free(), None, judgment)
 
     def test_wrong_free_response_carries_pattern_and_note(self):
-        final = grading.apply_judgement(free(), None, {
+        final = grading.apply_judgment(free(), None, {
             "score": 0.4, "feedback": " Half right. ",
             "error_pattern": "confuses <b>slope</b> with `intercept`",
             "note": "  mixed up m and b\n in y = mx + b ",
@@ -479,7 +479,7 @@ class ApplyJudgementTests(unittest.TestCase):
         })
 
     def test_correct_answer_carries_no_pattern_or_note(self):
-        final = grading.apply_judgement(free(), None, {
+        final = grading.apply_judgment(free(), None, {
             "score": 0.9, "error_pattern": "sign_error", "note": "n"})
         self.assertIsNone(final["pattern"])
         self.assertIsNone(final["note"])
@@ -495,13 +495,13 @@ class ApplyJudgementTests(unittest.TestCase):
         q = self.uncertain()
         objective = grading.grade_objective(q, "2pi")
         self.assertEqual(objective["verdict"], "uncertain")
-        for judgement in [None, {}, {"score": 1.0}, {"verdict": "maybe"}, {"feedback": "ok"}]:
-            self.assert_error("E_MISSING_JUDGEMENT", q, objective, judgement)
+        for judgment in [None, {}, {"score": 1.0}, {"verdict": "maybe"}, {"feedback": "ok"}]:
+            self.assert_error("E_MISSING_JUDGMENT", q, objective, judgment)
 
     def test_uncertain_adjudicated_correct(self):
         q = self.uncertain()
         objective = grading.grade_objective(q, "2pi")
-        final = grading.apply_judgement(q, objective, {"verdict": "correct", "feedback": "Same value."})
+        final = grading.apply_judgment(q, objective, {"verdict": "correct", "feedback": "Same value."})
         self.assertEqual((final["verdict"], final["score"]), ("correct", 1.0))
         self.assertFalse(final["overridden"])       # a decision, not an override
         self.assertEqual(final["feedback"], "Same value.")
@@ -510,7 +510,7 @@ class ApplyJudgementTests(unittest.TestCase):
     def test_uncertain_adjudicated_incorrect(self):
         q = self.uncertain()
         objective = grading.grade_objective(q, "two pies")
-        final = grading.apply_judgement(q, objective, {"verdict": "incorrect",
+        final = grading.apply_judgment(q, objective, {"verdict": "incorrect",
                                                        "error_pattern": "guessing"})
         self.assertEqual((final["verdict"], final["score"]), ("incorrect", 0.0))
         self.assertEqual(final["pattern"], "guessing")
@@ -519,29 +519,29 @@ class ApplyJudgementTests(unittest.TestCase):
         q = self.uncertain()
         objective = grading.grade_objective(q, "pi2")
         self.assertEqual(objective["misconception"], "notation_slip")
-        final = grading.apply_judgement(q, objective, {"verdict": "incorrect"})
+        final = grading.apply_judgment(q, objective, {"verdict": "incorrect"})
         self.assertEqual(final["pattern"], "notation_slip")
 
     def test_uncertain_accepts_override_spelling(self):
         q = self.uncertain()
         objective = grading.grade_objective(q, "2pi")
-        final = grading.apply_judgement(q, objective, {"override": "correct",
+        final = grading.apply_judgment(q, objective, {"override": "correct",
                                                        "basis": "equivalent_answer"})
         self.assertEqual(final["verdict"], "correct")
         self.assertFalse(final["overridden"])
 
     # keyed verdicts
-    def test_no_judgement_keeps_the_keyed_verdict(self):
-        right = grading.apply_judgement(mc(), grading.grade_objective(mc(), "b"), None)
+    def test_no_judgment_keeps_the_keyed_verdict(self):
+        right = grading.apply_judgment(mc(), grading.grade_objective(mc(), "b"), None)
         self.assertEqual(right, {"verdict": "correct", "score": 1.0, "feedback": None,
                                  "pattern": None, "note": None, "overridden": False})
-        wrong = grading.apply_judgement(mc(), grading.grade_objective(mc(), "a"), None)
+        wrong = grading.apply_judgment(mc(), grading.grade_objective(mc(), "a"), None)
         self.assertEqual(wrong, {"verdict": "incorrect", "score": 0.0, "feedback": None,
                                  "pattern": "sign_error", "note": None, "overridden": False})
 
     def test_wrong_answer_pattern_and_note_from_the_tutor(self):
         objective = grading.grade_objective(mc(), "a")
-        final = grading.apply_judgement(mc(), objective, {
+        final = grading.apply_judgment(mc(), objective, {
             "error_pattern": "distributes_the_exponent", "note": "treated (a+b)^2 as a^2+b^2"})
         self.assertEqual(final["verdict"], "incorrect")
         self.assertEqual(final["pattern"], "distributes_the_exponent")   # beats the option's label
@@ -550,19 +550,19 @@ class ApplyJudgementTests(unittest.TestCase):
     def test_empty_tutor_pattern_falls_back_to_the_misconception(self):
         objective = grading.grade_objective(mc(), "a")
         for pattern in [None, "", "  ", "<>"]:
-            final = grading.apply_judgement(mc(), objective, {"error_pattern": pattern})
+            final = grading.apply_judgment(mc(), objective, {"error_pattern": pattern})
             self.assertEqual(final["pattern"], "sign_error")
 
-    def test_keyed_misconception_is_sanitised_too(self):
+    def test_keyed_misconception_is_sanitized_too(self):
         objective = grading.grade_objective(mc(), "a")
         objective["misconception"] = "<i>sign</i>\nerror"
-        final = grading.apply_judgement(mc(), objective, None)
+        final = grading.apply_judgment(mc(), objective, None)
         self.assertEqual(final["pattern"], "isign/i error")
 
     def test_override_incorrect_to_correct(self):
         for basis in ["key_error", "equivalent_answer"]:
             objective = grading.grade_objective(fib(), "7")
-            final = grading.apply_judgement(fib(), objective, {
+            final = grading.apply_judgment(fib(), objective, {
                 "override": "correct", "basis": basis, "feedback": "The key was wrong.",
                 "error_pattern": "sign_error"})
             self.assertEqual(final, {"verdict": "correct", "score": 1.0,
@@ -571,42 +571,42 @@ class ApplyJudgementTests(unittest.TestCase):
 
     def test_override_needs_a_valid_basis(self):
         objective = grading.grade_objective(fib(), "7")
-        for judgement in [{"override": "correct"}, {"override": "correct", "basis": "regrade"},
+        for judgment in [{"override": "correct"}, {"override": "correct", "basis": "regrade"},
                           {"override": "correct", "basis": "felt generous"}, {"override": True},
                           {"override": "yes", "basis": "key_error"}]:
-            self.assert_error("E_BAD_JUDGEMENT", fib(), objective, judgement)
+            self.assert_error("E_BAD_JUDGMENT", fib(), objective, judgment)
 
     def test_verdict_alone_cannot_flip_a_keyed_incorrect(self):
         objective = grading.grade_objective(mc(), "a")
-        self.assert_error("E_BAD_JUDGEMENT", mc(), objective, {"verdict": "correct"})
+        self.assert_error("E_BAD_JUDGMENT", mc(), objective, {"verdict": "correct"})
 
     def test_correct_cannot_be_overridden_to_incorrect(self):
         objective = grading.grade_objective(mc(), "b")
-        self.assert_error("E_BAD_JUDGEMENT", mc(), objective, {"override": "incorrect"})
-        self.assert_error("E_BAD_JUDGEMENT", mc(), objective,
+        self.assert_error("E_BAD_JUDGMENT", mc(), objective, {"override": "incorrect"})
+        self.assert_error("E_BAD_JUDGMENT", mc(), objective,
                           {"override": "incorrect", "basis": "key_error"})
-        self.assert_error("E_BAD_JUDGEMENT", mc(), objective, {"verdict": "incorrect"})
+        self.assert_error("E_BAD_JUDGMENT", mc(), objective, {"verdict": "incorrect"})
         objective = grading.grade_objective(fib(), "0.5")
-        self.assert_error("E_BAD_JUDGEMENT", fib(), objective, {"override": "incorrect"})
+        self.assert_error("E_BAD_JUDGMENT", fib(), objective, {"override": "incorrect"})
 
-    def test_harmless_judgements_on_keyed_items(self):
+    def test_harmless_judgments_on_keyed_items(self):
         right = grading.grade_objective(mc(), "b")
-        final = grading.apply_judgement(mc(), right, {"override": "correct", "basis": "key_error",
+        final = grading.apply_judgment(mc(), right, {"override": "correct", "basis": "key_error",
                                                       "feedback": "Yes."})
         self.assertEqual((final["verdict"], final["overridden"], final["feedback"]),
                          ("correct", False, "Yes."))
         wrong = grading.grade_objective(mc(), "a")
-        final = grading.apply_judgement(mc(), wrong, {"override": "incorrect"})
+        final = grading.apply_judgment(mc(), wrong, {"override": "incorrect"})
         self.assertEqual((final["verdict"], final["overridden"]), ("incorrect", False))
 
-    def test_judgement_problem_reports_without_raising(self):
-        self.assertIsNone(grading.judgement_problem(mc(), grading.grade_objective(mc(), "a"), None))
-        self.assertIsNone(grading.judgement_problem(free(), None, {"score": 0.5}))
-        self.assertIn("q3", grading.judgement_problem(free(), None, None))
+    def test_judgment_problem_reports_without_raising(self):
+        self.assertIsNone(grading.judgment_problem(mc(), grading.grade_objective(mc(), "a"), None))
+        self.assertIsNone(grading.judgment_problem(free(), None, {"score": 0.5}))
+        self.assertIn("q3", grading.judgment_problem(free(), None, None))
         q = self.uncertain()
         objective = grading.grade_objective(q, "2pi")
-        self.assertIn("q2", grading.judgement_problem(q, objective, {}))
-        self.assertIsNone(grading.judgement_problem(q, objective, {"verdict": "incorrect"}))
+        self.assertIn("q2", grading.judgment_problem(q, objective, {}))
+        self.assertIsNone(grading.judgment_problem(q, objective, {"verdict": "incorrect"}))
 
 
 if __name__ == "__main__":

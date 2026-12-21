@@ -60,7 +60,7 @@ PASS, REVISE = "pass", "revise"     # a submission's status in the journal
 def listing(state, cur, today):
     """Every project with its status for this learner, in curriculum order.
 
-    status: "passed"    a recorded attempt reached the pass mark (stays passed)
+    status: "passed"    a recorded attempt reached the passing score (stays passed)
             "submitted" recorded, not passed yet
             "available" every required concept is completed
             "locked"    otherwise
@@ -265,7 +265,7 @@ def _feedback_text(cur, project, result, date, attempt, passed):
     verdict = "Passed" if passed else "Not passed yet"
     lines = ["# Feedback: %s" % project["title"], "",
              "%s · attempt %d" % (date, attempt), "",
-             "**Score: %d out of 100 - %s** (pass mark %d)" % (result["score"], verdict, C.PROJECT_PASS_SCORE),
+             "**Score: %d out of 100 - %s** (passing score %d)" % (result["score"], verdict, C.PROJECT_PASS_SCORE),
              "", "## Summary", "", result["summary"], ""]
     for heading, items in (("Strengths", result["strengths"]), ("To improve", result["improvements"])):
         if items:

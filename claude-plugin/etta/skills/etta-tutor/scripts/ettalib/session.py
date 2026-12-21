@@ -488,7 +488,7 @@ def quiz_passed(entry):
 def push_recent(row, entry):
     """Put a quiz's `recent` entry on the row, newest first, keeping RECENT_QUIZZES_KEPT. The
     quiz flow builds the entry ({"date", "kind", "percent", "quiz_id", "passed"}; "passed"
-    is the pass mark's verdict, which a mixed sheet's share may give with one slip) and the
+    is the passing score's verdict, which a mixed sheet's share may give with one slip) and the
     simulation builds a shorter one; both call this.
 
     The weekly new-topic rule reads the quizzes as they stood at the start of the
@@ -1442,7 +1442,7 @@ def _review_item(view, cid, kind_minutes):
     else:
         refresh = kind == "refresh"
         if refresh:
-            why += "; last quiz was under the pass mark"
+            why += "; last quiz was under the passing score"
         item = _item(view.cur, cid, "review", minutes, why)
         item["refresh"] = refresh
     return item
@@ -1505,7 +1505,7 @@ def pace(state, cur):
         listed = parts[0] if len(parts) == 1 else "%s, then %s" % (_names_of(parts[:-1]), parts[-1])
         first = "The %s route to %s is %d concepts: %s" % (
             "direct" if route == "direct" else "full", names(target), len(included), listed)
-        first += "; the rest of the course comes afterwards." if len(included) < len(cur.ids()) else "."
+        first += "; the rest of the course comes afterward." if len(included) < len(cur.ids()) else "."
     return {"route": route, "target": target, "to_target": len(included), "by_subject": by_subject,
             "say": first + " " + _simulated_pace_text(settings, whole_course=target is None)}
 
@@ -1726,7 +1726,7 @@ def _pending_item(pending, cur, known):
         return None
     if cid is not None and not title:
         title = _title(cur, cid)
-    answered = (pending.get("phase") == "awaiting_judgement"
+    answered = (pending.get("phase") == "awaiting_judgment"
                 or pending.get("answers") is not None)
     if answered:
         step, reason = "grade_quiz", "the answers to the quiz are in; it still needs grading"
@@ -1755,8 +1755,8 @@ def _when(day_text, today):
 
 
 def _day_text(day, today=None):
-    """"Saturday 19 December", with the year when it is not the year of `today`."""
-    text = "%s %d %s" % (WEEKDAY_NAMES[day.weekday()], day.day, MONTH_NAMES[day.month - 1])
+    """"Saturday, December 19", with the year when it is not the year of `today`."""
+    text = "%s, %s %d" % (WEEKDAY_NAMES[day.weekday()], MONTH_NAMES[day.month - 1], day.day)
     if today is not None and day.year != today.year:
-        text += " %d" % day.year
+        text += ", %d" % day.year
     return text

@@ -18,7 +18,7 @@ from test_flows_core_support import (HomeCase, NOW, TODAY, days_from_today, ids,
                                      seeded, small_placement, write_curriculum)
 
 from ettalib import constants as C
-from test_quizflow_support import answers_for, choice_quiz, judgements_for
+from test_quizflow_support import answers_for, choice_quiz, judgments_for
 
 from ettalib import brief, placement, quizflow, session, store
 from ettalib.errors import EttaError
@@ -386,7 +386,7 @@ class SkipAfterATestoutTests(HomeCase):
         quiz = choice_quiz("Capstone", C.QUIZ_KINDS["testout"][0], 2)
         quizflow.new(self.home, state, self.cur, "alg_012", "testout", quiz, NOW)
         quizflow.submit(self.home, state, self.cur, answers_for(quiz), NOW)
-        return quizflow.record(self.home, state, self.cur, judgements_for(quiz), None, NOW)
+        return quizflow.record(self.home, state, self.cur, judgments_for(quiz), None, NOW)
 
     def test_a_passed_capstone_testout_before_placement_opens_the_plan(self):
         state = self.new_state(placed=False)
@@ -396,7 +396,7 @@ class SkipAfterATestoutTests(HomeCase):
         plan = session.build(state, self.cur, TODAY)
         self.assertEqual(plan["mode"], "normal")
         self.assertTrue(plan["queue"])
-        # the placement quiz can still be taken afterwards, and only adds to what is placed
+        # the placement quiz can still be taken afterward, and only adds to what is placed
         self.assertFalse(placement.placed(state))
         out = placement.apply_result(self.home, state, self.cur, results_for(4, True, True),
                                      NOW + timedelta(days=1))

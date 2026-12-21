@@ -327,7 +327,7 @@ class WholeLoad(LoadCase):
         syncload.apply(phone, link=self.new_link())
         self.assertEqual(carried(phone), carried(self.computer))
 
-    def test_a_load_can_be_cancelled_and_its_step_printed_again(self):
+    def test_a_load_can_be_canceled_and_its_step_printed_again(self):
         phone = self.phone()
         out = syncload.start(phone, slug=SLUG, rec=self.rec, created_at=self.created_at)
         self.assertTrue(syncload.in_progress(phone))
@@ -711,7 +711,7 @@ class Damage(LoadCase):
         self.assertEqual(out["core"], syncload.CORE_KEPT)
         self.assertEqual(out["core_date"], "2026-12-21")
         self.assertEqual(out["failed"], [], "the core is never loaded without")
-        self.assertIn("the copy kept from 21 December 2026", out["say"])
+        self.assertIn("the copy kept from December 21, 2026", out["say"])
         self.assert_plain(out["say"])
         applied = syncload.apply(phone, link=self.new_link())
         self.assertEqual(applied["backups"], ["backups/state-2026-12-21.json"])

@@ -292,7 +292,7 @@ def _learner(state, cur, cid, row, info, band, today, last, purpose, records, te
 
 
 def _dated(entry):
-    """A copy of a dated entry with its day of the week ("Tuesday 5 January") beside its date."""
+    """A copy of a dated entry with its day of the week ("Tuesday, January 5") beside its date."""
     out = {"date": entry.get("date"), "day": _day(entry.get("date"))}
     out.update((key, value) for key, value in entry.items() if key not in out)
     return out
@@ -300,7 +300,7 @@ def _dated(entry):
 
 def _placed_by(records, cur, row):
     """How a placed concept came to be placed, in words: "placement", "the Trigonometry Capstone
-    test-out on 4 January" (when `seeded_by` holds the test-out's quiz id), "a test-out", or
+    test-out on January 4" (when `seeded_by` holds the test-out's quiz id), "a test-out", or
     "placement or a test-out" when the row does not say."""
     source = row.get("seeded_by")
     if not source or not isinstance(source, str):
@@ -871,7 +871,7 @@ def _check_notes(row, target):
     total = C.QUIZ_KINDS["check"][0]
     needed = _correct_needed(total)
     after = (" before %s" % target["title"]) if target else ""
-    return ["A measurement, not a lesson: ask the questions without teaching first; teach afterwards "
+    return ["A measurement, not a lesson: ask the questions without teaching first; teach afterward "
             "from what they show.",
             "%d of %d or better keeps it placed; fewer means it is learned properly%s." % (needed, total, after)]
 
@@ -976,12 +976,12 @@ def _date_of(quiz_id):
 
 
 def _day(value, weekday=True):
-    """"Tuesday 5 January" for "YYYY-MM-DD" ("5 January" without the weekday); None when it is not a date."""
+    """"Tuesday, January 5" for "YYYY-MM-DD" ("January 5" without the weekday); None when it is not a date."""
     when = clock.parse_date(value)
     if when is None:
         return None
-    text = "%d %s" % (when.day, MONTHS[when.month - 1])
-    return "%s %s" % (WEEKDAYS[when.weekday()], text) if weekday else text
+    text = "%s %d" % (MONTHS[when.month - 1], when.day)
+    return "%s, %s" % (WEEKDAYS[when.weekday()], text) if weekday else text
 
 
 def _count(value):

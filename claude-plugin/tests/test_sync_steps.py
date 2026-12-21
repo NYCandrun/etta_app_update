@@ -5,7 +5,7 @@
     arguments, checked against the artifact tools' own schemas (section 5.1);
   - the retry key of each write call (section 2.5);
   - how a save is split into calls within 49 documents and 900 KiB, or a smaller limit
-    learnt from a refusal, down to one document a call (sections 2.5 and 10);
+    learned from a refusal, down to one document a call (sections 2.5 and 10);
   - what a refusal's first line means (section 5.1);
   - the files a read saves, and removing them once used (section 5.3);
   - and all of it carried out on the stand-in store of tests/sync_fake_store.py.
@@ -43,7 +43,7 @@ HEAD = syncids.head_path(REC)                  # etta/abcdefghij/p/head
 ENTRY = syncids.entry_path(REC)                # etta/abcdefghij
 SHA = "a" * 64
 
-# The artifact tools' argument schemas, copied from the tools' own definitions on 21 December
+# The artifact tools' argument schemas, copied from the tools' own definitions on December 21
 # 2026 by reading them (loading the definitions), never by calling the tools. Descriptions are
 # shortened; every type, name, list of allowed values and limit is as the tools give it.
 TOOL_SCHEMAS = {
@@ -639,7 +639,7 @@ class RetryKeys(unittest.TestCase):
 
 class CallBudget(unittest.TestCase):
     """Section 2.5: the commit call holds the head and as many slices as fit within 49
-    documents and 900 KiB, or a smaller learnt limit; earlier calls hold new slots only.
+    documents and 900 KiB, or a smaller learned limit; earlier calls hold new slots only.
     Section 10: one document a call when that is all a surface takes."""
 
     def check(self, calls, documents, limit=None):
@@ -665,20 +665,20 @@ class CallBudget(unittest.TestCase):
         self.assertEqual(S.call_limit(), {"documents": 49, "bytes": 921600})
         self.assertEqual(S.call_limit(), {"documents": C.CALL_BUDGET_DOCUMENTS, "bytes": C.CALL_BUDGET_BYTES})
 
-    def test_a_learnt_limit_only_ever_lowers_the_budget(self):
+    def test_a_learned_limit_only_ever_lowers_the_budget(self):
         self.assertEqual(S.call_limit({"documents": 10}), {"documents": 10, "bytes": 921600})
         self.assertEqual(S.call_limit({"bytes": 500000}), {"documents": 49, "bytes": 500000})
         self.assertEqual(S.call_limit({"documents": 80, "bytes": 2000000}), {"documents": 49, "bytes": 921600})
         self.assertEqual(S.call_limit({"documents": 10.0}), {"documents": 10, "bytes": 921600})
 
-    def test_a_learnt_byte_limit_never_stops_one_document_going_alone(self):
+    def test_a_learned_byte_limit_never_stops_one_document_going_alone(self):
         self.assertEqual(S.call_limit({"bytes": 1000})["bytes"], C.STORE_DOCUMENT_MAX_BYTES)
 
-    def test_a_damaged_learnt_limit_is_ignored(self):
-        for learnt in ({"documents": 0}, {"documents": -3}, {"documents": "ten"}, {"documents": True},
+    def test_a_damaged_learned_limit_is_ignored(self):
+        for learned in ({"documents": 0}, {"documents": -3}, {"documents": "ten"}, {"documents": True},
                        {"bytes": None}, {"bytes": 2.5}, {"documents": float("nan")}, "ten", [], None):
-            with self.subTest(learnt=learnt):
-                self.assertEqual(S.call_limit(learnt), {"documents": 49, "bytes": 921600})
+            with self.subTest(learned=learned):
+                self.assertEqual(S.call_limit(learned), {"documents": 49, "bytes": 921600})
 
     def test_a_save_after_a_quiz_is_one_call(self):
         documents = [make_doc(slot(1), 250000, expect=3), make_doc(slot(2), 148000, expect=3),
@@ -722,7 +722,7 @@ class CallBudget(unittest.TestCase):
         self.assertEqual(len(calls[-1]), 5)            # four slots beside the head: 900,000 bytes
         self.assertEqual(len(calls), 2)
 
-    def test_a_smaller_learnt_limit_is_kept_to(self):
+    def test_a_smaller_learned_limit_is_kept_to(self):
         documents = [make_doc(slot(n), 30000) for n in range(40)] + [make_doc(HEAD, 35000, expect=3)]
         for limit in ({"documents": 10}, {"bytes": 300000}, {"documents": 3, "bytes": 270000}):
             with self.subTest(limit=limit):
@@ -798,7 +798,7 @@ class CallBudget(unittest.TestCase):
                                 or S.call_bytes(commit_group) > budget["bytes"] or budget["documents"] == 1)
 
 
-class LimitsLearntFromRefusals(unittest.TestCase):
+class LimitsLearnedFromRefusals(unittest.TestCase):
     """Section 10: a surface that refuses a call for its size teaches a smaller limit, kept in
     link.json and used from then on, down to one document a call."""
 
@@ -833,7 +833,7 @@ class LimitsLearntFromRefusals(unittest.TestCase):
         self.assertIsNone(S.learn_limit(S.TOO_LARGE, 1, 250000))
         self.assertIsNone(S.learn_limit(S.TOO_MANY_DOCUMENTS, 1, 250000))
 
-    def test_the_current_learnt_limit_is_never_raised(self):
+    def test_the_current_learned_limit_is_never_raised(self):
         limit = S.learn_limit(S.TOO_MANY_DOCUMENTS, 8, 100000, current={"documents": 8, "bytes": 300000})
         self.assertEqual(limit, {"documents": 4, "bytes": 300000})
 
@@ -878,16 +878,16 @@ class LimitsLearntFromRefusals(unittest.TestCase):
                     break
                 call = refused[0]
                 kind = S.TOO_MANY_DOCUMENTS if len(call) > true_documents else S.TOO_LARGE
-                learnt = S.learn_limit(kind, len(call), S.call_bytes(call), limit)
-                if learnt is None:
+                learned = S.learn_limit(kind, len(call), S.call_bytes(call), limit)
+                if learned is None:
                     # Only a lone document the surface cannot take ends the search.
                     self.assertEqual(len(call), 1)
                     self.assertGreater(S.call_bytes(call), true_bytes)
                     break
                 before = S.call_limit(limit)
-                self.assertTrue(learnt["documents"] <= before["documents"] and learnt["bytes"] <= before["bytes"])
-                self.assertTrue(learnt["documents"] < len(call) or learnt["bytes"] < S.call_bytes(call))
-                limit = learnt
+                self.assertTrue(learned["documents"] <= before["documents"] and learned["bytes"] <= before["bytes"])
+                self.assertTrue(learned["documents"] < len(call) or learned["bytes"] < S.call_bytes(call))
+                limit = learned
 
 
 # --- refusals ------------------------------------------------------------------------------------------

@@ -508,7 +508,7 @@
           "learning_objectives": [
             "Check that f(x, y) is a joint probability density and compute probabilities P((X, Y) ∈ D) as double integrals over the region D",
             "Find marginal densities and expected values from a joint density, and test independence by checking whether f(x, y) = f_X(x) f_Y(y)",
-            "Evaluate ∫ e^(−x²) dx = √π by squaring it into a double integral in polar coordinates, and use it to normalise the one- and two-dimensional Gaussian densities"
+            "Evaluate ∫ e^(−x²) dx = √π by squaring it into a double integral in polar coordinates, and use it to normalize the one- and two-dimensional Gaussian densities"
           ],
           "error_patterns": [
             "integrates_over_the_whole_rectangle_instead_of_the_event_region",
@@ -962,7 +962,7 @@
       "learning_objectives": [
         "Compute the divergence and curl of given vector fields",
         "Verify the Divergence Theorem and Stokes' theorem by evaluating both sides, including Stokes' theorem on two different surfaces with the same boundary",
-        "Explain why the field r/|r|³ has flux 4π through every sphere centred at the origin although its divergence is zero away from the origin"
+        "Explain why the field r/|r|³ has flux 4π through every sphere centered at the origin although its divergence is zero away from the origin"
       ]
     },
     {

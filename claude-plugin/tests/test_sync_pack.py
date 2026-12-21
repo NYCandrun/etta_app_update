@@ -11,7 +11,7 @@
     which cores are kept, and which stray documents may be adopted;
   - the zlib fallback where Python has no lzma.
 
-The store itself is modelled here by a dictionary of documents and versions (ModelStore), so
+The store itself is modeled here by a dictionary of documents and versions (ModelStore), so
 these tests depend on nothing but the pack format.
 """
 
@@ -398,7 +398,7 @@ class Slices(TempFolder):
         self.assertEqual(sorted((item["path"], item["data"], item["mtime_ns"]) for item in part["files"]),
                          sorted((item["path"], item["data"], str(item["mtime_ns"])) for item in files))
 
-    def test_no_slice_is_larger_than_a_smaller_call_learnt_from_a_refusal(self):
+    def test_no_slice_is_larger_than_a_smaller_call_learned_from_a_refusal(self):
         stream = self.big_stream(500000)
         result = plan(None, 0, {stream["key"]: stream}, random.Random(3), call_bytes=100000, call_documents=3)
         self.assertTrue(all(item["bytes"] <= 100000 for item in result["slots"]))
@@ -741,7 +741,7 @@ class Unpacking(TempFolder):
         self.assertEqual(sorted(done["failed"]), ["log-2026-12-3"])
         self.assertEqual(sorted(folder_files(dest)), ["PROGRESS.md", "dashboard.html", "etta.json", "state.json"])
         message = done["failed"]["log-2026-12-3"].message
-        self.assertIn("the history of the week of 15 December 2026", message)
+        self.assertIn("the history of the week of December 15, 2026", message)
 
     def test_only_the_keys_asked_for_are_unpacked(self):
         result = syncpack.unpack_record(self.head, self.docs, keys=["views"])
@@ -1237,9 +1237,9 @@ class PlainWords(unittest.TestCase):
     def test_every_kind_of_part_is_described_in_plain_words(self):
         expected = {
             "core": "the learner's plan and progress",
-            "log-2026-12-3": "the history of the week of 15 December 2026",
-            "quiz-2026-12-3": "the quiz records from the week of 15 December 2026",
-            "report-2028-02-5": "the quiz reports and quiz figures from the week of 29 February 2028",
+            "log-2026-12-3": "the history of the week of December 15, 2026",
+            "quiz-2026-12-3": "the quiz records from the week of December 15, 2026",
+            "report-2028-02-5": "the quiz reports and quiz figures from the week of February 29, 2028",
             "lessons-algebra": "the lesson notes for algebra",
             "project-alg_proj_01": "the files of the project alg_proj_01",
             "charts": "the charts the learner drew",
@@ -1258,7 +1258,7 @@ class PlainWords(unittest.TestCase):
         error = syncpack.Damaged("quiz-2026-12-3", "slice 2 of 3 is missing", "quiz-2026-12-3_abcdef1234")
         self.assertEqual(error.code, "E_SYNC_DAMAGED")
         self.assertEqual(error.message, "The part of the shared record holding the quiz records from the week of "
-                                        "15 December 2026 failed its check: slice 2 of 3 is missing.")
+                                        "December 15, 2026 failed its check: slice 2 of 3 is missing.")
         self.assertIn("sync next", error.fix)
         self.assertEqual(error.to_dict()["code"], "E_SYNC_DAMAGED")
         for made in (syncpack.newer_format(2), syncpack.wrong_record("another learner"),

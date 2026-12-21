@@ -173,12 +173,12 @@ class ErrorCodes(unittest.TestCase):
     def test_codes_the_tutor_must_act_on_are_in_the_table(self):
         # The codes whose right response is not obvious from the fix alone, including those
         # added after review (E_BUSY, E_ANSWERS_IN, E_TESTOUT_LIMIT, E_TESTOUT_TOO_FAR,
-        # E_PENDING_CORRUPT, E_BAD_JUDGEMENT, E_STATE_UNRECOVERABLE, E_UNKNOWN_QUIZ), and the
+        # E_PENDING_CORRUPT, E_BAD_JUDGMENT, E_STATE_UNRECOVERABLE, E_UNKNOWN_QUIZ), and the
         # three shared record codes whose response is to stop or to read alone
         # (E_SYNC_WRONG_RECORD, E_SYNC_NEWER_FORMAT, E_SYNC_TOO_LARGE).
         table = read(os.path.join(SKILL_DIR, "SKILL.md")).split("## When things go wrong", 1)[1]
         for code in ("E_BUSY", "E_ANSWERS_IN", "E_TESTOUT_LIMIT", "E_TESTOUT_TOO_FAR", "E_PENDING_CORRUPT",
-                     "E_BAD_JUDGEMENT", "E_STATE_UNRECOVERABLE", "E_UNKNOWN_QUIZ",
+                     "E_BAD_JUDGMENT", "E_STATE_UNRECOVERABLE", "E_UNKNOWN_QUIZ",
                      "E_STALE_QUIZ", "E_USAGE", "E_LOCKED", "E_QUIZ_PENDING", "E_INTERNAL",
                      "E_SYNC_WRONG_RECORD", "E_SYNC_NEWER_FORMAT", "E_SYNC_TOO_LARGE"):
             self.assertIn(code, self.ENGINE_CODES)

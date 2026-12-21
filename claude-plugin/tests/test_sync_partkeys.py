@@ -30,7 +30,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import dashboard, partkeys, projects, store, syncids  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-QUIZ_ID = "q-20261220-153000-alg_026"     # a quiz id as the engine makes it (20 December: week 3)
+QUIZ_ID = "q-20261220-153000-alg_026"     # a quiz id as the engine makes it (December 20: week 3)
 
 
 def key(path):
@@ -83,7 +83,7 @@ class EveryRowOfTheTable(unittest.TestCase):
 
     def test_named_charts_are_the_other_svg_files_in_charts(self):
         self.assertKeys("charts", ["charts/lesson-1.svg", "charts/chart-1a2b3c4d.svg", "charts/slope.svg",
-                                   "charts/q-20261399-x.svg"])     # no 99 December: not a quiz figure
+                                   "charts/q-20261399-x.svg"])     # no December 99: not a quiz figure
 
     def test_project_files_go_by_project_at_any_depth(self):
         self.assertKeys("project-alg_proj_01", ["projects/alg_proj_01/BRIEF.md",
@@ -103,7 +103,7 @@ class EveryRowOfTheTable(unittest.TestCase):
             "projects/readme.md",                         # not inside a project
             "charts/photo.png", "charts/sub/figure.svg",  # not an .svg directly in charts/
             "history/README.md", "history/2026-12/notes.txt",
-            "history/2026-12/2026-02-30.jsonl",           # no 30 February
+            "history/2026-12/2026-02-30.jsonl",           # no February 30
             "history/december/2026-12-01.jsonl",          # not a month folder
             "history/2026-13/2026-12-01.jsonl",           # no thirteenth month
             "history/2026-12/extra/2026-12-01.jsonl",     # one level too deep
@@ -208,7 +208,7 @@ class Keys(unittest.TestCase):
                      "report-26-12-1", "lessons-", "lessons-a/b", "lessons-..", "project-.etta-x",
                      "project-__pycache__", "lessons-alge\u0300bre", "backups", "lessons-a\x00", None, 3]:
             self.assertFalse(partkeys.is_key(text), repr(text))
-        self.assertTrue(partkeys.is_key("quiz-2028-02-5"))           # 29 February 2028 exists
+        self.assertTrue(partkeys.is_key("quiz-2028-02-5"))           # February 29, 2028 exists
 
     def test_belongs_to_checks_a_path_against_its_part(self):
         self.assertTrue(partkeys.belongs_to("state.json", "core"))

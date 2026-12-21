@@ -8,7 +8,7 @@ Ask just that, in plain words, before creating anything: a learner with a record
 
 - **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`. That finds a record even when its `etta.json` marker went missing. Never `init` over an existing record.
 - **A shared record** (a page called "Etta learner record" in their Claude account, or its link): load it as `sync.md` says, rather than creating anything.
-- **An export file** (`etta-export-<date>.zip`, or a `.json` file from an earlier version of Etta): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterwards.
+- **An export file** (`etta-export-<date>.zip`, or a `.json` file from an earlier version of Etta): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterward.
 
 ## 2. Where the record will live
 
@@ -21,7 +21,7 @@ Never create the home in the sandbox's home folder, the skill's folder, or a tem
 
 ## 3. Welcome and four questions
 
-Introduce Etta in two or three sentences: a course from algebra to astrophysics, a concept at a time, with short quizzes and spaced reviews, and progress saved in a folder on their device. The first reply is that welcome and the questions, nothing else: the placement check, pace and anything the course does not cover come later. For a school-exam goal (GCSE, A level), set up first, then say in one positive sentence what the course covers for it, and that exam-board topics such as statistics are for school. Then ask, in one message:
+Introduce Etta in two or three sentences: a course from algebra to astrophysics, a concept at a time, with short quizzes and spaced reviews, and progress saved in a folder on their device. The first reply is that welcome and the questions, nothing else: the placement check, pace and anything the course does not cover come later. For a school-exam goal (the SAT, an AP exam), set up first, then say in one positive sentence what the course covers for it, and that exam-board topics such as statistics are for school. Then ask, in one message:
 
 1. **What they are aiming for.** Offer these, and accept anything in their own words:
    - solid foundations (algebra, trigonometry, precalculus)
@@ -30,7 +30,7 @@ Introduce Etta in two or three sentences: a course from algebra to astrophysics,
    - curiosity, no fixed destination
 2. **How much time on a study day**: 15, 30, 45 or 60 minutes, and **how many days a week** they expect to study (4 if they are unsure). Suggest 30 for foundations, 45 for calculus, 60 for physics, 15 for curiosity; both can be changed any time.
 3. **What they do or enjoy** (optional). This is what lets analogies land later.
-4. **The route** (only when they named a target): the whole curriculum in order (the default), or the direct route, which takes from each earlier subject only what the target builds on, in course order, then the target, with everything else afterwards. The target is one subject: when they name two in order (mechanics, then electromagnetism), target the first, and `set target` to the next when it is done. Describe the route only from the `pace` in the `init` or `set` reply.
+4. **The route** (only when they named a target): the whole curriculum in order (the default), or the direct route, which takes from each earlier subject only what the target builds on, in course order, then the target, with everything else afterward. The target is one subject: when they name two in order (mechanics, then electromagnetism), target the first, and `set target` to the next when it is done. Describe the route only from the `pace` in the `init` or `set` reply.
 
 Then advise, in these words or close to them: "If you can, study more days rather than longer. If four days a week is what fits, make it at least 30 minutes: a new topic takes about 20 minutes and reviews come first, so a shorter sitting often has room only for reviews." If they still choose 15 minutes, accept it and add one sentence: it works best on most days of the week.
 
@@ -49,7 +49,7 @@ ETTA init --home <folder>/Etta --goal-minutes 30 --tz Europe/London --profile-fi
 `profile.json`: `{"name": "Sam", "goal": "physics", "target": "astrophysics", "interests": ["cycling", "works as a nurse"]}`. The goal may be up to 240 characters, the name and each interest 120; longer is refused, so put any deadline first.
 
 - `target` is a subject id (`algebra`, `trigonometry`, `precalculus`, `single_variable_calculus`, `multivariable_calculus`, `linear_algebra`, `differential_equations`, `classical_mechanics`, `electromagnetism`, `thermodynamics`, `quantum_mechanics`, `astrophysics`) or `null`. Map the goal: foundations to `precalculus`, calculus to `single_variable_calculus`, physics to `astrophysics`, curiosity to `null`.
-- With no IANA zone name, or when `init` replies that this machine has no time-zone data, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300); daylight saving is then not followed, so the offset may need changing in spring and autumn (`set utc_offset_minutes <n>`). Pass `--days-per-week N` from question 2 (default 4); the plan and the week streak use it.
+- With no IANA zone name, or when `init` replies that this machine has no time-zone data, pass `--utc-offset <minutes east of UTC>` instead (New York in winter is -300); daylight saving is then not followed, so the offset may need changing in spring and fall (`set utc_offset_minutes <n>`). Pass `--days-per-week N` from question 2 (default 4); the plan and the week streak use it.
 - `name` is optional; ask only if it comes up naturally.
 - Then, as a separate call, if they chose the direct route: `ETTA set route direct`.
 
@@ -74,7 +74,7 @@ A topic no probe tests (complex numbers, mathematical induction, for example) is
 
 **Starting above algebra** (a returning student, an engineer brushing up on physics): test out of whole subjects through their capstones. `ETTA search capstone --domain <subject>` gives the capstone's id; `ETTA brief <id> --for testout` gives a ten-question plan spread across the subject's modules, and a note saying how many concepts a pass would place; tell the learner that number first. A pass places the subject and everything beneath it (`credited` says how many; explain them as in item 4 above); a fail places nothing and changes no mastery or schedule. A usual way in is to work upward subject by subject (algebra, trigonometry, precalculus, ...) until one is not passed, then start that subject, which the plan teaches in order (the learner can still say "I already know this" about a single concept). That is advice, not a rule: a later subject's capstone may be taken first, and since a pass places everything beneath it, that can be the quickest route to a goal. Before the first test-out, say roughly how many fit in this sitting (each takes about 15 to 20 minutes) and when the first lesson comes. Keep step 7's aim: once about 20 minutes remain, offer the choice between another test-out and the first lesson, and carry the test-outs on next time. A passed test-out finishes setting up, so `session` then plans from it. If the first test-out is not passed, offer the placement check or `placement skip`, and tell the learner which you are doing. Thermodynamics' quantum-statistics topics rest on quantum mechanics, a later subject, so its capstone test-out lists them under `plan.leave_out`: ask nothing about them; a pass credits the rest of thermodynamics, and those topics and the capstone are taught after quantum mechanics ("Kinds" in `quizzes.md`).
 
-## 6. Typing maths answers (say this once, before the first quiz, when the status payload has `first_quiz`)
+## 6. Typing math answers (say this once, before the first quiz, when the status payload has `first_quiz`)
 
 Put this in the learner's everyday words.
 
@@ -86,8 +86,8 @@ Put this in the learner's everyday words.
 
 ## 7. First lesson
 
-Run `ETTA status` (or use `start` from placement) and begin straight away; if the plan starts with a `check`, do that first (see `quizzes.md`). First lessons after placement are often marked `warm_start` in the brief: pitch them one band up (`teaching.md`). The first sitting should end with one concept learned and quizzed; that is what makes a second sitting likely.
+Run `ETTA status` (or use `start` from placement) and begin right away; if the plan starts with a `check`, do that first (see `quizzes.md`). First lessons after placement are often marked `warm_start` in the brief: pitch them one band up (`teaching.md`). The first sitting should end with one concept learned and quizzed; that is what makes a second sitting likely.
 
 Early in the first lesson, tell the learner once that they can say "I don't get it" at any point and you will explain it a different way each time (the explanation ladder in `teaching.md`), and that a specific question gets a direct answer.
 
-Early in the first lesson, write one short formula and ask if it looks right. If the learner sees raw dollar signs and backslashes, run `ETTA set math_style plain` and write maths in plain text from then on.
+Early in the first lesson, write one short formula and ask if it looks right. If the learner sees raw dollar signs and backslashes, run `ETTA set math_style plain` and write math in plain text from then on.

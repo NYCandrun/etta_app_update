@@ -196,7 +196,7 @@ _DATED = re.compile(r"(log|quiz|report)-(\d{4})-(\d{2})-([1-5])")
 
 def describe_key(key):
     """What a part holds, in plain words, for messages: "the quiz records from the week of
-    15 December 2026"."""
+    December 15, 2026"."""
     if key == HEAD:
         return "the head of the record"
     if key == partkeys.CORE:
@@ -204,8 +204,8 @@ def describe_key(key):
     match = _DATED.fullmatch(key) if isinstance(key, str) else None
     if match:
         kind, year, month, week = match.group(1), int(match.group(2)), int(match.group(3)), int(match.group(4))
-        when = "the week of %d %s %d" % ((week - 1) * 7 + 1, _MONTHS[month - 1] if 1 <= month <= 12 else month,
-                                         year)
+        when = "the week of %s %d, %d" % (_MONTHS[month - 1] if 1 <= month <= 12 else month,
+                                           (week - 1) * 7 + 1, year)
         if kind == partkeys.LOG:
             return "the history of " + when
         if kind == partkeys.QUIZ:
@@ -267,12 +267,12 @@ def _whole(value):
     return None
 
 
-def _normalised(value):
+def _normalized(value):
     """A copy with every whole double made an integer, as the store's numbers come back."""
     if isinstance(value, dict):
-        return {name: _normalised(item) for name, item in value.items()}
+        return {name: _normalized(item) for name, item in value.items()}
     if isinstance(value, list):
-        return [_normalised(item) for item in value]
+        return [_normalized(item) for item in value]
     if isinstance(value, float):
         whole = _whole(value)
         return value if whole is None else whole
@@ -476,7 +476,7 @@ def read_head(data, rec=None, created_at=None):
         raise Damaged(HEAD, "it holds a value no head holds (%s)" % exc)
     if data.get("checksum") != expected:
         raise Damaged(HEAD, "its checksum does not match its contents")
-    head = _normalised(data)
+    head = _normalized(data)
     if not syncids.is_record_id(head.get("rec")):
         raise Damaged(HEAD, "its record id is missing or not a record id")
     if rec is not None and head["rec"] != rec:
@@ -682,7 +682,7 @@ def unpack_part(rec, key, entry, docs):
             raise Damaged(key, "slice %d of %d (document %s) is missing" % (number, count, slot), pid)
         if not isinstance(raw_doc, dict):
             raise Damaged(key, "slice %d of %d is not a JSON object" % (number, count), pid)
-        doc = _normalised(raw_doc)
+        doc = _normalized(raw_doc)
         found = _whole(doc.get("etta"))
         if found is not None and found > C.SYNC_FORMAT:
             raise newer_format(found)
@@ -952,7 +952,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
                    before the commit call
     skip_unchanged a stream whose checksum equals the base part's is not written again
     call_documents, call_bytes   the per-call budget (CALL_BUDGET_DOCUMENTS and CALL_BUDGET_BYTES,
-                   or a smaller limit learnt from a refusal)
+                   or a smaller limit learned from a refusal)
 
     Returns {
       "plan", "gen", "rec", "base" (base_version),
@@ -995,7 +995,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
                if not (skip_unchanged and key in base_parts and base_parts[key]["sha"] == streams[key]["sha"])}
 
     # The part ids and slot documents: they do not depend on which slots they go into. A slice
-    # is never larger than one call may carry, so a call learnt to be small still takes one.
+    # is never larger than one call may carry, so a call learned to be small still takes one.
     taken = set(named_slots(base_head))
     taken.update(item[0] for item in ([] if first else base_head["free"]))
     for item in adopt:

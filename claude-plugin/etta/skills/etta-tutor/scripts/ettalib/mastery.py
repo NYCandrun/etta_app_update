@@ -134,7 +134,7 @@ def retry_transfer_needed(window, n):
 
     More transfer questions do not always help: while the window holds fewer than
     MIN_TRANSFER_ROWS of them the transfer term is the plain accuracy, so the count is
-    searched from 0 upwards rather than assumed."""
+    searched from 0 upward rather than assumed."""
     for k in range(0, n + 1):
         if at_gate(_after_right_answers(window, n, k)):
             return k

@@ -43,7 +43,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, session, store  # noqa: E402
-from test_quizflow_support import answers_for, choice_quiz, judgements_for, mc, sheet, standard_quiz  # noqa: E402
+from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz  # noqa: E402
 
 CUR = curriculum.default()
 START = datetime(2027, 1, 4, 15, 0, tzinfo=timezone.utc)      # a Monday
@@ -160,7 +160,7 @@ class Tutor:
         made = self.call(*args)
         self.case.assertEqual(made["n"], len(quiz))
         self.call("quiz", "submit", "--file", self.write(answers_for(quiz, wrong)))
-        record = ["quiz", "record", "--file", self.write(judgements_for(quiz, wrong))]
+        record = ["quiz", "record", "--file", self.write(judgments_for(quiz, wrong))]
         if felt:
             record += ["--felt", felt]
         reply = self.call(*record)
@@ -359,7 +359,7 @@ class NewLearner(Scenario):
             if fail:
                 failed = fail
                 self.assertIs(done[fail]["passed"], False)
-                self.assertIn("under the 80% pass mark", done[fail]["say"])
+                self.assertIn("under the 80% passing score", done[fail]["say"])
                 self.assertEqual(done[fail]["mastery"]["status_after"], "in_progress")
             for cid, reply in done.items():
                 if reply.get("quiz_kind") == "mixed" or "concepts" in reply:
@@ -697,7 +697,7 @@ class PartOneRecord(Scenario):
         brief = tutor.call("brief", first, "--for", "review")
         self.assertEqual([m["pattern"] for m in brief["mistakes"]], ["off_by_one"])
 
-        # And the learner carries on: both reviews, then the lesson already begun.
+        # And the learner continues: both reviews, then the lesson already begun.
         reviewed = tutor.review(first)
         self.assertIs(reviewed["passed"], True)
         self.assertEqual(tutor.row(first)["attempts"], 3)
@@ -811,7 +811,7 @@ class CurriculumUpgrade(Scenario):
         self.assertEqual(status["standing"]["total"], len(grown.ids()))
         self.assertTrue(all(cid in state["concepts"] or after[cid] != "in_progress" for cid in grown.ids()))
 
-        # The next committing command records the upgrade once, and the learner carries on:
+        # The next committing command records the upgrade once, and the learner continues:
         # the relearn of the concept not yet held, then what the new curriculum added.
         plan = tutor.call("session")
         self.assertTrue(session.status(tutor.state(), grown, started, tutor.clock.date())["review_due"])

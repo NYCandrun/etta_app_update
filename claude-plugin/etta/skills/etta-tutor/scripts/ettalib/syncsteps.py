@@ -6,7 +6,7 @@ From docs/design/SYNC.md:
 
   2.5  Calls and retry keys. The commit call holds the head (and, on a record's first save,
        its directory entry), every reused slot, and as many new slots as fit: at most 49
-       documents and 900 KiB a call, or a smaller limit learnt from a refusal. Earlier
+       documents and 900 KiB a call, or a smaller limit learned from a refusal. Earlier
        calls, only when the rest does not fit, hold new slots only. Every call carries a
        retry key: "etta_" and the first 40 hexadecimal characters of the SHA-256 of its
        paths, expected versions and file hashes, so the same key always means the same
@@ -450,22 +450,22 @@ def is_retry_key(text):
 
 # --- the call budget (sections 2.5 and 10) --------------------------------------------------------------
 
-LIMIT_DOCUMENTS = "documents"   # the fields of a per-call limit, as link.json keeps one learnt from a refusal
+LIMIT_DOCUMENTS = "documents"   # the fields of a per-call limit, as link.json keeps one learned from a refusal
 LIMIT_BYTES = "bytes"
 
 
-def call_limit(learnt=None):
+def call_limit(learned=None):
     """The limit each write call keeps to: CALL_BUDGET_DOCUMENTS and CALL_BUDGET_BYTES, or a
-    smaller limit learnt from a refusal on this surface ({"documents": n, "bytes": n}, either
-    or both, as link.json keeps it). A learnt value that is not a whole number from 1 is
+    smaller limit learned from a refusal on this surface ({"documents": n, "bytes": n}, either
+    or both, as link.json keeps it). A learned value that is not a whole number from 1 is
     ignored. The byte limit never falls below STORE_DOCUMENT_MAX_BYTES, so any document the
     store takes can always be sent on its own."""
     documents, size = C.CALL_BUDGET_DOCUMENTS, C.CALL_BUDGET_BYTES
-    if isinstance(learnt, dict):
-        wanted = _whole_number(learnt.get(LIMIT_DOCUMENTS))
+    if isinstance(learned, dict):
+        wanted = _whole_number(learned.get(LIMIT_DOCUMENTS))
         if wanted is not None and wanted >= 1:
             documents = min(documents, wanted)
-        wanted = _whole_number(learnt.get(LIMIT_BYTES))
+        wanted = _whole_number(learned.get(LIMIT_BYTES))
         if wanted is not None and wanted >= 1:
             size = min(size, max(C.STORE_DOCUMENT_MAX_BYTES, wanted))
     return {LIMIT_DOCUMENTS: documents, LIMIT_BYTES: size}
@@ -489,7 +489,7 @@ def plan_calls(documents, limit=None):
     the commit call, which holds the head.
 
     Each document is a dict with "path", "expect_version" (a whole number, or NEW) and "bytes"
-    (its size exactly as sent); the same dicts come back, grouped. `limit` is a learnt limit
+    (its size exactly as sent); the same dicts come back, grouped. `limit` is a learned limit
     as call_limit takes it.
 
     - The commit call holds the head, the directory entry etta/<record id> if the save writes
@@ -497,7 +497,7 @@ def plan_calls(documents, limit=None):
       as many new slots as fit.
     - New slots that do not fit go first, in earlier calls, packed as tightly as they go.
     - When the head, the directory entry and the reused slots do not all fit in one call
-      (a surface that takes one document a call, or a small learnt limit), every document
+      (a surface that takes one document a call, or a small learned limit), every document
       goes in a call of its own: new slots first, then reused slots, then the directory
       entry, then the head (section 10). A save stopped partway then leaves only slots no
       head names, which section 2.6 deals with.
@@ -558,7 +558,7 @@ def learn_limit(kind, sent_documents, sent_bytes, current=None, first_line=""):
     `kind` is TOO_MANY_DOCUMENTS or TOO_LARGE (from classify_refusal); `sent_documents` and
     `sent_bytes` describe the refused call; `current` is the limit it was planned with. The
     limit the refusal states ("over 10 a call", "over 600,000 bytes a call") is taken when it
-    is below what was sent; otherwise the refused call's size is halved. Every learnt limit is
+    is below what was sent; otherwise the refused call's size is halved. Every learned limit is
     below the refused call in documents or in bytes, so the same call is never planned again,
     and repeated refusals end at one document a call. A call of one document that is still
     refused has nothing smaller to try: the save cannot be made on this surface.
@@ -646,7 +646,7 @@ REFUSAL_WORDS = {
     RATE: "the store asked for a pause between calls",
     STORE_FULL: "the store that keeps the shared record is full",
     NO_ACCESS: "this surface is not allowed to use the shared record",
-    UNKNOWN: "the store refused the save for a reason Etta does not recognise",
+    UNKNOWN: "the store refused the save for a reason Etta does not recognize",
 }
 
 # Error codes a store or a tool may start its message with, and what each means.

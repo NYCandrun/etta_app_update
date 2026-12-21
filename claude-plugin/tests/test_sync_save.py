@@ -998,7 +998,7 @@ class StoppedSaves(SaveTest):
 class BoundedDocuments(SaveTest):
 
     def test_three_hundred_saves_keep_the_documents_within_the_live_slices_plus_forty(self):
-        """Saves of one and of several calls (a learnt limit of three documents a call), with
+        """Saves of one and of several calls (a learned limit of three documents a call), with
         sittings that stop, replies lost, rate refusals, and refusals of a last call that leave
         the earlier calls' slots behind as strays, which a full listing every 25 saves finds
         (a chat loads a fresh working copy, with a full listing, at each sitting)."""

@@ -2,7 +2,7 @@
   "name": "etta",
   "displayName": "Etta",
   "version": "1.0.0",
-  "description": "An adaptive maths and physics tutor that takes you from algebra to astrophysics: placement, lessons pitched to you, honestly graded quizzes, spaced reviews, projects and a progress dashboard, with your record kept in a folder on your own device.",
+  "description": "An adaptive math and physics tutor that takes you from algebra to astrophysics: placement, lessons pitched to you, honestly graded quizzes, spaced reviews, projects and a progress dashboard, with your record kept in a folder on your own device.",
   "author": { "name": "NYCandrun" },
   "repository": "https://github.com/NYCandrun/etta",
   "keywords": ["tutor", "education", "mathematics", "physics", "spaced-repetition", "adaptive-learning"]

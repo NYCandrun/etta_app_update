@@ -1,6 +1,6 @@
 Slice: AI/content layer of `/home/user/etta_app_update/src-tauri/src/` (`ai/*`, `commands_ai.rs`). Read-only; nothing modified. Memory held no notes; nothing in this report comes from memory.
 
-## What it does (behaviour a learner would notice)
+## What it does (behavior a learner would notice)
 
 - **Lesson** (streamed markdown): Hook, Core Explanation, 2+ Worked Examples, Common Pitfalls, Connection. If the learner has real recent mistakes on that concept, the lesson is silently a "reinforcement" lesson that leads with them.
 - **Explain** ("I don't get it" ladder): the UI steps through four strategies in fixed order `textbook → analogy → socratic → scaffold`, one model call per rung, with a hardcoded `userInput: "I don't understand this yet."` (`src/pages/LessonPage.tsx:14,181`). There is no free-typed question in the UI.
@@ -71,7 +71,7 @@ The mastery band is not interpolated; the raw `mastery_score` is. Concept fields
 **Chart directive** (`system_prompt.txt:156-189`): a fenced block tagged `etta-chart` holding one JSON object, in lesson and explain only.
 - Function plot: `funcs: [{expr, label?}]`, `domain?` (default `[-10,10]`), `range?`.
 - Data chart: `kind: line|scatter|bar`, `data: [{points: [[x,y]…], label?}]`, `categories?` for bar.
-- Common: `title`, `xlabel`, `ylabel`; no colours or styles.
+- Common: `title`, `xlabel`, `ylabel`; no colors or styles.
 - Expression grammar: variable `x`; operators `+ - * / ^`; functions `sin cos tan asin acos atan sinh cosh tanh exp ln log10 log2 sqrt abs floor ceil round`; constants `pi`, `e`; explicit `*`.
 - The renderer caps the body at 8 KB (`src/lib/chartSpec.ts:14`).
 - GFM tables are allowed.

@@ -145,10 +145,10 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
                 self.assertEqual(got["purpose"], purpose)
 
                 # the learner's ACTUAL mistakes, newest first, word for word, each with its day
-                self.assertEqual(got["mistakes"][0], with_day(MISTAKES[0], "Saturday 19 December"))
-                self.assertEqual(got["mistakes"][1], with_day(MISTAKES[1], "Saturday 19 December"))
+                self.assertEqual(got["mistakes"][0], with_day(MISTAKES[0], "Saturday, December 19"))
+                self.assertEqual(got["mistakes"][1], with_day(MISTAKES[1], "Saturday, December 19"))
                 self.assertEqual(got["mistakes"][2], with_day({k: v for k, v in MISTAKES[2].items() if v != ""},
-                                                              "Thursday 17 December"))
+                                                              "Thursday, December 17"))
                 self.assertEqual(list(got["mistakes"][0]), ["date", "day", "q", "a", "correct", "pattern", "note"])
                 text = compact(got).decode("utf-8")
                 self.assertIn("x = -6 +- sqrt(34)", text)
@@ -157,7 +157,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
                     # a re-teach (mastery under BAND_LOW) works from every distinct mistake kept:
                     # the older ones by their pattern alone
                     self.assertEqual(len(got["mistakes"]), len(MISTAKES))
-                    self.assertEqual(got["mistakes"][3], {"date": MISTAKES[3]["date"], "day": "Tuesday 15 December",
+                    self.assertEqual(got["mistakes"][3], {"date": MISTAKES[3]["date"], "day": "Tuesday, December 15",
                                                           "pattern": MISTAKES[3]["pattern"]})
                     self.assertNotIn("Find the vertex", text)
                 else:
@@ -210,7 +210,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
             "attempts": 3, "streak": 0, "ease": 2.1, "days_since_last": 2,
             "next_review": days_from_today(-1),
             "last_quiz": {"date": "2026-12-19", "percent": 40},
-            "recent": [with_day(RECENT[0], "Saturday 19 December"), with_day(RECENT[1], "Thursday 17 December")],
+            "recent": [with_day(RECENT[0], "Saturday, December 19"), with_day(RECENT[1], "Thursday, December 17")],
         })
 
     def test_recent_is_capped(self):
@@ -235,7 +235,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
             quiz_id, None, "mixed", "2026-12-20",
             ["correct", "correct", "incorrect", "incorrect", "incorrect", "incorrect"], transfer=(2,),
             concepts=[TARGET, TARGET, TARGET, "alg_007", "alg_007", "alg_007"])
-        record["results"][2]["score"] = 0.5     # part marks below the line: still a wrong answer
+        record["results"][2]["score"] = 0.5     # partial credit below the line: still a wrong answer
         store.save_quiz_record(self.home, record)
         self.set_row(TARGET, last_quiz=quiz_id)
         got = self.build("retry")
@@ -633,7 +633,7 @@ class PlacedLearnerTests(HomeCase):
         # the first concept waiting on it, never started: alg_008 comes before alg_011
         self.assertEqual(plan["for"], {"id": "alg_008", "title": "Completing the Square"})
         self.assertEqual(plan["notes"][:2], [
-            "A measurement, not a lesson: ask the questions without teaching first; teach afterwards "
+            "A measurement, not a lesson: ask the questions without teaching first; teach afterward "
             "from what they show.",
             "5 of 6 or better keeps it placed; fewer means it is learned properly before "
             "Completing the Square."])
@@ -847,7 +847,7 @@ class LearnerSectionTests(LearnerWithHistory):
                    "quiz_id": QUIZ_ID}]
         self.set_row(TARGET, recent=recent)
         self.assertEqual(self.build("quiz")["learner"]["recent"],
-                         [{"date": "2026-12-19", "day": "Saturday 19 December", "kind": "review", "percent": 40,
+                         [{"date": "2026-12-19", "day": "Saturday, December 19", "kind": "review", "percent": 40,
                            "passed": False, "quiz_id": QUIZ_ID}])
 
     def test_an_older_blank_still_reads_as_a_mistake_to_cover(self):
@@ -858,7 +858,7 @@ class LearnerSectionTests(LearnerWithHistory):
         got = self.build("review")
         self.assertTrue(got["plan"]["refresh"])
         self.assertEqual(len(got["mistakes"]), 4)
-        self.assertEqual(got["mistakes"][3], {"date": "2026-12-15", "day": "Tuesday 15 December",
+        self.assertEqual(got["mistakes"][3], {"date": "2026-12-15", "day": "Tuesday, December 15",
                                               "q": "Find the vertex of y = x^2 + 4x + 1.", "a": "(blank)",
                                               "correct": "(-2, -3)"})
 
@@ -1055,7 +1055,7 @@ class CheckFirstTests(PlacedLearnerTests):
         row["seeded_by"] = quiz_id
         store.set_row(self.state, "alg_006", row)
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"],
-                         "the Trigonometry Capstone test-out on 4 December")
+                         "the Trigonometry Capstone test-out on December 4")
         row.pop("seeded_by")
         store.set_row(self.state, "alg_006", row)
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"], "placement or a test-out")
@@ -1118,7 +1118,7 @@ class CapstoneQuizTests(PlacedLearnerTests):
         want = {"date": "2026-12-21", "score": "7 of 10", "passed": False, "needed": "8 of 10"}
         for purpose in ("explain", "lesson", "testout"):
             self.assertEqual(self.build("trig_005", purpose)["learner"]["testout"], want, purpose)
-        self.assertIn("Last test-out on Monday 21 December: 7 of 10, 8 needed; write fresh questions.",
+        self.assertIn("Last test-out on Monday, December 21: 7 of 10, 8 needed; write fresh questions.",
                       self.build("trig_005", "testout")["plan"]["notes"])
 
 

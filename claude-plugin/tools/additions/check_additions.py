@@ -9,7 +9,7 @@ beside this script say, for every one of them, which plugin concept teaches it
 ("mapping"), and stage the concepts that had to be authored because nothing in
 the older curriculum does ("additions"). This script checks that the staged
 files are complete, well-formed and consistent with both curricula, so that a
-merge tool can apply them without further judgement:
+merge tool can apply them without further judgment:
 
   1. all twelve subjects have a staging file of the agreed shape
   2. ids: pattern, numbering, and uniqueness across additions and older ids
@@ -477,7 +477,7 @@ def check_fields(staged, older_verbs, report):
                     elif first not in older_verbs and first not in EXTRA_VERBS:
                         report.problem(where, "objective does not open with a known verb: %r" % first)
                     if objective.endswith("."):
-                        report.problem(where, "objective ends with a full stop (the older ones do not)")
+                        report.problem(where, "objective ends with a period (the older ones do not)")
                     if len(objective) > 140 and addition["kind"] != "capstone":
                         report.warn(where, "objective is %d characters; the longest older one is 130"
                                     % len(objective))

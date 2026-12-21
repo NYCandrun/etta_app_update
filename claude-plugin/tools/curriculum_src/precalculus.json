@@ -639,12 +639,12 @@
           "learning_objectives": [
             "Evaluate limits using direct substitution",
             "Resolve 0/0 indeterminate forms by factoring, rationalizing, or simplifying",
-            "Confirm an algebraically computed limit with a table of values or a graph, and explain why cancelling a common factor does not change the limit"
+            "Confirm an algebraically computed limit with a table of values or a graph, and explain why canceling a common factor does not change the limit"
           ],
           "error_patterns": [
             "declares_limit_does_not_exist_upon_getting_0_over_0_without_simplifying",
             "cancels_common_factor_but_forgets_to_resubstitute",
-            "claims_the_original_function_is_defined_at_the_point_after_cancelling",
+            "claims_the_original_function_is_defined_at_the_point_after_canceling",
             "rationalizes_wrong_part_of_expression_numerator_vs_denominator"
           ],
           "difficulty_tier": 2

@@ -24,7 +24,7 @@ when the head is given, otherwise line by line). Work is every event after it, e
 "import" event, which carries no study and so does not count as work. When neither side has
 work after the point, the lines decide: lines only in this folder make it ahead, otherwise it
 is behind. The reply sums up each side's work in plain words, with counts and dates: "4
-quizzes and a lesson from 10 to 12 December".
+quizzes and a lesson from December 10 to 12".
 
 join(home, choice) applies the outcome. The last two cases need the learner's choice:
 combine (both-have-work only), keep-shared or keep-folder.
@@ -274,7 +274,7 @@ def summary_of_work(events, words=None):
       "notes", "settings": changes of settings, "projects": project reviews, "placements",
       "other": work of any other kind (the steps of a quiz or a lesson, and the record's own
       start, are not counted apart),
-      "words": all of it in plain words, as "4 quizzes and a note from 10 to 12 December"
+      "words": all of it in plain words, as "4 quizzes and a note from December 10 to 12"
     }"""
     words = words or _Words(SOURCE_SHARED, {}, clock.now())
     counts = dict((field, 0) for field in COUNT_FIELDS)
@@ -528,7 +528,7 @@ class _Plan(object):
       dropped     the learner's files only in this folder, removed
       differ      the learner's files that differ, this folder's version kept (add)
       kept        [{"path", "reason"}] files kept where the outcome would have changed them
-      remaining   paths where the folder still differs from the other record afterwards
+      remaining   paths where the folder still differs from the other record afterward
     """
 
     def __init__(self):
@@ -1014,7 +1014,7 @@ class _Words(object):
         if first == last:
             return "on " + _day(first, with_year)
         if (first.year, first.month) == (last.year, last.month):
-            return "from %d to %s" % (first.day, _day(last, with_year))
+            return "from %s to %d%s" % (_day(first, False), last.day, ", %d" % last.year if with_year else "")
         if first.year == last.year:
             return "from %s to %s" % (_day(first, False), _day(last, with_year))
         return "from %s to %s" % (_day(first, True), _day(last, True))
@@ -1094,7 +1094,7 @@ class _Words(object):
                           "can't be carried I'll name.")
             return ("This folder and %s both have work the other lacks: this folder has %s that %s doesn't, and "
                     "%s has %s that this folder doesn't. %s Either way I'll keep a full copy of this folder "
-                    "first. Shall I go ahead?"
+                    "first. Should I go ahead?"
                     % (self.yours, folder["words"], self.other, self.other, record["words"], advice))
         if self.source == SOURCE_EXPORT:
             keep_folder = "keep this folder as it is (the export is not used)"
@@ -1206,8 +1206,8 @@ class _Words(object):
 
 
 def _day(day, with_year):
-    text = "%d %s" % (day.day, _MONTHS[day.month - 1])
-    return "%s %d" % (text, day.year) if with_year else text
+    text = "%s %d" % (_MONTHS[day.month - 1], day.day)
+    return "%s, %d" % (text, day.year) if with_year else text
 
 
 def _and(parts):
@@ -1225,7 +1225,7 @@ def _files(count):
 
 
 def _list(paths, shown=5):
-    """Paths in words, as they are (never capitalised): "a.md, b.md and 3 more"."""
+    """Paths in words, as they are (never capitalized): "a.md, b.md and 3 more"."""
     paths = list(paths)
     if len(paths) <= shown:
         return _and(paths)

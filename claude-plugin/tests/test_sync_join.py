@@ -39,7 +39,7 @@ from ettalib import lessons, partkeys, quizflow, replay, replayaside, store  # n
 from ettalib import syncids, syncjoin, syncpack, syncstate, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-from test_quizflow_support import CUR, answers_for, completed_row, judgements_for, standard_quiz  # noqa: E402
+from test_quizflow_support import CUR, answers_for, completed_row, judgments_for, standard_quiz  # noqa: E402
 
 from datetime import datetime, timezone  # noqa: E402
 
@@ -148,7 +148,7 @@ class Device(object):
         self.command(later, lambda state: quizflow.submit(self.home, state, CUR, answers_for(quiz), later))
         if record:
             last = when + timedelta(minutes=2)
-            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgements_for(quiz), None, last))
+            self.command(last, lambda state: quizflow.record(self.home, state, CUR, judgments_for(quiz), None, last))
         return out["quiz_id"]
 
     def lesson(self, when, cid, notes):
@@ -202,13 +202,13 @@ class JoinCase(unittest.TestCase):
             os.environ["ETTA_NOW"] = previous
 
     def study_on_computer(self):
-        """A lesson on alg_003 with notes and a quiz on it, then a chart: on 21 December."""
+        """A lesson on alg_003 with notes and a quiz on it, then a chart: on December 21."""
         self.computer.lesson(at(70), "alg_003", "Think of the number line as a road.")
         self.computer_quiz = self.computer.quiz(at(75), "alg_003", "C")
         self.computer.write("charts/slope-field.svg", "<svg>slope</svg>\n", at(81))
 
     def study_on_record(self):
-        """A quiz on alg_019 and a note, on the record's device: on 21 December."""
+        """A quiz on alg_019 and a note, on the record's device: on December 21."""
         self.record_quiz = self.record.quiz(at(72), "alg_019", "Q")
         self.record.note(at(80), "Prefers short sessions")
 
@@ -275,9 +275,9 @@ class CompareTest(JoinCase):
         record = out["record"]
         self.assertEqual((record["quizzes"], record["notes"], record["events"]), (1, 1, 4))
         self.assertEqual((record["first_date"], record["last_date"]), ("2026-12-21", "2026-12-21"))
-        self.assertEqual(record["words"], "a quiz and a note on 21 December")
+        self.assertEqual(record["words"], "a quiz and a note on December 21")
         self.assertEqual(out["folder"]["events"], 0)
-        self.assertEqual(out["say"], "Your shared record has a quiz and a note on 21 December that this folder "
+        self.assertEqual(out["say"], "Your shared record has a quiz and a note on December 21 that this folder "
                                      "doesn't. I'll bring this folder up to date from it, after keeping a full "
                                      "copy of this folder; files only in this folder are kept.")
 
@@ -287,7 +287,7 @@ class CompareTest(JoinCase):
         self.stage()
         out = self.compare()
         self.assertEqual(out["case"], syncjoin.FOLDER_AHEAD)
-        self.assertEqual(out["folder"]["words"], "a quiz and a lesson on 21 December")
+        self.assertEqual(out["folder"]["words"], "a quiz and a lesson on December 21")
         self.assertEqual(out["record"]["events"], 0)
         self.assertEqual(out["files_to_copy_in"], ["charts/phone-chart.svg"])
         self.assertIn("I'll save it to the shared record", out["say"])
@@ -306,13 +306,13 @@ class CompareTest(JoinCase):
         self.assertEqual([item["recommended"] for item in out["choices"]], [True, False, False])
         for item in out["choices"]:
             self.assert_plain(item["words"])
-        self.assertIn("since 21 December", out["choices"][0]["words"])
+        self.assertIn("since December 21", out["choices"][0]["words"])
         self.assertEqual(out["say"],
                          "This folder and your shared record both have work the other lacks: this folder has a "
-                         "quiz and a lesson on 21 December that the shared record doesn't, and the shared record "
-                         "has a quiz and a note on 21 December that this folder doesn't. I recommend adding this "
+                         "quiz and a lesson on December 21 that the shared record doesn't, and the shared record "
+                         "has a quiz and a note on December 21 that this folder doesn't. I recommend adding this "
                          "folder's work on top of the shared record; anything that can't be carried I'll name. Either way I'll "
-                         "keep a full copy of this folder first. Shall I go ahead?")
+                         "keep a full copy of this folder first. Should I go ahead?")
 
     def test_histories_with_no_line_in_common_are_offered_two_choices(self):
         rewrite_history(self.record.home)
@@ -336,8 +336,8 @@ class CompareTest(JoinCase):
         self.assertEqual(out["other_learner"]["name"], "Ben")
         self.assertIsNone(out["folder"])
         self.assertIn("different learner", out["say"])
-        self.assertIn("(Ada) started on 21 December 2026", out["say"])
-        self.assertIn("(Ben) on 21 December 2026", out["say"])
+        self.assertIn("(Ada) started on December 21, 2026", out["say"])
+        self.assertIn("(Ben) on December 21, 2026", out["say"])
 
     def test_an_import_does_not_count_as_work(self):
         # A folder made from an export of the record (its history and one import event) is behind
@@ -384,7 +384,7 @@ class CompareTest(JoinCase):
         self.record.note(at(2 * DAY), "Back after a weekend")
         self.stage()
         out = syncjoin.compare(self.computer.home)
-        self.assertEqual(out["record"]["words"], "a quiz and a note from 22 to 23 December")
+        self.assertEqual(out["record"]["words"], "a quiz and a note from December 22 to 23")
 
     def test_an_explicit_folder_can_stand_for_the_record(self):
         self.study_on_record()
@@ -459,7 +459,7 @@ class CompareTest(JoinCase):
                          "an import is not work, so its date does not count")
         self.assertEqual(out["words"], "2 quizzes, a quiz correction, a lesson, a lesson begun, a quiz in "
                                        "progress, a note, 2 changes of settings, a project review, a placement "
-                                       "and a change of another kind from 30 November to 2 December")
+                                       "and a change of another kind from November 30 to December 2")
         self.assertEqual(syncjoin.summary_of_work([event(1, "import", "2026-12-02")], words)["words"], "nothing")
         self.assertEqual(syncjoin.summary_of_work([event(1, "init", "2026-12-02")], words)["words"],
                          "nothing that counts as study")
@@ -467,11 +467,11 @@ class CompareTest(JoinCase):
     def test_dates_name_the_year_only_when_it_is_needed(self):
         words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)
         day = datetime(2026, 12, 30).date()
-        self.assertEqual(words.span(day, day), "on 30 December")
-        self.assertEqual(words.span(datetime(2026, 11, 3).date(), day), "from 3 November to 30 December")
-        self.assertEqual(words.span(day, datetime(2027, 1, 2).date()), "from 30 December 2026 to 2 January 2027")
+        self.assertEqual(words.span(day, day), "on December 30")
+        self.assertEqual(words.span(datetime(2026, 11, 3).date(), day), "from November 3 to December 30")
+        self.assertEqual(words.span(day, datetime(2027, 1, 2).date()), "from December 30, 2026 to January 2, 2027")
         self.assertEqual(words.span(datetime(2025, 3, 1).date(), datetime(2025, 3, 4).date()),
-                         "from 1 to 4 March 2025")
+                         "from March 1 to 4, 2025")
 
 
 # --- joining --------------------------------------------------------------------------------------
@@ -537,7 +537,7 @@ class JoinTest(JoinCase):
         self.assertIn("The file reading-list.txt was different in the shared record, so the shared record's "
                       "version is now in this folder; this folder's copy is in %s." % BEFORE_LINK, out["say"])
         self.assertTrue(out["say"].startswith("This folder is now up to date with your shared record, which had "
-                                              "a quiz and a note on 21 December."))
+                                              "a quiz and a note on December 21."))
         state = store.load(self.computer.home)
         self.assertEqual(state["seq"], self.record.last_seq())
         self.assertEqual(store.rebuild(self.computer.home)["concepts"], state["concepts"])
@@ -580,7 +580,7 @@ class JoinTest(JoinCase):
         self.assertTrue(out["unsaved"])
         self.assertIn("The file reading-list.txt was different in the shared record, and this folder's version "
                       "is kept; the shared record's version is in %s." % SHARED_BEFORE_LINK, out["say"])
-        self.assertTrue(out["say"].startswith("This folder has a quiz and a lesson on 21 December that your shared "
+        self.assertTrue(out["say"].startswith("This folder has a quiz and a lesson on December 21 that your shared "
                                               "record doesn't; it will be saved to the shared record."))
 
     def test_a_folder_ahead_with_nothing_to_take_writes_nothing(self):
@@ -610,7 +610,7 @@ class JoinTest(JoinCase):
         self.assertEqual(aside["events"]["count"], out["folder"]["events"])
         self.assertIn("charts/slope-field.svg", out["dropped"])
         self.assertIn("charts/slope-field.svg", [item["path"] for item in aside["files"]])
-        self.assertTrue(out["say"].startswith("This folder's own work (a quiz and a lesson on 21 December) is set "
+        self.assertTrue(out["say"].startswith("This folder's own work (a quiz and a lesson on December 21) is set "
                                               "aside; next it is added on top of the shared record"))
         # The replay then carries the folder's work onto the record it now holds.
         result = replay.run(self.computer.home, out["aside"], at(150), cur=CUR)
@@ -641,7 +641,7 @@ class JoinTest(JoinCase):
         self.assertEqual(snapshot(self.computer.path("backups")), backups, "the daily safety copies are kept")
         self.assertFalse(out["unsaved"])
         self.assertIn("This folder now holds the shared record; this folder's own work (a quiz and a lesson on "
-                      "21 December) is not in it.", out["say"])
+                      "December 21) is not in it.", out["say"])
         self.assertIn("taken out of it; they are in %s." % BEFORE_LINK, out["say"])
         self.assertEqual(store.load(self.computer.home)["seq"], self.record.last_seq())
 
@@ -667,7 +667,7 @@ class JoinTest(JoinCase):
         self.assertTrue(out["unsaved"])
         self.assertIn("it will replace the shared record at the next save", out["say"])
         self.assertIn("A full copy of the shared record as it was, including its own work (a quiz and a note "
-                      "on 21 December), is in %s." % SHARED_BEFORE_LINK, out["say"])
+                      "on December 21), is in %s." % SHARED_BEFORE_LINK, out["say"])
 
     def test_with_no_shared_history_the_learner_keeps_one_side(self):
         rewrite_history(self.record.home)
@@ -870,7 +870,7 @@ class ExportTest(JoinCase):
                          "only the sync folder was written")
         out = syncjoin.compare(self.computer.home, source=syncjoin.SOURCE_EXPORT)
         self.assertEqual(out["case"], syncjoin.FOLDER_BEHIND)
-        self.assertEqual(out["say"], "The export has a quiz and a note on 21 December that this folder doesn't. "
+        self.assertEqual(out["say"], "The export has a quiz and a note on December 21 that this folder doesn't. "
                                      "I'll bring this folder up to date from it, after keeping a full copy of "
                                      "this folder; files only in this folder are kept.")
         joined = syncjoin.join(self.computer.home, source=syncjoin.SOURCE_EXPORT)
