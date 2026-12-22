@@ -81,6 +81,18 @@ def section(page, heading):
     return page[start:page.index("</section>", start)]
 
 
+def assert_tables_wrapped(case, page):
+    """Every table of the page sits alone in a box that scrolls sideways by itself."""
+    opened = closed = 0
+    for match in re.finditer(r"<table\b", page):
+        opened += 1
+        case.assertTrue(page[:match.start()].endswith('<div class="tablewrap">'), page[match.start() - 60:match.end()])
+    for match in re.finditer(r"</table>", page):
+        closed += 1
+        case.assertTrue(page[match.end():].startswith("</div>"), page[match.start():match.end() + 20])
+    case.assertEqual(opened, closed)
+
+
 def svg_with_title(page, title_id):
     start = page.rindex("<svg", 0, page.index('id="%s"' % title_id))
     return page[start:page.index("</svg>", start) + len("</svg>")]
@@ -169,6 +181,16 @@ class HtmlTest(SmallCase):
             self.assertFalse(name.startswith("on"), (tag, name))
             self.assertNotIn(name, ("src", "href", "xlink:href", "srcset", "action"), (tag, name))
         self.assertEqual(check.tags.count("style"), 1)
+
+    def test_a_wide_table_scrolls_in_its_own_box_not_the_page(self):
+        """C122: the 'By subject' table made the whole page slide sideways on a phone."""
+        self.mixed_learner()
+        page = self.generate()[1]
+        assert_tables_wrapped(self, page)
+        self.assertGreaterEqual(page.count("<table>"), 2)
+        self.assertIn(".tablewrap{overflow-x:auto}", dashboard.CSS)
+        printed = dashboard.CSS[dashboard.CSS.index("@media print"):]
+        self.assertIn(".chart,.tablewrap{overflow:visible}", printed)
 
     def test_light_dark_print_and_narrow_screens(self):
         page = self.generate()[1]
@@ -1325,6 +1347,8 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.assertIn("over the last %d weeks" % dashboard.PROGRESS_WEEKS, progress)
         self.assertEqual(section(page, "Projects").count("<tr>"),
                          1 + C.SUBMISSIONS_KEPT * len(self.cur.projects()))
+        self.assertEqual(page.count("<table>"), 5, "the subjects, two of progress, the forecast, the projects")
+        assert_tables_wrapped(self, page)
         self.assertLess(len(text.splitlines()), 150)
         self.assertLess(max(len(line) for line in text.splitlines()), 1000)
 

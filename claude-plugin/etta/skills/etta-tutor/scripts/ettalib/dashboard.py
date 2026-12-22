@@ -138,6 +138,11 @@ MAP_PORT_STEP = 16          # spacing of arrow ends along a box edge
 MAP_LANE_MARGIN = 10        # room kept between a detouring arrow and a box
 MAP_ARROW = 7               # arrowhead length
 
+# Every table is written between these two, so that one too wide for a phone scrolls sideways
+# inside its own box (.tablewrap) and the page does not.
+TABLE_OPEN = '<div class="tablewrap"><table>'
+TABLE_CLOSE = "</table></div>"
+
 # Colors: one accent for every bar, meter and line (blue, checked for both themes),
 # a paler step of the same blue for the unfilled track, gray inks for text, and a
 # mid gray for the subject map's arrows. Print uses the light values on white.
@@ -208,6 +213,7 @@ border-radius:.25rem;padding:0 .375rem;white-space:nowrap}
 .map .s-locked text.name{fill:var(--ink2);font-weight:400}
 .badges{list-style:none;margin:0;padding:0;columns:2;column-gap:2rem}
 .badges li{break-inside:avoid;padding:.1875rem 0;font-size:.875rem}
+.tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.875rem;margin-top:.5rem}
 th,td{text-align:left;vertical-align:top;padding:.25rem .5rem .25rem 0;border-bottom:1px solid var(--line)}
 td.n{font-variant-numeric:tabular-nums}
@@ -231,7 +237,7 @@ footer{color:var(--ink2);font-size:.8125rem;margin-top:1.5rem}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font-size:11pt}.page{max-width:none;padding:0}
 .tile,.resume,.module,.chart,tr{break-inside:avoid}h2,h3{break-after:avoid}
-.chart{overflow:visible}.chart svg{min-width:0;max-width:100%}}
+.chart,.tablewrap{overflow:visible}.chart svg{min-width:0;max-width:100%}}
 """
 
 
@@ -1039,7 +1045,7 @@ def _html_subjects(view):
            '<div class="chart map">%s</div>' % _map_svg(view),
            '<p class="key"><span>Filled box, thick edge: completed</span><span>Solid edge: in progress</span>'
            "<span>Thin edge: available</span><span>Dashed edge: locked</span></p>",
-           "<details><summary>Show as a table</summary><table>",
+           "<details><summary>Show as a table</summary>" + TABLE_OPEN,
            '<tr><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Completed</th>'
            '<th scope="col">Builds on</th></tr>']
     for domain in domains:
@@ -1047,7 +1053,7 @@ def _html_subjects(view):
         out.append('<tr><td>%s</td><td>%s %s</td><td class="n">%s</td><td>%s</td></tr>'
                    % (_e(domain["display_name"]), mark, _e(word), _e(_completed_words(domain)),
                       _e(_builds_on(domain, view["names"]))))
-    out += ["</table></details>", "</section>"]
+    out += [TABLE_CLOSE + "</details>", "</section>"]
     return "\n".join(out)
 
 
@@ -1279,17 +1285,17 @@ def _html_progress(view):
                % (_percent(C.GATE, 1), ", over the last %d weeks" % len(weeks)
                   if len(weeks) >= PROGRESS_WEEKS else ""))
     out.append('<div class="chart trend">%s</div>' % _trend_svg(series))
-    out.append("<details><summary>Show as a table</summary><table>")
+    out.append("<details><summary>Show as a table</summary>" + TABLE_OPEN)
     out.append('<tr><th scope="col">Week of</th><th scope="col">Completed</th>'
                '<th scope="col">Average mastery of started concepts</th></tr>')
     for week, done, level in zip(weeks, series["completed"], series["mastery"]):
         out.append('<tr><td>%s</td><td class="n">%d</td><td class="n">%s</td></tr>'
                    % (_e(_short_date(week, with_year=True)), done, _level_text(level)))
-    out.append("</table></details>")
+    out.append(TABLE_CLOSE + "</details>")
     out.append("<h3>By subject</h3>")
     out.append('<p class="muted small">The average mastery of the concepts started in each subject, week '
                "by week; the dashed line is the %d%% needed to complete a concept.</p>" % _percent(C.GATE, 1))
-    out.append('<table><tr><th scope="col">Subject</th><th scope="col">Completed by quiz</th>'
+    out.append(TABLE_OPEN + '<tr><th scope="col">Subject</th><th scope="col">Completed by quiz</th>'
                '<th scope="col">Average mastery</th><th scope="col">Now</th></tr>')
     for domain in view["domains"]:
         trend = domain["trend"]
@@ -1300,7 +1306,7 @@ def _html_progress(view):
                    % (_e(domain["display_name"]), done[-1] if done else 0, _e(moved),
                       _spark_svg(trend["mastery"], weeks, domain["display_name"]),
                       _level_text(domain["mastery"], "not started")))
-    out.append("</table>")
+    out.append(TABLE_CLOSE)
     out.append("</section>")
     return "\n".join(out)
 
@@ -1437,13 +1443,13 @@ def _html_forecast(view):
         out.append('<p class="muted small">Reviews falling due on each of the next %d days. '
                    "Today includes anything overdue.</p>" % len(days))
         out.append('<div class="chart">%s</div>' % _forecast_svg(days))
-        out.append("<details><summary>Show as a table</summary><table>")
+        out.append("<details><summary>Show as a table</summary>" + TABLE_OPEN)
         out.append('<tr><th scope="col">Day</th><th scope="col">Reviews</th><th scope="col">Including</th></tr>')
         for n, day in enumerate(days):
             names = ", ".join(view["titles"].get(cid, cid) for cid in day["ids"])
             out.append('<tr><td>%s</td><td class="n">%d</td><td>%s</td></tr>'
                        % (_e(_day_label(day["date"], n)), day["due"], _e(names)))
-        out.append("</table></details>")
+        out.append(TABLE_CLOSE + "</details>")
     out.append("</section>")
     return "\n".join(out)
 
@@ -1569,14 +1575,14 @@ def _html_projects(view):
     journal = view["journal"]
     if journal:
         out.append("<h3>Project journal</h3>")
-        out.append('<table><tr><th scope="col">Date</th><th scope="col">Project</th><th scope="col">Score</th>'
+        out.append(TABLE_OPEN + '<tr><th scope="col">Date</th><th scope="col">Project</th><th scope="col">Score</th>'
                    '<th scope="col">Result</th><th scope="col">Headline</th></tr>')
         for entry in journal:
             mark, word = JOURNAL_RESULTS[entry["result"]]
             out.append('<tr><td>%s</td><td>%s</td><td class="n">%s</td><td>%s %s</td><td>%s</td></tr>'
                        % (_e(_journal_date(entry)), _e(entry["project"]), _e(_score_text(entry["score"])),
                           mark, _e(word), _e(entry["headline"])))
-        out.append("</table>")
+        out.append(TABLE_CLOSE)
     out.append("</section>")
     return "\n".join(out)
 
