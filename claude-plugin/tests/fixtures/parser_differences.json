@@ -14,7 +14,8 @@
 "C055 point": "One number with a single thousands separator, alone in parentheses, may be a point, and that now holds when the second part has decimals: \"(2,100.5)\" is 2100.5 or the point (2, 100.5), as \"(2,100)\" already was 2100 or (2, 100). The tutor decides.",
 "C056 plus": "One plus sign that opens the answer is read: \"+5\" is 5. It was unreadable, so the tutor had to judge it.",
 "C056 signs": "The minus sign U+2212, the multiplication signs U+00D7, U+00B7 and U+22C5, the division sign U+00F7 and the Greek letter pi are read as -, *, / and pi. They were unreadable, so the tutor had to judge such an answer.",
-"C054 zero": "With a tolerance, a nonzero answer within MATH_TOLERANCE of a key of exactly 0 goes to the tutor, as it already did with no tolerance: it is rounding residue (0.1+0.2-0.3) or a wrong small number, and a relative tolerance allows nothing around 0. It was marked wrong by the key."
+"C054 zero": "With a tolerance, a nonzero answer within MATH_TOLERANCE of a key of exactly 0 goes to the tutor, as it already did with no tolerance: it is rounding residue (0.1+0.2-0.3) or a wrong small number, and a relative tolerance allows nothing around 0. It was marked wrong by the key.",
+"C051 letters": "A text answer that matches a key only when a space between two letters is ignored goes to the tutor: \"10 m s\" is not \"10 ms\". It was credited."
 },
 "differences": [
 ["compare", ["1 $2", ["12"], null], "correct", "uncertain", "C327 dollar"],
@@ -995,6 +996,31 @@
 ["compare", ["0.0000000001", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
 ["compare", ["-10^(-12)", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
 ["compare", ["0.1+0.2-0.3", ["0.0"], 0.01], "incorrect", "uncertain", "C054 zero"],
-["compare", ["1.6*10^(-19)", ["0.0"], 0.01], "incorrect", "uncertain", "C054 zero"]
+["compare", ["1.6*10^(-19)", ["0.0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["10 m s", ["10 ms"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["10 m s", ["10 ms"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["10 ms", ["10 m s"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["10 ms", ["10 m s"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["5 m m", ["5 mm"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["5 m m", ["5 mm"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["x y", ["xy"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["x y", ["xy"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["no", ["n o"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["no", ["n o"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["3 Nm", ["3 N m"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["3 Nm", ["3 N m"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["2 kgm/s", ["2 kg m/s"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["2 kgm/s", ["2 kg m/s"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["N m", ["Nm"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["N m", ["Nm"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["5 m W", ["5 mW"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["5 m W", ["5 mW"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["sin x", ["sinx"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["sin x", ["sinx"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["p i", ["pi"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["p i", ["pi"], 0.01], "correct", "uncertain", "C051 letters"],
+["compare", ["10 m s", ["10ms"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["10ms", ["10 m s"], null], "correct", "uncertain", "C051 letters"],
+["compare", ["xy", ["x y"], null], "correct", "uncertain", "C051 letters"]
 ]
 }

@@ -19,6 +19,8 @@ none of the app's quirks that credited a wrong answer or refused a right one:
   any other: a power-of-ten slip on G was "correct"). `equivalent` keeps it
   only for a key of exactly 0, and `compare` sends that case to the tutor;
 - the case-blind text match (mW for MW);
+- the deleted space between two letters of a text answer ("10 m s", meter seconds, matched
+  "10 ms", milliseconds);
 - the deleted space between two numbers ("1 1/2" was read as 11/2, and "3 4"
   as 34). A whole number, a space and a proper fraction is read as the mixed
   number it is (1 1/2 is 1.5); any other two numbers side by side are not a
@@ -35,8 +37,9 @@ none of the app's quirks that credited a wrong answer or refused a right one:
   ("10^(-400)" for a key of 0).
 
 `compare` adds a third outcome, "uncertain", for answers the parser could not
-read and for texts that match only when case is ignored, so the tutor
-adjudicates them instead of the key deciding. A blank is never correct.
+read and for texts that match only when case, or a space between two letters, is
+ignored, so the tutor adjudicates them instead of the key deciding. A blank is never
+correct.
 
 This parser is separate from `plotexpr` (the chart grammar), but the two agree on
 the order of operations: a power is worked out before a leading minus, so -2^2
@@ -48,7 +51,8 @@ questions, quizzes or the learner's record.
 
 What it must never do: raise on any text (an unreadable answer is None or
 "uncertain", never an error), credit a blank, or let a key decide a match that
-needs the letter case, or the rule for a key of 0, ignored: those go to the tutor.
+needs the letter case, a space between two letters, or the rule for a key of 0,
+ignored: those go to the tutor.
 
 What a reviewer should hold it to:
 - What a space, a comma or a "$" means in a number is decided in `_tokenize` and nowhere
@@ -104,6 +108,10 @@ _MIXED_DIGITS_MAX = 15
 # two numbers side by side, as in "1 1/2 m". Any white space counts, a non-breaking space
 # included.
 _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
+# Spaces with a letter on each side, in an answer compared as text: "m s" (meter seconds)
+# is not "ms" (milliseconds).
+_LETTER_GAP = re.compile(r"(?<=[A-Za-z]) +(?=[A-Za-z])")
+_KEPT_GAP = re.compile("%s|%s" % (_DIGIT_GAP.pattern, _LETTER_GAP.pattern))
 # Whole numbers below this size are held exactly by a float.
 _EXACT_WHOLE_LIMIT = 2.0 ** 53
 # Two whole numbers this close, relative to their size, may be one number that float rounding
@@ -411,25 +419,29 @@ def _power(base, exponent):
 
 def normalize(text):
     """Text form used when a side is not numeric: trimmed, no trailing '=' after an
-    expression, no '$' or spaces (but see `_text_form`), ASCII lower case."""
-    return _text_form(text).translate(_ASCII_LOWER)
+    expression, no '$' or spaces (but see `_text_form`), ASCII lower case. The space
+    `_text_form` keeps between two letters goes too."""
+    return _LETTER_GAP.sub("", _text_form(text)).translate(_ASCII_LOWER)
 
 
 def _text_form(text):
-    """normalize() without the lower-casing: what `compare` matches text on.
+    """normalize() without the lower-casing and with the spaces between letters: what
+    `compare` matches text on.
 
-    Case carries meaning in a unit or symbol (mW and MW differ by 10^9), so
-    `compare` treats a match that needs the case ignored as uncertain.
+    Case carries meaning in a unit or symbol (mW and MW differ by 10^9), and so does a
+    space between two letters (m s and ms), so `compare` treats a match that needs either
+    ignored as uncertain.
 
-    Two things the app threw away are kept, because each made different answers equal.
+    Three things the app threw away are kept, because each made different answers equal.
     A trailing "=" goes ("4 =" is 4) unless it is the whole answer or the end of a
     relation sign: "=", "<=", ">=" and "!=" stay as written. Spaces go, except that
-    white space between two numbers stays as one space: "1 1/2 m" is not "11/2 m"."""
+    white space between two numbers stays as one space ("1 1/2 m" is not "11/2 m"), and
+    so do spaces between two letters ("10 m s" is not "10 ms"; "10ms" is still "10 ms")."""
     out = str(text).strip()
     cut = out.rstrip("=").strip()
     if cut and cut[-1] not in "<>!":
         out = cut
-    pieces = _DIGIT_GAP.split(out.replace("$", ""))
+    pieces = _KEPT_GAP.split(out.replace("$", ""))
     return " ".join(piece.replace(" ", "") for piece in pieces)
 
 
@@ -500,7 +512,8 @@ def compare(answer, accepted, tolerance=None):
                   differ (a real numeric mismatch)
     "uncertain" - the parser could not read one side (e.g. "2pi", "(1, 2)",
                   "2x+1", "3 4", "1/(1/0)", "10^(-400)"), or the texts match only when case is
-                  ignored ("5 mW" for "5 MW"), or the key is exactly 0 and the
+                  ignored ("5 mW" for "5 MW") or a space between two letters is
+                  ("10 m s" for "10 ms"), or the key is exactly 0 and the
                   answer is a tiny number that is not 0 ("1.6*10^(-19)", or the
                   float residue of "0.1+0.2-0.3"), with a tolerance or without;
                   the tutor decides before any verdict is shown
@@ -578,7 +591,8 @@ def _number_match(value, accepted_value, relative, tolerance):
 def _text_match(answer, text, item):
     """How an answer stands against one accepted answer when either is not a number:
     "correct" when the texts match as written (`text` is the answer's `_text_form`),
-    "uncertain" when they match only with the letter case ignored, else None."""
+    "uncertain" when they match only with the letter case, or a space between two letters,
+    ignored, else None."""
     if text and text == _text_form(item):
         return "correct"
     if normalize(answer) == normalize(item):

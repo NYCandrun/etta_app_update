@@ -284,6 +284,45 @@ class SpacesCommasAndDollarSigns(unittest.TestCase):
         self.assertEqual(mathq.compare("9,007,199,254,740,993", [next_big]), "incorrect")
 
 
+class SpacesBetweenLetters(unittest.TestCase):
+    """A text answer that matches a key only when a space between two letters is ignored
+    goes to the tutor (C051): "m s" is meter seconds and "ms" is milliseconds."""
+
+    def test_a_space_between_two_letters_is_not_ignored_by_the_key(self):
+        # Failed before the fix: each of these was "correct".
+        for answer, key in (("10 m s", "10 ms"), ("10 ms", "10 m s"), ("5 m m", "5 mm"), ("x y", "xy"),
+                            ("no", "n o"), ("3 Nm", "3 N m"), ("2 kgm/s", "2 kg m/s"), ("N m", "Nm"),
+                            ("nosolution", "no solution"), ("sin x", "sinx")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "uncertain")
+        self.assertEqual(mathq.compare("10 m s", ["10 ms"], 0.01), "uncertain")
+        self.assertEqual(mathq.compare("10 m s", ["10 ms", "10 m s"]), "correct")
+
+    def test_spacing_that_cannot_change_the_meaning_is_still_ignored(self):
+        for answer, key in (("10ms", "10 ms"), ("10  ms", "10 ms"), ("2x + 1", "2x+1"), ("5MW", "5 MW"),
+                            ("no  solution", "no solution"), (" no solution ", "no solution"),
+                            ("3 N  m", "3 N m"), ("x = 4 or x = -4", "x=4 or x=-4"), ("1 1/2m", "1 1/2 m"),
+                            ("$x y$", "x y"), ("x y =", "x y"), ("5 m 2", "5m2"), ("( a , b )", "(a,b)")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+
+    def test_the_case_rule_and_the_space_rule_together(self):
+        self.assertEqual(mathq.compare("10 M S", ["10 ms"]), "uncertain")
+        self.assertEqual(mathq.compare("10 m s", ["10 s m"]), "uncertain", "no match at all: still the tutor")
+        self.assertEqual(mathq.compare("5", ["five", "5 m s"]), "uncertain")
+
+    def test_normalize_ignores_the_space_as_before(self):
+        self.assertEqual(mathq.normalize("10 m s"), "10ms")
+        self.assertEqual(mathq.normalize("No Solution"), "nosolution")
+        self.assertEqual(mathq.normalize("1 1/2 M S"), "1 1/2ms")
+        self.assertTrue(mathq.equivalent("10 m s", "10 MS"))
+
+    def test_grading_sends_it_to_the_tutor(self):
+        question = dict(fib(), blanks=["10 ms"])
+        self.assertEqual(grading.grade_objective(question, "10 m s")["verdict"], "uncertain")
+        self.assertEqual(grading.grade_objective(question, "10ms")["verdict"], "correct")
+
+
 class SignsLearnersType(unittest.TestCase):
     """A plus sign that opens the answer, and the minus, multiplication and division signs
     and the letter pi that are not ASCII, are read (C056). Each used to make the answer
