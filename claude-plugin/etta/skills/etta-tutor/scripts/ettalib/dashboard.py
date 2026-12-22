@@ -729,8 +729,7 @@ def _apply_rows(rows, event):
     """Fold one history event into {concept id: (attempts, mastery)}.
 
     A patch carries each changed concept's whole row (null when removed); an event
-    marked "full" carries every row. Events an import brought ("compact") carry only
-    a summary of each row, which holds the two fields read here.
+    marked "full" carries every row.
     """
     patch = event.get("patch")
     if not isinstance(patch, dict):

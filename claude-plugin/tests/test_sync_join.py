@@ -1008,7 +1008,7 @@ def history_line(home, seq):
 
 def rewrite_history(home):
     """Write every history line again with other spacing: the same events, but no line the
-    other copy holds, as in a folder rebuilt from an older JSON export."""
+    other copy holds, as in a folder whose history was written out again by another program."""
     for path in store.history_paths(home):
         with open(path, "rb") as handle:
             events = [json.loads(raw.decode("utf-8")) for raw in handle if raw.strip()]

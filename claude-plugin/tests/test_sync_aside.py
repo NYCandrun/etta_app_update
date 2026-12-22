@@ -263,8 +263,8 @@ class CommonPointTest(AsideCase):
                                                    self.head_for(other, [self.chain_entry(other, 0)])))
 
     def test_a_history_written_out_again_shares_nothing(self):
-        """The same events in different bytes (a history rebuilt from an older export, say) cannot
-        be lined up safely, so there is no common point."""
+        """The same events in different bytes (a history written out again by another program,
+        say) cannot be lined up safely, so there is no common point."""
         for path in store.history_paths(self.phone.home):
             with open(path, "rb") as handle:
                 events = [json.loads(raw) for raw in handle if raw.strip()]

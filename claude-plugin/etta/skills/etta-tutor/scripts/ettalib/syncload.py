@@ -1,6 +1,10 @@
 """Loading the shared learner record into a folder: the reads, the checks, and moving the files
 into place (docs/design/SYNC.md, sections 3.1, 2.6, 6.5 and 7.2).
 
+Nothing writes the "loose" part yet: it is read here and folded over the record last
+(_fold_loose) so that a copy of Etta installed today can load a record to which a later,
+lighter load has added one, without being updated first (section 3.2).
+
 Two kinds of load
 -----------------
   whole     A listing of etta/<record id>/p, page by page, following the cursors: every part,
@@ -77,8 +81,8 @@ check on a changed load reads the whole record, kept cores included.
 Stray documents (section 2.6)
 -----------------------------
 A full listing finds documents no head names and the free list does not list. They are kept in
-.etta-sync/strays.json with the versions the listing showed, and strays_for_save gives the save
-the ones its commit may adopt.
+.etta-sync/strays.json with the versions the listing showed (read_strays), and the save adopts
+the ones its commit may (syncsave.adoptable).
 
 Code that calls these functions with arguments of the wrong kind gets ValueError, as in the other
 engine modules. What the tutor can act on is an EttaError with a fix.
@@ -1778,23 +1782,3 @@ def read_strays(home):
     if value is None or not isinstance(value.get("strays"), list) or _whole(value.get("head_version")) is None:
         return None
     return value
-
-
-def strays_for_save(home, base=None):
-    """[[slot id, version]] of the stray documents the next commit may adopt into free (for
-    syncpack.plan_save's `adopt`): found by a full listing, still neither named nor free in this
-    folder's base head, and written by a save that expected a head version below the base's
-    version, so that save can never commit. [] when there are none, or no base.
-
-    `base` is this folder's base.json (read from the folder when not given)."""
-    if base is None:
-        base = syncstate.read_base(home, damaged_as_missing=True)
-    found = read_strays(home)
-    if base is None or found is None or found.get("rec") != base["rec"]:
-        return []
-    head = base["head"]
-    known = set(syncpack.named_slots(head))
-    known.update(item[0] for item in head.get("free", []))
-    strays = [item for item in found["strays"]
-              if isinstance(item, dict) and syncids.is_slot_id(item.get("slot")) and item["slot"] not in known]
-    return syncpack.adoptable_strays(strays, base["version"])

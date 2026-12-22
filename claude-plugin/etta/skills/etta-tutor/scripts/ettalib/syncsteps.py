@@ -27,9 +27,9 @@ From docs/design/SYNC.md:
   10   The smaller limit a surface's refusal teaches, down to one document a call.
 
 Everything here is worked out from its arguments alone: nothing reads the learner's folder
-or its sync state, and nothing calls the store. Three functions touch files they are given:
-read_saved reads a file a read saved, document_from_file reads a file a save will send,
-and remove_used removes saved files once they are fully used, as best it can.
+or its sync state, and nothing calls the store. Two functions touch files they are given:
+read_saved reads a file a read saved, and remove_used removes saved files once they are
+fully used, as best it can.
 
 Functions given bad input by the code that calls them raise ValueError, as the other
 engine modules do for a mistake in the calling code. A saved file that cannot be read, or
@@ -38,8 +38,9 @@ a document the store would not send back, is EttaError: the tutor acts on those.
 For the reviewer
 ----------------
 What this module owns: the exact form of every step the tutor is handed (and so the
-arguments Claude Code's tools are called with), the retry key, the split of a save's
-documents into calls, the reading of saved files, and the meaning of a refusal's first line.
+arguments Claude Code's tools are called with), the retry key, the limit each write call
+keeps to, the reading of saved files, and the meaning of a refusal's first line. (Which
+documents go in which call is worked out with the slots themselves, in syncpack.plan_save.)
 
 What it must never do: read the learner's folder or its sync state; call the store; say in
 a write step which version the reply should give (the engine checks that number against
@@ -50,9 +51,6 @@ Hold it to these:
   - A write step writes all of its documents or none, and each document carries the version
     it expects, or "new": no document is ever written without one.
   - The same retry key always means the same paths, expected versions and file contents.
-  - plan_calls gives back the very dicts it was given, each once, with the head last in the
-    last call. A reused slot is in the commit call, unless every document goes in a call of
-    its own.
   - A call limit is never above the engine's budget, and never below one document or the
     bytes of one whole document a call.
   - classify_refusal reads the first line only: an error code decides, then an HTTP status,
@@ -61,7 +59,7 @@ Hold it to these:
     a folder it was told to keep or inside the skill's own folder.
 
 The best order to read it in: the step makers, list_step to for_surface; compute_retry_key;
-call_limit, plan_calls and learn_limit; classify_refusal and the tables above it;
+call_limit and learn_limit; classify_refusal and the tables above it;
 parse_saved; remove_used and _reason_to_keep.
 """
 
@@ -237,12 +235,6 @@ def write_step(artifact, documents, retry_key=None, then=None, if_refused=IF_REF
     }
 
 
-def write_steps(artifact, documents, limit=None):
-    """The write steps of a whole save: its documents split into calls by plan_calls (the
-    commit call, holding the head, last), each call with its own retry key."""
-    return [write_step(artifact, call) for call in plan_calls(documents, limit)]
-
-
 def wait_step(seconds=None, then=THEN_NEXT):
     """A pause the store asked for (by default RATE_WAIT_SECONDS), then the next step."""
     seconds = C.RATE_WAIT_SECONDS if seconds is None else seconds
@@ -413,22 +405,10 @@ def _is_head_path(path):
         and parts[2] == syncids.PARTS_COLLECTION and parts[3] == syncids.HEAD_NAME
 
 
-def _is_entry_path(path):
-    """Whether a store path is a record's directory entry: etta/<record id>."""
-    parts = _segments(path)
-    return parts is not None and len(parts) == 2 and parts[0] == syncids.STORE_ROOT
-
-
-def _record_of(path):
-    """The record id in a store path under etta/, or None for a path that is not under it."""
-    parts = _segments(path)
-    return parts[1] if parts is not None and len(parts) >= 2 and parts[0] == syncids.STORE_ROOT else None
-
-
 # --- the documents of a save ------------------------------------------------------------------------
 
 def planned_document(path, from_file, expect_version, content):
-    """A document a save will send, described for plan_calls and write_step, from the bytes
+    """A document a save will send, described for write_step, from the bytes
     the engine wrote to `from_file`: {"path", "from_file", "expect_version", "bytes", "sha256"}."""
     if isinstance(content, str):
         content = content.encode("utf-8")
@@ -436,20 +416,6 @@ def planned_document(path, from_file, expect_version, content):
         raise ValueError("a document's content is the bytes written to its file")
     return _checked_document({"path": path, "from_file": from_file, "expect_version": expect_version,
                               "bytes": len(content), "sha256": hashlib.sha256(bytes(content)).hexdigest()},
-                             need_file=True, need_hash=True, need_bytes=True)
-
-
-def document_from_file(path, from_file, expect_version):
-    """The same, measured from the file itself (its size and SHA-256)."""
-    if not isinstance(from_file, str) or not os.path.isabs(from_file):
-        raise ValueError("a document's file is given by its absolute path, not %r" % (from_file,))
-    digest, size = hashlib.sha256(), 0
-    with open(from_file, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-            size += len(chunk)
-    return _checked_document({"path": path, "from_file": from_file, "expect_version": expect_version,
-                              "bytes": size, "sha256": digest.hexdigest()},
                              need_file=True, need_hash=True, need_bytes=True)
 
 
@@ -540,102 +506,6 @@ def call_limit(learned=None):
         if wanted is not None and wanted >= 1:
             size = min(size, max(C.STORE_DOCUMENT_MAX_BYTES, wanted))
     return {LIMIT_DOCUMENTS: documents, LIMIT_BYTES: size}
-
-
-def room_beside_head(limit=None, head_bytes=0, entry_bytes=None):
-    """How much the commit call can hold besides the head (and the directory entry, on a first
-    save, when `entry_bytes` is given): {"documents", "bytes"}. Slots reused from `free` are
-    written only in the commit call, so a plan should reuse no more than this."""
-    limit = call_limit(limit)
-    fixed = [head_bytes] + ([] if entry_bytes is None else [entry_bytes])
-    for size in fixed:
-        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
-            raise ValueError("a document's size is a whole number of bytes, not %r" % (size,))
-    return {LIMIT_DOCUMENTS: max(0, limit[LIMIT_DOCUMENTS] - len(fixed)),
-            LIMIT_BYTES: max(0, limit[LIMIT_BYTES] - sum(fixed))}
-
-
-def plan_calls(documents, limit=None):
-    """A save's documents split into write calls, in the order to send them; the last call is
-    the commit call, which holds the head.
-
-    Each document is a dict with "path", "expect_version" (a whole number, or NEW) and "bytes"
-    (its size exactly as sent); the same dicts come back, grouped. `limit` is a learned limit
-    as call_limit takes it.
-
-    - The commit call holds the head, the directory entry etta/<record id> if the save writes
-      one, every document written with an expected version (a slot reused from `free`), and
-      as many new slots as fit.
-    - New slots that do not fit go first, in earlier calls, packed as tightly as they go.
-    - When the head, the directory entry and the reused slots do not all fit in one call
-      (a surface that takes one document a call, or a small learned limit), every document
-      goes in a call of its own: new slots first, then reused slots, then the directory
-      entry, then the head (section 10). A save stopped partway then leaves only slots no
-      head names, which section 2.6 deals with.
-    """
-    limit = call_limit(limit)
-    if not isinstance(documents, (list, tuple)) or not documents:
-        raise ValueError("a save writes at least its head")
-    docs = [_checked_document(item, need_file=False, need_hash=False, need_bytes=True) for item in documents]
-    _check_unique_paths(docs)
-    head = _head_of_one_record(docs)
-    entries = [item for item in docs if _is_entry_path(item["path"])]
-    order = dict((id(item), number) for number, item in enumerate(docs))
-    reused = [item for item in docs if item is not head and item not in entries and item["expect_version"] != NEW]
-    new = [item for item in docs if item is not head and item not in entries and item["expect_version"] == NEW]
-    fixed = reused + entries + [head]
-    room_documents = limit[LIMIT_DOCUMENTS] - len(fixed)
-    room_bytes = limit[LIMIT_BYTES] - sum(item["bytes"] for item in fixed)
-    if room_documents < 0 or room_bytes < 0:
-        return [[item] for item in new + reused + entries + [head]]
-    beside, earlier = _packed_new_slots(new, order, room_documents, room_bytes, limit)
-    calls = [sorted(call, key=lambda item: order[id(item)]) for call in earlier]
-    calls.sort(key=lambda call: order[id(call[0])])
-    calls.append(sorted(beside, key=lambda item: order[id(item)]) + reused + entries + [head])
-    return calls
-
-
-def _head_of_one_record(docs):
-    """The head among a save's documents, once they are seen to be the documents of one record
-    under etta/ with exactly one head among them."""
-    records = set(_record_of(item["path"]) for item in docs)
-    if len(records) != 1 or None in records:
-        raise ValueError("one save writes the documents of one record under %s/, not %s"
-                         % (syncids.STORE_ROOT, sorted(str(rec) for rec in records)))
-    heads = [item for item in docs if _is_head_path(item["path"])]
-    if len(heads) != 1:
-        raise ValueError("a save writes its head exactly once, not %d times" % len(heads))
-    return heads[0]
-
-
-def _packed_new_slots(new, order, room_documents, room_bytes, limit):
-    """Where a save's new slots go: (those that fit in the commit call, which has room for
-    `room_documents` more documents and `room_bytes` more bytes; the earlier calls that hold
-    the rest). Each new slot, largest first, goes beside the head if it still fits there,
-    else into the first earlier call with room for it, else into a new earlier call. `order`
-    maps the id() of each document to its place in the list given."""
-    # Largest first, so the calls are packed tightly; ties keep the order given.
-    by_size = sorted(new, key=lambda item: (-item["bytes"], order[id(item)]))
-    beside, earlier = [], []
-    for item in by_size:
-        if room_documents >= 1 and item["bytes"] <= room_bytes:
-            beside.append(item)
-            room_documents -= 1
-            room_bytes -= item["bytes"]
-            continue
-        for call in earlier:
-            if len(call) < limit[LIMIT_DOCUMENTS] and sum(other["bytes"] for other in call) + item["bytes"] \
-                    <= limit[LIMIT_BYTES]:
-                call.append(item)
-                break
-        else:
-            earlier.append([item])
-    return beside, earlier
-
-
-def call_bytes(call):
-    """The bytes of documents in one call, as plan_calls counts them."""
-    return sum(item["bytes"] for item in call)
 
 
 def learn_limit(kind, sent_documents, sent_bytes, current=None, first_line=""):

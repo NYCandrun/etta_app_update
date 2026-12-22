@@ -51,7 +51,8 @@ def export_and_import(t):
     """A studied folder is exported twice (the second time with a quiz in progress), and the
     export is imported, first as a dry run and then for real, into new folders: an empty one,
     one that holds a quiz in progress, one with a file in the way, and one already used. The
-    older JSON export files (versions 2 and 3) are imported the same way."""
+    one-file JSON exports of versions 2 and 3, which were imported the same way until 1.15,
+    are offered to the same folders and refused in each: nothing but a zip is read."""
     old = a_studied_folder(t)
     first = t.ok("export")
     quiz = standard(t.new_sheet())
@@ -79,7 +80,7 @@ def export_and_import(t):
     t.ok("export")                                                          # an export of an imported record
     t.ok("import", carried)                                                 # now blocked: something was learned here
     t.refused("E_HOME_NOT_EMPTY", "import", carried, "--apply")
-    t.refused("E_HOME_NOT_EMPTY", "import", json3, "--apply")
+    t.refused("E_BAD_IMPORT", "import", json3, "--apply")                   # refused for what it is, used folder or not
     t.wait(days=1)
     t.ok("session")
     t.ok("set", "tz", "Europe/London")
@@ -97,21 +98,24 @@ def export_and_import(t):
     t.put(t.inside(*t.notes_path.split("/")), "My own notes, which differ.\n")
     t.ok("import", carried)
     t.refused("E_HOME_NOT_EMPTY", "import", carried, "--apply")
-    t.ok("import", json3)
-    t.refused("E_HOME_NOT_EMPTY", "import", json3, "--apply")
+    t.refused("E_BAD_IMPORT", "import", json3)
+    t.refused("E_BAD_IMPORT", "import", json3, "--apply")
     t.ok("status")
 
-    # The older JSON files.
+    # The one-file JSON exports: refused in a dry run and when applied, and each new folder
+    # is left as new as it was, so the zip still imports there.
     fresh(t, "From version 3")
-    t.ok("import", json3)
-    t.ok("import", json3, "--apply")
+    t.refused("E_BAD_IMPORT", "import", json3)
+    t.refused("E_BAD_IMPORT", "import", json3, "--apply")
     look(t)
     fresh(t, "From version 2")
-    t.ok("import", json2)
-    t.ok("import", json2, "--apply")
+    t.refused("E_BAD_IMPORT", "import", json2)
+    t.refused("E_BAD_IMPORT", "import", json2, "--apply")
     look(t)
     fresh(t, "Named zip")
-    t.ok("import", as_zip, "--apply")
+    t.refused("E_BAD_IMPORT", "import", as_zip, "--apply")                  # told by its first bytes, not its name
+    t.ok("status")
+    t.ok("import", carried, "--apply")
     t.ok("status")
 
     # Not a folder to import into.
@@ -126,7 +130,9 @@ def export_and_import(t):
 
 
 def json_exports(good):
-    """(what is wrong, the refusal's code, the file's text) for each faulty JSON export."""
+    """(what it is, the refusal's code, the file's text) for each file that is not a zip: a
+    one-file JSON export as it was once imported, and the faulty ones that drew a refusal of
+    their own until 1.15. None is read now, so each gets the same answer."""
     def changed(**fields):
         bundle = copy.deepcopy(good)
         bundle.update(fields)
@@ -143,6 +149,7 @@ def json_exports(good):
     no_rows = copy.deepcopy(good)
     no_rows["state"]["concepts"] = []
     return [
+        ("a whole export of version 3", "E_BAD_IMPORT", oldexport.text(good)),
         ("an empty file", "E_BAD_IMPORT", ""),
         ("plain words", "E_BAD_IMPORT", "this is my export\n"),
         ("JSON that is cut short", "E_BAD_IMPORT", oldexport.text(good)[:400]),
@@ -154,9 +161,9 @@ def json_exports(good):
         ("a state changed after export", "E_BAD_IMPORT", oldexport.text(state_changed)),
         ("records changed after export", "E_BAD_IMPORT", oldexport.text(records_changed)),
         ("records that are a list", "E_BAD_IMPORT", changed(records=[])),
-        ("an export version from the future", "E_NEWER_SCHEMA", changed(export_version=9)),
-        ("a data format from the future", "E_NEWER_SCHEMA", oldexport.text(oldexport.sealed(newer_state))),
-        ("the data format of an earlier version", "E_OLDER_SCHEMA", oldexport.text(oldexport.sealed(older_state))),
+        ("an export version from the future", "E_BAD_IMPORT", changed(export_version=9)),
+        ("a data format from the future", "E_BAD_IMPORT", oldexport.text(oldexport.sealed(newer_state))),
+        ("the data format of an earlier version", "E_BAD_IMPORT", oldexport.text(oldexport.sealed(older_state))),
     ]
 
 
@@ -278,7 +285,7 @@ def imports_refused(t):
     good_json = oldexport.build(old, t.now_text())
     fresh(t, "New")
     for number, (what, code, text) in enumerate(json_exports(good_json), 1):
-        path = t.put(t.box.path("faulty", "json%02d.json" % number), text, note="the scenario wrote a faulty export: " + what)
+        path = t.put(t.box.path("faulty", "json%02d.json" % number), text, note="the scenario wrote a file that is not a zip: " + what)
         t.refused(code, "import", path)
         t.refused(code, "import", path, "--apply")
     for what, code, path in zip_exports(t, good_zip):
