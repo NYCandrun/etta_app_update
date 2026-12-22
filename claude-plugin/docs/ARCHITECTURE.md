@@ -1,6 +1,6 @@
 # The Etta engine: an architecture guide for a first code review
 
-This guide is for a person who is about to review the engine's code for the first time. It says what the engine is, which module owns what, how a command travels from the command line to the files it writes, what is stored where, which rules the code must keep, and in what order to read it. Every module opens with a description of what it owns, what it must never do and the order to read it in; this guide points to those descriptions and does not replace them. The reasons behind the design are in `docs/design/` (`SPEC.md`, `SPEC-2.md`, `SYNC.md`, `QUIZ-CORRECTIONS.md`).
+This guide is for a person who is about to review the engine's code for the first time. It says what the engine is, which module owns what, how a command travels from the command line to the files it writes, what is stored where, which rules the code must keep, and in what order to read it. Every module opens with a description of what it owns, what it must never do and the order to read it in; this guide points to those descriptions and does not replace them. The reasons behind the design are in `docs/design/` (`SPEC.md`, `SPEC-2.md`, `SYNC.md`, `QUIZ-CORRECTIONS.md`); `docs/design/NAMES.md` is a glossary of the stored names that mean different things in different files.
 
 All paths below are relative to `claude-plugin/`. The engine is `etta/skills/etta-tutor/scripts/etta.py` and the 35 modules in `scripts/ettalib/` beside it.
 

@@ -300,7 +300,7 @@ SKIPPED = "nothing to carry"   # carries no learning (a discarded quiz, an engin
 # The events of a quiz, those of them that record one, and those that change a recorded one.
 QUIZ_TYPES = ("quiz_new", "quiz_submit", "quiz_record", "testout_failed", "quiz_amend", "quiz_relabel",
               "quiz_discard", "quiz_expired")
-RECORD_TYPES = ("quiz_record", "testout_failed")
+RECORD_TYPES = store.RECORDING_EVENTS
 CHANGE_TYPES = ("quiz_amend", "quiz_relabel")
 # How a change to a recorded quiz is put to the learner, by the step's action: what it is, and
 # what the other device did when it had already changed the same question in another way.
