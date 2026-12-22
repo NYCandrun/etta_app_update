@@ -811,6 +811,8 @@ ONLY_HERE_NAMED = 5             # how many files kept in this folder only the wo
 _SAY_NEUTRAL = ("This folder is no longer linked to your shared record. It keeps everything it holds, and the page "
                 "'%s' still holds the shared record.")
 _SAY_NOT_LINKED = "This folder is not linked to a shared record, so there is nothing to unlink."
+_SAY_LINK_UNREADABLE = ("This folder's link to your shared record could not be read, so I cleared it: this folder is "
+                        "now on its own, and your shared record was not changed.")
 _SAY_ASIDE_FILES = ("The work this device had set aside is in %s, so it can still be added to your shared record "
                     "if you link this folder again.")
 _SAY_HALF_LOADED = ("A copy of your shared record was being moved into this folder when an earlier command stopped, "
@@ -856,7 +858,10 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
 
     A folder that is not linked has nothing to unlink, and whatever .etta-sync/ it still holds is
     removed; the reply is _clear_without_a_link's. A set-aside sitting left there is kept first,
-    in the same way.
+    in the same way. A folder whose link.json is damaged goes the same way, with
+    "link_unreadable" in the reply: every other sync command refuses such a folder, and the
+    advice of that refusal is this command. A link.json written by a newer Etta is not damage:
+    the refusal stands (E_SYNC_NEWER_FORMAT), and nothing is removed.
 
     Whenever set-aside sittings cannot be listed (.etta-sync/aside/ is there but cannot be read),
     the command stops with E_BAD_FILE and nothing removed."""
@@ -864,7 +869,12 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     if keep is not None and keep not in KEEPS:
         raise _usage("--keep is folder or shared, not %r" % (keep,))
     home = _etta_home(home, "sync unlink")
-    link_data = syncstate.read_link(home)
+    try:
+        link_data = syncstate.read_link(home)
+    except EttaError as exc:
+        if exc.code != "E_BAD_FILE":
+            raise
+        return _clear_without_a_link(home, now, link_unreadable=True)
     if link_data is None:
         return _clear_without_a_link(home, now)
     pending = syncstate.apply_pending(home)
@@ -889,8 +899,9 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     return _unlink_now(home, keep, now)
 
 
-def _clear_without_a_link(home, now):
-    """`sync unlink` on a folder that is not linked: remove whatever .etta-sync/ it still holds.
+def _clear_without_a_link(home, now, link_unreadable=False):
+    """`sync unlink` on a folder that is not linked, or (`link_unreadable`) whose link.json
+    cannot be read: remove whatever .etta-sync/ it still holds.
 
     Such a folder may still hold set-aside sittings (a join that stopped partway, or a link.json
     that went missing), and they may be the only copy of that work. So each is kept first,
@@ -902,12 +913,15 @@ def _clear_without_a_link(home, now):
     was kept, "files", "dirty" and "kept_aside" are added, as in unlink's reply. When a load of
     the shared record had been half moved into the folder, "load_unfinished" is added and the
     words say that the folder may hold a mix: the marker goes with .etta-sync/, so this reply is
-    the last place that is known."""
+    the last place that is known. With `link_unreadable`, "link_unreadable" is added and the
+    words say that the link could not be read, not that there was none."""
     half_loaded = _load_marker_present(home)
     files, kept = _keep_set_aside(home, now)
     removed = syncstate.remove_sync_state(home)
     out = {"unlinked": False, "home": home, "removed_sync_state": removed}
-    say = [_SAY_NOT_LINKED]
+    say = [_SAY_LINK_UNREADABLE if link_unreadable else _SAY_NOT_LINKED]
+    if link_unreadable:
+        out["link_unreadable"] = True
     if files or kept:
         out.update({"files": files, "dirty": list(files), "kept_aside": kept})
     if files:

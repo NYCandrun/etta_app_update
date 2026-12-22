@@ -155,9 +155,10 @@ _WHAT = {
     syncids.PLAN_FILE: "the plan of the last save",
 }
 _FIX = {
-    syncids.LINK_FILE: "Link this folder again with `sync link`, giving the record's link and record id (`sync "
-                       "status` on another device shows both), or run `sync unlink` to use this folder on its "
-                       "own. The learner's own files were not changed.",
+    syncids.LINK_FILE: "Run `sync unlink` first: it keeps any work this device had set aside, clears the damaged "
+                       "link, and leaves this folder to be used on its own. To share it again, then run `sync link` "
+                       "with the record's link and record id (`sync status` on another device shows both). The "
+                       "learner's own files were not changed.",
     syncids.BASE_FILE: "Run `sync next --start`: it reads the shared record again and compares it with this "
                        "folder. The learner's own files were not changed.",
     syncids.INDEX_FILE: "Run `sync next`: the next save compares every file afresh. The learner's own files were "
