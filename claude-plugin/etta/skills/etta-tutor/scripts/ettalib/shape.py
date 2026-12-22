@@ -16,8 +16,11 @@ The tables below are that declaration. Each line is one field:
             named fields.
   marks     VALUE: the engine works with what the field holds without asking first, so
             the field may not hold nothing (None) when it is there, and a wrong kind of
-            value in it stops commands. And, for a field of a concept's row, the hand-kept
-            lists it used to be written into: SPARSE, PLAN, SCHEDULE, TRACKING (see ROW).
+            value in it, or in an entry of it, stops commands. STOPS: the field may hold
+            nothing, but a wrong kind of value in the field itself stops commands (an entry
+            of the wrong kind in its list or table does not). And, for a field of a
+            concept's row, the hand-kept lists it used to be written into: SPARSE, PLAN,
+            SCHEDULE, TRACKING (see ROW).
   default   for a field of a concept's row marked SPARSE or PLAN: what a row that was never
             written holds. A default other than None also means VALUE.
   limits    (lowest, highest) for a number, both allowed.
@@ -35,7 +38,8 @@ What the checks do with the table:
                             kind of value. A field no table names passes: a newer engine's
                             field, or a row of a concept no longer taught, is never refused.
                             A field that is missing passes too. With `breaking`, only the
-                            wrong values that stop commands: those in a field marked VALUE.
+                            wrong values that stop commands: those in a field marked VALUE
+                            or STOPS.
   undeclared(value, kind)   the fields no table names, for the tests.
 
 Who asks: `store` before a save (a wrong kind that the change being saved brought in is a
@@ -84,6 +88,7 @@ class Keyed:
 # --- marks ---------------------------------------------------------------------------------
 
 VALUE = "value"             # worked with as it is: None is a wrong value here, and a wrong kind stops commands
+STOPS = "stops"             # may hold nothing, but a wrong kind of value in the field itself stops commands
 # For the fields of a concept's row (ROW): the tables other modules read from it.
 SPARSE = "sparse"           # store.ROW_DEFAULTS: filled in by store.row, left out by store.set_row
 PLAN = "plan"               # session.ROW_DEFAULTS: what the plan reads of a row never written
@@ -109,6 +114,11 @@ class Field:
         value for it, and a wrong kind of value in it stops commands."""
         return VALUE in self.marks or self.default is not None
 
+    @property
+    def stops(self):
+        """Whether a wrong kind of value in the field itself stops commands."""
+        return self.needs_value or STOPS in self.marks
+
 
 # --- the tables ------------------------------------------------------------------------------
 
@@ -131,16 +141,16 @@ NOTE = (
 LEARNER = (
     Field("name", TEXT),
     Field("goal", TEXT),
-    Field("target", TEXT),
+    Field("target", TEXT, STOPS),
     Field("interests", Many(TEXT)),
-    Field("notes", Many(NOTE)),
+    Field("notes", Many(NOTE), STOPS),
 )
 
 # The placement the record holds (onboarding.placement).
 PLACEMENT = (
     Field("date", DATE),
     Field("correct", WHOLE),
-    Field("total", WHOLE),
+    Field("total", WHOLE, STOPS),
     Field("passed", Many(TEXT)),
     Field("rung", WHOLE),
     Field("seeded", WHOLE),
@@ -219,22 +229,22 @@ ROW = (
     Field("completed_on", DATE, TRACKING),
     Field("retries", DAY_COUNT, TRACKING),
     Field("recent_at_day_start", DAY_START, TRACKING),
-    Field("quiz_ids", Many(TEXT), TRACKING),
+    Field("quiz_ids", Many(TEXT), TRACKING, STOPS),
     Field("checked_on", DATE, TRACKING),
     Field("seeded_by", TEXT),
     Field("seeded_also", Many(TEXT)),
     Field("testouts", DAY_COUNT),
-    Field("last_quiz", TEXT),
-    Field("last_testout", TEXT),
+    Field("last_quiz", TEXT, STOPS),
+    Field("last_testout", TEXT, STOPS),
     Field("review_xp_date", DATE),
-    Field("explain", EXPLAIN),
+    Field("explain", EXPLAIN, STOPS),
 )
 
 XP = (
     Field("total", WHOLE, VALUE),
-    Field("modules", Many(TEXT)),
-    Field("domains", Many(TEXT)),
-    Field("projects", Many(TEXT)),
+    Field("modules", Many(TEXT), STOPS),
+    Field("domains", Many(TEXT), STOPS),
+    Field("projects", Many(TEXT), STOPS),
     Field("by_day", Keyed(WHOLE)),
 )
 
@@ -246,7 +256,7 @@ STREAK = (
 )
 
 ACTIVITY = (
-    Field("seconds", Keyed(WHOLE)),
+    Field("seconds", Keyed(WHOLE), VALUE),
     Field("last_event_at", TIME),
     Field("last_event_kind", TEXT),
 )
@@ -307,11 +317,11 @@ STATE = (
     Field("xp", XP, VALUE),
     Field("streak", STREAK, VALUE),
     Field("activity", ACTIVITY, VALUE),
-    Field("projects", Keyed(PROJECT)),
+    Field("projects", Keyed(PROJECT), STOPS),
     Field("badges", Keyed(DATE)),
     Field("milestones", MILESTONES),
     Field("imports", Many(IMPORTED)),
-    Field("requests", Many(REQUEST)),
+    Field("requests", Many(REQUEST), STOPS),
 )
 
 # One event of the history: a line of history/YYYY-MM/YYYY-MM-DD.jsonl. What a payload
@@ -353,8 +363,8 @@ def problems(value, kind=STATE, breaking=False):
 
     A field no table names passes, and so does one that is missing. None passes where a
     field may hold nothing. With `breaking`, only the wrong values that stop commands are
-    given: those in a field the engine works with as it is (Field.needs_value), or in the
-    entries of such a field."""
+    given: those in a field the engine works with as it is (Field.needs_value) or in the
+    entries of such a field, and a wrong kind of value in a field marked STOPS itself."""
     found = []
     _check(value, kind, "", found, True)
     return [sentence for sentence, stops in found if stops or not breaking]
@@ -369,14 +379,17 @@ def undeclared(value, kind=STATE):
     return out
 
 
-def _check(value, kind, where, out, stops):
+def _check(value, kind, where, out, stops, itself=None):
     """Add to `out` a (sentence, whether it stops commands) pair for each wrong value in
     `value`, which is read as `kind` and stands at the path `where` ("" for the whole).
     `stops` says whether the field `value` is in, or is an entry of, is one the engine works
-    with as it is."""
+    with as it is. `itself` says whether a wrong kind of `value` itself stops commands, when
+    that differs from `stops` (a field marked STOPS): the entries of `value` still go by
+    `stops`."""
+    itself = stops if itself is None else itself
     if isinstance(kind, tuple):
         if not isinstance(value, dict):
-            out.append((_wrong(where, value, "a table of fields"), stops))
+            out.append((_wrong(where, value, "a table of fields"), itself))
             return
         for field in kind:
             if field.name not in value:
@@ -387,25 +400,25 @@ def _check(value, kind, where, out, stops):
                     out.append((_wrong(path, held, _words(field.kind)), True))
                 continue
             before = len(out)
-            _check(held, field.kind, path, out, field.needs_value)
+            _check(held, field.kind, path, out, field.needs_value, field.stops)
             if field.limits is not None and len(out) == before \
                     and not field.limits[0] <= held <= field.limits[1]:
                 out.append(("%s holds %s, which is not from %d to %d" % ((path, _shown(held)) + tuple(field.limits)),
-                            field.needs_value))
+                            field.stops))
     elif isinstance(kind, Many):
         if not isinstance(value, list):
-            out.append((_wrong(where, value, "a list"), stops))
+            out.append((_wrong(where, value, "a list"), itself))
             return
         for index, item in enumerate(value):
             _check(item, kind.kind, "%s[%d]" % (where, index), out, stops)
     elif isinstance(kind, Keyed):
         if not isinstance(value, dict):
-            out.append((_wrong(where, value, "a table"), stops))
+            out.append((_wrong(where, value, "a table"), itself))
             return
         for name, item in value.items():
             _check(item, kind.kind, _join(where, name), out, stops)
     elif not _is(value, kind):
-        out.append((_wrong(where, value, kind), stops))
+        out.append((_wrong(where, value, kind), itself))
 
 
 def _is(value, kind):

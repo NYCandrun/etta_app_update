@@ -694,6 +694,43 @@ class DeclaredShape(StoreCase):
         store.commit(self.home, state, "setting", {}, now=at("2026-12-20T15:05:00Z"))
         self.assertEqual(shape.problems(store._without_transient(store.load(self.home))), [])
 
+    def test_a_wrong_value_already_in_a_list_does_not_stop_a_save_that_moves_it_along_the_list(self):
+        # Review of C346: the newest quiz goes first in a row's "recent", so the entry that
+        # was first becomes the second. A wrong value in that entry was already in the record,
+        # yet the save was refused as this change's doing, because its place in the list had
+        # changed: no quiz on that concept could be recorded again.
+        self.init()
+        quiz = {"date": "2026-12-20", "kind": "standard", "passed": True, "percent": 90, "quiz_id": "q-1"}
+        self.commit_row("2026-12-20T15:03:00Z", attempts=1, recent=[dict(quiz)],
+                        mistakes=[{"date": "2026-12-20", "q": "2 + 2", "a": "5", "correct": "4", "count": 1}])
+
+        def damage(state):
+            row = state["concepts"].get("alg_001")
+            if row:                                   # the copy from before the quiz holds no row yet
+                row["recent"][0]["date"] = "soon"
+                row["mistakes"][0]["count"] = "once"
+                state["learner"]["notes"] = [{"date": "today", "text": "likes graphs"}]
+        self.bad_state(damage)
+        state = store.load(self.home)
+        known = shape.problems(store._without_transient(state))
+        self.assertEqual(len(known), 3, known)
+        row = store.row(state, "alg_001")
+        row["recent"].insert(0, dict(quiz, date="2026-12-21", quiz_id="q-2"))
+        row["mistakes"].insert(0, {"date": "2026-12-21", "q": "3 + 3", "a": "7", "correct": "6", "count": 1})
+        store.set_row(state, "alg_001", row)
+        state["learner"]["notes"].insert(0, {"date": "2026-12-21", "text": "prefers short sheets"})
+        saved = store.commit(self.home, state, "quiz_record", {}, now=at("2026-12-21T15:03:00Z"))
+        self.assertEqual(saved["seq"], 2)
+        after = store._without_transient(store.load(self.home))
+        self.assertEqual(after["concepts"]["alg_001"]["recent"][1]["date"], "soon", "left as it was")
+        self.assertEqual(len(shape.problems(after)), 3)
+        # A wrong value the change itself puts in a list is still refused, by name, and one
+        # that differs from the wrong value already there is this change's too.
+        self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"].insert(0, dict(quiz, date="then")),
+                            "concepts.alg_001.recent[0].date", "'then'")
+        self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][1].update(date="later"),
+                            "concepts.alg_001.recent[1].date", "'later'")
+
     def test_a_field_the_table_does_not_name_is_saved_and_never_a_problem(self):
         # A newer engine's field, or one of a concept this course no longer teaches.
         self.init()
@@ -750,6 +787,10 @@ class DeclaredShape(StoreCase):
                     found = shape.problems(whole, table)
                     self.assertEqual(len(found), 1, (path, found))
                     self.assertTrue(found[0].startswith(path + " holds "), (path, found))
+                    # Review of C346: it stops commands, and so an import, in a field marked
+                    # VALUE (or with a default) and in one marked STOPS, which may hold nothing.
+                    self.assertEqual(shape.problems(whole, table, breaking=True), found if field.stops else [], path)
+                    self.assertEqual(field.stops, field.needs_value or shape.STOPS in field.marks, path)
                 holder[field.name] = None
                 self.assertEqual(len(shape.problems(whole, table)), 1 if field.needs_value else 0, path)
                 del holder[field.name]

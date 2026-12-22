@@ -1494,6 +1494,7 @@ def _take_removed(state, dirty):
 
 
 WRONG_KINDS_NAMED = 3       # of the wrong values a refused save found, in its message
+_PLACE_IN_A_LIST = re.compile(r"\[\d+\]")    # an entry's place in its list, in the name of a field
 
 
 def wrong_kinds(state, breaking=False):
@@ -1512,13 +1513,15 @@ def _refuse_wrong_kinds(state):
 
     A wrong value that was already in the record when it was loaded (it is in the working
     key "_base" too) is not this change's doing: it is left as it is, `doctor` reports it,
-    and the save goes on, since the learner's next change may be the one that sets it right."""
+    and the save goes on, since the learner's next change may be the one that sets it right.
+    That holds wherever the value now stands in its list (_whatever_its_place): a quiz puts
+    its entry first in a row's "recent", and the entries already there move along by one."""
     found = wrong_kinds(state)
     if not found:
         return
     base = state.get("_base")
-    known = set(wrong_kinds(base)) if isinstance(base, dict) else ()
-    new = [problem for problem in found if problem not in known]
+    known = {_whatever_its_place(problem) for problem in wrong_kinds(base)} if isinstance(base, dict) else ()
+    new = [problem for problem in found if _whatever_its_place(problem) not in known]
     if not new:
         return
     more = len(new) - WRONG_KINDS_NAMED
@@ -1526,6 +1529,14 @@ def _refuse_wrong_kinds(state):
                     "The change to be saved puts the wrong kind of value in the record: %s%s."
                     % ("; ".join(new[:WRONG_KINDS_NAMED]), "; and %d more" % more if more > 0 else ""),
                     "This is a bug in the skill's scripts. Nothing was written.")
+
+
+def _whatever_its_place(problem):
+    """A sentence of wrong_kinds with the place of each list entry taken out of the name of
+    its field ("recent[1].date" becomes "recent[].date"), so that the same wrong value reads
+    the same before and after a change moved it along its list."""
+    field, holds, rest = problem.partition(" holds ")
+    return _PLACE_IN_A_LIST.sub("[]", field) + holds + rest
 
 
 def _save(home, state, event_type, payload, now):
