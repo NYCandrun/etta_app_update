@@ -40,7 +40,12 @@ What each event becomes (the table of section 7.1):
                                 sheet whose reviews the other device already took, a test-out
                                 over its daily limit, a question the other device already asked
   the quiz in progress          quiz new with the same questions, then submit if the answers
-                                were in; it is left open, as it was
+                                were in; it is left open, as it was. Only when the sitting
+                                started, saved to or submitted it after the common point: a
+                                quiz both records held open then, which the sitting did not
+                                touch, is left as the newer record has it. And where the newer
+                                record still holds that quiz open, only the answers the sitting
+                                saved since are put in
   quiz_amend, quiz_relabel      quiz amend on the same quiz in the newer record (the replayed
                                 one, or one recorded before the sitting), with the changes the
                                 event committed, for the questions the record there does not
@@ -135,6 +140,8 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        on lesson_start and lesson_done.
     "text"             on note and preference.
     "key", "value"     on setting.
+    "saved"            on quiz_save: the ids of the questions that command saved an answer
+                       to, for a quiz in progress begun before the common point (_saved_ids).
     "project", "evaluation", "score"
                        on project_record; "evaluation" is the name of the evaluation file, and
                        "score" tells two reviews of one project in one second apart.
@@ -155,7 +162,9 @@ From the quiz in progress (pending-quiz.json in the copy set aside): "quiz_id", 
 (the questions, opened with store.unseal), "answers" (None until submitted),
 "saved_answers", "kind", "concept", "concepts", "title", "hash", "created_at" and
 "submitted_at". From this folder's own quiz in progress, also "public" (each question's
-"figure" "path", to remove the figures of a quiz this replay started and takes back).
+"figure" "path", to remove the figures of a quiz this replay started and takes back). The set-aside
+manifest's "unreadable_lines" (replayaside.set_aside) says whether history lines after the common
+point were lost.
 
 Taken for granted about the writer. These hold only as long as quizflow keeps to them:
   - quiz new numbers the questions by position (q1, q2 and so on) and gives the same
@@ -501,7 +510,7 @@ class _Replay(object):
         steps = []
         for event in events:
             steps.append(self._step_for(event, known, quizzes, recorded, pending_id, last_submit))
-        steps.extend(self._pending_steps(pending, quizzes, steps))
+        steps.extend(self._pending_steps(pending, quizzes, steps, events, known))
         self._mark_describing(steps)
         steps.append({"action": "files", "status": "todo", "outcome": None, "at": None, "seq": None,
                       "describe": True})
@@ -632,9 +641,23 @@ class _Replay(object):
             return None
         return pending
 
-    def _pending_steps(self, pending, quizzes, steps):
+    def _pending_steps(self, pending, quizzes, steps, events, known):
         """The steps that open the quiz in progress again, when none of its own events did, or
-        a named step when it cannot be (damaged, a placement, or expired unanswered)."""
+        a named step when it cannot be (damaged, a placement, or expired unanswered).
+
+        `events` are the set-aside events and `steps` the steps planned for them, one for one;
+        `known` indexes the newer record's events.
+
+        The copy of the quiz set aside is the whole quiz as this device held it, and that says
+        nothing of who did what to it. So a quiz the sitting did not start, save to or submit
+        after the common point is not this sitting's work. When the newer record knows that
+        quiz (it holds it in progress, or its events since the common point name it), what it
+        has made of the quiz since (other answers, a discard) stands: nothing is opened and
+        nothing is said. And when the newer record holds in progress a quiz begun before the
+        common point, only the answers the sitting saved since are put in ("saved" on the
+        step; see _do_quiz_start). Two cases keep the whole copy: a newer record that knows
+        nothing of the quiz, and history lines after the common point that could not be read
+        (one of them may have been a save or a submit)."""
         if pending is None:
             return []
         at = pending.get("submitted_at") or pending.get("created_at")
@@ -656,6 +679,15 @@ class _Replay(object):
             info.update(now=quiz_id, state="recorded")
             _settle_waiting(steps, quiz_id, ALREADY)
             return [_settled(step, ALREADY)]
+        mine = store.read_pending(self.home)
+        open_here = isinstance(mine, dict) and mine.get("quiz_id") == quiz_id
+        whole = bool(self.manifest.get("unreadable_lines"))
+        own = [event for event, planned in zip(events, steps)
+               if planned["outcome"] != ALREADY and _payload(event).get("quiz_id") == quiz_id]
+        did = set(event.get("type") for event in own)
+        if (not whole and not did & set(("quiz_new", "quiz_submit", "quiz_save"))
+                and (open_here or quiz_id in known.quiz_ids)):
+            return [_settled(step, SKIPPED)]      # not touched in this sitting: the newer record's quiz stands
         if pending.get("kind") == "placement":
             info.update(state="not carried", placement=True)
             _settle_waiting(steps, quiz_id, SKIPPED)
@@ -676,6 +708,10 @@ class _Replay(object):
         if info.get("state") == "present" and self._home_holds_pending(pending):
             return []                             # the newer record holds it, answers and all
         step["action"] = "quiz_submit" if pending.get("answers") is not None else "quiz_start"
+        if open_here and not whole and "quiz_new" not in did:
+            # Begun before the common point: the questions this sitting saved an answer to.
+            step["saved"] = sorted(set(qid for event in own if event.get("type") == "quiz_save"
+                                       for qid in _saved_ids(event)))
         return [step]
 
     def _home_recorded(self, pending):
@@ -1009,7 +1045,12 @@ class _Replay(object):
 
     def _do_quiz_start(self, step, state, stamp):
         """Open the quiz again from the same questions, and put back any answers the learner had
-        saved partway. Returns (outcome, item), as every _do_ method does."""
+        saved partway. Returns (outcome, item), as every _do_ method does.
+
+        When the quiz was begun before the common point and this record holds that very quiz
+        in progress (the same quiz id), only the answers this sitting saved since are put in
+        (the step's "saved", from _pending_steps): the others are the record's own, and may have
+        been changed there since. Started again as a new quiz, it gets every saved answer back."""
         if self._quiz_state(step) is None:
             return SKIPPED, None
         try:
@@ -1018,8 +1059,12 @@ class _Replay(object):
                 self._judgments(step["quiz"], source)   # checked before anything is started
             mine = self._quiz_open(step, state, stamp, source)
             saved = source.get("saved_answers")
-            if (isinstance(saved, dict) and saved and mine.get("answers") is None
-                    and mine.get("saved_answers") != saved):
+            only = step.get("saved")
+            if isinstance(saved, dict) and isinstance(only, list) and mine.get("quiz_id") == step["quiz"]:
+                saved = {qid: saved[qid] for qid in only if qid in saved}
+            held = mine.get("saved_answers") if isinstance(mine.get("saved_answers"), dict) else {}
+            if (isinstance(saved, dict) and mine.get("answers") is None
+                    and any(held.get(qid) != answer for qid, answer in saved.items())):
                 # Answers the learner saved partway through wait in the reopened quiz as well.
                 self._note_files(quizflow.save(self.home, state, {"answers": saved}, stamp))
                 mine = store.read_pending(self.home)
@@ -1588,15 +1633,19 @@ class _Known(object):
           by_time   {(type, original time): [events]}
           notes     {(type, text): the first note or preference with that text}
           latest    {setting name: the last event that changed it}
-          changes   {setting name: [{"at", "value"}], every change to it, in order}"""
+          changes   {setting name: [{"at", "value"}], every change to it, in order}
+          quiz_ids  the quiz ids its events name: the quizzes the other device did something with"""
         self.by_time = {}
         self.notes = {}
         self.latest = {}
         self.changes = {}
+        self.quiz_ids = set()
         self.changed_here = set()       # settings an earlier step of the sitting being planned will change
         for event in newer:
             kind, payload = event.get("type"), _payload(event)
             self.by_time.setdefault((kind, _time_key(_original_text(event))), []).append(event)
+            if isinstance(payload.get("quiz_id"), str):
+                self.quiz_ids.add(payload["quiz_id"])
             if kind in ("note", "preference") and isinstance(payload.get("text"), str):
                 self.notes.setdefault((kind, payload["text"]), event)
             if kind == "setting" and isinstance(payload.get("key"), str):
@@ -1814,6 +1863,12 @@ def _value_key(value):
     """A setting's value as JSON text, so that two values compare equal only when they are of
     the same kind as well (1, "1" and true are three different values)."""
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _saved_ids(event):
+    """The question ids a quiz_save event says were saved ([] when it holds no such list)."""
+    saved = _payload(event).get("saved")
+    return [qid for qid in saved if isinstance(qid, str)] if isinstance(saved, list) else []
 
 
 def _is_quiz_id(quiz_id):
