@@ -7,10 +7,9 @@ desktop apps used (`apply`), and then the chat-tutor rules documented in
 `update_etta2` are applied.
 
 That is the update after every quiz but one. A concept's share of a milestone sheet has
-a rule of its own, which is not in this module: `quizflow._milestone_schedule`, chosen
-by `quizflow._schedule_update`, which also applies "under the gate, back tomorrow" to
-it. And the first review date of a placed concept is set where it is placed
-(`placement`, and the quiz flow for a test-out's placements).
+a rule of its own, `update_milestone`; `quizflow._schedule_update` chooses between the
+two and has no rule of its own. The first review date of a placed concept is set where
+it is placed (`placement.mark`).
 
 This module works out the schedule fields of a concept's row after a quiz: ease,
 interval, due, streak, attempts, last_attempt and last_correct. It never touches mastery
@@ -166,6 +165,43 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
         ease = min(ease, old_ease)
 
     return _fields(row, ease, interval, new_streak, today, passed), quality
+
+
+def update_milestone(row, all_right, today, mastery_after):
+    """The schedule of a concept after its share of a milestone sheet: (fields, quality).
+    The milestone rule nudges the schedule in proportion and never pushes a review out.
+
+    All right: ease up by MILESTONE_EASE_UP (capped), the due date unchanged.
+    Anything wrong (one wrong answer in two is weak evidence, so this is a slip, not a
+    reset): ease down by MILESTONE_EASE_DOWN (floored), and the interval multiplied by
+    MILESTONE_SLIP_INTERVAL_FACTOR (halved, never below INTERVAL_MIN). The review comes
+    that many days after the milestone, or sooner if it was already due sooner, and
+    never before tomorrow, since the milestone has just asked about it.
+    Attempts and streak are left alone; the dates record the sitting.
+
+    One rule stands above these: the milestone's answers count toward mastery, and when
+    they leave it under the gate (`mastery_after`) the concept is no longer held and
+    whatever rests on it waits. As after every other quiz (update_etta2) it comes back
+    tomorrow with an interval of INTERVAL_MIN, however long its interval was. This also
+    covers the rare milestone answered all right that still lowers mastery, because
+    older right answers left the window.
+    """
+    day = _iso(today)
+    if all_right:
+        fields, quality = {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
+                           "last_attempt": day, "last_correct": day}, "held"
+    else:
+        held = row.get("interval") or C.INTERVAL_MIN
+        interval = max(C.INTERVAL_MIN, int(held * C.MILESTONE_SLIP_INTERVAL_FACTOR))
+        due = clock.add_days(today, interval)
+        was_due = clock.parse_date(row.get("due"))
+        if was_due is not None and was_due < due:
+            due = max(was_due, clock.add_days(today, C.INTERVAL_MIN))
+        fields, quality = {"ease": max(C.EASE_MIN, row["ease"] - C.MILESTONE_EASE_DOWN),
+                           "interval": interval, "due": _iso(due), "last_attempt": day}, "slipped"
+    if not mastery_calc.at_gate(mastery_after):
+        fields.update(interval=C.INTERVAL_MIN, due=_iso(clock.add_days(today, C.INTERVAL_MIN)))
+    return fields, quality
 
 
 def _passed(n_correct, n_total, fraction, share):

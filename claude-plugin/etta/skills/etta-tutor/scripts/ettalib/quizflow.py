@@ -1850,54 +1850,16 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
 
 
 def _schedule_update(row, quiz, right, quiz_day, new_mastery):
-    """(the row's new schedule fields, the schedule's quality) from the one rule that applies:
-    the milestone rule on a milestone sheet, sm2.update_etta2 after every other quiz.
+    """(the row's new schedule fields, the schedule's quality) from the one rule that applies,
+    both of them the schedule module's: sm2.update_milestone for a concept's share of a
+    milestone sheet, sm2.update_etta2 after every other quiz.
 
     `right` says, answer by answer, whether the concept's counted answers were right, and
     `new_mastery` is the mastery those answers give."""
     if quiz["kind"] == "milestone":
-        fields, quality = _milestone_schedule(row, all(right), quiz_day)
-        if not mastery.at_gate(new_mastery):
-            # The milestone's answers count toward mastery, and they left it under the gate:
-            # the concept is no longer held and whatever rests on it waits. Like after every
-            # other quiz (sm2.update_etta2) it comes back tomorrow, however long its
-            # interval was. This also covers the rare milestone answered all right that
-            # still lowers mastery, because older right answers left the window.
-            fields.update(interval=C.INTERVAL_MIN,
-                          due=clock.add_days(quiz_day, C.INTERVAL_MIN).isoformat())
-    else:
-        fields, quality = sm2.update_etta2(row, sum(right), len(right), quiz.get("felt"),
-                                           quiz_day, new_mastery, share=quiz["kind"] == "mixed")
-    return fields, quality
-
-
-def _milestone_schedule(row, all_right, quiz_day):
-    """The milestone rule: it nudges the schedule in proportion and never pushes a review out.
-
-    All right: ease up by MILESTONE_EASE_UP (capped), the due date unchanged.
-    Anything wrong (one wrong answer in two is weak evidence, so this is a slip, not a
-    reset): ease down by MILESTONE_EASE_DOWN (floored), and the interval multiplied by
-    MILESTONE_SLIP_INTERVAL_FACTOR (halved, never below INTERVAL_MIN). The review comes
-    that many days after the milestone, or sooner if it was already due sooner, and
-    never before tomorrow, since the milestone has just asked about it.
-    Attempts and streak are left alone; the dates record the sitting.
-
-    One rule stands above these and is applied by the caller (_schedule_update), which knows
-    the new mastery: when the milestone's answers leave mastery under the gate, the concept
-    comes back tomorrow with an interval of INTERVAL_MIN, as after any other quiz.
-    """
-    day = quiz_day.isoformat()
-    if all_right:
-        return {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
-                "last_attempt": day, "last_correct": day}, "held"
-    held = row.get("interval") or C.INTERVAL_MIN
-    interval = max(C.INTERVAL_MIN, int(held * C.MILESTONE_SLIP_INTERVAL_FACTOR))
-    due = clock.add_days(quiz_day, interval)
-    was_due = clock.parse_date(row.get("due"))
-    if was_due is not None and was_due < due:
-        due = max(was_due, clock.add_days(quiz_day, C.INTERVAL_MIN))
-    return {"ease": max(C.EASE_MIN, row["ease"] - C.MILESTONE_EASE_DOWN),
-            "interval": interval, "due": due.isoformat(), "last_attempt": day}, "slipped"
+        return sm2.update_milestone(row, all(right), quiz_day, new_mastery)
+    return sm2.update_etta2(row, sum(right), len(right), quiz.get("felt"),
+                            quiz_day, new_mastery, share=quiz["kind"] == "mixed")
 
 
 def _mistakes(quiz, pairs):

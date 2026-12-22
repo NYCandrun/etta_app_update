@@ -224,8 +224,7 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   again. Under the halving rule alone it stayed away for half its interval (15 days for a concept on a
   30-day interval) with those topics locked all that time. So the rule every other quiz follows applies
   here too, above the two milestone rules: while mastery is under the gate the concept comes back the
-  next day, with its interval at `INTERVAL_MIN` (`quizflow._update_concept`, after
-  `_milestone_schedule`). It holds whatever the two answers were: rarely, two right answers push two
+  next day, with its interval at `INTERVAL_MIN` (the last step of `sm2.update_milestone`). It holds whatever the two answers were: rarely, two right answers push two
   older right answers in a new setting out of the window and lower mastery. A concept that stays
   complete after a slip keeps the halved interval, as before. `say` says the concept is no longer
   complete, with its mastery ("Needs another look: X (1 of 2; no longer complete: mastery 75%, under

@@ -1016,7 +1016,8 @@ class Milestone(SheetCase):
 
         def slip(interval, due):
             row = completed_row(interval=interval, due=due, ease=2.5)
-            fields, quality = quizflow._milestone_schedule(row, False, today)
+            # C344: the milestone rule lives with the rest of the schedule, in sm2
+            fields, quality = sm2.update_milestone(row, False, today, row["mastery"])
             self.assertEqual(quality, "slipped")
             self.assertAlmostEqual(fields["ease"], 2.5 - C.MILESTONE_EASE_DOWN)
             return fields["interval"], fields["due"]
