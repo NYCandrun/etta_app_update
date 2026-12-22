@@ -29,14 +29,12 @@ What a reviewer should hold this module to:
     thing again moves it to the top instead of repeating it.
 
 Reading order: `start`, `done` (with `_record_explaining`, `_write_notes` and
-`_notes_header`), `rewrite_notes`, then `add_note`. `drop_request` is also called by quizflow, when a
-test-out the learner asked for is recorded (in the quiz's own save), and by etta.py, when a
-recorded quiz has met a request another way.
+`_notes_header`), `rewrite_notes`, then `add_note`.
 """
 
 from . import clock
 from . import constants as C
-from . import gamify, session, store
+from . import gamify, requestlist, session, store
 from .errors import EttaError
 
 # Bounds on what `lesson done` records about re-explaining (words, not engine numbers).
@@ -61,26 +59,12 @@ def start(home, state, cur, cid, now):
     if not row.get("lesson_started"):
         row["lesson_started"] = today.isoformat()
         store.set_row(state, cid, row)
-    drop_request(state, cid, "lesson")
+    requestlist.drop(state, cid, "lesson")
     saved = store.commit(home, state, "lesson_start", {"concept": cid}, now)
     out = {"concept": {"id": cid, "title": meta["title"]}, "dirty": saved["dirty"]}
     if first:
         out["first_lesson"] = True
     return out
-
-
-def drop_request(state, cid, kind):
-    """Take the learner's request for this lesson or test-out off the list once it is met.
-    Changes `state` only; returns True when there was one."""
-    requests = state.get("requests")
-    if not isinstance(requests, list):
-        return False
-    kept = [item for item in requests
-            if not (isinstance(item, dict) and item.get("id") == cid and item.get("kind") == kind)]
-    if len(kept) == len(requests):
-        return False
-    state["requests"] = kept
-    return True
 
 
 def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):

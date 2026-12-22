@@ -80,8 +80,11 @@ What each event becomes (the table of section 7.1):
                                 other mistakes of that relabel are still relabeled
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
   note, preference              note (a preference with --preference)
-  setting                       set with the same value. A setting both devices changed is
-                                named; the later change, by its original time, stands
+  setting                       set with the same value, stored through settings.apply as the
+                                command stores it. A setting both devices changed is named;
+                                the later change, by its original time, stands. A fixed
+                                offset is refused there, and named here as not added, while
+                                a time zone on the newer record decides the local day
   project_record                project record with the evaluation kept beside the feedback
   placement, placement_skip,    not replayed; named
   import, rebuild
@@ -96,8 +99,7 @@ What each event becomes (the table of section 7.1):
                                 asked to do next is a short list. Not named when the sitting
                                 itself met or cleared the request later, or when the newer
                                 record holds the same request
-  requests_cleared,             not replayed, and nothing is said
-  request_met
+  requests_cleared              not replayed, and nothing is said
   charts and other files        copied where the newer record lacks them, with their own
                                 modification times
 
@@ -155,6 +157,12 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        one this version does not know.
   "at"                 ISO time text: the time of the action, unless the payload holds
                        "replayed_from", which then is (_original_text).
+  "patch", "full"      read for one thing: the list of what the learner asked to do next
+                       as that save left it ("requests" in the patch, which store writes
+                       whole whenever the list changed; an event marked "full" holds the
+                       whole state, so one without the list left it empty). It says which
+                       of the sitting's requests the sitting itself met or cleared
+                       (_requests_left).
   "payload"            an object; anything else is read as an empty one (_payload).
     "replayed_from"    the original time of a replayed action. store.commit adds it inside
                        store.replay_origin and nothing else does. It is the time the action
@@ -178,8 +186,8 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        on lesson_start and lesson_done.
     "text"             on note and preference.
     "key", "value"     on setting.
-    "id", "kind"       on request and request_met: the concept asked for, and "lesson" or
-                       "testout" (_requests_to_name). This folder's state is read for its
+    "id", "kind"       on request: the concept asked for, and "lesson" or "testout"
+                       (_requests_to_name). This folder's state is read for its
                        "requests", a list of entries with the same two fields.
     "saved"            on quiz_save: the ids of the questions that command saved an answer
                        to, for a quiz in progress begun before the common point (_saved_ids).
@@ -244,9 +252,10 @@ engine's own commands, the progress file, and the account given to the learner.
 
 What it must never do.
   - Work out mastery, a schedule, a streak or XP. Every change to the record goes through
-    the engine's own functions (quizflow, lessons, projects), which apply their own rules
-    and guards, or, for a setting and for taking back a quiz this replay started, through
-    store.commit as etta.py's `set` and quiz discard do. The only files this module writes
+    the engine's own functions (quizflow, lessons, projects, and settings.apply for a
+    setting, which is the one the `set` command stores through), which apply their own
+    rules and guards, or, for taking back a quiz this replay started, through
+    store.commit as quiz discard does. The only files this module writes
     or removes itself are replay.json, the quiz in progress and its figures around a quiz
     it could not carry, and the learner files copied where the record lacks them.
   - Merge two states, or invent an answer, a judgment or a time. What cannot be repeated
@@ -302,7 +311,8 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
-from . import clock, curriculum, gamify, lessons, partkeys, projects, quizflow, quizlog, replayaside, store, syncids
+from . import clock, curriculum, gamify, lessons, partkeys, projects, quizflow, quizlog, replayaside, settings, store
+from . import syncids
 from . import constants as C
 from .errors import EttaError
 
@@ -360,7 +370,7 @@ CHANGE_NO_LOG = ("the saved copy of that quiz on this record was changed or dama
                  "corrected or relabeled")
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
-                "requests_cleared", "request_met")
+                "requests_cleared")
 # What the learner asked to do next: not replayed, and named unless the sitting met or cleared it
 # later or the newer record holds it too (_requests_to_name).
 REQUEST_TYPE = "request"
@@ -379,11 +389,9 @@ _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
 _STOP_CODES = ("E_BUSY", "E_WRITE_FAILED", "E_READONLY", "E_NO_HOME", "E_STATE_UNRECOVERABLE",
                "E_NEWER_SCHEMA", "E_BAD_PATH")
 
-# The settings `set` stores, as etta.py's `set` does: the learner's own fields under "learner",
-# everything else under "settings" (see the handoff note in run's docstring). The two lists are
-# the ones etta.py reads (constants.py); SETTING_WORDS below has a line for each name in them.
-LEARNER_KEYS = C.LEARNER_SETTINGS
-SETTING_KEYS = C.SETTING_KEYS
+# What the learner is told a setting is called. The settings themselves, what each may hold
+# and how one is stored are settings.py's (settings.SETTING_KEYS and LEARNER_SETTINGS, which
+# the `set` command reads too); this table has a line for each name in those two lists.
 SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_session": "number of new topics a sitting",
                  "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "math style",
                  "route": "route through the course", "tz": "time zone",
@@ -589,20 +597,19 @@ class _Replay(object):
     def _requests_to_name(self, events):
         """The sequence numbers of the sitting's requests (what the learner asked to do next)
         that are named as not carried: those still on the sitting's list at its end, which
-        this record's own list does not hold. A request leaves the sitting's list when its
-        lesson starts, when its test-out is recorded (request_met), and when the list is
-        cleared. A request is never replayed: adding one is a rule of the `next` command."""
+        this record's own list does not hold. A request leaves the sitting's list in the save
+        of the command that met it (its lesson started, the quiz that met it recorded) or
+        cleared the list, and each such save holds the list as it left it (_requests_left):
+        the rules for that are requestlist's and are not repeated here. A request is never
+        replayed: adding one is a rule of the `next` command."""
         standing = {}
         for event in events:
-            kind, payload = event.get("type"), _payload(event)
-            if kind == REQUEST_TYPE:
+            payload = _payload(event)
+            if event.get("type") == REQUEST_TYPE:
                 standing[(payload.get("id"), payload.get("kind"))] = event["seq"]
-            elif kind == "requests_cleared":
-                standing.clear()
-            elif kind == "request_met":
-                standing.pop((payload.get("id"), payload.get("kind")), None)
-            elif kind == "lesson_start":
-                standing.pop((payload.get("concept"), "lesson"), None)
+            left = _requests_left(event)
+            if left is not None:
+                standing = dict((key, seq) for key, seq in standing.items() if key in left)
         if not standing:
             return set()
         here = store.load(self.home).get("requests")
@@ -1569,7 +1576,7 @@ class _Replay(object):
         """Apply the setting, unless the other device changed the same setting later (by original
         time): then the later change stands, and this one is named as not applied."""
         key, value = step.get("key"), step.get("value")
-        if key not in SETTING_KEYS + LEARNER_KEYS or not _setting_value(key, value):
+        if key not in settings.SETTING_KEYS + settings.LEARNER_SETTINGS or not _setting_value(key, value):
             raise _NotCarried("this version of Etta does not know that setting")
         label, shown = SETTING_WORDS[key], _value_words(key, value)
         other = step.get("other")
@@ -1578,7 +1585,9 @@ class _Replay(object):
                 "setting", step, "Your %s was changed on both devices. The later change, to %s on your other "
                 "device, is kept, so this device's change to %s was not applied."
                 % (label, _value_words(key, other.get("value")), shown), key=key)
-        saved = _apply_setting(self.home, state, key, value, stamp)
+        # Stored as the `set` command stores it. What that refuses, an offset while a stored time
+        # zone decides the local day, is refused here too, and named as not added (_run_step).
+        saved = settings.apply(self.home, state, key, value, stamp)
         self._note_files(saved)
         return CARRIED, self._setting_item(step)
 
@@ -2177,6 +2186,20 @@ def _payload(event):
     return payload if isinstance(payload, dict) else {}
 
 
+def _requests_left(event):
+    """The (id, kind) of every request on the list as this event's save left it, or None when
+    the save did not change the list. store writes the list whole into the patch of every
+    event that changed it; an event marked "full" holds the whole state, so one without the
+    list left it empty."""
+    patch = event.get("patch")
+    patch = patch if isinstance(patch, dict) else {}
+    if "requests" not in patch and not event.get("full"):
+        return None
+    listed = patch.get("requests")
+    return set((item.get("id"), item.get("kind")) for item in (listed if isinstance(listed, list) else [])
+               if isinstance(item, dict))
+
+
 def _origin(event):
     """An event's origin (the id of the action it records, see store), or None when the line
     holds none that is text: such an event is never taken for another."""
@@ -2386,19 +2409,3 @@ def _value_words(key, value):
     if key == "utc_offset_minutes":
         return "%s minutes from UTC" % value
     return str(value)
-
-
-def _apply_setting(home, state, key, value, now):
-    """Store one setting already checked when it was first set, as etta.py's `set` does, and save
-    it. A time zone also sets the offset used where zone data is missing, when this machine knows
-    the zone (otherwise the offset the record holds stays)."""
-    section = "learner" if key in LEARNER_KEYS else "settings"
-    state.setdefault(section, {})[key] = value
-    if key == "tz" and value and clock.ZoneInfo is not None:
-        try:
-            offset = int(now.astimezone(clock.ZoneInfo(value)).utcoffset().total_seconds() // 60)
-        except Exception:
-            offset = None
-        if offset is not None:
-            state["settings"]["utc_offset_minutes"] = offset
-    return store.commit(home, state, "setting", {"key": key, "value": value}, now)

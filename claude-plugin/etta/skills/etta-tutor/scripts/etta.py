@@ -21,7 +21,13 @@ and what to delete.
 
 This file only reads arguments and files, loads the learner's state and the
 curriculum, calls one function in ettalib and prints what it returns. The
-rules themselves live in ettalib.
+rules themselves live in ettalib: what the status reply holds (status.py), what a
+setting may be and how one is stored (settings.py), the list of what the learner asked
+to do next (requestlist.py) and the comparison a rebuild makes (rebuild.py) among them.
+What is put together here, from what those functions return: the replies of a few
+commands that only read (concept, outline, project list, badges, progress), the report
+of the two health checks (doctor, selfcheck) and the "sync" field a reply carries on a
+linked folder.
 
 The shared learner record (docs/design/SYNC.md). A folder can also be linked to
 a record kept in a private page in the learner's Claude account; it is linked
@@ -42,27 +48,28 @@ even imported for it: they are imported only for a linked folder or a `sync`
 command, so a fault in them cannot reach a folder kept on its own.
 
 What this file must never do: hold a rule of its own about mastery, scheduling, grading
-or XP (those live in ettalib); print anything but the one JSON object (the text of
---help, which argparse prints itself, is the one exception); write or remove anything in
-the skill's own folder; import a sync module at the top of the file.
+or XP, or about what the learner's record holds (those live in ettalib); save a change to
+the record itself (it never calls store.commit: every saved change is made by the ettalib
+function that owns its rule, in that function's one save); print anything but the one JSON
+object (the text of --help, which argparse prints itself, is the one exception); write or
+remove anything in the skill's own folder; import a sync module at the top of the file.
 
 Invariants a reviewer should hold it to:
   - `run` turns every outcome of a command into (exit code, object): an EttaError is
     exit 2, and any other error is exit 1 with the code E_INTERNAL, a reply that cannot be
     printed as JSON included (as_text);
   - a reply is printed with its keys in the order they were added, so the order in which
-    a function builds its reply is part of what the tutor reads (status_payload and the
+    a function builds its reply is part of what the tutor reads (status.payload and the
     functions that fill it are written with that in mind);
   - a fault while saving to the shared record never turns a command's own result into a
     failure (sync_reply, sync_brief);
   - the ettalib modules a command needs are imported inside the function that needs
     them, so a command loads only its own part of the engine.
 
-Reading order: Call (what a command works with) and the file readers; status_payload
-and the functions that fill it; then the commands in the groups the section headings
-name (settings, commands that only read, commands that change the learner's folder, the
-shared record, health checks); then build_parser, run, finish and main. A call starts
-in main, at the very end.
+Reading order: Call (what a command works with) and the file readers; open and init;
+then the commands in the groups the section headings name (commands that only read,
+commands that change the learner's folder, the shared record, health checks); then
+build_parser, run, finish and main. A call starts in main, at the very end.
 """
 
 import argparse
@@ -86,17 +93,9 @@ from ettalib import clock, curriculum, session, store  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-QUIZ_STYLES = ("sheet", "one")
-MATH_STYLES = ("latex", "plain")
-UTC_OFFSET_RANGE = C.UTC_OFFSET_RANGE  # minutes east of UTC: UTC-12 to UTC+14 (the record's shape reads it too)
-INTERESTS_KEPT = 8
 LOCKED_PROJECTS_SHOWN = 5
-ROWS_SHOWN = 20                       # differing concept ids listed by `rebuild`
-NEXT_REVIEW_TITLES_SHOWN = 5          # concepts named in the status payload's next_review_due
+ROWS_SHOWN = 20                       # entries of one kind that `doctor` lists
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
-NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
-
-SETTING_KEYS = C.SETTING_KEYS         # what `set` changes under "settings" (the replay reads the same list)
 
 # The shared learner record. These names are the sync modules' own, written out here so that
 # reading the command line imports none of them (tests/test_cli_sync.py checks they agree).
@@ -107,13 +106,6 @@ SYNC_KEEPS = ("folder", "shared")               # sync unlink --keep: which copy
 # Flags whose value may itself begin with "-" (a cursor, or the first line of the store's error):
 # "--cursor -x" is read as "--cursor=-x", so a value like that never looks like a missing one.
 SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--record", "--page-link")
-# Stored by earlier versions and now ignored: kept in the state, never shown or set.
-RETIRED_SETTINGS = ("engine_profile",)
-LEARNER_SETTINGS = C.LEARNER_SETTINGS                  # the learner fields init and set take
-LEARNER_KEYS = LEARNER_SETTINGS                        # the learner fields the status payload shows
-LEARNER_WORDS = ("name", "goal", "interests")          # the learner's own words: `set` reads them from a file
-# Settings whose change alters how long the course takes: `set` returns the new pace.
-PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
 
 
 # --- one call ----------------------------------------------------------------------------
@@ -311,292 +303,17 @@ def read_interests(path):
         raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError):
         return text.splitlines()
-    if isinstance(data, dict):
-        for key in ("interests", "value"):
-            if key in data:
-                data = data[key]
-                break
-    if isinstance(data, str):
-        return [data]
-    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
-        raise EttaError("E_BAD_FILE", "%s does not hold a list of interests." % path,
-                        'Write a list of short texts, for example ["cycling", "chess"].')
-    return data
+    from ettalib import settings
+    return settings.interests_from(data, path)
 
 
-# --- opening a home, and the status payload ----------------------------------------------
+# --- opening a home ----------------------------------------------------------------------
 
 def status_payload(call):
-    """What the tutor reads at the start of every sitting, and again at its end (`done_today`).
-
-    The reply is printed in the order the keys are added here: the part every status has,
-    then each optional part, present only when it has something to say.
-    """
-    from ettalib import gamify, projects, quizflow
-
-    state, cur, today = call.state, call.cur, call.today
-    learner = state.get("learner") or {}
-    first_run = not (state.get("onboarding") or {}).get("complete")
-    pending = quizflow.status(call.home, state, call.now)
-    # A stray copy of a quiz that is already recorded is shown, to be cleared, but it is not
-    # something to pick up again.
-    resume = None if first_run else session.resume(
-        state, cur, today, pending=None if pending.get("already_recorded") else pending)
-    if "questions" in pending:
-        pending["n"] = len(pending.pop("questions"))   # `quiz status` returns the questions themselves
-    out = {
-        "home": call.home,
-        "first_run": first_run,
-        "learner": {key: learner.get(key) for key in LEARNER_KEYS},
-        "today": today.isoformat(),
-        "settings": {key: value for key, value in (state.get("settings") or {}).items()
-                     if key not in RETIRED_SETTINGS},
-        "gamification": gamify.summary(state, today),
-        "session": session.build(state, cur, today),
-        "resume": resume,
-        "pending_quiz": pending if pending["pending"] else None,
-        "projects_available": [{"id": item["id"], "title": item["title"]}
-                               for item in projects.available(state, cur, today)],
-    }
-    if pending.get("saved"):
-        # An expired quiz is not one to pick up, but the answers saved for it are lost: said.
-        out["expired_quiz"] = {key: value for key, value in pending.items() if key not in ("pending", "expired")}
-        out["expired_quiz"]["quiz_id"] = pending["expired"]
-    out.update(_learner_notes(learner))
-    if not first_run:
-        out["standing"] = standing(state, cur, today)
-        out["milestone"] = session.milestone(state, cur, today)
-    if first_quiz(state):
-        out["first_quiz"] = True
-    out.update(_review_outlook(state, cur, today))
-    requests = request_entries(state, cur, today)
-    if requests:
-        out["requests"] = requests
-    done = done_today(call)
-    if done:
-        out["done_today"] = done
-    out.update(_recovery_notes(state))
-    return out
-
-
-def _learner_notes(learner):
-    """The status payload's "notes" (the first C.NOTES_IN_STATUS, as text and date) and
-    "preferences" (every one, as text). Each key is left out when there is nothing to show."""
-    out = {}
-    notes = [item for item in learner.get("notes") or [] if isinstance(item, dict)]
-    if notes:
-        out["notes"] = [{"text": item.get("text"), "date": item.get("date")}
-                        for item in notes[:C.NOTES_IN_STATUS]]
-    preferences = [item.get("text") for item in learner.get("preferences") or [] if isinstance(item, dict)]
-    if preferences:
-        out["preferences"] = preferences
-    return out
-
-
-def _review_outlook(state, cur, today):
-    """The status payload's view of the review schedule, from the concepts quizzed at least once.
-
-    "next_review": the first day after today with a review due, with the titles due then
-    ("next_review_due", the first NEXT_REVIEW_TITLES_SHOWN in course order, and
-    "next_review_due_more" for the rest); "due_now": how many reviews wait today. Each key
-    is left out when there is nothing to show.
-    """
-    out = {}
-    rows = {cid: row for cid, row in (state.get("concepts") or {}).items()
-            if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")}
-    later = [str(row["due"]) for row in rows.values() if str(row["due"]) > today.isoformat()]
-    if later:
-        out["next_review"] = min(later)     # the first day after today with a review due
-        due_then = sorted((cid for cid, row in rows.items() if str(row["due"]) == out["next_review"]),
-                          key=cur.position)
-        out["next_review_due"] = [cur.meta(cid)["title"] for cid in due_then[:NEXT_REVIEW_TITLES_SHOWN]]
-        if len(due_then) > NEXT_REVIEW_TITLES_SHOWN:
-            out["next_review_due_more"] = len(due_then) - NEXT_REVIEW_TITLES_SHOWN
-    waiting = sum(1 for row in rows.values() if str(row["due"]) <= today.isoformat())
-    if waiting:
-        out["due_now"] = waiting            # reviews due today or earlier, not yet taken
-    return out
-
-
-def _recovery_notes(state):
-    """What loading the state had to repair, for the status payload: each key only when set."""
-    out = {}
-    if state.get("_recovered_from"):
-        out["recovered_from"] = state["_recovered_from"]
-    if state.get("_log_gap"):
-        out["log_gap"] = state["_log_gap"]     # changes the history holds but could not be applied
-    if state.get("_log_missing"):
-        # Rebuilt from a history with a hole in it: this many changes are in no copy read here.
-        out["log_missing"] = state["_log_missing"]
-    return out
-
-
-def first_quiz(state):
-    """True before the learner's first quiz of any kind: no concept quizzed, no test-out on
-    record and no placement quiz taken (a skipped placement, or none yet, does not count).
-    The tutor explains how to type math answers once, before that quiz."""
-    from ettalib import placement
-    if placement.placed(state):
-        return False
-    for row in (state.get("concepts") or {}).values():
-        if not isinstance(row, dict):
-            continue
-        if row.get("attempts") or row.get("last_testout") or row.get("testouts"):
-            return False
-        if row.get("seeded_by") and row.get("seeded_by") != "placement":
-            return False   # placed by a test-out that passed
-    return True
-
-
-def done_today(call):
-    """What the learner did on their local today, for the end of a sitting, or None.
-
-    {"quizzes": [{"title", "kind", "score"}] in the order taken; "concepts": each concept a
-    quiz touched today, with its mastery (a percentage) at the start of the day and now;
-    "completed": concepts completed today; "lessons": lessons finished today; "xp": XP
-    earned today; "badges": badges earned today}. Empty parts are left out.
-    """
-    from ettalib import dashboard, gamify
-    state, cur, today = call.state, call.cur, call.today
-    day = today.isoformat()
-    quizzes, start = [], {}
-    for quiz_id in store.quiz_ids_on(call.home, today):
-        try:
-            record = store.load_quiz_record(call.home, quiz_id)
-        except EttaError:
-            continue     # listed but unreadable: a sandbox copy without that record
-        taken = {"title": record.get("title"), "kind": record.get("kind")}
-        score = record.get("score") if isinstance(record.get("score"), dict) else {}
-        if isinstance(score.get("correct"), int) and isinstance(score.get("total"), int):
-            taken["score"] = "%d of %d right" % (score["correct"], score["total"])
-        quizzes.append(taken)
-        parts = record.get("per_concept")
-        if not isinstance(parts, dict):
-            parts = {record["concept"]: record} if record.get("concept") else {}
-        for cid, part in parts.items():
-            before = part.get("before") if isinstance(part, dict) else None
-            if cur.has(cid) and isinstance(before, dict) and cid not in start:
-                start[cid] = before.get("mastery")    # the first quiz today shows the start of the day
-    rows = state.get("concepts") or {}
-    concepts = []
-    for cid in sorted(start, key=cur.position):
-        row = rows.get(cid) if isinstance(rows.get(cid), dict) else {}
-        concepts.append({"title": cur.meta(cid)["title"],
-                         "mastery_start": dashboard.mastery_percent(start[cid]),
-                         "mastery_now": dashboard.mastery_percent(row.get("mastery"))})
-
-    def titles_where(field):
-        """Titles, in course order, of the concepts whose row carries today's date in `field`."""
-        found = [cid for cid, row in rows.items()
-                 if cur.has(cid) and isinstance(row, dict) and str(row.get(field) or "")[:10] == day]
-        return [cur.meta(cid)["title"] for cid in sorted(found, key=cur.position)]
-
-    out = {"quizzes": quizzes, "concepts": concepts, "completed": titles_where("completed_on"),
-           "lessons": titles_where("lesson_done"), "xp": gamify.xp_on(state, today),
-           "badges": [badge["name"] for badge in gamify.badges(state) if badge.get("earned") == day]}
-    out = {key: value for key, value in out.items() if value}
-    return out or None
-
-
-def request_entries(state, cur, today):
-    """The lessons and test-outs the learner asked to do next (`next`), in order, each with
-    its title, kind, date and standing: "open"; "locked", with the titles it needs;
-    "waiting for its check" (a placed prerequisite is checked first; the plan holds it); or
-    "not in the plan", with why. A spent request (_request_spent) is left out."""
-    out = []
-    for request in state.get("requests") or []:
-        if not isinstance(request, dict) or not cur.has(request.get("id")) or _request_spent(state, request):
-            continue
-        cid = request["id"]
-        entry = {"id": cid, "title": cur.meta(cid)["title"], "kind": request.get("kind"),
-                 "date": request.get("date")}
-        entry.update(_request_standing(state, cur, request, today))
-        out.append(entry)
-    return out
-
-
-def _request_standing(state, cur, request, today):
-    """Where one request stands, by session.request_standing: {"standing": "open"};
-    {"standing": "locked", "needs": [...]}, naming the subjects a test-out lies outside of or
-    the concepts a lesson waits for; {"standing": "waiting for its check", "checks": [...]}
-    for a lesson whose placed prerequisites the plan would still check first; or
-    {"standing": "not in the plan", "why": ...} for a request the plan does not serve."""
-    testout = request.get("kind") == "testout"
-    standing, ids = session.request_standing(state, cur, request, today)
-    if standing == "locked" and testout:
-        names = {item["domain"]: item["display_name"] for item in cur.domains()}
-        return {"standing": standing, "needs": [names.get(domain, domain) for domain in ids]}
-    if standing == "locked":
-        return {"standing": standing, "needs": [cur.meta(pid)["title"] for pid in ids]}
-    if standing == "waiting for its check":
-        return {"standing": standing, "checks": [cur.meta(pid)["title"] for pid in ids]}
-    if standing == session.NOT_IN_PLAN:
-        return {"standing": standing, "why": REQUEST_NOT_PLANNED["testout" if testout else "lesson"]}
-    return {"standing": standing}
-
-
-# Why the plan does not serve a request, by its kind (session.request_standing).
-REQUEST_NOT_PLANNED = {
-    "testout": "its lesson has begun, so the plan continues the lesson; quiz new still takes the test-out "
-               "until the concept's first quiz is recorded",
-    "lesson": "it has been quizzed or placed, so the plan brings it back as a review or a check, not as a "
-              "new lesson; lesson start teaches it again and takes the request off the list",
-}
-
-
-def _request_spent(state, request):
-    """A test-out request whose concept has since been quizzed: there is nothing left to
-    test out of. It is not listed, not counted among the REQUESTS_KEPT, and leaves the
-    stored list at the next change to it (a record from before such a request was removed
-    when the quiz was recorded, or a quiz put back from another device)."""
-    return request.get("kind") == "testout" and store.row(state, request.get("id"))["attempts"] > 0
-
-
-def _requests_met(state, cur, reply, unquizzed):
-    """The requests a quiz just recorded has met, each as {"id", "kind"}: a test-out request
-    once its concept has a recorded quiz or its test-out was taken (pass or fail), and a
-    lesson request when the quiz was the concept's first (`unquizzed`: the concepts with a
-    lesson request that had no quiz before it), so that a request to be taught a concept
-    again outlives its reviews."""
-    concept = reply.get("concept") if isinstance(reply.get("concept"), dict) else {}
-    taken = concept.get("id") if reply.get("kind") == "testout" else None
-    met = []
-    for item in state.get("requests") or []:
-        if not isinstance(item, dict) or not cur.has(item.get("id")):
-            continue
-        cid, kind = item["id"], item.get("kind")
-        quizzed = store.row(state, cid)["attempts"] > 0
-        if (quizzed or cid == taken) if kind == "testout" else (quizzed and cid in unquizzed):
-            if {"id": cid, "kind": kind} not in met:
-                met.append({"id": cid, "kind": kind})
-    return met
-
-
-def standing(state, cur, today):
-    """Completed and "placed, not yet checked" counts, overall and per subject (SPEC-2 3.6).
-
-    `completed` includes the placed concepts; `placed` is how many of them no quiz
-    has checked yet. Subjects with nothing completed are left out of `by_subject`.
-    """
-    statuses = session.statuses(state, cur, today)
-    out = {"completed": 0, "placed": 0, "total": 0, "by_subject": []}
-    per = {}
-    for cid, info in statuses.items():
-        tally = per.setdefault(cur.domain(cid), [0, 0, 0])
-        tally[2] += 1
-        out["total"] += 1
-        if info["status"] == "completed":
-            tally[0] += 1
-            out["completed"] += 1
-            if info["unverified"]:
-                tally[1] += 1
-                out["placed"] += 1
-    for entry in cur.domains():
-        completed, placed, total = per.get(entry["domain"], (0, 0, 0))
-        if completed:
-            out["by_subject"].append({"domain": entry["domain"], "completed": completed,
-                                      "placed": placed, "total": total})
-    return out
+    """The status reply for this call's folder (status.payload): what the tutor reads at the
+    start of every sitting, and again at its end."""
+    from ettalib import status
+    return status.payload(call.home, call.state, call.cur, call.today, call.now)
 
 
 def with_upgrade(call, out):
@@ -658,9 +375,10 @@ def cmd_open(call):
 
 def cmd_init(call):
     """`init`: create a new home from the command line and the profile file, and report its
-    first status. The settings and the profile are checked before the folder is probed or created.
-    A time zone this machine does not know is refused, unless --utc-offset stands in for it
-    (then it is a warning)."""
+    first status. The settings and the profile are checked before the folder is probed or created
+    (settings.for_new_home). A time zone this machine does not know is refused, unless
+    --utc-offset stands in for it (then it is a warning)."""
+    from ettalib import settings
     args = call.args
     if not args.home:
         raise usage_error("init needs --home, the folder to create (usually <connected folder>/Etta)")
@@ -671,32 +389,14 @@ def cmd_init(call):
         raise EttaError("E_BAD_FILE", "The profile file must be a JSON object.",
                         'For example {"name": "Sam", "goal": "physics", "target": "astrophysics", '
                         '"interests": ["cycling"]}.')
-    settings = {"daily_goal_minutes": clean_setting(cur, "daily_goal_minutes", args.goal_minutes),
-                "days_per_week": clean_setting(cur, "days_per_week", args.days_per_week)}
-    warnings = []
-    if args.utc_offset is not None:
-        settings["utc_offset_minutes"] = clean_setting(cur, "utc_offset_minutes", args.utc_offset)
-    if args.tz:
-        offset = zone_offset_minutes(args.tz, call.now)
-        if offset is not None:
-            settings["tz"] = args.tz
-            settings.setdefault("utc_offset_minutes", offset)   # used where zone data is missing
-        elif args.utc_offset is None:
-            raise bad_zone(args.tz)
-        else:
-            warnings.append("The time zone %r is not known here; using --utc-offset instead." % args.tz)
-    learner = {key: clean_setting(cur, key, profile_interests(profile, warnings) if key == "interests"
-                                  else profile.get(key)) for key in LEARNER_SETTINGS}
-    unknown = sorted(str(key) for key in profile if key not in LEARNER_SETTINGS)
-    if unknown:
-        warnings.append("The profile holds fields Etta does not keep: %s. It keeps: %s."
-                        % (", ".join(unknown), ", ".join(LEARNER_SETTINGS)))
+    chosen, learner, warnings = settings.for_new_home(
+        cur, profile, args.goal_minutes, args.days_per_week, args.utc_offset, args.tz, call.now)
 
     probe = store.probe(home)
     if not probe["writable"]:
         raise EttaError("E_READONLY", "Cannot keep learner data in %s: %s." % (home, probe["detail"]),
                         "See \"Folder modes\" in references/storage.md, and tell the learner plainly.")
-    state = store.init_home(home, settings, learner, call.now)
+    state = store.init_home(home, chosen, learner, call.now)
     call.use(home, state)
     out = dict({"created": True}, **status_payload(call))
     if warnings:
@@ -710,30 +410,6 @@ def cmd_init(call):
                    " as it does any file you share.")
     out["pace"] = session.pace(state, cur)
     return out
-
-
-def profile_interests(profile, warnings):
-    """The interests a profile file gives, as the list `clean_setting` takes. Setup is not
-    stopped for them: whatever is not kept as it was written is named in `warnings`, and
-    `set interests` changes the list afterward."""
-    given = profile.get("interests")
-    change = "To change the list: set interests --file <file>."
-    if given is None:
-        return []
-    if isinstance(given, str):
-        if given.strip():
-            warnings.append('The profile gave "interests" as text, not as a list: it was kept as one interest. '
-                            + change)
-        return [given]
-    if not isinstance(given, list):
-        warnings.append('The profile\'s "interests" must be a list of short texts; none were kept. '
-                        "To add them: set interests --file <file>.")
-        return []
-    items = [str(item).strip() for item in given if str(item).strip()]
-    if len(items) > INTERESTS_KEPT:
-        warnings.append("The profile holds %d interests; the first %d are kept and these are not: %s. %s"
-                        % (len(items), INTERESTS_KEPT, "; ".join(items[INTERESTS_KEPT:]), change))
-    return items[:INTERESTS_KEPT]
 
 
 def short_path(home):
@@ -761,157 +437,6 @@ def refresh_views(call, out):
     dirty.extend(rel for rel in written["dirty"] if rel not in dirty)
     out["dirty"] = dirty
     return dashboard.HTML_FILE
-
-
-# --- settings ----------------------------------------------------------------------------
-
-def clean_setting(cur, key, value):
-    """The checked, stored form of one setting or learner field. EttaError E_BAD_SETTING if not allowed."""
-    if key == "interests":
-        return clean_interests(value)
-    text = "" if value is None else str(value).strip()
-    unset = text.lower() in NOTHING
-    if key == "daily_goal_minutes":
-        return one_of(key, whole_number(key, text), C.GOAL_CHOICES)
-    if key == "new_concepts_per_session":
-        return in_range(key, whole_number(key, text), C.NEW_PER_SESSION_RANGE)
-    if key == "days_per_week":
-        return in_range(key, whole_number(key, text), C.DAYS_PER_WEEK_RANGE)
-    if key == "utc_offset_minutes":
-        return in_range(key, whole_number(key, text), UTC_OFFSET_RANGE)
-    if key == "quiz_style":
-        return one_of(key, text, QUIZ_STYLES)
-    if key == "math_style":
-        return one_of(key, text, MATH_STYLES)
-    if key == "route":
-        return one_of(key, text, C.ROUTES)
-    if key == "tz":
-        if not unset and zone_offset_minutes(text, clock.now()) is None:
-            raise bad_zone(text)
-        return None if unset else text
-    if key == "target":
-        return None if unset else cur.resolve_domain(text)
-    if key in ("name", "goal"):
-        return None if unset else within(key, text, C.NAME_MAX_CHARS if key == "name" else C.GOAL_MAX_CHARS)
-    raise EttaError("E_BAD_SETTING", "There is no setting called %r." % key,
-                    "Settings: %s." % ", ".join(SETTING_KEYS + LEARNER_SETTINGS))
-
-
-def clean_interests(items):
-    """The stored list of interests: each a short text, blanks left out. A list longer than
-    INTERESTS_KEPT, like an interest that is too long, is refused, never cut."""
-    kept = [within("interest", str(item).strip(), C.NAME_MAX_CHARS) for item in items or [] if str(item).strip()]
-    if len(kept) > INTERESTS_KEPT:
-        raise EttaError("E_BAD_SETTING", "%d interests; at most %d are kept." % (len(kept), INTERESTS_KEPT),
-                        "Choose the %d that matter most and run the command again. Nothing was changed."
-                        % INTERESTS_KEPT)
-    return kept
-
-
-def within(field, text, limit):
-    """`text` itself when it fits in `limit` characters; longer text is refused, never cut."""
-    if len(text) > limit:
-        raise EttaError("E_BAD_SETTING", "The %s is %d characters; at most %d are kept." % (field, len(text), limit),
-                        "Shorten it and run the command again. Nothing was changed.")
-    return text
-
-
-def whole_number(key, text):
-    """`text` as a whole number, or E_BAD_SETTING."""
-    try:
-        return int(text)
-    except ValueError:
-        raise EttaError("E_BAD_SETTING", "%s must be a whole number, not %r." % (key, text),
-                        "Nothing was changed.")
-
-
-def one_of(key, value, allowed):
-    """`value` when it is one of `allowed`, or E_BAD_SETTING naming the choices."""
-    if value not in allowed:
-        raise EttaError("E_BAD_SETTING", "%s cannot be %r." % (key, value),
-                        "Use one of: %s. Nothing was changed." % ", ".join(str(a) for a in allowed))
-    return value
-
-
-def in_range(key, value, limits):
-    """`value` when it lies within `limits` (both ends allowed), or E_BAD_SETTING."""
-    if not limits[0] <= value <= limits[1]:
-        raise EttaError("E_BAD_SETTING", "%s cannot be %r." % (key, value),
-                        "Use a whole number from %d to %d. Nothing was changed." % tuple(limits))
-    return value
-
-
-def zone_offset_minutes(name, now):
-    """Minutes east of UTC right now in an IANA zone, or None if the zone cannot be used here."""
-    if clock.ZoneInfo is None:
-        return None
-    try:
-        return int(now.astimezone(clock.ZoneInfo(name)).utcoffset().total_seconds() // 60)
-    except Exception:
-        return None
-
-
-def bad_zone(name):
-    """The E_BAD_SETTING error for a time zone that cannot be used: one wording when this machine
-    has no time-zone data at all, another when only this name is unknown."""
-    if not zone_data():
-        # No zone names work here at all (Python 3.8 has no zoneinfo; some systems have no tz data).
-        return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
-                         "Pass --utc-offset <minutes east of UTC> instead (New York in winter is -300; "
-                         "daylight saving will not be followed).")
-    return EttaError("E_BAD_SETTING", "The time zone %r is not known on this machine." % name,
-                     "Use an IANA name such as Europe/London, or give the offset instead: "
-                     "minutes east of UTC (New York in winter is -300).")
-
-
-def zone_data():
-    """Can any IANA zone be looked up here? (UTC is in every copy of the data.)"""
-    if clock.ZoneInfo is None:
-        return False
-    try:
-        clock.ZoneInfo("UTC")
-        return True
-    except Exception:
-        return False
-
-
-def cmd_set(call):
-    """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name, a
-    goal and the interests are taken from a file only, and the interests are replaced as a
-    whole list. Setting a time zone also stores its offset as it is now; setting an offset is
-    refused while a stored time zone decides the local day."""
-    args = call.args
-    if args.key in LEARNER_WORDS and args.value is not None:
-        # Learner-typed text never goes on the command line: a shell mangles math and quotes.
-        raise usage_error("set %s takes its text from a file, never the command line" % args.key,
-                          "Write the learner's words to a file, then: set %s --file <file>." % args.key)
-    if (args.value is None) == (args.file is None):
-        raise usage_error("set needs KEY and either VALUE or --file (learner-typed text goes in a file)")
-    if args.file is None:
-        raw = saveable(args.value)
-    else:
-        raw = read_interests(args.file) if args.key == "interests" else read_words(args.file)
-    value = clean_setting(call.cur, args.key, raw)
-    state = call.state
-    zone = (state.get("settings") or {}).get("tz")
-    if args.key == "utc_offset_minutes" and zone and zone_offset_minutes(zone, call.now) is not None:
-        # The clock follows the zone name whenever it can be used here (clock._tzinfo), so the
-        # offset would be stored and never read. Refuse it instead of reporting a change that
-        # changes nothing. Where the name cannot be used here, the clock reads the offset, so
-        # the offset is taken.
-        raise EttaError("E_BAD_SETTING", "The time zone %r is set and decides the local day, so an offset "
-                        "would change nothing." % zone,
-                        "To change the zone: set tz <IANA name>. To use a fixed offset instead: "
-                        "set tz none, then set utc_offset_minutes <n>. Nothing was changed.")
-    section = "learner" if args.key in LEARNER_SETTINGS else "settings"
-    state.setdefault(section, {})[args.key] = value
-    if args.key == "tz" and value:
-        state["settings"]["utc_offset_minutes"] = zone_offset_minutes(value, call.now)
-    saved = store.commit(call.home, state, "setting", {"key": args.key, "value": value}, call.now)
-    out = {"key": args.key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]}
-    if args.key in PACE_SETTINGS:
-        out["pace"] = session.pace(state, call.cur)
-    return with_sync(call, out)
 
 
 # --- commands that only read ---------------------------------------------------------------
@@ -1025,30 +550,10 @@ def cmd_forecast(call):
 
 
 def cmd_mistakes(call):
-    """Every kept mistake, newest first (READ ONLY): its date, concept, pattern, how often it
-    happened and the tutor's note. A mistake with no pattern named shows its question, the
-    answer given and the right answer instead, so it still reads as a mistake."""
-    cur = call.cur
-    only = cur.resolve(call.args.concept) if call.args.concept else None
-    found = []
-    for cid, row in (call.state.get("concepts") or {}).items():
-        if not cur.has(cid) or not isinstance(row, dict) or (only and cid != only):
-            continue
-        for mistake in row.get("mistakes") or []:
-            if not isinstance(mistake, dict):
-                continue
-            count = mistake.get("count")
-            entry = {"date": mistake.get("date"), "concept": cur.meta(cid)["title"], "id": cid,
-                     "pattern": mistake.get("pattern"),
-                     "count": count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1}
-            if not entry["pattern"]:
-                entry.update({key: mistake.get(key) for key in ("q", "a", "correct")})
-            if mistake.get("note"):
-                entry["note"] = mistake["note"]
-            found.append(entry)
-    found.sort(key=lambda entry: cur.position(entry["id"]))
-    found.sort(key=lambda entry: str(entry["date"] or ""), reverse=True)
-    return {"mistakes": found, "total": sum(entry["count"] for entry in found)}
+    """`mistakes`: every kept mistake, newest first (READ ONLY); with --concept, one concept's."""
+    from ettalib import status
+    only = call.cur.resolve(call.args.concept) if call.args.concept else None
+    return status.mistakes(call.state, call.cur, only)
 
 
 def cmd_placement_probes(call):
@@ -1068,7 +573,7 @@ def cmd_quiz_status(call):
 
 def cmd_quiz_review(call):
     from ettalib import quizflow
-    return quizflow.review(call.home, call.args.quiz_id)
+    return quizflow.review(call.home, call.args.quiz_id, call.cur)
 
 
 def cmd_project_list(call):
@@ -1141,41 +646,42 @@ def cmd_note(call):
 def cmd_next(call):
     """What the learner agreed to do next: `next <concept>` asks for its lesson (`--testout`:
     a test-out on it), `next` alone lists what is asked for, `next --clear` empties the list.
-    The plan serves these before course order; one leaves the list when its lesson starts
-    or the quiz that meets it is recorded (cmd_quiz_record)."""
+    The list and its rules are requestlist's; only a call that changed the list is a change to
+    save to the shared record."""
+    from ettalib import requestlist
     args = call.args
     state, cur, today = call.state, call.cur, call.today
-    requests = [item for item in state.get("requests") or []
-                if isinstance(item, dict) and not _request_spent(state, item)]
     if args.clear:
         if args.concept or args.testout:
             raise usage_error("next --clear takes no concept")
-        state["requests"] = []
-        saved = store.commit(call.home, state, "requests_cleared", {"n": len(requests)}, call.now)
-        return with_sync(call, {"cleared": len(requests), "requests": [],
-                                "dirty": saved["dirty"], "removed": saved["removed"]})
+        return with_sync(call, requestlist.clear(call.home, state, call.now))
     if not args.concept:
         if args.testout:
             raise usage_error("next --testout needs a concept", "next <concept> --testout")
-        return {"requests": request_entries(state, cur, today)}
-    cid = call.concept(args.concept)
+        return {"requests": requestlist.entries(state, cur, today)}
     kind = "testout" if args.testout else "lesson"
-    if any(item.get("id") == cid and item.get("kind") == kind for item in requests):
-        return {"added": False, "requests": request_entries(state, cur, today)}   # asked for already
-    if kind == "testout" and store.row(state, cid)["attempts"] > 0:
-        raise EttaError("E_ALREADY_ATTEMPTED",
-                        "%s has already been quizzed, so there is nothing to test out of." % cur.meta(cid)["title"],
-                        "Ask for its lesson instead (next %s), or take its review when the plan holds it." % cid)
-    if len(requests) >= C.REQUESTS_KEPT:
-        raise EttaError("E_USAGE",
-                        "%d requests are already waiting; at most %d are kept." % (len(requests), C.REQUESTS_KEPT),
-                        "Take one of them first, or start the list again with next --clear "
-                        "and ask for the ones that matter most. Nothing was changed.")
-    entry = {"id": cid, "kind": kind, "date": today.isoformat()}
-    state["requests"] = requests + [entry]
-    saved = store.commit(call.home, state, "request", dict(entry), call.now)
-    return with_sync(call, {"added": True, "requests": request_entries(state, cur, today),
-                            "dirty": saved["dirty"], "removed": saved["removed"]})
+    out = requestlist.add(call.home, state, cur, call.concept(args.concept), kind, today, call.now)
+    return with_sync(call, out) if out["added"] else out
+
+
+def cmd_set(call):
+    """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name, a
+    goal and the interests are taken from a file only, and the interests are replaced as a
+    whole list. What a setting may be, and how one is stored, are settings' rules."""
+    from ettalib import settings
+    args = call.args
+    if args.key in settings.LEARNER_WORDS and args.value is not None:
+        # Learner-typed text never goes on the command line: a shell mangles math and quotes.
+        raise usage_error("set %s takes its text from a file, never the command line" % args.key,
+                          "Write the learner's words to a file, then: set %s --file <file>." % args.key)
+    if (args.value is None) == (args.file is None):
+        raise usage_error("set needs KEY and either VALUE or --file (learner-typed text goes in a file)")
+    if args.file is None:
+        raw = saveable(args.value)
+    else:
+        raw = read_interests(args.file) if args.key == "interests" else read_words(args.file)
+    value = settings.clean(call.cur, args.key, raw)
+    return with_sync(call, settings.change(call.home, call.state, call.cur, args.key, value, call.now))
 
 
 def cmd_placement_skip(call):
@@ -1250,26 +756,12 @@ def cmd_quiz_save(call):
 
 
 def cmd_quiz_record(call):
-    """`quiz record`: grade and save the submitted quiz. A test-out the learner had asked for
-    (`next --testout`) leaves the list of requests in the quiz's own save (quizflow). A
-    request the quiz has met another way (see _requests_met) leaves the list here, in a
-    commit of its own whose files are added to the reply's."""
-    from ettalib import lessons, quizflow
+    """`quiz record`: grade and save the submitted quiz, in one save. A request the quiz has met
+    (`next`) leaves the list in that same save (quizflow)."""
+    from ettalib import quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
-    unquizzed = [item.get("id") for item in call.state.get("requests") or []
-                 if isinstance(item, dict) and call.cur.has(item.get("id"))
-                 and store.row(call.state, item["id"])["attempts"] == 0]
-    out = quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now)
-    for met in _requests_met(call.state, call.cur, out, unquizzed):
-        # A test-out the learner asked for has been taken, pass or fail, or the concept has
-        # its first quiz another way: the request leaves the list.
-        lessons.drop_request(call.state, met["id"], met["kind"])
-        saved = store.commit(call.home, call.state, "request_met", met, call.now)
-        out["dirty"] = list(out.get("dirty") or []) + [rel for rel in saved["dirty"]
-                                                       if rel not in (out.get("dirty") or [])]
-        out["removed"] = list(out.get("removed") or []) + saved["removed"]
-    return with_sync(call, out)
+    return with_sync(call, quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now))
 
 
 def cmd_quiz_discard(call):
@@ -1320,105 +812,12 @@ def cmd_import(call):
 
 
 def cmd_rebuild(call):
-    """Work the state out again from the history log and compare it with the snapshot.
-
-    With --apply the snapshot is replaced by what the log gives, when the log holds everything
-    the snapshot does. A log with a hole in it (doctor's history_holes) is mended instead: the
-    record is kept as it stands and saved to the log as one whole-state event (_mend_history)."""
-    current = call.state
-    try:
-        rebuilt = store.rebuild(call.home)
-    except EttaError as exc:
-        if exc.code != "E_STATE_UNRECOVERABLE":
-            raise
-        rebuilt = {"seq": -1}     # no log here at all: a sandbox copy before its first save
-    skip = ("seq", "updated_at", "concepts")
-    sections = sorted(key for key in set(current) | set(rebuilt)
-                      if not key.startswith("_") and key not in skip
-                      and current.get(key) != rebuilt.get(key))
-    old_rows, new_rows = current.get("concepts") or {}, rebuilt.get("concepts") or {}
-    cur = call.cur
-    # Curriculum order; ids this curriculum does not know (kept from an older one) last.
-    rows = sorted((cid for cid in set(old_rows) | set(new_rows) if old_rows.get(cid) != new_rows.get(cid)),
-                  key=lambda cid: (not cur.has(cid), cur.position(cid) if cur.has(cid) else 0, cid))
-    out = {"identical": not sections and not rows, "sections_that_differ": sections,
-           "concepts_that_differ": len(rows), "concept_ids": rows[:ROWS_SHOWN], "applied": False}
-
-    # The log is only the better copy when it holds everything the snapshot does. A sandbox
-    # copy carries one day of it, and a change whose history line was never copied back
-    # leaves it short: replaying such a log would throw the learner's progress away.
-    ahead = max(0, int(current.get("seq") or 0) - int(rebuilt.get("seq") or 0))
-    missing = int(rebuilt.get("_log_missing") or 0)
-    if ahead or missing:
-        out["log_incomplete"] = {"snapshot_ahead_by": ahead, "missing_events": missing}
-        out["note"] = "The history log here holds less than the snapshot, so the snapshot is the copy to trust."
-        if ahead:
-            out["note"] += " The next saved change records the whole state in the log."
-    holes = _holes_to_mend(call.home, current)
-    if holes:
-        if call.args.apply:
-            return _mend_history(call, out, holes)
-        out["note"] = (out.get("note", "") + " The log skips changes between entries it holds. If no fuller copy "
-                       "of history/ exists to put back, rebuild --apply keeps the record as it stands and writes "
-                       "the whole of it to the log as one entry.").strip()
-    if ahead or missing:
-        if call.args.apply and not out["identical"]:
-            raise EttaError("E_LOG_INCOMPLETE",
-                            "The history log here is missing %d change(s) the snapshot holds, so "
-                            "rebuilding from it would lose progress." % (ahead + missing),
-                            "Nothing was changed. Keep the snapshot and continue. If the snapshot "
-                            "itself is wrong, restore a file from backups/ or an export instead.")
-    if call.args.apply and not out["identical"]:
-        payload = {"sections": sections, "concepts": len(rows)}
-        saved = store.commit(call.home, rebuilt, "rebuild", payload, call.now)
-        out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
-        out["applied"] = True
-        with_sync(call, out)
-    return out
-
-
-def _holes_to_mend(home, state):
-    """The holes in this folder's history that `rebuild --apply` mends (store.history_holes),
-    or an empty list: there are none, or the folder's link marks a week of the history as not
-    held, which explains them, and bringing that week in is what fills them."""
-    from ettalib import transfer
-    holes = store.history_holes(home)
-    if holes and transfer.record_check(home, state)["history_not_held"]:
-        return []
-    return holes
-
-
-def _mend_history(call, out, holes):
-    """`rebuild --apply` in a folder whose history has holes: the reply `out` with what was done.
-
-    Nothing can bring the lost entries back, and rebuilding from such a log would lose what
-    they changed. So the record is kept as it stands and saved once more, as a "rebuild" event
-    that holds the whole state: from that entry on the history can rebuild the record again,
-    and doctor finds no hole. "history_mended" says which changes' entries are lost
-    ("lost_changes", and "numbers": each run as [first, last], the first ROWS_SHOWN of them)
-    and, under "say", what that means for the record, in words to relay."""
-    state = call.state
-    lost = sum(last - first + 1 for first, last in holes)
-    say = ("The history has lost its entries for %d change%s, and they cannot be recovered from this folder."
-           % (lost, "" if lost == 1 else "s"))
-    gap = state.get("_log_gap")
-    if gap:
-        say += (" The record was recovered at the hole, so what the %d change(s) after it did is not in the "
-                "record." % gap["unapplied"])
-    elif state.get("_log_missing") or state.get("_recovered_from") == "history":
-        say += (" The record was rebuilt from that history, so what those changes did is not in the record, "
-                "and it may show less than the learner did.")
-    else:
-        say += " The record itself was not affected and holds what they did; only the history's account of them is gone."
-    say += (" The whole record as it stands is now written to the history as one entry, so the history can "
-            "rebuild it from here on.")
-    state["_history_behind"] = True         # the save writes a whole-state event
-    # The event is the one a rebuild that replaces nothing would write: no section of the record changed.
-    saved = store.commit(call.home, state, "rebuild", {"sections": [], "concepts": 0}, call.now)
-    out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
-    out["applied"] = True
-    out["history_mended"] = {"lost_changes": lost, "numbers": holes[:ROWS_SHOWN], "say": say}
-    return with_sync(call, out)
+    """`rebuild`: work the state out again from the history log and compare it with the
+    snapshot; with --apply, replace the snapshot or mend the history (rebuild.run). Only a
+    rebuild that saved is a change to save to the shared record."""
+    from ettalib import rebuild
+    out = rebuild.run(call.home, call.state, call.cur, call.args.apply, call.now)
+    return with_sync(call, out) if out["applied"] else out
 
 
 # --- the shared learner record (docs/design/SYNC.md) ----------------------------------------
@@ -1572,7 +971,7 @@ def cmd_doctor(call):
     read, no quiz's files are behind its record, and the safety copies it holds are not all
     unreadable. What the folder merely does not hold (a working copy) is reported and is not
     a fault."""
-    from ettalib import quizflow, transfer
+    from ettalib import quizflow, settings, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
     shipped["problems"] = cur.validate()
@@ -1581,7 +980,7 @@ def cmd_doctor(call):
            "python_ok": sys.version_info >= (3, 8),
            "skill_version": C.SKILL_VERSION,
            "modules": {name: can_import(name) for name in ("zoneinfo", "zlib")},
-           "time_zones_known": zone_offset_minutes("Europe/London", call.now) is not None,
+           "time_zones_known": settings.zone_offset_minutes("Europe/London", call.now) is not None,
            "curriculum": shipped}
     out["healthy"] = bool(out["python_ok"] and not shipped["problems"] and shipped["matches_engine"])
     if not call.has_home:

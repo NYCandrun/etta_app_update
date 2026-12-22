@@ -98,7 +98,11 @@ file is JSON with sorted keys. Its fields, with who sets each:
   "concepts"              a sheet only: the planned concept ids.
   "score", "passed"       _set_score, at `record` and again at each correction:
                           {"correct", "total", "percent"} and, when a written answer
-                          earned part of its credit, "partial_credit".
+                          earned part of its credit, "partial_credit". On a sheet
+                          "passed" holds the whole sheet against the passing score and
+                          decides nothing: a topic's outcome is _passed_on, which every
+                          account of the quiz asks (the row's `recent` entry, the reply
+                          and its `say`, `quiz review` and the report, through _shares).
   "before", "after",      the concept's whole row before the quiz (`record`) and after
   "quality"               it (_grade_and_save), and the schedule's quality
                           (_update_concept). Each correction grades again from "before".
@@ -220,7 +224,7 @@ import re
 
 from . import chart, clock
 from . import constants as C
-from . import gamify, grading, lessons, mastery, placement, projects, quizlog, quizschema, session, shape, sm2
+from . import gamify, grading, mastery, placement, projects, quizlog, quizschema, requestlist, session, shape, sm2
 from . import store
 from .errors import EttaError
 
@@ -267,11 +271,6 @@ QUIZ_XP_KINDS = ("standard", "review", "retry", "testout")   # QUIZ_XP, once per
 REVIEW_XP_KINDS = ("review", "mixed", "check")   # review XP when passed, once per concept per day
 UNLOCKED_SAID_MAX = 5        # names `say` lists; the reply's lists are complete
 CAPSTONE_TESTOUT_MODULE_SHARE = C.CAPSTONE_TESTOUT_MODULE_SHARE
-
-# Stored mistakes are kept short: they are read again in every later brief.
-MISTAKE_Q_MAX_CHARS = 300
-MISTAKE_ANSWER_MAX_CHARS = 160
-MISTAKE_NOTE_MAX_CHARS = 200
 
 # What a quiz changes on a concept's row besides its mistakes. `amend` puts
 # these back as they stood before the quiz and grades it again. A field that
@@ -666,7 +665,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
         opens = session.testout_reopens(state, cur, concept, today)
         fix = "Learn it with a lesson, or test out %s with fresh questions." % (
             _when(opens, today) if opens else "tomorrow")
-        if _count_on(row.get("testouts"), today) >= C.TESTOUTS_PER_DAY:
+        if session.counted_today(row, session.TESTOUT_KIND, today) >= C.TESTOUTS_PER_DAY:
             raise EttaError("E_TESTOUT_LIMIT",
                             "%s was already tested out of today (%d a day)." % (title, C.TESTOUTS_PER_DAY),
                             fix)
@@ -716,16 +715,6 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
     # learner. Test-outs keep their daily limit above: a guessed pass would credit whole
     # stretches of the curriculum.
     return title
-
-
-def _count_on(stored, today):
-    """n of a {"date", "n"} counter kept on a row, for the day `today`; 0 on another day."""
-    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
-    if isinstance(stored, dict) and stored.get("date") == day:
-        n = stored.get("n")
-        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
-            return n
-    return 0
 
 
 def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None):
@@ -1546,7 +1535,7 @@ def _set_score(quiz):
     """Set the quiz's "score" and "passed" from the results that count (_pairs). The caller
     has made sure that some do (_refuse_empty), so the total is never 0."""
     quiz["score"] = _score(_pairs(quiz))
-    quiz["passed"] = quiz["score"]["correct"] / quiz["score"]["total"] >= C.PASS_FRACTION
+    quiz["passed"] = sm2.is_pass(quiz["score"]["correct"], quiz["score"]["total"])
     if _testout_short(quiz):
         # Too few answers left to place anything on. The same when a sitting is put back
         # from another device, so a test-out never passes there that did not pass here.
@@ -1595,7 +1584,7 @@ def _record_placement(home, state, cur, quiz, now):
     answers = [{"concept_id": concept_of[result["id"]], "correct": result["verdict"] == "correct"}
                for result in quiz["results"]]
     quiz["review"] = _review(quiz)
-    dirty = _save_files(home, quiz)
+    dirty = _save_files(home, cur, quiz)
     placed = placement.apply_result(home, state, cur, answers, now)   # commits
     out = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "title": quiz["title"],
            "score": quiz["score"], "review": quiz["review"]}
@@ -1646,14 +1635,37 @@ def _as_transfer(q, result):
 
 
 def _passed_on(quiz, cid):
-    """Did the learner pass this concept's part of the quiz? On a mixed sheet a concept's
-    share is judged by sm2.share_passed (one slip in three or more questions passes)."""
+    """Did the learner pass this concept's part of the quiz? Every account of a quiz's outcome
+    asks here: the concept's `recent` entry, the review XP, the record reply and its `say`,
+    `quiz review` and the report. A quiz on one concept is that concept's part, so the
+    answer is the quiz's own "passed" (_set_score). On a sheet it is the concept's share,
+    by the one statement of a pass (sm2.is_pass): of a mixed sheet as a share, where one
+    slip in three or more questions passes, of a milestone by the passing score."""
+    if quiz["kind"] not in SHEET_KINDS:
+        return quiz["passed"]
     score = _score(_pairs(quiz, cid))
-    if score["total"] <= 0:
-        return False
-    if quiz["kind"] == "mixed":
-        return sm2.share_passed(score["correct"], score["total"])
-    return score["correct"] / score["total"] >= C.PASS_FRACTION
+    return sm2.is_pass(score["correct"], score["total"], share=quiz["kind"] == "mixed")
+
+
+def _shares(quiz, cur=None):
+    """Each concept's share of a mixed or milestone sheet, in the sheet's order, read from the
+    record alone: [{"id", "title", "score", "passed"}]. "score" counts the concept's own
+    questions and "passed" is _passed_on, so `quiz review` and the report tell a topic's
+    outcome as the record reply and its `say` did. A milestone's share has no "passed":
+    its two questions are not a pass or a fail. "title" is there when `cur` is given and
+    knows the concept. [] for a quiz on one concept."""
+    if quiz["kind"] not in SHEET_KINDS:
+        return []
+    out = []
+    for cid in _touched(quiz):
+        share = {"id": cid}
+        if cur is not None and cur.has(cid):
+            share["title"] = cur.meta(cid)["title"]
+        share["score"] = _score(_pairs(quiz, cid))
+        if quiz["kind"] != "milestone":
+            share["passed"] = _passed_on(quiz, cid)
+        out.append(share)
+    return out
 
 
 def _snapshot(state, cur, quiz, today, cids):
@@ -1665,14 +1677,7 @@ def _snapshot(state, cur, quiz, today, cids):
     seeds = []
     cid = quiz.get("concept")
     if quiz["kind"] == "testout" and quiz["passed"] and cur.kind(cid) != "capstone":
-        for aid in cur.ancestors(cid):
-            row = store.row(state, aid)
-            # A test-out vouches for its own subject only (quiz new refuses one that rests
-            # on another subject the learner does not hold), and never for a concept whose
-            # lesson the learner has begun: that one stays in progress, as after a subject's
-            # capstone test-out.
-            if placement.untouched(row) and cur.domain(aid) == cur.domain(cid):
-                seeds.append(aid)
+        seeds = placement.concept_credit_ids(state, cur, cid)
     found = session.statuses(state, cur, today)
     return {"statuses": {key: info["status"] for key, info in found.items()},
             "rows": {key: store.row(state, key) for key in cids},
@@ -1698,6 +1703,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     first = event_type == "quiz_record"
 
     earned, credited = [], None
+    asked = requestlist.unquizzed(state, cur) if first else []    # before any row changes
     counted = quiz["passed"] or kind != "testout"   # a failed test-out leaves the concept as it was
     left = _left_for_later(cur, quiz) if counted and kind == "testout" else None
     if counted:
@@ -1729,10 +1735,11 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     badges = gamify.check_badges(state, cur, today, event=event)
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
-    if first and kind == "testout":
-        # A test-out the learner had asked for has been taken, pass or fail: the request leaves
-        # the list in this same save, whoever records the quiz (the command, or a replay).
-        lessons.drop_request(state, quiz.get("concept"), "testout")
+    if first:
+        # What the learner had asked to do next (`next`) and this quiz has met leaves the list
+        # in this same save, whoever records the quiz (the command, or a replay): a test-out
+        # that was taken, pass or fail, and a request on a concept this quiz was the first on.
+        requestlist.drop_met(state, cur, asked, taken=quiz.get("concept") if kind == "testout" else None)
 
     # For a record the files go first: if the commit below fails, the pending quiz is
     # still there to be recorded again, and until it is, `amend` leaves the stray quiz
@@ -1741,7 +1748,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     # amended, so it is written only once the commit has succeeded. When that write
     # fails, the repeated amend finds its event in the history and only writes the
     # files (`owed`), so nothing is graded or logged a second time.
-    dirty = _save_files(home, quiz) if first else []
+    dirty = _save_files(home, cur, quiz) if first else []
     payload = _graded_payload(quiz, cids, first)
     if not first:
         payload.update(quizlog.event_fields(quiz))      # which log entry this event commits
@@ -1752,7 +1759,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     else:
         saved = store.commit(home, state, event_type, payload, now)
     if not first:
-        dirty = _save_files(home, quiz)
+        dirty = _save_files(home, cur, quiz)
 
     reply = _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today)
     if owed is not None:
@@ -1832,7 +1839,7 @@ def _note_testout_sat(row, quiz):
         row["last_testout"] = quiz["quiz_id"]
         return
     if row.get("last_testout") != quiz["quiz_id"]:
-        row["testouts"] = {"date": quiz["date"], "n": _count_on(row.get("testouts"), quiz["date"]) + 1}
+        row["testouts"] = session.count_one_more(row.get("testouts"), quiz["date"])
     row["last_testout"] = quiz["quiz_id"]
     row["quiz_ids"] = _with_quiz(row, quiz["quiz_id"])
 
@@ -2009,7 +2016,7 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
     if repeat:
         # Counted on the row itself, so the retry offer never depends on how
         # many quizzes `recent` still remembers.
-        row["retries"] = session.count_retry(row.get("retries"), quiz["date"])
+        row["retries"] = session.count_one_more(row.get("retries"), quiz["date"])
     row["quiz_ids"] = _with_quiz(row, quiz["quiz_id"])   # before last_quiz, which it may start from
     row["last_quiz"] = quiz["quiz_id"]
     store.set_row(state, cid, row)
@@ -2043,11 +2050,11 @@ def _mistakes(quiz, pairs):
     wrong.sort(key=lambda pair: (pair[1]["learner_answer"] == grading.BLANK, not _as_transfer(*pair)))
     return [_without_empty({
         "date": quiz["date"],
-        "q": _clip(q["prompt"], MISTAKE_Q_MAX_CHARS),
-        "a": _clip(result["learner_answer"], MISTAKE_ANSWER_MAX_CHARS),
-        "correct": _clip(result["correct_answer"] or SEE_RUBRIC, MISTAKE_ANSWER_MAX_CHARS),
+        "q": _clip(q["prompt"], C.MISTAKE_Q_MAX_CHARS),
+        "a": _clip(result["learner_answer"], C.MISTAKE_ANSWER_MAX_CHARS),
+        "correct": _clip(result["correct_answer"] or SEE_RUBRIC, C.MISTAKE_ANSWER_MAX_CHARS),
         "pattern": result["pattern"],
-        "note": _clip(result["note"], MISTAKE_NOTE_MAX_CHARS),
+        "note": _clip(result["note"], C.MISTAKE_NOTE_MAX_CHARS),
         "transfer": _as_transfer(q, result),
         "source": {"quiz": quiz["quiz_id"], "q": q["id"]}}) for q, result in wrong]
 
@@ -2175,7 +2182,7 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     cleared = status_after == "completed"
     before_row = was["rows"][cid]
     out = {"id": cid, "title": cur.meta(cid)["title"], "score": _score(pairs),
-           "passed": _passed_on(quiz, cid) if quiz["kind"] in SHEET_KINDS else quiz["passed"],
+           "passed": _passed_on(quiz, cid),
            "mastery": {"before": _shown(before_row["mastery"], status_before == "completed"),
                        "after": _shown(row["mastery"], cleared),
                        "status_before": status_before, "status_after": status_after}}
@@ -2700,12 +2707,16 @@ def _comes_back(title, due, today):
 
 # --- what the learner sees ---------------------------------------------------------------
 
-def review(home, quiz_id):
-    """The learner-facing review of a recorded quiz, as it was stored."""
+def review(home, quiz_id, cur=None):
+    """The learner-facing review of a recorded quiz, as it was stored. For a mixed or
+    milestone sheet, "concepts" gives each topic's own outcome (_shares, with its title when
+    `cur` is given), which is what the record reply said of it; the sheet's own "passed"
+    compares the whole sheet with the passing score and decides nothing, in this reply as
+    in the record reply."""
     quiz = store.load_quiz_record(home, quiz_id)
     return _without_empty({"quiz_id": quiz["quiz_id"], "kind": quiz["kind"],
                            "concept": _concept_ref(quiz), "title": quiz.get("title"),
-                           "concepts": quiz.get("concepts"), "date": quiz["date"],
+                           "concepts": _shares(quiz, cur) or quiz.get("concepts"), "date": quiz["date"],
                            "score": quiz["score"], "passed": quiz["passed"],
                            "review": quiz["review"]})
 
@@ -2746,7 +2757,7 @@ def _brief_review(quiz):
     return [short.get(entry["id"], entry) for entry in quiz["review"]]
 
 
-def _save_files(home, quiz):
+def _save_files(home, cur, quiz):
     """Write the learner's readable report and, beside it, the quiz record. Returns both
     paths, the record's first.
 
@@ -2755,18 +2766,18 @@ def _save_files(home, quiz):
     repeated command writes both files again (for an amendment, see _owed_files)."""
     report_path = store.quiz_record_path(quiz.get("quiz_id"))[:-len(".json")] + ".md"
     depth = report_path.count("/")
-    report = store.write_text(home, report_path, _report(quiz, "../" * depth))
+    report = store.write_text(home, report_path, _report(quiz, "../" * depth, cur))
     return store.save_quiz_record(home, quiz) + [report]
 
 
-def _report(quiz, to_home=""):
+def _report(quiz, to_home="", cur=None):
     """The learner's copy of a recorded quiz, as markdown. Every result is a word, never a
     color or a symbol alone. `to_home` leads from the report's folder back to the home,
-    for the figures' links."""
+    for the figures' links; `cur` gives a sheet's topics their titles."""
     score = "**Score: %d of %d right (%d%%)**" % (quiz["score"]["correct"], quiz["score"]["total"],
                                                   quiz["score"]["percent"])
     # A sheet has no pass of its own (its "passed" is the whole sheet against the passing score,
-    # which decides nothing), so its report must not name one.
+    # which decides nothing), so its report names none and gives each topic's outcome instead.
     if quiz["kind"] != "placement" and quiz["kind"] not in SHEET_KINDS:
         score += " - " + ("Pass" if quiz["passed"] else "Not a pass yet")
     title = "Quiz: " + quiz["title"] if quiz.get("concept") else quiz["title"]
@@ -2775,11 +2786,26 @@ def _report(quiz, to_home=""):
              score]
     if quiz["kind"] in SHEET_KINDS:
         parts.append(SHEET_HAS_NO_PASS[quiz["kind"]])
+        shares = _shares(quiz, cur)
+        if shares:
+            parts.append("\n".join(_share_line(share) for share in shares))
     if quiz["score"].get("partial_credit"):
         parts.append(_partial_credit_line(quiz["score"]["partial_credit"]))
     for number, (q, result) in enumerate(_pairs(quiz, every=True), start=1):
         parts.extend(_report_question(quiz, number, q, result, to_home))
     return "\n\n".join(parts) + "\n"
+
+
+def _share_line(share):
+    """The report's line for one topic of a sheet (_shares): "- Linear Equations: 2 of 3
+    right - passed" on a mixed review, and no word about passing on a milestone, which has
+    no passing score. Said of the topic's own questions only: whether the topic is still
+    complete depends on its mastery, which the report does not hold."""
+    line = "- %s: %d of %d right" % (share.get("title") or share["id"], share["score"]["correct"],
+                                     share["score"]["total"])
+    if "passed" in share:
+        line += " - " + ("passed" if share["passed"] else "not passed yet")
+    return line
 
 
 def _report_question(quiz, number, q, result, to_home):
@@ -3352,9 +3378,9 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
             raise _bad_amend("%s is already labeled %s." % (qid, pattern))
         note = " ".join(str(change.get("note") or "").split()) or None
         log[qid] = {"at": clock.iso(now), "was": {"pattern": result["pattern"], "note": result["note"]},
-                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS)}
+                    "reason": _clip(reason, C.MISTAKE_NOTE_MAX_CHARS)}
         old = dict(result)
-        result.update({"pattern": pattern, "note": _clip(note, MISTAKE_NOTE_MAX_CHARS)})
+        result.update({"pattern": pattern, "note": _clip(note, C.MISTAKE_NOTE_MAX_CHARS)})
         q = by_id[qid]
         moves.append((q.get("concept_id") or quiz.get("concept"), q, old, result))
     if owed is None:                            # with `owed` the rows were moved, and saved, then
@@ -3371,7 +3397,7 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
         saved = {"dirty": [], "removed": []}    # saved then, and not to be saved twice
     else:
         saved = store.commit(home, state, "quiz_relabel", payload, now)
-    dirty = _save_files(home, quiz)
+    dirty = _save_files(home, cur, quiz)
     out = {"quiz_id": quiz["quiz_id"], "relabeled": list(changes),
            "review": [entry for entry in quiz["review"] if entry["id"] in changes],
            "dirty": dirty + saved["dirty"], "removed": saved["removed"]}

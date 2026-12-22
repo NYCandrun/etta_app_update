@@ -30,7 +30,8 @@ What a reviewer should hold this module to:
     for a row whose stored values are in range, the interval stays within INTERVAL_MIN
     and INTERVAL_MAX and the ease within EASE_MIN and EASE_MAX.
 
-Reading order: `grow` and `apply` (the table), `share_passed`, then `update_etta2`
+Reading order: `grow` and `apply` (the table), `share_passed` and `is_pass` (the one
+statement of what a pass is, which the quiz flow asks too), then `update_etta2`
 with the three decisions it names (`_passed`, `_streak_after`, `_quality`), the two
 readings of the review date (`_held_interval`, `_early`) and `_retaught`.
 """
@@ -82,6 +83,18 @@ def share_passed(n_correct, n_total):
     return n_correct == n_total
 
 
+def is_pass(n_correct, n_total, share=False):
+    """Is this many answers right, out of the `n_total` that count, a pass? PASS_FRACTION of
+    them or more; for one concept's share of a mixed sheet (`share`), by share_passed.
+    Never with no answer counted. The schedule (update_etta2) and the quiz flow's account
+    of a quiz's outcome both ask here."""
+    if n_total <= 0:
+        return False
+    if share:
+        return share_passed(n_correct, n_total)
+    return n_correct / n_total >= C.PASS_FRACTION
+
+
 def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=False):
     """One schedule update for a recorded quiz.
 
@@ -118,7 +131,7 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
     same_day = row.get("last_attempt") == today_text
 
     fraction = n_correct / n_total
-    passed, slipped_share = _passed(n_correct, n_total, fraction, share)
+    passed, slipped_share = _passed(n_correct, n_total, share)
     new_streak = _streak_after(row.get("streak", 0), passed, same_day)
     quality = _quality(fraction, passed, felt, slipped_share, new_streak)
 
@@ -202,13 +215,11 @@ def update_milestone(row, all_right, today, mastery_after):
     return fields, quality
 
 
-def _passed(n_correct, n_total, fraction, share):
-    """(passed, slipped): whether the quiz was a pass, and whether it was a share of a mixed
-    sheet that passed with a wrong answer (which may be "good" but never "easy")."""
-    if share:
-        passed = share_passed(n_correct, n_total)
-        return passed, passed and n_correct < n_total
-    return fraction >= C.PASS_FRACTION, False
+def _passed(n_correct, n_total, share):
+    """(passed, slipped): whether the quiz was a pass (is_pass), and whether it was a share of
+    a mixed sheet that passed with a wrong answer (which may be "good" but never "easy")."""
+    passed = is_pass(n_correct, n_total, share)
+    return passed, bool(share) and passed and n_correct < n_total
 
 
 def _streak_after(old_streak, passed, same_day):

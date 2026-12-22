@@ -47,12 +47,11 @@ What a reviewer should hold this module to:
     (`_without_empty`), so a key set to None on purpose is a key left out;
   - the lists that grow with the learner's record (mistakes, prerequisites, blockers,
     notes, recent quizzes, what a pass would open) are capped by named constants;
-  - four rules are stated a second time here and must change together with their first
-    statement: `_last_quiz_passed` (session's `_View.last_quiz_passed`),
-    `_shaky_prerequisites` (session's `_View.held`, read here from the stored row),
-    `_check_first` (the plan's one-check-a-day rule in session's `_plan`), and what a
-    single concept's test-out places in `_concept_testout_places` (the quiz flow's
-    `_snapshot`).
+  - no rule about where the learner stands is stated here a second time: whether the last
+    quiz passed and why a prerequisite is not held are session's (`last_quiz_passed`,
+    `why_not_held`), the check before a lesson is the plan's (`session.check_before`), and
+    what a single concept's test-out places is placement's (`concept_credit_ids`, which
+    the quiz flow uses too).
 
 Reading order: `build`, which gathers the facts and lists the sections; the section
 functions under "sections" in the order `build` names them; then `_plan` (a quiz) and
@@ -148,7 +147,7 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     relearn = attempted and rounded < C.BAND_LOW and purpose in LESSON_PURPOSES + ("review",)
     reteach = (attempted and not relearn and purpose in LESSON_PURPOSES
                and info["status"] == "completed")
-    refresh = (attempted and not relearn and purpose == "review" and not _last_quiz_passed(row))
+    refresh = (attempted and not relearn and purpose == "review" and not session.last_quiz_passed(row))
     lead = relearn or reteach or refresh or (after_check and purpose in LESSON_PURPOSES + ("review",))
 
     mistakes = _mistakes_shown(row, lead)
@@ -441,17 +440,20 @@ def _recurring_patterns(state, cur, cid):
 
 
 def _shaky_prerequisites(state, cur, cid, today):
-    """Direct prerequisites the tutor should not take for granted, with the reason."""
+    """Direct prerequisites the tutor should not take for granted, with the reason: the ones
+    the learner does not hold (session.why_not_held), and a placement no quiz has checked."""
     out = []
     for pid in cur.prereqs(cid):
         row = store.row(state, pid)
-        overdue = max(0, clock.days_between(row["due"], today) or 0)
-        if row["attempts"] == 0:
-            reason = "unverified placement" if row["seeded"] else "not started"
-        elif row["mastery"] < C.GATE:
-            reason = "mastery %.2f" % mastery.shown(row["mastery"], mastery.at_gate(row["mastery"]))
-        elif overdue > C.OVERDUE_GRACE_DAYS:
-            reason = "review overdue %d days" % overdue
+        why = session.why_not_held(row, today)
+        if why == session.NOT_STARTED:
+            reason = "not started"
+        elif why == session.UNDER_GATE:
+            reason = "mastery %.2f" % mastery.shown(row["mastery"], False)
+        elif why == session.OVERDUE:
+            reason = "review overdue %d days" % session.overdue_days(row, today)
+        elif row["attempts"] == 0:
+            reason = "unverified placement"     # held, on the placement's word alone
         else:
             continue
         out.append({"id": pid, "title": cur.meta(pid)["title"], "reason": reason})
@@ -666,7 +668,7 @@ def _one_band_down(pitch, purpose, row, capstone):
     review or retry of a quizzed concept whose last quiz was not a pass, or which has proved
     hard (ease under HARD_EASE); a capstone's review never goes under mid. Otherwise `pitch`."""
     after_a_miss = (purpose in ("review", "retry") and row["attempts"] > 0
-                    and (not _last_quiz_passed(row) or row["ease"] < HARD_EASE))
+                    and (not session.last_quiz_passed(row) or row["ease"] < HARD_EASE))
     if not after_a_miss:
         return pitch
     lower = BANDS[max(0, BANDS.index(pitch) - 1)]
@@ -784,9 +786,7 @@ def _capstone_testout(state, cur, cid, plan, notes):
 def _concept_testout_places(state, cur, cid, notes):
     """What a pass on one concept's test-out would place: the concept and its prerequisites
     in the same subject that the learner has not started (said in a note when there are any)."""
-    # The same test as the quiz flow's (quizflow._snapshot): a lesson begun is not unstarted.
-    unstarted = [aid for aid in cur.ancestors(cid)
-                 if placement.untouched(store.row(state, aid)) and cur.domain(aid) == cur.domain(cid)]
+    unstarted = placement.concept_credit_ids(state, cur, cid)
     if unstarted:
         notes.append("A pass (%d%% or more) also marks %d unstarted %s as placed, unverified."
                      % (_percent(C.PASS_FRACTION), len(unstarted),
@@ -921,16 +921,10 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
 def _check_first(state, cur, cid, row, today):
     """{"id", "title"} of the placed, never-quizzed direct prerequisite to check before a lesson
     not yet begun, as the plan would, or None (none such, or one was checked today)."""
-    if row["attempts"] > 0 or row["seeded"] or row.get("lesson_started") or row.get("lesson_done"):
+    if not placement.untouched(row):
         return None
-    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
-    unchecked = []
-    for pid in sorted(cur.prereqs(cid), key=cur.position):
-        prow = store.row(state, pid)
-        if session.checked_on(prow, day):
-            return None     # a prerequisite checked today: the lesson goes ahead without a second check
-        if prow["seeded"] and prow["attempts"] == 0:
-            unchecked.append(pid)
+    # The plan's own rule: a prerequisite checked today lets the lesson go ahead without a second check.
+    unchecked = session.check_before(state, cur, cid, today)
     if not unchecked:
         return None
     return {"id": unchecked[0], "title": cur.meta(unchecked[0])["title"]}
@@ -1064,22 +1058,6 @@ class _Records:
                 record = {}
             self._read[quiz_id] = record if isinstance(record, dict) else {}
         return self._read[quiz_id]
-
-
-def _last_quiz_passed(row):
-    """Was the last quiz on this concept a pass? The newest `recent` entry says so when it
-    carries "passed" (a mixed sheet's share may pass with one slip); otherwise streak 0
-    means it was not, and neither was a newest entry under PASS_FRACTION."""
-    recent = row.get("recent") or []
-    if recent and isinstance(recent[0], dict) and isinstance(recent[0].get("passed"), bool):
-        return recent[0]["passed"]
-    if row["streak"] == 0:
-        return False
-    if recent and isinstance(recent[0], dict):
-        percent = recent[0].get("percent")
-        if isinstance(percent, (int, float)) and percent < C.PASS_FRACTION * PERCENT:
-            return False
-    return True
 
 
 def _needed_said(total):

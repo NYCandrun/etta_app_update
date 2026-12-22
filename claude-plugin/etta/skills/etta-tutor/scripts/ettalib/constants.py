@@ -205,6 +205,12 @@ MISTAKE_SETTLED_AFTER = 2   # passed quizzes on a concept after a mistake was la
 # --- learner memory kept in state --------------------------------------------
 MISTAKES_KEPT = 5
 MISTAKES_IN_BRIEF = 3
+# One kept mistake is short, since it is read again in every later brief: the question, the
+# learner's answer and the right one, and the note are cut to these lengths by whoever keeps
+# one, the quiz flow or a project's result (grading.sanitize_pattern caps the pattern).
+MISTAKE_Q_MAX_CHARS = 300
+MISTAKE_ANSWER_MAX_CHARS = 160
+MISTAKE_NOTE_MAX_CHARS = 200
 NOTES_KEPT = 12
 NOTE_MAX_CHARS = 400        # a longer note is refused, never cut
 NOTES_IN_STATUS = 3         # the newest notes the status payload carries
