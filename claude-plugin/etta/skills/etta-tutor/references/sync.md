@@ -151,7 +151,7 @@ To know when, run `ETTA sync status` once a sitting, after the load, and offer t
 | `ETTA sync status` | Linked or not, the page's link, unsaved work, a save not yet confirmed, files kept on this device only, how much of the page's store is used, `warnings`, `last_whole_export` |
 | `ETTA sync sitting-file` | The work the shared record lacks, as `exports/etta-sitting-<date>.zip`, small enough to download. Offer it whenever work cannot reach the store before the chat may end |
 | `ETTA sync adopt --file <file>` | After the load: brings a sitting file, or an export of the same learner, onto the shared record, then the loop. It may ask, as joining does |
-| `ETTA sync verify` | Checks every part of the shared record, lists stray documents for a later save to reuse, and repairs a damaged part this folder holds intact. The loop, then give its `say` |
+| `ETTA sync verify` | Checks every part of the shared record and its entry in the page's list of learners, lists stray documents for a later save to reuse, and repairs a damaged part this folder holds intact or a missing entry. The loop, then give its `say` |
 
 ## Where the tools may not reach
 

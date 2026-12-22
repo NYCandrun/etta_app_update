@@ -1067,6 +1067,90 @@ class SeveralCalls(MovesTest):
         self.assertTrue([step for step in tutor.steps if (step.get("verify") or {}).get("repair")])
         self.assertWholeRecord(tutor, "Ada")
 
+    def checked(self, home):
+        base = syncstate.read_base(home)
+        return synccmds._record_checked(home, base, syncstate.scan(home, base=base))
+
+    def test_a_directory_entry_never_written_is_found_and_written_by_the_check_asked_for(self):
+        # C356: at one document a call a first save writes the learner's directory entry in a call
+        # of its own, the first. The head and every slot are there without it, but no new device
+        # can find the record, so the check reads the entry too and writes a missing one.
+        tutor = self.ben(skip=1)
+        last = tutor.next()
+        self.assertEqual(last["step"], "ready", tutor.steps[-3:])
+        self.assertTrue(tutor.slipped)
+        self.assertEqual(last.get("next"), "sync verify")
+        rec = syncstate.read_link(tutor.home)["rec"]
+        self.assertNotIn(rec, entries_in(self.fake))
+        writes = len(self.fake.calls(kind="write"))
+        checked = tutor.verify()
+        self.assertEqual(checked["step"], "ready")
+        found = [step for step in tutor.steps if (step.get("verify") or {}).get("entry")]
+        self.assertEqual(found[0]["step"], "write")
+        self.assertEqual(found[0]["verify"]["entry"], {"found": False, "repair": True})
+        files = found[0]["code_args"]["files"]
+        self.assertEqual([item["path"] for item in files], [syncids.entry_path(rec)])
+        self.assertNotIn("ifVersion", files[0], "the entry is written only if it does not exist yet")
+        self.assertEqual(found[0]["then"], "sync verify")
+        self.assertIn("list of learners", found[0]["say"])
+        self.assertNotIn("Every part", found[0]["say"])
+        self.assertEqual(len(self.fake.calls(kind="write")), writes + 1)
+        self.assertEqual(entries_in(self.fake)[rec], "Ben")
+        # The write is not taken on trust: the check it names next reads the entry again.
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+        self.assertEqual(checked["say"], "Every part of your shared record passed its check.")
+        self.assertTrue(self.checked(tutor.home))
+        self.assertWholeRecord(tutor, "Ben")
+
+    def test_a_check_that_found_no_directory_entry_does_not_vouch_for_the_record(self):
+        # C356 and C366: the write the check prints is never made, and the folder is unlinked.
+        tutor = self.ben(skip=1)
+        self.assertEqual(tutor.next()["step"], "ready")
+        step = synccmds.verify(tutor.home, surface="code", now=self.at(5))
+        while step["step"] == "read":
+            step = tutor._read(step)
+        self.assertEqual(step["step"], "write")
+        self.assertFalse(self.checked(tutor.home))
+        out = synccmds.unlink(tutor.home, keep=synccmds.KEEP_SHARED, now=self.at(6))
+        self.assertTrue(out["unlinked"])
+        self.assertEqual(out["say"], synccmds._SAY_SHARED_NOT_CONFIRMED)
+
+    def test_an_entry_the_store_will_not_take_is_tried_once_and_then_said(self):
+        # C356: the entry's write is refused every time; the check must not go round for ever.
+        tutor = self.ben(skip=1)
+        self.assertEqual(tutor.next()["step"], "ready")
+        tutor.surface.refuse("quota", times=10)
+        checked = tutor.verify()
+        self.assertEqual(checked["step"], "ready")
+        self.assertEqual(checked["verify"]["entry"], {"found": False, "repair": False})
+        self.assertIn("list of learners", checked["say"])
+        self.assertIn("keep this folder", checked["say"])
+        self.assertNotIn("Every part", checked["say"])
+        self.assertFalse(self.checked(tutor.home))
+
+    def test_an_entry_that_names_another_learner_is_written_over_at_the_version_read(self):
+        # C356: an entry no device would list is as good as none; no version is assumed.
+        tutor = self.ada()
+        self.assertEqual(tutor.next()["step"], "ready")
+        path = syncids.entry_path(self.rec)
+        was = self.fake.document(path)
+        self.fake.put_document(path, dict(was["data"], created_at="2001-01-01T00:00:00Z"), version=was["version"] + 4)
+        checked = tutor.verify()
+        found = [step for step in tutor.steps if (step.get("verify") or {}).get("entry", {}).get("repair")]
+        self.assertEqual([item.get("ifVersion") for item in found[0]["code_args"]["files"]], [was["version"] + 4])
+        self.assertEqual(self.fake.document(path)["data"], was["data"])
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+
+    def test_a_sound_record_has_its_directory_entry_read_once_a_check(self):
+        tutor = self.ada()
+        self.assertEqual(tutor.next()["step"], "ready")
+        tutor.steps = []
+        checked = tutor.verify()
+        gets = [step["path"] for step in tutor.steps if step.get("op") == "get"]
+        self.assertEqual(gets, [syncids.entry_path(self.rec)])
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+        self.assertTrue(self.checked(tutor.home))
+
 
 # --- sync status and sync page ------------------------------------------------------------------------
 
