@@ -1255,12 +1255,23 @@ def summary(home, checked_load=None):
         out["strays"] = {"found": len(found["strays"]),
                          "adoptable": len(syncpack.adoptable_strays(found["strays"], found["head_version"]))}
     out["replace_ready"] = _replace_problem(checked_load, actions) is None
-    out["say"] = _say(checked_load)
+    out["say"] = _say(checked_load, home)
     return out
 
 
-def _say(checked_load):
-    """Words for the learner about what did not pass its check (section 6.5), or None."""
+# A damaged part stays damaged in the shared record until a folder that holds it intact repairs
+# it (`sync verify`), and no device is told what another one found. So the device that finds
+# the damage says where the repair can be made.
+SAY_REPAIR_ON_A_COMPUTER = ("If you also keep Etta in a folder on a computer, open Etta there and ask it to check "
+                            "your shared record: it can repair this from that folder's own copy.")
+SAY_REPAIR_ON_ANOTHER = ("If you keep Etta in a folder on another computer, open Etta there and ask it to check "
+                         "your shared record: it can repair this from that folder's own copy.")
+
+
+def _say(checked_load, home=None):
+    """Words for the learner about what did not pass its check (section 6.5), or None. With
+    `home`, a chat's working copy and a folder taking its first load are also told where a
+    part that failed can be repaired: neither held the part before, so neither can repair it."""
     sentences = []
     core = checked_load.get("core")
     if core == CORE_KEPT:
@@ -1282,6 +1293,9 @@ def _say(checked_load):
     if not sentences:
         return None
     sentences.append("Everything else is loaded.")
+    if failed and home is not None and (not checked_load.get("linked")
+                                        or syncstate.working_copy_name(home) is not None):
+        sentences.append(SAY_REPAIR_ON_A_COMPUTER)
     return " ".join(sentences)
 
 
@@ -1519,7 +1533,7 @@ def _perform(home, checked_load, moves, now):
     return {"applied": True, "status": "applied", "written": written, "removed": len(removed),
             "backups": backups, "keys": grouped, "not_held": moves["not_held"], "core": checked_load.get("core"),
             "head": {"gen": head["gen"], "plan": head["plan"], "version": version},
-            "say": _say(checked_load)}
+            "say": _say(checked_load, home)}
 
 
 def _write_record_files(home, checked_load, moves):

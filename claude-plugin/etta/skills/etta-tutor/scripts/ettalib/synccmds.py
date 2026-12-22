@@ -390,8 +390,9 @@ def _warnings(report):
     if report["load_unfinished"]:
         warnings.append(_WARN_LOAD_UNFINISHED)
     if report["not_held"]:
-        warnings.append("This folder does not hold %s, which failed its check when the record was loaded."
-                        % _and([item["what"] for item in report["not_held"]]))
+        warnings.append("This folder does not hold %s, which failed its check when the record was loaded. A "
+                        "computer folder that still holds it can repair the shared record: there, run `sync next`, "
+                        "then `sync verify`." % _and([item["what"] for item in report["not_held"]]))
     if report["sittings_waiting"]:
         warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
                         "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1
@@ -1551,7 +1552,7 @@ def _finish_verify(home, link_data, progress, checked, surface, now):
     if repair is not None:
         report["repair"] = repair["report"]
         step = repair["step"]
-    report["say"] = say = _verify_words(report)
+    report["say"] = say = _verify_words(report, syncstate.working_copy_name(home) is not None)
     progress["result"] = report
     _write_verify(home, progress)
     return _printed(home, step, surface, verify=report, say=say, **removed)
@@ -1619,6 +1620,9 @@ def _repair(home, link_data, checked, now):
     return {"step": sent["step"], "report": report}, cannot
 
 
+_NOT_HELD_INTACT = "this folder does not hold exactly the files that part held"    # why a part is not repaired here
+
+
 def _intact_streams(home, damaged, head, found):
     """Which damaged parts this folder holds intact: ({key: its files packed again}, [{"key",
     "what", "reason"}] for each part whose files here are not exactly the ones the part held)."""
@@ -1628,8 +1632,7 @@ def _intact_streams(home, damaged, head, found):
         files = found["parts"].get(key)
         stream = _same_stream(home, key, files, entry) if files else None
         if stream is None:
-            cannot.append({"key": key, "what": syncpack.describe_key(key),
-                           "reason": "this folder does not hold exactly the files that part held"})
+            cannot.append({"key": key, "what": syncpack.describe_key(key), "reason": _NOT_HELD_INTACT})
         else:
             streams[key] = stream
     return streams, cannot
@@ -1669,8 +1672,10 @@ def _free_at_listed_versions(made, head, streams, listed):
                 head_sha256=syncpack.sha256_hex(text.encode("ascii")))
 
 
-def _verify_words(report):
-    """What to tell the learner about a check, in plain words."""
+def _verify_words(report, chat=False):
+    """What to tell the learner about a check, in plain words. When a part cannot be repaired
+    because this folder does not hold it, the words end with where it can be: a computer
+    folder that does (`chat` says this folder is a chat's working copy)."""
     parts, kept = report["parts"], report["kept_cores"]
     failed = [item["what"] for item in parts["failed"]]
     words = []
@@ -1692,4 +1697,6 @@ def _verify_words(report):
         words.append("I found %d leftover %s from a save that never finished; the next save reuses %s."
                      % (report["strays"]["adoptable"], "document" if report["strays"]["adoptable"] == 1
                         else "documents", "it" if report["strays"]["adoptable"] == 1 else "them"))
+    if any(item["reason"] == _NOT_HELD_INTACT for item in report["cannot_repair"]):
+        words.append(syncload.SAY_REPAIR_ON_A_COMPUTER if chat else syncload.SAY_REPAIR_ON_ANOTHER)
     return " ".join(words)

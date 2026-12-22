@@ -669,8 +669,12 @@ class Damage(LoadCase):
         self.assertEqual(out["status"], syncload.STATUS_READY)
         self.assertEqual([item["key"] for item in out["failed"]], ["lessons-algebra"])
         self.assertEqual(out["keys"]["not_held"], ["lessons-algebra"])
+        # C367: a first load is also told where the part can be repaired. (The words ended at
+        # "Everything else is loaded." before.)
         self.assertEqual(out["say"], "One part of your saved record didn't pass its check: the lesson notes for "
-                                     "algebra. Everything else is loaded.")
+                                     "algebra. Everything else is loaded. If you also keep Etta in a folder on a "
+                                     "computer, open Etta there and ask it to check your shared record: it can "
+                                     "repair this from that folder's own copy.")
         applied = syncload.apply(phone, link=self.new_link())
         self.assertEqual(applied["not_held"], ["lessons-algebra"])
         self.assertEqual(syncstate.read_base(phone)["not_held"], ["lessons-algebra"])
@@ -693,7 +697,9 @@ class Damage(LoadCase):
         out = self.drive(phone)
         self.assertEqual(out["keys"]["not_held"], ["lessons-algebra"])
         self.assertEqual(out["keys"]["write"], ["charts"])
-        syncload.apply(phone)
+        # A linked folder that is not a chat's working copy is not sent to "a computer" (C367).
+        self.assertTrue(out["say"].endswith("Everything else is loaded."), out["say"])
+        self.assertEqual(syncload.apply(phone)["say"], out["say"])
         with open(os.path.join(phone, "lessons", "algebra", "notes.md"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "A line has a slope.\n")
         self.assertEqual(syncstate.read_base(phone)["not_held"], ["lessons-algebra"])

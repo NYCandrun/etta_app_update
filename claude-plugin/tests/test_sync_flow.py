@@ -797,6 +797,38 @@ class Damage(FlowTest):
         self.note_and_save(phone, "Saved from the phone.", self.at(70))
         self.assertEqual(head_of(self.fake, self.rec)["parts"][partkeys.CHARTS], entry)
 
+    def test_the_device_that_finds_a_damaged_part_says_where_it_can_be_repaired(self):
+        # C367: the computer is never told what the phone found, so the phone's words, its
+        # status and its own check must each name the remedy: a check made on the computer.
+        D.chart(self.home, "kept", "a chart", self.at(3))
+        self.note_and_save(self.computer, "With a chart.", self.at(5))
+        self.damage(partkeys.CHARTS)
+        phone = self.phone(when=self.at(60))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        remedy = ("If you also keep Etta in a folder on a computer, open Etta there and ask it to check your shared "
+                  "record: it can repair this from that folder's own copy.")
+        self.assertEqual(phone.said, ["One part of your saved record didn't pass its check: the charts the learner "
+                                      "drew. Everything else is loaded. " + remedy])
+        warnings = " ".join(synccmds.status(phone.home, now=self.at(61))["warnings"])
+        self.assertIn("failed its check when the record was loaded", warnings)
+        self.assertIn("`sync verify`", warnings)
+        self.assertIn("computer", warnings)
+        # The phone's own check cannot repair it, and says who can.
+        reply = synccmds.verify(phone.home, surface="chat", now=self.at(62))
+        for _ in range(20):
+            if reply["step"] != "read":
+                break
+            answer = phone.surface.run_generic_step(copy.deepcopy(reply))
+            reply = synccmds.verify(phone.home, saved=answer.get("file") or "none", now=self.at(62))
+        self.assertEqual(reply["step"], "ready")
+        self.assertIn("I can't repair the charts the learner drew from here", reply["say"])
+        self.assertTrue(reply["say"].endswith(remedy), reply["say"])
+        # The computer is told nothing by its own start; asked to check, it repairs the part.
+        self.computer.now = self.at(120)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertEqual(self.computer.said, [])
+        self.assertEqual(synccmds.status(self.home, now=self.at(121))["warnings"], [])
+
 
 class SandboxReset(FlowTest):
 

@@ -80,7 +80,8 @@ E_SYNC_NOT_LINKED from every call here, and nothing is written in it.
 
 reply_field() gives the "sync" field of a command's reply (section 5.2): the write step of a
 save already planned, "later", {"then": "sync next --check"} while an earlier save's
-outcome is unknown, or {"then": "sync next"} while a sitting set aside is still to be replayed. sitting_file() writes the sitting file of section 8.2.
+outcome is unknown, or {"then": "sync next"} while a sitting set aside is still to be replayed.
+sitting_file() writes the sitting file of section 8.2.
 begin_join_load(), join_details() and complete_join() let `sync link` load a whole record for
 joining and finish the join with a replay and a save. status_brief() gives the "sync" field of
 `open` and `status` (section 5.4).
@@ -1083,7 +1084,7 @@ def _replace(machine, stage, resumed=False):
         return None             # the replace was applied (an interrupted apply finished first)
     if _took(home, read):
         syncload.cancel(home)
-        machine.say(syncload._say(read))    # what the stopped call would have said of the load
+        machine.say(syncload._say(read, home))      # what the stopped call would have said of the load
         machine.insert_after_current([STAGE_REPLAY])
         return None
     if resumed:

@@ -1195,6 +1195,7 @@ class CommandLines(MovesTest):
                  synccmds._SAY_KEEP_FOLDER, synccmds._SAY_KEEP_SHARED, synccmds._SAY_NEUTRAL,
                  synccmds._SAY_SHARED_NOT_CONFIRMED, synccmds._SAY_SHARED_ELSE,
                  synccmds._only_here_words(["a.pdf"]), synccmds._only_here_words(["a.pdf", "b.raw"]),
+                 syncload.SAY_REPAIR_ON_A_COMPUTER, syncload.SAY_REPAIR_ON_ANOTHER,
                  synccmds.page(self.home)["say"], synccmds.page(self.home)["description"]]
         for text in texts:
             for word in ("E_", "TODO", "x4", "/wk", "e.g.", "i.e.", "etc."):
