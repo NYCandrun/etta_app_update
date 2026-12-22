@@ -244,6 +244,11 @@ def spec_schedule(row, n_correct, n_total, felt, today, mastery_after):
     else:
         ease = min(ease + C.EASE_UP, C.EASE_MAX)
         interval = spec_grow(interval, ease)
+    retaught = bool(row.get("lesson_done") and row["last_attempt"]) and row["lesson_done"] > row["last_attempt"]
+    if early and not same_day and passed and felt != "hard" and row["attempts"] >= 1 and not retaught:
+        # a pass before the due date never brings the next review sooner than it already was
+        left = (date.fromisoformat(row["due"]) - date.fromisoformat(today)).days
+        interval = max(interval, min(C.INTERVAL_MAX, left))
     if mastery_after < C.GATE:
         interval = 1
     if passed and row["attempts"] >= 1 and not early and mastery_after >= C.EXPERT_MASTERY:

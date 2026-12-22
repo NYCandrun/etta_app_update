@@ -702,7 +702,8 @@ def zone_data():
 
 def cmd_set(call):
     """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name or a
-    goal is taken from a file only. Setting a time zone also stores its offset as it is now."""
+    goal is taken from a file only. Setting a time zone also stores its offset as it is now;
+    setting an offset is refused while a stored time zone decides the local day."""
     args = call.args
     if args.key in ("name", "goal") and args.value is not None:
         # Learner-typed text never goes on the command line: a shell mangles math and quotes.
@@ -713,6 +714,16 @@ def cmd_set(call):
     raw = saveable(args.value) if args.file is None else read_words(args.file)
     value = clean_setting(call.cur, args.key, raw)
     state = call.state
+    zone = (state.get("settings") or {}).get("tz")
+    if args.key == "utc_offset_minutes" and zone and zone_offset_minutes(zone, call.now) is not None:
+        # The clock follows the zone name whenever it can be used here (clock._tzinfo), so the
+        # offset would be stored and never read. Refuse it instead of reporting a change that
+        # changes nothing. Where the name cannot be used here, the clock reads the offset, so
+        # the offset is taken.
+        raise EttaError("E_BAD_SETTING", "The time zone %r is set and decides the local day, so an offset "
+                        "would change nothing." % zone,
+                        "To change the zone: set tz <IANA name>. To use a fixed offset instead: "
+                        "set tz none, then set utc_offset_minutes <n>. Nothing was changed.")
     section = "learner" if args.key in LEARNER_SETTINGS else "settings"
     state.setdefault(section, {})[args.key] = value
     if args.key == "tz" and value:

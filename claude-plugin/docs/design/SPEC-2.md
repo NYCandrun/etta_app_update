@@ -177,7 +177,11 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
 - (final) Early review: a review taken before its due date grows from the part of the interval that
   has actually passed (`due - interval` to today, at least `INTERVAL_MIN`), not from the whole stored
   interval, and never gets the expert push (that applies only on or after the due date). A second quiz
-  on the same day keeps the stored interval; the same-day guard rules there.
+  on the same day keeps the stored interval; the same-day guard rules there. A pass before the due
+  date never brings the next review sooner than it already was: the interval is at least the days left
+  to the old date. Not when the learner said the quiz felt hard or finished the lesson again on a day
+  after the last quiz (both say the concept had faded), nor on a placed concept's first quiz (its date
+  is an estimate, not a wait a quiz earned).
 - (final) Mixed-share pass: a concept's share of a mixed sheet passes with at most `MIXED_SHARE_SLIPS`
   (1) wrong when it has at least `MIXED_SHARE_MIN_QUESTIONS` (3) questions; a shorter share must be all
   right (`sm2.share_passed`). A share that slipped is scheduled "good", never "easy". Its `recent`

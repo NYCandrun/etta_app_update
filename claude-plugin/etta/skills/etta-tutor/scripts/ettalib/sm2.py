@@ -17,13 +17,16 @@ What a reviewer should hold this module to:
   - a concept left under the gate comes back the next day;
   - a second quiz on one day never lengthens the interval or raises the ease, and a
     pass then leaves a streak of one or more as it is;
+  - a pass before the due date that leaves the concept held never brings the next review
+    sooner than it already was, unless the learner said it felt hard, took the lesson again
+    since the last quiz, or had never been quizzed on the concept;
   - intervals are whole days, rounded half up as the desktop apps rounded them (`grow`);
     for a row whose stored values are in range, the interval stays within INTERVAL_MIN
     and INTERVAL_MAX and the ease within EASE_MIN and EASE_MAX.
 
 Reading order: `grow` and `apply` (the table), `share_passed`, then `update_etta2`
-with the three decisions it names (`_passed`, `_streak_after`, `_quality`) and the two
-readings of the review date (`_held_interval`, `_early`).
+with the three decisions it names (`_passed`, `_streak_after`, `_quality`), the two
+readings of the review date (`_held_interval`, `_early`) and `_retaught`.
 """
 
 import math
@@ -93,7 +96,9 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
     an "easy" later.
 
     Rules, in order: the quality from the fraction right (and `felt`); the
-    app's SM-2 table, or half the interval for a near miss; back tomorrow while
+    app's SM-2 table, or half the interval for a near miss; a pass before the due
+    date keeps at least the days it had left (the comment there names the
+    exceptions); back tomorrow while
     mastery is under the gate; the expert rule (a passed quiz on a concept
     quizzed before, leaving mastery at EXPERT_MASTERY or more, waits at least
     EXPERT_MIN_INTERVAL_DAYS - unless the learner said it felt hard, which is
@@ -119,6 +124,18 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
         ease, interval = _ease_down(old_ease), max(C.INTERVAL_MIN, base // 2)
     else:
         ease, interval = apply(quality, old_ease, base)
+
+    if (early and not same_day and passed and felt != "hard"
+            and row.get("attempts", 0) >= 1 and not _retaught(row)):
+        # A pass before the due date is extra practice. It is weak evidence, so it grows only
+        # from the days held, but it is no sign of forgetting, so the next review never comes
+        # sooner than it already was: the interval is at least the days left to the old date.
+        # Three cases keep the shorter interval. The learner said the quiz felt hard, or took
+        # the lesson again since the last quiz: both say the concept had faded. Or this is a
+        # placed concept's first quiz: its date was an estimate at placement, not a wait a
+        # quiz had earned.
+        days_left = clock.days_between(today_text, row.get("due"))
+        interval = max(interval, min(C.INTERVAL_MAX, days_left))
 
     if not mastery_calc.at_gate(mastery_after):
         # Not yet held, so it returns tomorrow for a short review.
@@ -187,6 +204,14 @@ def _early(row, today):
     """True when the concept had a review date still ahead of `today`."""
     due = clock.parse_date(row.get("due"))
     return due is not None and clock.parse_date(_iso(today)) < due
+
+
+def _retaught(row):
+    """True when the learner finished the lesson again ("teach me X again") on a day after
+    the concept's last quiz."""
+    lesson_done = clock.parse_date(row.get("lesson_done"))
+    last_attempt = clock.parse_date(row.get("last_attempt"))
+    return lesson_done is not None and last_attempt is not None and lesson_done > last_attempt
 
 
 def _ease_down(ease):
