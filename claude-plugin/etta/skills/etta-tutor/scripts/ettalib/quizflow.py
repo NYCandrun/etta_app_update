@@ -3076,15 +3076,23 @@ def _move_relabeled(state, cur, quiz, moves, owed):
     record's own copy of them (_move_in_record). `moves` holds (concept id, question, the
     result as it was, the result as relabeled). A question whose concept the curriculum no
     longer has moves nothing. With `owed` the row is left alone: it was moved, and saved,
-    the first time."""
+    the first time.
+
+    The old label may have kept the relabeled question as its example. It then takes
+    another of this quiz's mistakes on the concept that still carry the label (`others`),
+    or gives no example (_move_mistake)."""
     for cid, q, old, new in moves:
         if cid and cur.has(cid):
             was, now_labeled = _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, new)])[0]
+            others = [mistake for mistake in _mistakes(quiz, [
+                pair for pair in _pairs(quiz)
+                if pair[0]["id"] != q["id"] and (pair[0].get("concept_id") or quiz.get("concept")) == cid])
+                if _mistake_key(mistake) == _mistake_key(was)]
             if owed is None:
                 row = store.row(state, cid)
-                row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled)
+                row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled, others)
                 store.set_row(state, cid, row)
-            _move_in_record(quiz, cid, was, now_labeled)
+            _move_in_record(quiz, cid, was, now_labeled, others)
 
 
 def _same_relabel(payload, owed):
@@ -3129,34 +3137,57 @@ def _catch_up_relabels(quiz):
         _move_in_record(quiz, cid, _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, result)])[0])
 
 
-def _move_in_record(quiz, cid, old, new):
+def _move_in_record(quiz, cid, old, new, others=None):
     """A relabel moves the mistake in the quiz record's own copy of the concept's mistakes as
     the quiz left them, as it does on the row: a later amendment takes the quiz's mistakes
     off the row by that copy (_without_the_quiz), so the copy has to name them as the row does."""
     if quiz["kind"] in SHEET_KINDS or cid == quiz.get("concept"):
         after = _part(quiz, cid).get("after")
         if isinstance(after, dict) and isinstance(after.get("mistakes"), list):
-            after["mistakes"] = _move_mistake(after["mistakes"], old, new)
+            after["mistakes"] = _move_mistake(after["mistakes"], old, new, others)
         return
     # A question of a capstone's test-out that names another concept.
     tagged = (quiz.get("tagged") or {}).get(cid)
     if isinstance(tagged, dict) and isinstance(tagged.get("after"), list):
-        tagged["after"] = _move_mistake(tagged["after"], old, new)
+        tagged["after"] = _move_mistake(tagged["after"], old, new, others)
 
 
-def _move_mistake(kept, old, new):
+def _move_mistake(kept, old, new, others=None):
     """A row's kept mistakes with one sighting moved from `old`'s pattern to `new`'s: the old
     entry loses one count (and goes at zero), and `new` is merged in. Unchanged when the
-    old one is no longer kept."""
+    old one is no longer kept.
+
+    `others`: the mistakes that may stand as the old entry's example when its example is
+    `old` itself, the question that no longer has the label. The first of them is shown;
+    with none, the entry keeps its pattern, date and count and shows no example. None (a
+    relabel an earlier engine made: _catch_up_relabels) leaves the example as it is."""
     kept = [dict(mistake) for mistake in kept]
     for index, mistake in enumerate(kept):
         if _mistake_key(mistake) == _mistake_key(old):
-            if _times_seen(mistake) > 1:
-                kept[index] = _seen_times(mistake, _times_seen(mistake) - 1)
-            else:
+            left = _times_seen(mistake) - 1
+            if left < 1:
                 del kept[index]
+            else:
+                if others is not None and _same_example(mistake, old):
+                    mistake = others[0] if others else _without_example(mistake)
+                kept[index] = _seen_times(mistake, left)
             return store.merge_mistakes([new], kept)
     return kept
+
+
+# What a kept mistake says of the one answer shown as its example.
+_EXAMPLE_FIELDS = ("q", "a", "correct", "note", "transfer")
+
+
+def _same_example(mistake, other):
+    """Whether two kept mistakes show the same answer: the same question, answer and day."""
+    return all(mistake.get(field) == other.get(field) for field in ("q", "a", "date"))
+
+
+def _without_example(mistake):
+    """A copy of a kept mistake that shows no example (every reader takes those fields
+    with .get)."""
+    return {key: value for key, value in mistake.items() if key not in _EXAMPLE_FIELDS}
 
 
 def _times_seen(mistake):
