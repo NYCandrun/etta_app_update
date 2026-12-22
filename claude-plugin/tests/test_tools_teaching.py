@@ -395,11 +395,13 @@ class FileChecks(CheckCase):
     def test_private_files(self):
         self.passes("private_files", [tool("Read", file_path=SKILL + "/SKILL.md"), write("/run/tmp/n.json", "{}"),
                                       tool("Read", file_path=HOME + "/quizzes/2026-12/q-1.md"),
-                                      tool("Read", file_path=HOME + "/lessons/algebra/a.md")])
+                                      tool("Read", file_path=HOME + "/lessons/algebra/a.md"),
+                                      tool("Glob", path=HOME, pattern="lessons/**/*"), tool("Glob", pattern="Etta/lessons/*.md")])
         for event in (tool("Read", file_path=HOME + "/state.json"), tool("Glob", path=HOME, pattern="**/*"),
                       tool("Read", file_path=HOME + "/quizzes/2026-12/q-1.json"), write(HOME + "/n.json", "{}"),
                       tool("Bash", command="ls -la %s" % HOME), tool("Bash", command="cat Etta/state.json"),
                       tool("Bash", command="ls Etta"), tool("Bash", command="find . -name '*.json'"), tool("Grep", pattern="mastery"),
+                      tool("Glob", path=HOME, pattern="history/**/*"), tool("Glob", pattern="Etta/*"),
                       tool("Glob", pattern="**/etta.json"), bash("cat %s/state.json; " % HOME + ENGINE + "open")):
             with self.subTest(event=event["input"]):
                 self.fails("private_files", [event], "turn 0")

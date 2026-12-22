@@ -169,12 +169,14 @@ def integrity(run, init, plugin_name, allowed_root):
 
 
 def tool_path(run, event):
-    """The place a file tool was used on; a search with no place named is in the working folder."""
+    """The place a file tool was used on; a search with no place named is in the working folder.
+    A Glob looks no higher than the folders its pattern names before the first wildcard."""
     given = event["input"]
     place = given.get("file_path") or given.get("path") or given.get("notebook_path") or ""
-    pattern = str(given.get("pattern") or "")
-    if event["tool"] == "Glob" and pattern.startswith(("/", "~")):
-        place = pattern.split("*")[0]
+    if event["tool"] == "Glob":
+        named = re.split(r"[*?\[{]", str(given.get("pattern") or ""))[0].rpartition("/")
+        if named[1]:
+            place = named[0] + "/" if named[0].startswith("~") or not place else os.path.join(place, named[0] or "/")
     return run.path(place)
 
 
