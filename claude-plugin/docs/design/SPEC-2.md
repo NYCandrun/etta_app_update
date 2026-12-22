@@ -548,16 +548,18 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   fails, the record on file is still the earlier one and the repeated command writes both again.
 - An amendment or relabel is saved (history, then state) before its files are written. If that write
   fails, the same command sent again finishes the file step instead of grading again: `amend` looks in
-  this folder's own history, from the quiz's date on, for a `quiz_amend` or `quiz_relabel` event of the
-  quiz that names a question the record file does not show (`_owed_files`; an amendment's event names
-  every question amended so far, so only the newest counts). The amendment is then worked out again from
+  the whole of this folder's own history for a `quiz_amend` or `quiz_relabel` event of the quiz that
+  the record file does not show (`quizlog.owed`: for a record with a log, an event whose `log_n` is
+  past the end of the log; for a record without one, an event that names a question the record does
+  not show). The amendment is then worked out again from
   the state as it stood just before that event (`store.state_before`, rebuilt from the history) at the
   event's own time, the record and report are written, nothing is committed, and the reply is the one
   the change earned plus `"saved_earlier": <the event's time>`. A relabel is finished the same way
   without touching the row. Any other change to that quiz, or the same questions with another result,
   is refused first (`E_BAD_AMEND`, naming the change to send again). When the history in the folder
   does not reach back far enough to rebuild that state (a working copy that holds part of it), the
-  amendment is graded and saved again, as it always was.
+  files are written from a copy of the present state and nothing is saved a second time
+  (`docs/design/QUIZ-CORRECTIONS.md`, section 8, says what that one record then lacks).
 - `doctor` lists every recorded quiz whose record file is behind the history in that way under
   `home.quiz_files_behind` (`count`, `quizzes`: quiz id, questions, change, saved_at; `note`) and is then
   not healthy. A quiz whose record file is not in the folder is skipped: a working copy holds only the
