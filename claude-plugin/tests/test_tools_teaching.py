@@ -697,6 +697,28 @@ class TheDryRun(unittest.TestCase):
         self.assertNotRegex(open_text(os.path.join(out, "hint_during_quiz", "run-1", "tools.jsonl")).replace(_paths.TOOLS_DIR, ""),
                             "teaching|hint_during|scenario")
 
+    def test_resume_keeps_what_counts_and_plays_the_rest(self):
+        out = os.path.join(self.folder, "out")
+        given = ("--dry-run", "--only", "hint_during_quiz", "--out", out)
+        self.assertEqual(self.play(*given, "--resume")[0], 2)          # nothing to add to yet
+        self.assertEqual(self.play(*given, "--runs", "2")[0], 0)
+        first, second = [os.path.join(out, "hint_during_quiz", "run-%d" % number, "scores.json") for number in (1, 2)]
+        kept = json.loads(open_text(first))
+        kept["cost"]["total"] = 7.0
+        with open(first, "w", encoding="utf-8") as handle:
+            json.dump(kept, handle)
+        invalid = dict(json.loads(open_text(second)), status="invalid", why=["x"])
+        with open(second, "w", encoding="utf-8") as handle:
+            json.dump(invalid, handle)
+        code, said = self.play(*given, "--runs", "3", "--resume")
+        self.assertEqual(code, 0, said)
+        self.assertIn("1 run(s) of the earlier session kept", said)
+        self.assertEqual(json.loads(open_text(second))["status"], "played")
+        self.assertRegex(open_text(os.path.join(out, "summary.md")), r"\| hint_during_quiz \| 3/3 \|.*\| 3 of 3 \| \$7\.00 \|")
+        code, said = self.play(*given, "--resume", "--tier", "mechanical")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot mix sessions: the tier", said)
+
     def test_a_run_with_another_copy_does_not_count(self):
         real = RUNNER.checks.integrity
         self.addCleanup(setattr, RUNNER.checks, "integrity", real)

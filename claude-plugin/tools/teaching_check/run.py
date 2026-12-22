@@ -5,6 +5,7 @@
     python3 -B tools/teaching_check/run.py [--plugin DIR] [--runs N] [--tier mechanical|all]
                                            [--out DIR] [--jobs N] [--model NAME]
                                            [--max-cost USD] [--max-total-cost USD] [--max-turns N]
+                                           [--resume]
     python3 -B tools/teaching_check/run.py --dry-run
     python3 -B tools/teaching_check/run.py --list
 
@@ -270,6 +271,34 @@ def run_folder(options, outcome):
     return os.path.join(options["out"], outcome["scenario"], "run-%d" % outcome["run"])
 
 
+def earlier(out, session, chosen, runs):
+    """The runs an earlier session left in `out` that count and are asked for again: --resume keeps them.
+    What does not count is cleared away, to be played again."""
+    path = os.path.join(out, "session.json")
+    if not os.path.isfile(path):
+        raise scenarios.BadScenario("--resume needs the folder of an earlier session: there is no %s" % path)
+    with open(path, encoding="utf-8") as handle:
+        before = json.load(handle)
+    for key in ("plugin", "model", "tier"):
+        if before.get(key) != session[key]:
+            raise scenarios.BadScenario("--resume cannot mix sessions: the %s was %s and is now %s"
+                                        % (key, before.get(key), session[key]))
+    kept = []
+    for item in chosen:
+        for number in range(1, runs + 1):
+            folder = os.path.join(out, item["name"], "run-%d" % number)
+            scores = os.path.join(folder, "scores.json")
+            if os.path.isfile(scores):
+                with open(scores, encoding="utf-8") as handle:
+                    outcome = json.load(handle)
+                if outcome["status"] == "played":
+                    kept.append(outcome)
+                    continue
+            shutil.rmtree(folder, ignore_errors=True)
+    session["started"] = before["started"]
+    return kept
+
+
 def tell(outcome):
     if outcome["status"] != "played":
         return "%s run %d: %s: %s" % (outcome["scenario"], outcome["run"], outcome["status"].upper(), "; ".join(outcome["why"]))
@@ -318,6 +347,8 @@ def arguments(argv):
     parser.add_argument("--max-turns", type=positive, metavar="N", help="a lower turn limit than the scenarios' own")
     parser.add_argument("--claude", default="claude", help="the claude command to run (default: %(default)s)")
     parser.add_argument("--keep", action="store_true", help="keep the throwaway folders")
+    parser.add_argument("--resume", action="store_true", help="add to the session in --out: keep its runs that count and "
+                                                              "play only those that are missing (delete a run's folder to replay it)")
     parser.add_argument("--dry-run", action="store_true", help="play the canned conversations; no model is called")
     parser.add_argument("--list", action="store_true", help="list the scenarios and stop")
     return parser.parse_args(argv)
@@ -355,7 +386,7 @@ def main(argv=None):
         print("Nothing was played: the temporary folder is inside a repository; pass --work", file=sys.stderr)
         return 2
     out = os.path.abspath(args.out) if args.out else tempfile.mkdtemp(prefix="etta-teaching-results-")
-    if os.path.isdir(out) and os.listdir(out):
+    if os.path.isdir(out) and os.listdir(out) and not args.resume:
         os.rmdir(work)
         print("Nothing was played: --out %s is not empty" % out, file=sys.stderr)
         return 2
@@ -365,10 +396,21 @@ def main(argv=None):
     session = {"plugin": "%s %s (%s, %s)" % (name, version, plugin, fingerprint(plugin)), "runs": args.runs,
                "model": "none (dry run)" if args.dry_run else args.model, "tier": args.tier, "dry": args.dry_run,
                "started": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
-    purse, outcomes = Purse(args.max_total_cost), []
+    outcomes = []
+    if args.resume:
+        try:
+            outcomes = earlier(out, session, chosen, args.runs)
+        except scenarios.BadScenario as error:
+            os.rmdir(work)
+            print("Nothing was played: %s" % error, file=sys.stderr)
+            return 2
+        print("%d run(s) of the earlier session kept" % len(outcomes))
+    kept = set((item["scenario"], item["run"]) for item in outcomes)
+    purse = Purse(args.max_total_cost)
     print("%d scenario(s), %d run(s) each; results in %s" % (len(chosen), args.runs, out))
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        waiting = [pool.submit(play, item, number, options, purse) for item in chosen for number in range(1, args.runs + 1)]
+        waiting = [pool.submit(play, item, number, options, purse) for item in chosen for number in range(1, args.runs + 1)
+                   if (item["name"], number) not in kept]
         for done in concurrent.futures.as_completed(waiting):
             outcomes.append(done.result())
             print(tell(outcomes[-1]), flush=True)
