@@ -608,7 +608,9 @@ class ThroughTheCommandLine(cli_support.CliCase):
         self.placed()
         quiz = choice_quiz("T", 10, 2)
         wrong = ("q1", "q2", "q3")
-        self.etta("quiz", "new", "alg_010", "--kind", "testout", "--file", self.write("quiz.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "alg_010", "--kind", "testout", "--file", self.write("quiz.json", quiz))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong)),
                   now=cli_support.at(5))
         leftover = self.read("pending/quiz.json")

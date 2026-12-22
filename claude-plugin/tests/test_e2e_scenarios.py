@@ -155,8 +155,9 @@ class Tutor:
 
         Each prompt gains the number of the file it is written to, so that no question repeats
         an earlier one with the same numbers and options (the engine refuses those as stale)."""
+        # C325: the warning this quiz draws is accepted.
         quiz = [dict(question, prompt="%s (sheet %d)" % (question["prompt"], self.files + 1)) for question in quiz]
-        args = ["quiz", "new"] + ([cid] if cid else []) + ["--kind", kind, "--file", self.write(quiz)]
+        args = ["quiz", "new", "--accept-warnings"] + ([cid] if cid else []) + ["--kind", kind, "--file", self.write(quiz)]
         made = self.call(*args)
         self.case.assertEqual(made["n"], len(quiz))
         self.call("quiz", "submit", "--file", self.write(answers_for(quiz, wrong)))
@@ -329,7 +330,8 @@ class NewLearner(Scenario):
         self.assertTrue(retried["unlocked"])
         # No daily limit on quizzes (the owner's decision): a third quiz the same day is
         # accepted, not refused. The learner changes their mind and it is discarded.
-        again = tutor.call("quiz", "new", first, "--kind", "retry",
+        # C325: the warning this quiz draws is accepted.
+        again = tutor.call("quiz", "new", "--accept-warnings", first, "--kind", "retry",
                            "--file", tutor.write(choice_quiz("Again on day 0", C.QUIZ_KINDS["retry"][0])))
         self.assertEqual(again["kind"], "retry")
         tutor.call("quiz", "discard")

@@ -16,12 +16,43 @@ import unittest
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC, SECOND, START,
     QuizCase, answers_for, apart_from_same_place, choice_quiz, fib, free, judgments_for, later, mc,
-    same_place, standard_quiz)
+    same_place, standard_quiz, varied)
 from ettalib import constants as C
 from ettalib import quizflow, store
 
 
 class NewQuiz(QuizCase):
+
+    def test_a_quiz_that_draws_a_warning_is_held_back_when_asked(self):
+        # C325: the command line asks for this, so that a warning is read while the quiz file
+        # can still be corrected. Nothing is sealed and nothing is written.
+        before = (self.history_text(), self.saved())
+        error = self.assertRaisesCode("E_QUIZ_WARNINGS", quizflow.new, self.home, self.state, CUR, FIRST,
+                                      "standard", standard_quiz(), START, accept_warnings=False)
+        self.assertEqual(error.message, "The quiz was not sealed. It draws 1 warning(s):\n- " + same_place(7))
+        self.assertIn("--accept-warnings", error.fix)
+        self.assertIn("quiz new again", error.fix)
+        self.assertEqual((self.history_text(), self.saved()), before)
+        self.assertFalse(self.exists("pending/quiz.json"))
+        self.assertFalse(quizflow.status(self.home, self.state, START)["pending"])
+        # The same file with the warning accepted is sealed, and the reply still carries it.
+        self.assertEqual(self.new()["warnings"], [same_place(7)])
+
+    def test_a_quiz_without_a_warning_is_sealed_at_once(self):
+        # C325
+        reply = quizflow.new(self.home, self.state, CUR, FIRST, "standard", varied(standard_quiz()), START,
+                             accept_warnings=False)
+        self.assertEqual(reply["warnings"], [])
+        self.assertTrue(self.exists("pending/quiz.json"))
+
+    def test_a_problem_or_a_repeat_is_reported_before_a_warning(self):
+        # C325: a refusal that needs the file rewritten anyway comes first.
+        self.sit()
+        self.assertRaisesCode("E_STALE_QUIZ", quizflow.new, self.home, self.state, CUR, FIRST, "retry",
+                              standard_quiz()[:4] + [mc("A apply 9", transfer=True)], later(hours=1),
+                              accept_warnings=False)
+        self.assertRaisesCode("E_BAD_QUIZ", quizflow.new, self.home, self.state, CUR, FIRST, "retry",
+                              standard_quiz("B")[:2], later(hours=1), accept_warnings=False)
 
     def test_reply_is_the_learner_view_only(self):
         reply = self.new()

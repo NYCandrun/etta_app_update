@@ -521,7 +521,9 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
         self.etta("init", "--goal-minutes", "30", "--utc-offset", "0", "--profile-file", profile)
         probes = self.etta("placement", "probes")["probes"]
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        self.etta("quiz", "new", "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
         self.etta("status", now=at(2))
         answers = answers_for(quiz, wrong=("q3", "q4", "q5", "q6"))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers), now=at(9))
@@ -538,7 +540,9 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
         self.etta("brief", start, "--for", "quiz", now=at(32))
 
         quiz = standard_quiz("Day one")
-        self.etta("quiz", "new", start, "--kind", "standard", "--file", self.write("quiz.json", quiz), now=at(33))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  start, "--kind", "standard", "--file", self.write("quiz.json", quiz), now=at(33))
         self.etta("quiz", "status", now=at(34))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q3", "q10"))), now=at(50))
         judgments = {"judgments": {"q8": {"score": 0.5, "feedback": "Half of the reasoning is there."},

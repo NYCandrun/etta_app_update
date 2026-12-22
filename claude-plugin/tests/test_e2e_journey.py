@@ -586,6 +586,9 @@ class Journey(unittest.TestCase):
         for marker in KEY_MARKERS:
             self.assertNotIn(marker, text)
 
+    SAME_PLACE = ("the right option is the second in all %d multiple-choice questions: vary its place, so that "
+                  "the pattern cannot be answered instead of the questions")
+
     def sit(self, cid, kind, quiz, answers, judgments=None, wrong=(), felt=None, blank_rest=False,
             unjudged_first=False):
         """new, submit, record - and check the result against the spec's arithmetic.
@@ -595,9 +598,14 @@ class Journey(unittest.TestCase):
         the quiz once its answers are in (refused too).
         """
         name = kind + ".json"
-        sheet = self.etta("quiz", "new", cid, "--kind", kind, "--file", self.write(name, quiz), after=2,
+        # C325: the warning this quiz draws is accepted.
+        sheet = self.etta("quiz", "new", "--accept-warnings",
+                          cid, "--kind", kind, "--file", self.write(name, quiz), after=2,
                           then=self.opened)
-        self.assertEqual((sheet["n"], sheet["warnings"]), (len(quiz), []))
+        # C398: with four or more multiple-choice questions, a sheet built here has every right
+        # option at "b", which draws that warning and no other.
+        choices = sum(question["type"] == "multiple_choice" for question in quiz)
+        self.assertEqual((sheet["n"], sheet["warnings"]), (len(quiz), [self.SAME_PLACE % choices] if choices >= 4 else []))
         for question in sheet["questions"]:
             self.assertLessEqual(set(question), {"id", "type", "prompt", "options"})
             for option in question.get("options", []):
@@ -809,7 +817,9 @@ class Journey(unittest.TestCase):
         # fourth rung is right too, but does not count once the third is missed.
         quiz = [dict(mc("Placement: " + probe["title"], "right", "slip"), concept_id=probe["id"])
                 for probe in probes]
-        sheet = self.etta("quiz", "new", "--kind", "placement", "--file", self.write("placement.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        sheet = self.etta("quiz", "new", "--accept-warnings",
+                          "--kind", "placement", "--file", self.write("placement.json", quiz),
                           then=self.opened)
         self.assertEqual(sheet["n"], 6)
         self.assertLearnerSafe(sheet)
@@ -912,7 +922,9 @@ class Journey(unittest.TestCase):
         self.fails("E_BAD_QUIZ", "quiz", "new", cid, "--kind", "standard",
                    "--file", self.write("standard.json", quiz[:8]))
         # A quiz opened by mistake can be discarded before any answer is in.
-        self.etta("quiz", "new", cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
                   then=self.opened)
         self.etta("quiz", "discard", then=self.closed)
         judgments = {"q8": {"score": 0.5, "feedback": "Half of it: you named the method.",
@@ -1151,7 +1163,9 @@ class Journey(unittest.TestCase):
         # A quiz opened and dropped costs nothing.
         cid = "alg_025"
         quiz = quiz_of("Day 5 substitution, first draft", 10, 2, "mmmmmffm")
-        self.etta("quiz", "new", cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
                   then=self.opened)
         dropped = self.etta("quiz", "discard", then=self.closed)
         self.assertEqual(dropped["removed"], ["pending/quiz.json"])

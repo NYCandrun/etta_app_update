@@ -638,6 +638,9 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   (false for standard input; a file it cannot delete gives a warning instead). A file inside the
   learner's folder or the skill's folder is refused with `E_BAD_FILE` before anything is sealed, so the
   engine never deletes anything there; a refused quiz leaves its file to be fixed. `quiz plan` takes no file.
+  After 1.14 a quiz whose questions draw a warning is refused too (`E_QUIZ_WARNINGS`, nothing sealed, the
+  file kept) unless `quiz new` is given `--accept-warnings`, so that a warning is read while the file can
+  still be corrected; a replay seals what was sealed.
 - ~~`import-astrolabe PATH`: also accepts the older app's JSON export; attempts = max(1, ceil(count/10))
   and streak capped at `EASY_STREAK - 1` (the app counted answers, the plugin counts quizzes); carries
   XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.~~

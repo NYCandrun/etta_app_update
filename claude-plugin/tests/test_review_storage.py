@@ -137,7 +137,8 @@ class Case(unittest.TestCase):
         """Open, answer and record one six-question quiz on May n. Returns its id."""
         questions = [dict(type="fill_in_blank", prompt="Compute %d plus 1." % (n * 10 + i),
                           blanks=[str(n * 10 + i + 1)], is_transfer=(i == 1)) for i in range(1, 7)]
-        opened = self.etta(home, "quiz", "new", concept, "--kind", kind, now=day(n), data=questions)
+        # C325: the warning this quiz draws is accepted.
+        opened = self.etta(home, "quiz", "new", "--accept-warnings", concept, "--kind", kind, now=day(n), data=questions)
         answers = {"q%d" % i: str(n * 10 + i + 1) if right else "no idea" for i in range(1, 7)}
         self.etta(home, "quiz", "submit", now=day(n, "12:06:00"), data=answers)
         self.etta(home, "quiz", "record", now=day(n, "12:07:00"))
@@ -705,7 +706,9 @@ class RecordedDaysLater(Case):
     def answered_on_march_31(self, name):
         home = self.new_home(name, now="2026-03-31T15:00:00Z")
         self.etta(home, "placement", "skip", now="2026-03-31T15:00:00Z")
-        opened = self.etta(home, "quiz", "new", "alg_001", "--kind", "testout", now="2026-03-31T15:00:00Z",
+        # C325: the warning this quiz draws is accepted.
+        opened = self.etta(home, "quiz", "new", "--accept-warnings",
+                           "alg_001", "--kind", "testout", now="2026-03-31T15:00:00Z",
                            data=self.QUESTIONS)
         self.etta(home, "quiz", "submit", now="2026-03-31T15:10:00Z", data=self.ANSWERS)
         return home, opened["quiz_id"]

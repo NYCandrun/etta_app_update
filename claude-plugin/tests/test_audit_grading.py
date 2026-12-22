@@ -37,7 +37,7 @@ from ettalib import grading, mathq, quizlog, quizschema  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_cli import FIRST, CliCase, at  # noqa: E402
-from test_quizflow_support import answers_for, judgments_for, standard_quiz  # noqa: E402
+from test_quizflow_support import answers_for, judgments_for, one_transfer, standard_quiz  # noqa: E402
 
 
 # --- building questions --------------------------------------------------------------------
@@ -96,13 +96,17 @@ class SheetCase(CliCase):
 
     def open_quiz(self, questions, kind="testout"):
         self.init()
-        return self.etta("quiz", "new", FIRST, "--kind", kind, "--file", self.write("quiz.json", questions))
+        # C325: the warning this quiz draws is accepted.
+        return self.etta("quiz", "new", "--accept-warnings",
+                         FIRST, "--kind", kind, "--file", self.write("quiz.json", questions))
 
     def open_standard_quiz(self):
         """The ten-question quiz of the other quiz tests: q6 and q7 fill-ins, q8 a free response."""
         self.quiz = standard_quiz()
         self.placed()
-        return self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", self.write("quiz.json", self.quiz))
+        # C325: the warning this quiz draws is accepted.
+        return self.etta("quiz", "new", "--accept-warnings",
+                         FIRST, "--kind", "standard", "--file", self.write("quiz.json", self.quiz))
 
     def submit(self, answers, *flags):
         return self.etta("quiz", "submit", "--file", self.write("answers.json", {"answers": answers}), *flags)
@@ -395,7 +399,9 @@ class MixedNumbers(SheetCase):
                 fill("Write 11/2 as a mixed number.", "5 1/2"), fill("Write 51/2 as a decimal.", "25.5"),
                 fill("What is 30 plus 4?", "34"), TRANSFER]
         new = self.open_quiz(quiz)
-        self.assertEqual(new.get("warnings", []), [], "a mixed number is a key the checker reads")
+        # C398: the sheet has one transfer question, which now draws a warning of its own.
+        self.assertEqual(new.get("warnings", []), [one_transfer("testout")],
+                         "a mixed number is a key the checker reads")
         submitted = self.submit({"q1": "1 1/2", "q2": "1 1/2", "q3": "5.5", "q4": "5 1/2", "q5": "3 4", "q6": "7"})
         self.assertEqual(submitted["auto_correct"], ["q1", "q3", "q6"])
         self.assertEqual(self.ids(submitted["to_verify"]), ["q2", "q4"])

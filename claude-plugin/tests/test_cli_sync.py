@@ -474,13 +474,16 @@ class FolderKeptOnItsOwn(unittest.TestCase):
             ["search", "linear"], ["lesson", "start", CONCEPT],
             ["lesson", "done", CONCEPT, "--rungs", "1", "--worked", "analogy"],
             ["note", "--file", self.files.write({"text": "Likes vectors."})],
-            ["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")],
+            # C325: the warning this quiz draws is accepted.
+            ["quiz", "new", "--accept-warnings", CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")],
             ["quiz", "status"],
             ["quiz", "submit", "--file", self.files.write(answers_for(quiz, ["q10"]))],
             ["quiz", "submit"],
             ["quiz", "record", "--file", self.files.write(judgments_for(quiz, ["q10"]))],
             ["quiz", "review", "@quiz_id"], ["quiz", "amend", "@quiz_id", "--file", drifted],
-            ["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(with_set(standard_quiz("B"), 2), "quiz")],
+            # C325: the warning this quiz draws is accepted.
+            ["quiz", "new", "--accept-warnings",
+             CONCEPT, "--kind", "standard", "--file", self.files.write(with_set(standard_quiz("B"), 2), "quiz")],
             ["quiz", "discard"],
             ["chart", "--file", self.files.write(CHART)], ["dashboard"], ["progress"], ["badges"], ["forecast"],
             ["set", "daily_goal_minutes", "45"], ["set", "name", "--file", self.files.write({"text": "Ada L"})],
@@ -600,7 +603,9 @@ class LinkedTest(unittest.TestCase):
         """A whole quiz through the command line, each reply's save carried out. Returns the
         record reply; `kinds` collects (command, what its sync field was)."""
         quiz = standard_quiz(tag)
-        steps = [(["quiz", "new", CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")], LATER),
+        # C325: the warning this quiz draws is accepted.
+        steps = [(["quiz", "new", "--accept-warnings",
+                   CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")], LATER),
                  (["quiz", "submit", "--file", self.files.write(answers_for(quiz, ["q10"]))], LATER),
                  (["quiz", "submit"], LATER),          # the judging lists again
                  (["quiz", "record", "--file", self.files.write(judgments_for(quiz, ["q10"]))], RECORDED)]
@@ -638,7 +643,8 @@ class LinkedReplies(LinkedTest):
                 (["set", "name", "--file", self.files.write({"text": "Ada L"})], RECORDED),
                 (["chart", "--file", self.files.write(CHART)], LATER),
                 (["dashboard"], LATER),
-                (["quiz", "new", CONCEPT, "--kind", "standard", "--file",
+                # C325: the warning this quiz draws is accepted.
+                (["quiz", "new", "--accept-warnings", CONCEPT, "--kind", "standard", "--file",
                   self.files.write(with_set(standard_quiz("B"), 2), "quiz")], LATER),
                 (["quiz", "discard"], LATER)):
             with self.subTest(command=argv[:2]):

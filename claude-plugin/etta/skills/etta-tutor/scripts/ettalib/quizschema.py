@@ -26,8 +26,9 @@ What a reviewer should hold it to:
 - Every problem of a quiz is reported in one E_BAD_QUIZ, in question order, each
   question's own problems before those of the quiz as a whole; questions are returned
   only when no problem at all was found.
-- A problem stops the quiz; a warning never does. The order of both lists is part of
-  what `quiz new` prints.
+- A problem stops the quiz. A warning does not stop it here: `quizflow.new` holds a new
+  quiz back on one (E_QUIZ_WARNINGS) unless its caller accepts the warnings. The order of
+  both lists is part of what `quiz new` prints.
 - A key it does not know is never dropped without a word: in a question, an option or a
   common_wrong entry it is a problem that names the key (QUESTION_KEYS, OPTION_KEYS,
   COMMON_WRONG_KEYS), because a misspelled "tolerance" or "misconception" is otherwise

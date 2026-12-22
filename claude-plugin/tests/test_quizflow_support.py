@@ -195,11 +195,28 @@ def choice_quiz(tag, n, transfers=1):
     return [mc("%s item %d" % (tag, i), transfer=i > n - transfers) for i in range(1, n + 1)]
 
 
+def varied(quiz):
+    """A copy of `quiz` whose right options are not all in one place: the first
+    multiple-choice question has its right option at "c". A quiz built above then draws no
+    warning (C325, C398)."""
+    out = copy.deepcopy(quiz)
+    first = next(question for question in out if question["type"] == "multiple_choice")
+    first["options"][1]["isCorrect"], first["options"][2]["isCorrect"] = False, True
+    return out
+
+
 def same_place(n):
     """The warning a quiz built here draws once it has four multiple-choice questions (`n` of
     them): the right option of every one is "b" (C398)."""
     return ("the right option is the second in all %d multiple-choice questions: vary its place, so that "
             "the pattern cannot be answered instead of the questions" % n)
+
+
+def one_transfer(kind):
+    """The warning a standard quiz or a test-out draws when it has one transfer question
+    where the plan asks for two (C398)."""
+    return ("a %s quiz usually has 2 transfer questions (found 1): transfer answers carry a quarter of "
+            "mastery, so follow the plan's mix unless there is a reason not to" % kind)
 
 
 def apart_from_same_place(warnings, n):

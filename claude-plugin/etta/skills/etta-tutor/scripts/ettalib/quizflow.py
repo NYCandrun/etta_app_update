@@ -427,17 +427,20 @@ def _stored_plan(home, kind, today):
 
 # --- new -------------------------------------------------------------------------------
 
-def new(home, state, cur, concept, kind, raw, now):
+def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
     """Start a quiz: check the tutor's questions, draw their figures, seal the key,
     return the learner's view.
 
     `concept` is a concept id (None for kinds placement, mixed and milestone);
-    `raw` is the parsed quiz file.
+    `raw` is the parsed quiz file. With `accept_warnings` false, a quiz whose questions draw
+    a warning is not sealed (E_QUIZ_WARNINGS): the command line asks for that unless it is
+    given --accept-warnings, so that the tutor reads a warning while the file can still be
+    corrected. A replay, which calls this with the default, seals what was sealed.
 
     In order: refuse a quiz already in progress; check who may sit this kind and validate
     the questions (one branch for each family of kinds); refuse questions seen before;
-    draw the figures; drop an expired quiz this one replaces; seal and store the quiz;
-    commit.
+    hold back on a warning; draw the figures; drop an expired quiz this one replaces; seal
+    and store the quiz; commit.
     """
     if kind not in C.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", "Unknown quiz kind %r." % (kind,),
@@ -472,6 +475,13 @@ def new(home, state, cur, concept, kind, raw, now):
             warnings.extend(_capstone_testout_warnings(cur, concept, questions))
     digest = quizschema.content_hash(questions)
     _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title, questions, today)
+    if warnings and not accept_warnings:
+        # Nothing has been written yet, and the caller keeps the quiz file.
+        raise EttaError("E_QUIZ_WARNINGS",
+                        "The quiz was not sealed. It draws %d warning(s):\n%s"
+                        % (len(warnings), "\n".join("- " + text for text in warnings)),
+                        "Correct the quiz file for each warning that applies and call quiz new again. "
+                        "If none applies, call quiz new again with --accept-warnings.")
 
     local = clock.local_now(state.get("settings"), now)
     quiz_id = _new_quiz_id(home, local, concept or kind)

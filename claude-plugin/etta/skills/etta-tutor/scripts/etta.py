@@ -1001,12 +1001,14 @@ def cmd_placement_skip(call):
 def cmd_quiz_new(call):
     """Seal a quiz, then remove the file it came from: that file holds the answer key, and
     some hosts show the learner what a tool wrote. Only a scratch file is removed; one in the
-    learner's folder or the skill's folder is refused before anything is sealed."""
+    learner's folder or the skill's folder is refused before anything is sealed. A quiz that
+    draws a warning is refused, and its file kept, unless --accept-warnings is given."""
     from ettalib import quizflow
     args = call.args
     removable = input_to_remove(call, args.file)
     cid = call.concept(args.concept) if args.concept and args.kind != "placement" else None
-    out = quizflow.new(call.home, call.state, call.cur, cid, args.kind, read_json(args.file), call.now)
+    out = quizflow.new(call.home, call.state, call.cur, cid, args.kind, read_json(args.file), call.now,
+                       accept_warnings=args.accept_warnings)
     out["input_removed"] = False
     if removable:
         try:
@@ -1605,6 +1607,7 @@ def build_parser():
     sub.add_argument("concept", nargs="*")
     sub.add_argument("--kind", required=True, choices=sorted(C.QUIZ_KINDS))
     sub.add_argument("--file", required=True)
+    sub.add_argument("--accept-warnings", action="store_true")
     add(quiz, "status", cmd_quiz_status, "the quiz in progress")
     sub = add(quiz, "save", cmd_quiz_save, "keep the answers given so far")
     sub.add_argument("--file", required=True)

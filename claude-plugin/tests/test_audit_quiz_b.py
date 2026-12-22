@@ -792,7 +792,8 @@ class ThroughTheCommandLine(cli_support.CliCase):
         cid = cli_support.FIRST
         quiz = choice_quiz("CL", 8, 2)
         quiz_file = self.write("quiz.json", quiz)
-        quiz_id = self.etta("quiz", "new", cid, "--kind", "testout", "--file", quiz_file)["quiz_id"]
+        # C325: the warning this quiz draws is accepted.
+        quiz_id = self.etta("quiz", "new", "--accept-warnings", cid, "--kind", "testout", "--file", quiz_file)["quiz_id"]
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q7", "q8"))),
                   now=cli_support.at(5))
         self.etta("quiz", "record", "--file", self.write("judgments.json", labeled(quiz, {
@@ -834,7 +835,9 @@ class ThroughTheCommandLine(cli_support.CliCase):
     def test_an_answer_over_the_limit(self):
         self.placed()
         quiz = standard_quiz()
-        self.etta("quiz", "new", cli_support.FIRST, "--kind", "standard", "--file", self.write("quiz.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  cli_support.FIRST, "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
         answers["answers"]["q8"] = "y" * (C.ANSWER_MAX_CHARS + 20)
         before = tree(self.home)
