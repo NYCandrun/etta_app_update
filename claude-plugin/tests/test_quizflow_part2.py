@@ -436,6 +436,52 @@ class Check(QuizCase):
         self.assertIn(nxt["kind"], ("review", "relearn"))
         self.assertIn("comes back on %s" % day(1), nxt["why"])
 
+    def test_a_failed_check_names_no_retry_anywhere(self):
+        # C382: the quiz reply, its next_up and the resume line (`status` and the dashboard
+        # print it) agree, with the lesson never given and with it already given.
+        for taught in (False, True):
+            with self.subTest(taught=taught):
+                self.setUp()
+                if taught:
+                    self.set_rows({"alg_003": {"lesson_started": day(-2), "lesson_done": day(-2)}})
+                reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1),
+                                 wrong=("q1", "q2", "q3", "q4", "q5", "q6"))
+                self.assertIs(reply["retry"]["available"], False)
+                self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_003", "relearn"))
+                self.assertEqual(reply["next_up"].get("after_check"), None if taught else True)
+                self.assertNotIn("retry", reply["say"])
+                resume = session.resume(self.state, CUR, START.date())
+                self.assertEqual((resume["id"], resume["step"]), ("alg_003", "review"))
+                self.assertNotIn("retry is still available", resume["reason"])
+                self.assertIs(session.retry_available(self.state, CUR, "alg_003", START.date()), False)
+        self.assertIn("comes back next time, re-taught before it is quizzed again", reply["say"])
+
+    def test_a_check_one_answer_short_is_not_a_failed_check(self):
+        # C087: six right answers, one set aside as a repeat: "5 of 5 right" was reported as
+        # "needs some work ... this check says otherwise", with no retry and a lesson queued.
+        quiz = choice_quiz("C", 6, 1)
+        self.new(cid="alg_003", kind="check", quiz=quiz)
+        self.submit(answers_for(quiz))
+        reply = self.record({"judgments": {"q2": {"set_aside": "repeat"}}})
+        self.assertEqual(reply["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertEqual((reply["passed"], reply["gate"]["cleared"]), (True, False))
+        self.assertEqual([item["id"] for item in reply["relocked"]], ["alg_004", "alg_005"])
+        self.assertEqual((reply["retry"]["available"], reply["retry"]["can_complete"]), (True, True))
+        self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_003", "retry"))
+        self.assertEqual(reply["say"].split(" Badge earned:")[0],
+                         "5 of 5 right - nothing here says placement was wrong about Variables and "
+                         "Expressions, but with the repeated question set aside the check is 1 answer short "
+                         "of the 6 it takes to count it as complete. A short 4-question retry is available "
+                         "now if you'd like another go: 4 of 4 on it would complete Variables and "
+                         "Expressions. Variables and Expressions also comes back for a short review "
+                         "tomorrow. Until then Properties of Operations and Combining Like Terms wait.")
+        self.assertIs(session.failed_check(self.row("alg_003")), False)
+        tomorrow = session.build(self.state, CUR, day(1))["queue"][0]
+        self.assertEqual((tomorrow["id"], tomorrow["kind"], tomorrow["refresh"]), ("alg_003", "review", False))
+        retried = self.sit(cid="alg_003", kind="retry", quiz=choice_quiz("R 118", 4, 0))
+        self.assertEqual(retried["gate"], {"cleared": True, "newly": True, "mastery": 1.0})
+        self.assertEqual([item["id"] for item in retried["unlocked"]], ["alg_004", "alg_005"])
+
     def test_a_check_that_holds_leaves_what_it_unlocked_next(self):
         reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
         self.assertEqual(reply["next_up"]["kind"], "new")

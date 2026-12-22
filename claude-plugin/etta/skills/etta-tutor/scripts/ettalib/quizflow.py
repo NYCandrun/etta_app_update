@@ -2006,7 +2006,7 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     look = mastery.outlook(row["window"], cleared) if counted and not cleared else None
     if look is not None:
         out["outlook"] = look
-    out["retry"] = _retry(state, row, cid, cleared, today, quiz, pairs, look)
+    out["retry"] = _retry(state, cur, cid, today, look)
     struggle = session.struggling(state, cur, cid, today)
     if struggle["flag"]:
         out["struggle"] = struggle
@@ -2015,30 +2015,23 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     return out
 
 
-def _retry(state, row, cid, cleared, today, quiz, pairs, look):
+def _retry(state, cur, cid, today, look):
     """The short retry: {"available", "n", "n_transfer", "needs_transfer", "can_complete"},
     and "best" while the concept is not complete.
 
     From mastery.outlook: n and n_transfer are the fewest questions in a new setting a
     perfect retry needs to complete the concept (four questions if that can do it, else
     five); when no retry can complete it today, the retry is practice of four questions,
-    one of them in a new setting. "best" is the mastery a perfect retry of that mix gives."""
-    out = {"available": _retry_available(state, row, cid, cleared, today, quiz),
+    one of them in a new setting. "best" is the mastery a perfect retry of that mix gives.
+    Whether one is offered is session.retry_available's rule, which the plan's next_up and
+    the resume line also follow: never after a check that did not hold up."""
+    out = {"available": session.retry_available(state, cur, cid, today),
            "n": C.QUIZ_KINDS["retry"][0], "n_transfer": 0, "needs_transfer": False, "can_complete": False}
     if look is not None:
         out.update({"n": look["retry"]["n"], "n_transfer": look["retry"]["n_transfer"],
                     "needs_transfer": look["retry"]["n_transfer"] >= 1,
                     "can_complete": look["retry"]["completes"], "best": look["retry"]["best"]})
     return out
-
-
-def _retry_available(state, row, cid, cleared, today, quiz):
-    """A short retry is offered: quizzed, not completed, and today's offered retry not yet
-    taken. An offer, not a limit: the learner may always quiz again. Never after a check
-    that did not hold up: that concept needs a lesson, not another quiz."""
-    if row["attempts"] <= 0 or cleared or quiz["kind"] == "check":
-        return False
-    return session.retries_today(state, cid, today) < C.RETRIES_OFFERED_PER_DAY
 
 
 def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
@@ -2200,12 +2193,26 @@ def _say_taken_back(said, title, needed, taken_back):
 
 
 def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today):
-    """A check of a placed concept: it held up, or the concept needs a lesson (no retry)."""
+    """A check of a placed concept: it held up; or it was passed but is an answer short of
+    the evidence a completed concept needs (a short retry settles it); or the concept
+    needs teaching (no retry)."""
     title, cid = quiz["title"], quiz["concept"]
     who = _placed_by(cur, was["rows"][cid].get("seeded_by"), today)
     if outcome["gate"]["cleared"]:
         return "%s - %s holds up, so %s was right about it. %s." % (
             said, title, who, _comes_back(title, outcome["schedule"]["next_review"], today))
+    row = store.row(state, cid)
+    if session.check_short(row):
+        short = C.MIN_EVIDENCE_ROWS - len(row["window"][-C.WINDOW:])
+        text = ("%s - nothing here says %s was wrong about %s, but with the repeated question%s set aside "
+                "the check is %d answer%s short of the %d it takes to count it as complete. %s"
+                % (said, who, title, "" if short == 1 else "s", short, "" if short == 1 else "s",
+                   C.MIN_EVIDENCE_ROWS,
+                   _retry_offer(title, outcome["retry"], _when(outcome["schedule"]["next_review"], today))))
+        if relocked:
+            text += " Until then %s wait%s." % (_names([item["title"] for item in relocked]),
+                                               "s" if len(relocked) == 1 else "")
+        return text
     text = "%s - %s needs some work: %s counted it as known, but this check says otherwise." % (said, title, who)
     if relocked:
         builds = _names([item["title"] for item in relocked])
@@ -2214,7 +2221,10 @@ def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today)
                  % (title, builds, "builds" if one else "build", "that waits" if one else "those wait"))
     else:
         text += " You'll want it solid before anything builds on it."
-    text += " If we stop here, %s comes back as a lesson next time." % title
+    if session.failed_check(row):
+        text += " If we stop here, %s comes back as a lesson next time." % title
+    else:       # its lesson was given before the check
+        text += " If we stop here, %s comes back next time, re-taught before it is quizzed again." % title
     begun = [did for did in cur.dependents(cid)
              if store.row(state, did)["attempts"] == 0
              and (store.row(state, did).get("lesson_started") or store.row(state, did).get("lesson_done"))]

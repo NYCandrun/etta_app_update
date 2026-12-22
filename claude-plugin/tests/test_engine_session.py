@@ -1295,6 +1295,42 @@ class NextUpAfterThePlan(unittest.TestCase):
         self.assertTrue(item["after_check"])
         self.assertEqual(session.build(state, CHAIN, days_ago(-1))["queue"][0]["kind"], "relearn")
 
+    def checked(self, percent, mastery, passed=None, **more):
+        """A placed concept whose check was recorded today."""
+        entry = {"date": days_ago(0), "kind": "check", "percent": percent}
+        if passed is not None:
+            entry["passed"] = passed
+        return done(mastery=mastery, due_in=1, streak=0, attempts=1, seeded=True, interval=1,
+                    last_attempt=days_ago(0), recent=[entry], **more)
+
+    def test_a_failed_check_of_a_concept_already_taught_is_not_followed_by_a_retry(self):
+        # C382: the lesson had been given before the check failed, so this is not the "never
+        # taught" case, but a check that did not hold up still has no retry.
+        row = self.checked(0, 0.0, passed=False, lesson_done=days_ago(3), window=[0] * 6)
+        state = make_state({"alg_001": row})
+        self.assertFalse(session.failed_check(row))
+        item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
+        self.assertEqual((item["id"], item["kind"], item["on"]), ("alg_001", "relearn", days_ago(-1)))
+        self.assertNotIn("after_check", item)
+
+    def test_a_check_one_answer_short_is_followed_by_the_retry_that_settles_it(self):
+        # C087: five counted answers, all right (one was set aside as a repeat): mastery is
+        # capped under the gate for want of a sixth answer. That is not a failed check.
+        row = self.checked(100, C.MIN_EVIDENCE_CAP, passed=True, window=[1] * 5)
+        state = make_state({"alg_001": row})
+        self.assertTrue(session.check_short(row))
+        self.assertFalse(session.failed_check(row))
+        item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
+        self.assertEqual((item["id"], item["kind"]), ("alg_001", "retry"))
+        tomorrow = session.build(state, CHAIN, days_ago(-1))["queue"][0]
+        self.assertEqual((tomorrow["id"], tomorrow["kind"], tomorrow["refresh"]), ("alg_001", "review", False))
+        self.assertNotIn("after_check", tomorrow)
+        # a check that was not passed, or that has its six answers, is not "short"
+        self.assertFalse(session.check_short(self.checked(67, 0.6, passed=False, window=[1, 1, 1, 1, 0, 0])))
+        self.assertFalse(session.check_short(self.checked(60, 0.6, passed=False, window=[1, 1, 1, 0, 0])))
+        self.assertTrue(session.failed_check(self.checked(60, 0.6, passed=False, window=[1, 1, 1, 0, 0])))
+        self.assertFalse(session.check_short(self.checked(83, 0.83, passed=True, window=[1] * 5 + [0])))
+
     def test_none_only_when_there_is_nothing_to_do(self):
         state = make_state({cid: done(mastery=0.9, due_in=5) for cid in CHAIN.ids()})
         self.assertIsNone(session.next_up(state, CHAIN, TODAY))
@@ -1600,6 +1636,31 @@ class Resume(unittest.TestCase):
             "reason": "not completed yet (mastery 60%, last quiz today); "
                       "today's retry is used, so the review comes back tomorrow"})
 
+    def test_after_a_failed_check_the_step_is_its_lesson_not_a_retry(self):
+        # C382: `quiz record` says a failed check has no retry and the concept comes back as
+        # a lesson; the resume line used to offer "a short retry ... today", and the next day
+        # called it a review while the plan called it a lesson to teach.
+        checked = done(mastery=0.0, due_in=1, streak=0, attempts=1, seeded=True, interval=1, window=[0] * 6,
+                       last_attempt=days_ago(0),
+                       recent=[{"date": days_ago(0), "kind": "check", "percent": 0, "passed": False}])
+        state = make_state({"alg_003": checked})
+        self.assertEqual(session.resume(state, self.CUR, TODAY), {
+            "id": "alg_003", "title": "Title of alg_003", "step": "review",
+            "reason": "not completed yet (mastery 0%, last quiz today); placed, but its check showed it "
+                      "was never learned, so its lesson comes tomorrow"})
+        tomorrow = days_ago(-1)
+        self.assertEqual(session.resume(state, self.CUR, tomorrow)["reason"],
+                         "not completed yet (mastery 0%, last quiz yesterday); placed, but its check showed "
+                         "it was never learned, so its lesson is next")
+        plan = session.build(state, self.CUR, tomorrow)
+        self.assertEqual((plan["queue"][0]["kind"], plan["queue"][0]["after_check"]), ("relearn", True))
+        # the lesson had already been given: still no retry after a check
+        state["concepts"]["alg_003"]["lesson_done"] = days_ago(2)
+        self.assertEqual(session.resume(state, self.CUR, TODAY), {
+            "id": "alg_003", "title": "Title of alg_003", "step": "review",
+            "reason": "not completed yet (mastery 0%, last quiz today); a check has no retry, so the "
+                      "review comes back tomorrow"})
+
     def test_mastery_under_the_gate_never_shows_as_the_gate(self):
         # 0.7955 rounds to 80%, but the concept is not complete: it shows as 79%.
         state = make_state({"alg_003": done(mastery=0.7955, last_attempt=days_ago(1), due_in=0)})
@@ -1638,6 +1699,23 @@ class Retries(unittest.TestCase):
         self.assertTrue(session.retry_available(state, CHAIN, "alg_002", days_ago(-1)))
         self.assertFalse(session.retry_available(state, CHAIN, "alg_003", TODAY))   # completed
         self.assertFalse(session.retry_available(make_state(), CHAIN, "alg_001", TODAY))
+
+    def test_no_retry_is_offered_after_a_check_that_did_not_hold_up(self):
+        # C382: one rule for the quiz reply, the resume line and next_up.
+        failed = [{"date": days_ago(0), "kind": "check", "percent": 50, "passed": False}]
+        row = done(mastery=0.5, attempts=1, seeded=True, streak=0, window=[1, 1, 1, 0, 0, 0],
+                   last_attempt=days_ago(0), recent=failed)
+        state = make_state({"alg_001": row, "alg_002": dict(row, lesson_done=days_ago(4))})
+        self.assertFalse(session.retry_available(state, CHAIN, "alg_001", TODAY))
+        self.assertFalse(session.retry_available(state, CHAIN, "alg_002", TODAY))
+        # a quiz taken after the check is an ordinary quiz again
+        later = [{"date": days_ago(-1), "kind": "review", "percent": 60, "passed": False}] + failed
+        state = make_state({"alg_002": dict(row, lesson_done=days_ago(4), recent=later, attempts=2)})
+        self.assertTrue(session.retry_available(state, CHAIN, "alg_002", days_ago(-1)))
+        # C087: a passed check one answer short of the six it needs is settled by a retry
+        short = dict(row, mastery=C.MIN_EVIDENCE_CAP, window=[1] * 5,
+                     recent=[{"date": days_ago(0), "kind": "check", "percent": 100, "passed": True}])
+        self.assertTrue(session.retry_available(make_state({"alg_001": short}), CHAIN, "alg_001", TODAY))
 
     def test_the_retries_field_counts_even_when_recent_has_moved_on(self):
         today = TODAY.isoformat()

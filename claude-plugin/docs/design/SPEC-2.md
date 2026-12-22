@@ -539,7 +539,14 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   lesson: when the learner begins the lesson without it, the next plan puts the check immediately before
   the `continue` item. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
   `after_check` (`session.failed_check`), priced at `RELEARN_MINUTES`: a first lesson from the check's
-  mistakes.
+  mistakes. (final, the 1.14 audit) Two cases this rule did not cover. A check passed on its counted
+  answers but left with fewer than `MIN_EVIDENCE_ROWS` of them, because a repeated question was set
+  aside, is an answer short, not failed (`session.check_short`): `failed_check` is false, the short
+  retry is offered and its `say` says so; what builds on the concept still waits until the gate is
+  met. And whether a retry is offered is one rule, `session.retry_available`, which the quiz reply,
+  `next_up` and `resume` all ask: never after a check that did not hold up, whether or not the
+  concept's lesson had been given, so `status` and the dashboard no longer offer a retry the quiz
+  reply has ruled out.
   (after the outside audit) The day of a concept's check is kept on its row as `checked_on` (a date;
   one of the quiz flow's `TRACKING_FIELDS`, so an amendment puts it back). The plan and the brief read
   it through `session.checked_on(row, day)`, which falls back to `recent` for a row written before the

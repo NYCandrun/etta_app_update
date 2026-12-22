@@ -196,7 +196,8 @@ A check measures whether a placed concept is really known, just before a lesson 
 - Only the first never-quizzed placed prerequisite is checked by quiz (one check a day); any other stays unverified, gets the spoken check in the lesson, and is checked by quiz only if a later new concept rests on it first. Never promise a check the plan has not queued.
 - Ask without teaching first; it is a measurement. Teach afterward from what the answers show.
 - `quiz new <placed concept> --kind check --file <quiz.json>`, then the usual protocol.
-- 5 or 6 right confirms it. 4 or fewer: `relocked` lists what now waits, and `say` explains it ("you'll want X first, because Y builds on it"). Then teach X properly, as a first lesson built from the check's mistakes (its brief carries `plan.after_check`); if that waits, it comes back as a `relearn` item.
+- 5 or 6 right confirms it. 4 or fewer: `relocked` lists what now waits, and `say` explains it ("you'll want X first, because Y builds on it"). Then teach X properly, as a first lesson built from the check's mistakes (its brief carries `plan.after_check`); if that waits, it comes back as a `relearn` item. A check that did not hold up has no retry: `retry.available` is false, and `next_up`, `status` and the dashboard name the lesson, never a retry.
+- A check left with fewer than 6 counted answers, because a repeated question was set aside, cannot confirm the concept however many were right. When those answers passed, it is an answer short, not failed: `say` says so, the short retry is offered and settles it, and until then what builds on the concept waits.
 
 ## Mixed and milestone sheets
 
