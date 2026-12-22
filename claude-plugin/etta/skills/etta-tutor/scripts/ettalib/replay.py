@@ -788,17 +788,18 @@ class _Replay(object):
                if planned["outcome"] != ALREADY and _payload(event).get("quiz_id") == quiz_id]
         did = set(event.get("type") for event in own)
         if self._home_recorded(pending):
-            # The other device finished this very quiz: the record holds it, marked, and there is
+            # The other device finished this very quiz: the record holds it, graded, and there is
             # nothing left to open. Its result stands. Answers this sitting put in or saved
             # since the common point are dropped, and that is said when they are not the ones
             # the quiz was graded with: the record does not hold them.
             info.update(now=quiz_id, state="recorded")
-            _settle_waiting(steps, quiz_id, ALREADY)
             if self._unlike_recorded(pending, own, whole):
+                _settle_waiting(steps, quiz_id, SKIPPED)
                 return [_settled(step, NOT_CARRIED, self._item(
                     "quiz", step, "The answers this device had for the %s you were in the middle of were not "
                     "added: your other device had already finished that quiz, and it stands as it was graded "
                     "there." % words, quiz_id=quiz_id))]
+            _settle_waiting(steps, quiz_id, ALREADY)
             return [_settled(step, ALREADY)]
         mine = store.read_pending(self.home)
         open_here = isinstance(mine, dict) and mine.get("quiz_id") == quiz_id

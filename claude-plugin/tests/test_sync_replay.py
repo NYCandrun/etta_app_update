@@ -1758,6 +1758,7 @@ class OpenQuizOnBothTest(ReplayCase):
         self.assertEqual(reply["carried"], [])
         self.assertEqual([(item["kind"], item["text"]) for item in reply["not_carried"]], [("quiz", self.NOT_ADDED)])
         self.assertEqual(reply["say"], self.NOT_ADDED)
+        self.assertEqual(reply["already"], 0, "answers that were dropped are not counted as already there")
 
     def test_an_answer_saved_here_to_a_quiz_the_other_device_finished_is_named_as_not_added(self):
         reply = self.finished_there(lambda quiz: self.save(self.mine, at(45), {"q2": "zz"}))
