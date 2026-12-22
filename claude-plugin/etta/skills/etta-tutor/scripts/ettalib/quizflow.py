@@ -102,12 +102,13 @@ file is JSON with sorted keys. Its fields, with who sets each:
   "before", "after",      the concept's whole row before the quiz (`record`) and after
   "quality"               it (_grade_and_save), and the schedule's quality
                           (_update_concept). Each correction grades again from "before".
-                          A correction writes two things in it: its "mistakes", which
+                          A correction writes three things in it: its "mistakes", which
                           become the row's mistakes without the quiz as they then stand
-                          (_restore), so that "before" and "after" stay a pair; and, for
-                          a test-out that left the row untouched, the whole row as it
-                          then stands (_restore_mistakes). A relabel writes neither
-                          copy. Not on a placement check.
+                          (_restore), so that "before" and "after" stay a pair; a
+                          placement that was taken back since, which is taken off it too
+                          (_restore); and, for a test-out that left the row untouched,
+                          the whole row as it then stands (_restore_mistakes). A relabel
+                          writes neither copy. Not on a placement check.
   "per_concept"           a sheet only: {concept id: {"before", "quality", "after"}},
                           the same three for each planned concept (_part picks the place).
   "seeded"                the concepts this quiz placed as known but unverified
@@ -3444,15 +3445,22 @@ def _without_the_quiz(live, quiz_id, before, after):
       did not, the quiz's own answers left out (a project review noted the pattern, a later
       quiz on a concept this one only named saw it, or a relabel of an earlier quiz moved
       an answer here).
-    - There before: each entry of `before`, in its place and with its example, less what
-      has gone since: an answer that `after` still counted and the row no longer counts
-      under that pattern (a relabel of its quiz moved it away, a correction took it off,
-      or newer mistakes pushed it off the list). An entry the quiz's mistakes pushed off
-      the full list is in `before` and not in `after`, so it comes back whole.
+    - There before: what each entry of `before` counts, less what has gone since: an answer
+      that `after` still counted and the row no longer counts under that pattern (a relabel
+      of its quiz moved it away, a correction took it off, or newer mistakes pushed it off
+      the list). An entry the quiz's mistakes pushed off the full list is in `before` and
+      not in `after`, so it comes back whole.
 
     A sighting that names no quiz answer (a project review's) can only be counted, so for
-    those the same is done by number. Newest first: what was noted since, then what was
-    there before."""
+    those the same is done by number.
+
+    One entry for each pattern, newest first: the patterns noted since, as the row orders
+    them, then the others, as `before` orders them. The first take their example and date
+    from the row, the others from `before`, where the quiz's own answer may have taken the
+    example's place on the row. Either takes them from the other of the two when its own
+    shows a sighting that is not kept and the other's shows one that is (_shows): the
+    example of a pattern may have changed since the quiz, when the answer shown then was
+    credited or relabeled."""
     def by_pattern(mistakes):
         """{what makes a mistake one entry (_mistake_key): the entry}."""
         return {_mistake_key(mistake): mistake for mistake in mistakes if isinstance(mistake, dict)}
@@ -3461,27 +3469,50 @@ def _without_the_quiz(live, quiz_id, before, after):
         """The quiz answers an entry counts; none for an entry that is not there."""
         return store.mistake_sources(mistake) if mistake is not None else []
 
-    now, then = by_pattern(live), by_pattern(after)
-    since = []
+    now, then, once = by_pattern(live), by_pattern(after), by_pattern(before)
+    kept = {}                   # {pattern: (the quiz answers kept, the sightings kept that name none)}
+    since, earlier = [], []     # the patterns kept, in order
     for mistake in live:
         if isinstance(mistake, dict):
-            was = then.get(_mistake_key(mistake))
+            key = _mistake_key(mistake)
+            was = then.get(key)
             fresh = [source for source in answers(mistake)
                      if source.get("quiz") != quiz_id and source not in answers(was)]
-            since.append(_counting(mistake, fresh, _unnamed(mistake) - _unnamed(was)))
-    earlier = []
+            unnamed = max(0, _unnamed(mistake) - _unnamed(was))
+            if fresh or unnamed:
+                kept[key] = (fresh, unnamed)
+                since.append(key)
     for mistake in before:
         if isinstance(mistake, dict):
             key = _mistake_key(mistake)
             here, there = answers(now.get(key)), answers(then.get(key))
             # Kept: still counted on the row, or pushed off the list by the quiz's mistakes
             # (in neither). Gone since: `after` counted it and the row does not. One that
-            # the row counts and `after` did not came back since, and is in `since` already.
+            # the row counts and `after` did not came back since, and is kept already.
             stayed = [source for source in answers(mistake) if (source in here) == (source in there)]
             gone = max(0, _unnamed(then.get(key)) - _unnamed(now.get(key)))
-            earlier.append(_counting(mistake, stayed, _unnamed(mistake) - gone))
-    return store.merge_mistakes([mistake for mistake in since if mistake],
-                                [mistake for mistake in earlier if mistake])
+            unnamed = max(0, _unnamed(mistake) - gone)
+            if stayed or unnamed:
+                if key not in kept:
+                    earlier.append(key)
+                fresh, noted = kept.get(key, ([], 0))
+                kept[key] = (fresh + stayed, noted + unnamed)
+    out = []
+    for key in since + earlier:
+        sources, unnamed = kept[key]
+        first, other = (now.get(key), once.get(key)) if key in since else (once.get(key), now.get(key))
+        shown = other if _shows(other, sources, unnamed) and not _shows(first, sources, unnamed) else first
+        out.append(_counting(shown, sources, unnamed))
+    return store.merge_mistakes(out, [])        # which holds the list to its full length
+
+
+def _shows(mistake, sources, unnamed):
+    """Would a kept mistake show an example if it counted only the quiz answers `sources`
+    and `unnamed` sightings that name none (_counting)? Not for None, an entry that is not
+    there, nor for one that shows no example now (_without_example)."""
+    if mistake is None or "q" not in mistake:
+        return False
+    return mistake["source"] in sources if mistake.get("source") else unnamed > 0
 
 
 def _mistake_key(mistake):
@@ -3545,7 +3576,9 @@ def _restore(state, quiz, cid):
     been relabeled or taken off since the quiz was first recorded.
 
     One thing the row stood on before the quiz may be gone since: the placement a test-out
-    gave it (_placement_is_gone). That placement is not put back.
+    gave it (_placement_is_gone). That placement is not put back, and it is taken off the
+    record's "before" as well: the row is not marked placed after that, so nothing would
+    tell a later correction that the mastery and dates in "before" are a placement's.
     """
     part = _part(quiz, cid)
     row = store.row(state, cid)
@@ -3559,6 +3592,7 @@ def _restore(state, quiz, cid):
     part["before"]["mistakes"] = copy.deepcopy(mistakes)
     if _placement_is_gone(row, part["before"]):
         placement.unplace(row)
+        placement.unplace(part["before"])
     store.set_row(state, cid, row)
 
 

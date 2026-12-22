@@ -1324,6 +1324,29 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         for name in ("seeded", "seeded_by", "seeded_also", "attempts", "mastery", "window", "due", "last_correct"):
             self.assertEqual(ends["placed first"].get(name), ends["never placed"].get(name), name)
 
+    def test_a_test_out_on_such_a_concept_corrected_twice_gets_no_numbers_of_the_placement_back(self):
+        # C049: a passed test-out on a placed concept, then the test-out that placed it
+        # fails, then the first is corrected twice. Its first correction (still a pass) finds
+        # the placement gone and takes it off the row. Failed before the fix: the record's
+        # copy of the row from before the test-out still held the placement, so the second
+        # correction, which turns the pass into a fail, put the placement's mastery, review
+        # date and last-correct date back on a concept that is not placed and never quizzed.
+        placing = self.pass_testout(40, "alg_010", "A")
+        single = self.pass_testout(50, "alg_003", "T")
+        self.assertEqual(record_of(self.device, single)["before"]["seeded_by"], placing)
+        self.assertEqual(self.lower(60, placing)["taken_back"]["kept"], 1)
+        self.assertIs(self.device.amend(at(61), single, {"q9": KEY_ERROR})["passed"], True)
+        row = self.row("alg_003")
+        self.assertEqual((row["seeded"], row["attempts"]), (False, 1))
+        # Five right answers set aside leave five that count: too few for a pass.
+        reply = self.device.amend(at(62), single, {"q%d" % n: REPEAT for n in range(1, 6)})
+        self.assertIs(reply["passed"], False)
+        row = self.row("alg_003")
+        self.assertEqual((row["seeded"], row["attempts"], row["mastery"], row["due"], row["last_correct"]),
+                         (False, 0, 0.0, None, None))
+        self.assertEqual(self.placed(), {})
+        self.assertHealthy()
+
     def test_corrected_in_the_other_order_the_placement_stands_until_its_test_out_fails(self):
         capstone, single = self.subject_then_one_concept(self.device)
         self.lower(60, single)

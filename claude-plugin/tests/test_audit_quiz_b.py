@@ -248,6 +248,24 @@ class MistakesFromBeforeTheQuiz(Case):
         self.assertEqual(self.row()["mistakes"], before)
         self.assertHealthy()
 
+    def test_an_example_that_changed_since_the_quiz_is_the_one_shown_after_a_correction(self):
+        # C301: the later quiz's copy of the row from before it shows q9 as the label's
+        # example. q9 is relabeled since, and the row shows q10. Failed before the fix: the
+        # correction of the later quiz put the entry back from its copy, found that q9 was no
+        # longer counted, and left the label with no example, though the row showed one.
+        first = self.sit_labeled({"q9": "first_error", "q10": "first_error"})["quiz_id"]
+        review = self.sit_labeled({"q1": "second_error"}, kind="review", quiz=choice_quiz("V 122", 5),
+                                  now=later(days=1))["quiz_id"]
+        self.amend(first, {"q9": RELABEL}, now=later(days=1, hours=1))
+        self.assertEqual(seen(self.row()["mistakes"]),
+                         [("corrected_error", 1), ("second_error", 1), ("first_error", 1)])
+        shown = self.row()["mistakes"][2]
+        self.assertEqual((shown["q"], shown["source"]), ("A apply 10", {"quiz": first, "q": "q10"}))
+        self.amend(review, {"q1": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertEqual(seen(self.row()["mistakes"]), [("corrected_error", 1), ("first_error", 1)])
+        self.assertEqual(self.row()["mistakes"][1], shown)
+        self.assertHealthy()
+
     def test_mistakes_the_quiz_pushed_off_the_full_list_come_back(self):
         kept = [{"date": day(-3), "q": "An earlier question %d" % n, "a": "5", "correct": "7",
                  "pattern": "earlier_error_%d" % n} for n in range(1, C.MISTAKES_KEPT + 1)]
@@ -324,6 +342,41 @@ class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
     def test_nor_after_one_correction_of_both_questions(self):
         self.amend(self.quiz_id, {"q9": KEY_ERROR, "q10": KEY_ERROR}, now=later(days=1, hours=2))
         self.assertEqual(self.row(FIRST)["mistakes"], [])
+
+
+class ACorrectionOfATestOutThatPutNoMistakeOnTheConcept(Case):
+    """A quiz on alg_001 with two wrong answers under one label; then a failed test-out on
+    the Algebra capstone whose q1 names alg_001 and is right, so that the test-out keeps a
+    copy of alg_001's mistakes and adds none; then the quiz's q9, the label's example, is
+    credited, and the row shows q10."""
+
+    def setUp(self):
+        super().setUp()
+        self.quiz_id = self.sit_labeled({"q9": "first_error", "q10": "first_error"})["quiz_id"]
+        quiz = choice_quiz("CT", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id=FIRST)
+        testout = self.sit_labeled({"q2": "capstone_error", "q3": "capstone_error", "q4": "capstone_error",
+                                    "q5": "capstone_error"}, cid=CAPSTONE, kind="testout", quiz=quiz,
+                                   now=later(days=1))
+        self.assertIs(testout["passed"], False)
+        self.testout_id = testout["quiz_id"]
+        self.amend(self.quiz_id, {"q9": KEY_ERROR}, now=later(days=1, hours=1))
+        (self.kept,) = self.row(FIRST)["mistakes"]
+        self.assertEqual((self.kept["pattern"], self.kept["q"], self.kept["source"]),
+                         ("first_error", "A apply 10", {"quiz": self.quiz_id, "q": "q10"}))
+
+    def test_it_leaves_the_concepts_mistakes_as_they_are(self):
+        # C301. Failed before the fix: the test-out's copy still showed q9 as the example,
+        # and its correction left the label with no example at all.
+        reply = self.amend(self.testout_id, {"q2": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertIs(reply["passed"], False)
+        self.assertEqual(self.row(FIRST)["mistakes"], [self.kept])
+        self.assertHealthy()
+
+    def test_nor_does_a_second_correction_of_it(self):
+        self.amend(self.testout_id, {"q2": KEY_ERROR}, now=later(days=1, hours=2))
+        self.amend(self.testout_id, {"q3": KEY_ERROR}, now=later(days=1, hours=3))
+        self.assertEqual(self.row(FIRST)["mistakes"], [self.kept])
 
 
 class RelabelThenAmendOnASheet(Case):
