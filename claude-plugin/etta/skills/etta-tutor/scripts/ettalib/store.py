@@ -45,6 +45,57 @@ delete return the paths, and `commit` returns them under "removed".
 
 Keys of `state` that start with "_" are working notes for the running script
 and are never written to disk.
+
+Where a command meets the disk. The usual shape of a command is to read the
+record with `load`, change the state it was given in memory, and save it with
+`commit`. These are all the functions that write to or delete from a home:
+
+  the record itself      init_home, commit, record_curriculum_upgrade (and `load`,
+                         which writes only a missing marker)
+  the quiz in progress   write_pending, clear_pending
+  the learner's files    save_quiz_record, write_text, remove_file, write_archive
+  files copied in whole  write_raw, remove_raw (the shared record and the import
+                         only; never a tutor's own command)
+
+Everything else reads. `probe` writes two test files and removes them again,
+and a save makes the lock file and removes it when it ends.
+
+What a reviewer should hold this module to:
+
+  - One save is one event (`_save_held`). What can refuse it is checked first,
+    and then the writes come in a fixed order: the history line, the safety
+    copies (state.json.bak and the day's backup, best effort), state.json, and
+    a read-back of state.json. The appended history line is the point of no
+    return: once it is written the change is saved, because `load` replays it
+    onto an older snapshot if a later write failed.
+  - A new home's marker is written last (`init_home`), so a folder only counts
+    as an Etta home once its data is in place.
+  - Each event takes the next seq: `commit` adds one to the state's before it
+    saves (a new home's first event, "init", is seq 0). A command that finds
+    that seq already in the newest history file is refused (E_BUSY) before it
+    writes the event (`_refuse_if_logged`).
+  - The one case in which a `commit` appends two history lines: when `load`
+    marked the state as saved with another curriculum, the
+    "curriculum_upgrade" event is appended first, with a seq of its own
+    (`_log_curriculum_upgrade`), and then the event being committed.
+  - A file of the record, and a learner-facing file, is replaced whole or not at
+    all: it is written through `_write_file_at` (a temporary file, then a
+    rename; a plain overwrite only where the folder refuses the rename). The
+    history is the exception: it is only ever appended to (`_append_line`).
+  - A snapshot is trusted only when its checksum matches (`_read_snapshot`),
+    and a damaged state.json never replaces a good safety copy.
+  - Working keys never reach the disk: every snapshot and checksum is taken
+    through `_without_transient`.
+  - A path that comes from outside is cleaned and kept inside the home
+    (`_inside_home`), and the learner-facing writers refuse the files the
+    engine owns (`_ENGINE_OWNED`).
+
+Best read in this order: the layout above and `new_state`; then `commit`,
+`_save_held`, `_keep_safety_copies` and `_write_file_at` (how a change is
+saved); then `load` and the four steps it calls, with `_read_tail`,
+`_replayable` and `rebuild` (how a record is recovered); then `_save_lock` and
+`_take_lock` (one save at a time). The rest (finding a home, concept rows, the
+quiz in progress, the learner's files, the raw writer) can be read on its own.
 """
 
 import base64
@@ -196,6 +247,8 @@ def _homes_among(folders, seen):
 
 
 def _candidate_folders(root):
+    """The folders discover() looks at for one root: the root, its Etta subfolder, and each of
+    its subfolders by name (hidden ones left out). A root that cannot be listed gives the first two."""
     folders = [root, os.path.join(root, constants.HOME_DIR_NAME)]
     try:
         names = sorted(os.listdir(root))
@@ -217,6 +270,8 @@ def is_home(folder):
 
 
 def _is_home(folder):
+    """is_home's rule. A folder with a marker is a home unless the marker reads as some other
+    program's; a folder without one is a home when a copy of the record survives."""
     path = os.path.join(folder, constants.MARKER_FILE)
     if not os.path.isfile(path):
         return _record_without_marker(folder) is not None
@@ -253,6 +308,7 @@ def _record_in_history(folder):
 
 
 def _marker_for(state):
+    """What etta.json holds for a home whose record is `state`."""
     return {
         "app": "Etta",
         "kind": "learner-home",
@@ -376,12 +432,13 @@ def init_home(home, settings, learner, now=None):
                         "Restore the folder from the learner's own backup or an export file; or, to start a "
                         "new record, run init on another, empty folder. Never run init over what is left "
                         "of a record.")
+    # Nothing has been written so far. First the record (its first event and state.json) ...
     state = new_state(settings, learner, now)
     touch_activity(state, "init", now)
     payload = {"skill_version": state["skill_version"], "curriculum": state["curriculum"]}
     dirty = _save(home, state, "init", payload, now)
     marker = _marker_for(state)
-    # The marker goes last: a folder only counts as a home once its data is in place.
+    # ... and the marker last: a folder only counts as a home once its data is in place.
     try:
         _write_file(marker_path, _pretty_json(marker))
     except OSError as exc:
@@ -436,11 +493,16 @@ def merge_mistakes(new, old):
 
 
 def _mistake_key(mistake):
+    """What makes two stored mistakes the same entry: their error pattern, compared without
+    regard to case, spacing or underscores; a mistake with no pattern is only the same as itself
+    (its question and date)."""
     pattern = " ".join(str(mistake.get("pattern") or "").replace("_", " ").lower().split())
     return ("pattern", pattern) if pattern else ("question", mistake.get("q"), mistake.get("date"))
 
 
 def _seen(mistake):
+    """How many times a stored mistake's pattern has been seen: its "count" when that is a
+    whole number above 0, else 1."""
     count = mistake.get("count")
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1
 
@@ -448,57 +510,98 @@ def _seen(mistake):
 # --- loading and recovery -------------------------------------------------------
 
 def load(home):
-    """Read the learner's state, recovering from the best surviving copy if needed."""
+    """Read the learner's state, recovering from the best surviving copy if needed.
+
+    Four steps: see that the folder is an Etta home (writing a missing marker again when the
+    record survives); take the best copy of the state (_best_copy); fold in the history events
+    that copy lacks (_events_after_snapshot); note on the state, in working keys that are never
+    saved, what was recovered and what the next save has to make good (_note_recovery). The
+    only file a load ever writes is a missing marker."""
     marker_path = os.path.join(home, constants.MARKER_FILE)
-    restored = False
-    if not os.path.isfile(marker_path):
-        # A record whose marker went missing is still the learner's record: the marker is
-        # written again from its best surviving copy (reported as "marker_restored").
-        found = _record_without_marker(home)
-        if found is not None:
-            _refuse_newer_schema(found)
-            restored = _restore_marker(home, found)
-        if not restored:
-            raise EttaError("E_NO_HOME", "There is no Etta home at %s." % home,
-                            "Run `open` to find the learner's folder, or `init` to create one.")
+    restored = _restore_missing_marker(home, marker_path)
     _refuse_newer_schema(_read_json(marker_path))
 
-    state = None
-    source = None
-    for rel in [STATE_FILE, BAK_FILE] + _backup_paths(home):
-        state = _read_snapshot(os.path.join(home, rel))
-        if state is not None:
-            source = rel
-            break
-    if state is None:
-        state = rebuild(home)
-        source = "history"
-        if state.get("_log_headless"):
-            # Patches folded onto nothing would look like a learner who never started.
-            raise EttaError("E_STATE_UNRECOVERABLE",
-                            "state.json and its backups are missing or damaged, and the history log "
-                            "here does not reach back to a point the record can be rebuilt from.",
-                            "If this is a working copy, copy the learner's whole history/ folder (and "
-                            "state.json.bak and backups/ if present) into it and run the command again; "
-                            "never init over an existing record. Otherwise restore the Etta folder from "
-                            "the learner's own backup or an export file.")
+    state, source = _best_copy(home)
     _refuse_newer_schema(state)
     state.pop("checksum", None)
     state["seq"] = int(state.get("seq") or 0)
 
     # Events newer than the snapshot mean the last save was cut short after the
     # history line was written. Their patches finish the job.
-    if source == "history":
-        tail, last_logged_seq = [], state["seq"]     # rebuild() has already read every event
-    else:
-        tail, last_logged_seq = _read_tail(home, state["seq"], _mtime(os.path.join(home, source)))
-        if _first_gap(tail, state["seq"]) is not None:
-            # The newest day files skip some changes: they may sit in an older file
-            # (a restored backup, a copy that reset the files' times). Read every file.
-            tail, last_logged_seq = _read_tail(home, state["seq"], None)
-        tail = _replayable(state, tail)
+    tail, last_logged_seq = _events_after_snapshot(home, state, source)
     for event in tail:
         _apply_event(state, event)
+    _note_recovery(state, source, tail, last_logged_seq)
+    changed = _curriculum_change(state)
+    if changed:
+        # Every row is kept, including ids this curriculum does not know; the
+        # next save records the change (see commit).
+        state["_curriculum_changed"] = changed
+    if restored:
+        state["_marker_restored"] = True
+    state["_base"] = copy.deepcopy(_without_transient(state))
+    return state
+
+
+def _restore_missing_marker(home, marker_path):
+    """See that the folder has its marker. Returns False when the marker is there, and True
+    when it was missing and has been written again from the record's best surviving copy
+    (reported as "marker_restored"). E_NO_HOME when the folder holds no record at all."""
+    if os.path.isfile(marker_path):
+        return False
+    # A record whose marker went missing is still the learner's record.
+    restored = False
+    found = _record_without_marker(home)
+    if found is not None:
+        _refuse_newer_schema(found)
+        restored = _restore_marker(home, found)
+    if not restored:
+        raise EttaError("E_NO_HOME", "There is no Etta home at %s." % home,
+                        "Run `open` to find the learner's folder, or `init` to create one.")
+    return restored
+
+
+def _best_copy(home):
+    """(the state from the best surviving copy, where it came from): the first of state.json,
+    state.json.bak and the daily backups (newest first) that parses with a good checksum,
+    named by its relative path; failing all of those, the state the history rebuilds, named
+    "history". E_STATE_UNRECOVERABLE when the history cannot rebuild it either."""
+    for rel in [STATE_FILE, BAK_FILE] + _backup_paths(home):
+        state = _read_snapshot(os.path.join(home, rel))
+        if state is not None:
+            return state, rel
+    state = rebuild(home)
+    if state.get("_log_headless"):
+        # Patches folded onto nothing would look like a learner who never started.
+        raise EttaError("E_STATE_UNRECOVERABLE",
+                        "state.json and its backups are missing or damaged, and the history log "
+                        "here does not reach back to a point the record can be rebuilt from.",
+                        "If this is a working copy, copy the learner's whole history/ folder (and "
+                        "state.json.bak and backups/ if present) into it and run the command again; "
+                        "never init over an existing record. Otherwise restore the Etta folder from "
+                        "the learner's own backup or an export file.")
+    return state, "history"
+
+
+def _events_after_snapshot(home, state, source):
+    """(the history events to fold onto the copy just read, in seq order; the highest seq the
+    history holds). `source` is where the copy came from (_best_copy), and state["seq"] the
+    last change it holds."""
+    if source == "history":
+        return [], state["seq"]     # rebuild() has already read every event
+    tail, last_logged_seq = _read_tail(home, state["seq"], _mtime(os.path.join(home, source)))
+    if _first_gap(tail, state["seq"]) is not None:
+        # The newest day files skip some changes: they may sit in an older file
+        # (a restored backup, a copy that reset the files' times). Read every file.
+        tail, last_logged_seq = _read_tail(home, state["seq"], None)
+    return _replayable(state, tail), last_logged_seq
+
+
+def _note_recovery(state, source, tail, last_logged_seq):
+    """Note on a state just loaded, in working keys, how it was put together: `tail` is the
+    events already folded in and `last_logged_seq` the highest seq the history holds. Sets
+    "_log_gap" (and moves seq past the changes that could not be applied), "_recovered_from",
+    "_replayed_events" and "_history_behind", which makes the next save record the whole state."""
     if last_logged_seq > state["seq"]:
         # Changes after a hole in the log cannot be folded onto this snapshot. They are
         # reported, and the next save records the whole state after the highest seq used.
@@ -516,15 +619,6 @@ def load(home):
         # The log has lost events; the next commit records the whole state so
         # the history can rebuild everything again.
         state["_history_behind"] = True
-    changed = _curriculum_change(state)
-    if changed:
-        # Every row is kept, including ids this curriculum does not know; the
-        # next save records the change (see commit).
-        state["_curriculum_changed"] = changed
-    if restored:
-        state["_marker_restored"] = True
-    state["_base"] = copy.deepcopy(_without_transient(state))
-    return state
 
 
 def _first_gap(events, after):
@@ -551,6 +645,7 @@ def _replayable(state, events):
 
 
 def _current_curriculum():
+    """The id and version of the curriculum this skill ships."""
     return {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
 
 
@@ -643,6 +738,8 @@ def _missing_events(events):
 
 
 def _refuse_newer_schema(record):
+    """E_NEWER_SCHEMA when a marker or state names a data format newer than this skill reads.
+    Anything unreadable passes: other checks deal with a damaged file."""
     version = record.get("schema_version") if isinstance(record, dict) else None
     if isinstance(version, int) and version > constants.SCHEMA_VERSION:
         raise EttaError("E_NEWER_SCHEMA",
@@ -759,6 +856,7 @@ def _read_tail(home, newer_than, snapshot_mtime):
 
 
 def _mtime(path):
+    """A file's modification time in seconds, or None when it cannot be read."""
     try:
         return os.path.getmtime(path)
     except OSError:
@@ -878,6 +976,8 @@ def _make_patch(base, new):
 
 
 def _changed_entries(old, new):
+    """The entries of a map that differ between `old` and `new`, by key in sorted order: the
+    new value, or None for an entry that was removed. What _merge_entries undoes."""
     old, new = _as_dict(old), _as_dict(new)
     changed = {}
     for key in sorted(set(old) | set(new)):
@@ -889,6 +989,7 @@ def _changed_entries(old, new):
 
 
 def _merge_entries(target, changes):
+    """Fold a patch's changed entries into `target`: None removes an entry, anything else replaces it."""
     for key, value in changes.items():
         if value is None:
             target.pop(key, None)
@@ -965,6 +1066,8 @@ def replaying():
 
 
 def _origin_text(original_time):
+    """The text replay_origin writes for an action's original time, or ValueError when it is
+    neither a datetime nor ISO time text."""
     if hasattr(original_time, "astimezone") and hasattr(original_time, "isoformat"):
         when = original_time if original_time.tzinfo is not None \
             else original_time.replace(tzinfo=timezone.utc)
@@ -1122,6 +1225,7 @@ def _take_lock(home):
 
 
 def _busy_saving():
+    """The E_BUSY error for a save refused because another command holds the folder's lock."""
     return EttaError("E_BUSY", "Another Etta command is saving to the learner's record right now, "
                      "so nothing was saved.",
                      "Run one Etta command at a time; run status, then repeat the last step. If no "
@@ -1205,7 +1309,14 @@ def _refuse_if_logged(home, seq):
 
 
 def _save_held(home, state, event_type, payload, now):
-    """_save, for a caller that holds the save lock."""
+    """_save, for a caller that holds the save lock.
+
+    Everything that can refuse the save comes before the first write: a state that cannot be
+    written as JSON (E_WRITE_FAILED), and another command having saved first (E_BUSY). Then the
+    writes, in this order: the event's line is appended to the history; the safety copies are
+    kept (best effort); state.json is replaced, and read back. The appended line is the point
+    of no return: from then on the change is saved, and if a later write fails the next load
+    replays the line onto the older snapshot."""
     snapshot = copy.deepcopy(_without_transient(state))
     try:
         snapshot["checksum"] = checksum(snapshot)
@@ -1235,18 +1346,9 @@ def _save_held(home, state, event_type, payload, now):
 
     history_rel = _day_file(home, local_date)
     state_path = os.path.join(home, STATE_FILE)
-    before = _as_dict(_as_dict(base).get("activity")).get("last_event_at") if isinstance(base, dict) else None
-    last_day = clock.parse_iso(before)
-    if (last_day is not None and not os.path.exists(os.path.join(home, history_rel))
-            and clock.today(snapshot.get("settings"), last_day).isoformat() == history_rel[-16:-6]):
-        # The record changed earlier today, yet today's day file is not here: most likely
-        # a working copy made without it. Copying this new file back would replace them.
-        state.setdefault("_warnings", []).append(
-            "%s was started new, but the record already changed earlier on %s: if this is a working "
-            "copy, add this file's new lines to the end of the learner's own %s instead of copying "
-            "it over (that file holds the day's earlier events)." % (history_rel, history_rel[-16:-6],
-                                                                     history_rel))
+    _warn_if_day_file_is_new(home, state, snapshot, history_rel)
     _refuse_if_logged(home, snapshot["seq"])
+    # Nothing has been written so far. The history line goes first and is the point of no return.
     try:
         _append_line(os.path.join(home, history_rel), line)
         _keep_safety_copies(home, local_date, data)
@@ -1260,6 +1362,23 @@ def _save_held(home, state, event_type, payload, now):
     state["_base"] = snapshot
     state.pop("_history_behind", None)
     return [history_rel, STATE_FILE]
+
+
+def _warn_if_day_file_is_new(home, state, snapshot, history_rel):
+    """Add a warning to state["_warnings"] when the save about to be made starts a new day file
+    (`history_rel`) for a day on which the record has already changed. Nothing is written."""
+    base = state.get("_base")
+    before = _as_dict(_as_dict(base).get("activity")).get("last_event_at") if isinstance(base, dict) else None
+    last_day = clock.parse_iso(before)
+    if (last_day is not None and not os.path.exists(os.path.join(home, history_rel))
+            and clock.today(snapshot.get("settings"), last_day).isoformat() == history_rel[-16:-6]):
+        # The record changed earlier today, yet today's day file is not here: most likely
+        # a working copy made without it. Copying this new file back would replace them.
+        state.setdefault("_warnings", []).append(
+            "%s was started new, but the record already changed earlier on %s: if this is a working "
+            "copy, add this file's new lines to the end of the learner's own %s instead of copying "
+            "it over (that file holds the day's earlier events)." % (history_rel, history_rel[-16:-6],
+                                                                     history_rel))
 
 
 def repeated_seqs(home):
@@ -1299,6 +1418,8 @@ def _day_file(home, local_date):
 
 
 def _write_failed(detail):
+    """The E_WRITE_FAILED error for a write the folder refused. Its advice holds whichever
+    write failed: a change whose history line was written is restored by the next load."""
     return EttaError("E_WRITE_FAILED", "Could not save to the learner's folder: %s" % detail,
                      "Check the folder is still connected and writable, then run `status` before "
                      "repeating the last step: a change already in the history log is restored on the next load.")
@@ -1345,10 +1466,13 @@ def snapshot_bytes(state):
 
 
 def _without_transient(state):
+    """The state without its working keys (those that start with "_"): what is saved and checksummed."""
     return {key: value for key, value in state.items() if not key.startswith("_")}
 
 
 def _pretty_json(obj):
+    """The bytes Etta writes for a JSON file: sorted keys, one space of indent, a final
+    newline. A value JSON cannot hold (NaN, infinity) raises ValueError."""
     text = json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False, allow_nan=False)
     return (text + "\n").encode("utf-8")
 
@@ -1377,6 +1501,8 @@ def _temporary_path(path):
 
 
 def _append_line(path, line):
+    """Append one line to a history day file (the only file Etta appends to), flushed to disk.
+    A file whose last write was cut short gets a newline first."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = line.encode("utf-8") + b"\n"
     if os.path.exists(path) and os.path.getsize(path) > 0:
@@ -1392,6 +1518,7 @@ def _append_line(path, line):
 
 
 def _flush(handle):
+    """Push a file's bytes to disk before it is closed, where the folder supports that."""
     handle.flush()
     try:
         os.fsync(handle.fileno())
@@ -1412,6 +1539,7 @@ def _remove(path):
 
 
 def _read_json(path):
+    """The JSON in a file, or None when the file is missing, unreadable or not JSON."""
     try:
         with open(path, "rb") as handle:
             return json.loads(handle.read().decode("utf-8"))
@@ -1420,6 +1548,7 @@ def _read_json(path):
 
 
 def _as_dict(value):
+    """The value when it is a dict, else an empty dict: for reading data that may be damaged."""
     return value if isinstance(value, dict) else {}
 
 
@@ -1450,6 +1579,8 @@ def touch_activity(state, kind, now):
 
 
 def _gap_cap_seconds(previous_kind):
+    """The most study time credited for the gap after an event of this kind: a lesson just
+    opened and a quiz just handed out allow longer gaps than anything else."""
     if previous_kind == "lesson_start":
         minutes = constants.GAP_CAP_LESSON_MIN
     elif previous_kind == "quiz_new":
@@ -1484,6 +1615,7 @@ def pending_damaged(home):
 
 
 def write_pending(home, obj):
+    """Write the quiz in progress to pending/quiz.json. Returns its relative path."""
     try:
         _write_file(os.path.join(home, PENDING_FILE), _pretty_json(obj))
     except OSError as exc:
@@ -1509,6 +1641,9 @@ def remove_file(home, relpath, state=None):
 
 
 def _delete(home, rel, state):
+    """Delete one file of the home by its relative path. Returns [the path], or [] when there
+    was no such file; E_WRITE_FAILED when the folder refuses. With `state`, the deletion is
+    noted in state["_removed"] for the next commit to report."""
     path = os.path.join(home, *rel.split("/"))
     try:
         os.remove(path)
@@ -1536,6 +1671,7 @@ def seal(obj):
 
 
 def unseal(text):
+    """What seal() packed, or E_PENDING_CORRUPT when the text is not something seal() wrote."""
     try:
         return json.loads(zlib.decompress(base64.b64decode(text)).decode("utf-8"))
     except (TypeError, ValueError, zlib.error):
@@ -1584,6 +1720,7 @@ def quiz_ids_on(home, day):
 
 
 def load_quiz_record(home, quiz_id):
+    """A recorded quiz by its id, or E_UNKNOWN_QUIZ when this folder holds no readable record of it."""
     record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
     if not isinstance(record, dict):
         raise EttaError("E_UNKNOWN_QUIZ", "No recorded quiz with the id %s in this folder." % quiz_id,
@@ -1599,6 +1736,7 @@ def quiz_record_path(quiz_id):
 
 
 def _quiz_record_path(quiz_id):
+    """quiz_record_path's rule."""
     # The month folder comes from the id (q-YYYYMMDD-HHMMSS-<concept>), and the
     # strict pattern keeps an id from naming a file anywhere else.
     match = _QUIZ_ID.match(str(quiz_id))
@@ -1648,6 +1786,7 @@ def _inside_home(home, relpath):
 
 
 def _bad_path(relpath):
+    """The E_BAD_PATH error for a path write_text and remove_file refuse."""
     return EttaError("E_BAD_PATH", "%r is not a place for a learner-facing file in the Etta folder." % (relpath,),
                      "Use a relative path such as lessons/algebra/notes.md.")
 
@@ -1694,6 +1833,7 @@ def remove_raw(home, relpath):
 
 
 def _raw_path(home, relpath):
+    """The cleaned relative path write_raw and remove_raw act on, or E_BAD_PATH when it leaves the home."""
     rel = _inside_home(home, relpath)
     if rel is None:
         raise EttaError("E_BAD_PATH", "%r is not a path inside the Etta folder." % (relpath,),

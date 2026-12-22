@@ -56,6 +56,28 @@ the design): part_key never returns it, but belongs_to accepts any carried
 path under it, so that the first build's unpacker can apply such a part.
 
 Nothing here writes anything.
+
+What a reviewer should hold this module to:
+
+  - It never writes, removes or renames a file, and never follows a link.
+  - One rule for one path: part_key, why_not_carried, belongs_to and choose
+    (which the walk hands its files to) all go through _classify, so they cannot
+    disagree about a path. The walk leaves a folder unopened by _folder_reason,
+    the same rule _classify applies to the folders of a path.
+  - A rule that leaves a path out (_folder_reason, _top_reason) is tried before
+    any rule that gives it a key (_key_of), so nothing in backups/, exports/ or
+    .etta-sync/ ever gets a key.
+  - The answers depend only on the paths and sizes given, never on the order
+    files were found in: choose sorts by path first, and the walk lists each
+    folder by name.
+  - A file or folder that cannot be read stops the walk (E_BAD_FILE). It is
+    never skipped, because a save would then drop it from the shared record.
+    Only one that has gone since its folder was listed is passed over.
+
+Best read in this order: the keys and the engine's own names (the constants);
+part_key and _classify, then _folder_reason and _key_of (one path); choose and
+_size_limit_reason (the size limits); carried_files, _scan and _place_entry (a
+whole folder).
 """
 
 import datetime
@@ -315,12 +337,14 @@ def _key_of(parts):
 
 
 def _name(folder):
+    """A lesson subject's or project's folder name as its key spells it."""
     # The same folder name can reach two devices in two Unicode spellings (macOS decomposes
     # accented letters); the key uses one, so both devices name the same part.
     return unicodedata.normalize("NFC", folder)
 
 
 def _month_folder(name):
+    """Whether a folder name is a real month written YYYY-MM, as history/ and quizzes/ use."""
     match = _MONTH_FOLDER.fullmatch(name)
     return match is not None and _real_date(int(match.group(1)), int(match.group(2)), 1) is not None
 
@@ -333,6 +357,7 @@ def _date_of(match):
 
 
 def _real_date(year, month, day):
+    """The date, or None when the calendar has no such day (a June 31, say)."""
     try:
         return datetime.date(year, month, day)
     except ValueError:
@@ -385,22 +410,30 @@ def choose(files):
             not_carried.append({"path": item["path"], "reason": reason})
             continue
         size = int(item["size"])
-        reason = None
-        if key.startswith(PROJECT_PREFIX) and size > C.PROJECT_FILE_MAX_BYTES:
-            reason = REASON_PROJECT_FILE_TOO_LARGE
-        elif key == OTHER:
-            if size > C.OTHER_FILE_MAX_BYTES:
-                reason = REASON_OTHER_FILE_TOO_LARGE
-            elif other_bytes + size > C.OTHER_TOTAL_MAX_BYTES:
-                reason = REASON_OTHER_FILES_FULL
-            else:
-                other_bytes += size
+        reason = _size_limit_reason(key, size, other_bytes)
         if reason:
             left_out.append({"path": item["path"], "key": key, "size": size, "reason": reason})
-        else:
-            parts.setdefault(key, []).append(dict(item))
+            continue
+        if key == OTHER:
+            other_bytes += size         # only a carried `other` file counts toward their total
+        parts.setdefault(key, []).append(dict(item))
     return {"parts": {key: parts[key] for key in sorted(parts)}, "left_out": left_out,
             "not_carried": not_carried}
+
+
+def _size_limit_reason(key, size, other_bytes):
+    """Why a size limit keeps a file of this key and size on its own device, or None when it
+    is carried. `other_bytes` is what the `other` files carried so far (in path order) take.
+    Only project files and `other` files have a limit."""
+    if key.startswith(PROJECT_PREFIX) and size > C.PROJECT_FILE_MAX_BYTES:
+        return REASON_PROJECT_FILE_TOO_LARGE
+    if key != OTHER:
+        return None
+    if size > C.OTHER_FILE_MAX_BYTES:
+        return REASON_OTHER_FILE_TOO_LARGE
+    if other_bytes + size > C.OTHER_TOTAL_MAX_BYTES:
+        return REASON_OTHER_FILES_FULL
+    return None
 
 
 def _scan(home):
@@ -416,30 +449,40 @@ def _scan(home):
             if not plain:
                 rel = prefix + _readable(entry.name)
             try:
-                if entry.is_symlink():
-                    not_carried.append({"path": rel, "reason": REASON_LINK})
-                elif not plain:
-                    # The importer reads "\\" as "/" and a zip cannot name such a file, so it is
-                    # named and left where it is; a folder of that kind is not looked inside.
-                    folder_mark = "/" if entry.is_dir(follow_symlinks=False) else ""
-                    not_carried.append({"path": rel + folder_mark, "reason": REASON_NAME_NOT_CARRIED})
-                elif entry.is_dir(follow_symlinks=False):
-                    reason = _folder_reason([part.lower() for part in rel.split("/")])
-                    if reason:
-                        not_carried.append({"path": rel + "/", "reason": reason})
-                    else:
-                        pending.append((entry.path, rel + "/"))
-                else:
-                    info = entry.stat(follow_symlinks=False)
-                    if stat.S_ISREG(info.st_mode):
-                        files.append({"path": rel, "size": info.st_size, "mtime_ns": info.st_mtime_ns})
-                    else:
-                        not_carried.append({"path": rel, "reason": REASON_NOT_A_FILE})
+                _place_entry(entry, rel, plain, files, not_carried, pending)
             except FileNotFoundError:
                 continue            # removed while the folder was being read: it is not there
             except OSError as exc:
                 raise _unreadable(rel, exc)
     return files, not_carried
+
+
+def _place_entry(entry, rel, plain, files, not_carried, pending):
+    """Put one entry of a folder where the walk keeps it: an ordinary file in `files`, a folder
+    to look inside in `pending`, anything else in `not_carried` with its reason. `rel` is its
+    path as it is shown, and `plain` whether its name can be carried (_plain_name). The first
+    rule that fits decides; a link is never asked what it points to."""
+    if entry.is_symlink():
+        not_carried.append({"path": rel, "reason": REASON_LINK})
+        return
+    if not plain:
+        # The importer reads "\\" as "/" and a zip cannot name such a file, so it is
+        # named and left where it is; a folder of that kind is not looked inside.
+        folder_mark = "/" if entry.is_dir(follow_symlinks=False) else ""
+        not_carried.append({"path": rel + folder_mark, "reason": REASON_NAME_NOT_CARRIED})
+        return
+    if entry.is_dir(follow_symlinks=False):
+        reason = _folder_reason([part.lower() for part in rel.split("/")])
+        if reason:
+            not_carried.append({"path": rel + "/", "reason": reason})
+        else:
+            pending.append((entry.path, rel + "/"))
+        return
+    info = entry.stat(follow_symlinks=False)
+    if stat.S_ISREG(info.st_mode):
+        files.append({"path": rel, "size": info.st_size, "mtime_ns": info.st_mtime_ns})
+    else:
+        not_carried.append({"path": rel, "reason": REASON_NOT_A_FILE})
 
 
 def _plain_name(name):
@@ -473,5 +516,6 @@ def _entries(folder, prefix):
 
 
 def _unreadable(what, exc):
+    """The E_BAD_FILE error for a file or folder of the home that cannot be read."""
     return EttaError("E_BAD_FILE", "Cannot read %s: %s." % (what, exc),
                      "Make it readable, or move it out of the Etta folder, then run the command again.")
