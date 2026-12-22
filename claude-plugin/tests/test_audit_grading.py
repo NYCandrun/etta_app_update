@@ -412,7 +412,8 @@ class UndefinedArithmetic(unittest.TestCase):
         self.assertEqual(compare("1/0", "0"), "uncertain")
 
     def test_the_port_of_the_app_still_follows_floating_point(self):
-        # `evaluate` is the exact port; only what grading reads became strict.
+        # `evaluate` follows floating point unless it is asked for finite steps, which is what
+        # grading reads (C327: it is no longer a port of the app in anything else).
         self.assertEqual(mathq.evaluate("1/(1/0)"), 0.0)
         self.assertIsNone(mathq.evaluate("1/(1/0)", finite_steps=True))
         self.assertEqual(mathq.evaluate("1/(1/2)", finite_steps=True), 2.0)

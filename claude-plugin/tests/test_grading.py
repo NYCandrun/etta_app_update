@@ -4,6 +4,7 @@ The classes named *Rust* carry the test cases of the desktop app's
 grading/math_eq.rs, grading/mod.rs and util.rs (sanitize_error_pattern).
 """
 
+import json
 import math
 import os
 import sys
@@ -126,9 +127,10 @@ class EvaluateTests(unittest.TestCase):
     def test_very_deep_nesting_is_unreadable_not_a_crash(self):
         self.assertIsNone(mathq.evaluate("(" * 5000 + "1" + ")" * 5000))
 
-    def test_commas_are_deleted_like_the_app(self):
-        # Kept for exactness; compare() does not trust this (see CompareTests).
-        self.assertEqual(mathq.evaluate("(1, 2)"), 12.0)
+    def test_a_comma_is_read_only_as_a_thousands_separator(self):
+        # C327: `evaluate` used to delete every comma, as the prototype app did, and read the
+        # point "(1, 2)" as 12; only `numeric_value` refused it. The parser has one reading now.
+        self.assertIsNone(mathq.evaluate("(1, 2)"))
         self.assertIsNone(mathq.numeric_value("(1, 2)"))
         self.assertEqual(mathq.numeric_value("1,000"), 1000.0)
         self.assertEqual(mathq.numeric_value("12,345,678.5"), 12345678.5)
@@ -220,12 +222,112 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(mathq.compare("(1, 2)", ["(2, 1)"]), "uncertain")
         self.assertEqual(mathq.compare("(1, 2)", ["(1.0, 2.0)"]), "uncertain")
         self.assertEqual(mathq.compare("(0.5, 2)", ["(1/2, 2)"]), "uncertain")
-        # The app would read both of these as 123 and call them equal.
-        self.assertTrue(mathq.equivalent("(1, 23)", ["(12, 3)"][0]))
+        # C327: the prototype app read both of these as 123 and called them equal, and
+        # `equivalent` kept doing so. Nothing reads a point as a number now.
+        self.assertFalse(mathq.equivalent("(1, 23)", ["(12, 3)"][0]))
         self.assertEqual(mathq.compare("(1, 23)", ["(12, 3)"]), "uncertain")
         # Same text still matches.
         self.assertEqual(mathq.compare("(1, 2)", ["(1,2)"]), "correct")
         self.assertEqual(mathq.compare("0,5", ["0.5"]), "uncertain")
+
+
+class SpacesCommasAndDollarSigns(unittest.TestCase):
+    """The tokenizer settles what a space, a comma and a "$" mean (C327). Before, they were
+    deleted before the text was read, and patterns around the parser caught the cases
+    where that made two different answers one."""
+
+    def test_a_dollar_sign_does_not_join_two_numbers(self):
+        # Failed before the rewrite: the "$" was deleted, "1 $2" was read as 12 and credited.
+        for text in ("1 $2", "1$2", "$1 $2", "1$ 2", "1$000", "5$5", "1 1/2$0"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        self.assertEqual(mathq.compare("1 $2", ["12"]), "uncertain")
+        self.assertEqual(mathq.compare("$1 $2", ["12"]), "uncertain")
+
+    def test_a_dollar_sign_around_a_number_is_still_dropped(self):
+        for text, value in (("$5", 5), ("5$", 5), ("$ 5 $", 5), ("$1,250.50", 1250.5), ("-$5", -5),
+                            ("$-5", -5), ("($5)", 5), ("$1/2$", 0.5), ("$2$ + $3$", 5), ("x = $4$", 4),
+                            ("1 $1/2$", 1.5), ("$2 1/3$", 7 / 3)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+
+    def test_white_space_separates_and_never_joins(self):
+        # Failed before the rewrite: every space was deleted, so "p i" was pi.
+        for text in ("p i", "sq rt(4)", "s q r t ( 4 )", "3 4", "1 000", "1 .5", "2 pi", "1 e"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        for text, value in ((" 2 + 3 ", 5), ("2 ^ 3", 8), ("- 5", -5), ("sqrt (4)", 2), ("( 2 )", 2),
+                            ("2 * pi", 2 * math.pi), ("3 -1", 2), ("1\t+\n1", 2), ("1\u00a0+ 1", 2)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+
+    def test_the_parser_reads_a_mixed_number_itself(self):
+        for text, value in (("1 1/2", 1.5), ("-2 1/4", -2.25), ("- 1 1/2", -1.5), ("x = $3 3/8$", 3.375),
+                            ("1 1 / 2", 1.5), ("0 1/2", 0.5)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.evaluate(text), value)
+                self.assertEqual(mathq.numeric_value(text), value)
+        for text in ("1 3/2", "1 1/0", "1 1/2 + 1", "2 * 1 1/2", "1.0 1/2", "1 1/2.0", "1,000 1/2",
+                     "(1 1/2)", "--1 1/2", "1 2 3/4", "1 1/" + "1" * 16):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.evaluate(text))
+
+    def test_a_whole_number_in_digits_is_exact_however_it_is_wrapped(self):
+        big, next_big = "9007199254740993", "9007199254740992"
+        for wrap in ("%s", "x = %s", "$%s$", "$ %s", " %s ", "- %s", "-$%s", "x = -%s"):
+            with self.subTest(wrap=wrap):
+                self.assertEqual(mathq.compare(wrap % big, [wrap % big]), "correct")
+                self.assertEqual(mathq.compare(wrap % big, [wrap % next_big]), "incorrect")
+        self.assertEqual(mathq.compare("9,007,199,254,740,993", [big]), "correct")
+        self.assertEqual(mathq.compare("9,007,199,254,740,993", [next_big]), "incorrect")
+
+
+class ParserRewrite(unittest.TestCase):
+    """The parser was rewritten around its tokenizer (C327), and what it reads was then
+    changed on purpose in a few places (the issues the table names).
+
+    `fixtures/parser_before.json` holds what the parser made of several thousand inputs at
+    the last commit before the rewrite: every text and key the tests fed it, the notation
+    the instructions mention, and a generated set of edge cases. Every result that is
+    different now is listed in `fixtures/parser_differences.json` with the reason it is
+    meant. So a result that changes without being listed fails here: either the change is
+    a mistake, or it is meant and the table has to say why."""
+
+    @staticmethod
+    def fixture(name):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", name)
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def results_now(self):
+        """{(function, arguments as JSON): (result before, result now)} for every row."""
+        before = self.fixture("parser_before.json")
+        calls = [("numeric_value", [text], was) for text, was in before["numeric_value"]]
+        calls += [("evaluate", [text], was) for text, was in before["evaluate"]]
+        calls += [("compare", [answer, accepted, tolerance], was)
+                  for answer, accepted, tolerance, was in before["compare"]]
+        calls += [("equivalent", [a, b], was) for a, b, was in before["equivalent"]]
+        calls += [("normalize", [text], was) for text, was in before["normalize"]]
+        self.assertGreater(len(calls), 5000)
+        return {(name, json.dumps(args)): (was, getattr(mathq, name)(*args)) for name, args, was in calls}
+
+    def test_every_difference_from_the_parser_before_is_listed_with_its_reason(self):
+        table = self.fixture("parser_differences.json")
+        listed = {}
+        for name, args, was, now, why in table["differences"]:
+            self.assertIn(why, table["reasons"], (name, args))
+            listed[(name, json.dumps(args))] = (was, now)
+        self.assertEqual(len(listed), len(table["differences"]), "a difference is listed twice")
+        found = {call: results for call, results in self.results_now().items() if results[0] != results[1]}
+        not_listed = sorted(call + found[call] for call in found if call not in listed)
+        self.assertEqual(not_listed[:20], [], "%d results changed and are not in the table" % len(not_listed))
+        not_as_listed = sorted(call + found.get(call, ("unchanged",)) for call in listed
+                               if found.get(call) != listed[call])
+        self.assertEqual(not_as_listed[:20], [], "%d rows of the table are not what happens" % len(not_as_listed))
+
+    def test_every_reason_is_used(self):
+        table = self.fixture("parser_differences.json")
+        self.assertEqual(sorted(set(row[4] for row in table["differences"])), sorted(table["reasons"]))
 
 
 # --- grading: the answer key ---------------------------------------------------

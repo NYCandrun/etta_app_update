@@ -358,10 +358,12 @@ class CommasTest(unittest.TestCase):
         self.assertEqual(mathq.compare("(1, 2)", ["(1,2)"]), "correct")
         self.assertEqual(mathq.compare("12", ["(1, 2)"]), "uncertain")
 
-    def test_the_app_parser_itself_is_unchanged(self):
-        self.assertEqual(mathq.evaluate("0,125"), 125)
-        self.assertEqual(mathq.evaluate("(2,100)"), 2100)
-        self.assertTrue(mathq.equivalent("(2,100)", "2100"))
+    def test_the_parser_has_no_looser_reading_of_a_comma(self):
+        # C327: this pinned the prototype app's parser, which `evaluate` and `equivalent`
+        # kept beside the corrected reading: 125, 2100 and True. There is one reading now.
+        self.assertIsNone(mathq.evaluate("0,125"))
+        self.assertIsNone(mathq.evaluate("(2,100)"))
+        self.assertFalse(mathq.equivalent("(2,100)", "2100"))
 
     def test_a_key_that_may_be_a_pair_or_a_list_draws_a_warning(self):
         questions, warnings = sealed(blank("Give both roots, smaller first.", "2,100"),

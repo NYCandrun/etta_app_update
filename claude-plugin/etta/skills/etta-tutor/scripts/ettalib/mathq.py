@@ -4,12 +4,16 @@ Both sides are EVALUATED to a number and compared within a tolerance, so "1/2", 
 and "$0.50$" all agree. Anything the small parser cannot read falls back to a text
 comparison.
 
+How a text is read: `_tokenize` settles everything in it that is not arithmetic (white
+space, the "$", the comma), `_Parser` works out the tokens, and `evaluate` runs the two.
+`numeric_value` is `evaluate` held to the real numbers at every step, and it is the one
+way in: `compare` and every other module read a number through it.
+
 The module began as a port of the desktop app's `grading/math_eq.rs`. That app was a
-prototype with no users, so nothing here is held to its behavior any more. `evaluate`
-is the parser as the app had it and `equivalent` is the app's comparison built on it;
-the engine does not use `equivalent` (it is kept for the tests that state their cases
-through it). `compare` is what grading uses, and it drops the app's quirks that
-credited a wrong answer or refused a right one:
+prototype with no users, so nothing here is held to its behavior any more. `equivalent`
+is what is left of the app's comparison; the engine does not use it (it is kept for the
+tests that state their cases through it). `compare` is what grading uses, and it has
+none of the app's quirks that credited a wrong answer or refused a right one:
 
 - the absolute allowance of MATH_TOLERANCE near zero (any small number matched
   any other: a power-of-ten slip on G was "correct"). `equivalent` keeps it
@@ -18,7 +22,7 @@ credited a wrong answer or refused a right one:
 - the deleted space between two numbers ("1 1/2" was read as 11/2, and "3 4"
   as 34). A whole number, a space and a proper fraction is read as the mixed
   number it is (1 1/2 is 1.5); any other two numbers side by side are not a
-  number at all;
+  number at all, and neither are two that only a "$" stands between ("1 $2");
 - the dropped trailing "=" when it is the answer ("=" became empty, so a blank
   matched it) or the end of a relation sign ("<=" became "<");
 - a value reached through infinity or an undefined step (1/(1/0) came out as 0);
@@ -47,8 +51,9 @@ What it must never do: raise on any text (an unreadable answer is None or
 needs the letter case, or the rule for a key of 0, ignored: those go to the tutor.
 
 What a reviewer should hold it to:
-- Every correction of one of the app's quirks lives in `numeric_value`, `_text_form`,
-  `_close` or `compare`; grading reads a number only through `numeric_value`.
+- What a space, a comma or a "$" means in a number is decided in `_tokenize` and nowhere
+  else: nothing deletes or tests them before the text is read. (The text comparison
+  has its own, simpler rule in `_text_form`.)
 - `compare` returns "correct", "incorrect" or "uncertain" and nothing else, and
   "incorrect" only when both sides were read as numbers.
 - How deep an expression may nest before it is unreadable depends on how much of the
@@ -56,9 +61,10 @@ What a reviewer should hold it to:
   catches). So a change that puts one more function call between a command and
   `evaluate` moves that limit by one level: add helpers beside this path, not on it.
 
-Reading order: `evaluate` with `_tokenize` and `_Parser` (the app's parser), then
-`normalize`, `_text_form`, `_close` and `equivalent` (the app's comparison), then
-`numeric_value` and `compare` (what grading uses), then the tolerance helpers.
+Reading order: `evaluate` with `_tokenize`, `_mixed_number` and `_Parser` (the parser),
+then `normalize`, `_text_form`, `_close` and `equivalent` (the text form and how close
+two numbers must be), then `numeric_value` and `compare` (what grading uses), then the
+tolerance helpers.
 """
 
 import math
@@ -73,22 +79,26 @@ _OPERATORS = "+-*/^()"
 _NAMES = {"pi": math.pi, "e": math.e, "sqrt": "sqrt"}
 _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
 
-# A number written with thousands separators, e.g. 1,000 or 12,345,678. It does not start
-# with 0: "0,125" is a decimal comma or two numbers, never 125.
-_THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])")
+# A number as it is written, from its first character: digits, with thousands separators
+# (1,000 or 12,345,678) or without, and an optional decimal part; or a decimal part alone
+# (.5). A number with separators does not start with 0: "0,125" is a decimal comma or two
+# numbers, never 125.
+_WRITTEN_NUMBER = re.compile(r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+")
 # "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell.
 # "(2,000)" can only be the number: nobody writes a coordinate as 000.
 _PAIR_OR_NUMBER = re.compile(r"\(\s*-?\d{1,3},[1-9]\d{2}\s*\)")
-# A whole number written out in digits, once the text is cleaned the way `evaluate` cleans it.
-# A finite float has at most 309 digits before the point; the bound keeps int() from refusing
-# a longer run of digits (thousands of leading zeros).
-_WHOLE_NUMBER = re.compile(r"-?[0-9]{1,400}\Z")
-# White space with a digit (or a decimal point) on each side: two numbers side by side,
-# as in "1 1/2" or "3 4". Any white space counts, a non-breaking space included.
+# White space between two numbers, as a token: "1 1/2" is the tokens 1, this, 1, "/" and 2.
+_GAP = " "
+# The most digits a whole number is kept exactly for. A finite float has at most 309 digits
+# before the point; the bound keeps int() from refusing a longer run of digits (thousands of
+# leading zeros).
+_WHOLE_DIGITS_MAX = 400
+# The most digits each part of a mixed number has: a length someone would write by hand.
+_MIXED_DIGITS_MAX = 15
+# White space with a digit (or a decimal point) on each side, in an answer compared as text:
+# two numbers side by side, as in "1 1/2 m". Any white space counts, a non-breaking space
+# included.
 _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
-# A mixed number: an optional minus, a whole number, white space, numerator/denominator
-# (each of a length someone would write by hand).
-_MIXED_NUMBER = re.compile(r"(-?)\s*([0-9]{1,15})\s+([0-9]{1,15})\s*/\s*([0-9]{1,15})\Z")
 # Whole numbers below this size are held exactly by a float.
 _EXACT_WHOLE_LIMIT = 2.0 ** 53
 # Two whole numbers this close, relative to their size, may be one number that float rounding
@@ -96,22 +106,25 @@ _EXACT_WHOLE_LIMIT = 2.0 ** 53
 _ROUNDING_GAP = 4 * 2.0 ** -52
 
 
-# --- the Rust `eval` ---------------------------------------------------------
+# --- the parser ----------------------------------------------------------------
 
 def evaluate(text, finite_steps=False):
     """The value of a numeric expression, or None if `text` is not one.
+
+    A mixed number is one ("1 1/2" is 1.5, and "-2 1/4" is -2.25): a whole number, white
+    space and a proper fraction, as the whole answer. No other text with two numbers side
+    by side is ("3 4", "1 000", "1 3/2").
 
     `finite_steps` is the stricter reading grading uses: also None when a number in
     the text or any step of the calculation was infinite or undefined, or when a product,
     quotient or power of nonzero numbers was too small to hold and came out as 0. Floating
     point carries on from such a step (1/(1/0) is 0, sqrt(-1)^0 is 1, and 10^(-400) is 0),
     but that is not a value the learner's arithmetic reaches."""
-    cleaned = "".join(ch for ch in _bare(text) if ch not in "$," and not ch.isspace())
-    if not cleaned:
+    tokens = _tokenize(_bare(text))
+    if not tokens:
         return None
-    tokens = _tokenize(cleaned)
-    if tokens is None:
-        return None
+    if _GAP in tokens:
+        return _mixed_number(tokens)
     parser = _Parser(tokens)
     try:
         value = parser.expr()
@@ -138,23 +151,70 @@ def _strip_repeated_prefix(text, prefix):
     return text
 
 
+class _Number(float):
+    """A number token: the value a written number is read as, with the text it was written as
+    kept ("1,000"), because a float cannot tell 2^53 + 1 from 2^53."""
+
+    def __new__(cls, written):
+        """The token for `written`, a text `_WRITTEN_NUMBER` matched."""
+        token = float.__new__(cls, written.replace(",", ""))
+        token.written = written
+        return token
+
+    def whole(self):
+        """The whole number this writes out in digits, as an int ("1,000" is 1000), or None
+        when it has a decimal point or more digits than are kept."""
+        digits = self.written.replace(",", "")
+        return int(digits) if digits.isdigit() and len(digits) <= _WHOLE_DIGITS_MAX else None
+
+    def part_of_a_mixed_number(self):
+        """True for a short whole number written in digits alone."""
+        return self.written.isdigit() and len(self.written) <= _MIXED_DIGITS_MAX
+
+
 def _tokenize(text):
     """The tokens of `text`, or None when it holds anything that is not part of a numeric
-    expression. Numbers become floats; operators, parentheses and "sqrt" stay strings; the
-    names pi and e become their values."""
+    expression. Numbers become `_Number`s; operators, parentheses and "sqrt" stay strings; the
+    names pi and e become their values.
+
+    Everything in an answer that is not arithmetic is settled here, and nowhere else:
+    - A "$" is dropped (a price, or the marks around a formula). It does not join what
+      stands on its two sides: "1$2" is not 12.
+    - White space only separates tokens ("p i" is not pi). Between two numbers it becomes the
+      token _GAP, which the grammar has no place for, so two numbers side by side are not a
+      number ("3 4" is not 34); `evaluate` reads the one exception, a mixed number.
+    - A comma is read only inside a number, as a thousands separator ("1,000", never "0,125"
+      or "1,0000"), so the point "(1, 2)" is not the number 12. One such number alone in
+      parentheses is not read either: "(2,100)" may be the point (2, 100)."""
     tokens = []
+    spaced = False  # white space since the last token
     i = 0
     while i < len(text):
         ch = text[i]
+        if ch == "$":
+            i += 1
+            continue
+        if ch.isspace():
+            spaced = True
+            i += 1
+            continue
         if ch in _OPERATORS:
+            if ch == "(" and _PAIR_OR_NUMBER.match(text, i):
+                return None
             tokens.append(ch)
             i += 1
         elif ch in _NUMBER_CHARS:
-            start, i = i, _run_end(text, i, _NUMBER_CHARS)
-            try:
-                tokens.append(float(text[start:i]))
-            except ValueError:  # "." or "1.2.3"
-                return None
+            found = _WRITTEN_NUMBER.match(text, i)
+            if not found:
+                return None  # "."
+            i = found.end()
+            if i < len(text) and text[i] in _NUMBER_CHARS + ",":
+                return None  # "1.2.3", "1,0000", or a comma that separates no thousands
+            if tokens and isinstance(tokens[-1], _Number):
+                if not spaced:
+                    return None  # "1$2"
+                tokens.append(_GAP)
+            tokens.append(_Number(found.group()))
         elif ch in _ASCII_LETTERS:
             start, i = i, _run_end(text, i, _ASCII_LETTERS)
             name = text[start:i]
@@ -163,7 +223,27 @@ def _tokenize(text):
             tokens.append(_NAMES[name])
         else:
             return None
+        spaced = False
     return tokens
+
+
+def _mixed_number(tokens):
+    """The value of tokens that spell a mixed number ("1 1/2", "-2 1/4", "x = $3 3/8$"), else
+    None: an optional minus, a whole number, white space, numerator "/" denominator.
+
+    The fraction must be a proper one (3/8, not 9/8 or 1/0), which is what tells a
+    mixed number from two numbers that merely sit side by side."""
+    parts = tokens[1:] if tokens[0] == "-" else tokens
+    if len(parts) != 5 or parts[1] != _GAP or parts[3] != "/":
+        return None
+    numbers = parts[0], parts[2], parts[4]
+    if not all(isinstance(part, _Number) and part.part_of_a_mixed_number() for part in numbers):
+        return None
+    whole, numerator, denominator = (part.whole() for part in numbers)
+    if not numerator < denominator:
+        return None
+    value = (whole * denominator + numerator) / denominator
+    return -value if tokens[0] == "-" else value
 
 
 def _run_end(text, start, allowed):
@@ -316,7 +396,7 @@ def _power(base, exponent):
     return -math.inf if negative else math.inf
 
 
-# --- the Rust text fallback and `equivalent` ---------------------------------
+# --- the text form, closeness and `equivalent` -------------------------------
 
 def normalize(text):
     """Text form used when a side is not numeric: trimmed, no trailing '=' after an
@@ -388,46 +468,16 @@ def equivalent(a, b):
 # --- what grading uses -------------------------------------------------------
 
 def numeric_value(text):
-    """The number grading reads in `text`, or None: `evaluate`, made strict.
+    """The number the engine reads in `text`, an answer or a key alike, or None: `evaluate`
+    with every step held to the real numbers. This is the one way in for everything that
+    asks whether a text is a number, and for `compare`.
 
-    The Rust parser deletes every comma (thousands separators), so it reads the
-    point "(1, 2)" as the number 12. Trusting that would mark "(1, 23)" equal
-    to "(12, 3)", so a comma that is not a thousands separator makes the text
-    unreadable here and it is compared as text instead. So does one comma inside
-    parentheses with a number of three digits after it: "(2,100)" may be the point
-    (2, 100).
-
-    It deletes every space too, so it reads the mixed number "1 1/2" as 11/2.
-    Here a whole number, a space and a proper fraction is the mixed number it
-    looks like (1 1/2 is 1.5, and -2 1/4 is -2.25), in an answer and in a key
-    alike. Any other text with two numbers side by side ("3 4", "1 000",
-    "1 3/2") is unreadable, and so is one whose value is reached through
-    infinity, an undefined step ("1/(1/0)") or a step too small to hold ("10^(-400)").
-    """
-    text = str(text)
-    if "," in _THOUSANDS.sub("", text) or _PAIR_OR_NUMBER.search(text):
-        return None
-    mixed = _mixed_number(text)
-    if mixed is not None:
-        return mixed
-    if _DIGIT_GAP.search(text):
-        return None
+    None is "not readable as a number", never an error, and such a text is compared as
+    text instead: a comma that is not a thousands separator ("(1, 2)", "0,125"), a number
+    in parentheses that may be a point ("(2,100)"), two numbers side by side that are not
+    a mixed number ("3 4", "1 000", "1 3/2"), and a value reached through infinity, an
+    undefined step ("1/(1/0)") or a step too small to hold ("10^(-400)")."""
     return evaluate(text, finite_steps=True)
-
-
-def _mixed_number(text):
-    """The value of a mixed number such as "1 1/2", "-2 1/4" or "x = $3 3/8$", else None.
-
-    The fraction must be a proper one (3/8, not 9/8 or 1/0), which is what tells a
-    mixed number from two numbers that merely sit side by side."""
-    found = _MIXED_NUMBER.match(_bare(text).replace("$", "").strip())
-    if not found:
-        return None
-    whole, numerator, denominator = (int(digits) for digits in found.groups()[1:])
-    if not numerator < denominator:
-        return None
-    value = (whole * denominator + numerator) / denominator
-    return -value if found.group(1) else value
 
 
 def compare(answer, accepted, tolerance=None):
@@ -483,12 +533,15 @@ def compare(answer, accepted, tolerance=None):
 
 def _whole_number(text):
     """The whole number that `text` writes out in digits ("1,000", "x = -12", "$40$"), as an
-    int, or None for anything else (a decimal point, an operator).
-
-    Only for text `numeric_value` has read as a number: a comma in it is then a thousands
-    separator. The text is cleaned the way `evaluate` cleans it."""
-    cleaned = "".join(ch for ch in _bare(text) if ch not in "$," and not ch.isspace())
-    return int(cleaned) if _WHOLE_NUMBER.match(cleaned) else None
+    int, or None for anything else (a decimal point, an operator). It reads the tokens
+    `evaluate` reads."""
+    tokens = _tokenize(_bare(text)) or []
+    negative = tokens[:1] == ["-"]
+    digits = tokens[1:] if negative else tokens
+    if len(digits) != 1 or not isinstance(digits[0], _Number):
+        return None
+    whole = digits[0].whole()
+    return -whole if negative and whole is not None else whole
 
 
 def _number_match(value, accepted_value, relative, tolerance):
