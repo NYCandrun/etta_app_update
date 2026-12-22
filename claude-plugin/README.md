@@ -11,7 +11,7 @@ Everything here needs Python 3.8 or later and nothing else. There is nothing to 
 | `etta/` | The plugin, exactly as it is shipped: the manifest, the commands, the agents, and the skill in `etta/skills/etta-tutor/` (the tutor's instructions, the engine in `scripts/`, the curriculum data in `data/`). |
 | `tests/` | The tests (`unittest`, about 3,200 of them) and their stored records in `tests/fixtures/`. |
 | `tools/` | `check.py` (run the tests), `package.py` (build the three files), `release.py` (publish a build), `build_curriculum.py` with `curriculum_src/` (the curriculum's source), `american_english.py` (the wording check), `behavior_lock/` (compare the engine's behavior before and after a change), `teaching_check/` (play whole conversations between a tutor and a simulated learner, and check them). |
-| `public/` | The public repository's own pages, as they are published: `README.md`, `CLAUDE.md`, `index.md`, `gitignore` (its `.gitignore`, kept without the dot so that it ignores nothing here) and `marketplace.json` (its `.claude-plugin/marketplace.json`). "Publishing a release" below says how they get there. |
+| `public/` | The public repository's own pages, as they are published: `README.md`, `CLAUDE-page.md` (its `CLAUDE.md`, kept under another name so that a Claude session working here does not take it for its own instructions), `index.md`, `gitignore` (its `.gitignore`, kept without the dot so that it ignores nothing here) and `marketplace.json` (its `.claude-plugin/marketplace.json`). "Publishing a release" below says how they get there. |
 | `docs/` | `ARCHITECTURE.md`: how the engine is built, the rules the code is held to (section 5) and which test files cover which area (section 6). `CURRICULUM-AUTHORING.md`: how a concept is written, changed and reviewed. `docs/design/`: the design documents. |
 
 ## Running the tests
@@ -79,12 +79,12 @@ The tool commits, tags and pushes nothing. When it has finished:
 
 ### The public repository's own pages
 
-`public/README.md`, `public/CLAUDE.md`, `public/index.md`, `public/gitignore` and `public/marketplace.json` are the public repository's `README.md`, `CLAUDE.md`, `index.md`, `.gitignore` and `.claude-plugin/marketplace.json`. Edit them here and nowhere else: the release tool writes them over whatever the public checkout holds. `CLAUDE.md` is an instruction the tutor follows in every session opened in the public repository, so treat a change to it as a change to the skill.
+`public/README.md`, `public/CLAUDE-page.md`, `public/index.md`, `public/gitignore` and `public/marketplace.json` are the public repository's `README.md`, `CLAUDE.md`, `index.md`, `.gitignore` and `.claude-plugin/marketplace.json`. Edit them here and nowhere else: the release tool writes them over whatever the public checkout holds. `CLAUDE.md` is an instruction the tutor follows in every session opened in the public repository, so treat a change to it as a change to the skill.
 
 Two things in them are filled in by the release tool, so that no release has to remember them: `{{version}}` becomes the version of the build, and `{{tests}}` the number of tests the suite ran in that release, rounded down to a hundred and written with its comma (3,251 tests give "3,200", so write "about {{tests}} tests"). Any other `{{name}}` stops the release. Everything else is written by hand and has to be made true before a release:
 
 - the counts `README.md` and `index.md` quote (concepts, sections, learning objectives, named mistakes, prerequisite links, projects, and each subject's own), which come from the built curriculum;
-- the lines under "Where things stand" in `README.md` and "What is known to work, and what is not" in `CLAUDE.md`: what has been tried, on which systems the tests run, what the teaching check found and whether it has been run on this version, which earlier records this version reads;
+- the lines under "Where things stand" in `README.md` and "What is known to work, and what is not" in `CLAUDE-page.md`: what has been tried, on which systems the tests run, what the teaching check found and whether it has been run on this version, which earlier records this version reads;
 - `index.md`, which lists every folder and file of the plugin: a new reference file, module, command or agent gets its line.
 
 Anyone can check a published release without these tools: in the public repository's `downloads/` folder, `sha256sum -c SHA256SUMS` checks the three files; and unzipping `etta.plugin` into an empty folder and running `diff -r` between that folder and `etta/` prints nothing when they match.

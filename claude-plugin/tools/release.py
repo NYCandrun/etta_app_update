@@ -79,9 +79,11 @@ INDEX = package.SKILL_REL + "/data/curriculum/index.json"
 PAGE = "README.md"                  # the public page whose version and counts are checked
 PAGES_DIR = os.path.join(BASE_DIR, "public")
 # The public repository's own pages: (the file in public/, its path in the public checkout).
-# The ignore file is kept without its dot, so that it ignores nothing in this repository.
+# The ignore file is kept without its dot, so that it ignores nothing in this repository, and
+# CLAUDE.md under another name, so that a Claude session working in this repository does not
+# take the public repository's instructions ("act as the tutor") for its own.
 IGNORE_FILE = ".gitignore"
-PAGES = (("README.md", PAGE), ("CLAUDE.md", "CLAUDE.md"), ("index.md", "index.md"),
+PAGES = (("README.md", PAGE), ("CLAUDE-page.md", "CLAUDE.md"), ("index.md", "index.md"),
          ("gitignore", IGNORE_FILE), ("marketplace.json", ".claude-plugin/marketplace.json"))
 FILLED = ("version", "tests")       # {{version}} and {{tests}}: what this tool fills in
 TOTALS = re.compile(r"^\d+ files: .*?\. (\d+) tests")     # the last line tools/check.py prints
