@@ -444,6 +444,30 @@ class Submit(QuizCase):
         self.assertTrue(reply["instructions"].startswith("Do not reveal anything yet."))
         self.assertDirtyExists(reply)
 
+    def test_the_prompts_own_expression_written_back_comes_to_the_tutor_with_a_note(self):
+        # C324: "3*4+2^3" for "Compute 3*4+2^3" equals the key and shows no work. It is not
+        # credited by the checker; the tutor judges it, and may mark it wrong.
+        quizflow.discard(self.home, self.state, START)
+        quiz = standard_quiz("N")
+        quiz[5] = dict(fib("N: compute 3*4+2^3."), blanks=["20"])
+        quiz[6] = dict(fib("N: compute 5*4+2^3."), blanks=["28"])
+        self.new(quiz=quiz)
+        answers = answers_for(quiz)
+        answers["answers"].update({"q6": "3 * 4 + 2^3", "q7": "20+8"})
+        reply = self.submit(answers)
+        self.assertEqual(reply["auto_correct"], ["q1", "q2", "q3", "q4", "q5", "q7", "q9", "q10"])
+        self.assertEqual(reply["to_judge"][0],
+                         {"id": "q6", "type": "fill_in_blank", "prompt": "N: compute 3*4+2^3.",
+                          "learner_answer": "3 * 4 + 2^3", "accepted": ["20"],
+                          "explanation": "KEY-EXPLANATION for N: compute 3*4+2^3.", "note": quizflow.RESTATES_NOTE})
+        self.assertNotIn("note", reply["to_judge"][1])
+        self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, {"q8": {"score": 1}})
+        judgments = {"q6": {"verdict": "incorrect", "error_pattern": "restates_the_question"}, "q8": {"score": 1}}
+        result = self.record(judgments)
+        self.assertEqual(result["score"]["correct"], 9)
+        self.assertEqual([entry["verdict"] for entry in result["review"] if entry["id"] in ("q6", "q7")],
+                         ["incorrect", "correct"])
+
     def test_what_is_stored_stays_sealed_and_out_of_the_history(self):
         answers = answers_for(self.quiz, wrong=("q1", "q6", "q7"))   # so no answer happens to spell the key
         answers["answers"]["q8"] = "zebra-42 is my reasoning"

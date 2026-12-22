@@ -396,6 +396,44 @@ class FillInBlankTests(unittest.TestCase):
         self.assertEqual(g["verdict"], "uncertain")
         self.assertEqual(g["misconception"], "sign_error")
 
+    def test_the_prompts_own_expression_written_back_goes_to_the_tutor(self):
+        # C324: equal in value to the key, but nothing was worked out. The checker does not
+        # credit it; the tutor decides, with the prompt in front of them.
+        for prompt, blanks, answer in (
+                ("Compute 3*4+2^3.", ["20"], "3*4+2^3"),
+                ("Compute $3 \\times 4 + 2^3$.", ["20"], "3 * 4 + 2^3"),
+                ("Compute $3 \\cdot 4 + 2^3$.", ["20"], "3\u00d74 + 2^3"),
+                ("Write 3/8 as a decimal.", ["0.375"], "3/8"),
+                ("Write $\\frac{3}{8}$ as a decimal.", ["0.375"], "3/8"),
+                ("What is 12 \u2212 20?", ["-8"], "12-20"),
+                ("Evaluate sqrt(16) + 1.", ["5"], "SQRT(16)+1"),
+                ("Simplify 6/8.", ["3/4"], "6/8")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=blanks)
+                g = grading.grade_objective(q, answer)
+                self.assertEqual((g["verdict"], g["score"]), ("uncertain", None))
+                self.assertEqual((g["correct_answer"], g["learner_answer"]), (" or ".join(blanks), answer))
+                self.assertIs(grading.restates_prompt(q, answer), True)
+                for verdict, score in (("correct", 1.0), ("incorrect", 0.0)):
+                    final = grading.apply_judgment(q, g, {"verdict": verdict})
+                    self.assertEqual((final["verdict"], final["score"]), (verdict, score))
+
+    def test_a_worked_answer_is_credited_as_before(self):
+        # C324: only an expression that the prompt shows is held back.
+        for prompt, blanks, answer in (
+                ("Compute 3*4+2^3.", ["20"], "20"),
+                ("Compute 3*4+2^3.", ["20"], "12+8"),          # a step of the learner's own
+                ("Which is larger, 3/4 or 2/3?", ["3/4"], "3/4"),      # the answer the key itself names
+                ("Which is larger, 3/4 or 2/3?", ["3/4"], " 3 / 4 "),
+                ("What is 11/22 of 1?", ["0.5"], "1/2"),       # part of another number, not the prompt's expression
+                ("What is 5 - 8?", ["-3"], "-3"),               # a sign is not an operation
+                ("The limit is -3. What is the limit?", ["-3"], "-3"),
+                ("Write 0.75 as a fraction.", ["3/4"], "6/8")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=blanks)
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+                self.assertIs(grading.restates_prompt(q, answer), False)
+
     def test_blank_answer(self):
         for answer in [None, "", "  "]:
             g = grading.grade_objective(self.question(), answer)

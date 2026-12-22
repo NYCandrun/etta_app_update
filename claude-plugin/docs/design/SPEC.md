@@ -271,6 +271,7 @@ Additions: count must be within QUIZ_KINDS[kind] min..max (error); kind standard
 ```python
 def grade_objective(question, answer) -> dict   # multiple choice: {"verdict":"correct"|"incorrect","score":1.0|0.0,"correct_answer": text of the correct option,"learner_answer": option text or raw,"misconception": option's misconception or None}
                                                 # fill-in: verdict from mathq.compare ("uncertain" possible, score None then); "correct_answer": " or ".join(blanks); misconception from common_wrong when the answer is equivalent to one of them
+                                                # after 1.14: an answer equal to the key that only writes back an expression the prompt shows ("3/8" for "Write 3/8 as a decimal") is "uncertain" too (`restates_prompt`), and its to_judge item carries a "note"
                                                 # a blank or missing answer is "incorrect", learner_answer "(blank)"
 def apply_judgment(question, objective, judgment) -> dict   # merge the tutor's judgment into a final {"verdict","score","feedback","pattern","note","overridden":bool}
 def sanitize_pattern(text) -> str|None          # Rust: drop < > and backticks, collapse whitespace, cap ERROR_PATTERN_MAX_CHARS; empty -> None

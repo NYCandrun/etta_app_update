@@ -276,6 +276,10 @@ TRACKING_FIELDS = ("recent", "completed_on", "retries", "recent_at_day_start", "
 INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is "
                 "wrong or the learner's answer is equivalent, override it. Score each to_judge item. "
                 "Diagnose the misconception behind every wrong answer. Then call quiz record.")
+# On a to_judge item whose answer equals the key in value but only writes back the prompt's
+# own expression (grading.restates_prompt).
+RESTATES_NOTE = ("This answer equals the key in value, but it only writes back an expression the prompt shows. "
+                 "It is correct only if the question did not ask for that expression to be worked out.")
 RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns the judging "
                "lists again; then call quiz record.")
 # What `quiz record` adds to its reply when the result is saved and the copy in progress stayed.
@@ -1208,6 +1212,8 @@ def _judging_lists(pending, questions, objective):
                 # A known wrong answer the checker recognized, even in a form it cannot read.
                 item["misconception"] = keyed["misconception"]
             item["explanation"] = q["explanation"]
+            if keyed is not None and grading.restates_prompt(q, answer):
+                item["note"] = RESTATES_NOTE
             to_judge.append(_without_empty(item))
         elif keyed["verdict"] == "correct":
             auto_correct.append(qid)
