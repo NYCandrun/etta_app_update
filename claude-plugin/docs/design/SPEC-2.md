@@ -34,7 +34,7 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
         scripts/etta.py  scripts/ettalib/*.py
         data/curriculum/{index.json,<domain>.json}  data/placement.json
     tests/test_*.py                        run them all from claude-plugin/: python3 -B tools/check.py
-    tools/build_curriculum.py  tools/curriculum_src/*.json  tools/additions/*.json  tools/package.py
+    tools/build_curriculum.py  tools/curriculum_src/*.json  tools/package.py
     docs/design/...                        specs, research, audits
 ```
 That is where everything ends up. **While part 2 is being built the files stay where part 1 put
@@ -65,7 +65,9 @@ verbatim copy of the older app's. Its source of truth is now
                                              optional per-concept "kind" and a per-domain "prerequisites" list)
 
 seeded from the older app's 421 hand-authored concepts and 38 projects plus the newer app's missing
-topics (`TOOLS/additions`, written by the curriculum-union workflow), and then revised by the
+topics (these were staged in `TOOLS/additions` by the curriculum-union workflow; once they were merged
+into `TOOLS/curriculum_src` that folder had no reader and it was removed, so a concept is now added or
+changed only in `TOOLS/curriculum_src`), and then revised by the
 curriculum-v2 workflow: missing topics added, prerequisite links corrected, wrong error patterns and
 objectives fixed, overloaded concepts split, projects repaired and extended. One thing is guaranteed:
 every concept id and project id ever published (the older app's 421 concept ids and 38 project ids
