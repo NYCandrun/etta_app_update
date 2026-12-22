@@ -1,0 +1,761 @@
+"""Faults two outside reviews found in storing, exporting and importing the record, each with
+the test that pins its fix and the controls that must keep working.
+
+What is promised:
+  - An import whose process is killed partway never leaves a shortened record that opens as if
+    it were whole. From the moment the folder's own record is about to be replaced until the
+    import's own event is saved, the folder holds the file .etta-importing and no command loads
+    it (E_IMPORT_UNFINISHED). Running the import again in the same folder starts it over and
+    ends it. As a second guard, the state is written before the history, so a folder whose mark
+    was removed by hand opens with the whole exported state or does not open at all.
+  - An export says it is complete only when the folder holds the record file of every quiz its
+    own history says was recorded, however long ago. A working copy is asked for no more than
+    before, and a part the folder does not hold is still named as not held, not as lacking.
+  - An export that is not complete never replaces a complete one made the same day.
+  - An older JSON export imports under the rules of the zip: a quiz in progress in the fresh
+    folder is named in the dry run and discarded when applied, in the same words, and a quiz
+    record of the folder's own that differs is never overwritten.
+  - A quiz recorded more than three days after it was opened is still in that day's summary.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from datetime import date, datetime, timezone
+from unittest import mock
+
+import _paths
+
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+import etta  # noqa: E402
+from ettalib import partkeys, store, synccmds, syncids, transfer  # noqa: E402
+from ettalib.errors import EttaError  # noqa: E402
+
+from test_surfaces_transfer import write_json_export  # noqa: E402
+
+MARK = ".etta-importing"
+IMPORT_NOW = "2026-05-12T12:00:00Z"
+
+
+def day(n, clock="12:05:00"):
+    """The time `clock` on May n, 2026, as the command line takes it."""
+    return "2026-05-%02dT%sZ" % (n, clock)
+
+
+def moment(text):
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def hashes(folder):
+    """{relative path: the file's bytes} of every file in a folder."""
+    out = {}
+    for base, _folders, names in os.walk(folder):
+        for name in names:
+            full = os.path.join(base, name)
+            with open(full, "rb") as handle:
+                out[os.path.relpath(full, folder).replace(os.sep, "/")] = handle.read()
+    return out
+
+
+class Killed(BaseException):
+    """Stands for the import's process being killed: nothing in the engine catches it, so
+    nothing after the point where it is raised is written or tidied up."""
+
+
+# What a killed process looks like from outside: the import runs as its own process, which ends
+# at once, with no reply and nothing tidied up, when it is about to write its Nth file.
+KILLED_IMPORT = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import etta
+from ettalib import store
+real, calls, stop = store.write_raw, [0], int(sys.argv[2])
+def write(*args, **kwargs):
+    calls[0] += 1
+    if calls[0] == stop:
+        sys.stdout.flush()
+        os._exit(137)
+    return real(*args, **kwargs)
+store.write_raw = write
+sys.exit(etta.main(sys.argv[3:]))
+"""
+
+
+class Case(unittest.TestCase):
+    """Learner folders in a temporary folder, driven through the engine's commands."""
+
+    def setUp(self):
+        old_now = os.environ.get("ETTA_NOW")
+
+        def restore():
+            if old_now is None:
+                os.environ.pop("ETTA_NOW", None)
+            else:
+                os.environ["ETTA_NOW"] = old_now
+        self.addCleanup(restore)
+        self.tmp = tempfile.mkdtemp(prefix="etta-review-storage-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.scratch = os.path.join(self.tmp, "scratch")
+        os.makedirs(self.scratch)
+        self._files = 0
+
+    def put(self, value):
+        """A file the tutor writes for a command to read: JSON, or plain text for a string."""
+        self._files += 1
+        path = os.path.join(self.scratch, "input-%d.json" % self._files)
+        with open(path, "w", encoding="utf-8") as handle:
+            if isinstance(value, str):
+                handle.write(value)
+            else:
+                json.dump(value, handle)
+        return path
+
+    def etta(self, home, *args, now, code=0, data=None):
+        """Run one command as the tutor does. Returns the object it prints."""
+        argv = ["--home", home, "--now", now] + [str(arg) for arg in args]
+        if data is not None:
+            argv += ["--file", self.put(data)]
+        got, out = etta.run(argv)
+        self.assertEqual(got, code, out)
+        return out
+
+    def new_home(self, name, now=day(3, "12:00:00"), learner=None):
+        home = os.path.join(self.tmp, name, "Etta")
+        self.etta(home, "init", now=now)
+        if learner:
+            self.etta(home, "set", "name", now=now, data=learner)
+        return home
+
+    def quiz_on(self, home, n, kind, concept="alg_001", right=True):
+        """Open, answer and record one six-question quiz on May n. Returns its id."""
+        questions = [dict(type="fill_in_blank", prompt="Compute %d plus 1." % (n * 10 + i),
+                          blanks=[str(n * 10 + i + 1)], is_transfer=(i == 1)) for i in range(1, 7)]
+        opened = self.etta(home, "quiz", "new", concept, "--kind", kind, now=day(n), data=questions)
+        answers = {"q%d" % i: str(n * 10 + i + 1) if right else "no idea" for i in range(1, 7)}
+        self.etta(home, "quiz", "submit", now=day(n, "12:06:00"), data=answers)
+        self.etta(home, "quiz", "record", now=day(n, "12:07:00"))
+        return opened["quiz_id"]
+
+    def studied_home(self, name="Source", days=8):
+        """A learner who skipped placement on May 3, passed a test-out on alg_001 that day and
+        reviewed it on each following day: one recorded quiz a day. Returns (home, [quiz ids])."""
+        home = self.new_home(name, learner="Source")
+        self.etta(home, "placement", "skip", now=day(3, "12:02:00"))
+        return home, [self.quiz_on(home, 3 + k, "testout" if k == 0 else "review") for k in range(days)]
+
+    def export(self, home, now=day(10, "13:00:00")):
+        out = self.etta(home, "export", now=now)
+        return out, os.path.join(home, *out["path"].split("/"))
+
+    def missing(self, out):
+        return {item["missing"]: item["count"] for item in out["left_out"] if "missing" in item}
+
+    def quiz_file(self, home, quiz_id, ending=".json"):
+        return os.path.join(home, *store.quiz_record_path(quiz_id).split("/"))[:-len(".json")] + ending
+
+
+# --- an import that is killed partway -----------------------------------------------------------
+
+class ACutImport(Case):
+
+    def setUp(self):
+        super().setUp()
+        self.source, _ = self.studied_home(days=5)
+        _, self.zip_path = self.export(self.source)
+        self.whole = store.load(self.source)
+        with zipfile.ZipFile(self.zip_path) as archive:
+            names = archive.namelist()[1:]
+        self.learner_files = [name for name in names if not transfer._is_record_file(name)]
+        self.record_files = sorted((name for name in names if transfer._is_record_file(name)),
+                                   key=transfer._record_order)
+        self.total = len(names)
+
+    def fresh(self, name):
+        return self.new_home(name, now=IMPORT_NOW)
+
+    def cut(self, home, at_write):
+        """Run the applied import, killed just before its `at_write`th file is written."""
+        real, calls = store.write_raw, [0]
+
+        def write(*args, **kwargs):
+            calls[0] += 1
+            if calls[0] == at_write:
+                raise Killed()
+            return real(*args, **kwargs)
+        with mock.patch.object(store, "write_raw", side_effect=write):
+            with self.assertRaises(Killed):
+                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+
+    def opens(self, home):
+        """(None, the state) when the folder loads, else (the error's code, None)."""
+        try:
+            return None, store.load(home)
+        except EttaError as exc:
+            return exc.code, None
+
+    def assert_whole(self, home):
+        """The folder holds the whole exported record, its import recorded, and is healthy."""
+        state = store.load(home)
+        self.assertEqual(state["seq"], self.whole["seq"] + 1, "the export's history, then the import's own event")
+        self.assertEqual(state["concepts"], self.whole["concepts"])
+        self.assertEqual(state["xp"], self.whole["xp"])
+        self.assertNotIn("_recovered_from", state)
+        self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
+        rebuilt = self.etta(home, "rebuild", now=IMPORT_NOW)
+        self.assertIs(rebuilt["identical"], True, rebuilt)
+        self.assertNotIn("log_incomplete", rebuilt)
+        self.assertIs(self.etta(home, "doctor", now=IMPORT_NOW)["healthy"], True)
+        self.assertIs(self.etta(home, "export", now=IMPORT_NOW)["complete"], True)
+
+    def test_the_state_is_written_first_then_its_copy_then_the_history_and_the_marker_last(self):
+        tops = []
+        for name in self.record_files:
+            top = name.split("/")[0]
+            if top not in tops:
+                tops.append(top)
+        self.assertEqual(tops, ["state.json", "state.json.bak", "history", "etta.json"])
+        self.assertEqual(transfer._RECORD_ORDER,
+                         ("state.json", "state.json.bak", "archive", "pending", "history", "etta.json"))
+
+    def test_as_reported_a_process_killed_in_the_middle_of_the_history(self):
+        """The fault: three of the history's day files written, then the process killed. The
+        folder opened from that short history with fewer XP, flagged by nothing a tutor would
+        stop at, and importing again was refused."""
+        home = self.fresh("Target")
+        third_day = [name for name in self.record_files if name.startswith("history/")][2]
+        stop = len(self.learner_files) + self.record_files.index(third_day) + 2
+        done = subprocess.run([sys.executable, "-B", "-c", KILLED_IMPORT, _paths.SCRIPTS_DIR, str(stop),
+                               "--home", home, "--now", IMPORT_NOW, "import", self.zip_path, "--apply"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        self.assertEqual((done.returncode, done.stdout), (137, b""), done.stderr)
+        days_written = [name for name in hashes(home) if name.startswith("history/")]
+        self.assertEqual(len(days_written), 3, "part of the history, as in the report")
+
+        refused = self.etta(home, "status", now=IMPORT_NOW, code=2)
+        self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
+        self.assertIn("etta-export-2026-05-10.zip", refused["message"])
+        self.assertIn("Run the import again in this folder", refused["fix"])
+        for command in (("session",), ("set", "daily_goal_minutes", "45"), ("export",), ("quiz", "status")):
+            self.assertEqual(self.etta(home, *command, now=IMPORT_NOW, code=2)["code"], "E_IMPORT_UNFINISHED")
+        doctor = self.etta(home, "doctor", now=IMPORT_NOW)
+        self.assertIs(doctor["healthy"], False)
+        self.assertIn("E_IMPORT_UNFINISHED", doctor["home"]["state"])
+
+        again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
+        self.assertIs(again["applied"], True)
+        self.assertEqual(again["imported"]["xp"], self.whole["xp"]["total"])
+        self.assertNotIn(MARK, again["dirty"] + again["removed"])
+        self.assert_whole(home)
+
+    def test_cut_at_any_file_the_folder_never_opens_short_and_the_import_can_be_run_again(self):
+        clean = self.fresh("Clean")
+        transfer.import_zip(clean, self.zip_path, now=moment(IMPORT_NOW))
+        expected = hashes(clean)
+        for at_write in range(1, self.total + 1):
+            with self.subTest(killed_before_file=at_write):
+                home = self.fresh("Cut-%d" % at_write)
+                self.cut(home, at_write)
+                code, state = self.opens(home)
+                if at_write <= len(self.learner_files):
+                    # Its own record was not touched yet: still the fresh folder it was.
+                    self.assertIsNone(code)
+                    self.assertEqual((state["seq"], state["concepts"], state["xp"]["total"]), (0, {}, 0))
+                    self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
+                else:
+                    self.assertEqual(code, "E_IMPORT_UNFINISHED")
+                before = hashes(home)
+                dry = transfer.import_bundle(home, self.zip_path)
+                self.assertEqual((dry["applied"], dry["can_apply"]), (False, True))
+                self.assertEqual(hashes(home), before, "a dry run writes nothing")
+                report = transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+                self.assertIs(report["applied"], True)
+                self.assertEqual(hashes(home), expected, "the same files as an import that was never cut")
+
+    def test_without_the_mark_a_cut_folder_opens_whole_or_not_at_all(self):
+        """The second guard, for a folder whose mark was removed by hand: no history that stops
+        early is ever read as the record, because the state is in the folder before the history."""
+        opened = 0
+        for at_write in range(len(self.learner_files) + 1, self.total + 1):
+            with self.subTest(killed_before_file=at_write):
+                home = self.fresh("Unmarked-%d" % at_write)
+                self.cut(home, at_write)
+                os.remove(os.path.join(home, MARK))
+                code, state = self.opens(home)
+                if code is None:
+                    opened += 1
+                    self.assertEqual(state["xp"], self.whole["xp"])
+                    self.assertEqual(state["concepts"], self.whole["concepts"])
+                    self.assertEqual(state["seq"], self.whole["seq"])
+                else:
+                    self.assertEqual(code, "E_NO_HOME")
+        self.assertGreater(opened, 3, "the cuts within the history are among them")
+
+    def test_cut_before_its_own_event_is_saved_or_before_the_mark_is_removed(self):
+        for name, target in (("commit", "commit"), ("mark", "end_import")):
+            with self.subTest(killed_before=target):
+                home = self.fresh("Late-" + name)
+                with mock.patch.object(store, target, side_effect=Killed()):
+                    with self.assertRaises(Killed):
+                        transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+                store._release_lock(home, None)     # a killed process leaves no one to release it
+                self.assertEqual(self.opens(home)[0], "E_IMPORT_UNFINISHED")
+                self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+                self.assert_whole(home)
+
+    def test_a_write_the_folder_refuses_leaves_the_mark_and_the_import_can_be_repeated_there(self):
+        home = self.fresh("Full")
+        real = store.write_raw
+
+        def fail_history(folder, rel, data, mtime_ns):
+            if rel.startswith("history/"):
+                raise EttaError("E_WRITE_FAILED", "Could not save to the learner's folder: disk full", "free space")
+            return real(folder, rel, data, mtime_ns)
+        with mock.patch.object(store, "write_raw", side_effect=fail_history):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        self.assertIn("do not study in it", caught.exception.fix)
+        self.assertIn("run the import again in this folder", caught.exception.fix)
+        self.assertEqual(self.opens(home)[0], "E_IMPORT_UNFINISHED")
+        self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+        self.assert_whole(home)
+
+    def test_a_failure_before_the_folders_own_record_is_touched_leaves_no_mark(self):
+        home = self.fresh("Early")
+        with mock.patch.object(store, "write_raw", side_effect=EttaError("E_WRITE_FAILED", "disk full", "free space")):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+        self.assertIn("still holds its own fresh record", caught.exception.fix)
+        self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
+        self.assertEqual(store.load(home)["seq"], 0)
+
+    def test_when_the_mark_cannot_be_written_the_folders_own_record_is_not_touched(self):
+        home = self.fresh("NoMark")
+        refusal = EttaError("E_WRITE_FAILED", "Could not save to the learner's folder: disk full", "free space")
+        with mock.patch.object(store, "begin_import", side_effect=refusal):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+        self.assertIn("still holds its own fresh record", caught.exception.fix)
+        self.assertEqual(store.load(home)["seq"], 0)
+        self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+        self.assert_whole(home)
+
+    def test_an_import_that_is_not_cut_leaves_no_mark_and_cannot_be_run_twice(self):
+        home = self.fresh("Whole")
+        report = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
+        self.assertNotIn(MARK, hashes(home))
+        self.assertNotIn(MARK, report["dirty"] + report["removed"])
+        self.assert_whole(home)
+        again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
+        self.assertEqual(again["code"], "E_HOME_NOT_EMPTY")
+
+    def test_the_older_json_reader_does_not_touch_a_cut_folder(self):
+        home = self.fresh("Json")
+        self.cut(home, self.total)
+        json_path = os.path.join(self.source, write_json_export(self.source, self.whole, moment(day(10)))["path"])
+        before = hashes(home)
+        for apply in (False, True):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_bundle(home, json_path, apply=apply, now=moment(IMPORT_NOW))
+            self.assertEqual(caught.exception.code, "E_IMPORT_UNFINISHED")
+        self.assertEqual(hashes(home), before)
+
+    def test_a_cut_folder_that_was_linked_meanwhile_is_still_refused(self):
+        home = self.fresh("Linked")
+        self.cut(home, self.total)
+        os.makedirs(os.path.join(home, ".etta-sync"))
+        with open(os.path.join(home, ".etta-sync", "link.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
+        self.assertIn("linked to a shared learner record", transfer.import_bundle(home, self.zip_path)["blocked"])
+
+    def test_the_mark_is_never_carried_and_a_note_that_cannot_be_read_still_counts(self):
+        self.assertEqual(partkeys.why_not_carried(MARK), partkeys.REASON_TEMPORARY)
+        home = self.fresh("Torn")
+        self.assertIsNone(store.unfinished_import(home))
+        with open(os.path.join(home, MARK), "w", encoding="utf-8") as handle:
+            handle.write("{ torn")
+        self.assertEqual(store.unfinished_import(home), {})
+        with self.assertRaises(EttaError) as caught:
+            store.load(home)
+        self.assertEqual(caught.exception.code, "E_IMPORT_UNFINISHED")
+        self.assertIn("An import into this folder was cut short", caught.exception.message)
+        store.end_import(home)
+        self.assertEqual(store.load(home)["seq"], 0)
+
+
+# --- an export that lacks a quiz record the history names ---------------------------------------
+
+class ExportNamesEveryRecordedQuiz(Case):
+
+    def setUp(self):
+        super().setUp()
+        self.home, self.ids = self.studied_home(days=8)
+
+    def test_as_reported_an_older_quiz_record_that_has_gone_is_named(self):
+        """The fault: with the second day's quiz record gone, the export still said complete
+        (the concept's row names only its newest quizzes) and replaced that day's whole export."""
+        first, first_path = self.export(self.home)
+        self.assertEqual((first["complete"], first["carried"]["quiz_records"], first["path"]),
+                         (True, 8, "exports/etta-export-2026-05-10.zip"))
+        whole_bytes = hashes(self.home)[first["path"]]
+        os.remove(self.quiz_file(self.home, self.ids[1]))
+
+        second, second_path = self.export(self.home, now=day(10, "14:00:00"))
+        self.assertIs(second["complete"], False)
+        self.assertEqual(self.missing(second), {"quiz_records": 1})
+        self.assertEqual(second["carried"]["quiz_records"], 7)
+        self.assertIn("This folder lacks 1 quiz record of your record", second["say"])
+        self.assertIn("but not all of it", second["say"])
+        self.assertTrue(any("lacks 1 quiz record(s)" in text for text in second["warnings"]))
+        # And the whole export made earlier that day is still there, untouched.
+        self.assertEqual(second["path"], "exports/etta-export-2026-05-10-incomplete.zip")
+        self.assertEqual(second["dirty"], [second["path"]])
+        self.assertEqual(second["kept_complete"], first["path"])
+        self.assertIn("The complete export made earlier today, etta-export-2026-05-10.zip, is still there",
+                      second["say"])
+        self.assertEqual(hashes(self.home)[first["path"]], whole_bytes)
+        self.assertIs(transfer.check_zip(second_path)["complete"], False)
+        self.assertIs(transfer.check_zip(first_path)["complete"], True)
+
+    def test_a_failed_test_out_that_was_recorded_is_asked_for_too(self):
+        state = store.load(self.home)
+        state["xp"]["total"] += 1                 # any change, so that the event is saved
+        failed = "q-20260511-090000-alg_002"
+        store.commit(self.home, state, "testout_failed", {"quiz_id": failed}, moment(day(11)))
+        _, recorded = transfer._own_history(self.home, store.load(self.home))
+        self.assertEqual(recorded, set(self.ids) | {failed})
+        self.assertEqual(self.missing(self.export(self.home, now=day(11, "13:00:00"))[0]), {"quiz_records": 1})
+        store.save_quiz_record(self.home, {"quiz_id": failed, "kind": "testout"})
+        self.assertEqual(self.missing(self.export(self.home, now=day(11, "14:00:00"))[0]), {})
+
+    def test_only_events_that_record_a_quiz_are_counted(self):
+        state = store.load(self.home)
+        for seq, (kind, payload) in enumerate((
+                ("quiz_new", {"quiz_id": "q-20260511-090000-alg_002", "kind": "standard"}),
+                ("quiz_submit", {"quiz_id": "q-20260511-090000-alg_002"}),
+                ("quiz_discard", {"quiz_id": "q-20260511-090000-alg_002"}),
+                ("quiz_record", {"quiz_id": "not a quiz id"}),
+                ("quiz_record", {"quiz_id": None}),
+                ("quiz_record", None))):
+            state["xp"]["total"] += 1
+            store.commit(self.home, state, kind, payload, moment(day(11, "09:%02d:00" % seq)))
+        out, _ = self.export(self.home, now=day(11, "13:00:00"))
+        self.assertEqual((out["complete"], self.missing(out)), (True, {}))
+
+    def test_a_folder_that_holds_everything_stays_complete(self):
+        out, _ = self.export(self.home)
+        self.assertEqual((out["complete"], self.missing(out), out["carried"]["quiz_records"]), (True, {}, 8))
+        self.assertNotIn("kept_complete", out)
+        self.assertNotIn("warnings", out)
+        self.assertTrue(out["say"].startswith("Your whole Etta record is saved in etta-export-2026-05-10.zip"))
+
+    def test_the_newest_quiz_record_is_noticed_as_before(self):
+        os.remove(self.quiz_file(self.home, self.ids[-1]))
+        out, _ = self.export(self.home)
+        self.assertEqual((out["complete"], self.missing(out)), (False, {"quiz_records": 1}))
+        self.assertEqual(out["path"], "exports/etta-export-2026-05-10.zip", "no whole export to keep: the usual name")
+        self.assertNotIn("kept_complete", out)
+
+    def test_a_working_copy_is_asked_for_no_more_than_before(self):
+        """The working copy the tutor makes holds the marker, the state and the newest day of the
+        history. Its export was already incomplete, and it still counts the same quiz records:
+        those the concept rows name. Days of history it does not hold ask for nothing."""
+        copy = os.path.join(self.tmp, "sandbox", "Etta")
+        newest = "history/2026-05/2026-05-10.jsonl"
+        for rel in ("etta.json", "state.json", newest):
+            os.makedirs(os.path.dirname(os.path.join(copy, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(self.home, rel), os.path.join(copy, rel))
+        state = store.load(copy)
+        named_by_rows = transfer._quizzes_referred_to(state)
+        self.assertLess(len(named_by_rows), len(self.ids), "the rows name only the newest quizzes")
+        out, _ = self.export(copy)
+        self.assertIs(out["complete"], False)
+        self.assertEqual(self.missing(out)["quiz_records"], len(named_by_rows))
+        self.assertGreater(self.missing(out)["history_events"], 0)
+
+    def test_a_working_copy_with_the_whole_history_names_every_quiz_until_the_records_are_copied_in(self):
+        copy = os.path.join(self.tmp, "sandbox", "Etta")
+        os.makedirs(copy)
+        for rel in ("etta.json", "state.json"):
+            shutil.copyfile(os.path.join(self.home, rel), os.path.join(copy, rel))
+        shutil.copytree(os.path.join(self.home, "history"), os.path.join(copy, "history"))
+        out, _ = self.export(copy)
+        self.assertEqual((out["complete"], self.missing(out)), (False, {"quiz_records": 8}))
+        self.assertIn("copy the learner's quizzes/ and history/ folders into it", out["warnings"][0])
+        shutil.copytree(os.path.join(self.home, "quizzes"), os.path.join(copy, "quizzes"))
+        again, _ = self.export(copy, now=day(10, "14:00:00"))
+        self.assertEqual((again["complete"], self.missing(again)), (True, {}))
+        self.assertEqual(again["path"], "exports/etta-export-2026-05-10.zip")
+
+    def test_a_part_this_folder_does_not_hold_is_named_as_not_held_not_as_lacking(self):
+        os.makedirs(os.path.join(self.home, ".etta-sync"))
+        with open(os.path.join(self.home, ".etta-sync", syncids.BASE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({syncids.BASE_NOT_HELD: ["quiz-2026-05-1"]}, handle)      # May 1 to 7
+        os.remove(self.quiz_file(self.home, self.ids[1]))                       # recorded on May 4
+        out, _ = self.export(self.home)
+        self.assertIs(out["complete"], False)
+        self.assertEqual(self.missing(out), {})
+        self.assertEqual([item["key"] for item in out["left_out"] if "key" in item], ["quiz-2026-05-1"])
+
+    def test_which_export_of_a_day_is_written_over(self):
+        gone = self.quiz_file(self.home, self.ids[1])
+        kept = os.path.join(self.tmp, "kept.json")
+        shutil.move(gone, kept)
+        usual, short = "exports/etta-export-2026-05-10.zip", "exports/etta-export-2026-05-10-incomplete.zip"
+        # No whole export yet: an incomplete one takes the usual name, and a later one replaces it.
+        self.assertEqual(self.export(self.home)[0]["path"], usual)
+        self.assertEqual(self.export(self.home, now=day(10, "13:10:00"))[0]["path"], usual)
+        # A whole export replaces an incomplete one, and a later whole one replaces that.
+        shutil.move(kept, gone)
+        for clock in ("13:20:00", "13:30:00"):
+            out, _ = self.export(self.home, now=day(10, clock))
+            self.assertEqual((out["path"], out["complete"]), (usual, True))
+        # From then on an incomplete export of that day is written beside it, each over the last.
+        shutil.move(gone, kept)
+        for clock in ("13:40:00", "13:50:00"):
+            out, _ = self.export(self.home, now=day(10, clock))
+            self.assertEqual((out["path"], out["complete"], out["kept_complete"]), (short, False, usual))
+        self.assertIs(self.manifest(usual)["complete"], True)
+        self.assertEqual(self.manifest(short)["exported_at"], day(10, "13:50:00"))
+        # The next day has no whole export of its own: the usual name again.
+        self.assertEqual(self.export(self.home, now=day(11, "13:00:00"))[0]["path"],
+                         "exports/etta-export-2026-05-11.zip")
+
+    def test_the_monthly_offer_still_finds_the_whole_export(self):
+        self.export(self.home)
+        os.remove(self.quiz_file(self.home, self.ids[1]))
+        self.export(self.home, now=day(10, "14:00:00"))
+        found = synccmds.last_whole_export(self.home, now=moment(day(10, "15:00:00")))
+        self.assertEqual((found["path"], found["exported_at"]),
+                         ("exports/etta-export-2026-05-10.zip", day(10, "13:00:00")))
+
+    def test_a_file_under_the_exports_name_that_is_no_export_is_written_over_as_before(self):
+        os.remove(self.quiz_file(self.home, self.ids[1]))
+        os.makedirs(os.path.join(self.home, "exports"))
+        with open(os.path.join(self.home, "exports", "etta-export-2026-05-10.zip"), "wb") as handle:
+            handle.write(b"PK not an export")
+        out, _ = self.export(self.home)
+        self.assertEqual(out["path"], "exports/etta-export-2026-05-10.zip")
+        self.assertNotIn("kept_complete", out)
+
+    def test_a_copy_kept_under_another_name_is_not_renamed(self):
+        os.remove(self.quiz_file(self.home, self.ids[1]))
+        for _ in range(2):
+            out = transfer.export_zip(self.home, "exports/etta-before-link-2026-05-10.zip", now=moment(day(10)))
+            self.assertEqual((out["path"], out["complete"]), ("exports/etta-before-link-2026-05-10.zip", False))
+
+    def manifest(self, rel):
+        with zipfile.ZipFile(os.path.join(self.home, *rel.split("/"))) as archive:
+            return json.loads(archive.read(archive.namelist()[0]).decode("utf-8"))
+
+
+# --- an older JSON export imported over a quiz in progress, or over a quiz record ---------------
+
+class JsonImportFollowsTheZip(Case):
+
+    def setUp(self):
+        super().setUp()
+        self.source = self.new_home("Source", learner="Source")
+        self.etta(self.source, "placement", "skip", now=day(3, "12:02:00"))
+        self.quiz_id = self.quiz_on(self.source, 3, "testout")
+        self.json_path = os.path.join(self.source, write_json_export(
+            self.source, store.load(self.source), moment(day(3, "13:00:00")))["path"])
+        self.zip_path = self.export(self.source, now=day(3, "13:00:00"))[1]
+
+    def target_with_a_submitted_placement(self, name):
+        """A new folder whose learner has handed in six placement answers, not yet recorded."""
+        home = self.new_home(name, now=day(4, "12:00:00"), learner="Target")
+        probes = self.etta(home, "placement", "probes", now=day(4))["probes"]
+        questions = [dict(concept_id=item["id"], type="fill_in_blank", prompt="What is %d + 1?" % i,
+                          blanks=[str(i + 1)], explanation="Add one.") for i, item in enumerate(probes)]
+        opened = self.etta(home, "quiz", "new", "--kind", "placement", now=day(4), data=questions)
+        self.etta(home, "quiz", "submit", now=day(4, "12:06:00"),
+                  data={"q%d" % (i + 1): str(i + 1) for i in range(len(questions))})
+        return home, opened["quiz_id"]
+
+    def test_as_reported_the_placement_in_progress_is_named_and_discarded(self):
+        """The fault: the JSON reader said nothing of the quiz, left it in the folder, and
+        `quiz record` then recorded the first learner's placement into the imported record."""
+        home, quiz_id = self.target_with_a_submitted_placement("Target")
+        dry = self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))
+        self.assertIs(dry["can_apply"], True)
+        self.assertEqual((dry["would_discard_quiz"]["quiz_id"], dry["would_discard_quiz"]["kind"]),
+                         (quiz_id, "placement"))
+        self.assertTrue(os.path.isfile(os.path.join(home, store.PENDING_FILE)), "a dry run discards nothing")
+
+        applied = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"))
+        self.assertEqual(applied["discarded_quiz"], {"quiz_id": quiz_id, "kind": "placement"})
+        self.assertNotIn("would_discard_quiz", applied)
+        self.assertIn(store.PENDING_FILE, applied["removed"])
+        self.assertFalse(os.path.exists(os.path.join(home, store.PENDING_FILE)))
+        refused = self.etta(home, "quiz", "record", now=day(4, "12:12:00"), code=2)
+        self.assertEqual(refused["code"], "E_NO_PENDING_QUIZ")
+        state = store.load(home)
+        self.assertEqual(state["learner"]["name"], "Source")
+        self.assertEqual(sorted(state["concepts"]), sorted(store.load(self.source)["concepts"]))
+
+    def test_the_zip_and_the_json_reader_say_it_in_the_same_words(self):
+        said = []
+        for name, path in (("ByJson", self.json_path), ("ByZip", self.zip_path)):
+            home, quiz_id = self.target_with_a_submitted_placement(name)
+            dry = self.etta(home, "import", path, now=day(4, "12:10:00"))
+            said.append(dry["would_discard_quiz"]["say"].replace(quiz_id, "<quiz>"))
+            applied = self.etta(home, "import", path, "--apply", now=day(4, "12:11:00"))
+            self.assertEqual(applied["discarded_quiz"], {"quiz_id": quiz_id, "kind": "placement"})
+            self.assertIn(store.PENDING_FILE, applied["removed"])
+        self.assertEqual(said[0], said[1])
+        self.assertIn("discards it and any answers given so far", said[0])
+
+    def test_a_damaged_quiz_file_is_named_too(self):
+        home = self.new_home("Damaged", now=day(4, "12:00:00"))
+        os.makedirs(os.path.join(home, "pending"))
+        with open(os.path.join(home, store.PENDING_FILE), "w", encoding="utf-8") as handle:
+            handle.write("{ torn")
+        dry = transfer.import_bundle(home, self.json_path)
+        self.assertEqual((dry["would_discard_quiz"]["quiz_id"], dry["would_discard_quiz"]["kind"]), (None, None))
+        self.assertIn("its file is damaged", dry["would_discard_quiz"]["say"])
+        applied = transfer.import_bundle(home, self.json_path, apply=True, now=moment(day(4, "12:11:00")))
+        self.assertEqual(applied["discarded_quiz"], {"quiz_id": None, "kind": None})
+        self.assertFalse(os.path.exists(os.path.join(home, store.PENDING_FILE)))
+
+    def test_a_folder_with_no_quiz_in_progress_imports_as_it_did(self):
+        home = self.new_home("Plain", now=day(4, "12:00:00"))
+        dry = self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))
+        self.assertEqual((dry["can_apply"], "would_discard_quiz" in dry), (True, False))
+        applied = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"))
+        self.assertNotIn("discarded_quiz", applied)
+        self.assertEqual(applied["removed"], [])
+        self.assertEqual(applied["records"]["quizzes"], 1)
+        self.assertEqual(store.load_quiz_record(home, self.quiz_id)["quiz_id"], self.quiz_id)
+
+    def test_an_import_that_is_blocked_names_no_quiz_and_discards_nothing(self):
+        home, _ = self.target_with_a_submitted_placement("Blocked")
+        os.makedirs(os.path.join(home, ".etta-sync"))
+        with open(os.path.join(home, ".etta-sync", "link.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
+        dry = transfer.import_bundle(home, self.json_path)
+        self.assertEqual((dry["can_apply"], "would_discard_quiz" in dry), (False, False))
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_bundle(home, self.json_path, apply=True, now=moment(day(4, "12:11:00")))
+        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+        self.assertTrue(os.path.isfile(os.path.join(home, store.PENDING_FILE)))
+
+    def test_a_quiz_record_of_the_folders_own_that_differs_is_never_overwritten(self):
+        """The fault: the JSON reader wrote over a quiz record already in the fresh folder, where
+        the zip import, and the JSON reader for any other file, refuse."""
+        home = self.new_home("Own", now=day(4, "12:00:00"))
+        own = {"quiz_id": self.quiz_id, "kind": "standard", "note": "this folder's own"}
+        store.save_quiz_record(home, own)
+        before = hashes(home)
+        dry = self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))
+        self.assertIs(dry["can_apply"], False)
+        self.assertIn(store.quiz_record_path(self.quiz_id), dry["blocked"])
+        refused = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"), code=2)
+        self.assertEqual(refused["code"], "E_HOME_NOT_EMPTY")
+        self.assertEqual(hashes(home), before)
+        self.assertEqual(store.load_quiz_record(home, self.quiz_id), own)
+
+    def test_a_quiz_record_that_is_the_same_is_no_obstacle(self):
+        home = self.new_home("Same", now=day(4, "12:00:00"))
+        store.save_quiz_record(home, store.load_quiz_record(self.source, self.quiz_id))
+        self.assertIs(self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))["can_apply"], True)
+        self.assertIs(self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"))["applied"], True)
+
+
+# --- a quiz recorded many days after it was opened -----------------------------------------------
+
+class RecordedDaysLater(Case):
+
+    QUESTIONS = [dict(type="fill_in_blank", prompt="Evaluate %d + 1" % i, blanks=[str(i + 1)],
+                      explanation="Add one", is_transfer=(i == 1)) for i in range(1, 7)]
+    ANSWERS = {"q%d" % i: str(i + 1) for i in range(1, 7)}
+
+    def answered_on_march_31(self, name):
+        home = self.new_home(name, now="2026-03-31T15:00:00Z")
+        self.etta(home, "placement", "skip", now="2026-03-31T15:00:00Z")
+        opened = self.etta(home, "quiz", "new", "alg_001", "--kind", "testout", now="2026-03-31T15:00:00Z",
+                           data=self.QUESTIONS)
+        self.etta(home, "quiz", "submit", now="2026-03-31T15:10:00Z", data=self.ANSWERS)
+        return home, opened["quiz_id"]
+
+    def test_as_reported_the_days_summary_names_the_quiz_however_late_it_was_recorded(self):
+        """The fault: recorded four or ten days after it was answered, the quiz and the change
+        in mastery were missing from that day's summary, which then showed only XP and badges."""
+        for delay, recorded_on in ((0, "2026-03-31"), (1, "2026-04-01"), (3, "2026-04-03"), (4, "2026-04-04"),
+                                   (10, "2026-04-10")):
+            with self.subTest(days_later=delay):
+                home, quiz_id = self.answered_on_march_31("Late-%d" % delay)
+                self.etta(home, "quiz", "record", now=recorded_on + "T16:00:00Z")
+                done = self.etta(home, "status", now=recorded_on + "T16:05:00Z")["done_today"]
+                self.assertEqual(done["quizzes"], [{"title": "Real Number System", "kind": "testout",
+                                                    "score": "6 of 6 right"}])
+                self.assertEqual([(item["mastery_start"], item["mastery_now"]) for item in done["concepts"]],
+                                 [(0, 100)])
+                self.assertEqual(store.quiz_ids_on(home, date.fromisoformat(recorded_on)), [quiz_id])
+                # And on no other day: not the day it was opened (unless that is the same day),
+                # nor the day after it was recorded.
+                if delay:
+                    self.assertEqual(store.quiz_ids_on(home, date(2026, 3, 31)), [])
+                self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 11)), [])
+
+    def test_late_quizzes_come_first_in_the_order_they_were_opened(self):
+        home, late = self.answered_on_march_31("Order")
+        self.etta(home, "quiz", "record", now="2026-04-10T16:00:00Z")
+        state = store.load(home)
+        older = "q-20260320-100000-alg_002"
+        same_day = "q-20260410-170000-alg_003"
+        for quiz_id in (older, same_day):
+            store.save_quiz_record(home, {"quiz_id": quiz_id, "kind": "standard", "date": "2026-04-10"})
+        state["xp"]["total"] += 1
+        store.commit(home, state, "quiz_record", {"quiz_id": older}, moment("2026-04-10T16:30:00Z"))
+        self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 10)), [older, late, same_day])
+
+    def test_the_record_itself_still_says_which_day_it_counts_on(self):
+        """An event dated today may record a quiz for another day (work from another sitting,
+        replayed here): the record's own date decides, as it does for the quizzes found by name.
+        A record that is missing or cannot be read is not counted through the history."""
+        home = self.new_home("Dates", now="2026-04-10T12:00:00Z")
+        state = store.load(home)
+        other_day, unreadable, missing = ("q-20260320-100000-alg_001", "q-20260320-110000-alg_002",
+                                         "q-20260320-120000-alg_003")
+        store.save_quiz_record(home, {"quiz_id": other_day, "kind": "standard", "date": "2026-03-21"})
+        with open(self.quiz_file(home, unreadable), "w", encoding="utf-8") as handle:
+            handle.write("{ torn")
+        for minute, quiz_id in enumerate((other_day, unreadable, missing)):
+            state["xp"]["total"] += 1
+            store.commit(home, state, "quiz_record", {"quiz_id": quiz_id}, moment("2026-04-10T13:%02d:00Z" % minute))
+        self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 10)), [])
+
+    def test_only_the_days_own_recording_events_are_read(self):
+        home = self.new_home("Events", now="2026-04-09T12:00:00Z")
+        state = store.load(home)
+        quiz_id = "q-20260320-100000-alg_001"
+        store.save_quiz_record(home, {"quiz_id": quiz_id, "kind": "standard", "date": "2026-04-10"})
+        state["xp"]["total"] += 1
+        store.commit(home, state, "quiz_record", {"quiz_id": quiz_id}, moment("2026-04-09T13:00:00Z"))
+        for minute, kind in enumerate(("quiz_new", "quiz_submit", "quiz_amend", "quiz_discard")):
+            state["xp"]["total"] += 1
+            store.commit(home, state, kind, {"quiz_id": quiz_id}, moment("2026-04-10T13:%02d:00Z" % minute))
+        self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 10)), [],
+                         "recorded by an event of the day before, and only named by other events that day")
+        state["xp"]["total"] += 1
+        store.commit(home, state, "testout_failed", {"quiz_id": quiz_id}, moment("2026-04-10T14:00:00Z"))
+        self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 10)), [quiz_id])
+
+    def test_a_folder_without_that_history_finds_quizzes_by_name_as_before(self):
+        home = os.path.join(self.tmp, "NoHistory")
+        inside = "q-20260407-200000-alg_001"
+        for quiz_id in (inside, "q-20260406-200000-alg_002"):       # the second: opened four days before
+            store.save_quiz_record(home, {"quiz_id": quiz_id, "kind": "standard", "date": "2026-04-10"})
+        self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 10)), [inside])
+
+
+if __name__ == "__main__":
+    unittest.main()

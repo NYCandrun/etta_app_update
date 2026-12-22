@@ -29,7 +29,8 @@ file as it is on disk (`verbatim`), since the join compares the folder with that
 
 Every export is checked whole with the importer's own check (check_zip's) before it is written.
 One that would not import is not written (E_BAD_EXPORT), so it never replaces an earlier export
-that would.
+that would. And the `export` command never writes an export that is not complete over a
+complete one made the same day: it writes it beside that one, under INCOMPLETE_NAME.
 
 export_bundle(home, state, now)    the `export` command: exports/etta-export-<local date>.zip
 export_zip(home, out_path)         an export of this folder written to out_path; the sync
@@ -37,7 +38,8 @@ export_zip(home, out_path)         an export of this folder written to out_path;
                                    before a join with verbatim=True)
 import_bundle(home, path, apply)   the `import` command. A zip is recognized by its first
                                    bytes. A JSON export (versions 2 and 3, written before the
-                                   zip) imports exactly as before. A dry run unless `apply`.
+                                   zip) is still read, and held to the same rules for the
+                                   fresh home. A dry run unless `apply`.
 import_zip(home, zip_path)         an export zip brought into a fresh home
 check_zip(zip_path)                reads and checks the whole of an export zip; writes nothing
 unpack_zip(zip_path, folder)       an export zip's files written into any folder as they are,
@@ -54,21 +56,34 @@ report names it ("discarded_quiz").
 A zip is checked whole before anything is written: every member's path against the carried
 patterns (nothing absolute, no "..", nothing into .etta-sync/, backups/ or exports/), its size
 (IMPORT_FILE_MAX_BYTES a file, IMPORT_TOTAL_MAX_BYTES in all) and its SHA-256. Then the
-learner's files are written, the fresh home's own record files (marker, state, history,
-backups, pending quiz, archive) are removed, the exported record files are written verbatim
-with their recorded times (store.write_raw), the marker last, and an "import" event is appended
-after the exported history's last sequence number. The history stays whole, so `rebuild` works
-on the imported home. The applied report counts the record as it loads after the files are
-written, which includes changes the exported history holds beyond the exported state.json.
+learner's files are written, the folder is marked as holding an import in progress
+(store.begin_import), the fresh home's own record files (marker, state, history, backups,
+pending quiz, archive) are removed, the exported record files are written verbatim with their
+recorded times (store.write_raw), the state and its copy first and the marker last, an
+"import" event is appended after the exported history's last sequence number, and the mark is
+removed (store.end_import). The history stays whole, so `rebuild` works on the imported home.
+The applied report counts the record as it loads after the files are written, which includes
+changes the exported history holds beyond the exported state.json.
+
+An import whose process is killed partway never leaves a record that opens as if it were
+whole. While the mark is in the folder no command loads it (E_IMPORT_UNFINISHED), and the
+import can simply be run again there: a folder that holds the mark was fresh when that import
+began, so it counts as fresh, and the import starts over. The order of the record's files is
+a second guard, for a folder whose mark was removed by hand: the state goes in before the
+history, so such a folder opens with the whole exported state or does not open at all.
 
 What a reviewer should hold this module to:
 
   - It writes through store alone (write_raw, remove_raw, write_text, save_quiz_record,
-    write_archive, commit). It never opens a file of the home for writing itself.
+    write_archive, clear_pending, begin_import, end_import, commit). It never opens a file
+    of the home for writing itself.
   - An export is one write. Everything before it happens in memory: choose the files
     (_choose), hash them (_hash_file), build the zip (_zip_bytes), check it as an import
     would (_check_before_writing). Only then is the zip written (_write_export). A refused
     export writes no zip, so any earlier export is exactly as it was.
+  - An export says it is complete only when the folder holds a record file for every quiz
+    its own history says was recorded, however long ago (_own_history), and a line for
+    every change up to the state's own (_choose counts what is lacking).
   - An export and an import agree on what a good export is because they run the same check:
     _check, reached from check_zip for a file and from _check_before_writing for the bytes
     just built. There is no second validator.
@@ -77,13 +92,18 @@ What a reviewer should hold this module to:
     _read_bundle, then _why_blocked and _would_overwrite), and a dry run stops there.
   - Reading the home goes through store.load, in an export and in a dry run too. A load
     writes one thing only, a marker that went missing, so that is the one file a dry run
-    can write, and the one file an export can write besides its zip.
-  - An applied import of a zip writes in a fixed order (_replace_record): the learner's
-    files, then the removal of the fresh home's own record (the point of no return), then
-    the exported record with the marker last, then one commit of the "import" event. A
-    failure before the removal leaves the fresh record whole; a failure after it says the
-    folder holds part of a record and must not be used. An applied import of a JSON export
-    writes its records first (_write_records) and then the state in one commit.
+    can write, and the one file an export can write besides its zip. The one home that is
+    not loaded is one that holds the mark of an import cut short (import_zip): it holds
+    part of a record, and is taken as the fresh home it was when that import began.
+  - An applied import of a zip writes in a fixed order (_replace_record, then import_zip):
+    the learner's files; the mark of an import in progress; the removal of the fresh
+    home's own record (the point of no return); the exported record, state.json and
+    state.json.bak first, then the archive and the pending quiz, then the history, and the
+    marker last; one commit of the "import" event; the removal of the mark. A failure
+    before the mark leaves the fresh record whole. From the mark on, a failure or a killed
+    process leaves a folder no command loads until the import is run again there.
+  - An applied import of a JSON export writes its records first (_write_records), then
+    discards the fresh home's quiz in progress, and then saves the state in one commit.
   - A zip's files are checked against the listed SHA-256 twice: when the zip is checked,
     and again as each file is written (_write_member), so a zip that changes in between is
     caught.
@@ -117,6 +137,9 @@ from .errors import EttaError
 EXPORT_KIND = "skill-export"
 EXPORTS_DIR = "exports"
 EXPORT_NAME = "etta-export-%s.zip"         # %s: the learner's local date
+# The `export` command's name for an export that is not complete, when a complete one made
+# the same day already has EXPORT_NAME: the complete one is never written over.
+INCOMPLETE_NAME = "etta-export-%s-incomplete.zip"
 MANIFEST_NAME = "etta-export.json"         # the export zip's first member: its list of contents
 # The newest export written as one JSON file: 1 was the desktop app's own export, 2 carried
 # the state alone, 3 added the records. From version 4 (constants.EXPORT_VERSION) it is a zip.
@@ -155,9 +178,13 @@ _ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError,
 # The files that make up the record itself (by part key), as opposed to the learner's files.
 _RECORD_KEYS = (partkeys.CORE, partkeys.ARCHIVE)
 _BACKUP_NAME = re.compile(r"state-\d{4}-\d{2}-\d{2}\.json")
-# The order the record's files are written in on import: the history first, the marker last,
-# so that a folder only counts as an Etta home once its data is in place.
-_RECORD_ORDER = (store.HISTORY_DIR, store.ARCHIVE_DIR, partkeys.PENDING_DIR, store.BAK_FILE, store.STATE_FILE,
+# The order the record's files are written in on import. state.json goes first, then its
+# copy, and the history after them: if the writing is cut short, the folder then holds the
+# whole exported state or no state at all, never a history that stops early and rebuilds a
+# shortened record, and never the copy alone, which is one change behind until the history
+# is there to bring it up to date. The marker goes last, so that a folder only counts as an
+# Etta home once its data is in place.
+_RECORD_ORDER = (store.STATE_FILE, store.BAK_FILE, store.ARCHIVE_DIR, partkeys.PENDING_DIR, store.HISTORY_DIR,
                  C.MARKER_FILE)
 
 # --- why something stays behind (left_out) -----------------------------------------------------
@@ -196,13 +223,16 @@ def export_bundle(home, state, now):
     """The `export` command: write exports/etta-export-<the learner's local date>.zip.
 
     Returns export_zip's reply. (The name is kept from the JSON exports, so the command line
-    calls it as before.)
+    calls it as before.) An export that is not complete does not replace a complete one made
+    earlier the same day: it is written beside it as exports/etta-export-<date>-incomplete.zip,
+    and the reply names the complete one under "kept_complete".
     """
     date = clock.today(state.get("settings"), now).isoformat()
-    return export_zip(home, "%s/%s" % (EXPORTS_DIR, EXPORT_NAME % date), now=now, state=state)
+    return export_zip(home, "%s/%s" % (EXPORTS_DIR, EXPORT_NAME % date), now=now, state=state,
+                      if_incomplete="%s/%s" % (EXPORTS_DIR, INCOMPLETE_NAME % date))
 
 
-def export_zip(home, out_path, now=None, state=None, verbatim=False):
+def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomplete=None):
     """Write an export zip of the Etta folder `home` to `out_path`. Returns the reply.
 
     `out_path` is a path relative to `home` (such as exports/etta-before-link-<date>.zip) or an
@@ -217,7 +247,11 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False):
     The zip is checked as an import checks it before it is written. If that check fails,
     E_BAD_EXPORT is raised and nothing is written, so an earlier export at `out_path` stays.
 
-    {"path": out_path as given relative to home (absolute when outside it),
+    `if_incomplete` is a second path relative to `home`, for a caller whose `out_path` (also
+    relative) may already hold an export: when this export is not complete and the file at
+    `out_path` is a complete one, that file stays and this export is written to `if_incomplete`.
+
+    {"path": where the zip was written, relative to home (absolute when outside it),
      "dirty": [that path] when it is inside home, else [],
      "bytes": size of the zip, "files": how many files it carries,
      "carried": counts by kind ("files", "bytes" before compression, "history_days",
@@ -228,6 +262,7 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False):
      "say": one paragraph to relay to the learner,
      "recovered_from": only when the export carries a recovered state as state.json: where
                        the state came from, as `status` names it,
+     "kept_complete": only when this export went to `if_incomplete`: the complete export that stays,
      "warnings": [...] only when the zip is above EXPORT_WARN_BYTES or the folder lacks records}
     """
     now = now or clock.now()
@@ -242,6 +277,9 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False):
     manifest = _manifest(state, now, files, counts, complete, left_out)
     data = _zip_bytes(home, manifest, files, now)
     _check_before_writing(data)
+    kept_complete = None
+    if not complete and if_incomplete and _is_complete_export(home, out_path):
+        kept_complete, out_path = out_path, if_incomplete
     # The only write of an export: the finished zip, in one piece.
     shown, dirty, inside = _write_export(home, out_path, data)
     reply = {"path": shown, "dirty": dirty, "bytes": len(data), "files": len(files), "carried": counts,
@@ -252,7 +290,27 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False):
     if warnings:
         reply["warnings"] = warnings
     reply["say"] = _export_say(shown, inside, len(data), complete, left_out)
+    if kept_complete:
+        reply["kept_complete"] = kept_complete
+        reply["say"] += (" The complete export made earlier today, %s, is still there and was not changed."
+                         % kept_complete.rsplit("/", 1)[-1])
     return reply
+
+
+def _is_complete_export(home, rel):
+    """Whether the file at `rel` in the home is an export whose own list of contents says it is
+    complete. Only that list is read. A file that is not there, is not an export of this
+    version, or cannot be read, is not one."""
+    path = os.path.join(home, *str(rel).split("/"))
+    if not os.path.isfile(path):
+        return False
+    try:
+        with _open_zip(path) as archive:
+            infos = archive.infolist()
+            return (bool(infos) and infos[0].filename == MANIFEST_NAME
+                    and _read_manifest(path, archive, infos[0]).get("complete") is True)
+    except EttaError:
+        return False
 
 
 def _manifest(state, now, files, counts, complete, left_out):
@@ -312,13 +370,16 @@ def _choose(home, state):
     left_out = sorted(named, key=lambda item: item["path"])
     left_out.extend({"key": key, "what": describe_key(key), "reason": REASON_NOT_HELD} for key in not_held)
 
-    # What the state refers to but this folder does not hold (a working copy made without its
-    # quizzes/ and history/): named, so the export never claims to be whole.
+    # What the record refers to but this folder does not hold (a working copy made without its
+    # quizzes/ and history/, or a quiz record that has gone from the folder): named, so the
+    # export never claims to be whole. The concept rows name the newest quizzes on each concept,
+    # which finds them where the history is not here; the folder's own history names every
+    # quiz it recorded, however old.
     present = set(item["path"] for items in walk["parts"].values() for item in items)
     present.update(item["path"] for item in walk["left_out"])
-    events, placement_quizzes = _own_history(home, state)
+    events, recorded_quizzes = _own_history(home, state)
     lacking = 0
-    for quiz_id in _quizzes_referred_to(state) | placement_quizzes:
+    for quiz_id in _quizzes_referred_to(state) | recorded_quizzes:
         rel = "%s/%s-%s/%s.json" % (store.QUIZZES_DIR, quiz_id[2:6], quiz_id[6:8], quiz_id)
         if rel not in present and partkeys.part_key(rel) not in not_held:
             lacking += 1
@@ -351,7 +412,8 @@ def _within_import_limits(carried, named):
 def _quizzes_referred_to(state):
     """The ids of the recorded quizzes the concept rows name: each row's last quiz, its last
     test-out and its newest quizzes (quiz_ids). Rows keep only the newest few quizzes on a
-    concept, so this is a sample of the quiz records the folder should hold, not all of them."""
+    concept, so this is a sample of the quiz records the folder should hold, not all of them:
+    the folder's own history names the rest (_own_history)."""
     ids = set()
     for row in _as_dict(state.get("concepts")).values():
         if not isinstance(row, dict):
@@ -375,26 +437,37 @@ def _missing_own_events(home, state):
 
 def _own_history(home, state):
     """(how many of this home's own changes, seq 1 to the state's seq, have no line in its
-    history; the ids of the placement quizzes its history shows were recorded).
+    history; the ids of the quizzes its history shows were recorded).
 
-    No concept row names a placement quiz, so the history tells it: a "placement" event
-    records the quiz whose answers were handed in last before it. A quiz that was started and
-    then discarded or replaced has no record to carry, and is not counted."""
+    Every event that records a quiz names it, and its record file is written before the event
+    is (store.RECORDING_EVENTS). So each quiz named by such an event in this folder's own
+    history should have a record file here, however long ago it was recorded and however many
+    quizzes on its concept have followed. Only events this folder holds are read: where a day
+    of the history is not here (a working copy), that day's quizzes are not asked for by this
+    count; the missing history is counted instead, and the concept rows name the newest quizzes.
+
+    No concept row names a placement quiz, and its "placement" event does not either: that
+    event records the quiz whose answers were handed in last before it. A quiz that was
+    started and then discarded or replaced has no record to carry, and is not counted."""
     last = int(state.get("seq") or 0)
-    held, steps = set(), []
+    held, steps, recorded = set(), [], set()
     for path in store.history_paths(home):
         for event in store.events_in(path):
             if 1 <= event["seq"] <= last:
                 held.add(event["seq"])
+            quiz_id = _as_dict(event.get("payload")).get("quiz_id")
             if event.get("type") in ("quiz_submit", "placement"):
-                steps.append((event["seq"], event["type"], _as_dict(event.get("payload")).get("quiz_id")))
-    placement_quizzes, handed_in = set(), None
+                steps.append((event["seq"], event["type"], quiz_id))
+            elif (event.get("type") in store.RECORDING_EVENTS and isinstance(quiz_id, str)
+                    and _QUIZ_ID.match(quiz_id)):
+                recorded.add(quiz_id)
+    handed_in = None
     for _, kind, quiz_id in sorted(steps, key=lambda step: step[0]):
         if kind == "quiz_submit":
             handed_in = quiz_id
         elif isinstance(handed_in, str) and _PLACEMENT_QUIZ_ID.match(handed_in):
-            placement_quizzes.add(handed_in)
-    return last - len(held), placement_quizzes
+            recorded.add(handed_in)
+    return last - len(held), recorded
 
 
 def _carry_recovered_state(files, state, now):
@@ -648,12 +721,15 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
     """The `import` command: restore an export file into this home. A dry run unless `apply` is true.
 
     A zip (recognized by its first bytes) goes to import_zip. A JSON export (versions 2 and 3)
-    is restored as before: applying needs a fresh home (nothing learned there yet: onboarding
-    not done, no concept rows, no XP, no projects) that holds no file of its own differing from
-    one of the export's files at the same path, otherwise E_HOME_NOT_EMPTY. Concept rows the
-    curriculum does not know are kept (a newer skill may know them) and listed. The records that
-    came with the bundle (quiz records and reports, lesson notes, project feedback, charts) are
-    written to their usual places, and the history summary to archive/history.jsonl.
+    is restored under the same rules: applying needs a fresh home (nothing learned there yet:
+    onboarding not done, no concept rows, no XP, no projects) that holds no file of its own
+    differing from what the export would write at the same path (a quiz record included),
+    otherwise E_HOME_NOT_EMPTY. Concept rows the curriculum does not know are kept (a newer
+    skill may know them) and listed. The records that came with the bundle (quiz records and
+    reports, lesson notes, project feedback, charts) are written to their usual places, and the
+    history summary to archive/history.jsonl. A quiz in progress in the fresh home is discarded,
+    as import_zip discards it: the dry run names it under "would_discard_quiz", and the applied
+    report under "discarded_quiz".
     """
     if _looks_like_zip(path):
         return import_zip(home, path, apply=apply, now=now, cur=cur)
@@ -670,17 +746,24 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
     malformed = sorted(cid for cid in _as_dict(incoming.get("concepts")) if cid not in kept_rows)
     records, rejected = _bundle_records(bundle)
 
-    blocked = _why_blocked(home, state) or _would_overwrite(
-        home, [(rel, hashlib.sha256(text.encode("utf-8")).hexdigest()) for rel, text in records["files"].items()])
+    blocked = _why_blocked(home, state) or _would_overwrite(home, _bundle_files(records))
+    quiz = None if blocked else _quiz_in_progress(home)
     report = _bundle_dry_report(bundle, kept_rows, unknown, records, len(malformed) + rejected, blocked)
+    if quiz and not apply:
+        report["would_discard_quiz"] = _would_discard(quiz)
     if not apply:
         return report               # the dry run ends here
     if blocked:
         raise EttaError("E_HOME_NOT_EMPTY", blocked[0], blocked[1])
 
-    # Applying, in two steps. First the records: if writing them fails, the home is still
+    # Applying, in three steps. First the records: if writing them fails, the home is still
     # fresh and the import can simply be repeated.
     dirty = _write_records(home, records)
+    # Then the fresh home's own quiz in progress goes, before the record it belonged to is
+    # replaced: answers given to it must never be recorded into the imported record. The save
+    # below reports the file under "removed".
+    if quiz:
+        store.clear_pending(home, state)
 
     # Then the state, in one save (store.commit): from that save on the home is no longer fresh.
     _take_exported_state(state, incoming, kept_rows)
@@ -696,7 +779,19 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
                    "seq": saved["seq"], "dirty": dirty + [p for p in saved["dirty"] if p not in dirty],
                    "removed": saved["removed"]})
     report.pop("can_apply")
+    if quiz:
+        report["discarded_quiz"] = quiz
     return report
+
+
+def _bundle_files(records):
+    """[(relative path, SHA-256)] of every file an applied import of a JSON export's records
+    would write where the fresh home may hold a file of its own: the bundle's text files, and
+    its quiz records as store.save_quiz_record writes them. For _would_overwrite."""
+    files = [(rel, hashlib.sha256(text.encode("utf-8")).hexdigest()) for rel, text in records["files"].items()]
+    files.extend((store.quiz_record_path(record["quiz_id"]),
+                  hashlib.sha256(store.quiz_record_bytes(record)).hexdigest()) for record in records["quizzes"])
+    return files
 
 
 def _bundle_dry_report(bundle, kept_rows, unknown, records, damaged, blocked):
@@ -764,12 +859,18 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     otherwise), and one that holds no file of the learner's own that differs from the export's
     file at the same path: such a file is never overwritten (E_HOME_NOT_EMPTY, naming it; the
     record's own files and the two views are replaced by design). The learner's files are
-    written first, so a failure there leaves the home as fresh as it was. Then the home's own
-    record files (marker, state, history, backups, pending quiz, archive) are removed and the
-    exported record files written, the marker last. Every file is written verbatim with its
-    recorded modification time (store.write_raw). Finally an "import" event is committed after
-    the exported history's last sequence number; the time between the export and the import is
-    not counted as study time.
+    written first, so a failure there leaves the home as fresh as it was. Then the folder is
+    marked as holding an import in progress, the home's own record files (marker, state,
+    history, backups, pending quiz, archive) are removed and the exported record files written,
+    the marker last. Every file is written verbatim with its recorded modification time
+    (store.write_raw). Finally an "import" event is committed after the exported history's
+    last sequence number, and the mark is removed; the time between the export and the import
+    is not counted as study time.
+
+    A home that holds the mark of an import cut short (store.unfinished_import) was fresh when
+    that import began and holds part of a record now. It is not loaded: it counts as fresh, and
+    the import starts over in it. No quiz is named then: the home's own quiz in progress, if
+    it had one, was named by the dry run before the import that was cut short.
 
     {"applied", "exported_at", "export_version", "would_import" in a dry run: what the export's
      state.json holds; "imported" once applied: what the record holds as it loads after the
@@ -788,11 +889,12 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     # Check the whole zip and the home, and say what applying would do. None of it is written yet.
     checked = check_zip(zip_path)
     incoming = checked["state"]
-    state = store.load(home)
+    cut_short = store.unfinished_import(home) is not None
+    state = None if cut_short else store.load(home)
 
     kept_rows, unknown = _rows_and_unknown(incoming, cur)
     blocked = _why_zip_blocked(home, state, checked)
-    quiz = None if blocked else _quiz_in_progress(home)
+    quiz = None if blocked or cut_short else _quiz_in_progress(home)
     report = _zip_dry_report(checked, kept_rows, unknown, blocked)
     if quiz and not apply:
         report["would_discard_quiz"] = _would_discard(quiz)
@@ -801,11 +903,11 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     if blocked:
         raise EttaError("E_HOME_NOT_EMPTY", blocked[0], blocked[1])
 
-    # Applying. The files go in first (_replace_record holds the order and the point of no
-    # return); then the record is loaded as those files give it and the import's own event
-    # is committed on top.
+    # Applying. The files go in first (_replace_record holds the order, the mark of an import
+    # in progress and the point of no return); then the record is loaded as those files give
+    # it, the import's own event is committed on top, and the mark is removed.
     written, removed, untimed = _replace_record(home, zip_path, checked)
-    loaded = store.load(home)
+    loaded = store.load(home, finishing_import=True)
     # What was imported is the record as it loads now: the exported history may hold changes
     # that the exported state.json lacks (a save cut short, or a state read from its copy).
     kept_rows, unknown = _rows_and_unknown(loaded, cur)
@@ -816,6 +918,7 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     if unknown:
         report["unknown_note"] = _UNKNOWN_NOTE
     saved = _commit_zip_import(home, loaded, zip_path, checked, len(kept_rows), len(unknown), now)
+    store.end_import(home)          # only now does a command load this folder again
     dirty = written + [rel for rel in saved["dirty"] if rel not in written]
     # Only what is really gone: the import's own save writes the day's backup again, for one.
     gone = [rel for rel in removed + saved["removed"]
@@ -1193,8 +1296,10 @@ def _plain_entry(item):
 
 
 def _why_blocked(home, state):
-    """(message, fix) when an export may not be applied to this home, else None."""
-    if not _is_fresh(state):
+    """(message, fix) when an export may not be applied to this home, else None. `state` is the
+    home's state, or None for a home that holds the mark of an import cut short: that home was
+    fresh when the import began, and nothing can have been learned in it since."""
+    if state is not None and not _is_fresh(state):
         return ("This Etta folder already holds a learner's progress, so the export cannot be applied here.",
                 "Run init on a new, empty folder and import into that. Nothing was changed.")
     if syncids.is_linked(home):
@@ -1310,12 +1415,16 @@ def _replace_record(home, zip_path, checked):
 
       1. the learner's files (notes, reports, charts, project files). A failure here leaves the
          home's own fresh record whole, and the import can be run again (_fix_import_again);
-      2. the home's own record files are removed. This is the point of no return: from the first
-         removal on, a failure leaves part of a record, and the learner is told to import into a
-         new folder (_fix_new_folder);
-      3. the exported record files, in _RECORD_ORDER: history, archive, pending quiz,
-         state.json.bak, state.json, and the marker last, so that the folder counts as an Etta
-         home again only once its data is in place."""
+      2. the folder is marked as holding an import in progress (store.begin_import), and then
+         the home's own record files are removed. This is the point of no return: from the mark
+         on, a failure or a killed process leaves part of a record, which no command loads
+         until the import is run again (_fix_new_folder). The caller removes the mark, once
+         the import's own event is saved;
+      3. the exported record files, in _RECORD_ORDER: state.json, state.json.bak, archive,
+         pending quiz, history, and the marker last. The state goes in before the history, so
+         that a folder cut short here never holds a history that rebuilds a shortened record,
+         and the marker last, so that the folder counts as an Etta home again only once its
+         data is in place."""
     entries = checked["files"]
     learner_files = [entry for entry in entries if not _is_record_file(entry["path"])]
     record_files = sorted((entry for entry in entries if _is_record_file(entry["path"])),
@@ -1329,13 +1438,20 @@ def _replace_record(home, zip_path, checked):
             written.append(rel)
             if not kept:
                 untimed.append(rel)
-        # 2. The point of no return: the fresh home's own record goes.
+        # 2. The point of no return: the folder is marked, and the fresh home's own record goes.
+        try:
+            store.begin_import(home, {"file": os.path.basename(str(zip_path))})
+        except EttaError as exc:
+            # With no mark in the folder, nothing of the home's own record was touched. (A mark
+            # is there already when this import is one run again after it was cut short.)
+            cut_short = store.unfinished_import(home) is not None
+            raise EttaError(exc.code, exc.message, _fix_new_folder() if cut_short else _fix_import_again())
         try:
             for rel in own:
                 removed.extend(store.remove_raw(home, rel))
         except EttaError as exc:
             raise EttaError(exc.code, exc.message, _fix_new_folder())
-        # 3. The exported record, the marker last.
+        # 3. The exported record: the state first, the history after it, the marker last.
         for entry in record_files:
             rel, kept = _write_member(home, zip_path, archive, entry, _fix_new_folder())
             written.append(rel)
@@ -1376,10 +1492,10 @@ def _fix_import_again():
 
 def _fix_new_folder():
     """What to do when an import stopped after the home's own record began to be replaced:
-    the folder holds part of a record, so the import is run again in a new folder."""
+    the folder holds part of a record, so the import is run again, there or in a new folder."""
     return ("The import stopped part-way, so this folder holds only part of the record: do not study in it. "
-            "Check the folder is still connected and has room, then run init on a new, empty folder and "
-            "import the file there. The export file itself is unchanged.")
+            "Check the folder is still connected and has room, then run the import again in this folder, or "
+            "run init on a new, empty folder and import the file there. The export file itself is unchanged.")
 
 
 def _fix_unpack_again():

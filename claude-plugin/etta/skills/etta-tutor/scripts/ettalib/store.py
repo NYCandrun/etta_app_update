@@ -10,6 +10,8 @@ Layout of an Etta home:
                                      import (a summary for reading; never replayed)
   .etta-sync/                        only in a folder linked to the shared learner record:
                                      its sync state, written by the sync modules alone
+  .etta-importing                    only while an import is replacing the folder's record
+                                     (see "An import in progress" below)
 
 How a change is saved (`commit`): the event is appended to history first, then
 the snapshot is replaced. Every event carries a patch, so the history alone can
@@ -39,6 +41,13 @@ inside `replay_origin(original_time)` every event `commit` writes carries
 "replayed_from" in its payload, marking work from another sitting replayed here.
 The sync state of a linked folder lives in .etta-sync/, which write_text refuses.
 
+An import in progress: an import that replaces a folder's record (transfer.import_zip)
+calls `begin_import` just before it removes the folder's own record, and `end_import`
+once its own event is saved. In between the file .etta-importing is in the folder, and
+`load` refuses the folder (E_IMPORT_UNFINISHED): an import whose process was killed
+partway has left part of a record, which must never open as if it were whole. Running
+the import again in the same folder starts it over and ends it.
+
 Files a call deletes are reported, like the files it writes, so that a tutor
 working on a copy of the folder can repeat the deletion: the functions that
 delete return the paths, and `commit` returns them under "removed".
@@ -56,6 +65,7 @@ record with `load`, change the state it was given in memory, and save it with
   the learner's files    save_quiz_record, write_text, remove_file, write_archive
   files copied in whole  write_raw, remove_raw (the shared record and the import
                          only; never a tutor's own command)
+  an import in progress  begin_import, end_import (the import only)
 
 Everything else reads. `probe` writes two test files and removes them again,
 and a save makes the lock file and removes it when it ends.
@@ -70,6 +80,9 @@ What a reviewer should hold this module to:
     onto an older snapshot if a later write failed.
   - A new home's marker is written last (`init_home`), so a folder only counts
     as an Etta home once its data is in place.
+  - A folder that holds .etta-importing is never loaded by a command
+    (`_refuse_unfinished_import`, the first thing `load` does). Only the import
+    itself loads it, to save the event that ends the import.
   - Each event takes the next seq: `commit` adds one to the state's before it
     saves (a new home's first event, "init", is seq 0). A command that finds
     that seq already in the newest history file is refused (E_BUSY) before it
@@ -95,7 +108,8 @@ Best read in this order: the layout above and `new_state`; then `commit`,
 saved); then `load` and the four steps it calls, with `_read_tail`,
 `_replayable` and `rebuild` (how a record is recovered); then `_save_lock` and
 `_take_lock` (one save at a time). The rest (finding a home, concept rows, the
-quiz in progress, the learner's files, the raw writer) can be read on its own.
+quiz in progress, the learner's files, the raw writer, the mark of an import in
+progress) can be read on its own.
 """
 
 import base64
@@ -134,10 +148,18 @@ LOCK_FILE = ".etta-lock"
 LOCK_WAIT_SECONDS = 2.0          # how long a save waits for another command's save to finish
 LOCK_RETRY_SECONDS = 0.02        # how often it looks again while it waits
 LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command that died
-# quiz_ids_on: how many days before the day it is recorded a quiz may have been opened.
-# An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one more day is allowed for
-# answers that were submitted and judged later.
+# The file an import keeps in the folder from just before it removes the folder's own record
+# until its own event is saved (begin_import, end_import). While it is there the folder holds
+# part of a record, and load refuses it. Like the lock file, it is never carried or exported.
+IMPORT_MARK_FILE = ".etta-importing"
+# quiz_ids_on: how many days before the day it is recorded a quiz's record file is looked
+# for by its name alone. An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one more
+# day is allowed for answers that were submitted and judged later. Answers judged later
+# still (submitted answers never expire) are found through the day's own history instead.
 QUIZ_LOOKBACK_DAYS = 3
+# The events that record a quiz, each of which writes its record file first
+# (quizzes/YYYY-MM/<quiz_id>.json) and names the quiz in its payload.
+RECORDING_EVENTS = ("quiz_record", "testout_failed")
 
 # The two settings that are words rather than numbers (numbers live in constants.py).
 QUIZ_STYLE_DEFAULT = "sheet"
@@ -509,14 +531,20 @@ def _seen(mistake):
 
 # --- loading and recovery -------------------------------------------------------
 
-def load(home):
+def load(home, finishing_import=False):
     """Read the learner's state, recovering from the best surviving copy if needed.
 
-    Four steps: see that the folder is an Etta home (writing a missing marker again when the
+    A folder in which an import began and did not end is refused first (E_IMPORT_UNFINISHED):
+    it holds part of a record. Only the import itself passes `finishing_import`, to load the
+    record it has just written and save the event that ends the import.
+
+    Then four steps: see that the folder is an Etta home (writing a missing marker again when the
     record survives); take the best copy of the state (_best_copy); fold in the history events
     that copy lacks (_events_after_snapshot); note on the state, in working keys that are never
     saved, what was recovered and what the next save has to make good (_note_recovery). The
     only file a load ever writes is a missing marker."""
+    if not finishing_import:
+        _refuse_unfinished_import(home)
     marker_path = os.path.join(home, constants.MARKER_FILE)
     restored = _restore_missing_marker(home, marker_path)
     _refuse_newer_schema(_read_json(marker_path))
@@ -541,6 +569,22 @@ def load(home):
         state["_marker_restored"] = True
     state["_base"] = copy.deepcopy(_without_transient(state))
     return state
+
+
+def _refuse_unfinished_import(home):
+    """E_IMPORT_UNFINISHED when an import into this folder began and did not end (its process
+    was killed, or a write failed partway). The folder then holds part of the record it had or
+    part of the imported one, and whatever of it opens would pass for the whole record."""
+    note = unfinished_import(home)
+    if note is None:
+        return
+    name = note.get("file")
+    what = "The import of %s" % name if isinstance(name, str) and name else "An import"
+    raise EttaError("E_IMPORT_UNFINISHED",
+                    "%s into this folder was cut short, so the folder holds only part of a record." % what,
+                    "Run the import again in this folder with the same export file (import <file> --apply): "
+                    "it starts over and finishes. Or run init on a new, empty folder and import the file "
+                    "there. Do not study in this folder until then. The export file itself is unchanged.")
 
 
 def _restore_missing_marker(home, marker_path):
@@ -1679,11 +1723,17 @@ def unseal(text):
                         "Discard it with `quiz discard` and write a fresh quiz.")
 
 
+def quiz_record_bytes(record):
+    """The bytes save_quiz_record writes for this record: for telling, before anything is
+    written, whether a file already in the folder holds the same record."""
+    return _pretty_json(record)
+
+
 def save_quiz_record(home, record):
     """Write quizzes/YYYY-MM/<quiz_id>.json. Returns the relative paths written."""
     rel = _quiz_record_path(record.get("quiz_id"))
     try:
-        _write_file(os.path.join(home, rel), _pretty_json(record))
+        _write_file(os.path.join(home, rel), quiz_record_bytes(record))
     except OSError as exc:
         raise _write_failed(exc)
     return [rel]
@@ -1697,9 +1747,21 @@ def quiz_ids_on(home, day):
     opened on `day` and on the QUIZ_LOOKBACK_DAYS before it are read, and each record's own
     "date", the day it was recorded, decides. A record without a date, or one that cannot be
     read, counts on the day in its id.
+
+    Answers that were handed in never expire, so a quiz may be recorded any number of days
+    after it was opened. One opened before the days read above is found through the history:
+    the day's own recording events name it (_recorded_in_history), and its record's "date"
+    decides in the same way.
     """
     wanted = day.isoformat()
+    first_read = (day - timedelta(days=QUIZ_LOOKBACK_DAYS)).strftime("q-%Y%m%d-")
     out = []
+    for quiz_id in sorted(_recorded_in_history(home, wanted)):
+        if quiz_id[:len(first_read)] >= first_read:
+            continue            # opened on one of the days read below
+        record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
+        if isinstance(record, dict) and record.get("date") == wanted:
+            out.append(quiz_id)
     for back in range(QUIZ_LOOKBACK_DAYS, -1, -1):
         opened = day - timedelta(days=back)
         stamp = opened.strftime("%Y%m%d")
@@ -1717,6 +1779,24 @@ def quiz_ids_on(home, day):
             if (recorded if isinstance(recorded, str) else opened.isoformat()) == wanted:
                 out.append(quiz_id)
     return out
+
+
+def _recorded_in_history(home, wanted):
+    """The ids of the quizzes that this home's own recording events (RECORDING_EVENTS) dated
+    `wanted` ("YYYY-MM-DD") name. An event is in the day file of its own date, or in a later
+    one when the learner's date moved back (_day_file), so the day files before that date are
+    not read: for today that is one small file."""
+    ids = set()
+    for path in _history_files(home):
+        name = os.path.basename(path)
+        if _DAY_FILE.match(name) and name[:len(wanted)] < wanted:
+            continue
+        for event in _events_in(path):
+            quiz_id = _as_dict(event.get("payload")).get("quiz_id")
+            if (event.get("date") == wanted and event.get("type") in RECORDING_EVENTS
+                    and isinstance(quiz_id, str) and _QUIZ_ID.match(quiz_id)):
+                ids.add(quiz_id)
+    return ids
 
 
 def load_quiz_record(home, quiz_id):
@@ -1890,6 +1970,36 @@ def _keep_one_leftover(tmp, fixed):
             open(fixed, "wb").close()
     except OSError:
         pass
+
+
+# --- an import in progress ----------------------------------------------------------------
+
+def begin_import(home, note):
+    """Mark the folder as holding an import in progress: write .etta-importing, with `note` in
+    it (a dict of plain values, such as the export's file name under "file", which the refusal
+    then names). The import calls this just before it removes the folder's own record, and
+    end_import once its own event is saved. Until then load refuses the folder."""
+    try:
+        _write_file(os.path.join(home, IMPORT_MARK_FILE),
+                    _pretty_json(dict(note, app="Etta", kind="import-in-progress")))
+    except OSError as exc:
+        raise _write_failed(exc)
+
+
+def unfinished_import(home):
+    """The note begin_import left in a folder whose import has not ended, or None when no
+    import is in progress there. A note that cannot be read gives an empty dict: the file
+    being there is what says the import did not end."""
+    path = os.path.join(home, IMPORT_MARK_FILE)
+    if not os.path.lexists(path):
+        return None
+    return _as_dict(_read_json(path))
+
+
+def end_import(home):
+    """Remove .etta-importing: the import's own event is saved, so the folder holds one whole
+    record again. E_WRITE_FAILED when the folder refuses, and load then still refuses it."""
+    _delete(home, IMPORT_MARK_FILE, None)
 
 
 def slug(text):
