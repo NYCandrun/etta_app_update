@@ -541,6 +541,70 @@ class FunctionPlotTests(unittest.TestCase):
             if command == "L":   # tan only ever rises, so no stroke may come back down the page
                 self.assertLessEqual(y1, y0, "a stroke joins two branches near x=%s" % x1)
 
+    def test_pole_on_one_side_only_is_a_break(self):
+        # exp(-1/x) shoots up to the left of 0 and is flat, near 0, to the right of it. With no
+        # sample on the pole, the last point of the left branch was joined to the first of the
+        # right one by a stroke down the whole frame.
+        for expr, domain, pole in (("exp(-1/x)", [-3, 4], 0), ("exp(-1/x)", [-1, 2.3], 0),
+                                   ("2^(-1/x)", [-3, 4], 0), ("exp(-1/(x-1))", [-3, 4.1], 1)):
+            with self.subTest(expr=expr, domain=domain):
+                self.assertFalse(any(x == pole for x in chart._sample_xs(domain)))
+                _, root = render({"domain": domain, "range": [0, 2], "funcs": [{"expr": expr}]})
+                steps = path_steps(curve_paths(root)[0].get("d"))
+                pole_x = 56 + chart.PLOT_W * (pole - domain[0]) / (domain[1] - domain[0])
+                self.assertGreaterEqual([c for c, _, _ in steps].count("M"), 2)
+                for (_, _, y0), (command, x1, y1) in zip(steps, steps[1:]):
+                    if command == "L" and pole_x < x1 < pole_x + 10:   # the flat start of the right branch
+                        self.assertLess(abs(y1 - y0), 5, "a stroke joins the two sides of the pole")
+
+    def test_a_curve_that_is_constant_up_to_rounding_is_drawn_as_that_constant(self):
+        # The automatic window used to be fitted to the rounding noise, a few parts in 10^16
+        # tall, and the noise was drawn across the whole frame.
+        for expr, domain, value in (("sin(x)^2+cos(x)^2", [-10, 10], 1), ("asin(x)+acos(x)", [-1, 1], math.pi / 2),
+                                    ("sqrt(x)^2-x", [-10, 10], 0), ("exp(ln(x))-x", [-10, 10], 0),
+                                    ("tan(atan(x))-x", [-10, 10], 0), ("(x+1)^2-x^2-2*x", [-10, 10], 1),
+                                    ("sin(2*x)-2*sin(x)*cos(x)", [-10, 10], 0),
+                                    ("cosh(x)^2-sinh(x)^2", [-3, 3], 1), ("100000+sqrt(x)^2-x", [0, 10], 100000)):
+            with self.subTest(expr=expr):
+                spec = chart.parse_spec({"domain": domain, "funcs": [{"expr": expr}]})
+                low, high = chart._auto_y_range(spec["funcs"], spec["domain"])
+                same = chart._auto_y_range(chart.parse_spec({"funcs": [{"expr": repr(float(value))}]})["funcs"],
+                                           [-1, 1])
+                self.assertAlmostEqual(low, same[0], places=6)
+                self.assertAlmostEqual(high, same[1], places=6)
+                _, root = render({"domain": domain, "funcs": [{"expr": expr}]})
+                ys = [y for _, _, y in path_steps(curve_paths(root)[0].get("d"))]
+                self.assertLess(max(ys) - min(ys), 0.011, "one level line")
+                self.assertEqual(chart.repeated_tick_labels(spec), [])
+                self.assertEqual(chart.drawn_faults(spec), ([], []))
+
+    def test_a_small_but_real_curve_keeps_its_own_window(self):
+        # Small numbers are not noise: these are smooth curves, whatever their size.
+        for expr, domain in (("1.6e-19*x", [-10, 10]), ("1e-15*sin(x)", [-10, 10]), ("6.67e-11*x", [0, 0.001]),
+                             ("1+1e-13*x", [-10, 10]), ("1e5+1e-9*x", [-10, 10]), ("x", [1e9, 1e9 + 1]),
+                             ("1e-15*sin(40*x)", [-10, 10]), ("1e-300*x^2", [-10, 10])):
+            with self.subTest(expr=expr):
+                spec = chart.parse_spec({"domain": domain, "funcs": [{"expr": expr}]})
+                low, high = chart._auto_y_range(spec["funcs"], spec["domain"])
+                ys = sorted(func(x) for func in [spec["funcs"][0]["fn"]] for x in chart._sample_xs(domain))
+                self.assertLess(high - low, 1.2 * (ys[-1] - ys[0]), "the window is fitted to the curve")
+                self.assertGreater(high - low, 0.9 * (ys[-1] - ys[0]))
+        # Steps and isolated values are not noise either, although they jump between samples.
+        for expr, domain in (("floor(x)", [-10, 10]), ("x-floor(x)", [-10, 0]), ("abs(x)/x", [-10, 10]),
+                             ("floor(x)+floor(-x)", [-10, 10]), ("round(100*sin(x))", [-10, 10])):
+            with self.subTest(expr=expr):
+                spec = chart.parse_spec({"domain": domain, "funcs": [{"expr": expr}]})
+                self.assertEqual(chart._auto_y_range(spec["funcs"], spec["domain"]),
+                                 self.window_fitted_to_the_samples(spec))
+
+    def window_fitted_to_the_samples(self, spec):
+        """The automatic window by the app's rule alone: the 2nd to 98th percentile, padded."""
+        ys = sorted(y for y in (spec["funcs"][0]["fn"](x) for x in chart._sample_xs(spec["domain"]))
+                    if math.isfinite(y))
+        low, high = chart._expand(ys[int(len(ys) * chart.TRIM_LOW)], ys[int(len(ys) * chart.TRIM_HIGH)])
+        pad = (high - low) * chart.AUTO_PAD
+        return (low - pad, high + pad)
+
     def test_samples_outside_the_domain_are_skipped(self):
         for expr in ("sqrt(x)", "ln(x)", "x^0.5"):
             with self.subTest(expr=expr):

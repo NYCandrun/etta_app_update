@@ -98,6 +98,9 @@ SAMPLES = 240               # points sampled per function
 Y_CLAMP_FACTOR = 4          # a sample more than 4 window-heights outside the window is a gap
 TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # auto y-range ignores the extreme 2% at each end
 AUTO_PAD = 0.05             # function plots: 5% air above and below
+NOISE_WINDOW = 1e-6         # see _rounding_noise (not in the app): a window this thin, against the numbers
+NOISE_NUDGE = 1e-9          # plotted, is tested for noise, by moving x this share of the domain's width
+NOISE_SAMPLES = 0.01        # and it is noise when more than this share of the samples jump at such a move
 DATA_PAD = 0.08             # data charts: 8%
 TICK_COUNT = 5
 EXPONENT_DECIMALS_MAX = 3   # most decimals of a tick label in exponent form (1.005e-5), to keep the margin small
@@ -836,9 +839,43 @@ def _auto_y_range(funcs, domain):
     ys.sort()
     low = ys[int(math.floor(len(ys) * TRIM_LOW))]
     high = ys[int(math.floor(len(ys) * TRIM_HIGH))]
+    if high > low and _rounding_noise(funcs, domain, low, high):
+        # The curve is one value: draw it as the level line it is, as a constant is drawn.
+        middle = ys[len(ys) // 2]
+        low = high = middle if abs(middle) > high - low else 0.0
     low, high = _expand(low, high)
     pad = (high - low) * AUTO_PAD
     return (low - pad, high + pad)
+
+
+def _rounding_noise(funcs, domain, low, high):
+    """True when the spread of the curves from `low` to `high` is rounding noise: what is
+    left of a constant such as sin(x)^2 + cos(x)^2, which a computer gives as 1 to within a
+    few parts in 10^16. A window fitted to that would show the noise as if it were the curve.
+
+    Two things must both hold. The spread is at most NOISE_WINDOW of the numbers plotted
+    (the larger of the x and the y values); most curves end here, at no cost. And the curve
+    is rough at the smallest scale: for more than NOISE_SAMPLES of its samples, moving x by
+    NOISE_NUDGE of the domain's width to either side moves y by more than a tenth of the
+    spread. A real curve, however small its numbers (1.6e-19 * x), does not move visibly at
+    such a step, and a jump (floor x) moves it to one side only.
+    """
+    spread = high - low
+    if spread > NOISE_WINDOW * max(abs(low), abs(high), abs(domain[0]), abs(domain[1])):
+        return False
+    nudge = (domain[1] - domain[0]) * NOISE_NUDGE
+    samples = rough = 0
+    for func in funcs:
+        fn = func["fn"]
+        for x in _sample_xs(domain):
+            y = fn(x)
+            if not math.isfinite(y):
+                continue
+            samples += 1
+            before, after = fn(x - nudge), fn(x + nudge)
+            if min(abs(before - y), abs(after - y)) > spread * 0.1:   # false when either has no value
+                rough += 1
+    return rough > samples * NOISE_SAMPLES
 
 
 def _find_break(fn, left, right, limit):
@@ -870,7 +907,14 @@ def _find_break(fn, left, right, limit):
         ym = fn(xm)
         if not math.isfinite(ym):   # landed exactly on the pole
             return (x0, y0), (x1, y1)
-        if abs(ym - y0) >= abs(y1 - ym):   # keep the half with the bigger step
+        left_step, right_step = abs(ym - y0), abs(y1 - ym)
+        if left_step == right_step and not min(y0, y1) <= ym <= max(y0, y1):
+            # Beside a pole on one side only (exp(-1/x) at 0), ym dwarfs both ends and the two
+            # steps round to the same number. The bigger one leads to the end further from ym.
+            keep_left = (y0 < y1) == (ym > y0)
+        else:
+            keep_left = left_step >= right_step
+        if keep_left:   # keep the half with the bigger step
             x1, y1 = xm, ym
         else:
             x0, y0 = xm, ym
