@@ -168,9 +168,10 @@ def _bare(text):
 
 def _strip_repeated_prefix(text, prefix):
     """`text` without every leading copy of `prefix` ("x=x=4" is "4")."""
-    while text.startswith(prefix):
-        text = text[len(prefix):]
-    return text
+    start = 0
+    while text.startswith(prefix, start):       # by position: no copy of the text per prefix
+        start += len(prefix)
+    return text[start:]
 
 
 class _Number(float):

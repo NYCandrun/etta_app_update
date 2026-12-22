@@ -82,6 +82,7 @@ MATH_TOLERANCE = 1e-9
 TOLERANCE_MAX = 0.05        # largest relative tolerance a numeric blank may ask for
 ERROR_PATTERN_MAX_CHARS = 120
 ANSWER_MAX_CHARS = 4000
+TUTOR_FILE_MAX_BYTES = 512000       # a file the tutor writes for a command (--file and the like) is refused above this (512 KB)
 
 # --- quizzes -----------------------------------------------------------------
 MIN_QUESTIONS = 3           # hard floor (app's quiz_schema.rs)

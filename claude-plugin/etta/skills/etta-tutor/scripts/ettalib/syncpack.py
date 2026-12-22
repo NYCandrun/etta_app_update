@@ -372,20 +372,31 @@ def compress(data, codec):
 
 
 def _decompress(data, codec, key, pid):
-    """The bytes of a compressed stream. Bytes that do not decompress raise Damaged for the part
-    `key`; an xz stream on a Python without lzma raises E_SYNC_NEEDS_LZMA. Any codec but XZ is
-    read as zlib: unpack_part has already checked that the codec is one of the two."""
+    """The bytes of a compressed stream, never more than C.IMPORT_TOTAL_MAX_BYTES of them.
+    Bytes that do not decompress, a stream that stops early and one that unpacks to more than
+    that raise Damaged for the part `key`; an xz stream on a Python without lzma raises
+    E_SYNC_NEEDS_LZMA. Any codec but XZ is read as zlib: unpack_part has already checked that
+    the codec is one of the two."""
+    limit = C.IMPORT_TOTAL_MAX_BYTES
     if codec == XZ:
         if lzma is None:
             raise needs_lzma(key)
-        try:
-            return lzma.decompress(data, format=lzma.FORMAT_XZ)
-        except (lzma.LZMAError, EOFError, ValueError) as exc:
-            raise Damaged(key, "its stream does not decompress (%s)" % exc, pid)
+        unpacker = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+        errors = (lzma.LZMAError, EOFError, ValueError)
+    else:
+        unpacker = zlib.decompressobj()
+        errors = (zlib.error, ValueError)
     try:
-        return zlib.decompress(data)
-    except (zlib.error, ValueError) as exc:
+        out = unpacker.decompress(data, limit + 1)
+    except errors as exc:
         raise Damaged(key, "its stream does not decompress (%s)" % exc, pid)
+    if len(out) > limit:
+        raise Damaged(key, "its stream unpacks to more than %d bytes" % limit, pid)
+    # The one-call forms refuse a stream that stops early; an unpacker object returns what
+    # it could read, so that is asked of it here.
+    if not unpacker.eof:
+        raise Damaged(key, "its stream does not decompress (it stops before its end)", pid)
+    return out
 
 
 # --- packing a part into a stream ----------------------------------------------------------------

@@ -804,6 +804,14 @@ class Errors(CliCase):
         self.fails("E_BAD_FILE", "note", "--file", self.write("list.json", ["a", "b"]))
         deep = self.write("deep.json", "[" * 50000 + "]" * 50000)
         self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", deep)
+        # C403: one size limit at every --file door; a file at the limit is read as before.
+        huge = self.write("huge.json", '{"text": "%s"}' % ("a" * C.TUTOR_FILE_MAX_BYTES))
+        reply = self.fails("E_BAD_FILE", "note", "--file", huge)
+        self.assertIn("larger than 512 KB", reply["message"])
+        self.assertNotIn("aaaa", json.dumps(reply))
+        text = '{"text": "kept"}'
+        full = self.write("full.json", text + " " * (C.TUTOR_FILE_MAX_BYTES - len(text)))
+        self.assertIs(self.etta("note", "--file", full)["ok"], True)
 
     def test_quiz_errors_tell_the_tutor_what_to_fix(self):
         self.placed()

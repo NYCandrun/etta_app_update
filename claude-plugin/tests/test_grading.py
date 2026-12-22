@@ -103,6 +103,10 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(mathq.evaluate("x=4"), 4.0)
         self.assertEqual(mathq.evaluate("x = 4"), 4.0)
         self.assertEqual(mathq.evaluate("x=x=4"), 4.0)
+        # C403: every leading copy goes in one pass, however many there are.
+        self.assertEqual(mathq._strip_repeated_prefix("x=" * 200000 + "4", "x="), "4")
+        self.assertEqual(mathq._strip_repeated_prefix("x=", "x="), "")
+        self.assertEqual(mathq._strip_repeated_prefix("4x=", "x="), "4x=")
         self.assertEqual(mathq.evaluate(" $ 1 / 2 $ "), 0.5)
         self.assertEqual(mathq.evaluate("1,000"), 1000.0)
         self.assertEqual(mathq.evaluate("5."), 5.0)

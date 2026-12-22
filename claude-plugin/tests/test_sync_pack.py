@@ -716,6 +716,22 @@ class Unpacking(TempFolder):
         entry, docs = self.crafted(b"no index line at all")
         self.damaged(docs, entry, "core", "no index")
 
+    def test_a_stream_that_unpacks_to_too_much_or_stops_early_is_caught(self):
+        """C167: no more than the limit is ever unpacked, and a stream cut short is still
+        refused (an unpacker object, unlike the one-call form, returns what it could read)."""
+        for codec, pack in (("xz", lzma.compress), ("zlib", zlib.compress)):
+            packed = pack(b"a" * 5000)
+            self.assertEqual(syncpack._decompress(packed, codec, "core", "p"), b"a" * 5000)
+            with mock.patch.object(syncpack.C, "IMPORT_TOTAL_MAX_BYTES", 4999):
+                with self.assertRaises(syncpack.Damaged) as caught:
+                    syncpack._decompress(packed, codec, "core", "p")
+            self.assertIn("more than 4999 bytes", caught.exception.message)
+            with mock.patch.object(syncpack.C, "IMPORT_TOTAL_MAX_BYTES", 5000):
+                self.assertEqual(len(syncpack._decompress(packed, codec, "core", "p")), 5000)
+            with self.assertRaises(syncpack.Damaged) as caught:
+                syncpack._decompress(packed[:-6], codec, "core", "p")
+            self.assertIn("does not decompress", caught.exception.message)
+
     def test_an_unknown_codec_is_caught(self):
         self.damaged(self.with_doc(1, codec="brotli"), contains="unknown codec")
 

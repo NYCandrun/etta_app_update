@@ -72,6 +72,7 @@ NEXT_STEPS_MAX = 3          # next steps a result may carry
 HEADLINE_MAX_CHARS = 160    # the submission journal's headline (the first strength)
 LINE_MAX_CHARS = 400        # one strength or improvement
 SUMMARY_MAX_CHARS = 2000
+SCORE_SHOWN_MAX_CHARS = 24       # a score longer than this is named by its length in a refusal
 FILE_NAME_MAX_CHARS = 120
 # Limits of one stored mistake (state.json schema; the pattern is capped by grading.sanitize_pattern).
 MISTAKE_Q_MAX_CHARS = 300
@@ -576,11 +577,16 @@ def _checked_result(cur, result):
 def _checked_score(score, problems):
     """The score as a whole number of points out of 100, rounded half up (0 when it is not
     a usable number, which is added to `problems`)."""
-    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
+    if isinstance(score, bool) or not isinstance(score, (int, float)) \
+            or (isinstance(score, float) and not math.isfinite(score)):
         problems.append("score must be a number from 0 to 100")
         score = 0
     elif not 0 <= score <= 100:
-        problems.append("score %r is outside 0 to 100" % (score,))
+        # A whole number of a thousand digits is a number too, and no float can hold it:
+        # it is named by its length, and nothing is rounded from it (C127).
+        shown = repr(score) if len(repr(score)) <= SCORE_SHOWN_MAX_CHARS else "of %d digits" % len(str(abs(score)))
+        problems.append("score %s is outside 0 to 100" % shown)
+        score = 0
     elif 0 < score < 1:
         # The older app mixed up 0-1 and 0-100 scores; refuse the ambiguous case.
         problems.append("score %r looks like a fraction; give points out of 100 (82, not 0.82)" % (score,))
