@@ -25,6 +25,20 @@ JavaScript does, and the chart renderer draws a gap there.
 
 This parser is deliberately separate from `mathq` (answer checking), which has
 the opposite unary-minus rule.
+
+What this module must never do: pass text to eval or exec, look a name up anywhere but
+in FUNCS and CONSTS, or return a compiled function that can raise.
+
+Invariants a reviewer should hold it to:
+  - every character of the source is skipped as white space, becomes part of exactly one
+    token, or is refused (_tokenize);
+  - the parser recurses only where a bracket opens, and counts the brackets (DEPTH_MAX);
+  - where Python would raise or differ from JavaScript, the JavaScript result is given
+    (_div, _pow, _round and the wrapped functions in FUNCS).
+
+Reading order: the arithmetic helpers and FUNCS; _tokenize with _number_end and
+_name_end; _insert_implicit_mul; _Parser from parse_add down to parse_postfix, one
+method per line of the grammar above; then compile, the only public function.
 """
 
 import math
@@ -57,11 +71,13 @@ def _or_nan(fn, overflow=INF):
 
 
 def _log(fn):
+    """Wrap a logarithm as JavaScript has it: the log of 0 is -infinity, of a negative number NaN."""
     safe = _or_nan(fn)
     return lambda v: -INF if v == 0 else safe(v)
 
 
 def _sinh(v):
+    """sinh, with an overflow giving infinity of the argument's sign."""
     try:
         return math.sinh(v)
     except OverflowError:
@@ -69,10 +85,12 @@ def _sinh(v):
 
 
 def _floor(v):
+    """Math.floor as a float; NaN and the infinities are returned as they are."""
     return float(math.floor(v)) if math.isfinite(v) else v
 
 
 def _ceil(v):
+    """Math.ceil as a float; NaN and the infinities are returned as they are."""
     return float(math.ceil(v)) if math.isfinite(v) else v
 
 
@@ -85,6 +103,8 @@ def _round(v):
 
 
 def _div(a, b):
+    """Division as JavaScript has it: a nonzero number over zero is infinite, with the sign the
+    two signs give; 0/0 and NaN/0 are NaN."""
     try:
         return a / b
     except ZeroDivisionError:
@@ -94,6 +114,7 @@ def _div(a, b):
 
 
 def _pow(base, exponent):
+    """Power as JavaScript has it. Never raises: see the comments for each case that differs from math.pow."""
     # JavaScript gives NaN where C (and so math.pow) gives 1: 1^inf, 1^NaN.
     if exponent != exponent or (abs(base) == 1 and math.isinf(exponent)):
         return NAN
@@ -157,41 +178,18 @@ def _tokenize(src):
 
         nxt = src[i + 1] if i + 1 < n else ""
         if c in _DIGITS or (c == "." and nxt != "" and nxt in _DIGITS):
-            start = i
-            seen_dot = False
-            while i < n:
-                d = src[i]
-                if d in _DIGITS:
-                    i += 1
-                elif d == "." and not seen_dot:
-                    seen_dot = True
-                    i += 1
-                else:
-                    break
-            # Optional exponent (1e3, 1.5e-3). With no digits after the "e",
-            # the "e" is left alone and read next as the constant e.
-            if i < n and src[i] in "eE":
-                j = i + 1
-                if j < n and src[j] in "+-":
-                    j += 1
-                if j < n and src[j] in _DIGITS:
-                    while j < n and src[j] in _DIGITS:
-                        j += 1
-                    i = j
-            value = float(src[start:i])
+            end = _number_end(src, i)
+            value = float(src[i:end])
             if not math.isfinite(value):
-                raise ValueError("number is too large: %s" % _short(src[start:i]))
+                raise ValueError("number is too large: %s" % _short(src[i:end]))
             tokens.append(("num", value))
+            i = end
             continue
 
         if c in _LETTERS:
-            # A run of letters and digits is ONE name ("log10", "xy"); it is
-            # never split into x*y.
-            start = i
-            i += 1
-            while i < n and (src[i] in _LETTERS or src[i] in _DIGITS):
-                i += 1
-            tokens.append(("ident", src[start:i]))
+            end = _name_end(src, i)
+            tokens.append(("ident", src[i:end]))
+            i = end
             continue
 
         if c == "(":
@@ -204,6 +202,44 @@ def _tokenize(src):
             raise ValueError("character not allowed in an expression: %r" % c)
         i += 1
     return tokens
+
+
+def _number_end(src, start):
+    """The index just past the number that starts at `start`: digits with at most one
+    decimal point, then an optional exponent (1e3, 1.5e-3)."""
+    i = start
+    n = len(src)
+    seen_dot = False
+    while i < n:
+        d = src[i]
+        if d in _DIGITS:
+            i += 1
+        elif d == "." and not seen_dot:
+            seen_dot = True
+            i += 1
+        else:
+            break
+    # Optional exponent. With no digits after the "e", the "e" is left alone
+    # and read next as the constant e.
+    if i < n and src[i] in "eE":
+        j = i + 1
+        if j < n and src[j] in "+-":
+            j += 1
+        if j < n and src[j] in _DIGITS:
+            while j < n and src[j] in _DIGITS:
+                j += 1
+            i = j
+    return i
+
+
+def _name_end(src, start):
+    """The index just past the name that starts at `start`. A run of letters and
+    digits is ONE name ("log10", "xy"); it is never split into x*y."""
+    i = start + 1
+    n = len(src)
+    while i < n and (src[i] in _LETTERS or src[i] in _DIGITS):
+        i += 1
+    return i
 
 
 def _insert_implicit_mul(tokens):
@@ -227,6 +263,7 @@ def _insert_implicit_mul(tokens):
 # is the compiled expression.
 
 def _binary(op, left, right):
+    """A function of x that applies `op` to the values of `left` and `right` at x."""
     return lambda x: op(left(x), right(x))
 
 
@@ -243,6 +280,7 @@ def _mul(a, b):
 
 
 def _negate(operand):
+    """A function of x that gives minus the value of `operand` at x."""
     return lambda x: -operand(x)
 
 
@@ -260,20 +298,24 @@ class _Parser:
         self.depth = 0   # brackets currently open
 
     def peek(self):
+        """The next token without taking it (_END after the last one)."""
         return self.tokens[self.pos] if self.pos < len(self.tokens) else _END
 
     def take(self):
+        """The next token, moving past it."""
         token = self.peek()
         self.pos += 1
         return token
 
     def parse(self):
+        """The whole expression as a function of x; ValueError when tokens are left over."""
         fn = self.parse_add()
         if self.pos != len(self.tokens):
             raise ValueError("unexpected %r" % (self.peek()[1],))
         return fn
 
     def parse_add(self):
+        """add := mul (("+" | "-") mul)*, grouped from the left."""
         left = self.parse_mul()
         while self.peek() in (("op", "+"), ("op", "-")):
             op = _add if self.take()[1] == "+" else _sub
@@ -281,6 +323,7 @@ class _Parser:
         return left
 
     def parse_mul(self):
+        """mul := unary (("*" | "/") unary)*, grouped from the left."""
         left = self.parse_unary()
         while self.peek() in (("op", "*"), ("op", "/")):
             op = _mul if self.take()[1] == "*" else _div
@@ -296,12 +339,14 @@ class _Parser:
         return negative
 
     def parse_unary(self):
+        """unary := ("-" | "+")* power."""
         # The sign applies to the whole power, so -x^2 is -(x^2).
         negative = self.take_signs()
         fn = self.parse_power()
         return _negate(fn) if negative else fn
 
     def parse_power(self):
+        """power := postfix ("^" unary)*, grouped from the right and read with a loop."""
         # The base has no leading sign, so -3^2 is -(3^2) while (-3)^2 is 9.
         # Each exponent is a unary, so 2^-3 works, and the chain groups to the
         # right: 2^3^2 is 2^(3^2), 2^-3^2 is 2^(-(3^2)).
@@ -317,6 +362,7 @@ class _Parser:
         return fn
 
     def parse_postfix(self):
+        """A number, x, a constant, a function call or a bracketed expression; ValueError for anything else."""
         kind, value = self.take()
         if kind == "num":
             return lambda x: value

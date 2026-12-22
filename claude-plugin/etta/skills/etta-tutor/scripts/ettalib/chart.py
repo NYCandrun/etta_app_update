@@ -27,6 +27,25 @@ shape (scatter) or hatch angle (bars).
 
 The constants below belong to the chart renderer only, so they live here rather
 than in constants.py.
+
+What this module must never do: run anything a spec holds (an expression goes through
+plotexpr's own parser, and nothing else in a spec is code), put text from a spec into
+the SVG unescaped, raise anything but EttaError for a spec it is given, or write anywhere
+but charts/ in the learner's folder.
+
+Invariants a reviewer should hold it to:
+  - the size of a spec is measured before anything else reads it (check, _json_size);
+  - every part of a spec that is dropped, skipped or replaced by a default is named in
+    `problems`, and a quiz figure is refused when there is any (parse_spec, strict=True);
+  - every attribute and every text of the SVG is written by _attrs, _el or _wrap, which
+    escape;
+  - the picture and its value table are made from the same parsed spec.
+
+Reading order: the sections are numbered in the order to read them. 1 validates a spec
+(check, then _parse_function and _parse_data); 1b turns LaTeX in labels into plain text;
+2 to 4 are the numbers, the sampling of a curve and the SVG building blocks that 5 (the
+three chart bodies) and 6 (render_svg) draw with; 7 is the value table; 8 writes a chart
+into the learner's folder (make, figure).
 """
 
 import hashlib
@@ -191,6 +210,7 @@ SERIES_KEYS = ("label", "points")
 
 
 def _unknown_keys(obj, known, where, problems):
+    """Add a problem that names the keys of `obj` not in `known` (sorted, the first five spelled out)."""
     unknown = sorted(str(key) for key in obj if key not in known)
     if unknown:
         problems.append("%s: unknown key%s %s ignored (known keys: %s)"
@@ -201,6 +221,7 @@ def _unknown_keys(obj, known, where, problems):
 
 
 def _bad_chart(problems):
+    """The E_BAD_CHART error for a spec that cannot be drawn as written, listing `problems`."""
     reason = "; ".join(problems) if problems else "it is not a chart spec"
     return EttaError("E_BAD_CHART", "The chart spec cannot be drawn as written: " + reason + ".", FIX)
 
@@ -232,13 +253,10 @@ def _json_size(obj, limit=BODY_MAX_BYTES):
         elif isinstance(item, dict):
             total += 2 + 2 * len(item) - (1 if item else 0)      # braces; a colon per entry, commas between
             if total <= limit:
-                for key, value in item.items():
-                    if not isinstance(key, (str, int, float, bool)) and key is not None:
-                        return None
-                    if not isinstance(key, str):
-                        total += 2      # JSON quotes a number, true or null used as a key
-                    pending.append(key)
-                    pending.append(value)
+                quotes = _queue_entries(item, pending)
+                if quotes is None:
+                    return None
+                total += quotes
         elif isinstance(item, (list, tuple)):
             total += 1 + max(1, len(item))                       # brackets and commas
             if total <= limit:
@@ -246,6 +264,23 @@ def _json_size(obj, limit=BODY_MAX_BYTES):
         else:
             return None
     return total if total <= limit else limit + 1
+
+
+def _queue_entries(entries, pending):
+    """Put every key and value of a dict on `pending`, for _json_size to count.
+
+    Returns the bytes the keys take beyond their own text (JSON quotes a number, true or
+    null used as a key, which adds two), or None when a key is not JSON data at all.
+    """
+    quotes = 0
+    for key, value in entries.items():
+        if not isinstance(key, (str, int, float, bool)) and key is not None:
+            return None
+        if not isinstance(key, str):
+            quotes += 2
+        pending.append(key)
+        pending.append(value)
+    return quotes
 
 
 def _int_width(value):
@@ -286,6 +321,12 @@ def _text(value, simplified):
 
 
 def _parse_function(obj, problems, simplified):
+    """The function-plot part of a spec, or None when no function in it can be drawn.
+
+    Returns {"type": "function", "domain", "funcs"} and "range" when a usable one was given.
+    A function that cannot be compiled is dropped; a domain that cannot be used is replaced by
+    DEFAULT_DOMAIN and a range that cannot be used by the automatic fit. Each adds a problem.
+    """
     raw = obj["funcs"]
     if not isinstance(raw, list) or not raw:
         problems.append('"funcs" must be a non-empty list of {"expr": "..."}')
@@ -338,6 +379,12 @@ def _parse_points(raw):
 
 
 def _parse_data(obj, problems, simplified):
+    """The data-chart part of a spec, or None when its kind is unknown or no series has a point.
+
+    Returns {"type": "data", "kind", "data"} and "categories" when at least one is named. A
+    series without a usable point is dropped and a point that cannot be used is skipped, each
+    with a problem. A bar chart without categories is also checked by _check_bar_order.
+    """
     kind = obj.get("kind")
     if not isinstance(kind, str) or kind not in CHART_KINDS:
         problems.append('"kind" must be "line", "scatter" or "bar"')
@@ -498,6 +545,7 @@ class _Latex:
         self.out = []
 
     def read(self):
+        """The plain text of the whole source."""
         while self.i < len(self.src):
             c = self.src[self.i]
             self.i += 1
@@ -512,6 +560,7 @@ class _Latex:
         return "".join(self.out)
 
     def peek(self):
+        """The next character without taking it ("" at the end)."""
         return self.src[self.i] if self.i < len(self.src) else ""
 
     def command_name(self):
@@ -524,15 +573,17 @@ class _Latex:
         return self.src[start:self.i]
 
     def command(self, name):
+        """Write what the command called `name` stands for, reading any arguments it takes.
+
+        The branches are tried in the order written, which is the order of precedence between the
+        tables above. An unknown command that wraps a {group} keeps the group; any other unknown
+        command is written as its name.
+        """
         out = self.out
         if name in _ORDINARY:
             out.append(_ORDINARY[name])
-            if self.in_math:   # "\Delta t" is Δt
-                j = self.i
-                while j < len(self.src) and self.src[j] == " ":
-                    j += 1
-                if j > self.i and j < len(self.src) and self.src[j].isascii() and self.src[j].isalnum():
-                    self.i = j
+            if self.in_math:
+                self._close_up()
         elif name in _OPERATORS:
             out.append(_OPERATORS[name])
         elif name in _SPACES:
@@ -550,12 +601,7 @@ class _Latex:
             top, bottom = self.argument(), self.argument()
             out.append("%s/%s" % (_grouped(top), _grouped(bottom)))
         elif name == "sqrt":
-            root = ""
-            if self.peek() == "[" and "]" in self.src[self.i:]:
-                close = self.src.index("]", self.i)
-                root, self.i = self.src[self.i + 1:close].strip(), close + 1
-            inside = self.argument()
-            out.append({"3": "∛", "4": "∜"}.get(root, "√") + (inside if len(inside) <= 1 else _grouped(inside)))
+            out.append(self._root())
         elif name in _TEXT_WRAPPERS:
             out.append(self.argument(in_math=False))
         elif name in _MATH_WRAPPERS:
@@ -571,6 +617,25 @@ class _Latex:
             out.append(self.argument())   # an unknown wrapper: keep what it wraps
         else:
             out.append(name)   # any other command is read as its name
+
+    def _close_up(self):
+        """After a symbol in math, skip the spaces before an ASCII letter or digit, so that
+        "\\Delta t" is Δt. Spaces before anything else are kept as written."""
+        j = self.i
+        while j < len(self.src) and self.src[j] == " ":
+            j += 1
+        if j > self.i and j < len(self.src) and self.src[j].isascii() and self.src[j].isalnum():
+            self.i = j
+
+    def _root(self):
+        """What \\sqrt stands for: a root sign and what is under it. \\sqrt[3] and \\sqrt[4] are
+        the cube and fourth root; any other [n] is drawn as a plain square root."""
+        root = ""
+        if self.peek() == "[" and "]" in self.src[self.i:]:
+            close = self.src.index("]", self.i)
+            root, self.i = self.src[self.i + 1:close].strip(), close + 1
+        inside = self.argument()
+        return {"3": "∛", "4": "∜"}.get(root, "√") + (inside if len(inside) <= 1 else _grouped(inside))
 
     def argument(self, in_math=None):
         """Plain text of one argument: a {group}, a command, or one character."""
@@ -731,10 +796,12 @@ class _Scale:
         self.width = width   # narrower than PLOT_W when a legend sits beside the plot
 
     def x(self, value):
+        """The pixel x of a data value."""
         x0, x1 = self.xdom
         return MARGIN_LEFT + (value - x0) / (x1 - x0) * self.width
 
     def y(self, value):
+        """The pixel y of a data value."""
         # SVG y grows downward, so flip.
         y0, y1 = self.ydom
         return MARGIN_TOP + (1 - (value - y0) / (y1 - y0)) * PLOT_H
@@ -745,6 +812,7 @@ class _Scale:
 # =============================================================================
 
 def _sample_xs(domain):
+    """The SAMPLES + 1 evenly spaced x values across the domain, both ends included."""
     x0, x1 = domain
     return [x0 + (x1 - x0) * i / SAMPLES for i in range(SAMPLES + 1)]
 
@@ -809,9 +877,11 @@ def _curve_path(fn, domain, scale, window):
     highest = y_high + span * Y_CLAMP_FACTOR
 
     def far_outside(sample):
+        """True for a sample more than Y_CLAMP_FACTOR window-heights above or below the window."""
         return not lowest <= sample[1] <= highest
 
     def step(command, sample):
+        """One step of the path, "M" (move) or "L" (line), to a sample."""
         # Far-outside values are pinned to the edge of the allowed band, which
         # is well off screen; this keeps the numbers in the file small.
         x, y = sample
@@ -845,6 +915,7 @@ _NOT_XML = re.compile("[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]")
 
 
 def _clean(text):
+    """`text` as a string, without the characters XML cannot carry."""
     return _NOT_XML.sub("", str(text))
 
 
@@ -873,6 +944,8 @@ def _fit(text, width, size=11):
 # below and is escaped there, so nothing that came from a spec can add markup.
 
 def _attrs(attrs):
+    """An element's attributes as text. None and "" are left out; a float is written with at
+    most two decimals."""
     rendered = []
     for key, value in attrs.items():
         if value is None or value == "":
@@ -908,10 +981,12 @@ def _shape(i):
 
 
 def _hatch_id(i):
+    """The id of the striped fill of bar series number `i`."""
     return "hatch-%d" % i
 
 
 def _label(x, y, text, size=11, anchor="middle", fill=INK_MUTED, **extra):
+    """One SVG text element at (x, y): small, muted and centered unless told otherwise."""
     attrs = {"x": float(x), "y": float(y), "fill": fill, "font-size": size, "text-anchor": anchor}
     attrs.update(extra)
     return _el("text", attrs, text)
@@ -958,6 +1033,8 @@ def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None):
 
 
 def _note_repeated(axis, labels, repeated):
+    """Add (axis, label) to `repeated`, when it is a list, for the first label that two
+    neighboring ticks share."""
     if repeated is not None:
         same = [text for text, following in zip(labels, labels[1:]) if text == following]
         if same:
@@ -995,6 +1072,7 @@ def _marker(shape, cx, cy, r, color):
 
 
 def _line_style(i):
+    """The stroke attributes of series number `i`: its color and its dash pattern."""
     return {"fill": "none", "stroke": _color(i), "stroke-width": 2, "stroke-dasharray": _dash(i),
             "stroke-linejoin": "round", "stroke-linecap": "round"}
 
@@ -1061,6 +1139,7 @@ def _legend(labels, kind, scale):
 # =============================================================================
 
 def _function_body(spec, window, repeated=None):
+    """The plot of a function spec: the axes, the curves clipped to the frame, and the legend."""
     legend = _legend_labels(spec["funcs"], "f%d(x)")
     scale = _Scale(spec["domain"], window, _plot_width(legend))
     out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
@@ -1078,6 +1157,8 @@ def _function_body(spec, window, repeated=None):
 
 
 def _line_or_scatter_body(spec, repeated=None):
+    """The plot of a line or scatter chart: axes fitted to the data with DATA_PAD of air above
+    and below, each series as a path or as marks, and the legend."""
     legend = _legend_labels(spec["data"], "series %d")
     xs = [x for series in spec["data"] for x, _ in series["points"]]
     ys = [y for series in spec["data"] for _, y in series["points"]]
@@ -1099,6 +1180,7 @@ def _line_or_scatter_body(spec, repeated=None):
 
 
 def _bar_group_count(spec):
+    """How many groups of bars the chart has: the longest series, or the categories when there are more."""
     return max([len(series["points"]) for series in spec["data"]] + [len(spec.get("categories", []))])
 
 
@@ -1116,6 +1198,8 @@ def _bar_group_label(spec, group):
 
 
 def _bar_body(spec, repeated=None):
+    """The plot of a bar chart: a y-axis that always includes zero, striped bars side by side in
+    groups, a name under each group, and the legend."""
     # Bars are placed by position (first point, second point, ...), not by x value.
     legend = _legend_labels(spec["data"], "series %d")
     ys = [y for series in spec["data"] for _, y in series["points"]]
@@ -1155,6 +1239,7 @@ def _bar_body(spec, repeated=None):
 # =============================================================================
 
 def _range_text(low, high):
+    """A range as the description words it: "[low, high]"."""
     return "[%s, %s]" % (_fmt(low), _fmt(high))
 
 
@@ -1171,6 +1256,8 @@ def _function_alt(spec, window):
 
 
 def _data_alt(spec):
+    """The description of a data chart for screen readers: its kind, the axis names, and each
+    series with its number of points."""
     kind_word = {"bar": "Bar", "scatter": "Scatter", "line": "Line"}[spec["kind"]]
     series = ", ".join("%s (%d points)" % (s.get("label") or "series %d" % (i + 1), len(s["points"]))
                        for i, s in enumerate(spec["data"]))
@@ -1241,6 +1328,8 @@ def _pick(count, rows):
 
 
 def _markdown_table(header, lines, total=None):
+    """A markdown table. When `total` is larger than the number of rows given, a last line says
+    how many of them are shown."""
     out = ["| " + " | ".join(header) + " |", "|" + " --- |" * len(header)]
     out += ["| " + " | ".join(line) + " |" for line in lines]
     if total is not None and total > len(lines):
@@ -1250,6 +1339,7 @@ def _markdown_table(header, lines, total=None):
 
 
 def _function_table(spec, rows, hide_expressions):
+    """The value table of a function plot: at most `rows` round x values, and each function's value there."""
     low, high = spec["domain"]
     # Round x values (-4, -2, 0, 2, 4) read better than evenly cut ones (-3.33).
     xs = []
@@ -1270,6 +1360,8 @@ def _function_table(spec, rows, hide_expressions):
 
 
 def _data_table(spec, rows):
+    """The value table of a data chart: a row per group of bars, or per distinct x of a line or
+    scatter chart; at most `rows` of them, spread evenly from the first to the last."""
     series_names = [_md(s.get("label") or "series %d" % (i + 1)) for i, s in enumerate(spec["data"])]
     if spec["kind"] == "bar":
         groups = _bar_group_count(spec)
@@ -1358,6 +1450,8 @@ _STEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
 def _checked_stem(stem):
+    """`stem` without a trailing .svg. E_BAD_PATH unless it starts with a letter or digit, holds
+    only letters, digits, "-", "_" and ".", has no "..", and is at most STEM_MAX_CHARS long."""
     if isinstance(stem, str) and stem.lower().endswith(".svg"):
         stem = stem[:-4]
     if not isinstance(stem, str) or not _STEM.match(stem) or ".." in stem or len(stem) > STEM_MAX_CHARS:

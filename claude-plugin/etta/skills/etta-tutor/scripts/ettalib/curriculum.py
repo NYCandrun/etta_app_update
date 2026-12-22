@@ -21,6 +21,26 @@ also lists the subjects it builds on (`domain_prereqs`).
 
 `build_index` and `check` are plain functions so the build tool and
 `Curriculum.validate()` apply exactly the same rules.
+
+What this module must never do: change the data it has read, write a file, or know
+anything about a learner. It answers questions about the course and nothing else.
+
+Invariants a reviewer should hold it to:
+  - the order of the concepts in index.json is the order of the course, and every method
+    that returns several ids returns them in that order;
+  - `check` lists its problems in a fixed order (each subject with its modules and
+    concepts as given, then the prerequisite graph, then the projects, then the index),
+    because the build tool prints them and tests compare them;
+  - a public method returns a copy, never a list or record the curriculum itself holds;
+  - the methods under "lookups that need only the index" open no domain file (one
+    exception: `resolve`, when nothing matches, searches for the closest titles);
+  - a data file that cannot be read, or is not built as expected, ends in
+    E_CURRICULUM_DATA when it is loaded (__init__, _domain_file, _read).
+
+Reading order: build_index, then check and the functions that check one part each (the
+rules the data must meet); the text-matching functions; then the Curriculum class from
+__init__ through the lookups that need only the index, those that open a domain file,
+and its internals; `default` at the end is how the engine gets the shipped curriculum.
 """
 
 import copy
@@ -91,11 +111,14 @@ def build_index(domain_files):
 
 
 def check(index, domain_files):
-    """Every problem in the curriculum data, as plain sentences (empty list = sound)."""
+    """Every problem in the curriculum data, as plain sentences (empty list = sound).
+
+    The problems come in a fixed order: each subject with its modules and concepts, in
+    the order given; then the prerequisite graph; then the projects; then the index.
+    """
     problems = []
-    concepts = {}
+    concepts = {}            # every concept read so far, by id
     module_ids = set()
-    project_ids = set()
     capstones = set()
     last_rank = 0
     for data in domain_files:
@@ -104,50 +127,81 @@ def check(index, domain_files):
             problems.append("domain %s is unknown, repeated or out of order" % name)
         last_rank = max(last_rank, _rank(name))
         problems.extend(_subject_problems(name, data.get("prerequisites", [])))
-        last = None          # (id, order) of the module before
-        in_domain = []       # capstones of this domain
-        for module in data["modules"]:
-            mid = module["id"]
-            if not _matches(MODULE_ID, mid):
-                problems.append("bad module id: %r" % (mid,))
-            if mid in module_ids:
-                problems.append("duplicate module id: %s" % mid)
-            module_ids.add(mid)
-            order = module["order"]
-            if not _is_int(order):
-                problems.append("%s: module order %r must be a whole number" % (mid, order))
-            elif last is not None and order <= last[1]:
-                problems.append("%s: module order %d must be larger than %d (%s, listed before it); "
-                                "list the modules in increasing order" % (mid, order, last[1], last[0]))
-            else:
-                last = (mid, order)
-            for concept in module["concepts"]:
-                cid = concept["id"]
-                if not _matches(CONCEPT_ID, cid):
-                    problems.append("bad concept id: %r" % (cid,))
-                if cid in concepts:
-                    problems.append("duplicate concept id: %s" % cid)
-                concepts[cid] = concept
-                if not _is_text(concept["title"]):
-                    problems.append("%s: title is empty" % cid)
-                for field in ("learning_objectives", "error_patterns"):
-                    if not _is_text_list(concept[field]):
-                        problems.append("%s: %s is empty" % (cid, field))
-                tier = concept["difficulty_tier"]
-                if not _is_int(tier) or not TIER_MIN <= tier <= TIER_MAX:
-                    problems.append("%s: difficulty_tier %r is outside %d..%d"
-                                    % (cid, tier, TIER_MIN, TIER_MAX))
-                kind = concept.get("kind")
-                if kind is not None and kind not in MARKED_KINDS:
-                    problems.append('%s: kind %r is not "bridge" or "capstone" '
-                                    '(leave "kind" out for an ordinary concept)' % (cid, kind))
-                if kind == CAPSTONE:
-                    in_domain.append(cid)
+        in_domain = _check_modules(data["modules"], module_ids, concepts, problems)
         if len(in_domain) > 1:
             problems.append("%s has %d capstones (%s); a subject has at most one"
                             % (name, len(in_domain), ", ".join(in_domain)))
         capstones.update(in_domain)
 
+    problems.extend(_prerequisite_problems(concepts, capstones))
+    stuck = _cycle_members(concepts)
+    if stuck:
+        problems.append("prerequisite cycle among: " + ", ".join(stuck))
+
+    problems.extend(_project_problems(domain_files, concepts))
+    problems.extend(_index_problems(index, domain_files))
+    return problems
+
+
+def _check_modules(modules, module_ids, concepts, problems):
+    """Check one subject's modules and their concepts, adding what is wrong to `problems`.
+
+    `module_ids` and `concepts` hold what earlier subjects brought, so that an id used
+    twice anywhere in the curriculum is caught; both gain this subject's. Returns the
+    ids of the subject's capstone concepts, in the order written.
+    """
+    last = None          # (id, order) of the module before
+    in_domain = []       # capstones of this domain
+    for module in modules:
+        mid = module["id"]
+        if not _matches(MODULE_ID, mid):
+            problems.append("bad module id: %r" % (mid,))
+        if mid in module_ids:
+            problems.append("duplicate module id: %s" % mid)
+        module_ids.add(mid)
+        order = module["order"]
+        if not _is_int(order):
+            problems.append("%s: module order %r must be a whole number" % (mid, order))
+        elif last is not None and order <= last[1]:
+            problems.append("%s: module order %d must be larger than %d (%s, listed before it); "
+                            "list the modules in increasing order" % (mid, order, last[1], last[0]))
+        else:
+            last = (mid, order)
+        for concept in module["concepts"]:
+            cid = concept["id"]
+            if not _matches(CONCEPT_ID, cid):
+                problems.append("bad concept id: %r" % (cid,))
+            if cid in concepts:
+                problems.append("duplicate concept id: %s" % cid)
+            concepts[cid] = concept
+            problems.extend(_concept_problems(cid, concept))
+            if concept.get("kind") == CAPSTONE:
+                in_domain.append(cid)
+    return in_domain
+
+
+def _concept_problems(cid, concept):
+    """What is wrong with one concept's own fields: title, authored text, tier and kind."""
+    problems = []
+    if not _is_text(concept["title"]):
+        problems.append("%s: title is empty" % cid)
+    for field in ("learning_objectives", "error_patterns"):
+        if not _is_text_list(concept[field]):
+            problems.append("%s: %s is empty" % (cid, field))
+    tier = concept["difficulty_tier"]
+    if not _is_int(tier) or not TIER_MIN <= tier <= TIER_MAX:
+        problems.append("%s: difficulty_tier %r is outside %d..%d"
+                        % (cid, tier, TIER_MIN, TIER_MAX))
+    kind = concept.get("kind")
+    if kind is not None and kind not in MARKED_KINDS:
+        problems.append('%s: kind %r is not "bridge" or "capstone" '
+                        '(leave "kind" out for an ordinary concept)' % (cid, kind))
+    return problems
+
+
+def _prerequisite_problems(concepts, capstones):
+    """Prerequisites that name no concept, or name a capstone (nothing may build on one)."""
+    problems = []
     for cid, concept in concepts.items():
         for pre in concept["prerequisites"]:
             if pre not in concepts:
@@ -155,10 +209,13 @@ def check(index, domain_files):
             elif pre in capstones:
                 problems.append("%s: prerequisite %s is a capstone; nothing may depend on a capstone"
                                 % (cid, pre))
-    stuck = _cycle_members(concepts)
-    if stuck:
-        problems.append("prerequisite cycle among: " + ", ".join(stuck))
+    return problems
 
+
+def _project_problems(domain_files, concepts):
+    """What is wrong with the projects: ids, authored text and the concepts they require."""
+    problems = []
+    project_ids = set()
     for data in domain_files:
         for project in data["projects"]:
             pid = project["id"]
@@ -178,17 +235,21 @@ def check(index, domain_files):
             for cid in project["required_concepts"]:
                 if cid not in concepts:
                     problems.append("%s: required concept %s does not exist" % (pid, cid))
+    return problems
 
+
+def _index_problems(index, domain_files):
+    """Whether index.json is exactly what the domain files build to, in the same order."""
     fresh = build_index(domain_files)
     if index != fresh:
-        problems.append("index.json does not match the domain files; "
-                        "rebuild it with tools/build_curriculum.py")
-    elif any(list(index[part]) != list(fresh[part]) for part in ("concepts", "projects")):
+        return ["index.json does not match the domain files; "
+                "rebuild it with tools/build_curriculum.py"]
+    if any(list(index[part]) != list(fresh[part]) for part in ("concepts", "projects")):
         # Equal dictionaries may still list their keys in another order, and the order of the
         # index is the order of the course (Curriculum.position, the session plan).
-        problems.append("index.json lists its concepts or projects in another order than the domain files; "
-                        "rebuild it with tools/build_curriculum.py")
-    return problems
+        return ["index.json lists its concepts or projects in another order than the domain files; "
+                "rebuild it with tools/build_curriculum.py"]
+    return []
 
 
 def _cycle_members(concepts):
@@ -233,18 +294,22 @@ def _rank(domain):
 
 
 def _matches(pattern, value):
+    """True when `value` is text that `pattern` matches from its start."""
     return isinstance(value, str) and bool(pattern.match(value))
 
 
 def _is_int(value):
+    """True for a whole number (True and False are not numbers)."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _is_text(value):
+    """True for text that holds more than spaces."""
     return isinstance(value, str) and bool(value.strip())
 
 
 def _is_text_list(value):
+    """True for a list, not empty, in which every entry is text that holds more than spaces."""
     return isinstance(value, list) and bool(value) and all(_is_text(v) for v in value)
 
 
@@ -259,10 +324,12 @@ def _words(text):
 
 
 def _plain(text):
+    """The words of `text` (see _words) joined by single spaces."""
     return " ".join(_words(text))
 
 
 def _data_error(detail):
+    """The E_CURRICULUM_DATA error for data that is missing or damaged."""
     return EttaError("E_CURRICULUM_DATA", "The curriculum data is unusable: %s." % detail,
                      "Reinstall the skill; its data/curriculum folder is missing or damaged.")
 
@@ -270,7 +337,17 @@ def _data_error(detail):
 # --- the curriculum ---------------------------------------------------------------
 
 class Curriculum:
+    """The curriculum as read from one data folder.
+
+    Built from index.json alone; a domain file is opened the first time one of its authored
+    records is asked for, and `files_read` lists what has been opened. Public methods return
+    copies, so a caller cannot change the curriculum. A method that takes a concept id raises
+    E_UNKNOWN_CONCEPT for an id that is not a concept, unless it says otherwise.
+    """
+
     def __init__(self, data_dir=None):
+        """Read index.json from `data_dir` (default: the skill's own data) and build the lookups.
+        E_CURRICULUM_DATA when the index is missing or malformed."""
         self.data_dir = data_dir or DATA_DIR
         self.files_read = []     # every data file opened so far, in order
         self._domain_data = {}   # by domain: its parsed <domain>.json
@@ -316,6 +393,7 @@ class Curriculum:
         return list(self._order)
 
     def has(self, cid):
+        """True when `cid` is the id of a concept of this curriculum (a value that is not text never is)."""
         return isinstance(cid, str) and cid in self._concepts
 
     def position(self, cid):
@@ -340,6 +418,8 @@ class Curriculum:
         return list((entry or {}).get("prerequisites") or [])
 
     def meta(self, cid):
+        """What the index holds about a concept: {"id", "title", "domain", "module", "module_title",
+        "tier", "kind", "prerequisites"}."""
         entry = self._entry(cid)
         return {"id": cid, "title": entry["t"], "domain": entry["d"],
                 "module": entry["mod"],
@@ -371,6 +451,7 @@ class Curriculum:
         return list(self._ancestors[cid])
 
     def domain(self, cid):
+        """The subject a concept belongs to."""
         return self._entry(cid)["d"]
 
     def domain_rank(self, cid_or_domain):
@@ -384,9 +465,11 @@ class Curriculum:
         return copy.deepcopy(self._index["domains"])
 
     def module_concepts(self, module_id):
+        """Ids of a module's concepts in canonical order ([] for an unknown module)."""
         return list(self._in_module.get(module_id, ()))
 
     def domain_concepts(self, domain):
+        """Ids of a subject's concepts in canonical order ([] for an unknown subject)."""
         return list(self._in_domain.get(domain, ()))
 
     def closure(self, domain):
@@ -472,6 +555,8 @@ class Curriculum:
         return out
 
     def project(self, pid):
+        """A project's authored record: {"id", "title", "domain", "description", "required_concepts",
+        "learning_objectives"}. Opens that project's domain file; E_UNKNOWN_PROJECT for an unknown id."""
         entry = self._projects.get(pid) if isinstance(pid, str) else None
         if entry is None:
             raise EttaError("E_UNKNOWN_PROJECT", "There is no project with id %r." % (pid,),
@@ -519,16 +604,20 @@ class Curriculum:
     # --- internals ---
 
     def _entry(self, cid):
+        """The index entry of a concept, or E_UNKNOWN_CONCEPT."""
         if not self.has(cid):
             raise EttaError("E_UNKNOWN_CONCEPT", "There is no concept with id %r." % (cid,),
                             "Find the id with: search TEXT, or outline DOMAIN.")
         return self._concepts[cid]
 
     def _label(self, cid):
+        """A concept as an error message names it: its id, its title and its subject."""
         entry = self._concepts[cid]
         return '%s "%s" (%s)' % (cid, entry["t"], self._domains[entry["d"]]["display_name"])
 
     def _domain_named(self, text):
+        """The subject key for a key or a display name, compared word by word (see _words); None
+        when no subject is called that."""
         wanted = _words(text)
         for name, entry in self._domains.items():
             if wanted in (_words(name), _words(entry["display_name"])):
@@ -555,12 +644,14 @@ class Curriculum:
         return []
 
     def _record(self, domain, item_id):
+        """The authored record of a concept or a project, opening its domain file if need be."""
         self._domain_file(domain)
         if item_id not in self._records:
             raise _data_error("%s.json has no record for %s" % (domain, item_id))
         return self._records[item_id]
 
     def _domain_file(self, domain):
+        """The parsed <domain>.json, read once. Its concept and project records are filed under their ids."""
         if domain not in self._domain_data:
             data = self._read(domain + ".json")
             try:
@@ -575,6 +666,8 @@ class Curriculum:
         return self._domain_data[domain]
 
     def _read(self, name):
+        """A JSON data file, parsed; its name is added to files_read. E_CURRICULUM_DATA when it
+        cannot be read."""
         path = os.path.join(self.data_dir, name)
         try:
             with open(path, encoding="utf-8") as handle:

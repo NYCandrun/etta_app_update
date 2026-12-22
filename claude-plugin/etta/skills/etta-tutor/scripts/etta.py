@@ -33,6 +33,28 @@ when its .etta-sync/link.json exists. On a linked folder only:
 A folder that is not linked gets no "sync" field, and the sync modules are not
 even imported for it: they are imported only for a linked folder or a `sync`
 command, so a fault in them cannot reach a folder kept on its own.
+
+What this file must never do: hold a rule of its own about mastery, scheduling, grading
+or XP (those live in ettalib); print anything but the one JSON object (the text of
+--help, which argparse prints itself, is the one exception); write or remove anything in
+the skill's own folder; import a sync module at the top of the file.
+
+Invariants a reviewer should hold it to:
+  - `run` turns every outcome of a command into (exit code, object): an EttaError is
+    exit 2, and any other error is exit 1 with the code E_INTERNAL;
+  - a reply is printed with its keys in the order they were added, so the order in which
+    a function builds its reply is part of what the tutor reads (status_payload and the
+    functions that fill it are written with that in mind);
+  - a fault while saving to the shared record never turns a command's own result into a
+    failure (sync_reply, sync_brief);
+  - the ettalib modules a command needs are imported inside the function that needs
+    them, so a command loads only its own part of the engine.
+
+Reading order: Call (what a command works with) and the file readers; status_payload
+and the functions that fill it; then the commands in the groups the section headings
+name (settings, commands that only read, commands that change the learner's folder, the
+shared record, health checks); then build_parser, run, finish and main. A call starts
+in main, at the very end.
 """
 
 import argparse
@@ -100,10 +122,12 @@ class Call:
 
     @property
     def has_home(self):
+        """Whether --home was given. Nothing is loaded to answer."""
         return self._home is not None
 
     @property
     def home(self):
+        """The learner's folder; E_NO_HOME when the command was run without --home."""
         if self._home is None:
             raise EttaError("E_NO_HOME", "This command needs --home, the learner's Etta folder.",
                             "Find it with: open (or open --root <the folder connected to the session>).")
@@ -111,15 +135,18 @@ class Call:
 
     @property
     def state(self):
+        """The learner's state, loaded from the home the first time it is asked for."""
         if self._state is None:
             self._state = store.load(self.home)
         return self._state
 
     @property
     def today(self):
+        """The learner's local date, by the settings in their state."""
         return clock.today(self.state.get("settings"), self.now)
 
     def use(self, home, state=None):
+        """Point this call at a home the command itself found or created (open, init)."""
         self._home, self._state = home, state
 
     def concept(self, words):
@@ -154,6 +181,7 @@ def read_text(path):
 
 
 def read_json(path):
+    """The JSON a file holds, made saveable; E_BAD_FILE when it cannot be read or is not valid JSON."""
     text = read_text(path)
     try:
         return saveable(json.loads(text))
@@ -200,7 +228,11 @@ def read_words(path):
 # --- opening a home, and the status payload ----------------------------------------------
 
 def status_payload(call):
-    """What the tutor reads at the start of every sitting, and again at its end (`done_today`)."""
+    """What the tutor reads at the start of every sitting, and again at its end (`done_today`).
+
+    The reply is printed in the order the keys are added here: the part every status has,
+    then each optional part, present only when it has something to say.
+    """
     from ettalib import gamify, projects, quizflow
 
     state, cur, today = call.state, call.cur, call.today
@@ -224,6 +256,27 @@ def status_payload(call):
         "projects_available": [{"id": item["id"], "title": item["title"]}
                                for item in projects.available(state, cur, today)],
     }
+    out.update(_learner_notes(learner))
+    if not first_run:
+        out["standing"] = standing(state, cur, today)
+        out["milestone"] = session.milestone(state, cur, today)
+    if first_quiz(state):
+        out["first_quiz"] = True
+    out.update(_review_outlook(state, cur, today))
+    requests = request_entries(state, cur, today)
+    if requests:
+        out["requests"] = requests
+    done = done_today(call)
+    if done:
+        out["done_today"] = done
+    out.update(_recovery_notes(state))
+    return out
+
+
+def _learner_notes(learner):
+    """The status payload's "notes" (the first C.NOTES_IN_STATUS, as text and date) and
+    "preferences" (every one, as text). Each key is left out when there is nothing to show."""
+    out = {}
     notes = [item for item in learner.get("notes") or [] if isinstance(item, dict)]
     if notes:
         out["notes"] = [{"text": item.get("text"), "date": item.get("date")}
@@ -231,11 +284,18 @@ def status_payload(call):
     preferences = [item.get("text") for item in learner.get("preferences") or [] if isinstance(item, dict)]
     if preferences:
         out["preferences"] = preferences
-    if not first_run:
-        out["standing"] = standing(state, cur, today)
-        out["milestone"] = session.milestone(state, cur, today)
-    if first_quiz(state):
-        out["first_quiz"] = True
+    return out
+
+
+def _review_outlook(state, cur, today):
+    """The status payload's view of the review schedule, from the concepts quizzed at least once.
+
+    "next_review": the first day after today with a review due, with the titles due then
+    ("next_review_due", the first NEXT_REVIEW_TITLES_SHOWN in course order, and
+    "next_review_due_more" for the rest); "due_now": how many reviews wait today. Each key
+    is left out when there is nothing to show.
+    """
+    out = {}
     rows = {cid: row for cid, row in (state.get("concepts") or {}).items()
             if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")}
     later = [str(row["due"]) for row in rows.values() if str(row["due"]) > today.isoformat()]
@@ -249,12 +309,12 @@ def status_payload(call):
     waiting = sum(1 for row in rows.values() if str(row["due"]) <= today.isoformat())
     if waiting:
         out["due_now"] = waiting            # reviews due today or earlier, not yet taken
-    requests = request_entries(state, cur, today)
-    if requests:
-        out["requests"] = requests
-    done = done_today(call)
-    if done:
-        out["done_today"] = done
+    return out
+
+
+def _recovery_notes(state):
+    """What loading the state had to repair, for the status payload: each key only when set."""
+    out = {}
     if state.get("_recovered_from"):
         out["recovered_from"] = state["_recovered_from"]
     if state.get("_log_gap"):
@@ -320,6 +380,7 @@ def done_today(call):
                          "mastery_now": dashboard.mastery_percent(row.get("mastery"))})
 
     def titles_where(field):
+        """Titles, in course order, of the concepts whose row carries today's date in `field`."""
         found = [cid for cid, row in rows.items()
                  if cur.has(cid) and isinstance(row, dict) and str(row.get(field) or "")[:10] == day]
         return [cur.meta(cid)["title"] for cid in sorted(found, key=cur.position)]
@@ -341,25 +402,32 @@ def request_entries(state, cur, today):
             continue
         cid = request["id"]
         entry = {"id": cid, "title": cur.meta(cid)["title"], "kind": request.get("kind"),
-                 "date": request.get("date"), "standing": "open"}
-        if request.get("kind") == "testout":
-            outside = session.testout_outside(state, cur, cid, today)
-            if outside:
-                names = {item["domain"]: item["display_name"] for item in cur.domains()}
-                entry["standing"] = "locked"
-                entry["needs"] = [names.get(domain, domain) for domain in outside]
-        else:
-            info = session.status(state, cur, cid, today)
-            if info["status"] == "locked":
-                entry["standing"] = "locked"
-                entry["needs"] = [cur.meta(pid)["title"] for pid in info["blocked_by"]]
-            elif info["status"] == "available":
-                checks = unchecked_prerequisites(state, cur, cid)
-                if checks:
-                    entry["standing"] = "waiting for its check"
-                    entry["checks"] = [cur.meta(pid)["title"] for pid in checks]
+                 "date": request.get("date")}
+        entry.update(_request_standing(state, cur, request, today))
         out.append(entry)
     return out
+
+
+def _request_standing(state, cur, request, today):
+    """Where one request stands: {"standing": "open"}; {"standing": "locked", "needs": [...]},
+    naming the subjects a test-out lies outside of or the concepts a lesson waits for; or
+    {"standing": "waiting for its check", "checks": [...]} for a lesson whose placed
+    prerequisites have not been checked by a quiz yet."""
+    cid = request["id"]
+    if request.get("kind") == "testout":
+        outside = session.testout_outside(state, cur, cid, today)
+        if not outside:
+            return {"standing": "open"}
+        names = {item["domain"]: item["display_name"] for item in cur.domains()}
+        return {"standing": "locked", "needs": [names.get(domain, domain) for domain in outside]}
+    info = session.status(state, cur, cid, today)
+    if info["status"] == "locked":
+        return {"standing": "locked", "needs": [cur.meta(pid)["title"] for pid in info["blocked_by"]]}
+    if info["status"] == "available":
+        checks = unchecked_prerequisites(state, cur, cid)
+        if checks:
+            return {"standing": "waiting for its check", "checks": [cur.meta(pid)["title"] for pid in checks]}
+    return {"standing": "open"}
 
 
 def unchecked_prerequisites(state, cur, cid):
@@ -453,6 +521,10 @@ def cmd_open(call):
 
 
 def cmd_init(call):
+    """`init`: create a new home from the command line and the profile file, and report its
+    first status. The settings and the profile are checked before the folder is probed or created.
+    A time zone this machine does not know is refused, unless --utc-offset stands in for it
+    (then it is a warning)."""
     args = call.args
     if not args.home:
         raise usage_error("init needs --home, the folder to create (usually <connected folder>/Etta)")
@@ -570,6 +642,7 @@ def within(field, text, limit):
 
 
 def whole_number(key, text):
+    """`text` as a whole number, or E_BAD_SETTING."""
     try:
         return int(text)
     except ValueError:
@@ -578,6 +651,7 @@ def whole_number(key, text):
 
 
 def one_of(key, value, allowed):
+    """`value` when it is one of `allowed`, or E_BAD_SETTING naming the choices."""
     if value not in allowed:
         raise EttaError("E_BAD_SETTING", "%s cannot be %r." % (key, value),
                         "Use one of: %s. Nothing was changed." % ", ".join(str(a) for a in allowed))
@@ -585,6 +659,7 @@ def one_of(key, value, allowed):
 
 
 def in_range(key, value, limits):
+    """`value` when it lies within `limits` (both ends allowed), or E_BAD_SETTING."""
     if not limits[0] <= value <= limits[1]:
         raise EttaError("E_BAD_SETTING", "%s cannot be %r." % (key, value),
                         "Use a whole number from %d to %d. Nothing was changed." % tuple(limits))
@@ -602,6 +677,8 @@ def zone_offset_minutes(name, now):
 
 
 def bad_zone(name):
+    """The E_BAD_SETTING error for a time zone that cannot be used: one wording when this machine
+    has no time-zone data at all, another when only this name is unknown."""
     if not zone_data():
         # No zone names work here at all (Python 3.8 has no zoneinfo; some systems have no tz data).
         return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
@@ -624,6 +701,8 @@ def zone_data():
 
 
 def cmd_set(call):
+    """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name or a
+    goal is taken from a file only. Setting a time zone also stores its offset as it is now."""
     args = call.args
     if args.key in ("name", "goal") and args.value is not None:
         # Learner-typed text never goes on the command line: a shell mangles math and quotes.
@@ -648,6 +727,7 @@ def cmd_set(call):
 # --- commands that only read ---------------------------------------------------------------
 
 def cmd_status(call):
+    """`status`: the status payload, with the shared record's brief on a linked folder."""
     out = status_payload(call)
     if is_linked(call.home):
         out["sync"] = sync_brief(call)
@@ -655,6 +735,7 @@ def cmd_status(call):
 
 
 def cmd_session(call):
+    """`session`: today's plan; with --tomorrow, the next day's plan as the record stands now."""
     minutes = call.args.minutes
     if minutes is not None and minutes < 1:
         raise usage_error("--minutes must be 1 or more")
@@ -669,6 +750,7 @@ def cmd_session(call):
 
 
 def cmd_brief(call):
+    """`brief CONCEPT --for PURPOSE`: what to know before teaching or quizzing a concept."""
     from ettalib import brief
     cid = call.concept(call.args.concept)
     before = call.cur.resolve(call.args.before) if call.args.before else None
@@ -677,10 +759,13 @@ def cmd_brief(call):
 
 
 def cmd_concept(call):
+    """`concept`: a concept's curriculum record, with its prerequisites by title and what it
+    leads to. Works without a home: then everything else a later concept needs counts as needed."""
     cur = call.cur
     record = cur.concept(call.concept(call.args.concept))
 
     def titled(ids):
+        """[{"id", "title"}] for a list of concept ids."""
         return [{"id": cid, "title": cur.meta(cid)["title"]} for cid in ids]
 
     from ettalib import brief
@@ -724,6 +809,7 @@ def cmd_search(call):
 
 
 def cmd_progress(call):
+    """`progress`: the progress numbers for chat, with the pace toward the target."""
     from ettalib import dashboard
     out = dashboard.progress_summary(call.state, call.cur, call.today, home=call.home)
     out["pace"] = session.pace(call.state, call.cur)
@@ -740,6 +826,7 @@ def cmd_badges(call):
 
 
 def cmd_forecast(call):
+    """`forecast`: the reviews coming up over --days days, held between 1 and C.FORECAST_MAX_DAYS."""
     days = max(1, min(C.FORECAST_MAX_DAYS, call.args.days))
     return {"forecast": session.forecast(call.state, call.cur, call.today, days)}
 
@@ -792,6 +879,8 @@ def cmd_quiz_review(call):
 
 
 def cmd_project_list(call):
+    """`project list`: every project with --all; otherwise the open ones, how many are locked,
+    and the few locked ones nearest to opening."""
     from ettalib import projects
     items = projects.listing(call.state, call.cur, call.today)
     if call.args.all:
@@ -804,6 +893,7 @@ def cmd_project_list(call):
 
 
 def cmd_curriculum_validate(call):
+    """`curriculum validate`: the problems in the shipped data, with its identity and size."""
     problems = call.cur.validate()
     return dict({"valid": not problems, "problems": problems}, **curriculum_counts(call.cur))
 
@@ -825,6 +915,7 @@ def cmd_lesson_start(call):
 
 
 def cmd_lesson_done(call):
+    """`lesson done`: a lesson has finished. --notes-file holds the notes as plain text, not JSON."""
     from ettalib import lessons
     args = call.args
     notes = read_text(args.notes_file) if args.notes_file else None
@@ -834,6 +925,8 @@ def cmd_lesson_done(call):
 
 
 def cmd_note(call):
+    """`note --file`: keep one observation about the learner, or with --preference something
+    the learner asked for."""
     from ettalib import lessons
     return with_sync(call, lessons.add_note(call.home, call.state, read_words(call.args.file), call.now,
                                             preference=call.args.preference))
@@ -911,6 +1004,7 @@ def input_to_remove(call, path):
     if path == "-":
         return None
     def real(where):
+        """The real path of `where`, links resolved, in the form two paths are compared in."""
         return os.path.normcase(os.path.realpath(where))
     entry = os.path.join(real(os.path.dirname(os.path.abspath(path))), os.path.normcase(os.path.basename(path)))
     places = ((real(call.home), "the learner's Etta folder"), (real(SKILL_DIR), "the skill's folder"))
@@ -926,6 +1020,8 @@ def input_to_remove(call, path):
 
 
 def cmd_quiz_submit(call):
+    """`quiz submit`: take in the learner's answers. With neither --file nor --blank-rest it takes
+    in nothing and shows the judging lists for the answers already in."""
     from ettalib import quizflow
     args = call.args
     if not args.file and not args.blank_rest:
@@ -945,6 +1041,9 @@ def cmd_quiz_save(call):
 
 
 def cmd_quiz_record(call):
+    """`quiz record`: grade and save the submitted quiz. A test-out the learner had asked for
+    (`next --testout`) leaves the list of requests here, in a commit of its own whose files
+    are added to the reply's."""
     from ettalib import lessons, quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
@@ -1000,6 +1099,8 @@ def cmd_export(call):
 
 
 def cmd_import(call):
+    """`import FILE`: a dry run, or with --apply the restore itself. Only an import that was
+    applied is a change to save to the shared record."""
     from ettalib import transfer
     out = transfer.import_bundle(call.home, call.args.file, apply=call.args.apply, now=call.now, cur=call.cur)
     return with_sync(call, out) if out.get("applied") else out
@@ -1167,6 +1268,7 @@ def sync_checks(home):
     from ettalib import partkeys, syncpack, syncstate
 
     def round_trip():
+        """Pack one small file as a part of the shared record, unpack it by hand, and compare."""
         data = "selfcheck \u03c0\n".encode("utf-8")
         path = "charts/selfcheck.svg"
         stream = syncpack.pack_files(partkeys.CHARTS, [{"path": path, "data": data, "mtime_ns": 1}])
@@ -1205,6 +1307,37 @@ def cmd_doctor(call):
         return out
     home = call.home
     report = dict({"path": home}, **store.probe(home))
+    _report_state(call, report)
+    report["history_events"] = _history_events(home)
+    repeated = store.repeated_seqs(home)
+    if repeated:
+        # Two commands saved at once: the second may have lost the first one's change.
+        report["duplicate_seqs"] = repeated[:ROWS_SHOWN]
+    behind = quizflow.records_behind(home)
+    if behind:
+        # A correction or relabel was saved, and the quiz's record file could not be written
+        # then: the record file and the learner's report still show the earlier result.
+        report["quiz_files_behind"] = {
+            "count": len(behind), "quizzes": behind[:ROWS_SHOWN],
+            "note": "Each of these changes is in the learner's record, but the quiz's own record file and "
+                    "report could not be written when it was saved. Send the same quiz amend again, on "
+                    "its own and exactly as before: it writes the two files and saves nothing twice."}
+    out["home"] = report
+    out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
+                          and not report.get("duplicate_seqs") and not report.get("quiz_files_behind"))
+    return out
+
+
+def _report_state(call, report):
+    """Add to doctor's `report` what the learner's saved state says of itself: "state" ("ok",
+    or how it was recovered), its seq and curriculum, a pending curriculum upgrade, concepts
+    this curriculum does not know, and the quiz in progress.
+
+    A state that cannot be loaded, or a quiz in progress that cannot be read, puts the error's
+    code and message under "state"; what was added before the error stays in the report.
+    """
+    from ettalib import quizflow
+    cur, home = call.cur, call.home
     try:
         state = call.state
         recovered = state.get("_recovered_from")
@@ -1228,33 +1361,22 @@ def cmd_doctor(call):
         report["pending_quiz"] = pending
     except EttaError as exc:
         report["state"] = "%s: %s" % (exc.code, exc.message)
+
+
+def _history_events(home):
+    """How many events the history log holds: the lines that are not blank in every .jsonl
+    file under the home's history folder."""
     lines = 0
     for folder, _, names in os.walk(os.path.join(home, store.HISTORY_DIR)):
         for name in names:
             if name.endswith(".jsonl"):
                 with open(os.path.join(folder, name), "rb") as handle:
                     lines += sum(1 for line in handle if line.strip())
-    report["history_events"] = lines
-    repeated = store.repeated_seqs(home)
-    if repeated:
-        # Two commands saved at once: the second may have lost the first one's change.
-        report["duplicate_seqs"] = repeated[:ROWS_SHOWN]
-    behind = quizflow.records_behind(home)
-    if behind:
-        # A correction or relabel was saved, and the quiz's record file could not be written
-        # then: the record file and the learner's report still show the earlier result.
-        report["quiz_files_behind"] = {
-            "count": len(behind), "quizzes": behind[:ROWS_SHOWN],
-            "note": "Each of these changes is in the learner's record, but the quiz's own record file and "
-                    "report could not be written when it was saved. Send the same quiz amend again, on "
-                    "its own and exactly as before: it writes the two files and saves nothing twice."}
-    out["home"] = report
-    out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
-                          and not report.get("duplicate_seqs") and not report.get("quiz_files_behind"))
-    return out
+    return lines
 
 
 def can_import(name):
+    """Whether the module called `name` can be imported here."""
     try:
         __import__(name)
         return True
@@ -1298,15 +1420,19 @@ class Parser(argparse.ArgumentParser):
     """An argument parser whose mistakes come out as the same JSON errors as everything else."""
 
     def error(self, message):
+        """Raise argparse's message as E_USAGE, with the command's usage line as the fix."""
         raise usage_error(message, " ".join(self.format_usage().split()))
 
 
 def usage_error(message, usage=None):
+    """The E_USAGE error for a wrong command line (returned, for the caller to raise)."""
     return EttaError("E_USAGE", "Wrong command line: %s." % message,
                      usage or "See \"Running the engine\" in SKILL.md.")
 
 
 def build_parser():
+    """The parser for the whole command line. Each command sets `handler` to the cmd_ function
+    that runs it; the commands are added in the order `--help` lists them."""
     # --home and --now are accepted before or after the command; SUPPRESS keeps a
     # value given before the command from being overwritten by the default after it.
     shared = argparse.ArgumentParser(add_help=False)
@@ -1319,11 +1445,13 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
     def add(group, name, handler, text):
+        """Add the command `name` to `group`, to be run by `handler`."""
         sub = group.add_parser(name, parents=[shared], help=text)
         sub.set_defaults(handler=handler)
         return sub
 
     def group(name, text):
+        """Add a command that has actions of its own (quiz new, sync next); returns where they are added."""
         sub = commands.add_parser(name, parents=[shared], help=text)
         return sub.add_subparsers(dest="action", metavar="<action>", required=True)
 
@@ -1479,6 +1607,7 @@ def dash_values(argv, parser):
     options = set()
 
     def collect(where):
+        """Add to `options` every option string of a parser and of its subcommands."""
         for action in where._actions:
             options.update(action.option_strings)
             if isinstance(action, argparse._SubParsersAction):
@@ -1551,6 +1680,7 @@ def finish(call, out):
 
 
 def main(argv=None):
+    """Run the command line and print its one JSON object. Returns the exit code."""
     code, out = run(sys.argv[1:] if argv is None else argv)
     text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     sys.stdout.buffer.write(text.encode("utf-8", "replace") + b"\n")

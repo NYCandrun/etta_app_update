@@ -27,6 +27,24 @@ exactly as it was recorded, after cleaning, in the form `record` accepts. The
 feedback file is for the learner to read; the evaluation file is what lets the
 shared learner record replay a project record made on another device
 (read_evaluation), and the project_record event names it under "evaluation".
+
+What this module must never do: change a concept's mastery, answer window or review
+schedule; write over the files of an earlier review; write, change or remove what the
+tutor put in a project's folder (GIVEN.md and the given- files); or give a project's XP
+a second time.
+
+Invariants a reviewer should hold it to (all of them in `record`):
+  - the whole result is checked before anything is changed (_checked_result);
+  - store.refuse_if_stale comes before the review's two files are written;
+  - the two files are written before the state is committed, and the commit is the
+    last change made;
+  - a list over its limit is refused; a text over its limit is saved cut and named in
+    the reply's "warnings" (_cut_to_fit measures what _checked_result will cut).
+
+Reading order: listing and the functions after it (what is open); brief; record, then
+the texts it writes (_feedback_text, _evaluation_text) and read_evaluation; then
+_checked_result with the functions that check one part of a result each; the small
+helpers at the end.
 """
 
 import json
@@ -90,14 +108,7 @@ def listing(state, cur, today):
     out = []
     for pid, entry in entries.items():
         missing = [cid for cid in entry["req"] if found[cid]["status"] != "completed"]
-        to_learn = set(missing)
-        for cid in missing:
-            for pre in cur.ancestors(cid):
-                if pre not in to_learn:
-                    if pre not in held:
-                        held[pre] = session.held(state, cur, pre, today)
-                    if not held[pre]:
-                        to_learn.add(pre)
+        to_learn = _to_learn(state, cur, missing, held, today)
         record = records.get(pid)
         if record is None:
             status = "locked" if missing else "available"
@@ -112,6 +123,24 @@ def listing(state, cur, today):
             item["attempts"] = record.get("attempts")
         out.append(item)
     return out
+
+
+def _to_learn(state, cur, missing, held, today):
+    """The concepts still between the learner and a project: the required concepts not
+    completed (`missing`) and every prerequisite under them that is not held yet.
+
+    `held` remembers session.held for each concept asked about, so that projects sharing
+    prerequisites ask once; it is filled in here.
+    """
+    to_learn = set(missing)
+    for cid in missing:
+        for pre in cur.ancestors(cid):
+            if pre not in to_learn:
+                if pre not in held:
+                    held[pre] = session.held(state, cur, pre, today)
+                if not held[pre]:
+                    to_learn.add(pre)
+    return to_learn
 
 
 def available(state, cur, today):
@@ -178,6 +207,8 @@ def _given_files(home, folder):
 
 
 def _brief_text(cur, project, required, folder, today):
+    """The text of BRIEF.md: the task, what the work should show, the concepts it draws on, how
+    to submit and how it is assessed."""
     lines = ["# Project: %s" % project["title"], "",
              "%s · project %s · brief written %s"
              % (_domain_name(cur, project["domain"]), project["id"], today.isoformat()), "",
@@ -244,10 +275,7 @@ def record(home, state, cur, pid, result, now):
     for entry in result["patterns"]:
         _add_mistake(state, entry, project["title"], name, date)
 
-    submission = {"date": date, "score": result["score"], "status": PASS if passed_now else REVISE,
-                  "feedback": name}
-    if result["strengths"]:
-        submission["headline"] = _clip(result["strengths"][0], HEADLINE_MAX_CHARS)
+    submission = _journal_entry(result, date, passed_now, name)
     journal = [entry for entry in previous.get("submissions") or [] if isinstance(entry, dict)]
     state.setdefault("projects", {})[pid] = {
         "status": "passed" if passed else "submitted",
@@ -286,12 +314,26 @@ def record(home, state, cur, pid, result, now):
     if badges:
         out["badges"] = badges
     if cut:
-        out["warnings"] = [
-            "Cut to fit, each ending in an ellipsis in the saved feedback: %s. The summary keeps %d characters "
+        out["warnings"] = [_cut_warning(cut)]
+    return out
+
+
+def _journal_entry(result, date, passed_now, feedback_name):
+    """One line of a project's journal: the date, score, "pass" or "revise", the feedback
+    file's name and, when the review named a strength, the first one as the headline."""
+    submission = {"date": date, "score": result["score"], "status": PASS if passed_now else REVISE,
+                  "feedback": feedback_name}
+    if result["strengths"]:
+        submission["headline"] = _clip(result["strengths"][0], HEADLINE_MAX_CHARS)
+    return submission
+
+
+def _cut_warning(cut):
+    """The reply's warning that names the texts saved cut (`cut` is what _cut_to_fit found)."""
+    return ("Cut to fit, each ending in an ellipsis in the saved feedback: %s. The summary keeps %d characters "
             "and every other entry %d characters. Give the learner the rest of each in the chat; do not record "
             "again for this, since that would count as another review."
-            % (", ".join(cut), SUMMARY_MAX_CHARS, LINE_MAX_CHARS)]
-    return out
+            % (", ".join(cut), SUMMARY_MAX_CHARS, LINE_MAX_CHARS))
 
 
 def _free_stem(home, pid, previous, date, attempt):
@@ -317,6 +359,7 @@ def _free_stem(home, pid, previous, date, attempt):
 
 
 def _say(score, passed, xp):
+    """One or two sentences for the learner: the score, whether it is a pass, and the XP given."""
     if not passed:
         return ("%d out of 100 - not a pass yet (%d needed). Revise with the feedback and resubmit "
                 "whenever you like; your concept progress is unchanged." % (score, C.PROJECT_PASS_SCORE))
@@ -327,6 +370,7 @@ def _say(score, passed, xp):
 
 
 def _feedback_text(cur, project, result, date, attempt, passed):
+    """The text of the feedback file. A section appears only when the result has something for it."""
     verdict = "Passed" if passed else "Not passed yet"
     lines = ["# Feedback: %s" % project["title"], "",
              "%s · attempt %d" % (date, attempt), "",
@@ -425,12 +469,36 @@ def _add_mistake(state, entry, project_title, feedback_name, date):
 # --- checking the tutor's result ---------------------------------------------------------
 
 def _checked_result(cur, result):
-    """A cleaned copy of `result`, or E_BAD_RESULT listing everything wrong with it."""
+    """A cleaned copy of `result`, or E_BAD_RESULT listing everything wrong with it.
+
+    Each part is checked by its own function below, in the order the problems are listed:
+    score, summary, the three lists of plain strings, next steps, corrections, patterns.
+    """
     if not isinstance(result, dict):
         raise EttaError("E_BAD_RESULT", "The project result must be a JSON object.", RESULT_FIX)
     problems = []
 
-    score = result.get("score")
+    score = _checked_score(result.get("score"), problems)
+
+    summary = _one_paragraph(result.get("summary"), SUMMARY_MAX_CHARS)
+    if not summary:
+        problems.append("summary is missing: say in a few sentences how the work did")
+
+    strengths, improvements, files = _checked_lists(result, problems)
+    next_steps = _checked_next_steps(result.get("next_steps"), problems)
+    corrections = _checked_corrections(result.get("corrections"), problems)
+    patterns = _checked_patterns(cur, result.get("patterns"), problems)
+
+    if problems:
+        raise EttaError("E_BAD_RESULT", "The project result has problems: " + "; ".join(problems) + ".", RESULT_FIX)
+    return {"score": score, "summary": summary, "strengths": strengths,
+            "improvements": improvements, "next_steps": next_steps, "corrections": corrections,
+            "patterns": patterns, "files": files}
+
+
+def _checked_score(score, problems):
+    """The score as a whole number of points out of 100, rounded half up (0 when it is not
+    a usable number, which is added to `problems`)."""
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
         problems.append("score must be a number from 0 to 100")
         score = 0
@@ -439,12 +507,12 @@ def _checked_result(cur, result):
     elif 0 < score < 1:
         # The older app mixed up 0-1 and 0-100 scores; refuse the ambiguous case.
         problems.append("score %r looks like a fraction; give points out of 100 (82, not 0.82)" % (score,))
-    score = int(math.floor(score + 0.5))
+    return int(math.floor(score + 0.5))
 
-    summary = _one_paragraph(result.get("summary"), SUMMARY_MAX_CHARS)
-    if not summary:
-        problems.append("summary is missing: say in a few sentences how the work did")
 
+def _checked_lists(result, problems):
+    """(strengths, improvements, files) of a result, cleaned. Each must be a list of
+    strings (or absent); file entries keep only the file's name."""
     lists = {}
     for key in ("strengths", "improvements", "files"):
         value = result.get(key)
@@ -463,9 +531,12 @@ def _checked_result(cur, result):
     for key, items in (("strengths", strengths), ("improvements", improvements), ("files", files)):
         if len(items) > LIST_MAX_ITEMS:
             problems.append(_too_many(key, len(items)))
+    return strengths, improvements, files
 
+
+def _checked_next_steps(raw_steps, problems):
+    """The next steps, cleaned: at most NEXT_STEPS_MAX strings ([] when absent or refused)."""
     next_steps = []
-    raw_steps = result.get("next_steps")
     if raw_steps is not None:
         if not isinstance(raw_steps, list) or not all(isinstance(item, str) for item in raw_steps):
             problems.append("next_steps must be a list of strings")
@@ -473,9 +544,13 @@ def _checked_result(cur, result):
             next_steps = _lines(raw_steps, LINE_MAX_CHARS)
             if len(next_steps) > NEXT_STEPS_MAX:
                 problems.append("next_steps has %d entries; give at most %d" % (len(next_steps), NEXT_STEPS_MAX))
+    return next_steps
 
+
+def _checked_corrections(raw_fixes, problems):
+    """The corrections, cleaned: [{"where", "wrong", "right"}], each needing both what was
+    wrong and what is right. The limit counts the entries as sent, the refused ones too."""
     corrections = []
-    raw_fixes = result.get("corrections")
     if raw_fixes is None:
         raw_fixes = []
     if not isinstance(raw_fixes, list):
@@ -494,9 +569,13 @@ def _checked_result(cur, result):
         corrections.append(fix)
     if len(raw_fixes) > LIST_MAX_ITEMS:
         problems.append(_too_many("corrections", len(raw_fixes)))
+    return corrections
 
+
+def _checked_patterns(cur, raw_patterns, problems):
+    """The patterns to watch, cleaned: [{"concept_id", "pattern", "note"}], each naming a
+    concept of this curriculum and a label that grading.sanitize_pattern accepts."""
     patterns = []
-    raw_patterns = result.get("patterns")
     if raw_patterns is None:
         raw_patterns = []
     if not isinstance(raw_patterns, list):
@@ -515,12 +594,7 @@ def _checked_result(cur, result):
         patterns.append({"concept_id": cid, "pattern": label,
                          "note": _clip(_one_paragraph(entry.get("note"), MISTAKE_NOTE_MAX_CHARS),
                                        MISTAKE_NOTE_MAX_CHARS)})
-
-    if problems:
-        raise EttaError("E_BAD_RESULT", "The project result has problems: " + "; ".join(problems) + ".", RESULT_FIX)
-    return {"score": score, "summary": summary, "strengths": strengths,
-            "improvements": improvements, "next_steps": next_steps, "corrections": corrections,
-            "patterns": patterns, "files": files}
+    return patterns
 
 
 def _cut_to_fit(result):
@@ -578,11 +652,13 @@ def _clip(text, limit):
 # --- small helpers -------------------------------------------------------------------------
 
 def _records(state):
+    """{project id: record} from the state, without anything that is not a record."""
     records = state.get("projects")
     return {pid: rec for pid, rec in records.items() if isinstance(rec, dict)} if isinstance(records, dict) else {}
 
 
 def _listed(state, cur, pid, today):
+    """The project's entry in `listing`, or E_UNKNOWN_PROJECT."""
     for item in listing(state, cur, today):
         if item["id"] == pid:
             return item
@@ -591,6 +667,7 @@ def _listed(state, cur, pid, today):
 
 
 def _refuse_locked(cur, project, item):
+    """E_PROJECT_LOCKED, naming the concepts still to complete, when `item` is locked."""
     if item["status"] != "locked":
         return
     names = ", ".join(item["missing"])
@@ -603,6 +680,7 @@ def _refuse_locked(cur, project, item):
 
 
 def _domain_name(cur, domain):
+    """The subject's display name (made from its key for a subject the curriculum does not list)."""
     for entry in cur.domains():
         if entry["domain"] == domain:
             return entry["display_name"]

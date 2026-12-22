@@ -23,6 +23,23 @@ level N to N+1 costs N * LEVEL_STEP XP.
 to every XP item it prints as "what".
 
 Nothing here writes to disk; the caller commits the state.
+
+What this module must never do: write a file, take XP or a badge back, or decide whether
+a quiz was passed or a concept is completed (session and mastery decide that; this module
+reads their answer).
+
+Invariants a reviewer should hold it to:
+  - `award` is the only function here that changes xp.total and xp.by_day;
+  - every grant that could repeat is guarded by a mark kept in the state (listed above),
+    and the mark is stored before the grant is made;
+  - a badge's date, once stored, is never changed or removed;
+  - a concept placed as known and never quizzed counts toward a module or a subject being
+    complete, and is never counted as "mastered".
+
+Reading order: `award` and its guarded forms (award_once_concept, award_review), then
+check_completions; `level` and the XP-by-day functions; the badge table (_ALL_BADGES),
+check_badges, badges and _BadgeFacts; touch_streak and current_streak; week_summary and
+summary, which gather the rest for a status report.
 """
 
 from datetime import timedelta
@@ -131,12 +148,15 @@ def check_completions(state, cur, cid, today):
     earned = []
 
     def all_completed(ids):
+        """True when every concept in `ids` has the status "completed" (never for an empty group)."""
         if not ids:
             return False
         found = session.statuses(state, cur, today, ids=ids)
         return all(found[each]["status"] == "completed" for each in ids)
 
     def placed_of(grant, ids):
+        """Add to `grant` how many of the group's concepts are placed and never quizzed ("placed"),
+        and how many concepts the group has ("of")."""
         found = session.statuses(state, cur, today, ids=ids)
         grant["placed"] = sum(1 for each in ids if found[each]["unverified"])
         grant["of"] = len(ids)
@@ -175,6 +195,7 @@ def xp_words(grant, cur):
     kind, _, key = reason.partition(":")
 
     def title(cid):
+        """The concept's title, or the id itself when this curriculum does not know it."""
         return cur.meta(cid)["title"] if cid and cur.has(cid) else cid
 
     if kind == "lesson":
@@ -253,6 +274,8 @@ def _book_day(xp, amount, day):
 # --- badges --------------------------------------------------------------------------
 
 def _badge(badge_id, name, requirement, category, rule, value):
+    """One badge record. `rule` and `value` say what earns it (read by _BadgeFacts.met); their keys
+    begin with "_" so that they stay out of the public list BADGES."""
     return {"id": badge_id, "name": name, "requirement": requirement, "category": category,
             "_rule": rule, "_value": value}
 
@@ -275,6 +298,8 @@ _SUBJECT_BADGE_NAMES = {
 
 
 def _subject_badges():
+    """One badge per subject in DOMAIN_ORDER, earned by completing every concept of the subject.
+    A subject with no entry in _SUBJECT_BADGE_NAMES is named "<Subject> Graduate"."""
     out = []
     for domain in C.DOMAIN_ORDER:
         words = domain.replace("_", " ")
@@ -371,6 +396,7 @@ def badges(state, cur=None, today=None):
 
 
 def _public(badge, day):
+    """A badge as it is shown: its public fields and "earned" (the date first earned, or None)."""
     out = {key: value for key, value in badge.items() if not key.startswith("_")}
     out["earned"] = day
     return out
@@ -388,6 +414,8 @@ class _BadgeFacts:
         self._cache = {}
 
     def met(self, rule, value):
+        """Whether the rule `rule` is met at `value`: a subject completed, a perfect quiz on record,
+        or a count that has reached `value`."""
         if rule == "subject":
             return value in self.get("subjects")
         if rule == "perfect":
@@ -395,19 +423,24 @@ class _BadgeFacts:
         return self.get(rule) >= value
 
     def get(self, name):
+        """The fact called `name`, worked out by the method _<name> the first time it is asked for."""
         if name not in self._cache:
             self._cache[name] = getattr(self, "_" + name)()
         return self._cache[name]
 
     def rows(self):
+        """The learner's concept rows ({} when the state holds none)."""
         concepts = self.state.get("concepts")
         return concepts if isinstance(concepts, dict) else {}
 
     def known_quizzed(self):
+        """Ids of the concepts this curriculum knows that have been quizzed at least once."""
         return [cid for cid, row in self.rows().items()
                 if isinstance(row, dict) and self.cur.has(cid) and _attempts(row) > 0]
 
     def statuses(self, ids):
+        """{concept id: status word} for `ids`. Statuses already worked out are kept, so that
+        session.statuses is asked about each concept once."""
         if self._statuses is None:
             self._statuses = {}
         todo = [cid for cid in ids if cid not in self._statuses]
@@ -417,20 +450,25 @@ class _BadgeFacts:
         return {cid: self._statuses[cid]["status"] for cid in ids}
 
     def _quizzes(self):
+        """Quizzes recorded on concepts: the rows' attempts, summed."""
         return sum(_attempts(row) for row in self.rows().values() if isinstance(row, dict))
 
     def _streak(self):
+        """The longest day streak so far, not the one running now."""
         return int((self.state.get("streak") or {}).get("longest") or 0)
 
     def _xp(self):
+        """The XP total."""
         return int((self.state.get("xp") or {}).get("total") or 0)
 
     def _mastered_ids(self):
+        """Ids of the concepts quizzed and completed; a concept placed and never quizzed is not among them."""
         quizzed = self.known_quizzed()
         found = self.statuses(quizzed)
         return [cid for cid in quizzed if found[cid] == "completed"]
 
     def _mastered(self):
+        """How many concepts are quizzed and completed."""
         return len(self.get("mastered_ids"))
 
     def _completed_groups(self, key):
@@ -450,12 +488,15 @@ class _BadgeFacts:
         return done
 
     def _modules(self):
+        """How many modules are complete (see _completed_groups)."""
         return len(self._completed_groups("module"))
 
     def _subjects(self):
+        """The subjects that are complete, as a set (see _completed_groups)."""
         return set(self._completed_groups("domain"))
 
     def _projects(self):
+        """How many projects have been passed."""
         records = self.state.get("projects")
         if not isinstance(records, dict):
             return 0
@@ -463,6 +504,8 @@ class _BadgeFacts:
                    if isinstance(record, dict) and record.get("status") == "passed")
 
     def _perfect(self):
+        """True when a quiz scored 100%: the quiz just recorded (`event`), or a quiz on one
+        concept kept in a row's `recent` list. A placement quiz never counts."""
         if self.event.get("kind") != "placement" and _number(self.event.get("percent")) >= 100:
             return True
         # Quizzes on one concept also show in the rows' `recent` lists (a sheet
@@ -475,9 +518,11 @@ class _BadgeFacts:
         return False
 
     def _capstones(self):
+        """How many subject capstones are quizzed and completed."""
         return sum(1 for cid in self.get("mastered_ids") if _kind(self.cur, cid) == "capstone")
 
     def _milestones(self):
+        """Milestone reviews completed: the stored count, or 1 when only the date of the last one is kept."""
         record = self.state.get("milestones")
         if not isinstance(record, dict):
             return 0
@@ -486,15 +531,18 @@ class _BadgeFacts:
 
 
 def _attempts(row):
+    """The row's quiz attempts as a whole number (0 when missing or not a number)."""
     value = row.get("attempts")
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
 def _number(value):
+    """`value` as a float (0.0 when it is not a number; True and False are not numbers)."""
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
 
 
 def _kind(cur, cid):
+    """The concept's kind, as the curriculum gives it: "concept", "bridge" or "capstone"."""
     return cur.kind(cid)
 
 
@@ -555,9 +603,11 @@ def week_summary(state, today):
     monday = today - timedelta(days=today.weekday())
 
     def week_days(start):
+        """The seven dates ("YYYY-MM-DD") of the week that begins on `start`."""
         return [(start + timedelta(days=n)).isoformat() for n in range(7)]
 
     def active_days(start):
+        """How many days of the week that begins on `start` have any estimated study time."""
         return sum(1 for day in week_days(start) if int(seconds.get(day) or 0) > 0)
 
     this_week = active_days(monday)
@@ -613,6 +663,7 @@ def _local_today(state):
 
 
 def _domain_title(cur, domain):
+    """The subject's display name (the key itself for a subject this curriculum does not know)."""
     for entry in cur.domains():
         if entry["domain"] == domain:
             return entry["display_name"]
@@ -620,6 +671,7 @@ def _domain_title(cur, domain):
 
 
 def _module_title(cur, module_id):
+    """The module's title (the id itself when this curriculum has no such module)."""
     for entry in cur.domains():
         for module in entry.get("modules") or []:
             if module.get("id") == module_id:
