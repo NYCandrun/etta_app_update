@@ -33,6 +33,35 @@ and remove_used removes saved files once they are fully used, as best it can.
 Functions given bad input by the code that calls them raise ValueError, as the other
 engine modules do for a mistake in the calling code. A saved file that cannot be read, or
 a document the store would not send back, is EttaError: the tutor acts on those.
+
+For the reviewer
+----------------
+What this module owns: the exact form of every step the tutor is handed (and so the
+arguments Claude Code's tools are called with), the retry key, the split of a save's
+documents into calls, the reading of saved files, and the meaning of a refusal's first line.
+
+What it must never do: read the learner's folder or its sync state; call the store; say in
+a write step which version the reply should give (the engine checks that number against
+its plan); remove a file other than a saved read that was fully used.
+
+Hold it to these:
+
+  - A write step writes all of its documents or none, and each document carries the version
+    it expects, or "new": no document is ever written without one.
+  - The same retry key always means the same paths, expected versions and file contents.
+  - plan_calls gives back the very dicts it was given, each once, with the head last in the
+    last call. A reused slot is in the commit call, unless every document goes in a call of
+    its own.
+  - A call limit is never above the engine's budget, and never below one document or the
+    bytes of one whole document a call.
+  - classify_refusal reads the first line only: an error code decides, then an HTTP status,
+    then the words, and anything else is UNKNOWN.
+  - remove_used never raises for a file it cannot remove, and never removes anything inside
+    a folder it was told to keep or inside the skill's own folder.
+
+The best order to read it in: the step makers, list_step to for_surface; compute_retry_key;
+call_limit, plan_calls and learn_limit; classify_refusal and the tables above it;
+parse_saved; remove_used and _reason_to_keep.
 """
 
 import hashlib
@@ -249,10 +278,14 @@ def for_surface(step, surface):
 
 
 def _read_head(op, artifact):
+    """The fields every read step begins with."""
     return {"step": STEP_READ, "op": op, "artifact": artifact}
 
 
 def _read_tail(step, cursor, args, then, if_more, if_nothing):
+    """Finish a read step and return it: the cursor of the page before (if there was one), that
+    the reply is saved to a file, Claude Code's tool with its arguments (`args`, which is
+    completed here), and what to run afterward."""
     if cursor is not None:
         if not isinstance(cursor, str) or not cursor:
             raise ValueError("a cursor is the text a reply gave as its nextCursor, not %r" % (cursor,))
@@ -269,12 +302,16 @@ def _read_tail(step, cursor, args, then, if_more, if_nothing):
 
 
 def _checked_then(text):
+    """The command to run next, checked to be text that says something."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("what to run next is a command, not %r" % (text,))
     return text
 
 
 def _checked_where(where):
+    """The filters of a query as (field, operator, value), each checked: a top-level field, an
+    operator the query tool takes and a value that can be sent as JSON. An "in" or "not-in"
+    filter takes 1 to STORE_IN_FILTER_MAX_VALUES values, which are copied into a new list."""
     if not isinstance(where, (list, tuple)) or not where:
         raise ValueError("a query needs at least one filter, each [field, operator, value]")
     out = []
@@ -298,11 +335,13 @@ def _checked_where(where):
 
 
 def _check_field(field):
+    """ValueError unless `field` names a top-level field: text without "." or "/"."""
     if not isinstance(field, str) or not field or "." in field or "/" in field:
         raise ValueError("a filter names a top-level field of the document, not %r" % (field,))
 
 
 def _check_json(value):
+    """ValueError unless `value` can be written as JSON (a NaN or an infinity cannot)."""
     try:
         json.dumps(value, allow_nan=False)
     except (TypeError, ValueError):
@@ -310,12 +349,15 @@ def _check_json(value):
 
 
 def _copy(value):
+    """A deep copy of a JSON value, made by writing and reading it, so a tuple comes back as a list."""
     return json.loads(json.dumps(value))
 
 
 # --- store paths ----------------------------------------------------------------------------------
 
 def _segments(path):
+    """The parts of a store path between its slashes, or None when it is not a plain path: text
+    with no empty part, no "." or ".." and no part with white space at either end."""
     if not isinstance(path, str) or not path or path.startswith("/") or path.endswith("/"):
         return None
     parts = path.split("/")
@@ -325,6 +367,8 @@ def _segments(path):
 
 
 def _check_document_path(path):
+    """The parts of a document's path (collection and id pairs, so an even number); ValueError
+    for anything else."""
     parts = _segments(path)
     if parts is None or len(parts) % 2:
         raise ValueError("%r is not a document's path (collection/id, an even number of parts)" % (path,))
@@ -332,29 +376,34 @@ def _check_document_path(path):
 
 
 def _check_collection(path):
+    """ValueError unless `path` is a collection's path (an odd number of parts)."""
     parts = _segments(path)
     if parts is None or not len(parts) % 2:
         raise ValueError("%r is not a collection's path (an odd number of parts)" % (path,))
 
 
 def _check_artifact(artifact):
+    """ValueError unless `artifact` is a slug: text with no white space anywhere in it."""
     if not isinstance(artifact, str) or not artifact or artifact != artifact.strip() or any(
             ch.isspace() for ch in artifact):
         raise ValueError("an artifact is named by its slug, not %r" % (artifact,))
 
 
 def _is_head_path(path):
+    """Whether a store path is a record's head: etta/<record id>/p/head."""
     parts = _segments(path)
     return parts is not None and len(parts) == 4 and parts[0] == syncids.STORE_ROOT \
         and parts[2] == syncids.PARTS_COLLECTION and parts[3] == syncids.HEAD_NAME
 
 
 def _is_entry_path(path):
+    """Whether a store path is a record's directory entry: etta/<record id>."""
     parts = _segments(path)
     return parts is not None and len(parts) == 2 and parts[0] == syncids.STORE_ROOT
 
 
 def _record_of(path):
+    """The record id in a store path under etta/, or None for a path that is not under it."""
     parts = _segments(path)
     return parts[1] if parts is not None and len(parts) >= 2 and parts[0] == syncids.STORE_ROOT else None
 
@@ -388,6 +437,9 @@ def document_from_file(path, from_file, expect_version):
 
 
 def _checked_document(item, need_file, need_hash, need_bytes):
+    """A document to write, checked and returned as it was given. Its path and expected version
+    are always checked; its file (an absolute path), its SHA-256 and its size (at most
+    STORE_DOCUMENT_MAX_BYTES) only when the caller needs them."""
     if not isinstance(item, dict):
         raise ValueError("a document to write is a dict with path, from_file and expect_version")
     _check_document_path(item.get("path"))
@@ -415,6 +467,7 @@ def _checked_document(item, need_file, need_hash, need_bytes):
 
 
 def _check_unique_paths(documents):
+    """ValueError when two of the documents have the same store path."""
     seen = set()
     for item in documents:
         if item["path"] in seen:
@@ -445,6 +498,7 @@ def compute_retry_key(documents):
 
 
 def is_retry_key(text):
+    """Whether `text` has the form of a retry key, as compute_retry_key makes one."""
     return isinstance(text, str) and _RETRY_KEY.fullmatch(text) is not None
 
 
@@ -507,14 +561,7 @@ def plan_calls(documents, limit=None):
         raise ValueError("a save writes at least its head")
     docs = [_checked_document(item, need_file=False, need_hash=False, need_bytes=True) for item in documents]
     _check_unique_paths(docs)
-    records = set(_record_of(item["path"]) for item in docs)
-    if len(records) != 1 or None in records:
-        raise ValueError("one save writes the documents of one record under %s/, not %s"
-                         % (syncids.STORE_ROOT, sorted(str(rec) for rec in records)))
-    heads = [item for item in docs if _is_head_path(item["path"])]
-    if len(heads) != 1:
-        raise ValueError("a save writes its head exactly once, not %d times" % len(heads))
-    head = heads[0]
+    head = _head_of_one_record(docs)
     entries = [item for item in docs if _is_entry_path(item["path"])]
     order = dict((id(item), number) for number, item in enumerate(docs))
     reused = [item for item in docs if item is not head and item not in entries and item["expect_version"] != NEW]
@@ -524,6 +571,32 @@ def plan_calls(documents, limit=None):
     room_bytes = limit[LIMIT_BYTES] - sum(item["bytes"] for item in fixed)
     if room_documents < 0 or room_bytes < 0:
         return [[item] for item in new + reused + entries + [head]]
+    beside, earlier = _packed_new_slots(new, order, room_documents, room_bytes, limit)
+    calls = [sorted(call, key=lambda item: order[id(item)]) for call in earlier]
+    calls.sort(key=lambda call: order[id(call[0])])
+    calls.append(sorted(beside, key=lambda item: order[id(item)]) + reused + entries + [head])
+    return calls
+
+
+def _head_of_one_record(docs):
+    """The head among a save's documents, once they are seen to be the documents of one record
+    under etta/ with exactly one head among them."""
+    records = set(_record_of(item["path"]) for item in docs)
+    if len(records) != 1 or None in records:
+        raise ValueError("one save writes the documents of one record under %s/, not %s"
+                         % (syncids.STORE_ROOT, sorted(str(rec) for rec in records)))
+    heads = [item for item in docs if _is_head_path(item["path"])]
+    if len(heads) != 1:
+        raise ValueError("a save writes its head exactly once, not %d times" % len(heads))
+    return heads[0]
+
+
+def _packed_new_slots(new, order, room_documents, room_bytes, limit):
+    """Where a save's new slots go: (those that fit in the commit call, which has room for
+    `room_documents` more documents and `room_bytes` more bytes; the earlier calls that hold
+    the rest). Each new slot, largest first, goes beside the head if it still fits there,
+    else into the first earlier call with room for it, else into a new earlier call. `order`
+    maps the id() of each document to its place in the list given."""
     # Largest first, so the calls are packed tightly; ties keep the order given.
     by_size = sorted(new, key=lambda item: (-item["bytes"], order[id(item)]))
     beside, earlier = [], []
@@ -540,10 +613,7 @@ def plan_calls(documents, limit=None):
                 break
         else:
             earlier.append([item])
-    calls = [sorted(call, key=lambda item: order[id(item)]) for call in earlier]
-    calls.sort(key=lambda call: order[id(call[0])])
-    calls.append(sorted(beside, key=lambda item: order[id(item)]) + reused + entries + [head])
-    return calls
+    return beside, earlier
 
 
 def call_bytes(call):
@@ -617,6 +687,8 @@ def stated_call_limit(first_line):
 
 
 def _whole_number(value):
+    """An integer from an integer or a whole double (JSON may give either), else None. True and
+    false are not numbers."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -727,6 +799,8 @@ def refusal_code(first_line):
 
 
 def _first_line(text):
+    """The first line of a store's error that holds anything, without quotes around it; "" when
+    there is none or the error is not text."""
     if not isinstance(text, str):
         return ""
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -795,16 +869,7 @@ def parse_saved(raw, name="the saved file", collection=None, allow_too_large=Fal
     body = raw[len(_UTF8_BOM):] if raw.startswith(_UTF8_BOM) else raw
     items = _whole_file_items(body)
     if items is None:
-        items = []
-        for line in body.split(b"\n"):
-            if line.endswith(b"\r"):
-                line = line[:-1]
-            if not line.strip():
-                continue
-            try:
-                items.append(json.loads(line.decode("utf-8").lstrip("\ufeff")))
-            except ValueError:          # also catches a line that is not UTF-8
-                items.append(_UNREADABLE)
+        items = _line_items(body)
     documents, too_large, skipped, summaries = [], [], 0, 0
     for item in items:
         kind = _line_kind(item)
@@ -816,16 +881,39 @@ def parse_saved(raw, name="the saved file", collection=None, allow_too_large=Fal
             skipped += 1
             summaries += kind == "summary"
     if too_large and not allow_too_large:
-        error = EttaError(
-            "E_SYNC_TOO_LARGE",
-            "The store left %s out of %s: %s too large to come back in a listing."
-            % (_join(too_large), name, "it is" if len(too_large) == 1 else "they are"),
-            "Read %s on its own (a get of its path, saved to a file) and give that file to sync next with --saved."
-            % ("that document" if len(too_large) == 1 else "each of those documents"))
-        error.documents = list(too_large)
-        raise error
+        raise _left_out(too_large, name)
     return {"documents": documents, "skipped": skipped, "summaries": summaries, "too_large": too_large,
             "bytes": len(raw)}
+
+
+def _line_items(body):
+    """The JSON value of each line of a saved file that is not blank, in order; _UNREADABLE for
+    a line that is not JSON. A line ending of a Windows file and a byte-order mark at the
+    start of a line are passed over."""
+    items = []
+    for line in body.split(b"\n"):
+        if line.endswith(b"\r"):
+            line = line[:-1]
+        if not line.strip():
+            continue
+        try:
+            items.append(json.loads(line.decode("utf-8").lstrip("\ufeff")))
+        except ValueError:          # also catches a line that is not UTF-8
+            items.append(_UNREADABLE)
+    return items
+
+
+def _left_out(too_large, name):
+    """The E_SYNC_TOO_LARGE error for the documents a listing left out of the saved file
+    `name`; its `documents` lists their paths."""
+    error = EttaError(
+        "E_SYNC_TOO_LARGE",
+        "The store left %s out of %s: %s too large to come back in a listing."
+        % (_join(too_large), name, "it is" if len(too_large) == 1 else "they are"),
+        "Read %s on its own (a get of its path, saved to a file) and give that file to sync next with --saved."
+        % ("that document" if len(too_large) == 1 else "each of those documents"))
+    error.documents = list(too_large)
+    return error
 
 
 def newest_by_id(reads):
@@ -858,6 +946,9 @@ def _whole_file_items(body):
 
 
 def _line_kind(item):
+    """What one line of a saved file is: "document" (an id, and data that is an object),
+    "too_large" (tooLarge with an id and no data), "summary" (nothing but a tool's summary
+    fields) or "other". A line whose data is not an object is "other", never a document."""
     if not isinstance(item, dict):
         return "other"
     if item.get("data") is not None:
@@ -870,6 +961,8 @@ def _line_kind(item):
 
 
 def _last_segment(raw_id):
+    """The document id at the end of an id or a path (what follows the last "/"), or None when
+    the id is not text or that part is blank."""
     if not isinstance(raw_id, str):
         return None
     last = raw_id.rsplit("/", 1)[-1]
@@ -877,12 +970,15 @@ def _last_segment(raw_id):
 
 
 def _named(raw_id, collection):
+    """A document's path for a message: the id when the tool gave a path, else the collection and
+    the id, else the bare id."""
     if "/" in raw_id:
         return raw_id
     return "%s/%s" % (collection, raw_id) if collection else raw_id
 
 
 def _document(item, collection):
+    """A document line as parse_saved returns it: {"id", "path", "data", "version", "updatedAt"}."""
     raw_id = item["id"]
     version = _whole_number(item.get("version"))
     updated = item.get("updatedAt")
@@ -894,6 +990,7 @@ def _document(item, collection):
 
 
 def _join(names):
+    """Names joined in words: "a", "a and b", "a, b and c"."""
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + " and " + names[-1]
@@ -983,4 +1080,6 @@ def _reason_to_keep(read, path, rec, protected):
 
 
 def _real(path):
+    """A path as the system compares paths (absolute, links followed, case folded where the system
+    folds it), for telling whether one path is inside another."""
     return os.path.normcase(os.path.realpath(os.path.abspath(path)))

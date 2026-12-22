@@ -79,6 +79,37 @@ The rules (sections 2.5, 2.6 and 5.1):
 
 Writes the engine makes here go into .etta-sync/ only (syncstate and store.write_raw); the
 learner's own files are read, never written. Nothing here calls the store.
+
+For the reviewer
+----------------
+What this module owns: out/plan.json (the one save in progress: its calls, which of them
+were sent and answered, why the head is being read, and in "next" what a refused plan asks
+of the plan after it), the documents in out/, and the decision after every reply.
+
+What it must never do: call the store; write outside .etta-sync/; take a write as made
+without a version that proves it; reuse a free slot that an earlier plan may have written;
+record a save in base.json before a reply's version or the head shows that it landed.
+
+Hold it to these:
+
+  - plan.json is written only after every file it names (_write_documents), and a call is
+    marked "sent" in plan.json before its write step is returned (_send), so a turn that
+    ends at any point leaves a save whose outcome `sync next --check` can settle.
+  - A landed save is recorded in the order base.json, index.json, out/ cleared
+    (_record_landed); _finish_recording completes that order after a crash.
+  - What a plan that did not land asks of the next plan is written in one place
+    (_mark_refused, plan.json "next") and read in one place (_advice).
+  - A save is tried at most SAVE_ATTEMPTS times on one base head (refusals for size apart:
+    each of those learns a smaller limit). A refused version leads to one plan with new
+    slots only, and an unknown refusal to one more plan; after that the result is "cannot"
+    (_give_up), never another try.
+  - plan, confirm, lost, refused, settle, resume and check each return a result made by
+    _result, whose "action" is one of ACTIONS.
+
+The best order to read it in: the names at the top; plan and _write_documents (what a save
+is and what plan.json holds); _send, confirm, lost and refused (one reply each); settle and
+_settle_unmoved (the head decides); _mark_refused and _advice (what one plan tells the
+next); then _record_landed and _finish_recording.
 """
 
 import json
@@ -177,6 +208,8 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
         state = store.load(home)
     advice = _advice(home, base)
     found = syncstate.scan(home, base=base)
+    # Keys marked "not held" (their part failed its check on load) are neither packed nor
+    # dropped, so the head's entries for them stay exactly as they were (section 6.5).
     not_held = set(found["not_held"])
     changed = [key for key in found["changed"] if key not in not_held]
     gone = [key for key in found["gone"] if key not in not_held]
@@ -199,7 +232,7 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     if strays is None:
         strays = step.get("data", {}).get("strays") or []
     limit = syncsteps.call_limit(link.get("call_limit"))
-    plan_id = syncpack.new_plan_id(rng)
+    plan_id = syncpack.new_plan_id(rng)     # drawn before plan_save draws the part and slot ids
     try:
         made = syncpack.plan_save(
             base_head, base_version, streams, rec, learner, plan_id, device, saved_at, seq, tip_of(home, seq),
@@ -216,12 +249,15 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
         return _cannot(home, CANNOT_HEAD_TOO_LARGE, exc.message, error=exc)
     if advice["omit_entry"]:
         _omit_entry(made)
+    # The same check as at the start, now also that every store path the save writes belongs
+    # to this folder's record: nothing is put in out/ for another learner's record.
     syncstate.check_before_save(home, state, paths=[path for call in made["calls"] for path in call])
     record = _write_documents(home, link, made, streams, found, gone, limit, advice, saved_at, base)
     return _send(home, record, 0)
 
 
 def _learner_name(state, link):
+    """The learner's name for the head: the state's when it is text, otherwise the link's."""
     learner = state.get("learner") if isinstance(state, dict) else None
     name = learner.get("name") if isinstance(learner, dict) else None
     return name if isinstance(name, str) else link["learner"].get("name", "")
@@ -232,30 +268,38 @@ def tip_of(home, seq):
     (syncids.tip_hash), or "" when no readable line holds it. Day files are read from the
     newest back, and a later line with the same number wins."""
     for path in reversed(store.history_paths(home)):
-        found, earlier = None, False
         try:
             handle = open(path, "rb")
         except OSError:
             continue
         with handle:
-            for data in handle:
-                raw = data[:-1] if data.endswith(b"\n") else data
-                raw = raw[:-1] if raw.endswith(b"\r") else raw
-                try:
-                    event = json.loads(raw.decode("utf-8"))
-                except ValueError:
-                    continue
-                if not isinstance(event, dict) or type(event.get("seq")) is not int:
-                    continue
-                if event["seq"] == seq:
-                    found = raw
-                elif event["seq"] < seq:
-                    earlier = True
+            found, earlier = _line_holding(handle, seq)
         if found is not None:
             return syncids.tip_hash(found)
         if earlier:
             break                       # day files hold sequence numbers in order: it is not further back
     return ""
+
+
+def _line_holding(lines, seq):
+    """What one day file says about sequence number `seq`: (the last line that holds it, as
+    bytes without its line ending, or None; whether any line holds a lower number). Lines that
+    are not a JSON object with a whole-number "seq" are passed over."""
+    found, earlier = None, False
+    for data in lines:
+        raw = data[:-1] if data.endswith(b"\n") else data
+        raw = raw[:-1] if raw.endswith(b"\r") else raw
+        try:
+            event = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or type(event.get("seq")) is not int:
+            continue
+        if event["seq"] == seq:
+            found = raw
+        elif event["seq"] < seq:
+            earlier = True
+    return found, earlier
 
 
 def adoptable(strays, base_head, base_version, drop_free=()):
@@ -296,34 +340,11 @@ def _write_documents(home, link, made, streams, found, gone, limit, advice, save
     """Write the plan's documents into out/ (after removing an earlier plan's), then
     out/plan.json last: the plan exists only once every file it names does."""
     syncstate.clear_out(home)
-    documents = {}
-    for slot in made["slots"]:
-        documents[slot["path"]] = {
-            "path": slot["path"],
-            "from_file": syncstate.write_out_file(home, slot["slot"] + ".json", slot["text"]),
-            "expect_version": syncsteps.NEW if slot["expect"] is None else slot["expect"],
-            "bytes": slot["bytes"], "sha256": slot["sha256"], "version": slot["version"], "slot": slot["slot"]}
-    head_expect = made["head_expect"]
-    documents[made["head_path"]] = {
-        "path": made["head_path"], "from_file": syncstate.write_out_file(home, HEAD_FILE, made["head_text"]),
-        "expect_version": syncsteps.NEW if head_expect is None else head_expect,
-        "bytes": made["head_bytes"], "sha256": made["head_sha256"],
-        "version": 1 if head_expect is None else head_expect + 1}
-    if made["entry_path"]:
-        documents[made["entry_path"]] = {
-            "path": made["entry_path"], "from_file": syncstate.write_out_file(home, ENTRY_FILE, made["entry_text"]),
-            "expect_version": syncsteps.NEW, "bytes": len(made["entry_text"]), "sha256": made["entry_sha256"],
-            "version": 1}
+    documents = _write_out_documents(home, made)
     packed = {"plan": made["plan"], "keys": dict((key, stream["index"]) for key, stream in streams.items()),
               "gone": list(gone), "trusted": bool(found["trusted"])}
     syncstate.write_out_file(home, PACKED_FILE, json.dumps(packed, sort_keys=True, separators=(",", ":")))
-    calls = []
-    for paths in made["calls"]:
-        docs = [documents[path] for path in paths]
-        confirm = made["head_path"] if made["head_path"] in paths else paths[-1]
-        calls.append({"documents": docs, "retry_key": syncsteps.compute_retry_key(docs),
-                      "confirm_path": confirm, "confirm_version": documents[confirm]["version"],
-                      "commit": made["head_path"] in paths, "status": CALL_WAITING, "lost": 0})
+    calls = _planned_calls(made, documents)
     head = made["head"]
     record = {
         "plan": made["plan"], "kind": PLAN_KIND, "slug": link["slug"], "rec": made["rec"],
@@ -345,6 +366,46 @@ def _write_documents(home, link, made, streams, found, gone, limit, advice, save
     return record
 
 
+def _write_out_documents(home, made):
+    """Write every document of a save into out/ (the slots in order, then the head, then the
+    directory entry if the save writes one) and return {store path: {"path", "from_file",
+    "expect_version" (a version, or "new"), "bytes", "sha256", "version" (the version the
+    document has once written)}}; a slot's entry also has "slot"."""
+    documents = {}
+    for slot in made["slots"]:
+        documents[slot["path"]] = {
+            "path": slot["path"],
+            "from_file": syncstate.write_out_file(home, slot["slot"] + ".json", slot["text"]),
+            "expect_version": syncsteps.NEW if slot["expect"] is None else slot["expect"],
+            "bytes": slot["bytes"], "sha256": slot["sha256"], "version": slot["version"], "slot": slot["slot"]}
+    head_expect = made["head_expect"]
+    documents[made["head_path"]] = {
+        "path": made["head_path"], "from_file": syncstate.write_out_file(home, HEAD_FILE, made["head_text"]),
+        "expect_version": syncsteps.NEW if head_expect is None else head_expect,
+        "bytes": made["head_bytes"], "sha256": made["head_sha256"],
+        "version": 1 if head_expect is None else head_expect + 1}
+    if made["entry_path"]:
+        documents[made["entry_path"]] = {
+            "path": made["entry_path"], "from_file": syncstate.write_out_file(home, ENTRY_FILE, made["entry_text"]),
+            "expect_version": syncsteps.NEW, "bytes": len(made["entry_text"]), "sha256": made["entry_sha256"],
+            "version": 1}
+    return documents
+
+
+def _planned_calls(made, documents):
+    """The calls of a save as plan.json keeps them, none sent yet: each with its documents, its
+    retry key, and the document whose version confirms it (the head in the commit call,
+    otherwise the call's last document) with the version that document must then have."""
+    calls = []
+    for paths in made["calls"]:
+        docs = [documents[path] for path in paths]
+        confirm = made["head_path"] if made["head_path"] in paths else paths[-1]
+        calls.append({"documents": docs, "retry_key": syncsteps.compute_retry_key(docs),
+                      "confirm_path": confirm, "confirm_version": documents[confirm]["version"],
+                      "commit": made["head_path"] in paths, "status": CALL_WAITING, "lost": 0})
+    return calls
+
+
 def _send(home, record, number):
     """Mark call `number` as printed and return its write step."""
     call = record["calls"][number]
@@ -356,6 +417,7 @@ def _send(home, record, number):
 
 
 def _write_step(record, call):
+    """The write step of one call of the plan, with the call's own retry key."""
     docs = [dict((name, item[name]) for name in ("path", "from_file", "expect_version", "bytes", "sha256"))
             for item in call["documents"]]
     return syncsteps.write_step(record["slug"], docs, retry_key=call["retry_key"])
@@ -484,34 +546,58 @@ def settle(home, head_data, head_version, now=None, state=None, closed=False, fo
             return _settle_unreadable(home, head, head_version)
         return _result(NOTHING, reason="No save is waiting to be settled.")
     plan_id = record["plan"]
-    if head is not None and (head["plan"] == plan_id or plan_id in [link.get("plan") for link in head["chain"]]):
-        if head["plan"] == plan_id:
-            return _record_landed(home, record, head, head_version, now, behind=False)
+    if head is not None and head["plan"] == plan_id:
+        return _record_landed(home, record, head, head_version, now, behind=False)
+    if head is not None and plan_id in [link.get("plan") for link in head["chain"]]:
+        # Another device has saved on top of this save: record the head this plan wrote, and
+        # hand back the newer head for the folder to load.
         return _record_landed(home, record, _own_head(home, record), record["head_version"], now, behind=True,
                               newer=head, newer_version=head_version)
     if head is None and record["base_version"] > 0:
         _mark_refused(home, record, "the record's head is no longer in the store")
         return _cannot(home, CANNOT_RECORD_MISSING, "The shared record's head is no longer in the store.")
-    unmoved = (head is None and record["base_version"] == 0) or (
-        head is not None and head_version == record["base_version"] and head["plan"] == record["base_plan"])
-    if not unmoved:
+    if not _head_unmoved(head, head_version, record):
         _mark_refused(home, record, syncsteps.REFUSAL_WORDS[syncsteps.VERSION_CONFLICT], commit_landed=False)
         return _result(MOVED, plan=plan_id, head=head, version=head_version,
                        reason=syncsteps.REFUSAL_WORDS[syncsteps.VERSION_CONFLICT])
+    return _settle_unmoved(home, record, now, state, closed, force)
+
+
+def _head_unmoved(head, head_version, record):
+    """Whether the store's head is still the one the plan was made on: no head for a first
+    save, otherwise the base head's version and plan."""
+    return (head is None and record["base_version"] == 0) or (
+        head is not None and head_version == record["base_version"] and head["plan"] == record["base_plan"])
+
+
+def _refusal_line(record):
+    """The first line of the store's refusal that this plan recorded, or None."""
+    return (record.get("refusal") or {}).get("line")
+
+
+def _settle_unmoved(home, record, now, state, closed, force):
+    """The head did not move, so the save did not land. What follows depends on why the head
+    was read (plan.json "awaiting"):
+
+      a refused version    plan again with new slots only; a second such refusal is "cannot"
+      an unknown refusal   plan again; a second one is "cannot"
+      anything else        a save of several calls whose earlier calls all landed is resumed,
+                           or is "cannot" once SAVE_ATTEMPTS tries were made; any other
+                           save is planned afresh
+    """
     why = (record.get("awaiting") or {}).get("why") or WHY_CHECK
     if why == WHY_CONFLICT:
         if record.get("fresh_slot_replans", 0) >= 1:
-            return _give_up(home, record, (record.get("refusal") or {}).get("line") or "a version was refused again",
+            return _give_up(home, record, _refusal_line(record) or "a version was refused again",
                             "A slot was refused again after the save had been planned with new slots, while the "
                             "record's head did not change.")
-        _mark_refused(home, record, (record.get("refusal") or {}).get("line") or "a version was refused",
-                      fresh_slots=True)
+        _mark_refused(home, record, _refusal_line(record) or "a version was refused", fresh_slots=True)
         return plan(home, state=state, now=now, closed=closed, force=force)
     if why == WHY_UNKNOWN:
         if record.get("unknown_refusals", 0) >= 1:
-            line = (record.get("refusal") or {}).get("line") or "no reason given"
+            line = _refusal_line(record) or "no reason given"
             return _give_up(home, record, line, "The store refused the save twice: %s." % line)
-        _mark_refused(home, record, (record.get("refusal") or {}).get("line") or "refused", unknown=True)
+        _mark_refused(home, record, _refusal_line(record) or "refused", unknown=True)
         return plan(home, state=state, now=now, closed=closed, force=force)
     number = _in_flight(record)
     if record.get("outcome") == syncstate.OUTCOME_UNKNOWN and number is not None and number > 0 \
@@ -624,6 +710,8 @@ def _own_head(home, record):
 
 
 def _read_packed(home, plan_id):
+    """out/packed.json (each packed key's files, as index.json will record them), or None when it
+    cannot be read or is not the file of this plan."""
     try:
         with open(syncstate.out_file(home, PACKED_FILE), "rb") as handle:
             packed = json.loads(handle.read().decode("utf-8"))
@@ -688,15 +776,7 @@ def _mark_refused(home, record, reason, fresh_slots=False, unknown=False, commit
     land, and a call is made whole or not at all). `counted` False: this try does not count
     toward SAVE_ATTEMPTS. `reset`: the tries start again from nothing (after giving up, so
     that a later save tries afresh)."""
-    maybe = []
-    for call in record["calls"]:
-        if call["status"] == CALL_DONE:
-            maybe.extend(_reused(call))
-        elif call["status"] == CALL_SENT and not (call["commit"] and commit_landed is False):
-            maybe.extend(_reused(call))
-    if fresh_slots:
-        for call in record["calls"]:
-            maybe.extend(_reused(call))
+    maybe = _maybe_written(record, commit_landed, fresh_slots)
     tries = record.get("attempts", 1) - (0 if counted else 1)
     record["next"] = {
         "base_version": record["base_version"], "base_plan": record["base_plan"],
@@ -709,6 +789,22 @@ def _mark_refused(home, record, reason, fresh_slots=False, unknown=False, commit
     record["refused_because"] = reason
     syncstate.write_plan(home, record)
     syncstate.mark_plan_refused(home, reason)
+
+
+def _maybe_written(record, commit_landed, fresh_slots):
+    """The reused slots this plan may have written, which the next plan must not reuse: those
+    of every call that is done, and of a call sent and not answered unless it is the commit
+    call and `commit_landed` is False. With `fresh_slots`, the reused slots of every call."""
+    maybe = []
+    for call in record["calls"]:
+        if call["status"] == CALL_DONE:
+            maybe.extend(_reused(call))
+        elif call["status"] == CALL_SENT and not (call["commit"] and commit_landed is False):
+            maybe.extend(_reused(call))
+    if fresh_slots:
+        for call in record["calls"]:
+            maybe.extend(_reused(call))
+    return maybe
 
 
 def _give_up(home, record, reason, why):
@@ -766,6 +862,7 @@ def _settle_unreadable(home, head, head_version):
 # --- results and words ----------------------------------------------------------------------------
 
 def _result(action, **fields):
+    """A result: {"action", "step": None} and the fields given (a "step" among them replaces None)."""
     out = {"action": action, "step": None}
     out.update(fields)
     return out
