@@ -251,8 +251,13 @@ class OptionText(SheetCase):
         self.assertEqual([text for text in warnings if "same text" in text], [])
         same = [dict(twins[0], options=[{"text": "5 MW", "isCorrect": True}, {"text": "5  MW"},
                                         {"text": "500 W"}, {"text": "5 kW"}])] + twins[1:]
-        _, warnings = quizschema.validate(same, "testout")
-        self.assertEqual([text for text in warnings if "same text" in text], ["q1: two options have the same text"])
+        # C326: once only a warning; a new quiz with two options of one text is now refused.
+        with self.assertRaises(EttaError) as caught:
+            quizschema.validate(same, "testout")
+        self.assertIn("- q1: options a and b have the same text", caught.exception.message)
+        _, warnings = quizschema.validate(same, "testout", repeats_refused=False)
+        self.assertEqual([text[:40] for text in warnings if "same text" in text],
+                         ["q1: options a and b have the same text: "])
 
     def test_through_the_command_line_in_both_orders(self):
         prompts = ["Which is 5 million watts?", "Which power is 5 000 000 W?", "Pick 5 megawatts.",

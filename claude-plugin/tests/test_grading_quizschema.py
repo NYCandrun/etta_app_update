@@ -77,6 +77,10 @@ def sized(kind, n):
     return raw, expect
 
 
+SAME_TEXT = ("options a and b have the same text: only one of them can be the right answer, so make "
+             "every option different")
+
+
 class Base(unittest.TestCase):
     def problems(self, raw, kind="retry", expect_concepts=None):
         """The E_BAD_QUIZ message for a quiz that must be rejected."""
@@ -516,10 +520,14 @@ class WarningTests(Base):
         self.assertEqual(self.warnings([question, free("b"), free("c")]), [])
 
     def test_ambiguous_options(self):
+        # C326: two options with one text were only warned about, and the learner who picked
+        # the twin of the right one was marked wrong. A new quiz is refused; a recorded one
+        # that a replay brings in again keeps the warning.
         same_text = mc(options=[{"text": "x m", "isCorrect": True}, {"text": "x  m"},
                                 {"text": "y"}, {"text": "z"}])
-        self.assertEqual(self.warnings([same_text, free("b"), free("c")]),
-                         ["q1: two options have the same text"])
+        self.assertIn("- q1: " + SAME_TEXT, self.problems([same_text, free("b"), free("c")]))
+        self.assertEqual(quizschema.validate([same_text, free("b"), free("c")], "retry",
+                                             repeats_refused=False)[1], ["q1: " + SAME_TEXT])
         # Letter case tells two options apart (g and G, mW and MW), as it does when a typed
         # answer is matched; this pair used to be reported as the same text.
         case_differs = mc(options=[{"text": "x", "isCorrect": True}, {"text": "X"},
@@ -531,6 +539,36 @@ class WarningTests(Base):
         found = self.warnings([text_is_an_id, free("b"), free("c")])
         self.assertEqual(len(found), 1)
         self.assertIn('option text "b" is also another option\'s id', found[0])
+
+
+class EqualOptionTests(Base):
+    """C326: a wrong option equal in value to the right one marks a right answer wrong."""
+
+    def warnings(self, options, right=0):
+        question = mc(options=[{"text": text, "isCorrect": place == right}
+                               for place, text in enumerate(options)])
+        return quizschema.validate([question, free("b"), free("c")], "retry")[1]
+
+    def test_a_wrong_option_equal_in_value_to_the_right_one_draws_a_warning(self):
+        self.assertEqual(self.warnings(["1/2", "0.5", "2", "1/4"]), [
+            "q1: option b (0.5) equals the correct option (1/2) in value, so a learner who picks it is "
+            "marked wrong: change it, unless the question asks which form is right"])
+        found = self.warnings(["0.75", "$3/4$", "6/8", "4/3"], right=1)
+        self.assertEqual([text[:15] for text in found], ["q1: option a (0", "q1: option c (6"])
+
+    def test_options_that_differ_in_value_or_are_not_numbers_draw_none(self):
+        self.assertEqual(self.warnings(["1/2", "1/3", "2", "0.25"]), [])
+        self.assertEqual(self.warnings(["x + 1", "1 + x", "x", "1"]), [])
+        self.assertEqual(self.warnings(["5 mW", "5 MW", "500 W", "5 kW"], right=1), [])
+        # Two wrong options may be equal to each other: neither is marked right.
+        self.assertEqual(self.warnings(["3", "1/2", "0.5", "4"]), [])
+
+    def test_three_options_with_one_text_are_named_once_each(self):
+        twins = mc(options=[{"text": "7", "isCorrect": True}, {"text": "8"}, {"text": "7"}, {"text": " 7 "}])
+        message = self.problems([twins, free("b"), free("c")])
+        self.assertIn("- q1: options a, c and d have the same text: only one of them can be the right "
+                      "answer, so make every option different", message)
+        self.assertNotIn("equals the correct option", message)
 
 
 class FormQuestionWarningTests(Base):

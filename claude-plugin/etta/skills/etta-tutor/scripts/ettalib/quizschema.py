@@ -123,7 +123,8 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeat
     sat and recorded and is being brought into the record again (the sync modules' replay),
     perhaps by an engine that did not yet make these checks, and makes each of them a
     warning: a question that repeats another question of the same quiz word for word, a
-    key that is not known, and an "is_transfer" that is not true or false.
+    key that is not known, an "is_transfer" that is not true or false, and two options
+    with the same text.
     """
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
@@ -528,9 +529,10 @@ def _repair_options(raw_options, problems, warnings, newer=None):
     """The options of a multiple-choice question, each {"id", "text", "isCorrect"} and, on
     a wrong option that gives one, "misconception". An id is kept bare ("A)" is "A"), and an
     option without an id gets the letter of its place. An option that cannot be read is a
-    problem and is left out. Fewer than two options, two options with one id, and anything
-    but exactly one correct option are problems too; the warnings are about options that
-    will confuse the checker or the learner. `newer` is the list a check added since quizzes
+    problem and is left out. Fewer than two options, two options with one id or one text,
+    and anything but exactly one correct option are problems too; the warnings are about
+    options that will confuse the checker or the learner, a wrong one equal in value to the
+    right one among them. `newer` is the list a check added since quizzes
     were first recorded adds to (`problems` unless given: see `_repair_question`)."""
     newer = problems if newer is None else newer
     if not isinstance(raw_options, list):
@@ -572,13 +574,29 @@ def _repair_options(raw_options, problems, warnings, newer=None):
         warnings.append("has %d options; %d is usual" % (len(raw_options), USUAL_OPTION_COUNT))
     # The same text as grading matches a typed answer on: "mW" and "MW" are two options.
     texts = [grading.option_text(option["text"]) for option in options]
-    if len(set(texts)) != len(texts):
-        warnings.append("two options have the same text")
+    for text in sorted(set(texts), key=texts.index):
+        twins = [option["id"] for option, own in zip(options, texts) if own == text]
+        if len(twins) > 1:
+            newer.append("options %s have the same text: only one of them can be the right answer, so "
+                         "make every option different" % _listed(twins))
+    right = next((text for option, text in zip(options, texts) if option["isCorrect"]), None)
+    for option, text in zip(options, texts):
+        if (correct == 1 and not option["isCorrect"] and text != right
+                and mathq.compare(text, [right]) == "correct"):
+            # Only a warning: a question may properly ask which of two equal forms is simplified.
+            warnings.append("option %s (%s) equals the correct option (%s) in value, so a learner who "
+                            "picks it is marked wrong: change it, unless the question asks which form "
+                            "is right" % (option["id"], text, right))
     for option in options:
         if any(option["text"].lower() == other for other in ids if other != option["id"].lower()):
             warnings.append('option text "%s" is also another option\'s id; a typed "%s" will be '
                             "read as the id" % (option["text"], option["text"]))
     return options
+
+
+def _listed(names):
+    """Names as a sentence lists them: "a and b", "a, c and d"."""
+    return names[0] if len(names) == 1 else "%s and %s" % (", ".join(names[:-1]), names[-1])
 
 
 def _letter(position):

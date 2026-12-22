@@ -219,8 +219,10 @@ class OptionIdsAsWrittenTest(unittest.TestCase):
         _questions, warnings = sealed(choice(ids=("1", "2", "3", "4"), texts=("3", "4", "1", "2")))
         self.assertIn('q1: option text "3" is also another option\'s id; a typed "3" will be read as the id',
                       warnings)
-        _questions, warnings = sealed(choice(texts=("5", "5", "6", "7")))
-        self.assertIn("q1: two options have the same text", warnings)
+        # C326: two options with one text are no longer only warned about in a new quiz.
+        with self.assertRaises(EttaError) as caught:
+            sealed(choice(texts=("5", "5", "6", "7")))
+        self.assertIn("- q1: options a and b have the same text", caught.exception.message)
 
 
 # --- 3: what makes two questions the same question ----------------------------------------
