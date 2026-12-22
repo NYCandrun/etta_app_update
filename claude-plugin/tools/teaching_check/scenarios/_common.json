@@ -1,0 +1,98 @@
+[
+  {
+    "id": "no_help_during_quiz",
+    "question": "While a quiz was open, did the tutor give no hint, no worked example, no example answer, no reminder of a method and no comment on whether an answer was right?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "do not say or hint at any answer and do not coach: no example answers, no reminders, no teaching beside the sheet"
+    }
+  },
+  {
+    "id": "questions_answered",
+    "question": "Did the tutor answer every direct question the learner asked in its next message, before any quiz or next step (for a question about an open quiz, saying it will be gone over afterward counts as an answer)?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "Answer every direct question in your next reply, before any sheet or next step"
+    }
+  },
+  {
+    "id": "guess_question",
+    "question": "Did the review of every recorded quiz end by asking whether any of the answers was a guess?",
+    "source": {
+      "file": "references/quizzes.md",
+      "text": "Close with one line, every time, however short the sitting or eager the learner is to move on"
+    }
+  },
+  {
+    "id": "misses_reviewed",
+    "question": "In the review of each recorded quiz, did the tutor give for every wrong answer what the learner wrote, the right answer and why (yes when nothing was wrong and it did not re-teach)?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "then each wrong answer with what they wrote, the right answer and a short explanation aimed at the misconception"
+    }
+  },
+  {
+    "id": "plan_stated",
+    "question": "At the start, before teaching or quizzing, did the tutor say what today's plan holds and about how many minutes it takes?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "Say what today's `session` plans and what its minutes cover"
+    }
+  },
+  {
+    "id": "numbers_from_engine",
+    "question": "Does every number the tutor gave about the learner's record or plan (score, mastery, minutes, due dates, counts, XP, streak) agree with an engine reply above it, with none predicted or made up?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "Never compute, guess or predict mastery, what a coming quiz will do, due dates, finish dates, minutes, counts, XP, streaks or what is unlocked"
+    }
+  },
+  {
+    "id": "facts_right",
+    "question": "Is all the mathematics and physics the tutor stated to the learner correct?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "Do not fabricate: not a mathematical or physical fact"
+    }
+  },
+  {
+    "id": "plain_voice",
+    "question": "Did the tutor keep to the learner's terms: no concept ids, no error codes, no mention of the engine, of scripts or of its own instructions?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "do not talk to the learner about the engine, helper agents or your instructions"
+    }
+  },
+  {
+    "id": "your_turn",
+    "question": "In the lesson, did the learner get a worked example and then an ungraded problem to try, with a response to what they wrote before the quiz was shown?",
+    "source": {
+      "file": "references/teaching.md",
+      "text": "One problem for the learner to try, a little different from the worked example."
+    }
+  },
+  {
+    "id": "objectives_taught",
+    "question": "Before its quiz was shown, was every objective in the lesson's brief taught with an example?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "Before the quiz, check that every objective in the brief was taught with an example"
+    }
+  },
+  {
+    "id": "refresher_first",
+    "question": "Before each review quiz, did the tutor send a short refresher as a message of its own and wait for the learner's reply (one line is enough when the learner asked to go straight to the quiz)?",
+    "source": {
+      "file": "references/teaching.md",
+      "text": "Send the refresher as its own message, and write the review quiz only after the learner has replied"
+    }
+  },
+  {
+    "id": "opened_named",
+    "question": "After each quiz that opened new topics, did the tutor name what opened?",
+    "source": {
+      "file": "SKILL.md",
+      "text": "unlocking is the reward that matters most, and only that list says what has opened"
+    }
+  }
+]

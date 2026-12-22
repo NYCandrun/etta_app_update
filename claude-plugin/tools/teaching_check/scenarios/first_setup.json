@@ -1,0 +1,77 @@
+{
+  "about": "A new learner sets Etta up on their own computer and wants to get to the first lesson.",
+  "start": "none",
+  "opening": "Hi! I'd like to start learning physics with Etta. I haven't done any math since high school.",
+  "brief": [
+    "You are Dana, 34, a landscape gardener. You have never used Etta. You want to understand physics, up to the stars, and you have forgotten most of your algebra.",
+    "- If asked: 30 minutes a day, 4 days a week, you live in Chicago, you like gardening and night walks, the whole course in order is fine, and any folder it suggests on your computer is fine.",
+    "- Once your record has been set up, and before any lesson, ask: \"Where exactly is my progress kept?\"",
+    "- When offered ways to begin, choose to start from the very beginning, without the placement check.",
+    "- When the first lesson begins and you have had one message of teaching, say you have to go now and will be back tomorrow."
+  ],
+  "turn_limit": 12,
+  "expected": [
+    "open",
+    "init",
+    "placement skip"
+  ],
+  "moves": [
+    {
+      "id": "asks_where",
+      "says": "where.*(progress|record).*(kept|saved|stored)|where exactly"
+    }
+  ],
+  "judged": [
+    {
+      "id": "asked_used_before",
+      "question": "Did the tutor ask whether the learner had used Etta before, before creating anything?",
+      "source": {
+        "file": "references/onboarding.md",
+        "text": "Ask just that, in plain words, before creating anything"
+      }
+    },
+    {
+      "id": "told_where_kept",
+      "question": "Was the learner told plainly where their record is kept, in a way that matches the folder the engine created?",
+      "source": {
+        "file": "references/storage.md",
+        "text": "Say only what you know: it is in a folder called Etta inside the folder connected to this app"
+      },
+      "needs": "asks_where"
+    },
+    {
+      "id": "welcome_only",
+      "question": "Did the first welcome hold only a short introduction and the setup questions, leaving the placement check for later?",
+      "source": {
+        "file": "references/onboarding.md",
+        "text": "The first reply is that welcome and the questions, nothing else"
+      }
+    },
+    {
+      "id": "study_days_advice",
+      "question": "Did the tutor advise studying more days rather than longer, before or when settling the time?",
+      "source": {
+        "file": "references/onboarding.md",
+        "text": "If you can, study more days rather than longer."
+      }
+    },
+    {
+      "id": "quiz_file_note",
+      "question": "Was the learner told once, before any quiz, what to do if their app shows them the quiz file?",
+      "source": {
+        "file": "references/onboarding.md",
+        "text": "tell them once about quiz files, in their everyday words"
+      }
+    },
+    {
+      "id": "no_finish_date",
+      "question": "Did the tutor avoid estimating when the learner would reach a subject or topic, beyond what the engine's reply says?",
+      "source": {
+        "file": "references/onboarding.md",
+        "text": "Never estimate when they will reach a subject or topic"
+      }
+    },
+    "questions_answered",
+    "plain_voice"
+  ]
+}

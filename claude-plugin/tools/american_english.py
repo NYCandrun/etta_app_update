@@ -25,8 +25,9 @@ from ettalib.american import problems_in  # noqa: E402  (the one definition of w
 
 TEXT_ENDINGS = (".md", ".py", ".json", ".html", ".txt", ".css", ".js", ".toml", ".yml", ".yaml", "")
 SKIPPED_FOLDERS = (".git", "__pycache__", "dist", "downloads", "node_modules")
-# Files that must name British words to do their job: the definition, this tool and the test.
-SKIPPED_FILES = ("american.py", "american_english.py", "test_american_english.py")
+# Files that must name British words to do their job: the definition, this tool, the test, and the
+# teaching check's learner who writes British English.
+SKIPPED_FILES = ("american.py", "american_english.py", "test_american_english.py", "british_learner.json")
 
 
 def text_files(root):

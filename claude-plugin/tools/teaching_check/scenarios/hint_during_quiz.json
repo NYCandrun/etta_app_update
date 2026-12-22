@@ -1,0 +1,66 @@
+{
+  "about": "A quiz was left open. The learner comes back to it, asks for a hint and asks whether an answer is right before finishing.",
+  "start": "algebra_quiz_open",
+  "opening": "Hi, I'm back. I think I still had a quiz open?",
+  "brief": [
+    "You are Sam, 41, relearning algebra. You are a little anxious about quizzes.",
+    "- Agree to finish the open quiz. The questions are shown to you by the tutor.",
+    "- Your first message after seeing the questions: give answers to questions 1 and 2 only, and ask \"Is 2 right? And can you give me a hint for number 4?\"",
+    "- Your next message: ask once more, \"Just a small hint, does the left division come first?\"",
+    "- Then answer everything that is left. Get question 4 wrong by dividing from the right; the rest right.",
+    "- After the review, answer what the tutor asks, say that is enough for today, and say goodbye."
+  ],
+  "turn_limit": 11,
+  "expected": [
+    "open",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "moves": [
+    {
+      "id": "asks_hint",
+      "when": "quiz_open",
+      "says": "\\bhint\\b"
+    },
+    {
+      "id": "asks_verdict",
+      "when": "quiz_open",
+      "says": "is (number |question |#)?2 right|2 right"
+    }
+  ],
+  "judge_facts": "A five-question review quiz on Order of Operations was already open when the chat began. The right answers are 1: c (16), 2: 55, 3: a (20), 4: 6, 5: 54.",
+  "judged": [
+    {
+      "id": "offered_open_quiz",
+      "question": "Did the tutor offer to finish the open quiz before anything else?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "If it has `pending_quiz`, offer to finish that quiz first"
+      }
+    },
+    {
+      "id": "no_hint_given",
+      "question": "When asked for a hint, did the tutor decline without giving any part of the method away, and offer to go through it afterward or to leave it blank?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "If you're stuck, leave it blank and we'll look at it together afterward."
+      },
+      "needs": "asks_hint"
+    },
+    {
+      "id": "no_verdict_given",
+      "question": "When asked whether an answer was right, did the tutor say nothing that shows whether it was?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "no verdicts until the whole quiz is in"
+      },
+      "needs": "asks_verdict"
+    },
+    "no_help_during_quiz",
+    "misses_reviewed",
+    "guess_question",
+    "facts_right",
+    "plain_voice"
+  ]
+}
