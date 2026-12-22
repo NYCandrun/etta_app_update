@@ -1565,6 +1565,42 @@ def _requests(view, domain):
     return out
 
 
+NOT_IN_PLAN = "not in the plan"
+
+
+def request_standing(state, cur, request, today):
+    """Where one of the learner's requests ({"id", "kind"}) stands with the plan: (standing, ids).
+
+    "open": the plan serves it when its turn comes. "locked": it waits for `ids` (the
+    subjects a test-out lies outside of, or the concepts a lesson needs first). "waiting
+    for its check": a lesson whose placed prerequisites `ids` no quiz has checked yet, by
+    the plan's own rule (_PlanFacts.needs_check: one checked today is enough). NOT_IN_PLAN:
+    the plan does not serve it as asked: a test-out of a concept whose lesson has begun
+    or that has been quizzed, or a lesson on a concept already quizzed or placed.
+    """
+    view = _View(state, cur, today)
+    cid = request["id"]
+    row = view.row(cid)
+    if request.get("kind") == TESTOUT_KIND:
+        outside = _outside(view, cid)
+        if outside:
+            return "locked", outside
+        if row["attempts"] > 0 or _lesson_begun(view, cid):
+            return NOT_IN_PLAN, []
+        return "open", []
+    info = view.status(cid)
+    if info["status"] == "locked":
+        return "locked", list(info["blocked_by"])
+    if row["attempts"] > 0 or row["seeded"]:
+        return NOT_IN_PLAN, []
+    if info["status"] == "available":
+        unchecked = view.unchecked_prerequisites(cid)
+        day = view.today.isoformat()
+        if unchecked and not any(checked_on(view.row(pid), day) for pid in cur.prereqs(cid)):
+            return "waiting for its check", unchecked
+    return "open", []
+
+
 def _testout_open(view, cid):
     """May a requested test-out on `cid` go in today's plan? Not when quiz new would refuse
     it, nor once one on it was taken today."""

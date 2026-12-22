@@ -7,6 +7,7 @@ reviews); the curricula are small fakes built here, never the real one.
 
 import copy
 import math
+from datetime import timedelta
 import os
 import unittest
 
@@ -1899,6 +1900,42 @@ class Requests(unittest.TestCase):
         rows = {"alg_003": {"mastery": C.SEED_MASTERY, "seeded": True}}
         plan = session.build(self.state(("alg_004", "lesson"), rows=rows), self.CUR, TODAY)
         self.assertEqual(kinds(plan), [("alg_003", "check"), ("alg_004", "new")])
+
+    def standing(self, state, cid, kind, day=TODAY):
+        return session.request_standing(state, self.CUR, {"id": cid, "kind": kind}, day)
+
+    def test_a_lesson_waits_for_its_check_only_while_the_plan_would_ask_for_one(self):
+        # C093: on the day one placed prerequisite was checked, `status` said the requested
+        # lesson was "waiting for its check" of the other while the plan in the same reply
+        # offered the lesson. One check per new concept: one taken today is enough.
+        placed = {"mastery": C.SEED_MASTERY, "seeded": True}
+        state = self.state(("alg_cap", "lesson"), rows={"alg_001": placed, "alg_002": placed, "alg_004": placed})
+        self.assertEqual(self.standing(state, "alg_cap", "lesson"),
+                         ("waiting for its check", ["alg_001", "alg_002", "alg_004"]))
+        self.assertEqual(kinds(session.build(state, self.CUR, TODAY))[:2], [("alg_001", "check"), ("alg_cap", "new")])
+        state["concepts"]["alg_001"] = done(mastery=0.9, seeded=True, attempts=1, last_attempt=days_ago(0),
+                                            checked_on=TODAY.isoformat())
+        self.assertEqual(self.standing(state, "alg_cap", "lesson"), ("open", []))
+        self.assertEqual(kinds(session.build(state, self.CUR, TODAY)), [("alg_cap", "new")])
+        # the next day the plan asks for the next check again
+        self.assertEqual(self.standing(state, "alg_cap", "lesson", TODAY + timedelta(days=1)),
+                         ("waiting for its check", ["alg_002", "alg_004"]))
+
+    def test_the_other_standings(self):
+        state = self.state()
+        self.assertEqual(self.standing(state, "alg_003", "lesson"), ("open", []))
+        self.assertEqual(self.standing(state, "alg_004", "lesson"), ("locked", ["alg_003"]))
+        self.assertEqual(self.standing(state, "alg_003", "testout"), ("open", []))
+        # C093: a request the plan does not serve is not called open
+        begun = self.state(rows={"alg_003": {"lesson_started": days_ago(0)}})
+        self.assertEqual(self.standing(begun, "alg_003", "testout"), ("not in the plan", []))
+        self.assertEqual(self.standing(begun, "alg_003", "lesson"), ("open", []))
+        self.assertNotIn(("alg_003", "testout"), kinds(session.build(
+            self.state(("alg_003", "testout"), rows=begun["concepts"]), self.CUR, TODAY)))
+        for row in (done(mastery=0.9), done(mastery=0.5), {"mastery": C.SEED_MASTERY, "seeded": True}):
+            quizzed = self.state(("alg_003", "lesson"), rows={"alg_003": row})
+            self.assertEqual(self.standing(quizzed, "alg_003", "lesson"), ("not in the plan", []))
+            self.assertNotIn(("alg_003", "new"), kinds(session.build(quizzed, self.CUR, TODAY)))
 
     def test_a_capstone_test_out_request_is_a_testout_item(self):
         plan = session.build(self.state(("trig_cap", "testout")), self.CUR, TODAY)

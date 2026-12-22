@@ -30,7 +30,7 @@ What a reviewer should hold this module to:
 
 Reading order: `start`, `done` (with `_record_explaining`, `_write_notes` and
 `_notes_header`), then `add_note`. `drop_request` is also called by etta.py, when a
-test-out the learner asked for has been recorded.
+recorded quiz has met a request.
 """
 
 from . import clock
