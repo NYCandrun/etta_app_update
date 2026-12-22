@@ -158,10 +158,10 @@ cmd_quiz_record                         read_json(--file): the tutor's judgments
         mastery.push_window, mastery.composite, sm2.update_etta2, store.merge_mistakes
       _credit -> placement.credit_subject      a passed test-out on a subject's capstone
       _award_xp, gamify.touch_streak, gamify.check_badges
+      lessons.drop_request              only for a test-out the learner had asked for (same save)
       _save_files                       1. the report (.md), then the quiz record (.json)
       store.commit -> _save_held        2. the history line, the safety copies, state.json
     store.clear_pending                 3. the quiz in progress is deleted last (refused: a warning)
-  lessons.drop_request, store.commit    only for a test-out the learner had asked for
   with_sync -> sync.reply_field         only on a linked folder
 ```
 

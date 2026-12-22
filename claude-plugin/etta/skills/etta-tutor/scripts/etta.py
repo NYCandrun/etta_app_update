@@ -1095,22 +1095,13 @@ def cmd_quiz_save(call):
 
 
 def cmd_quiz_record(call):
-    """`quiz record`: grade and save the submitted quiz. A test-out the learner had asked for
-    (`next --testout`) leaves the list of requests here, in a commit of its own whose files
-    are added to the reply's."""
-    from ettalib import lessons, quizflow
+    """`quiz record`: grade and save the submitted quiz, in one save. A test-out the learner
+    had asked for (`next --testout`) leaves the list of requests in that same save
+    (quizflow), not in one of its own."""
+    from ettalib import quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
-    out = quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now)
-    concept = out.get("concept") if isinstance(out.get("concept"), dict) else {}
-    if out.get("kind") == "testout" and lessons.drop_request(call.state, concept.get("id"), "testout"):
-        # The test-out the learner asked for has been taken, pass or fail: it leaves the list.
-        saved = store.commit(call.home, call.state, "request_met",
-                             {"id": concept.get("id"), "kind": "testout"}, call.now)
-        out["dirty"] = list(out.get("dirty") or []) + [rel for rel in saved["dirty"]
-                                                       if rel not in (out.get("dirty") or [])]
-        out["removed"] = list(out.get("removed") or []) + saved["removed"]
-    return with_sync(call, out)
+    return with_sync(call, quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now))
 
 
 def cmd_quiz_discard(call):

@@ -29,8 +29,8 @@ What a reviewer should hold this module to:
     thing again moves it to the top instead of repeating it.
 
 Reading order: `start`, `done` (with `_record_explaining`, `_write_notes` and
-`_notes_header`), then `add_note`. `drop_request` is also called by etta.py, when a
-test-out the learner asked for has been recorded.
+`_notes_header`), then `add_note`. `drop_request` is also called by quizflow, when a
+test-out the learner asked for is recorded (in the quiz's own save).
 """
 
 from . import clock

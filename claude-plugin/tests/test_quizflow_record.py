@@ -814,6 +814,23 @@ class TestOut(QuizCase):
         self.assertEqual(self.row(FIRST), earlier)
         self.assertIs(self.row(FIRST)["seeded"], False)
 
+    def test_a_test_out_the_learner_asked_for_leaves_the_requests_in_the_same_save(self):
+        # C336: the request once left in a second save of its own (a "request_met" event), made
+        # by the command line only: when that save failed the command reported a failure for a
+        # result that was safely recorded, and a replay of the test-out never cleared it.
+        for days, wrong in enumerate((("q1", "q2", "q3"), ())):   # a fail, then a pass the day after
+            with self.subTest(wrong=wrong):
+                other = {"id": FIRST, "kind": "lesson", "date": TODAY}
+                self.state["requests"] = [{"id": self.TARGET, "kind": "testout", "date": TODAY}, other]
+                store.commit(self.home, self.state, "request", {"id": self.TARGET, "kind": "testout"}, START)
+                before = len(self.events())
+                self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T%d" % (150 + 50 * days), 8, 2),
+                         wrong=wrong, now=later(days=days))
+                self.assertEqual(self.state["requests"], [other])
+                self.assertEqual(self.saved()["requests"], [other])
+                self.assertEqual([event["type"] for event in self.events()][before:],
+                                 ["quiz_new", "quiz_submit", "testout_failed" if wrong else "quiz_record"])
+
     def test_a_fail_changes_nothing_on_the_concept(self):
         reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2", "q3"))
         self.assertEqual(reply["score"], {"correct": 5, "total": 8, "percent": 63})

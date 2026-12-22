@@ -214,7 +214,7 @@ import re
 
 from . import chart, clock
 from . import constants as C
-from . import gamify, grading, mastery, placement, projects, quizlog, quizschema, session, sm2, store
+from . import gamify, grading, lessons, mastery, placement, projects, quizlog, quizschema, session, sm2, store
 from .errors import EttaError
 
 FELT = (None, "ok", "hard")
@@ -1628,6 +1628,10 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
                                  event={"kind": kind, "percent": quiz["score"]["percent"]})
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
+    if first and kind == "testout":
+        # A test-out the learner had asked for has been taken, pass or fail: the request leaves
+        # the list in this same save, whoever records the quiz (the command, or a replay).
+        lessons.drop_request(state, quiz.get("concept"), "testout")
 
     # For a record the files go first: if the commit below fails, a stray quiz
     # record is harmless and the pending quiz is still there to be recorded again.
