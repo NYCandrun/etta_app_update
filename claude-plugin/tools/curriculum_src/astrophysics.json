@@ -670,7 +670,7 @@
           "learning_objectives": [
             "Raise and lower indices with the metric tensor and compute line elements and invariants in curved coordinates",
             "Compute the Christoffel symbols of a given metric, such as plane polar coordinates or the surface of a sphere",
-            "Derive the geodesic equation from extremal proper time and interpret the Riemann tensor and its contraction, the Ricci tensor, as measures of the tidal divergence of nearby geodesics"
+            "Derive the geodesic equation from extremal proper time"
           ],
           "error_patterns": [
             "treats_christoffel_symbols_as_tensor_components",
@@ -687,7 +687,7 @@
             "astro_061"
           ],
           "learning_objectives": [
-            "State Einstein's field equations G_μν = R_μν − ½Rg_μν = (8πG/c⁴)T_μν and interpret them as spacetime curvature sourced by energy and momentum",
+            "Interpret the Riemann tensor and its contraction, the Ricci tensor, as measures of the tidal divergence of nearby geodesics, and state Einstein's field equations G_μν = R_μν − ½Rg_μν = (8πG/c⁴)T_μν as spacetime curvature sourced by energy and momentum",
             "Write the Schwarzschild metric as the vacuum solution outside a spherical mass and compute proper times and proper radial distances from it",
             "Distinguish the coordinate singularity at r = 2GM/c² from the physical singularity at r = 0"
           ],

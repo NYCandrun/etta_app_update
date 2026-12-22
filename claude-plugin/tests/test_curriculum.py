@@ -1,8 +1,9 @@
 """Tests for ettalib.curriculum: the API on a small curriculum written to a temporary
 folder (known shape, so exact answers), the rules `check` enforces, and properties
 of the shipped curriculum (its content is revised over time, so no counts and no
-titles are pinned here, only a few error patterns that must not be lost; see
-test_curriculum_build.py for the build tool)."""
+titles are pinned here, only a few error patterns that must not be lost and the
+corrections a review made, so that none comes back; see test_curriculum_build.py
+for the build tool)."""
 
 import json
 import os
@@ -914,6 +915,35 @@ class ShippedCurriculum(unittest.TestCase):
         for cid in self.ids:
             for label in self.cur.concept(cid)["error_patterns"]:
                 self.assertRegex(label, r"^[a-z0-9]+(_[a-z0-9]+)*$", cid)
+
+    def test_two_quantum_objectives_no_longer_reach_ahead(self):
+        # C113: qm_013 asked for commutators of the angular momentum operator, which qm_016
+        # introduces (and qm_016 rests on qm_013, so no prerequisite could mend it); qm_040
+        # gave the density of states "for spin-1/2 particles", and spin is taught in qm_018,
+        # which rests on qm_040. Both objectives were reworded.
+        self.assertIn("qm_013", self.cur.ancestors("qm_016"))
+        self.assertIn("qm_040", self.cur.ancestors("qm_018"))
+        commutators = self.cur.concept("qm_013")["learning_objectives"][1]
+        self.assertIn("position, momentum and the Hamiltonian", commutators)
+        self.assertNotIn("L\u0302", commutators)
+        states = self.cur.concept("qm_040")["learning_objectives"][1]
+        self.assertNotIn("spin-\u00bd particles", states)
+        # for one spin state: half of the form that carries the factor 2 for spin
+        self.assertIn("for one spin state, g(E) = (V/4\u03c0\u00b2)(2m/\u210f\u00b2)^(3/2) \u221aE", states)
+
+    def test_the_curvature_tensors_are_read_where_the_field_equations_need_them(self):
+        # C115: the third objective of astro_061 held the geodesic derivation and the meaning
+        # of two curvature tensors. It now asks for the derivation only; reading the Riemann
+        # and Ricci tensors as tidal divergence moved to astro_032, its only dependent.
+        self.assertEqual(self.cur.dependents("astro_061"), ["astro_032"])
+        geodesics = self.cur.concept("astro_061")["learning_objectives"]
+        self.assertEqual(geodesics[2], "Derive the geodesic equation from extremal proper time")
+        self.assertFalse([text for text in geodesics if "Riemann" in text or "Ricci" in text])
+        field_equations = self.cur.concept("astro_032")["learning_objectives"]
+        self.assertEqual(len(field_equations), 3)
+        self.assertIn("Interpret the Riemann tensor and its contraction, the Ricci tensor, as "
+                      "measures of the tidal divergence of nearby geodesics", field_equations[0])
+        self.assertIn("Einstein's field equations", field_equations[0])
 
     def assert_reworded(self, reworded):
         """Each (concept, old label, new label): the old one is gone and the new one is there."""

@@ -413,7 +413,7 @@
           ],
           "learning_objectives": [
             "Derive the generalized uncertainty relation ΔA ΔB ≥ ½|⟨[Â,B̂]⟩|",
-            "Compute commutators of common operators (x̂, p̂, L̂, Ĥ)",
+            "Compute commutators of position, momentum and the Hamiltonian, such as [x̂, p̂] = iℏ and [Ĥ, p̂] for a given potential",
             "Identify compatible observables (commuting operators) and their simultaneous eigenstates"
           ],
           "error_patterns": [
@@ -460,7 +460,7 @@
           ],
           "learning_objectives": [
             "Separate the Schrodinger equation in a cubical box to find the states (n_x, n_y, n_z), their energies E = (π²ℏ²/2mL²)(n_x² + n_y² + n_z²) and their degeneracies",
-            "Count states in k-space to derive the free-particle density of states g(E) = (V/2π²)(2m/ℏ²)^(3/2) √E for spin-½ particles",
+            "Count states in k-space to derive the free-particle density of states for one spin state, g(E) = (V/4π²)(2m/ℏ²)^(3/2) √E (an electron's two spin states, taught later, double it)",
             "Derive the photon density of states g(ν) = 8πVν²/c³ by counting the standing-wave modes of a cavity in two polarizations"
           ],
           "error_patterns": [
