@@ -387,6 +387,36 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
         self.assertEqual(store.read_pending(self.fresh)["quiz_id"], "q-20261220-140000-alg_002",
                          "the exported record's own quiz in progress took its place")
 
+    def test_the_learners_own_files_under_archive_and_pending_are_kept(self):
+        # C059: only the engine's own two files there (archive/history.jsonl and pending/quiz.json)
+        # are the record's. Anything else under those names is the learner's, at any depth.
+        own = {"Archive/2019/taxes.txt": b"2019\n", "archive/deep/a/b/c.txt": b"deep\n",
+               "Pending/invoice.txt": b"invoice\n", "pending/todo.txt": b"to do\n"}
+        for rel, data in own.items():
+            write_bytes(os.path.join(self.fresh, *rel.split("/")), data)
+        store.write_pending(self.fresh, {"quiz_id": "q-20261225-160500-placement", "kind": "placement",
+                                         "sealed": "x"})
+        self.assertIs(transfer.import_bundle(self.fresh, self.zip_path)["can_apply"], True)
+        report = transfer.import_zip(self.fresh, self.zip_path, now=LATER)
+        self.assertIs(report["applied"], True)
+        for rel, data in own.items():
+            self.assertEqual(read_bytes(os.path.join(self.fresh, *rel.split("/"))), data, rel)
+            self.assertNotIn(rel, report["removed"])
+        self.assertEqual(store.read_pending(self.fresh)["quiz_id"], "q-20261220-140000-alg_002",
+                         "the engine's own two files there are still replaced")
+        self.assertEqual(read_bytes(os.path.join(self.fresh, "archive", "history.jsonl")),
+                         read_bytes(self.path("archive", "history.jsonl")))
+
+    def test_a_file_of_the_learners_own_under_archive_that_differs_blocks_the_import(self):
+        # C059: such a file is one of the learner's, so it is never overwritten either.
+        write_bytes(self.path("archive", "old-notes.txt"), b"from the other computer\n")
+        _, zip_path = self.export()
+        write_bytes(os.path.join(self.fresh, "archive", "old-notes.txt"), b"my own\n")
+        dry = transfer.import_bundle(self.fresh, zip_path)
+        self.assertIs(dry["can_apply"], False)
+        self.assertIn("archive/old-notes.txt", dry["blocked"])
+        self.assertEqual(read_bytes(os.path.join(self.fresh, "archive", "old-notes.txt")), b"my own\n")
+
     def test_a_quiz_that_will_not_be_discarded_is_not_announced(self):
         store.write_pending(self.home, {"quiz_id": "q-20261220-150000-alg_003", "kind": "standard", "sealed": "x"})
         dry = transfer.import_bundle(self.home, self.zip_path)      # blocked: this folder holds progress

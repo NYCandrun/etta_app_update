@@ -135,7 +135,7 @@ Who reads it:
 
   this module     _refuse_stale ("hash", "questions", "concept", "concepts", "title",
                   "kind", "date"); `review`; `amend` and _relabel (all of it);
-                  _in_record and _new_quiz_id (only that a record exists).
+                  _in_record, _log_dropped and _new_quiz_id (only that a record exists).
   quizlog.py      "log"; and, for a record without one or a change the log misses,
                   "results", "amended", "relabeled", "questions", "answers",
                   "recorded_at" and "felt".
@@ -276,6 +276,13 @@ INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yours
                 "Diagnose the misconception behind every wrong answer. Then call quiz record.")
 RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns the judging "
                "lists again; then call quiz record.")
+# What `quiz record` adds to its reply when the result is saved and the copy in progress stayed.
+LEFTOVER_WARNING = ("The quiz is recorded, but its copy in progress was not removed (%s). Nothing needs "
+                    "recording again: when the folder allows it, clear the copy with quiz discard.")
+# What `quiz status` says in its place for a copy left over from a quiz that is already recorded.
+LEFTOVER_HINT = ("This quiz is already in the learner's record: what is left here is a stray copy of it. "
+                 "Do not judge it again. Run quiz discard to clear the copy (the recorded result and its "
+                 "figures stay); quiz review %s shows the result.")
 
 
 # --- plan (mixed and milestone sheets) ---------------------------------------------------
@@ -827,7 +834,13 @@ def status(home, state, now):
     if pending.get("concepts"):
         out["concepts"] = list(pending["concepts"])
     if answers is not None:
-        out["next_step"] = RESUME_HINT
+        if _in_record(home, state, pending):
+            # The result was saved and the copy in progress was not removed after it (the command
+            # was cut short there, or the folder refused the deletion): nothing is left to judge.
+            out["already_recorded"] = True
+            out["next_step"] = LEFTOVER_HINT % pending["quiz_id"]
+        else:
+            out["next_step"] = RESUME_HINT
     return out
 
 
@@ -843,7 +856,8 @@ def discard(home, state, now):
     Refused once the learner's answers are in (E_ANSWERS_IN): the measurement has been
     taken and the tutor has seen it, so it is recorded, whatever it shows. A leftover
     copy of a quiz already in the record, and a pending file too damaged to read, can
-    always be discarded.
+    always be discarded. Discarding a leftover copy removes only the copy: its figures
+    are the recorded quiz's, and stay (_log_dropped).
     """
     if store.pending_damaged(home):
         store.clear_pending(home, state)
@@ -947,10 +961,15 @@ DAMAGED_OLD = {"quiz_id": None, "kind": None, "concept": None, "damaged": True}
 def _log_dropped(home, state, pending, event_type, now):
     """A quiz that will not be recorded (discarded, or expired and replaced): its figures
     are deleted, and so is its file unless something new is about to replace it.
-    Returns the commit's {"dirty", "removed"}."""
+    Returns the commit's {"dirty", "removed"}.
+
+    The figures of a quiz that has a record are never deleted. They are drawn once, when the
+    quiz is opened, and the record and the learner's report name the same files; what is
+    being dropped then is a copy left over from a quiz that was recorded."""
+    kept_by_record = bool(_recorded(home, pending.get("quiz_id")))
     for q in pending.get("public") or []:
         figure = q.get("figure") if isinstance(q, dict) else None
-        if isinstance(figure, dict) and figure.get("path"):
+        if isinstance(figure, dict) and figure.get("path") and not kept_by_record:
             store.remove_file(home, figure["path"], state)
     if event_type == "quiz_discard":
         store.clear_pending(home, state)
@@ -1231,8 +1250,14 @@ def record(home, state, cur, judgments, felt, now):
             _part(quiz, cid)["before"] = store.row(state, cid)
         was = _snapshot(state, cur, quiz, today, touched)
         out = _grade_and_save(home, state, cur, quiz, was, "quiz_record", now, touched)
-    # Last, and only once the result is safely saved.
-    out["removed"] = _unique(out.get("removed", []) + store.clear_pending(home))
+    # Last, and only once the result is safely saved. A folder that will not let the copy in
+    # progress be deleted does not undo the save: the reply is still the recorded result, with
+    # a warning, and `quiz status` names what stayed as a copy of a quiz already recorded.
+    out["removed"] = _unique(out.get("removed", []))
+    try:
+        out["removed"] = _unique(out["removed"] + store.clear_pending(home))
+    except EttaError as exc:
+        out["warnings"] = list(out.get("warnings") or []) + [LEFTOVER_WARNING % exc.message]
     return out
 
 

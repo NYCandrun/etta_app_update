@@ -35,7 +35,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import etta  # noqa: E402
-from ettalib import store, sync, syncids, syncjoin, syncload, syncpack, syncsave, syncstate, syncsteps  # noqa: E402
+from ettalib import constants, store, sync, syncids, syncjoin, syncload, syncpack, syncsave, syncstate, syncsteps  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore, version_of  # noqa: E402
@@ -389,6 +389,31 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(code, 0, out)
         self.assertIsNone(syncstate.apply_pending(self.home))
 
+    def test_open_records_no_curriculum_upgrade_until_the_load_is_finished(self):
+        # C015: `open` runs while a load is half moved in, and it used to record a curriculum
+        # change it found there: a history line and a state written into the half-moved folder.
+        self.interrupt_the_computers_load()
+        before = snapshot(self.home)
+        with mock.patch.object(constants, "CURRICULUM_VERSION", constants.CURRICULUM_VERSION + 1):
+            code, out = command(["open"], home=self.home, now=self.at(91))
+            self.assertEqual((code, out.get("ok")), (0, True), out)
+            self.assertNotIn("curriculum_upgrade", out)
+            self.assertNotIn("dirty", out)
+            self.assertEqual(snapshot(self.home), before, "open changed nothing in the half-moved folder")
+            # `sync next` finishes the load, and only then is the change recorded, once.
+            self.computer.now = self.at(92)
+            self.assertEqual(self.computer.next()["step"], "ready")
+            self.assertIsNone(syncstate.apply_pending(self.home))
+            code, out = command(["open"], home=self.home, now=self.at(93))
+            self.assertEqual((code, out.get("ok")), (0, True), out)
+            self.assertIn("curriculum_upgrade", out)
+            code, again = command(["open"], home=self.home, now=self.at(94))
+            self.assertNotIn("curriculum_upgrade", again)
+        kinds = [event["type"] for event in D.events(self.home)]
+        self.assertEqual(kinds.count("curriculum_upgrade"), 1)
+        self.assertEqual(store.repeated_seqs(self.home), [])
+        self.assertEqual(notes_of(self.home), ["From the phone."])
+
     def test_the_start_of_a_sitting_is_never_blocked(self):
         # What SKILL.md says to run at the start: open, then `sync next --start`, then status.
         self.interrupt_the_computers_load()
@@ -445,6 +470,14 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         for argv in (["open"], ["doctor"]):
             code, out = command(argv, home=twin, now=self.at(33))
             self.assertEqual((code, out.get("ok")), (0, True), (argv, out))
+        # C015: not even when `open` finds a curriculum change waiting to be recorded. What it
+        # wrote then made the join refuse to finish, every time.
+        before = snapshot(twin)
+        with mock.patch.object(constants, "CURRICULUM_VERSION", constants.CURRICULUM_VERSION + 1):
+            code, out = command(["open"], home=twin, now=self.at(34))
+        self.assertEqual((code, out.get("ok")), (0, True), out)
+        self.assertNotIn("curriculum_upgrade", out)
+        self.assertEqual(snapshot(twin), before)
         # `sync next` finishes the join; then the note is recorded and saved with the rest.
         laptop.now = self.at(40)
         self.assertEqual(laptop.next()["step"], "ready")

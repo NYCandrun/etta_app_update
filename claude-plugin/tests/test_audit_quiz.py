@@ -231,6 +231,39 @@ class LeftoverTestOut(AuditCase):
         self.assertEqual(gone["discarded"], first["quiz_id"])
         self.assertFalse(self.exists("pending/quiz.json"))
 
+    def test_a_leftover_copy_of_a_recorded_quiz_is_named_as_one_and_keeps_its_figure(self):
+        # C070: the quiz is recorded and its copy in progress was never removed (the process
+        # ended just after the save). The status used to ask for a second judging, and the
+        # discard it led to deleted the figure the recorded quiz's report shows.
+        quiz = standard_quiz("F")
+        quiz[0] = dict(mc("What is the slope of the line shown?"),
+                       chart={"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]})
+        started = self.new(quiz=quiz)
+        figure = "charts/%s-q1.svg" % started["quiz_id"]
+        self.submit(answers_for(quiz))
+        waiting = quizflow.status(self.home, self.state, START)
+        self.assertNotIn("already_recorded", waiting)
+        self.assertIn("quiz record", waiting["next_step"])
+        leftover = self.read("pending/quiz.json")
+        recorded = self.record(judgments_for(quiz))
+        self.put_leftover_back(leftover)
+
+        status = quizflow.status(self.home, self.state, later(minutes=5))
+        self.assertIs(status["already_recorded"], True)
+        self.assertEqual(status["quiz_id"], recorded["quiz_id"])
+        self.assertIn("quiz discard", status["next_step"])
+        self.assertNotIn("quiz record", status["next_step"])
+        self.assertNotIn("quiz submit", status["next_step"])
+        self.assertEqual(list(status)[-2:], ["already_recorded", "next_step"])
+
+        gone = quizflow.discard(self.home, self.state, later(minutes=6))
+        self.assertEqual(gone["removed"], ["pending/quiz.json"])
+        self.assertTrue(self.exists(figure), "the recorded quiz's figure is still there")
+        report = self.read("quizzes/2026-12/%s.md" % recorded["quiz_id"])
+        self.assertIn("../../%s" % figure, report)
+        self.assertEqual(quizflow.review(self.home, recorded["quiz_id"])["review"][0]["figure"]["path"], figure)
+        self.assertEqual(quizflow.status(self.home, self.state, later(minutes=7)), {"pending": False})
+
     def test_a_first_recording_is_never_taken_for_a_second(self):
         # A new test-out the next day has an id of its own, so the row's last test-out does not stop it.
         self.sit_testout(TESTOUT_TARGET, "T", wrong=("q1", "q2", "q3"))
@@ -587,6 +620,15 @@ class ThroughTheCommandLine(cli_support.CliCase):
         before = tree(self.home)
         self.fails("E_ALREADY_RECORDED", "quiz", "record", "--file", judgments, now=cli_support.at(9))
         self.assertEqual(tree(self.home), before, "a refused command leaves every file as it was")
+        # C070: the sitting is not told to judge the quiz again, nor to pick it up.
+        status = self.etta("status", now=cli_support.at(9))
+        self.assertIs(status["pending_quiz"]["already_recorded"], True)
+        self.assertIn("quiz discard", status["pending_quiz"]["next_step"])
+        self.assertNotEqual((status["resume"] or {}).get("quiz_id"), first["quiz_id"])
+        # Nor do the learner's own pages say that the quiz still needs grading.
+        self.etta("dashboard", now=cli_support.at(9))
+        for page in ("dashboard.html", "PROGRESS.md"):
+            self.assertNotIn("still needs grading", self.read(page), page)
         self.etta("quiz", "discard", now=cli_support.at(10))
         self.assertEqual(self.state()["concepts"]["alg_010"]["testouts"], {"date": "2026-12-21", "n": 1})
 

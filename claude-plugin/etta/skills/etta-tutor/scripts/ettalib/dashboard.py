@@ -636,13 +636,16 @@ def _resume(home, state, cur, today, now):
 
 
 def _pending_quiz(home, state, now):
-    """The quiz in progress in the shape session.resume() reads, or None (none, expired or unreadable)."""
+    """The quiz in progress in the shape session.resume() reads, or None (none, expired or unreadable,
+    or a stray copy of a quiz that is already recorded: nothing of that one is left to pick up)."""
     from . import quizflow   # only needed here; quizflow pulls in grading and charts
     try:
         live = quizflow.status(home, state, now)
     except Exception:   # a damaged pending file must not stop the learner seeing their progress
         return None
     if not isinstance(live, dict) or not live.get("pending") or not live.get("quiz_id"):
+        return None
+    if live.get("already_recorded"):
         return None
     try:
         raw = _as_dict(store.read_pending(home))

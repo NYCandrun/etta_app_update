@@ -743,6 +743,30 @@ class PendingAndQuizRecords(StoreCase):
                          ["quizzes/2026-12/q-20261220-153000-alg_026.json"])
         self.assertEqual(store.load_quiz_record(self.home, "q-20261220-153000-alg_026"), record)
 
+    def test_a_quiz_record_that_is_there_but_cannot_be_read_is_told_from_one_that_is_missing(self):
+        # C057: a file cut short, or one that is some other quiz's, is damage; no file is a
+        # record this folder does not hold. The two were not told apart.
+        self.init()
+        quiz_id = "q-20261220-153000-alg_026"
+        self.assertEqual(store.quiz_record_problem(self.home, quiz_id), "missing")
+        self.assertEqual(store.quiz_ids_held(self.home), [])
+        store.save_quiz_record(self.home, {"quiz_id": quiz_id, "kind": "standard", "questions": self.KEY})
+        self.assertIsNone(store.quiz_record_problem(self.home, quiz_id))
+        path = self.path("quizzes", "2026-12", quiz_id + ".json")
+        with open(path, "rb") as handle:
+            whole = handle.read()
+        for damaged in (whole[:20], b"", b"[1, 2]", b'"text"', whole.replace(b"153000", b"153001"),
+                        b"[" * 100000, b"\xff\xfe not text"):
+            with open(path, "wb") as handle:
+                handle.write(damaged)
+            self.assertEqual(store.quiz_record_problem(self.home, quiz_id), "unreadable", damaged[:30])
+        # What counts as a record file here: a quiz id's own name, in the month its id names.
+        for stray in ("quizzes/2026-12/%s.md" % quiz_id, "quizzes/2026-11/%s.json" % quiz_id,
+                      "quizzes/2026-12/q-notes.json", "quizzes/%s.json" % quiz_id):
+            store.write_raw(self.home, stray, b"x", None)
+        self.assertEqual(store.quiz_ids_held(self.home), [quiz_id])
+        self.assertEqual(store.quiz_record_problem(self.home, "not an id"), "missing")
+
     def test_unknown_or_malformed_quiz_id(self):
         self.init()
         for quiz_id in ("q-20261220-153000-alg_099", "../../state", "q-20261220-153000-../x", "", None):
@@ -1025,6 +1049,35 @@ class CurriculumChange(StoreCase):
         self.assertIsNone(store.record_curriculum_upgrade(self.home, state))
         self.assertIsNone(store.record_curriculum_upgrade(self.home, store.load(self.home)))
 
+    def test_no_save_is_made_while_a_load_of_the_shared_record_is_half_moved_in(self):
+        # C015: the backstop under every save. While .etta-sync/apply.json is there the folder
+        # holds part of two records, and a history line written now is written over or stops the
+        # move from finishing. Neither the upgrade's own line nor the commit's is written.
+        os.makedirs(self.path(".etta-sync"))
+        with open(self.path(".etta-sync", "apply.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
+        self.assertEqual(os.path.join(store.SYNC_DIR, store.SYNC_APPLY_FILE), os.path.join(".etta-sync", "apply.json"))
+
+        def tree():
+            found = {}
+            for base, _, names in os.walk(self.home):
+                for name in names:
+                    with open(os.path.join(base, name), "rb") as handle:
+                        found[os.path.relpath(os.path.join(base, name), self.home)] = handle.read()
+            return found
+        before = tree()
+        for save in (lambda state: store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:05:00Z")),
+                     lambda state: store.record_curriculum_upgrade(self.home, state, now=at("2026-12-20T15:05:00Z"))):
+            with self.assertRaises(EttaError) as caught:
+                save(store.load(self.home))
+            self.assertEqual(caught.exception.code, "E_SYNC_LOAD_UNFINISHED")
+            self.assertIn("sync next", caught.exception.fix)
+            self.assertEqual(tree(), before, "nothing was written")
+        os.remove(self.path(".etta-sync", "apply.json"))
+        state = store.load(self.home)
+        self.assertIn("_curriculum_changed", state, "the change is still waiting to be recorded")
+        self.assertEqual(store.record_curriculum_upgrade(self.home, state, now=at("2026-12-20T15:06:00Z"))["seq"], 3)
+
     def test_a_state_with_no_curriculum_note_is_upgraded_too(self):
         self.make_old(None)
         state = store.load(self.home)
@@ -1049,6 +1102,125 @@ class CurriculumChange(StoreCase):
         self.assertEqual((healed["seq"], healed["xp"]["total"]), (4, 30))
         self.assertEqual(healed["curriculum"]["id"], constants.CURRICULUM_ID)
         self.assertNotIn("_curriculum_changed", healed)
+
+
+class HistoryCheck(StoreCase):
+    """check_history: what the log holds, compared with the record's last change (C016, C063)."""
+
+    def setUp(self):
+        super().setUp()
+        self.init()
+        for day in range(1, 6):
+            self.commit_row((at(START) + timedelta(days=day)).isoformat(), attempts=day)
+        self.files = store.history_paths(self.home)
+
+    def lines(self, path):
+        with open(path, "rb") as handle:
+            return handle.read().splitlines(True)
+
+    def check(self):
+        return store.check_history(self.home, store.load(self.home)["seq"])
+
+    def test_a_whole_history_lacks_nothing(self):
+        self.assertEqual(self.check(), {"events": 6, "unreadable_lines": 0, "missing": 0, "holes": 0})
+
+    def test_a_line_gone_from_the_middle_is_a_hole(self):
+        os.remove(self.files[2])
+        self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 1})
+
+    def test_a_line_cut_short_in_the_middle_is_a_hole_and_an_unreadable_line(self):
+        (line,) = self.lines(self.files[2])
+        with open(self.files[2], "wb") as handle:
+            handle.write(line[:len(line) // 2] + b"\n")
+        self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 1, "missing": 1, "holes": 1})
+
+    def test_a_save_cut_off_while_writing_its_line_leaves_a_line_that_means_nothing_is_missing(self):
+        # The next save starts a new line after the torn one and uses the number again.
+        (line,) = self.lines(self.files[-1])
+        with open(self.files[-1], "ab") as handle:
+            handle.write(line[:len(line) // 2].replace(b'"seq":5', b'"seq":6'))
+        self.commit_row((at(START) + timedelta(days=5, minutes=5)).isoformat(), attempts=6)
+        self.assertEqual(self.check(), {"events": 7, "unreadable_lines": 1, "missing": 0, "holes": 0})
+
+    def test_a_history_that_starts_late_misses_changes_but_has_no_hole(self):
+        for path in self.files[:-2]:            # a working copy: the newest day files only
+            os.remove(path)
+        self.assertEqual(self.check(), {"events": 2, "unreadable_lines": 0, "missing": 4, "holes": 0})
+
+    def test_a_history_that_stops_before_the_snapshot_misses_changes_but_has_no_hole(self):
+        os.remove(self.files[-1])
+        self.assertEqual(store.check_history(self.home, 5),
+                         {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 0})
+
+    def test_a_hole_before_a_whole_state_event_is_missing_but_no_longer_a_hole(self):
+        os.remove(self.files[2])
+        state = store.load(self.home)
+        state["_history_behind"] = True         # as a save after a recovery records the whole state
+        store.commit(self.home, state, "test", {}, now=at(START) + timedelta(days=6))
+        self.assertEqual(self.check(), {"events": 6, "unreadable_lines": 0, "missing": 1, "holes": 0})
+
+    def test_a_long_history_is_counted_a_line_at_a_time_and_not_held_whole(self):
+        # The export and doctor both run this check, the export after every quiz of a trial
+        # sitting: it keeps each event's number and no more, however long the history is.
+        import tracemalloc
+        (line,) = self.lines(self.files[-1])
+        event = json.loads(line.decode("utf-8"))
+        event["payload"] = {"text": "x" * 4000}
+        with open(self.files[-1], "ab") as handle:
+            for seq in range(6, 506):
+                handle.write(json.dumps(dict(event, seq=seq), separators=(",", ":")).encode("utf-8") + b"\n")
+        on_disk = os.path.getsize(self.files[-1])
+        tracemalloc.start()
+        try:
+            found = store.check_history(self.home, 505)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(found, {"events": 506, "unreadable_lines": 0, "missing": 0, "holes": 0})
+        self.assertLess(peak, on_disk // 2, "the events themselves are not kept")
+
+    def test_the_rebuild_still_counts_as_it_did(self):
+        os.remove(self.files[2])
+        self.assertEqual(store.rebuild(self.home)["_log_missing"], 1)
+        os.remove(self.files[0])
+        rebuilt = store.rebuild(self.home)
+        self.assertEqual((rebuilt["_log_missing"], rebuilt.get("_log_headless")), (2, True))
+
+
+class FilesThatUsedToStopEveryLoad(StoreCase):
+    """C406: one odd entry in the folder made every command fail with an internal error."""
+
+    def setUp(self):
+        super().setUp()
+        self.init()
+        self.commit_row("2026-12-21T15:00:00Z", attempts=1)
+        self.commit_row("2026-12-22T15:00:00Z", attempts=2)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
+    def test_a_link_to_nowhere_in_the_history_folder(self):
+        # What an editor leaves beside a file with unsaved changes: its time cannot be read.
+        for name in (".#2026-12-22.jsonl", "2026-12-21.jsonl.jsonl"):
+            try:
+                os.symlink("someone@somewhere.1234", self.path("history", "2026-12", name))
+            except OSError:
+                self.skipTest("this folder does not take symbolic links")
+        state = store.load(self.home)
+        self.assertEqual((state["seq"], state["concepts"]["alg_001"]["attempts"]), (2, 2))
+        self.assertNotIn("_recovered_from", state)
+        self.assertEqual(store.check_history(self.home, 2)["events"], 3)
+
+    def test_a_state_file_nested_too_deeply_to_read_is_a_damaged_file(self):
+        with open(self.path("state.json"), "wb") as handle:
+            handle.write(b"[" * 100000)
+        state = store.load(self.home)
+        self.assertEqual((state["_recovered_from"], state["seq"]), ("state.json.bak", 2))
+
+    def test_a_history_line_nested_too_deeply_to_read_is_a_damaged_line(self):
+        with open(store.history_paths(self.home)[-1], "ab") as handle:
+            handle.write(b"[" * 100000 + b"\n")
+        self.assertEqual(store.load(self.home)["seq"], 2)
+        self.assertEqual(store.check_history(self.home, 2),
+                         {"events": 3, "unreadable_lines": 1, "missing": 0, "holes": 0})
 
 
 class TailScan(StoreCase):

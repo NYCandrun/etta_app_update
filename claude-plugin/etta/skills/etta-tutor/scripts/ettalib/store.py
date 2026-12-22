@@ -1,7 +1,7 @@
 """The learner's data folder: the only code that writes state and history, and the code
-every command reads them through. (Three places read history lines as bytes without it and
-never write them: etta._history_events for a count, and syncsave.tip_of and replayaside, which
-must hash and copy the lines exactly as they are.)
+every command reads them through. (Two places read history lines as bytes without it and
+never write them: syncsave.tip_of and replayaside, which must hash and copy the lines exactly
+as they are.)
 
 Layout of an Etta home:
   etta.json            marker that says "this folder is an Etta home"
@@ -73,6 +73,11 @@ record with `load`, change the state it was given in memory, and save it with
 Everything else reads. `probe` writes two test files and removes them again,
 and a save makes the lock file and removes it when it ends.
 
+Two functions say what a folder holds without judging it: `check_history` (the
+history set against the record's last change) and `quiz_record_problem` (one
+quiz's record file). The export and `doctor` both decide through them
+(transfer.record_check), so they cannot disagree about whether a record is whole.
+
 What a reviewer should hold this module to:
 
   - One save is one event (`_save_held`). What can refuse it is checked first,
@@ -141,6 +146,12 @@ ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
 # Where a folder linked to the shared record keeps its sync state (the link, the base it
 # last loaded, a save in progress). The engine alone writes there; it is never carried.
 SYNC_DIR = ".etta-sync"
+# A load of the shared record that stopped while its files were being moved into the folder
+# leaves this file in SYNC_DIR until `sync next` has finished the move. The name and the error
+# code are the sync modules' own, written out here so that this module imports none of them
+# (tests/test_review_syncsave.py checks they agree).
+SYNC_APPLY_FILE = "apply.json"
+SYNC_LOAD_UNFINISHED = "E_SYNC_LOAD_UNFINISHED"
 SLUG_MAX_CHARS = 60
 # load() replays events newer than the snapshot from the newest day files, plus
 # any day file changed after the snapshot was written.
@@ -853,18 +864,63 @@ def _read_events(path):
 
 def _events_in(path):
     """The usable events of one JSONL file, read a line at a time. A torn or damaged line is skipped."""
+    for event in _lines_in(path):
+        if event is not None:
+            yield event
+
+
+def _lines_in(path):
+    """For each line of one JSONL file that is not blank, read a line at a time: the event it
+    holds, or None for a torn or damaged line. A file that cannot be opened has no lines."""
     try:
         handle = open(path, "rb")
     except OSError:
         return
     with handle:
         for line in handle:
+            if not line.strip():
+                continue
             try:
                 event = json.loads(line.decode("utf-8"))
-            except ValueError:   # includes a line cut off part-way through a character
-                continue
-            if isinstance(event, dict) and type(event.get("seq")) is int:
-                yield event
+            except (ValueError, RecursionError):   # includes a line cut off part-way through a character
+                event = None
+            yield event if isinstance(event, dict) and type(event.get("seq")) is int else None
+
+
+def check_history(home, seq):
+    """What this folder's history log holds, set against the record's last change `seq`
+    (state["seq"]). It reads every day file and changes nothing.
+
+    {"events": the lines that read as events,
+     "unreadable_lines": the lines that do not. A save cut off while it wrote its line leaves
+                         one, and the next save uses the number again, so such a line alone
+                         does not mean that anything is missing,
+     "missing": how many of the changes 0 to `seq` have no event here: a history that starts
+                late or stops early (a working copy holds part of it), and holes,
+     "holes": how many numbers are skipped between two events that are both here, from the
+              last whole-state ("full") event on. That is damage, not a partial copy: a line
+              was lost or cut from the middle of the log.}
+
+    `rebuild` asks another question (can this history rebuild the record: _missing_events),
+    and so ignores everything before the last whole-state event; "missing" does not.
+
+    Only each event's number, and whether it is a whole-state event, is kept while the files
+    are read: the export runs this check every time, on a history of any length."""
+    events, unreadable = [], 0     # events: (seq, whether a whole-state event)
+    for path in _history_files(home):
+        for event in _lines_in(path):
+            if event is None:
+                unreadable += 1
+            else:
+                events.append((event["seq"], bool(event.get("full"))))
+    events.sort(key=lambda event: event[0])
+    last = seq if type(seq) is int else -1
+    held = set(number for number, _ in events if 0 <= number <= last)
+    start = max([index for index, (_, full) in enumerate(events) if full], default=0)
+    holes = sum(max(0, after[0] - before[0] - 1)
+                for before, after in zip(events[start:], events[start + 1:]))
+    return {"events": len(events), "unreadable_lines": unreadable, "missing": last + 1 - len(held),
+            "holes": holes}
 
 
 def _read_history(home):
@@ -888,7 +944,10 @@ def _read_tail(home, newer_than, snapshot_mtime):
     files = _history_files(home)
     chosen = set(files[-TAIL_SCAN_DAY_FILES:])
     for path in files:
-        if snapshot_mtime is None or _mtime(path) > snapshot_mtime:
+        mtime = _mtime(path)
+        # A file whose time cannot be read (a link to nowhere, a file that has just gone) is
+        # chosen too: reading it finds no events, where comparing no time would be an error.
+        if snapshot_mtime is None or mtime is None or mtime > snapshot_mtime:
             chosen.add(path)
     events, highest = [], -1
     for path in files:
@@ -1159,6 +1218,7 @@ def _log_curriculum_upgrade(home, state, now):
     follows. If that save fails, load() replays this line like any other. The caller
     holds the save lock.
     """
+    refuse_while_load_unfinished(home)
     _refuse_if_logged(home, int(state.get("seq") or 0) + 1)
     payload = _take_curriculum_change(state)
     state["seq"] = int(state.get("seq") or 0) + 1
@@ -1346,6 +1406,30 @@ def _wait_for_lock(home):
         time.sleep(LOCK_RETRY_SECONDS)
 
 
+def load_unfinished(home):
+    """Whether a load of the shared record is half moved into this folder: .etta-sync/apply.json
+    exists. Only the file is looked for; nothing of the sync modules is needed."""
+    return os.path.lexists(os.path.join(home, SYNC_DIR, SYNC_APPLY_FILE))
+
+
+def refuse_while_load_unfinished(home):
+    """E_SYNC_LOAD_UNFINISHED while a load of the shared record is half moved into this folder
+    (load_unfinished): the folder then holds some files of the record being loaded and some of
+    what it had before. What a command recorded there would be written over when `sync next`
+    finishes the move, with nothing said, or would stop the move from finishing at all.
+
+    The command line asks this before most commands start (etta.refuse_while_load_unfinished).
+    Every save asks it again before it writes a history line (_save_held and
+    _log_curriculum_upgrade), so that a command which may run then, such as `open`, cannot
+    save through a side door either."""
+    if load_unfinished(home):
+        raise EttaError(SYNC_LOAD_UNFINISHED,
+                        "The shared record was being moved into this folder when a sync command was interrupted, "
+                        "so the folder holds part of that record and part of what it had before.",
+                        "Run `sync next` first: it finishes the move, and needs no call to the store for that. "
+                        "Then run this command again. Nothing was changed.")
+
+
 def _refuse_if_logged(home, seq):
     """E_BUSY when the history already holds an event numbered `seq`, the next this command would write."""
     if _last_logged_seq(home) >= seq:
@@ -1359,7 +1443,8 @@ def _save_held(home, state, event_type, payload, now):
     """_save, for a caller that holds the save lock.
 
     Everything that can refuse the save comes before the first write: a state that cannot be
-    written as JSON (E_WRITE_FAILED), and another command having saved first (E_BUSY). Then the
+    written as JSON (E_WRITE_FAILED), a load of the shared record that is half moved into the
+    folder (E_SYNC_LOAD_UNFINISHED), and another command having saved first (E_BUSY). Then the
     writes, in this order: the event's line is appended to the history; the safety copies are
     kept (best effort); state.json is replaced, and read back. The appended line is the point
     of no return: from then on the change is saved, and if a later write fails the next load
@@ -1393,6 +1478,7 @@ def _save_held(home, state, event_type, payload, now):
 
     history_rel = _day_file(home, local_date)
     state_path = os.path.join(home, STATE_FILE)
+    refuse_while_load_unfinished(home)
     _warn_if_day_file_is_new(home, state, snapshot, history_rel)
     _refuse_if_logged(home, snapshot["seq"])
     # Nothing has been written so far. The history line goes first and is the point of no return.
@@ -1408,6 +1494,9 @@ def _save_held(home, state, event_type, payload, now):
 
     state["_base"] = snapshot
     state.pop("_history_behind", None)
+    # A working key, never saved: this command has saved a change, and which one. If the
+    # command fails later on, its error can then say that the work itself is in the record.
+    state["_saved_seq"] = snapshot["seq"]
     return [history_rel, STATE_FILE]
 
 
@@ -1586,11 +1675,12 @@ def _remove(path):
 
 
 def _read_json(path):
-    """The JSON in a file, or None when the file is missing, unreadable or not JSON."""
+    """The JSON in a file, or None when the file is missing, unreadable or not JSON (which
+    includes one nested too deeply to read)."""
     try:
         with open(path, "rb") as handle:
             return json.loads(handle.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -1810,6 +1900,44 @@ def load_quiz_record(home, quiz_id):
                         "Use the quiz_id returned by `quiz record`; if you are working on a copy, copy "
                         "that quiz's record (%s) from the learner's folder first." % _quiz_record_path(quiz_id))
     return record
+
+
+def quiz_record_problem(home, quiz_id):
+    """What is wrong with this folder's record of a quiz: None when it is here and reads as
+    that quiz's record; "missing" when there is no such file (a working copy holds only the
+    records it needs, so that alone is not damage); "unreadable" when the file is here and
+    is not a JSON object whose "quiz_id" is this id (cut short, damaged, or another quiz's).
+    Something that is not a quiz id has no record: "missing"."""
+    try:
+        path = os.path.join(home, _quiz_record_path(quiz_id))
+    except EttaError:
+        return "missing"
+    if not os.path.lexists(path):
+        return "missing"
+    record = _read_json(path)
+    return None if isinstance(record, dict) and record.get("quiz_id") == quiz_id else "unreadable"
+
+
+def quiz_ids_held(home):
+    """The ids of the quizzes this folder holds a record file for, in order: every
+    quizzes/YYYY-MM/<quiz id>.json whose month is the one its id names. The files are not
+    read (quiz_record_problem reads one)."""
+    root = os.path.join(home, QUIZZES_DIR)
+    ids = []
+    try:
+        months = sorted(os.listdir(root))
+    except OSError:
+        return ids
+    for month in months:
+        try:
+            names = sorted(os.listdir(os.path.join(root, month)))
+        except OSError:
+            continue
+        for name in names:
+            match = _QUIZ_ID.match(name[:-len(".json")]) if name.endswith(".json") else None
+            if match and "%s-%s" % match.group(1, 2) == month:
+                ids.append(name[:-len(".json")])
+    return ids
 
 
 def quiz_record_path(quiz_id):
