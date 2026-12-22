@@ -446,6 +446,22 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
     def test_every_quiz_review_asks_which_answers_were_guesses(self):
         self.assertIn("Any of those a guess?", skill_section("### The quiz protocol"))
 
+    def test_a_stated_guess_is_gone_over_keeps_its_credit_and_leaves_a_note_when_it_shows_a_gap(self):
+        # C038 (the owner's decision): a right answer the learner says was a guess keeps full
+        # credit; when going over it shows they cannot do it, a note is saved, on any quiz.
+        text = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
+        reviewing = " ".join(text.split("\n## Reviewing results\n")[1].split("\n## ")[0].split())
+        self.assertIn("Any of those a guess?", reviewing)
+        self.assertIn("keeps its credit", reviewing)
+        self.assertIn("never lower or amend an answer because it was a guess", reviewing)
+        self.assertIn("If going over it shows they cannot do it, save a `note`", reviewing)
+        self.assertIn("on any kind of quiz", reviewing)
+        self.assertIn("not a note for every guess", reviewing)
+        self.assertNotIn("On a test-out or check, also save", reviewing)
+        protocol = skill_section("### The quiz protocol")
+        self.assertIn("go over a stated guess", protocol)
+        self.assertNotIn("a stated guess is never knowing it", protocol)
+
     def test_a_dispute_over_a_placement_check_has_its_own_route(self):
         # C041: a placement check is never amended or relabeled, and "Amending" says what
         # to do instead, for missing credit and for credit given too generously.
