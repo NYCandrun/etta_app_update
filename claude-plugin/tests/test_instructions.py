@@ -295,6 +295,23 @@ class Decisions(unittest.TestCase):
         self.assertIn('"alone": true', skill)
         self.assertIn("next sitting", skill.split("### Checks", 1)[1].split("\n## ", 1)[0])
 
+    def test_the_key_of_a_test_out_is_checked_again_before_the_sheet_is_presented(self):
+        # C026: an answer that matches a wrong key is credited and nothing notices, and a
+        # test-out places topics that will never be taught. Ordinary quizzes are left alone.
+        quizzes = " ".join(read(os.path.join(SKILL_DIR, "references", "quizzes.md")).split())
+        rule = [line for line in read(os.path.join(SKILL_DIR, "references", "quizzes.md")).splitlines()
+                if line.startswith("- **A test-out's key is checked twice")]
+        self.assertEqual(len(rule), 1)
+        for words in ("before you present the sheet", "without looking at your key", "`answer-checker`",
+                      "`quiz discard`", "seal it again", "An ordinary quiz does not need this"):
+            self.assertIn(words, rule[0])
+        self.assertIn("Check a test-out's key again before presenting",
+                      skill_section("### The quiz protocol"))
+        agent = " ".join(read(os.path.join(PLUGIN_DIR, "agents", "answer-checker.md")).split())
+        self.assertIn("before a test-out is presented", agent)
+        self.assertIn("not_given", agent.split("learner_answer_is:", 1)[1].split("key_is:", 1)[0])
+        self.assertIn("A test-out's key is checked twice", quizzes)
+
     def test_a_capstone_test_out_leaves_later_subjects_for_later(self):
         # No quantum statistics in a thermodynamics test-out; nothing waiting for a later
         # subject is credited.
