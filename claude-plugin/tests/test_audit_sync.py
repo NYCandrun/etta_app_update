@@ -127,6 +127,19 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(before["events"][0][0], "testout_failed")
         self.assertEqual(store.row(store.load(self.mine.home), TESTOUT).get("attempts"), 0, "nothing credited")
 
+    def test_a_test_out_too_short_to_count_does_not_pass_in_the_replay(self):
+        # C089: ten right, five of them repeats set aside: five counted answers are too few
+        # for a pass, on this device and when the sitting is put back on the shared record.
+        marks = {"q%d" % n: {"set_aside": "repeat"} for n in range(1, 6)}
+        quiz_id = self.sit(at(40), TESTOUT, "testout", marks=marks)
+        device = self.outcome(quiz_id)
+        self.assertFalse(device["passed"])
+        self.assertEqual((device["score"]["correct"], device["score"]["total"]), (5, 5))
+        before, _reply = self.assertSameOutcome(quiz_id)
+        self.assertEqual(before["events"][0][0], "testout_failed")
+        row = store.row(store.load(self.mine.home), TESTOUT)
+        self.assertEqual((row.get("attempts"), row.get("testouts")), (0, None), "nothing credited or counted")
+
     def test_a_question_left_out_at_first_grading_is_left_out_of_a_replayed_quiz(self):
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",), marks={"q1": {"set_aside": "repeat"}})
         before, _reply = self.assertSameOutcome(quiz_id)

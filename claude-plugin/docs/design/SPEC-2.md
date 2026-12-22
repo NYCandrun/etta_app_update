@@ -487,6 +487,17 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   module titles; `learner.recent` = the row's `recent`.
 - (final) Test-out daily limit: at most `TESTOUTS_PER_DAY` (1) test-outs per concept per local day
   (`E_TESTOUT_LIMIT`, fix: learn it with a lesson, or test out tomorrow with fresh questions).
+  (final, the 1.14 audit; the owner's decisions) Two additions. A growing wait: after a test-out on a
+  concept that is not passed, the next one opens `TESTOUT_WAIT_DAYS` later, 1 day after the first, 3
+  after the second, 7 from the third on, because a daily retake of a subject's test-out passes by
+  chance within a week or two. No field is added: while a concept has never been quizzed its `quiz_ids`
+  are exactly the test-outs that did not become a quiz and `testouts.date` is the day of the last one
+  (`session.testout_reopens`, asked by `quiz new`, by the plan for a requested test-out and by the
+  `E_LOCKED` fix). And an evidence floor: a test-out left with fewer counted answers than the fewest
+  a test-out may ask (6), because repeated questions were set aside, is not a pass however many were
+  right, at first grading, after an amendment and in a replay alike; that sitting is kept in
+  `last_testout` only, so it neither counts against the day nor toward the wait, and a fresh test-out
+  can follow at once.
 - (final) Failed test-out trace: a failed test-out changes no mastery, schedule or `recent` (the history
   keeps its `testout_failed` event), but the row keeps `"testouts": {"date","n"}`, `last_testout` (the
   quiz id, whose questions then count as stale) and, except on a capstone, its diagnosed mistakes merged

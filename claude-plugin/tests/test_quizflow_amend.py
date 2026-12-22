@@ -351,6 +351,27 @@ class Relabel(AmendCase):
         self.assertEqual(self.saved(), before)
 
 
+class AmendATestOut(QuizCase):
+
+    def test_a_pass_that_a_correction_leaves_with_fewer_than_six_answers_is_taken_back(self):
+        # C089: setting right answers aside afterward leaves "5 of 5 right", which is too
+        # little to place anything, so the pass and its placements go back.
+        quiz = choice_quiz("T", 8, 2)
+        reply = self.sit(cid="alg_010", kind="testout", quiz=quiz)
+        self.assertEqual((reply["passed"], reply["seeded"]), (True, 7))
+        amended = quizflow.amend(self.home, self.state, CUR, reply["quiz_id"],
+                                 {qid: {"basis": "repeat"} for qid in ("q1", "q2", "q3")}, later(minutes=30))
+        self.assertEqual(amended["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertIs(amended["passed"], False)
+        self.assertTrue(amended["say"].startswith(
+            "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with the repeated "
+            "questions set aside, so with the correction it is no longer a pass. Solving One-Variable Linear "
+            "Equations goes back to where it was before the test-out, and the 7 concepts it had marked as "
+            "placed are no longer placed."), amended["say"])
+        self.assertEqual([cid for cid, row in self.state["concepts"].items() if row.get("seeded")], [])
+        self.assertEqual(self.row("alg_010")["attempts"], 0)
+
+
 class AmendAReview(AmendCase):
 
     def test_the_review_is_regraded_on_top_of_the_first_quiz(self):

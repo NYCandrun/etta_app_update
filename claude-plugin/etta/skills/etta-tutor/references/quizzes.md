@@ -11,7 +11,7 @@ Contents: kinds · the quiz file · authoring rules · numbers, units and tolera
 | `standard` | First quiz after a lesson, or a full re-quiz | 10 (8 to 12) | Mix below; at least one transfer question |
 | `review` | A concept due for review | 5 (4 to 6) | At least one transfer question |
 | `retry` | Same day, after going through the misses of a quiz that did not complete the concept | 4 (3 to 5) | Aimed at the misses; counts like any quiz, so mastery can fall; the plan offers one a day, and there is no daily limit if the learner wants to keep going |
-| `testout` | The learner says they already know a concept never quizzed | 8 (6 to 10); a capstone 10 | Pass at 80%; one a day per concept; a fail changes no mastery or schedule |
+| `testout` | The learner says they already know a concept never quizzed | 8 (6 to 10); a capstone 10 | Pass at 80% with at least 6 counted answers; one a day per concept, and a longer wait after each fail; a fail changes no mastery or schedule |
 | `check` | A placed concept, before something that builds on it | exactly 6 | At most 1 transfer question; ask without teaching |
 | `placement` | First run, or later after a skip | exactly 6 | One per probe concept, see `onboarding.md` |
 | `mixed` | Three or more reviews due | 3 per concept (2 to 4) | Sheet: needs `quiz plan` first |
@@ -23,7 +23,7 @@ The brief's `plan` gives the count, the mix and the difficulty range for this le
 
 A test-out never credits anything that rests on a later subject, because passing one subject is no evidence for a later one. Only thermodynamics is affected: its quantum-statistics topics rest on quantum mechanics, so its capstone test-out leaves them out (`plan.leave_out` lists them) and asks nothing about them. A pass credits neither those topics nor the capstone itself; they are taught once quantum mechanics is held. Pass on what the result's `say` explains, so the gap does not look like a failure.
 
-**A test-out on a single concept** credits its unstarted prerequisites in its own subject only (a prerequisite whose lesson has begun is not unstarted: it stays in progress), and is refused (`E_TESTOUT_TOO_FAR`) while it rests on another subject the learner does not hold; the fix names that subject's capstone test-out. A fail is still information: its mistakes are kept for the lesson and its questions count as used, so a second test-out (tomorrow at the earliest, `E_TESTOUT_LIMIT`) needs new ones.
+**A test-out on a single concept** credits its unstarted prerequisites in its own subject only (a prerequisite whose lesson has begun is not unstarted: it stays in progress), and is refused (`E_TESTOUT_TOO_FAR`) while it rests on another subject the learner does not hold; the fix names that subject's capstone test-out. A fail is still information: its mistakes are kept for the lesson and its questions count as used, so a second test-out needs new ones. It opens the next day, the one after that 3 days after the second fail, and from the third fail on 7 days later (`E_TESTOUT_LIMIT` until then; the result's `say` and the refusal's fix name the day). Tell the learner the day, and offer the lesson meanwhile.
 
 ## The quiz file
 

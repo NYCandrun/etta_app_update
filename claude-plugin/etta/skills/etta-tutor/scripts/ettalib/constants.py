@@ -54,6 +54,8 @@ EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
 RETRIES_OFFERED_PER_DAY = 1 # short retries the plan offers per concept per local day; an offer, not
                             # a limit: a learner who wants to keep going may always quiz again
 TESTOUTS_PER_DAY = 1        # test-outs per concept per local day
+TESTOUT_WAIT_DAYS = (1, 3, 7)   # days before a test-out on a concept opens again after its first, its
+                                # second, and every later test-out that was not passed
 
 # --- grading -----------------------------------------------------------------
 FREE_RESPONSE_PASS = 0.7

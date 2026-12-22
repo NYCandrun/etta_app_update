@@ -607,10 +607,22 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
             raise EttaError("E_ALREADY_ATTEMPTED",
                             "%s has already been quizzed, so there is nothing to test out of." % title,
                             "Use --kind standard (or review).")
+        # One rule with the plan (session.testout_reopens): a day at the least, and longer
+        # after each test-out that was not passed, so a subject cannot be guessed at daily.
+        opens = session.testout_reopens(state, cur, concept, today)
+        fix = "Learn it with a lesson, or test out %s with fresh questions." % (
+            _when(opens, today) if opens else "tomorrow")
         if _count_on(row.get("testouts"), today) >= C.TESTOUTS_PER_DAY:
             raise EttaError("E_TESTOUT_LIMIT",
                             "%s was already tested out of today (%d a day)." % (title, C.TESTOUTS_PER_DAY),
-                            "Learn it with a lesson, or test out tomorrow with fresh questions.")
+                            fix)
+        if opens:
+            waits = [str(days) for days in C.TESTOUT_WAIT_DAYS]
+            raise EttaError("E_TESTOUT_LIMIT",
+                            "%s was last tested out of on %s without a pass, and its next test-out opens %s "
+                            "(the wait grows with each one: %s day, then %s)."
+                            % (title, row["testouts"]["date"], _when(opens, today), waits[0],
+                               ", then ".join(waits[1:])), fix)
         outside = session.testout_outside(state, cur, concept, today)
         if outside:
             first = outside[0]
@@ -1341,6 +1353,17 @@ def _set_score(quiz):
     has made sure that some do (_refuse_empty), so the total is never 0."""
     quiz["score"] = _score(_pairs(quiz))
     quiz["passed"] = quiz["score"]["correct"] / quiz["score"]["total"] >= C.PASS_FRACTION
+    if _testout_short(quiz):
+        # Too few answers left to place anything on. The same when a sitting is put back
+        # from another device, so a test-out never passes there that did not pass here.
+        quiz["passed"] = False
+
+
+def _testout_short(quiz):
+    """A test-out left with fewer counted answers than the fewest a test-out may ask
+    (questions set aside as repeats): too little evidence for a pass, however many were
+    right, and not a sitting that counts against the daily limit."""
+    return quiz["kind"] == "testout" and len(_pairs(quiz)) < C.QUIZ_KINDS["testout"][1]
 
 
 def _score(pairs):
@@ -1502,8 +1525,10 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     for cid in cids:
         _part(quiz, cid)["after"] = store.row(state, cid)
     quiz["xp"] = quiz.get("xp", []) + earned
-    badges = gamify.check_badges(state, cur, today,
-                                 event={"kind": kind, "percent": quiz["score"]["percent"]})
+    event = {"kind": kind, "percent": quiz["score"]["percent"]}
+    if not counted and _testout_short(quiz):
+        del event["percent"]        # "5 of 5" on a test-out too short to count is no perfect score
+    badges = gamify.check_badges(state, cur, today, event=event)
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
 
@@ -1594,7 +1619,15 @@ def _note_failed_testout(state, cur, quiz, cids, quiz_day, first):
 def _note_testout_sat(row, quiz):
     """Keep a test-out that did not become a quiz on the concept's row (a failed one, or a
     pass on a capstone left for later): the day's count, and the quiz itself in
-    `last_testout` and `quiz_ids`. Counted once however often it is called for one quiz."""
+    `last_testout` and `quiz_ids`. Counted once however often it is called for one quiz.
+
+    A test-out too short to count (_testout_short) is kept in `last_testout` only, which
+    still keeps its questions from being asked again: it is not counted against the day,
+    so a fresh one can follow at once, and it is not one of the test-outs the growing wait
+    counts (session's testout_reopens reads `quiz_ids` and `testouts`)."""
+    if _testout_short(quiz):
+        row["last_testout"] = quiz["quiz_id"]
+        return
     if row.get("last_testout") != quiz["quiz_id"]:
         row["testouts"] = {"date": quiz["date"], "n": _count_on(row.get("testouts"), quiz["date"]) + 1}
     row["last_testout"] = quiz["quiz_id"]
@@ -2128,11 +2161,22 @@ def _say(state, cur, quiz, outcome, counted, credited, relocked, next_item, was,
     title = quiz["title"]
     said = _score_said(quiz["score"])
     needed = _percent(C.PASS_FRACTION)
+    if not counted and _testout_short(quiz):
+        said = ("%s, but a test-out needs %d answers that count and this one has %d with the repeated "
+                "questions set aside, so" % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"]))
+        if was.get("taken_back"):
+            return _say_taken_back(said, title, None, was["taken_back"])
+        return ("%s it is not a pass. Nothing has changed: %s stays where it was in the course. A fresh "
+                "test-out on it can be taken right away, with new questions." % (said, title))
     if not counted and was.get("taken_back"):
         return _say_taken_back(said, title, needed, was["taken_back"])
     if not counted:
-        return ("%s - not enough to test out of %s (%d%% needed). Nothing has changed: it stays "
+        text = ("%s - not enough to test out of %s (%d%% needed). Nothing has changed: it stays "
                 "where it was in the course." % (said, title, needed))
+        opens = session.testout_reopens(state, cur, quiz["concept"], today)
+        if opens:
+            text += " Another test-out on it opens %s, with new questions." % _when(opens, today)
+        return text
     back = _comes_back(title, outcome["schedule"]["next_review"], today)
     gate = outcome["gate"]
     if quiz["kind"] == "check":
@@ -2174,9 +2218,15 @@ def _say_not_passed(title, said, needed, outcome, back, later, today):
 
 
 def _say_taken_back(said, title, needed, taken_back):
-    """A passed test-out that a correction turned into a fail: what went back with it."""
-    text = ("%s - not enough to test out of %s (%d%% needed), so with the correction it is no longer a "
-            "pass. %s goes back to where it was before the test-out" % (said, title, needed, title))
+    """A passed test-out that a correction turned into a fail: what went back with it.
+    `needed` is None when the correction left too few answers to count (`said` then
+    already says so)."""
+    if needed is None:
+        text = "%s with the correction it is no longer a pass. %s goes back to where it was before the " \
+               "test-out" % (said, title)
+    else:
+        text = ("%s - not enough to test out of %s (%d%% needed), so with the correction it is no longer a "
+                "pass. %s goes back to where it was before the test-out" % (said, title, needed, title))
     n, kept = taken_back["n"], taken_back["kept"]
     if n:
         text += ", and the %d %s it had marked as placed %s no longer placed" % (

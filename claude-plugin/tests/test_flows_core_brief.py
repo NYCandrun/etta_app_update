@@ -1168,6 +1168,41 @@ class CapstoneQuizTests(PlacedLearnerTests):
         self.assertIn("Last test-out on Monday, December 21: 7 of 10, 8 needed; write fresh questions.",
                       self.build("trig_005", "testout")["plan"]["notes"])
 
+    def test_the_test_out_brief_says_when_quiz_new_would_take_it_again(self):
+        # C090: two test-outs on it were not passed, the last one yesterday: three days' wait.
+        quiz_id = "q-20261220-090000-trig_005"
+        verdicts = ["correct"] * 7 + ["incorrect"] * 3
+        store.save_quiz_record(self.home, quiz_record(quiz_id, "trig_005", "testout", "2026-12-20", verdicts))
+        row = store.row(self.state, "trig_005")
+        row.update(last_testout=quiz_id, testouts={"date": "2026-12-20", "n": 1},
+                   quiz_ids=[quiz_id, "q-20261219-090000-trig_005"])
+        store.set_row(self.state, "trig_005", row)
+        wait = ("quiz new refuses this test-out until 2026-12-23 (E_TESTOUT_LIMIT): the wait grows after each "
+                "test-out that is not passed. Offer the lesson meanwhile.")
+        self.assertEqual(TODAY.isoformat(), "2026-12-21")
+        self.assertIn(wait, self.build("trig_005", "testout")["plan"]["notes"])
+        row["testouts"] = {"date": "2026-12-18", "n": 1}
+        store.set_row(self.state, "trig_005", row)
+        self.assertFalse([note for note in self.build("trig_005", "testout")["plan"]["notes"]
+                          if "quiz new refuses" in note])
+
+    def test_a_test_out_too_short_to_count_is_described_as_that(self):
+        # C089: "5 of 5, 4 needed" would read as a pass that was not given.
+        quiz_id = "q-20261221-090000-trig_005"
+        record = quiz_record(quiz_id, "trig_005", "testout", "2026-12-21", ["correct"] * 5)
+        record["passed"] = False
+        store.save_quiz_record(self.home, record)
+        row = store.row(self.state, "trig_005")
+        row.update(last_testout=quiz_id)
+        store.set_row(self.state, "trig_005", row)
+        got = self.build("trig_005", "testout")
+        self.assertEqual(got["learner"]["testout"], {"date": "2026-12-21", "score": "5 of 5", "passed": False,
+                                                     "needed": "6 answers that count"})
+        self.assertIn("Last test-out on Monday, December 21: 5 of 5, too few answers to count (6 answers that "
+                      "count needed); write fresh questions.", got["plan"]["notes"])
+        self.assertFalse([note for note in got["plan"]["notes"] if "quiz new refuses" in note],
+                         "it does not count against the day: a fresh one can follow at once")
+
 
 class ExplainRouteTests(HomeCase):
     """`--for explain` on the shipped curriculum: how far a concept is, and what clears each blocker."""

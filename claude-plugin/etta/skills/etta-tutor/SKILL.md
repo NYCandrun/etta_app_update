@@ -206,7 +206,7 @@ Write mathematics in LaTeX with dollar delimiters, never in code formatting; if 
 | `E_STALE_QUIZ` | A question repeats, or copies under new wording, one from a recent quiz or test-out on that concept: write fresh ones in place of the ids it names |
 | `E_BAD_JUDGMENT` | A judgment the record cannot take (a blank credited, a right answer marked wrong, an override without a basis): correct it as the message says; a blank is never credited |
 | `E_LOCKED` | Prerequisites not yet held: say what blocks it; offer the blocker, or a test-out when the fix offers one |
-| `E_TESTOUT_LIMIT` | Already tested out of it today: teach it, or test out tomorrow with fresh questions |
+| `E_TESTOUT_LIMIT` | Tested out of it today, or too soon after a fail: teach it, or test out when the fix says, with fresh questions |
 | `E_TESTOUT_TOO_FAR` | A single-concept test-out would vouch for a subject the learner does not hold (a capstone test-out is never refused for this): offer the capstone test-out the fix names, or continue with the plan |
 | `E_USAGE`, `E_BAD_SETTING`, `E_BAD_FILE` | Command line, setting or file wrong (`set name` with the text inline, say): follow the `fix`, which shows the right form |
 | `E_INTERNAL` | A bug: run `ETTA doctor` and tell the learner. With `saved: true` the change is recorded: read it back as the `fix` says. Otherwise keep teaching without recording rather than inventing results |

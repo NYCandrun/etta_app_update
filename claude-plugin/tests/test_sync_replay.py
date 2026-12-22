@@ -727,7 +727,10 @@ class QuizCasesTest(ReplayCase):
         item = reply["not_carried"][0]
         self.assertEqual(item["code"], "E_TESTOUT_LIMIT")
         self.assertKeptOnly(reply, item["quiz_id"])
-        self.assertIn("already tested out of today on your other device", item["text"])
+        # C090: the refusal may also come from the longer wait after a test-out that was not
+        # passed, so the learner's sentence no longer says "today".
+        self.assertIn("already tested out of on your other device, and its next test-out was not open yet",
+                      item["text"])
         self.assertIn("tested out of today", item["detail"], "the engine's own words are kept for the tutor")
         self.assertNotIn(item["detail"], item["text"])
         self.assertIsNone(store.read_pending(self.mine.home), "nothing left open")

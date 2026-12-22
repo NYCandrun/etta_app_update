@@ -2029,6 +2029,44 @@ class Requests(unittest.TestCase):
         plan = session.build(self.state(("alg_002", "testout"), rows=rows), self.CUR, TODAY)
         self.assertEqual(kinds(plan), [("alg_002", "testout")])
 
+    def test_a_test_out_waits_longer_after_each_one_that_was_not_passed(self):
+        # C090: 1 day after the first, 3 after the second, 7 from the third; read from the
+        # row's own fields (its quiz ids while it has never been quizzed, and the day of the
+        # last test-out).
+        def reopens(n_failed, last, **more):
+            row = dict({"testouts": {"date": days_ago(last), "n": 1},
+                        "quiz_ids": ["q-%d" % n for n in range(n_failed)]}, **more)
+            state = self.state(("alg_002", "testout"), rows={"alg_002": row})
+            offered = ("alg_002", "testout") in kinds(session.build(state, self.CUR, TODAY))
+            opens = session.testout_reopens(state, self.CUR, "alg_002", TODAY)
+            self.assertEqual(offered, opens is None, (n_failed, last))
+            return opens
+        self.assertEqual(reopens(1, 0), TODAY + timedelta(days=1))
+        self.assertIsNone(reopens(1, 1))
+        self.assertEqual(reopens(2, 1), TODAY + timedelta(days=2))
+        self.assertEqual(reopens(2, 2), TODAY + timedelta(days=1))
+        self.assertIsNone(reopens(2, 3))
+        self.assertEqual(reopens(3, 6), TODAY + timedelta(days=1))
+        self.assertIsNone(reopens(3, 7))
+        self.assertEqual(reopens(6, 6), TODAY + timedelta(days=1), "seven days from the third on")
+        # a row from before the list of quiz ids was kept: one is known of
+        row = {"testouts": {"date": days_ago(0), "n": 1}, "last_testout": "q-old"}
+        state = self.state(rows={"alg_002": row})
+        self.assertEqual(session.testout_reopens(state, self.CUR, "alg_002", TODAY), TODAY + timedelta(days=1))
+        # never tested out of, or quizzed since: no wait
+        self.assertIsNone(session.testout_reopens(self.state(), self.CUR, "alg_002", TODAY))
+        quizzed = self.state(rows={"alg_002": done(testouts={"date": days_ago(0), "n": 1}, quiz_ids=["q-1"])})
+        self.assertIsNone(session.testout_reopens(quizzed, self.CUR, "alg_002", TODAY))
+
+    def test_a_locked_lessons_fix_says_when_the_test_out_opens(self):
+        # C090: the E_LOCKED fix offered "quiz new ... --kind testout" while quiz new refused it.
+        row = {"testouts": {"date": days_ago(1), "n": 1}, "quiz_ids": ["q-1", "q-2"]}
+        state = self.state(rows={"alg_004": row})
+        self.assertEqual(session.testout_offer(state, self.CUR, "alg_004", TODAY),
+                         "; a test-out on alg_004 opens again on 2026-12-22.")
+        self.assertEqual(session.testout_offer(self.state(), self.CUR, "alg_004", TODAY),
+                         ", or offer a test-out quiz: quiz new alg_004 --kind testout.")
+
     def test_a_locked_request_is_skipped_and_kept(self):
         state = self.state(("alg_004", "lesson"), ("alg_002", "lesson"))
         plan = session.build(state, self.CUR, TODAY)

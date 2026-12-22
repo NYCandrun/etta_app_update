@@ -345,7 +345,7 @@ def _learner(state, cur, cid, row, info, band, today, last, purpose, records, te
         out["testout"] = {"date": testout["date"],
                           "score": "%d of %d" % (testout["correct"], testout["total"]),
                           "passed": testout["passed"],
-                          "needed": "%d of %d" % (_needed(testout["total"]), testout["total"])}
+                          "needed": _needed_said(testout["total"])}
     if purpose == "check" and row["seeded"]:
         out["placed_by"] = _placed_by(records, cur, row)
     out["recent"] = [_dated(quiz) for quiz in (row.get("recent") or [])
@@ -746,10 +746,18 @@ def _testout_plan(state, cur, cid, row, plan, notes, situation, n_questions, mix
         plan["est_minutes"] = session.TESTOUT_MINUTES["capstone" if situation["capstone"] else "concept"]
         _say_what_opens(state, cur, cid, placed, today, plan, notes)
     testout = situation["testout"]
-    if testout is not None:
+    if testout is not None and testout["total"] < C.QUIZ_KINDS["testout"][1]:
+        notes.append("Last test-out on %s: %d of %d, too few answers to count (%s needed); write fresh "
+                     "questions." % (_day(testout["date"]) or testout["date"], testout["correct"],
+                                     testout["total"], _needed_said(testout["total"])))
+    elif testout is not None:
         notes.append("Last test-out on %s: %d of %d, %d needed; write fresh questions."
                      % (_day(testout["date"]) or testout["date"], testout["correct"], testout["total"],
                         _needed(testout["total"])))
+    opens = session.testout_reopens(state, cur, cid, today) if row["attempts"] == 0 else None
+    if opens is not None:
+        notes.append("quiz new refuses this test-out until %s (E_TESTOUT_LIMIT): the wait grows after each "
+                     "test-out that is not passed. Offer the lesson meanwhile." % opens.isoformat())
     return n_questions, mix
 
 
@@ -1079,6 +1087,15 @@ def _last_quiz_passed(row):
         if isinstance(percent, (int, float)) and percent < C.PASS_FRACTION * PERCENT:
             return False
     return True
+
+
+def _needed_said(total):
+    """What a test-out of `total` counted answers needed, as the brief says it: "7 of 8", or
+    for one left with too few answers to count, "6 answers that count"."""
+    fewest = C.QUIZ_KINDS["testout"][1]
+    if total < fewest:
+        return "%d answers that count" % fewest
+    return "%d of %d" % (_needed(total), total)
 
 
 def _needed(total):

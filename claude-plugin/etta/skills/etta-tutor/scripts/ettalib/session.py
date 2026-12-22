@@ -527,6 +527,9 @@ def testout_offer(state, cur, cid, today):
     """The test-out half of an E_LOCKED fix, to follow "Teach or review the prerequisite
     first": an offer when one may be taken, else why not."""
     outside = testout_outside(state, cur, cid, today)
+    opens = testout_reopens(state, cur, cid, today)
+    if not outside and opens is not None:
+        return "; a test-out on %s opens again %s." % (cid, _when(opens.isoformat(), today))
     if not outside:
         return ", or offer a test-out quiz: quiz new %s --kind testout." % cid
     first = outside[0]
@@ -537,6 +540,12 @@ def testout_offer(state, cur, cid, today):
         text += "; %s's capstone test-out places that subject (quiz new %s --kind testout)" % (
             _domain_label(first), capstone)
     return text + "."
+
+
+def testout_reopens(state, cur, cid, today):
+    """The first day a test-out on this concept is open again when that is after `today`,
+    else None (see _View.testout_reopens). quiz new and the plan both ask here."""
+    return _View(state, cur, today).testout_reopens(cid)
 
 
 def _names_of(items):
@@ -1102,6 +1111,29 @@ class _View:
             return False
         return self.retries_today(cid) < C.RETRIES_OFFERED_PER_DAY
 
+    def testout_reopens(self, cid):
+        """The first day a test-out on this concept is open again when that is after today,
+        else None: TESTOUT_WAIT_DAYS after the last test-out on it that did not become a
+        quiz, the wait growing with how many of those there have been.
+
+        Nothing more is stored for this. While a concept has never been quizzed, its
+        `quiz_ids` are exactly those test-outs (the failed ones, and a pass on a capstone
+        left for later), and its `testouts` counter holds the day of the last one. A
+        test-out too short to count is in neither (quizflow._note_testout_sat). A row from
+        before `quiz_ids` was kept is read as one such test-out.
+        """
+        row = self.row(cid)
+        kept = row.get("testouts")
+        last = clock.parse_date(kept.get("date")) if isinstance(kept, dict) else None
+        if row["attempts"] > 0 or last is None:
+            return None
+        ids = row.get("quiz_ids")
+        sat = len([quiz_id for quiz_id in ids if isinstance(quiz_id, str) and quiz_id]) \
+            if isinstance(ids, list) else 1
+        wait = C.TESTOUT_WAIT_DAYS[min(max(sat, 1), len(C.TESTOUT_WAIT_DAYS)) - 1]
+        opens = clock.add_days(last, wait)
+        return opens if opens > self.today else None
+
     def testouts_today(self, cid):
         """Test-outs on this concept recorded on the learner's local today: the row's
         `testouts` counter ({"date", "n"}, kept by the quiz flow) or its `recent`
@@ -1631,12 +1663,12 @@ def request_standing(state, cur, request, today):
 
 def _testout_open(view, cid):
     """May a requested test-out on `cid` go in today's plan? Not when quiz new would refuse
-    it, nor once one on it was taken today."""
+    it (already quizzed, today's test-outs on it used, still waiting after one that was not
+    passed, or outside the learner's subjects), nor once its lesson has begun."""
     row = view.row(cid)
-    taken = view.testouts_today(cid)
-    if row["attempts"] > 0 or taken > 0 or taken >= C.TESTOUTS_PER_DAY or _lesson_begun(view, cid):
+    if row["attempts"] > 0 or view.testouts_today(cid) >= C.TESTOUTS_PER_DAY or _lesson_begun(view, cid):
         return False
-    return not _outside(view, cid)
+    return view.testout_reopens(cid) is None and not _outside(view, cid)
 
 
 def _with_requests(view, candidates, asked):
