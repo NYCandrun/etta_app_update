@@ -511,6 +511,21 @@ class Check(QuizCase):
         self.assertEqual(retried["gate"], {"cleared": True, "newly": True, "mastery": 1.0})
         self.assertEqual([item["id"] for item in retried["unlocked"]], ["alg_004", "alg_005"])
 
+    def test_a_check_one_answer_short_for_a_wrong_key_says_so(self):
+        # C037: the same check with the question left out because its key was wrong: the
+        # sentence must not call it a repeated question.
+        quiz = choice_quiz("C", 6, 1)
+        self.new(cid="alg_003", kind="check", quiz=quiz)
+        self.submit(answers_for(quiz))
+        reply = self.record({"judgments": {"q2": {"set_aside": "invalid"}}})
+        self.assertEqual(reply["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertEqual((reply["passed"], reply["gate"]["cleared"]), (True, False))
+        self.assertTrue(reply["say"].startswith(
+            "5 of 5 right - nothing here says placement was wrong about Variables and Expressions, but with "
+            "the question whose answer key was wrong set aside the check is 1 answer short of the 6 it takes "
+            "to count it as complete."), reply["say"])
+        self.assertNotIn("repeated", reply["say"])
+
     def test_a_check_that_holds_leaves_what_it_unlocked_next(self):
         reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
         self.assertEqual(reply["next_up"]["kind"], "new")
@@ -956,6 +971,27 @@ class Mixed(SheetCase):
         error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], {"q4": KEY_ERROR})
         self.assertIn("%s (%s) has been quizzed since" % (CUR.meta(planned[1])["title"], planned[1]),
                       error.message)
+
+    def test_a_wrongly_keyed_question_is_left_out_of_its_concepts_share_of_a_sheet(self):
+        # C037: on a sheet the question leaves the share of its own concept, and no other
+        # concept is touched.
+        planned = self.planned()
+        started, quiz, reply = self.sit_sheet("mixed", planned, 3)
+        untouched = {cid: self.row(cid) for cid in planned[1:]}
+        window = self.row(planned[0])["window"]
+        amended = self.amend(reply["quiz_id"], {"q1": {"basis": "invalid"}})
+        self.assertEqual([item["id"] for item in amended["concepts"]], [planned[0]])
+        self.assertEqual((amended["score"]["correct"], amended["score"]["total"]),
+                         (reply["score"]["correct"] - 1, reply["score"]["total"] - 1))
+        self.assertEqual(len(self.row(planned[0])["window"]), len(window) - 1)
+        self.assertEqual(self.row(planned[0])["recent"][0]["percent"], 100)
+        for cid, row in untouched.items():
+            self.assertEqual(self.row(cid), row)
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("## Question 1 - Not counted (left out: the answer key was wrong)", report)
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, reply["quiz_id"],
+                                      {"q2": {"basis": "invalid"}, "q3": {"basis": "invalid"}})
+        self.assertIn("Every question on %s was set aside" % planned[0], error.message)
 
     def test_a_question_from_an_earlier_quiz_on_one_concept_is_refused_on_the_sheet(self):
         earlier = choice_quiz("V 122", 5)

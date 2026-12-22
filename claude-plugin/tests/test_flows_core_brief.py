@@ -243,6 +243,29 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         # two of its three answers right (counting points would give 83)
         self.assertEqual(got["learner"]["last_quiz"], {"date": "2026-12-20", "percent": 67})
 
+    def test_a_question_left_out_of_a_sheet_is_left_out_of_the_concepts_share_here_too(self):
+        # C037: a right answer set aside (its key was wrong, or it repeated an earlier
+        # question) counts neither way in the quiz, but the share read here still counted
+        # it as right: 67 where the concept's row says 50.
+        quiz_id = "q-20261220-100000-mixed"
+        for reason in ("invalid", "repeat"):
+            record = quiz_record(
+                quiz_id, None, "mixed", "2026-12-20",
+                ["correct", "correct", "incorrect", "correct", "correct", "correct"], transfer=(2,),
+                concepts=[TARGET, TARGET, TARGET, "alg_007", "alg_007", "alg_007"])
+            record["results"][0]["set_aside"] = reason
+            store.save_quiz_record(self.home, record)
+            self.set_row(TARGET, last_quiz=quiz_id)
+            self.assertEqual(self.build("retry")["learner"]["last_quiz"], {"date": "2026-12-20", "percent": 50},
+                             reason)
+        # A share with every question set aside is not recorded by the quiz flow; a record
+        # that holds one all the same gives the date alone, never a division by zero.
+        for result in record["results"][:3]:
+            result["set_aside"] = "invalid"
+        record.pop("score")
+        store.save_quiz_record(self.home, record)
+        self.assertEqual(self.build("retry")["learner"]["last_quiz"], {"date": "2026-12-20"})
+
     def test_recurring_patterns_span_the_concept_and_its_direct_prerequisites(self):
         got = self.build("quiz")["recurring_patterns"]
         self.assertEqual(got, [

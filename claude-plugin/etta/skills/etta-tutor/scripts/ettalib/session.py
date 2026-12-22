@@ -740,8 +740,8 @@ def failed_check(row):
 
 def check_short(row):
     """The newest quiz on this concept is a check that was passed on the answers that counted,
-    but fewer than MIN_EVIDENCE_ROWS answers are on record (a repeated question was set
-    aside), so mastery is capped under the gate. The check is an answer short, not failed:
+    but fewer than MIN_EVIDENCE_ROWS answers are on record (a question was set aside, as a
+    repeat or for a wrong key), so mastery is capped under the gate. The check is an answer short, not failed:
     a short retry settles it, and until then it is an ordinary concept not yet complete."""
     newest = _newest_quiz(row)
     return (newest.get("kind") == "check" and quiz_passed(newest)

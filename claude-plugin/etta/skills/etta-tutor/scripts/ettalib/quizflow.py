@@ -233,16 +233,22 @@ AMEND_BASES = {"key_error": "the answer key was wrong",
                "equivalent_answer": "the answer was equivalent to the key",
                "regrade": "regraded",
                "repeat": "it repeated an earlier question, so it is left out",
+               "invalid": "the question or its answer key was wrong, so it is left out",
                "not_transfer": "it did not really use the idea in a new setting, so it counts as an "
                                "ordinary question",
                "relabel": "the mistake was relabeled"}
-# Bases that only ever lower what a right answer counts for (the "only raise" rule does not
-# apply to them), and the basis that changes a mistake's label and nothing else.
-LOWERING_BASES = ("repeat", "not_transfer")
+# Bases that raise no result, so the "only raise" rule does not apply to them: a right answer
+# left out of the count (one basis for each reason in grading.SET_ASIDE, under the reason's
+# name), and a question's transfer label corrected (which can move mastery either way). And
+# the basis that changes a mistake's label and nothing else.
+LOWERING_BASES = tuple(grading.SET_ASIDE) + ("not_transfer",)
 RELABEL = "relabel"
-# The report's line in place of the explanation of a question credited for a wrong key.
+# The report's line in place of the explanation of a question credited for a wrong key, and
+# of one left out because its key (or the question itself) was wrong.
 KEY_WAS_WRONG_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation "
                       "is left out; your answer was counted as right.")
+INVALID_LINE = ("**Answer key:** this question or its answer key was wrong, so its explanation is left out; "
+                "the question counts neither for nor against you.")
 SEE_RUBRIC = "(see rubric)"
 # The keys a judgment of `quiz record` may hold (grading.apply_judgment reads these and no
 # others), and what was most likely meant by a name that is not one of them.
@@ -1522,7 +1528,8 @@ def _unseen_problem(question, keyed, answer, judgment, credited_then):
 
 def _refuse_empty(quiz, code):
     """A quiz (or a sheet's share) whose every question was set aside leaves nothing to
-    record; and a placement check has no earlier quiz to repeat or transfer to judge."""
+    record; and a placement check has no earlier quiz to repeat or transfer to judge, and
+    its credit is provisional, so a question with a wrong key is not left out of it either."""
     marked = [result["id"] for result in quiz["results"]
               if result.get("set_aside") or result.get("not_transfer")]
     if quiz["kind"] == "placement" and marked:
@@ -1532,8 +1539,9 @@ def _refuse_empty(quiz, code):
         if not _pairs(quiz, cid):
             where = (" on %s" % cid) if cid and quiz["kind"] in SHEET_KINDS else ""
             raise EttaError(code, "Every question%s was set aside, so nothing would be left to record." % where,
-                            "Set aside only the questions that repeated an earlier quiz; a quiz that was "
-                            "all repeats is better discarded and written again before it is answered.")
+                            "Set aside only the questions that repeated an earlier quiz or whose answer "
+                            "key was wrong; a quiz that was all repeats is better discarded and written "
+                            "again before it is answered.")
 
 
 def _set_score(quiz):
@@ -1549,8 +1557,8 @@ def _set_score(quiz):
 
 def _testout_short(quiz):
     """A test-out left with fewer counted answers than the fewest a test-out may ask
-    (questions set aside as repeats): too little evidence for a pass, however many were
-    right, and not a sitting that counts against the daily limit."""
+    (questions set aside, as repeats or for a wrong key): too little evidence for a pass,
+    however many were right, and not a sitting that counts against the daily limit."""
     return quiz["kind"] == "testout" and len(_pairs(quiz)) < C.QUIZ_KINDS["testout"][1]
 
 
@@ -1621,7 +1629,8 @@ def _pairs(quiz, cid=None, every=False):
     """(question, result) pairs in question order; with `cid`, only that concept's on a sheet.
 
     A question set aside at grading or by an amendment (it repeated an earlier question,
-    so the learner had seen its answer) counts for nothing: it is left out of the score,
+    so the learner had seen its answer; or its answer key was wrong, so the credit was not
+    earned) counts for nothing, for the learner or against: it is left out of the score,
     the pass, the window, the schedule and the mistakes. `every` keeps it, for the
     review and the report, which list every question."""
     by_id = {q["id"]: q for q in quiz["questions"]}
@@ -2248,8 +2257,8 @@ def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
 
 
 def _lowering_rise(quiz, cid, window, before, after):
-    """The clause that says why mastery rose after a correction that lowers what a right
-    answer counts for (left out as a repeat, or not really a new setting): the window is
+    """The clause that says why mastery rose after a correction that leaves a right answer
+    out or counts a question as an ordinary one (LOWERING_BASES): the window is
     left with fewer answers in a new setting than are scored on their own
     (MIN_TRANSFER_ROWS), so mastery follows the plain share right. "" in every other case."""
     lowered = any(result.get("set_aside") or result.get("not_transfer")
@@ -2328,8 +2337,9 @@ def _say(state, cur, quiz, outcome, counted, credited, relocked, next_item, was,
     said = _score_said(quiz["score"])
     needed = _percent(C.PASS_FRACTION)
     if not counted and _testout_short(quiz):
-        said = ("%s, but a test-out needs %d answers that count and this one has %d with the repeated "
-                "questions set aside, so" % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"]))
+        one = sum(1 for result in quiz["results"] if result.get("set_aside")) == 1
+        said = ("%s, but a test-out needs %d answers that count and this one has %d with %s set aside, so"
+                % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"], _set_aside_said(quiz, one)))
         if was.get("taken_back"):
             return _say_taken_back(said, title, None, was["taken_back"])
         return ("%s it is not a pass. Nothing has changed: %s stays where it was in the course. A fresh "
@@ -2408,6 +2418,18 @@ def _say_taken_back(said, title, needed, taken_back):
     return text
 
 
+def _set_aside_said(quiz, one):
+    """The questions a quiz leaves out of its count, in the learner's words, by the reason
+    they were set aside (grading.SET_ASIDE). `one`: the sentence is about a single question."""
+    reasons = {result["set_aside"] for result in quiz["results"] if result.get("set_aside")}
+    plural = "" if one else "s"
+    if reasons == {"invalid"}:
+        return "the question%s whose answer key was wrong" % plural
+    if "invalid" in reasons:
+        return "the questions that repeated an earlier one or had a wrong answer key"
+    return "the repeated question%s" % plural
+
+
 def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today):
     """A check of a placed concept: it held up; or it was passed but is an answer short of
     the evidence a completed concept needs (a short retry settles it); or the concept
@@ -2420,9 +2442,9 @@ def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today)
     row = store.row(state, cid)
     if session.check_short(row):
         short = C.MIN_EVIDENCE_ROWS - len(row["window"][-C.WINDOW:])
-        text = ("%s - nothing here says %s was wrong about %s, but with the repeated question%s set aside "
+        text = ("%s - nothing here says %s was wrong about %s, but with %s set aside "
                 "the check is %d answer%s short of the %d it takes to count it as complete. %s"
-                % (said, who, title, "" if short == 1 else "s", short, "" if short == 1 else "s",
+                % (said, who, title, _set_aside_said(quiz, short == 1), short, "" if short == 1 else "s",
                    C.MIN_EVIDENCE_ROWS,
                    _retry_offer(title, outcome["retry"], _when(outcome["schedule"]["next_review"], today))))
         if relocked:
@@ -2767,10 +2789,14 @@ def _report_question(quiz, number, q, result, to_home):
     figure, options, the learner's answer, then whatever applies of the right answer, the
     explanation, the tutor's feedback, the pattern to watch, and how the result was counted,
     amended or relabeled. The explanation was written with the answer key, so for an answer
-    credited because that key was wrong (_key_was_wrong) a line saying so stands in its place."""
+    credited because that key was wrong (_key_was_wrong) a line saying so stands in its place.
+    A question left out because its key was wrong ("set_aside": "invalid") gets a line of its
+    own there, and "Not counted" for its verdict: the key's "Correct" is what was wrong."""
     parts = []
     correct = result["verdict"] == "correct"
-    heading = "## Question %d - %s" % (number, "Correct" if correct else "Incorrect")
+    invalid = result.get("set_aside") == "invalid"
+    verdict = "Not counted" if invalid else "Correct" if correct else "Incorrect"
+    heading = "## Question %d - %s" % (number, verdict)
     if result.get("set_aside"):
         heading += " (%s)" % grading.SET_ASIDE[result["set_aside"]]
     parts.append(heading)
@@ -2785,7 +2811,9 @@ def _report_question(quiz, number, q, result, to_home):
     parts.append("**Your answer:** " + result["learner_answer"])
     if not correct and result["correct_answer"]:
         parts.append("**Correct answer:** " + result["correct_answer"])
-    if correct and _key_was_wrong(quiz, q["id"]):
+    if invalid:
+        parts.append(INVALID_LINE)
+    elif correct and _key_was_wrong(quiz, q["id"]):
         parts.append(KEY_WAS_WRONG_LINE)
     elif q["explanation"]:
         parts.append("**Explanation:** " + q["explanation"])
@@ -2823,7 +2851,7 @@ def _key_was_wrong(quiz, qid):
 
 
 def _counted_note(result):
-    """How a right answer was counted when not as usual (the review's "counted"), else None."""
+    """How an answer was counted when not as usual (the review's "counted"), else None."""
     if result.get("set_aside"):
         return grading.SET_ASIDE[result["set_aside"]]
     if result.get("not_transfer"):
@@ -2851,9 +2879,11 @@ def amend(home, state, cur, quiz_id, changes, now):
     """Correct a recorded quiz and work its effect out again, or relabel a mistake.
 
     A correction raises a result the key or the first judging got wrong
-    (key_error, equivalent_answer, regrade), or lowers what a right answer
-    counts for (repeat: it repeated an earlier question, so it is left out;
-    not_transfer: it did not really use the idea in a new setting). Only a
+    (key_error, equivalent_answer, regrade), leaves a right answer out of the
+    count (repeat: it repeated an earlier question; invalid: the question or
+    its answer key was wrong, so the credit counts neither way), or corrects a
+    question's label whatever its answer was (not_transfer: it did not really
+    use the idea in a new setting, so it counts as an ordinary question). Only a
     concept's most recent quiz can be corrected, each question once. On a
     sheet, the concepts whose questions change are worked out again, and each
     of them must not have been quizzed since. XP already given is never taken
@@ -3094,9 +3124,10 @@ def _score_sent(change):
 
 
 def _take_back_placements(state, quiz, cids):
-    """A passed test-out that a correction turned into a fail (a right answer set aside as a
-    repeat): take back what the pass did beyond its own concept's row, which the caller has
-    already put back as it stood before the quiz. Changes `state` and `quiz` only.
+    """A passed test-out that a correction turned into a fail (a right answer set aside, as a
+    repeat or for a wrong key): take back what the pass did beyond its own concept's row,
+    which the caller has already put back as it stood before the quiz. Changes `state` and
+    `quiz` only.
 
     - A placement stands while at least one passed test-out that granted it still stands.
       So this test-out is struck from every row that names it (`seeded_by`, the test-out
@@ -3161,9 +3192,10 @@ def _take_back_placements(state, quiz, cids):
 def _amend_results(quiz, changes, now):
     """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional,
     "feedback": optional}} to the stored results. Returns the ids changed. A result only
-    ever moves up, except under the bases that lower what a right answer counts for
-    (LOWERING_BASES). A change that turns a wrong answer into a right one replaces the
-    feedback of the first grading with its own, or with none when it carries none."""
+    ever moves up; the bases of LOWERING_BASES change what an answer counts for and leave
+    its verdict and score alone. A change that turns a wrong answer into a right one replaces the
+    feedback of the first grading with its own, or with none when it carries none; any other
+    change replaces it only when it carries feedback."""
     changes = _by_question(changes, quiz["questions"], "changes")
     if not changes:
         raise _bad_amend("There is nothing to amend: the changes file names no question.")
@@ -3183,6 +3215,8 @@ def _amend_results(quiz, changes, now):
             _lower_result(by_id[qid], result, change["basis"])
             log[qid] = {"basis": change["basis"], "at": clock.iso(now),
                         "was": {"verdict": result["verdict"], "score": result["score"]}}
+            if isinstance(change.get("feedback"), str) and change["feedback"].strip():
+                result["feedback"] = change["feedback"].strip()
             continue
         if result.get("learner_answer") == grading.BLANK:
             raise _bad_amend("%s was left blank; there is nothing to credit." % qid)
@@ -3192,8 +3226,9 @@ def _amend_results(quiz, changes, now):
         elif change.get("verdict") == "correct":
             new_score = 1.0
         else:
-            raise _bad_amend('%s: a result can only be amended to "verdict": "correct"%s.'
-                             % (qid, ', or for a free response to a higher "score"' if free else ""))
+            raise _bad_amend('%s: a result can only be amended to "verdict": "correct"%s.%s'
+                             % (qid, ', or for a free response to a higher "score"' if free else "",
+                                _INVALID_HINT if result["verdict"] == "correct" else ""))
         verdict = "correct" if new_score >= C.FREE_RESPONSE_PASS else "incorrect"
         if change.get("verdict") not in (None, verdict):
             raise _bad_amend('%s: a score of %.2f is %s (%.2f is needed), which contradicts "verdict": %r.'
@@ -3215,21 +3250,30 @@ def _amend_results(quiz, changes, now):
     return list(changes)
 
 
+# For a refused attempt to mark a credited answer wrong: the way that is allowed.
+_INVALID_HINT = (' A credited answer is never marked wrong; when the question or its answer key was wrong, '
+                 'basis "invalid" leaves it out, counting neither way.')
+
+
 def _lower_result(q, result, basis):
-    """Mark a right answer as set aside ("repeat") or as an ordinary question
-    ("not_transfer"). Refused on a wrong or blank answer, which already counts for nothing."""
+    """Mark a right answer as set aside (for the reason of grading.SET_ASIDE that the basis
+    names: "repeat" or "invalid"), or a question as an ordinary one ("not_transfer"),
+    whatever its answer was. Setting aside is refused on a wrong or blank answer: it leaves
+    a right answer out of the count, and never changes a verdict."""
     qid = q["id"]
-    if result["verdict"] != "correct":
-        raise _bad_amend("%s was not answered right, so %s cannot apply: it only lowers what a right "
-                         "answer counts for." % (qid, basis))
-    if basis == "repeat":
+    if basis in grading.SET_ASIDE:
+        if result["verdict"] != "correct":
+            raise _bad_amend("%s was not answered right, so %s cannot apply: it leaves a right answer out "
+                             "of the count.%s" % (qid, basis, " If the key was wrong and the learner's answer "
+                                                  "was right, credit it with basis key_error."
+                                                  if basis == "invalid" else ""))
         if result.get("set_aside"):
             raise _bad_amend("%s is already left out." % qid)
-        result["set_aside"] = "repeat"
+        result["set_aside"] = basis
     else:
         if not q["is_transfer"] or result.get("not_transfer"):
             raise _bad_amend("%s was not counted as a question in a new setting, so there is nothing to "
-                             "lower." % qid)
+                             "correct." % qid)
         result["not_transfer"] = True
 
 

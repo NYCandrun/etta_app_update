@@ -984,8 +984,8 @@ class LooseFingerprintTests(unittest.TestCase):
 
 
 class LoweringMarksTests(unittest.TestCase):
-    """Marks that only lower what a right answer counts for: left out as a repeat, or
-    counted as an ordinary question rather than one in a new setting."""
+    """Marks that change what an answer counts for: a right answer left out as a repeat, or
+    a question counted as an ordinary one rather than one in a new setting."""
 
     TRANSFER = {"id": "q9", "is_transfer": True}
     ORDINARY = {"id": "q2", "is_transfer": False}
@@ -1011,9 +1011,46 @@ class LoweringMarksTests(unittest.TestCase):
         self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", None), {})
 
     def test_refused_on_a_wrong_or_blank_answer(self):
+        # C042: this test also held that "not_transfer" is refused on a wrong or blank
+        # answer. It is taken there now (the next test); only "set_aside" is refused.
         message = self.refused(self.ORDINARY, "incorrect", {"set_aside": "repeat"})
         self.assertIn("q2 was not answered right", message)
-        self.refused(self.TRANSFER, "blank", {"not_transfer": True})
+        self.assertNotIn("counts for nothing", message)
+        self.refused(self.TRANSFER, "blank", {"set_aside": "repeat"})
+
+    def test_not_transfer_is_taken_on_a_wrong_or_blank_answer(self):
+        # C042: a missed question in a new setting counts for more than an ordinary miss,
+        # so a question wrongly flagged as one is corrected whatever the answer was.
+        for verdict in ("incorrect", "blank"):
+            self.assertEqual(grading.lowering_marks(self.TRANSFER, verdict, {"not_transfer": True}),
+                             {"not_transfer": True})
+            self.assertEqual(grading.lowering_marks(self.ORDINARY, verdict, {"not_transfer": True}), {})
+
+    def test_a_question_whose_key_was_wrong_is_a_second_reason_to_set_aside(self):
+        # C037: the owner's decision. A right answer that matched a wrong key is left out,
+        # counting neither way; the reason has a name of its own, because "key_error" already
+        # means the key was wrong and the learner was right.
+        self.assertEqual(grading.SET_ASIDE["invalid"], "left out: the answer key was wrong")
+        self.assertEqual(list(grading.SET_ASIDE), ["repeat", "invalid"])
+        self.assertEqual(grading.lowering_marks(self.ORDINARY, "correct", {"set_aside": "invalid"}),
+                         {"set_aside": "invalid"})
+        self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", {"set_aside": "invalid"}),
+                         {"set_aside": "invalid"})
+        with self.assertRaises(EttaError) as caught:
+            grading.lowering_marks(self.ORDINARY, "incorrect", {"set_aside": "invalid"})
+        self.assertEqual(caught.exception.code, "E_BAD_JUDGMENT")
+        self.assertIn("q2 was not answered right", caught.exception.message)
+        self.assertIn('"basis": "key_error"', caught.exception.fix,
+                      "a wrong key that cost the learner a mark is put right by crediting the answer")
+        self.refused(self.ORDINARY, "blank", {"set_aside": "invalid"})
+
+    def test_the_two_names_for_a_wrong_key_are_not_mixed_up(self):
+        # C037: "key_error" raises an answer and is no reason to set one aside.
+        with self.assertRaises(EttaError) as caught:
+            grading.lowering_marks(self.ORDINARY, "correct", {"set_aside": "key_error"})
+        self.assertEqual(caught.exception.message,
+                         'q2: "set_aside" takes only "repeat" or "invalid", not \'key_error\'.')
+        self.assertIn('"set_aside": "invalid"', caught.exception.fix)
 
     def test_refused_when_written_wrongly(self):
         self.assertIn('"set_aside" takes only "repeat"',

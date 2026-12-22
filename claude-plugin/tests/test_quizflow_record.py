@@ -974,6 +974,63 @@ class TestOut(QuizCase):
         again = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("U 121", 8, 2), now=later(minutes=30))
         self.assertIs(again["passed"], True)
 
+    def test_a_test_out_that_passed_only_on_a_wrongly_keyed_answer_is_not_a_pass(self):
+        # C037: ten questions, eight right, one of the eight credited by a wrong key. With it
+        # the test-out passed and placed seven concepts; left out, it is 7 of 9, under the
+        # passing score, and nothing is placed.
+        quiz = choice_quiz("T", 10, 2)
+        self.new(cid=self.TARGET, kind="testout", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q1", "q2")))
+        reply = self.record({"judgments": {"q3": {"set_aside": "invalid"}}})
+        self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
+        self.assertIs(reply["passed"], False)
+        self.assertNotIn("seeded", reply)
+        self.assertEqual(set(self.state["concepts"]), {self.TARGET}, "nothing was placed")
+        self.assertEqual(self.row(self.TARGET)["attempts"], 0)
+        self.assertEqual(self.events("testout_failed")[0]["payload"]["questions"][2],
+                         {"id": "q3", "verdict": "correct", "set_aside": "invalid"})
+
+    def test_a_test_out_left_with_fewer_than_six_answers_by_wrong_keys_is_not_a_pass_either(self):
+        # C037 with C089: fewer than six counted answers place nothing, whatever the reason
+        # the others were left out, and the sentence names the true reason.
+        quiz = choice_quiz("T", 8, 2)
+        self.new(cid=self.TARGET, kind="testout", quiz=quiz)
+        self.submit(answers_for(quiz))
+        marks = {"q1": {"set_aside": "invalid"}, "q2": {"set_aside": "invalid"}, "q3": {"set_aside": "invalid"}}
+        reply = self.record({"judgments": marks})
+        self.assertEqual(reply["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertIs(reply["passed"], False)
+        self.assertNotIn("seeded", reply)
+        self.assertTrue(reply["say"].startswith(
+            "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with the questions "
+            "whose answer key was wrong set aside, so it is not a pass."), reply["say"])
+        self.assertEqual(set(self.state["concepts"]), {self.TARGET}, "nothing was placed")
+
+    def test_the_sentence_names_both_reasons_when_both_left_questions_out(self):
+        # C037
+        quiz = choice_quiz("T", 8, 2)
+        self.new(cid=self.TARGET, kind="testout", quiz=quiz)
+        self.submit(answers_for(quiz))
+        marks = {"q1": {"set_aside": "invalid"}, "q2": {"set_aside": "repeat"}, "q3": {"set_aside": "repeat"}}
+        reply = self.record({"judgments": marks})
+        self.assertTrue(reply["say"].startswith(
+            "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with the questions "
+            "that repeated an earlier one or had a wrong answer key set aside, so it is not a pass."), reply["say"])
+
+    def test_the_sentence_says_question_when_one_was_left_out(self):
+        # C037: a six-question test-out with one wrongly keyed question has five answers
+        # that count; the sentence spoke of "the questions" whose key was wrong.
+        for tag, reason, words in (("T", "invalid", "the question whose answer key was wrong"),
+                                   ("U 131", "repeat", "the repeated question")):
+            quiz = choice_quiz(tag, 6, 1)
+            self.new(cid=self.TARGET, kind="testout", quiz=quiz)
+            self.submit(answers_for(quiz))
+            reply = self.record({"judgments": {"q1": {"set_aside": reason}}})
+            self.assertIs(reply["passed"], False)
+            self.assertTrue(reply["say"].startswith(
+                "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with %s set "
+                "aside, so it is not a pass." % words), reply["say"])
+
     def test_six_counted_answers_are_enough_for_a_test_out(self):
         # C089: the least a test-out may ask is the least that may count.
         reply = self.short_testout(aside=("q1", "q2"))
@@ -1100,7 +1157,10 @@ class Placement(QuizCase):
         quiz[0]["is_transfer"] = True
         self.new(cid=None, kind="placement", quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
+        # C037: the same for a question whose key was wrong. A placement check's credit is
+        # provisional; teaching and quizzing the concept puts it right.
         for marks, named in (({"q2": {"set_aside": "repeat"}}, "q2"),
+                             ({"q2": {"set_aside": "invalid"}}, "q2"),
                              ({"q1": {"not_transfer": True}}, "q1"),
                              ({"q1": {"not_transfer": True}, "q2": {"set_aside": "repeat"}}, "q1 and q2")):
             error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, {"judgments": marks})
@@ -1179,7 +1239,8 @@ class OneScoreScale(QuizCase):
 class LoweringMarks(QuizCase):
     """A right answer can be set aside (it repeated an earlier question, so the learner had
     seen its answer) or counted as an ordinary question (it did not really use the idea in
-    a new setting). Both only lower what a right answer counts for."""
+    a new setting). Setting aside is for a right answer only; the label is corrected
+    whatever the answer was (C042)."""
 
     def setUp(self):
         super().setUp()
@@ -1206,6 +1267,63 @@ class LoweringMarks(QuizCase):
         payload = self.events("quiz_record")[0]["payload"]
         self.assertEqual(payload["questions"][2], {"id": "q3", "verdict": "correct", "set_aside": "repeat"})
 
+    def test_a_right_answer_under_a_wrong_key_is_left_out_and_counts_neither_way(self):
+        # C037: the key credited a wrong answer. The tutor could not take the credit back,
+        # and the one mark that worked said "repeated an earlier question", which was
+        # untrue. "set_aside": "invalid" leaves the question out for the true reason.
+        reply = self.record_with(("q1",), {"q3": {"set_aside": "invalid",
+                                                  "feedback": "My key was wrong: the answer is 11, not 12."}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 9, "percent": 89})
+        self.assertIs(reply["passed"], True)
+        self.assertEqual(self.row()["window"], [0] + [1] * 6 + [3, 3])
+        self.assertEqual(self.row()["recent"][0]["percent"], 89)
+        entry = [item for item in reply["review"] if item["id"] == "q3"][0]
+        self.assertEqual((entry["verdict"], entry["counted"]), ("correct", "left out: the answer key was wrong"))
+        self.assertEqual(entry["feedback"], "My key was wrong: the answer is 11, not 12.")
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertEqual(report.count("## Question"), 10, "the report still lists every question")
+        section = report.split("## Question 3 - ")[1].split("## Question")[0]
+        self.assertTrue(section.startswith("Not counted (left out: the answer key was wrong)\n"), section)
+        self.assertNotIn("Correct", section)
+        self.assertNotIn("**Explanation:**", section, "the explanation was written with the wrong key")
+        self.assertNotIn(KEY_EXPLANATION, section)
+        self.assertTrue(section.rstrip().endswith(
+            "**Answer key:** this question or its answer key was wrong, so its explanation is left out; the "
+            "question counts neither for nor against you.\n\n"
+            "**Feedback:** My key was wrong: the answer is 11, not 12."), section)
+        self.assertNotIn("repeated an earlier question", report)
+        payload = self.events("quiz_record")[0]["payload"]
+        self.assertEqual(payload["questions"][2], {"id": "q3", "verdict": "correct", "set_aside": "invalid"})
+        self.assertEqual((payload["n_correct"], payload["total"]), (8, 9))
+
+    def test_the_same_answers_without_the_mark_count_the_false_credit(self):
+        # C037: the other half of the comparison above.
+        reply = self.record_with(("q1",), {})
+        self.assertEqual(reply["score"], {"correct": 9, "total": 10, "percent": 90})
+
+    def test_a_wrong_answer_is_not_set_aside_for_a_wrong_key(self):
+        # C037: no true downgrade and no hiding a miss: a wrong answer the key was right
+        # about stays wrong, and one the key was wrong about is credited (key_error).
+        self.submit(answers_for(self.quiz, wrong=("q1",)))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"set_aside": "invalid"}
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertIn("q1 was not answered right", error.message)
+        self.assertIn('"basis": "key_error"', error.fix)
+        self.assertEqual(self.state["concepts"], {})
+
+    def test_a_keyed_correct_answer_is_still_never_marked_wrong(self):
+        # C037 (the owner's decision): a neutral removal, not a downgrade.
+        self.submit(answers_for(self.quiz))
+        for judgment in ({"override": "incorrect", "basis": "key_error"}, {"verdict": "incorrect"},
+                         {"override": "incorrect", "set_aside": "invalid"}):
+            judgments = judgments_for(self.quiz)
+            judgments["judgments"]["q3"] = judgment
+            error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+            self.assertIn("a correct answer cannot be overridden to incorrect", error.message)
+            self.assertIn('"set_aside": "invalid"', error.fix)
+        self.assertEqual(self.state["concepts"], {})
+
     def test_setting_aside_a_wrong_answer_is_refused(self):
         self.submit(answers_for(self.quiz, wrong=("q1",)))
         judgments = judgments_for(self.quiz)
@@ -1225,11 +1343,29 @@ class LoweringMarks(QuizCase):
         report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
         self.assertIn("**Note:** Counted as an ordinary question, not one in a new setting.", report)
 
-    def test_counting_a_wrong_answer_as_ordinary_is_refused(self):
-        self.submit(answers_for(self.quiz, wrong=("q9",)))
-        judgments = judgments_for(self.quiz)
-        judgments["judgments"]["q9"] = {"not_transfer": True}
-        self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+    def test_a_wrong_answer_counted_as_ordinary_is_an_ordinary_miss(self):
+        # C042: this test held that "not_transfer" is refused on a wrong answer, "which
+        # already counts for nothing". It does count: a miss in a new setting brings 8 of 10
+        # to 73%, not complete, where an ordinary miss leaves 80% and completes the concept.
+        # So the label is corrected on a wrong answer too.
+        reply = self.record_with(("q3", "q9"), {"q9": {"not_transfer": True, "error_pattern": "sign_slip"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
+        self.assertEqual(self.row()["window"], [1, 1, 0] + [1] * 5 + [0, 3])
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.8, True))
+        self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
+        mistake = [item for item in self.row()["mistakes"] if item["pattern"] == "sign_slip"][0]
+        self.assertIs(mistake["transfer"], False)
+        entry = [item for item in reply["review"] if item["id"] == "q9"][0]
+        self.assertEqual((entry["verdict"], entry["counted"]), ("incorrect", "counted as an ordinary question"))
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Note:** Counted as an ordinary question, not one in a new setting.",
+                      report.split("## Question 9 - Incorrect")[1].split("## Question")[0])
+
+    def test_the_same_answers_with_the_miss_in_a_new_setting_do_not_complete_the_concept(self):
+        # C042: the other half of the comparison above.
+        reply = self.record_with(("q3", "q9"), {})
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.725, False))
+        self.assertEqual(reply["unlocked"], [])
 
 
 class WhatMasteryNeeds(QuizCase):
