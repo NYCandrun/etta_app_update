@@ -51,10 +51,23 @@ def fib(prompt="x = ____", **extra):
     return question
 
 
+def right_at(question, place):
+    """A copy of a multiple-choice question with its right option at `place` (0 to 3)."""
+    out = copy.deepcopy(question)
+    for index, option in enumerate(out["options"]):
+        option["isCorrect"] = index == place
+        if option["isCorrect"]:
+            option.pop("misconception", None)
+    return out
+
+
 def quiz(n, transfer=1):
-    """A valid mixed quiz of n questions, the last `transfer` of them transfer questions."""
+    """A valid mixed quiz of n questions, the last `transfer` of them transfer questions.
+    The right option moves from one multiple-choice question to the next (C398: all in one
+    place draws a warning, which `mc` alone would)."""
     makers = [mc, fib, free]
     questions = [makers[i % 3](prompt="Question %d" % (i + 1)) for i in range(n)]
+    questions = [right_at(q, i % 4) if q["type"] == "multiple_choice" else q for i, q in enumerate(questions)]
     for question in questions[n - transfer:]:
         question["is_transfer"] = True
     return questions
@@ -490,12 +503,48 @@ class WarningTests(Base):
         self.assertEqual(self.warnings(quiz(10, transfer=2), "standard"), [])
 
     def test_standard_quiz_with_one_question_type(self):
-        raw = [mc(prompt="Question %d" % i) for i in range(8)]
-        raw[0]["is_transfer"] = True
+        # C398: the right option moves, and two questions are transfer questions, so that this
+        # quiz draws only the warning the test is about.
+        raw = [right_at(mc(prompt="Question %d" % i), i % 4) for i in range(8)]
+        raw[0]["is_transfer"] = raw[1]["is_transfer"] = True
         self.assertEqual(self.warnings(raw, "standard"),
                          ["every question is multiple_choice; mix at least two question types"])
         # Only the standard quiz is linted for this.
         self.assertEqual(self.warnings(raw[:5], "review"), [])
+
+    def test_fewer_transfer_questions_than_the_plan_asks_for(self):
+        # C398: the plan's mix asks a standard quiz and a test-out for two.
+        expected = ("a %s quiz usually has 2 transfer questions (found 1): transfer answers carry a "
+                    "quarter of mastery, so follow the plan's mix unless there is a reason not to")
+        self.assertEqual(self.warnings(quiz(10, transfer=1), "standard"), [expected % "standard"])
+        self.assertEqual(self.warnings(quiz(8, transfer=1), "testout"), [expected % "testout"])
+        for kind, n, transfer in (("standard", 10, 2), ("standard", 10, 3), ("testout", 8, 2),
+                                  ("review", 5, 1), ("retry", 4, 1), ("retry", 4, 0), ("check", 6, 1)):
+            self.assertEqual(self.warnings(quiz(n, transfer=transfer), kind), [], (kind, transfer))
+        # A recorded quiz that a replay brings in again cannot be written again: no warning.
+        self.assertEqual(quizschema.validate(quiz(10, transfer=1), "standard", repeats_refused=False)[1], [])
+
+    def test_the_usual_transfer_counts_are_the_plans(self):
+        # C398: the brief's plan and this warning must name the same numbers.
+        from ettalib import brief
+        for kind, count in quizschema.USUAL_TRANSFER.items():
+            self.assertEqual(brief.QUIZ_MIX[kind]["transfer"], count, kind)
+        for kind in quizschema.KINDS_NEEDING_TRANSFER:
+            self.assertEqual(brief.QUIZ_MIX[kind]["transfer"], quizschema.USUAL_TRANSFER.get(kind, 1), kind)
+
+    def test_the_right_option_always_in_one_place(self):
+        # C398
+        same = [mc(prompt="Question %d" % i) for i in range(4)] + [free("f", is_transfer=True)]
+        self.assertEqual(self.warnings(same), [
+            "the right option is the second in all 4 multiple-choice questions: vary its place, so that "
+            "the pattern cannot be answered instead of the questions"])
+        first = [right_at(question, 0) for question in same[:4]] + same[4:]
+        self.assertIn("the right option is the first in all 4", self.warnings(first)[0])
+        # Three questions are too few to call a pattern, and one in another place breaks it.
+        self.assertEqual(self.warnings(same[1:]), [])
+        self.assertEqual(self.warnings([right_at(same[0], 3)] + same[1:]), [])
+        # A recorded quiz that a replay brings in again cannot be written again: no warning.
+        self.assertEqual(quizschema.validate(same, "retry", repeats_refused=False)[1], [])
 
     def test_option_count(self):
         three = mc(options=[{"text": "x", "isCorrect": True}, {"text": "y"}, {"text": "z"}])
@@ -785,7 +834,8 @@ class ToleranceSchemaTests(Base):
         seen = []
         raw = [dict(fib(blanks=["1.5"], common_wrong=None), concept_id="astro_001"),
                dict(fib(prompt="y = ____", blanks=["2.5"], common_wrong=None), concept_id="alg_001")]
-        raw += [dict(mc(prompt="m%d" % i), concept_id=cid) for i, cid in enumerate(["astro_001", "alg_001"] * 2)]
+        raw += [dict(right_at(mc(prompt="m%d" % i), i), concept_id=cid)      # C398: the right option moves
+                for i, cid in enumerate(["astro_001", "alg_001"] * 2)]
 
         def phase_of(concept_id):
             seen.append(concept_id)

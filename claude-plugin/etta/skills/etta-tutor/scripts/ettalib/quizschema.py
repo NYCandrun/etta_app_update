@@ -58,6 +58,13 @@ QUESTION_TYPES = ("multiple_choice", "fill_in_blank", "free_response")
 FREE_TEXT_ALIASES = ("short_answer", "open_ended", "essay")  # repaired to free_response
 DEFAULT_RUBRIC = "Grade for correctness and completeness."
 KINDS_NEEDING_TRANSFER = ("standard", "review", "testout")
+# The transfer questions the brief's plan asks for where it asks for more than the one a
+# quiz is refused without (brief.QUIZ_MIX gives the same numbers; a test compares them).
+# Fewer is a warning: transfer answers carry a quarter of mastery.
+USUAL_TRANSFER = {"standard": 2, "testout": 2}
+# With at least this many multiple-choice questions, the right option always in one place
+# is a pattern a learner can answer by.
+SAME_PLACE_MIN = 4
 # Kinds whose every question names the concept it tests ("concept_id").
 KINDS_WITH_CONCEPTS = ("placement", "mixed", "milestone")
 # Sheets that cover several planned concepts, with the questions each one gets:
@@ -146,7 +153,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeat
             warnings.extend("%s: %s" % (qid, text) for text in noticed)
             if not found:
                 questions.append(question)
-        _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings)
+        _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings, repeats_refused)
         _check_repeats(questions, problems if repeats_refused else warnings)
     if problems:
         lines = ["The quiz has %d problem(s):" % len(problems)]
@@ -734,11 +741,14 @@ def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
 
 # --- the quiz as a whole -------------------------------------------------------
 
-def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings):
+def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings, fresh=True):
     """What only the whole quiz can show: how many questions the kind takes, the transfer
-    questions it needs or allows, a mix of question types, and, where the engine chose the
-    concepts, that the questions match them. Counted over `items` (every question as
-    written); `questions` holds only those without a problem."""
+    questions it needs or allows, a mix of question types, the right options not all in
+    one place, and, where the engine chose the concepts, that the questions match them.
+    Counted over `items` (every question as written); `questions` holds only those without
+    a problem. The two warnings that compare a quiz with the plan it was written from (the
+    usual number of transfer questions, the place of the right options) are for a new quiz
+    only (`fresh`): a recorded quiz that is brought in again cannot be written again."""
     count = len(items)
     _target, minimum, maximum = constants.QUIZ_KINDS[kind]
     if count < constants.MIN_QUESTIONS:
@@ -757,16 +767,43 @@ def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warning
     if kind == "check" and transfers > constants.CHECK_TRANSFER_MAX:
         problems.append("a check measures what placement assumed, so it asks at most %d transfer "
                         "question(s) (found %d)" % (constants.CHECK_TRANSFER_MAX, transfers))
+    if fresh and 0 < transfers < USUAL_TRANSFER.get(kind, 0):
+        warnings.append("a %s quiz usually has %d transfer questions (found %d): transfer answers carry "
+                        "a quarter of mastery, so follow the plan's mix unless there is a reason not to"
+                        % (kind, USUAL_TRANSFER[kind], transfers))
 
     if kind == "standard" and len(set(q["type"] for q in questions)) == 1:
         warnings.append("every question is %s; mix at least two question types"
                         % questions[0]["type"])
+
+    if fresh:
+        same_place = _same_place_warning(questions)
+        if same_place:
+            warnings.append(same_place)
 
     if kind in PER_CONCEPT_TARGET and expect_concepts is not None:
         _check_plan(items, kind, expect_concepts, problems)
 
     if kind == "placement" and expect_concepts is not None:
         _check_probes(items, expect_concepts, problems)
+
+
+def _same_place_warning(questions):
+    """A warning when the quiz has SAME_PLACE_MIN or more multiple-choice questions and the
+    right option of every one sits in the same place; else None."""
+    places = [place for q in questions if q["type"] == "multiple_choice"
+              for place, option in enumerate(q["options"]) if option["isCorrect"]]
+    if len(places) < SAME_PLACE_MIN or len(set(places)) != 1:
+        return None
+    return ("the right option is %s in all %d multiple-choice questions: vary its place, so that the "
+            "pattern cannot be answered instead of the questions"
+            % (_ordinal_place(places[0]), len(places)))
+
+
+def _ordinal_place(place):
+    """The place of an option in words: 0 is "the first", 1 "the second"; past the fifth, a number."""
+    words = ("first", "second", "third", "fourth", "fifth")
+    return "the " + words[place] if place < len(words) else "number %d" % (place + 1)
 
 
 def _check_probes(items, probes, problems):

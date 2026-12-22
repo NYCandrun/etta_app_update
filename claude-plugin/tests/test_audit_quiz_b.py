@@ -28,8 +28,8 @@ import unittest
 from unittest import mock
 
 from test_quizflow_support import (
-    CAPSTONE, CUR, FIRST, SECOND, START, TESTOUT_TARGET, TODAY, answers_for, choice_quiz, completed_row,
-    day, judgments_for, later, mc, sheet, standard_quiz)
+    CAPSTONE, CUR, FIRST, SECOND, START, TESTOUT_TARGET, TODAY, answers_for, apart_from_same_place,
+    choice_quiz, completed_row, day, judgments_for, later, mc, same_place, sheet, standard_quiz)
 from test_audit_quiz import AuditCase, tree
 import etta
 from ettalib import clock, curriculum, quizflow, store
@@ -329,7 +329,9 @@ class CapstoneTestOutCoverage(Case):
     """Warnings only: none of these quizzes is refused. Before the fix none drew a warning."""
 
     def start(self, quiz, cid=CAPSTONE):
-        return self.new(cid, "testout", quiz)["warnings"]
+        # C398: every question built here has its right option at "b", which draws a warning
+        # of its own; it must be there, and these tests are about the others.
+        return apart_from_same_place(self.new(cid, "testout", quiz)["warnings"], len(quiz))
 
     def test_questions_that_name_no_concept_are_warned_about(self):
         quiz = tagged(choice_quiz("CV", 10, 2))
@@ -378,12 +380,12 @@ class CapstoneTestOutCoverageOnTheShippedCurriculum(Case):
 
     def test_four_modules_are_very_few_and_five_are_not(self):
         capstone, quiz = self.quiz_over(4, "SC 41")
-        warnings = self.new(capstone, "testout", quiz)["warnings"]
+        warnings = apart_from_same_place(self.new(capstone, "testout", quiz)["warnings"], 10)   # C398
         self.assertEqual(len(warnings), 1, warnings)
         self.assertIn("sit in 4 of the subject's", warnings[0])
         quizflow.discard(self.home, self.state, START)
         capstone, quiz = self.quiz_over(5, "SC 52")
-        self.assertEqual(self.new(capstone, "testout", quiz)["warnings"], [])
+        self.assertEqual(self.new(capstone, "testout", quiz)["warnings"], [same_place(10)])
 
 
 # --- Q9: what a second submit is for ---------------------------------------------------------

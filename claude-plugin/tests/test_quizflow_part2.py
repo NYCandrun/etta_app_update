@@ -9,8 +9,8 @@ import unittest
 
 from test_quizflow_support import (
     CAPSTONE, CUR, FIRST, FIRST_TITLE, KEY_NUMBER, PHYSICS, SECOND, START, TODAY,
-    QuizCase, answers_for, choice_quiz, completed_row, day, fib, judgments_for, later, mc,
-    sheet, standard_quiz)
+    QuizCase, answers_for, apart_from_same_place, choice_quiz, completed_row, day, fib, judgments_for,
+    later, mc, same_place, sheet, standard_quiz)
 from ettalib import constants as C
 from ettalib import gamify, mastery, placement, quizflow, quizschema, session, sm2, store
 
@@ -255,7 +255,7 @@ class Figures(QuizCase):
         self.assertEqual(figure["path"], path)
         self.assertIn("| x | f |", figure["table"])
         self.assertIn("| 3 | 7 |", figure["table"])
-        self.assertEqual(reply["warnings"], [])
+        self.assertEqual(reply["warnings"], [same_place(7)])    # C398: the fixture's own, and no other
         self.assertNotIn("2*x", json.dumps(reply["questions"]), "the formula is not given away")
         self.assertNotIn("chart", reply["questions"][0])
         self.assertNotIn("figure", reply["questions"][1])
@@ -345,14 +345,15 @@ class Tolerance(QuizCase):
                        for cid in CUR.ancestors(PHYSICS) if CUR.domain(cid) == "algebra"})
         quiz = choice_quiz("P", 7, 2) + [fib("v = ____ m/s")]
         reply = self.new(cid=PHYSICS, kind="testout", quiz=quiz)
-        self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn('q8: blank "%s" has no "tolerance": if this is a measured quantity' % KEY_NUMBER, reply["warnings"][0])
+        warnings = apart_from_same_place(reply["warnings"], 7)      # C398: the fixture's own
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('q8: blank "%s" has no "tolerance": if this is a measured quantity' % KEY_NUMBER, warnings[0])
         quizflow.discard(self.home, self.state, START)
         quiz[-1]["tolerance"] = 0.02
-        self.assertEqual(self.new(cid=PHYSICS, kind="testout", quiz=quiz)["warnings"], [])
+        self.assertEqual(self.new(cid=PHYSICS, kind="testout", quiz=quiz)["warnings"], [same_place(7)])
         quizflow.discard(self.home, self.state, START)
         self.assertEqual(self.new(cid="alg_010", kind="testout", quiz=choice_quiz("Q", 7, 2) + [fib("x = ____")])
-                         ["warnings"], [], "algebra answers are exact")
+                         ["warnings"], [same_place(7)], "algebra answers are exact")
 
 
 # --- the check ------------------------------------------------------------------------------
@@ -552,10 +553,11 @@ class CapstoneTestOut(QuizCase):
                     for index, question in enumerate(choice_quiz("T", n, 2))]
 
         reply = self.new(cid=CAPSTONE, kind="testout", quiz=tagged(8))
-        self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn("places the whole subject", reply["warnings"][0])
+        warnings = apart_from_same_place(reply["warnings"], 8)      # C398: the fixture's own
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("places the whole subject", warnings[0])
         quizflow.discard(self.home, self.state, START)
-        self.assertEqual(self.new(cid=CAPSTONE, kind="testout", quiz=tagged(10))["warnings"], [])
+        self.assertEqual(self.new(cid=CAPSTONE, kind="testout", quiz=tagged(10))["warnings"], [same_place(10)])
 
     def test_an_ordinary_test_out_reports_what_it_credited(self):
         reply = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2))

@@ -54,11 +54,12 @@ def blank(prompt, key, **more):
 
 def sealed(*questions):
     """(canonical questions, warnings) for a test-out made of `questions`, filled up to six
-    with plain questions, the last of them a transfer question."""
+    with plain questions, the last two of them transfer questions (C398: one alone, as this
+    helper once had it, now draws a warning, since the plan asks a test-out for two)."""
     quiz = list(questions)
     while len(quiz) < 6:
         quiz.append(blank("Filler %d: compute %d plus 1." % (len(quiz), len(quiz)), str(len(quiz) + 1)))
-    quiz[-1] = dict(quiz[-1], is_transfer=True)
+    quiz[-2:] = [dict(question, is_transfer=True) for question in quiz[-2:]]
     return quizschema.validate(quiz, "testout")
 
 

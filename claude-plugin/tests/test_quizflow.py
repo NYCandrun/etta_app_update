@@ -15,7 +15,8 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC, SECOND, START,
-    QuizCase, answers_for, choice_quiz, fib, free, judgments_for, later, mc, standard_quiz)
+    QuizCase, answers_for, apart_from_same_place, choice_quiz, fib, free, judgments_for, later, mc,
+    same_place, standard_quiz)
 from ettalib import constants as C
 from ettalib import quizflow, store
 
@@ -28,7 +29,8 @@ class NewQuiz(QuizCase):
         self.assertEqual(reply["kind"], "standard")
         self.assertEqual(reply["concept"], {"id": FIRST, "title": FIRST_TITLE})
         self.assertEqual(reply["n"], 10)
-        self.assertEqual(reply["warnings"], [])
+        # C398: the fixture's right option is always "b", which now draws a warning of its own.
+        self.assertEqual(reply["warnings"], [same_place(7)])
         self.assertEqual([q["id"] for q in reply["questions"]], ["q%d" % n for n in range(1, 11)])
         self.assertEqual(reply["questions"][0],
                          {"id": "q1", "type": "multiple_choice", "prompt": "A choose 1",
@@ -97,8 +99,9 @@ class NewQuiz(QuizCase):
 
     def test_authoring_warnings_are_passed_on(self):
         reply = self.new(quiz=choice_quiz("A", 10, transfers=2))
-        self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn("multiple_choice", reply["warnings"][0])
+        warnings = apart_from_same_place(reply["warnings"], 10)     # C398: the fixture's own
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("multiple_choice", warnings[0])
 
     def test_a_locked_concept_is_refused_with_what_blocks_it(self):
         for kind in ("standard", "review", "retry"):

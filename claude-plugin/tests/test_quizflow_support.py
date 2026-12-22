@@ -195,6 +195,19 @@ def choice_quiz(tag, n, transfers=1):
     return [mc("%s item %d" % (tag, i), transfer=i > n - transfers) for i in range(1, n + 1)]
 
 
+def same_place(n):
+    """The warning a quiz built here draws once it has four multiple-choice questions (`n` of
+    them): the right option of every one is "b" (C398)."""
+    return ("the right option is the second in all %d multiple-choice questions: vary its place, so that "
+            "the pattern cannot be answered instead of the questions" % n)
+
+
+def apart_from_same_place(warnings, n):
+    """`warnings` without the one above, which must be among them."""
+    assert warnings.count(same_place(n)) == 1, warnings
+    return [text for text in warnings if text != same_place(n)]
+
+
 def with_set(quiz, number):
     """The same quiz with a set number written into every prompt, so that the engine does not
     take it for an earlier quiz under new wording (the helpers above differ only by a tag)."""
