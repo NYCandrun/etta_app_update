@@ -294,8 +294,17 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
     counts = _counts(files)
     complete = not any(_against_complete(item) for item in left_out)
     manifest = _manifest(state, now, files, counts, complete, left_out)
-    data = _zip_bytes(home, manifest, files, now)
-    _check_before_writing(data)
+    try:
+        data = _zip_bytes(home, manifest, files, now)
+        _check_before_writing(data)
+    except MemoryError:
+        # The zip is built and checked in memory, which takes about as much of it as the zip is large.
+        raise EttaError("E_BAD_EXPORT", "This folder is too large to export on this machine: the export is "
+                        "built in memory before it is written (the files to carry come to %d MB), and the "
+                        "memory ran out." % (counts["bytes"] // 1000000),
+                        "Nothing was written, and any earlier export is as it was. Run the export on a machine "
+                        "with more free memory, or move large files of the learner's own (in projects/ or "
+                        "beside the record) out of the Etta folder first and keep them yourself.")
     kept_complete = None
     if not complete and if_incomplete and _is_complete_export(home, out_path):
         kept_complete, out_path = out_path, if_incomplete

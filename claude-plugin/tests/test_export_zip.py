@@ -368,6 +368,23 @@ class ExportContents(ExportCase):
         self.assertIn("lessons/algebra/locked.md", caught.exception.message)
         self.assertFalse(os.path.exists(self.path("exports")))
 
+    def test_a_folder_too_large_for_this_machines_memory_is_said_in_plain_words(self):
+        # C064: the zip is built in memory, and running out of it was reported as a bug in the scripts.
+        self.study()
+        first, zip_path = self.export()
+        before = read_bytes(zip_path)
+        for step in ("_zip_bytes", "_check_before_writing"):
+            with self.subTest(out_of_memory_in=step):
+                with mock.patch.object(transfer, step, side_effect=MemoryError()):
+                    with self.assertRaises(EttaError) as caught:
+                        self.export()
+                self.assertEqual(caught.exception.code, "E_BAD_EXPORT")
+                self.assertIn("too large to export on this machine", caught.exception.message)
+                self.assertIn("Nothing was written", caught.exception.fix)
+                self.assertEqual(read_bytes(zip_path), before, "the earlier export is as it was")
+        code, out = etta.run(["--home", self.home, "--now", "2026-12-20T15:00:00Z", "export"])
+        self.assertEqual((code, out["path"]), (0, first["path"]))
+
     def test_a_file_that_changes_while_the_export_is_written_stops_it(self):
         self.study(1)
         store.write_text(self.home, "lessons/algebra/notes.md", "# Notes\n")
