@@ -85,7 +85,7 @@ Each line says what the module owns, checked against the module itself.
 
 | Module | What it owns |
 |---|---|
-| `transfer.py` | The export zip (`export_bundle`, `export_zip`), the one check an export and an import share (`check_zip`), and the import into a fresh home (`import_bundle`, `import_zip`). The reader of the older JSON exports is still there, but every such file was written in data format 1, which an import now refuses whole (`E_OLDER_SCHEMA`). |
+| `transfer.py` | The export zip (`export_bundle`, `export_zip`), the one check an export and an import share (`check_zip`), and the import into a fresh home (`import_bundle`, `import_zip`). An export is a zip and nothing else is read: `import_bundle` refuses any other file (`E_BAD_IMPORT`) before the folder is looked at. |
 | `partkeys.py` | Which files of a home are carried and to which part of the shared record each belongs (`part_key`, `carried_files`). The export and the shared record both choose their files here, so they always agree. It writes nothing. |
 
 ### The shared record across devices
@@ -209,7 +209,6 @@ Everything below is inside the learner's home. "Written by" names the function t
 | `lessons/<subject>/<id>-<title>.md` | The notes of a lesson. | `store.write_text`, from `lessons._write_notes`. |
 | `projects/<id>/` | `BRIEF.md`, and for each review `feedback-<date>.md` and `evaluation-<date>.json`. | `store.write_text`, from `projects.brief` and `projects.record`. The learner's work, and the tutor's `GIVEN.md` and `given-` files, are not the engine's. |
 | `dashboard.html`, `PROGRESS.md` | The progress pages. | `store.write_text`, from `dashboard.generate`. |
-| `archive/history.jsonl` | History carried over by the import of an older JSON export: a summary for reading, never replayed. | `store.write_archive`, from `transfer._write_records`. |
 | `exports/` | Export zips, the copies made before a link, sitting files. Never carried anywhere. | `store.write_raw`, from `transfer._write_export` and `replayaside.write_sitting_file`. `sync unlink` may also move a set-aside sitting there whole (`synccmds._keep_asides`). |
 | `.etta-lock` | Held for the length of one save. | `store._take_lock`. |
 | `.etta-sync/` | Only in a linked folder. `link.json`, `base.json`, `index.json`, `step.json`, `apply.json`: `syncstate`. `out/`: `syncsave`. `incoming/`: `syncload` (and `syncjoin.stage_export`). `strays.json`: `syncload` (and `synccmds` during a verify). `verify.json`: `synccmds`. `aside/<time>/`: `replayaside`, with `replay.json` written by `replay`. | All through `store.write_raw`. |

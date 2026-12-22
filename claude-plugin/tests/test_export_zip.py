@@ -40,7 +40,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import partkeys, store, syncids, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-from test_surfaces_transfer import write_json_export  # noqa: E402
+from test_surfaces_transfer import json_export  # noqa: E402
 
 START = datetime(2026, 12, 14, 15, 0, 0, tzinfo=timezone.utc)
 EXPORTED = datetime(2026, 12, 20, 15, 0, 0, tzinfo=timezone.utc)
@@ -139,8 +139,11 @@ class ExportCase(unittest.TestCase):
         store.write_text(self.home, "PROGRESS.md", "# Progress\n")
         store.write_text(self.home, "notes/caf\u00e9 ideas.txt", "free text\n")
         store.write_pending(self.home, {"quiz_id": "q-20261220-140000-alg_002", "sealed": "x"})
-        store.write_archive(self.home, [{"seq": 1, "date": "2026-11-01", "type": "quiz_record", "compact": True,
-                                         "patch": {"concepts": {"alg_009": {"mastery": 0.5}}}}])
+        # C165: nothing writes this file any more (the import of a one-file JSON export did);
+        # one that a folder holds is carried like any other file under archive/.
+        write_bytes(self.path("archive", "history.jsonl"),
+                    b'{"compact":true,"date":"2026-11-01","patch":{"concepts":{"alg_009":{"mastery":0.5}}},'
+                    b'"seq":1,"type":"quiz_record"}\n')
         # Files that are never carried.
         write_bytes(self.path("exports", "older-export.zip"), b"PK old")
         write_bytes(self.path(".etta-sync", "base.json"), b"{}")
@@ -721,46 +724,54 @@ class ZipImport(ExportCase):
             transfer.unpack_zip(self.zip_path, os.path.join(self.fresh, "etta.json"))
 
 
-# --- JSON exports still import ------------------------------------------------------------------------
+# --- a JSON export is not read ------------------------------------------------------------------------
 
-class JsonExportsStillImport(ExportCase):
-    """Versions 2 and 3, written as one JSON file before the zip, import exactly as before."""
+class JsonExportsAreRefused(ExportCase):
+    """C165: until 1.15 the one-file JSON exports of versions 2 and 3, written while Etta was
+    being developed and by no published version, still imported. The owner starts clean:
+    nothing but a zip is read now, and such a file is refused whole, with nothing written."""
 
     def setUp(self):
         super().setUp()
         self.study()
-        self.json_path = os.path.join(self.home, write_json_export(self.home, store.load(self.home), EXPORTED)["path"])
+        self.json_path = self.json_file("etta-export-2026-12-20.json")
 
-    def test_a_version_3_file_imports_through_the_command(self):
+    def json_file(self, name, **options):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json_export(store.load(self.home), **options))
+        return path
+
+    def test_a_version_3_file_is_refused_through_the_command(self):
         fresh = self.fresh_home()
-        dry = self.run_etta(fresh, "import", self.json_path)
-        self.assertEqual((dry["applied"], dry["can_apply"]), (False, True))
-        self.assertIn("records", dry)
-        applied = self.run_etta(fresh, "import", self.json_path, "--apply")
-        self.assertIs(applied["applied"], True)
-        self.assertIn("archive/history.jsonl", applied["dirty"])
+        before = snapshot(fresh)
+        for words in (("import", self.json_path), ("import", self.json_path, "--apply")):
+            code, out = etta.run(["--home", fresh, "--now", "2026-12-25T17:00:00Z"] + list(words))
+            self.assertEqual((code, out["code"]), (2, "E_BAD_IMPORT"), out)
+            self.assertIn("not an Etta export", out["message"])
+            self.assertIn("`export`", out["fix"])
+        self.assertEqual(snapshot(fresh), before)
+
+    def test_a_refused_file_leaves_the_fresh_folder_ready_for_the_zip(self):
+        # C007 was shown on a JSON import: the fresh folder keeps the name it gave itself.
+        # After the refusal it still has it, nothing has been learned there, and the same
+        # learner's zip imports.
+        fresh = self.fresh_home()
+        with self.assertRaises(EttaError):
+            transfer.import_bundle(fresh, self.json_path, apply=True, now=LATER + timedelta(hours=1))
+        self.assertEqual((store.load(fresh)["folder"], store.load(fresh)["seq"]), ("f20261225T160000Z", 0))
+        _, zip_path = self.export()
+        self.assertIs(transfer.import_bundle(fresh, zip_path, apply=True, now=LATER)["applied"], True)
         self.assertEqual(store.load(fresh)["concepts"], store.load(self.home)["concepts"])
-        self.assertEqual(store.load(fresh)["imports"][-1]["file"], "etta-export-2026-12-20.json")
 
-    def test_a_json_import_leaves_the_fresh_folder_its_own_name(self):
-        # C007: a JSON export carries the state's sections, not the folder's name for itself.
+    def test_a_version_2_file_is_refused(self):
+        old = self.json_file("version-2.json", version=2)
         fresh = self.fresh_home()
-        transfer.import_bundle(fresh, self.json_path, apply=True, now=LATER + timedelta(hours=1))
-        self.assertEqual(store.load(self.home)["folder"], "f20261214T150000Z")
-        self.assertEqual(store.load(fresh)["folder"], "f20261225T160000Z")
-
-    def test_a_version_2_file_imports(self):
-        with open(self.json_path, encoding="utf-8") as handle:
-            bundle = json.load(handle)
-        bundle["export_version"] = 2
-        for key in ("records", "records_checksum", "left_out"):
-            bundle.pop(key)
-        old = os.path.join(self.tmp, "version-2.json")
-        with open(old, "w", encoding="utf-8") as handle:
-            json.dump(bundle, handle)
-        fresh = self.fresh_home()
-        applied = transfer.import_bundle(fresh, old, apply=True, now=LATER)
-        self.assertEqual((applied["imported"]["concepts"], applied["records"]["quizzes"]), (5, 0))
+        for apply in (False, True):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_bundle(fresh, old, apply=apply, now=LATER)
+            self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+        self.assertEqual(store.load(fresh)["concepts"], {})
 
     def test_the_kind_of_file_is_told_by_its_first_bytes_not_its_name(self):
         zip_out, zip_path = self.export()
@@ -769,15 +780,23 @@ class JsonExportsStillImport(ExportCase):
         json_named_zip = os.path.join(self.tmp, "export.zip")
         shutil.copyfile(self.json_path, json_named_zip)
         self.assertIn("carried", transfer.import_bundle(self.fresh_home("A"), zip_named_json))
-        self.assertIn("records", transfer.import_bundle(self.fresh_home("B"), json_named_zip))
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_bundle(self.fresh_home("B"), json_named_zip)
+        self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
 
-    def test_a_json_export_is_not_applied_to_a_linked_folder(self):
+    def test_a_json_export_is_refused_as_no_export_in_a_linked_folder_too(self):
+        # The file is refused for what it is, before the folder is asked whether it could
+        # take an import (a linked folder takes none: E_HOME_NOT_EMPTY for a zip).
         fresh = self.fresh_home()
         write_bytes(os.path.join(fresh, ".etta-sync", "link.json"), b"{}")
         with self.assertRaises(EttaError) as caught:
             transfer.import_bundle(fresh, self.json_path, apply=True, now=LATER)
-        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+        self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
         self.assertEqual(store.load(fresh)["seq"], 0)
+        _, zip_path = self.export()
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_bundle(fresh, zip_path, apply=True, now=LATER)
+        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
 
 
 # --- what an import refuses ------------------------------------------------------------------------

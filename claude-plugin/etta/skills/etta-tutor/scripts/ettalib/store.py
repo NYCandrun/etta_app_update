@@ -9,8 +9,6 @@ Layout of an Etta home:
   state.json.bak       the snapshot before the last write
   history/YYYY-MM/YYYY-MM-DD.jsonl   append-only log, one event per line
   backups/state-YYYY-MM-DD.json      the snapshot as it stood before each day's first write
-  archive/history.jsonl              history carried over from another device by an
-                                     import (a summary for reading; never replayed)
   .etta-sync/                        only in a folder linked to the shared learner record:
                                      its sync state, written by the sync modules alone
   .etta-importing                    only while an import is replacing the folder's record
@@ -80,7 +78,7 @@ record with `load`, change the state it was given in memory, and save it with
   the record itself      init_home, commit, record_curriculum_upgrade (and `load`,
                          which writes only a missing marker)
   the quiz in progress   write_pending, clear_pending
-  the learner's files    save_quiz_record, write_text, remove_file, write_archive
+  the learner's files    save_quiz_record, write_text, remove_file
   files copied in whole  write_raw, remove_raw (the shared record and the import
                          only; never a tutor's own command)
   an import in progress  begin_import, end_import (the import only)
@@ -1232,25 +1230,13 @@ def iter_events(home, since=None):
 
     For reports that look back over time (the dashboard's progress series). Memory
     stays bounded: one day file is read at a time, and a torn or damaged line is
-    skipped. Events carried over from another device by an import come first, from
-    archive/history.jsonl; they are marked "compact": true and their patches hold only
-    a summary of each concept row (see transfer.COMPACT_ROW_FIELDS). An event marked
-    "full": true carries the whole set of concept rows at that point.
-
-    After an import, this home's own log begins with its "init" event, which holds no
-    learning but is marked full; it is left out when an archive exists, so that a reader
-    resetting at full events does not wipe out what came from the archive.
+    skipped. An event marked "full": true carries the whole set of concept rows at
+    that point.
 
     `since` narrows the walk: a date (or "YYYY-MM-DD") yields events dated on or after
-    it; a whole number yields only this home's own events with a higher seq.
+    it; a whole number yields only the events with a higher seq.
     """
     since_date, since_seq = _since(since)
-    archive = os.path.join(home, *ARCHIVE_FILE.split("/"))
-    archived = os.path.isfile(archive) and os.path.getsize(archive) > 0
-    if since_seq is None:
-        for event in _events_in(archive):
-            if since_date is None or str(event.get("date") or "") >= since_date:
-                yield event
     last = None
     for path in _history_files(home):
         day = os.path.basename(path)[:10]
@@ -1261,8 +1247,6 @@ def iter_events(home, since=None):
             if last is not None and event["seq"] <= last:
                 continue     # a duplicated or out-of-place line: the log moves forward only
             last = event["seq"]
-            if archived and event.get("type") == "init":
-                continue
             if since_seq is not None and event["seq"] <= since_seq:
                 continue
             if since_date is not None and str(event.get("date") or "") < since_date:
@@ -1282,23 +1266,6 @@ def _since(since):
     if clock.parse_date(text) is None:
         raise ValueError("since must be a date or a seq number, not %r" % (since,))
     return text[:10], None
-
-
-def write_archive(home, events):
-    """Replace archive/history.jsonl with `events` (oldest first). Returns the relative paths written.
-
-    Used by an import to keep the history the learner brought from another device
-    readable (iter_events) without mixing it into this home's own log, which alone
-    rebuilds the state.
-    """
-    lines = [json.dumps(event, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-             for event in events]
-    data = ("\n".join(lines) + "\n").encode("utf-8") if lines else b""
-    try:
-        _write_file(os.path.join(home, *ARCHIVE_FILE.split("/")), data)
-    except OSError as exc:
-        raise _write_failed(exc)
-    return [ARCHIVE_FILE]
 
 
 def _apply_event(state, event):

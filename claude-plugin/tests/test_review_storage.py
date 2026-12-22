@@ -38,7 +38,7 @@ import etta  # noqa: E402
 from ettalib import partkeys, store, synccmds, syncids, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-from test_surfaces_transfer import write_json_export  # noqa: E402
+from test_surfaces_transfer import json_export  # noqa: E402
 
 MARK = ".etta-importing"
 IMPORT_NOW = "2026-05-12T12:00:00Z"
@@ -382,15 +382,20 @@ class ACutImport(Case):
         self.assertNotIn(MARK, report["dirty"])
         self.assertFalse(os.path.lexists(os.path.join(copy, MARK)))
 
-    def test_the_older_json_reader_does_not_touch_a_cut_folder(self):
+    def test_a_json_export_does_not_touch_a_cut_folder(self):
+        # C165: the reader of one-file JSON exports is gone. Such a file was refused here with
+        # E_IMPORT_UNFINISHED, when that reader loaded the folder; now it is refused for what it
+        # is, before the folder is looked at. Either way the cut folder is left as it was.
         home = self.fresh("Json")
         self.cut(home, self.total)
-        json_path = os.path.join(self.source, write_json_export(self.source, self.whole, moment(day(10)))["path"])
+        json_path = os.path.join(self.tmp, "etta-export-2026-05-10.json")
+        with open(json_path, "w", encoding="utf-8") as handle:
+            handle.write(json_export(self.whole))
         before = hashes(home)
         for apply in (False, True):
             with self.assertRaises(EttaError) as caught:
                 transfer.import_bundle(home, json_path, apply=apply, now=moment(IMPORT_NOW))
-            self.assertEqual(caught.exception.code, "E_IMPORT_UNFINISHED")
+            self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
         self.assertEqual(hashes(home), before)
 
     def test_a_cut_folder_that_was_linked_meanwhile_is_still_refused(self):
@@ -549,8 +554,7 @@ class ExportNamesEveryRecordedQuiz(Case):
         state["xp"]["total"] += 1                 # any change, so that the event is saved
         failed = "q-20260511-090000-alg_002"
         store.commit(self.home, state, "testout_failed", {"quiz_id": failed}, moment(day(11)))
-        _, recorded = transfer._own_history(self.home, store.load(self.home))
-        self.assertEqual(recorded, set(self.ids) | {failed})
+        self.assertEqual(transfer._recorded_quizzes(self.home), set(self.ids) | {failed})
         self.assertEqual(self.missing(self.export(self.home, now=day(11, "13:00:00"))[0]), {"quiz_records": 1})
         store.save_quiz_record(self.home, {"quiz_id": failed, "kind": "testout"})
         self.assertEqual(self.missing(self.export(self.home, now=day(11, "14:00:00"))[0]), {})
@@ -676,17 +680,23 @@ class ExportNamesEveryRecordedQuiz(Case):
             return json.loads(archive.read(archive.namelist()[0]).decode("utf-8"))
 
 
-# --- an older JSON export imported over a quiz in progress, or over a quiz record ---------------
+# --- an export imported over a quiz in progress, or over a quiz record ----------------------------
 
-class JsonImportFollowsTheZip(Case):
+class AnImportOverAQuizInProgress(Case):
+    """C165: these faults were found in the reader of the one-file JSON exports, which said
+    nothing of a quiz in progress and wrote over a quiz record. That reader is gone (no
+    published version wrote such a file, and the owner starts clean), so each test now holds
+    the zip import, the only one left, to the same rule; a JSON export is refused whole."""
 
     def setUp(self):
         super().setUp()
         self.source = self.new_home("Source", learner="Source")
         self.etta(self.source, "placement", "skip", now=day(3, "12:02:00"))
         self.quiz_id = self.quiz_on(self.source, 3, "testout")
-        self.json_path = os.path.join(self.source, write_json_export(
-            self.source, store.load(self.source), moment(day(3, "13:00:00")))["path"])
+        self.json_path = os.path.join(self.tmp, "etta-export-2026-05-03.json")
+        with open(self.json_path, "w", encoding="utf-8") as handle:
+            handle.write(json_export(store.load(self.source),
+                                     quizzes=[store.load_quiz_record(self.source, self.quiz_id)]))
         self.zip_path = self.export(self.source, now=day(3, "13:00:00"))[1]
 
     def target_with_a_submitted_placement(self, name):
@@ -700,17 +710,18 @@ class JsonImportFollowsTheZip(Case):
                   data={"q%d" % (i + 1): str(i + 1) for i in range(len(questions))})
         return home, opened["quiz_id"]
 
-    def test_as_reported_the_placement_in_progress_is_named_and_discarded(self):
-        """The fault: the JSON reader said nothing of the quiz, left it in the folder, and
-        `quiz record` then recorded the first learner's placement into the imported record."""
+    def test_the_placement_in_progress_is_named_and_discarded(self):
+        """The fault, as it was reported of the JSON reader: nothing was said of the quiz, it
+        stayed in the folder, and `quiz record` then recorded the first learner's placement
+        into the imported record."""
         home, quiz_id = self.target_with_a_submitted_placement("Target")
-        dry = self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))
+        dry = self.etta(home, "import", self.zip_path, now=day(4, "12:10:00"))
         self.assertIs(dry["can_apply"], True)
         self.assertEqual((dry["would_discard_quiz"]["quiz_id"], dry["would_discard_quiz"]["kind"]),
                          (quiz_id, "placement"))
         self.assertTrue(os.path.isfile(os.path.join(home, store.PENDING_FILE)), "a dry run discards nothing")
 
-        applied = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"))
+        applied = self.etta(home, "import", self.zip_path, "--apply", now=day(4, "12:11:00"))
         self.assertEqual(applied["discarded_quiz"], {"quiz_id": quiz_id, "kind": "placement"})
         self.assertNotIn("would_discard_quiz", applied)
         self.assertIn(store.PENDING_FILE, applied["removed"])
@@ -721,38 +732,40 @@ class JsonImportFollowsTheZip(Case):
         self.assertEqual(state["learner"]["name"], "Source")
         self.assertEqual(sorted(state["concepts"]), sorted(store.load(self.source)["concepts"]))
 
-    def test_the_zip_and_the_json_reader_say_it_in_the_same_words(self):
-        said = []
-        for name, path in (("ByJson", self.json_path), ("ByZip", self.zip_path)):
-            home, quiz_id = self.target_with_a_submitted_placement(name)
-            dry = self.etta(home, "import", path, now=day(4, "12:10:00"))
-            said.append(dry["would_discard_quiz"]["say"].replace(quiz_id, "<quiz>"))
-            applied = self.etta(home, "import", path, "--apply", now=day(4, "12:11:00"))
-            self.assertEqual(applied["discarded_quiz"], {"quiz_id": quiz_id, "kind": "placement"})
-            self.assertIn(store.PENDING_FILE, applied["removed"])
-        self.assertEqual(said[0], said[1])
-        self.assertIn("discards it and any answers given so far", said[0])
+    def test_a_json_export_is_refused_and_the_quiz_in_progress_stays(self):
+        # C165: the JSON reader discarded the quiz in the zip import's own words. Now the file
+        # is not read, so nothing is discarded, and the learner's answers can still be recorded.
+        home, quiz_id = self.target_with_a_submitted_placement("ByJson")
+        before = hashes(home)
+        for words in (("import", self.json_path), ("import", self.json_path, "--apply")):
+            refused = self.etta(home, *words, now=day(4, "12:10:00"), code=2)
+            self.assertEqual(refused["code"], "E_BAD_IMPORT")
+            self.assertNotIn("would_discard_quiz", refused)
+        self.assertEqual(hashes(home), before)
+        self.assertEqual(store.read_pending(home)["quiz_id"], quiz_id)
+        recorded = self.etta(home, "quiz", "record", now=day(4, "12:12:00"))
+        self.assertEqual((recorded["quiz_id"], recorded["kind"]), (quiz_id, "placement"))
 
     def test_a_damaged_quiz_file_is_named_too(self):
         home = self.new_home("Damaged", now=day(4, "12:00:00"))
         os.makedirs(os.path.join(home, "pending"))
         with open(os.path.join(home, store.PENDING_FILE), "w", encoding="utf-8") as handle:
             handle.write("{ torn")
-        dry = transfer.import_bundle(home, self.json_path)
+        dry = transfer.import_bundle(home, self.zip_path)
         self.assertEqual((dry["would_discard_quiz"]["quiz_id"], dry["would_discard_quiz"]["kind"]), (None, None))
         self.assertIn("its file is damaged", dry["would_discard_quiz"]["say"])
-        applied = transfer.import_bundle(home, self.json_path, apply=True, now=moment(day(4, "12:11:00")))
+        applied = transfer.import_bundle(home, self.zip_path, apply=True, now=moment(day(4, "12:11:00")))
         self.assertEqual(applied["discarded_quiz"], {"quiz_id": None, "kind": None})
         self.assertFalse(os.path.exists(os.path.join(home, store.PENDING_FILE)))
 
     def test_a_folder_with_no_quiz_in_progress_imports_as_it_did(self):
         home = self.new_home("Plain", now=day(4, "12:00:00"))
-        dry = self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))
+        dry = self.etta(home, "import", self.zip_path, now=day(4, "12:10:00"))
         self.assertEqual((dry["can_apply"], "would_discard_quiz" in dry), (True, False))
-        applied = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"))
+        applied = self.etta(home, "import", self.zip_path, "--apply", now=day(4, "12:11:00"))
         self.assertNotIn("discarded_quiz", applied)
-        self.assertEqual(applied["removed"], [])
-        self.assertEqual(applied["records"]["quizzes"], 1)
+        self.assertNotIn(store.PENDING_FILE, applied["removed"])
+        self.assertEqual(applied["carried"]["quiz_records"], 1)
         self.assertEqual(store.load_quiz_record(home, self.quiz_id)["quiz_id"], self.quiz_id)
 
     def test_an_import_that_is_blocked_names_no_quiz_and_discards_nothing(self):
@@ -760,33 +773,35 @@ class JsonImportFollowsTheZip(Case):
         os.makedirs(os.path.join(home, ".etta-sync"))
         with open(os.path.join(home, ".etta-sync", "link.json"), "w", encoding="utf-8") as handle:
             handle.write("{}")
-        dry = transfer.import_bundle(home, self.json_path)
+        dry = transfer.import_bundle(home, self.zip_path)
         self.assertEqual((dry["can_apply"], "would_discard_quiz" in dry), (False, False))
         with self.assertRaises(EttaError) as caught:
-            transfer.import_bundle(home, self.json_path, apply=True, now=moment(day(4, "12:11:00")))
+            transfer.import_bundle(home, self.zip_path, apply=True, now=moment(day(4, "12:11:00")))
         self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
         self.assertTrue(os.path.isfile(os.path.join(home, store.PENDING_FILE)))
 
     def test_a_quiz_record_of_the_folders_own_that_differs_is_never_overwritten(self):
-        """The fault: the JSON reader wrote over a quiz record already in the fresh folder, where
-        the zip import, and the JSON reader for any other file, refuse."""
+        """The fault, as it was reported of the JSON reader: it wrote over a quiz record already
+        in the fresh folder. The zip import refuses, and a JSON export writes nothing at all."""
         home = self.new_home("Own", now=day(4, "12:00:00"))
         own = {"quiz_id": self.quiz_id, "kind": "standard", "note": "this folder's own"}
         store.save_quiz_record(home, own)
         before = hashes(home)
-        dry = self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))
+        dry = self.etta(home, "import", self.zip_path, now=day(4, "12:10:00"))
         self.assertIs(dry["can_apply"], False)
         self.assertIn(store.quiz_record_path(self.quiz_id), dry["blocked"])
-        refused = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"), code=2)
+        refused = self.etta(home, "import", self.zip_path, "--apply", now=day(4, "12:11:00"), code=2)
         self.assertEqual(refused["code"], "E_HOME_NOT_EMPTY")
+        refused = self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"), code=2)
+        self.assertEqual(refused["code"], "E_BAD_IMPORT")
         self.assertEqual(hashes(home), before)
         self.assertEqual(store.load_quiz_record(home, self.quiz_id), own)
 
     def test_a_quiz_record_that_is_the_same_is_no_obstacle(self):
         home = self.new_home("Same", now=day(4, "12:00:00"))
-        store.save_quiz_record(home, store.load_quiz_record(self.source, self.quiz_id))
-        self.assertIs(self.etta(home, "import", self.json_path, now=day(4, "12:10:00"))["can_apply"], True)
-        self.assertIs(self.etta(home, "import", self.json_path, "--apply", now=day(4, "12:11:00"))["applied"], True)
+        shutil.copytree(os.path.join(self.source, "quizzes"), os.path.join(home, "quizzes"))
+        self.assertIs(self.etta(home, "import", self.zip_path, now=day(4, "12:10:00"))["can_apply"], True)
+        self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=day(4, "12:11:00"))["applied"], True)
 
 
 # --- a quiz recorded many days after it was opened -----------------------------------------------

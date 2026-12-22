@@ -532,16 +532,16 @@ def _basis(change):
 # --- a record file behind its history ---------------------------------------------------------
 
 def logged_changes(home):
-    """{quiz id: its quiz_amend and quiz_relabel events, oldest first} from this folder's own
-    history (events an import brought from another device are summaries, and are left out).
+    """{quiz id: its quiz_amend and quiz_relabel events, oldest first} from this folder's
+    history.
 
     The whole history is read, whatever the dates: a change is filed under the learner's day
     when it was saved, which a change of time zone can put before the day of the quiz."""
     found = {}
     for event in store.iter_events(home):
         payload = event.get("payload")
-        if (event.get("type") in _VIEW_OF and not event.get("compact")
-                and isinstance(payload, dict) and isinstance(payload.get("quiz_id"), str)):
+        if (event.get("type") in _VIEW_OF and isinstance(payload, dict)
+                and isinstance(payload.get("quiz_id"), str)):
             found.setdefault(payload["quiz_id"], []).append(event)
     return found
 
