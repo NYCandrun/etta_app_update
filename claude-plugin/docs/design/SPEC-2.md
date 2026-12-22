@@ -307,6 +307,13 @@ due - sized by the rules above), `finished` (everything completed, nothing due).
 
 `struggling()`: flag when the window holds `STRUGGLE_MIN_ANSWERS` or more answers, mastery <
 `STRUGGLE_MAX_MASTERY` and streak == 0 ~~(exact profile: `STRUGGLE_MIN_ANSWERS_EXACT`)~~.
+(final, the 1.14 audit; the owner's decision: advice only) A second reason, a plateau, for the learner who
+stays between the bands on one concept: `PLATEAU_MIN_QUIZZES` quizzes or more on a concept never completed
+(`completed_on` unset) and still under the gate, with `PLATEAU_MIN_ANSWERS` answers or more in the window.
+The same `struggle` object then carries `"reason": "plateau"` and `"quizzes"`; `references/teaching.md`
+says what the tutor does. The plan does not change: the gate, the review and the weekly new-concept rule
+are as they were, and whether a plateaued concept's review should ever give way is left until real
+learners have been observed.
 `resume(state, cur, today, profile) -> dict|None`: the thing to pick up, in this order: a pending quiz;
 the most recent lesson started or done with no recorded quiz; the most recently quizzed concept that is
 not completed (reason says whether a retry is still available today). `{"id","title","reason"}`.

@@ -364,6 +364,13 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         self.assertEqual([step["id"] for step in struggle["detour"]], ["alg_006", "alg_007"])
         self.assertNotIn("struggle", self.build("lesson", cid="alg_007"))
 
+    def test_a_plateau_reaches_the_brief_with_its_reason(self):
+        # C092: quizzed six times, never completed, mastery between the bands.
+        self.set_row("alg_007", attempts=C.PLATEAU_MIN_QUIZZES, window=[1, 0, 1, 1, 0, 1, 1, 0, 1, 1])
+        for purpose in ("lesson", "review"):
+            struggle = self.build(purpose, cid="alg_007")["struggle"]
+            self.assertEqual((struggle["flag"], struggle["reason"], struggle["quizzes"]), (True, "plateau", 6))
+
     def test_build_only_reads(self):
         before = copy.deepcopy(self.state)
         for purpose in brief.PURPOSES:

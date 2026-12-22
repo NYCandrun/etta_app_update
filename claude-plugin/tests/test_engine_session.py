@@ -1544,6 +1544,40 @@ class Struggling(unittest.TestCase):
         window = [0] * 8 + [3, 2]          # 1 of 10 right
         self.assertTrue(self.flag(attempts=1, window=window, mastery=0.1, streak=0))
 
+    def test_a_plateau_is_reported_with_its_reason(self):
+        # C092: a learner who sat between 30% and 80% on one concept for dozens of quizzes got
+        # the same review every sitting and nothing in the engine's replies marked it. Advice
+        # only: the plan does not change.
+        def struggle(**row):
+            return session.struggling(make_state({"alg_001": done(mastery=0.9), "alg_002": row}),
+                                      CHAIN, "alg_002", TODAY)
+        mixed = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1]
+        stuck = dict(attempts=C.PLATEAU_MIN_QUIZZES, window=mixed, mastery=0.7, streak=1)
+        self.assertEqual((C.PLATEAU_MIN_QUIZZES, C.PLATEAU_MIN_ANSWERS), (6, 10))
+        self.assertEqual(struggle(**stuck), {"flag": True, "reason": "plateau", "quizzes": 6, "detour": []})
+        self.assertEqual(list(struggle(**stuck)), ["flag", "reason", "quizzes", "detour"])
+        # not yet: fewer quizzes, or fewer answers on record
+        self.assertEqual(struggle(**dict(stuck, attempts=5)), {"flag": False, "detour": []})
+        self.assertEqual(struggle(**dict(stuck, window=mixed[1:])), {"flag": False, "detour": []})
+        # not a plateau: at the gate, or completed once and slipped since
+        self.assertFalse(struggle(**dict(stuck, mastery=C.GATE))["flag"])
+        self.assertFalse(struggle(**dict(stuck, completed_on=days_ago(30)))["flag"])
+        # mastery under 0.3 with the last quiz missed stays the first reason, as before
+        low = struggle(**dict(stuck, mastery=0.2, streak=0))
+        self.assertEqual(low, {"flag": True, "detour": []})
+        # the detour is the same list
+        weak = session.struggling(make_state({"alg_001": done(mastery=0.5), "alg_002": stuck}),
+                                  CHAIN, "alg_002", TODAY)
+        self.assertEqual((weak["reason"], [step["id"] for step in weak["detour"]]), ("plateau", ["alg_001"]))
+
+    def test_a_plateau_changes_nothing_in_the_plan(self):
+        # C092: the same queue with and without the flag.
+        row = done(mastery=0.7, due_in=0, streak=0, attempts=C.PLATEAU_MIN_QUIZZES - 1, window=[1, 0] * 5)
+        before = session.build(make_state({"alg_001": done(mastery=0.9), "alg_002": row}), CHAIN, TODAY)
+        flagged = make_state({"alg_001": done(mastery=0.9), "alg_002": dict(row, attempts=40)})
+        self.assertEqual(session.struggling(flagged, CHAIN, "alg_002", TODAY)["reason"], "plateau")
+        self.assertEqual(session.build(flagged, CHAIN, TODAY), before)
+
     def test_detour_lists_unverified_then_weak_prerequisites(self):
         cur = FakeCurriculum([
             ("alg_001", "algebra", []), ("alg_002", "algebra", []), ("alg_003", "algebra", []),

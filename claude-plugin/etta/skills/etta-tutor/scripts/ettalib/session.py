@@ -403,16 +403,24 @@ def _after_the_plan(state, cur, today, first, domain=None):
 def struggling(state, cur, cid, today=None):
     """Is the learner stuck on this concept, and which prerequisites to revisit first.
 
-    The flag rests on evidence, not on the number of quizzes: the window holds
-    STRUGGLE_MIN_ANSWERS answers or more, mastery is under STRUGGLE_MAX_MASTERY
-    and the last quiz was not a pass (streak 0). So a first quiz that goes badly can raise it at once.
+    Two reasons raise the flag. The first rests on evidence, not on the number of
+    quizzes: the window holds STRUGGLE_MIN_ANSWERS answers or more, mastery is under
+    STRUGGLE_MAX_MASTERY and the last quiz was not a pass (streak 0). So a first quiz
+    that goes badly can raise it at once. The second is a plateau, marked
+    "reason": "plateau" with the number of "quizzes": PLATEAU_MIN_QUIZZES quizzes or
+    more on a concept that has never been completed and is still under the gate, with
+    PLATEAU_MIN_ANSWERS answers or more in the window. It is advice for the tutor
+    only: the plan is the same with and without it.
     The detour lists direct prerequisites placed but never quizzed first, then
     those under the gate, at most C.DETOUR_MAX.
     """
     row = learner_row(state, cid)
-    flag = (len(row["window"][-C.WINDOW:]) >= C.STRUGGLE_MIN_ANSWERS
+    answers = len(row["window"][-C.WINDOW:])
+    flag = (answers >= C.STRUGGLE_MIN_ANSWERS
             and row["mastery"] < C.STRUGGLE_MAX_MASTERY
             and row["streak"] == 0)
+    plateau = (not flag and row["attempts"] >= C.PLATEAU_MIN_QUIZZES and answers >= C.PLATEAU_MIN_ANSWERS
+               and not row.get("completed_on") and not mastery_calc.at_gate(row["mastery"]))
     unverified, weak = [], []
     for pid in cur.prereqs(cid):
         prereq = learner_row(state, pid)
@@ -420,7 +428,11 @@ def struggling(state, cur, cid, today=None):
             unverified.append({"id": pid, "title": _title(cur, pid), "reason": "unverified"})
         elif not mastery_calc.at_gate(prereq["mastery"]):
             weak.append({"id": pid, "title": _title(cur, pid), "reason": "weak"})
-    return {"flag": flag, "detour": (unverified + weak)[:C.DETOUR_MAX]}
+    out = {"flag": flag or plateau}
+    if plateau:
+        out.update(reason="plateau", quizzes=row["attempts"])
+    out["detour"] = (unverified + weak)[:C.DETOUR_MAX]
+    return out
 
 
 def resume(state, cur, today, pending=None):
