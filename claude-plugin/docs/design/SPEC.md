@@ -402,6 +402,7 @@ concept CONCEPT                          curriculum record (objectives, error pa
 outline DOMAIN [--module N]              module/concept listing with status glyphs for this learner (when --home given)
 search TEXT [--domain D]
 lesson start CONCEPT | lesson done CONCEPT [--rungs N] [--worked STRATEGY] [--notes-file F]
+lesson notes CONCEPT --notes-file F   (a finished lesson's page corrected; nothing else changes, no event)
 note --file F                            add a tutor observation about the learner
 placement probes | placement skip
 quiz new CONCEPT --kind standard|review|retry|testout --file Q.json      (placement: quiz new --kind placement --file Q.json, no CONCEPT)

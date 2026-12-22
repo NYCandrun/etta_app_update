@@ -633,6 +633,8 @@ class LinkedReplies(LinkedTest):
                 (["quiz", "amend", recorded["quiz_id"], "--file", drifted], RECORDED),
                 (["lesson", "start", CONCEPT], LATER),
                 (["lesson", "done", CONCEPT, "--rungs", "1", "--worked", "analogy"], RECORDED),
+                # C082: a corrected lesson page is a learner's file, as a chart is
+                (["lesson", "notes", CONCEPT, "--notes-file", self.files.write("The corrected page.", "page")], LATER),
                 (["note", "--file", self.files.write({"text": "Likes vectors."})], RECORDED),
                 (["set", "daily_goal_minutes", "45"], RECORDED),
                 (["set", "name", "--file", self.files.write({"text": "Ada L"})], RECORDED),

@@ -29,7 +29,7 @@ What a reviewer should hold this module to:
     thing again moves it to the top instead of repeating it.
 
 Reading order: `start`, `done` (with `_record_explaining`, `_write_notes` and
-`_notes_header`), then `add_note`. `drop_request` is also called by etta.py, when a
+`_notes_header`), `rewrite_notes`, then `add_note`. `drop_request` is also called by etta.py, when a
 recorded quiz has met a request.
 """
 
@@ -155,13 +155,39 @@ def _record_explaining(row, rungs, strategy):
         row["explain"] = explain
 
 
-def _write_notes(home, cur, meta, cid, today_text, notes_text):
+def rewrite_notes(home, state, cur, cid, now, notes_text):
+    """Replace the saved notes page of a finished lesson with a corrected one, and change
+    nothing else. The page keeps the day of the lesson in its header, under it a line
+    with the day it was corrected. No row field, streak, XP or badge changes and nothing
+    is added to the history: the page is a learner's file, as a chart is, and `lesson
+    done` is for a lesson actually taught. Refused (E_USAGE) when the concept has no
+    finished lesson, or the page has no text.
+    Returns {"concept", "notes_path", "lesson_done", "dirty"}.
+    """
+    meta = cur.meta(cid)
+    taught = store.row(state, cid).get("lesson_done")
+    if not taught:
+        raise EttaError("E_USAGE", "%s has no finished lesson, so it has no page to correct." % meta["title"],
+                        "Finish the lesson first: lesson done %s --notes-file <page.md>." % cid)
+    if not (notes_text and notes_text.strip()):
+        raise EttaError("E_USAGE", "The notes file has no text.",
+                        "Write the whole corrected page to a file and pass it: lesson notes %s --notes-file "
+                        "<page.md>." % cid)
+    corrected = clock.today(state.get("settings"), now).isoformat()
+    path = _write_notes(home, cur, meta, cid, str(taught)[:10], notes_text, corrected=corrected)
+    return {"concept": {"id": cid, "title": meta["title"]}, "notes_path": path,
+            "lesson_done": str(taught)[:10], "dirty": [path]}
+
+
+def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
     """Write the lesson's notes file under its header and return its path; None, and no
-    file, when the tutor gave no notes."""
+    file, when the tutor gave no notes. `corrected`: the day a page is corrected
+    (rewrite_notes); `today_text` is then the day of the lesson."""
     if not (notes_text and notes_text.strip()):
         return None
     relpath = "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
-    text = _notes_header(cur, cid, today_text) + notes_text.strip() + "\n"
+    said = "*Corrected %s.*\n\n" % corrected if corrected else ""
+    text = _notes_header(cur, cid, today_text) + said + notes_text.strip() + "\n"
     return store.write_text(home, relpath, text)
 
 

@@ -74,7 +74,7 @@ Each line says what the module owns, checked against the module itself.
 
 | Module | What it owns |
 |---|---|
-| `lessons.py` | The record of lessons (`start`, `done`), the optional notes file of a lesson, and the tutor's notes and the learner's preferences (`add_note`). |
+| `lessons.py` | The record of lessons (`start`, `done`), the optional notes file of a lesson and its correction (`rewrite_notes`, which replaces the page and records nothing), and the tutor's notes and the learner's preferences (`add_note`). |
 | `projects.py` | Projects: which are open (`listing`, `available`), the brief file (`brief`) and the recording of a review (`record`), with its feedback and evaluation files. A project never changes mastery or a review schedule. |
 | `chart.py` | Charts: a small JSON chart spec in, a static SVG picture and a table of values out (`parse_spec`, `render_svg`, `value_table`). `make` writes a lesson chart and `figure` a quiz figure, both into `charts/`. |
 | `plotexpr.py` | A safe compiler for the expression of a function plot (`compile`): a hand-written parser that never uses `eval`. It is separate from `mathq` on purpose. |

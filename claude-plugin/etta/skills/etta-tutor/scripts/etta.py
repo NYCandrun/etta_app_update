@@ -971,6 +971,15 @@ def cmd_lesson_done(call):
     return with_sync(call, out)
 
 
+def cmd_lesson_notes(call):
+    """`lesson notes`: replace a finished lesson's saved page with a corrected one. Nothing
+    else changes and nothing is recorded, so the page goes with the next save."""
+    from ettalib import lessons
+    out = lessons.rewrite_notes(call.home, call.state, call.cur, call.concept(call.args.concept), call.now,
+                                read_text(call.args.notes_file))
+    return with_sync(call, out, recorded=False)
+
+
 def cmd_note(call):
     """`note --file`: keep one observation about the learner, or with --preference something
     the learner asked for."""
@@ -1604,7 +1613,7 @@ def build_parser():
     sub.add_argument("text", nargs="+")
     sub.add_argument("--domain")
 
-    lesson = group("lesson", "lesson start | lesson done")
+    lesson = group("lesson", "lesson start | lesson done | lesson notes")
     sub = add(lesson, "start", cmd_lesson_start, "a lesson has begun")
     sub.add_argument("concept", nargs="+")
     sub = add(lesson, "done", cmd_lesson_done, "a lesson has finished")
@@ -1612,6 +1621,9 @@ def build_parser():
     sub.add_argument("--rungs", type=int, default=0)
     sub.add_argument("--worked")
     sub.add_argument("--notes-file")
+    sub = add(lesson, "notes", cmd_lesson_notes, "correct a finished lesson's saved page")
+    sub.add_argument("concept", nargs="+")
+    sub.add_argument("--notes-file", required=True)
     sub = add(commands, "note", cmd_note, "keep one observation about the learner")
     sub.add_argument("--file", required=True)
     sub.add_argument("--preference", action="store_true",

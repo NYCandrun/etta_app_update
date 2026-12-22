@@ -803,6 +803,27 @@ class LearnerText(CliCase):
         done = self.etta("lesson", "done", "alg_001", "--notes-file", self.write("notes.md", text))
         self.assertTrue(self.read(done["notes_path"]).endswith(text))
 
+    def test_correcting_a_lesson_page_records_no_lesson(self):
+        # C082: the documented way to correct a saved page was `lesson done` again, which on a
+        # later day also moved the lesson date and the last study day and recorded a lesson.
+        self.placed()
+        self.fails("E_USAGE", "lesson", "notes", "alg_001", "--notes-file", self.write("notes.md", "a page"))
+        done = self.etta("lesson", "done", "alg_001", "--notes-file", self.write("notes.md", "the first page"))
+        before, history = self.state(), self.read("history/2026-12/2026-12-21.jsonl")
+        later = "2026-12-30T15:00:00Z"
+        out = self.etta("lesson", "notes", "Real", "Number", "System", "--notes-file",
+                        self.write("notes.md", "the corrected page"), now=later)
+        self.assertEqual(list(out), ["ok", "concept", "notes_path", "lesson_done", "dirty"])
+        self.assertEqual((out["notes_path"], out["lesson_done"], out["dirty"]),
+                         (done["notes_path"], "2026-12-21", [done["notes_path"]]))
+        page = self.read(out["notes_path"])
+        self.assertTrue(page.endswith("*Corrected 2026-12-30.*\n\nthe corrected page\n"), page[-60:])
+        self.assertIn("alg_001 \u00b7 2026-12-21", page)
+        self.assertEqual((self.state(), self.read("history/2026-12/2026-12-21.jsonl")), (before, history))
+        self.assertEqual(os.listdir(os.path.join(self.home, "history", "2026-12")), ["2026-12-21.jsonl"])
+        self.assertEqual(self.state()["streak"]["last_active"], "2026-12-21")
+        self.fails("E_USAGE", "lesson", "notes", "alg_001", now=later)        # the page is asked for
+
     def test_non_ascii_output_is_written_as_utf8_not_escapes(self):
         outline = self.etta("outline", "algebra", "--module", "1", home=False)
         self.assertNotIn("status", outline["modules"][0]["concepts"][0])
