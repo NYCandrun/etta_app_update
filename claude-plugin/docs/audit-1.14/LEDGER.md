@@ -2,7 +2,7 @@
 
 One row per issue in `TRIAGE.md`. Status: **open**, **fixed**, **partly** (see note), **folded in** (closed by another issue's change), **skipped** (with the reason), **not planned** (set aside by the triage or by the owner).
 
-Totals: not planned 32, open 235
+Totals: not planned 31, open 236
 
 | Issue | Bucket | Stage | Status | Title | Note |
 |---|---|---|---|---|---|
@@ -250,7 +250,7 @@ Totals: not planned 32, open 235
 | C385 | easy/low | 1-tooling | open | Compatibility with older learner records is tested against one small stored folder and against 'version 3' exp |  |
 | C386 | easy/low | 1-tooling | open | The refusal of 'set_aside' and 'not_transfer' marks on a placement check has no test, and no coverage measurem |  |
 | C387 | easy/low | 5-structure | open | Leftover guards from the build period skip tests, instead of failing them, when an engine module cannot be imp |  |
-| C388 | hard/high |  | not planned | No repeatable test shows whether the tutor instructions produce good teaching; the instruction tests check tha | left out of this round by the owner |
+| C388 | hard/high | t-teaching | open | No repeatable test shows whether the tutor instructions produce good teaching; the instruction tests check tha | Owner, December 22: build the full version (mechanical and judged checks), run on Opus. |
 | C389 | easy/low | 6-docs | open | The teaching guide describes a good lesson but never shows one, and says almost nothing specific to physics or |  |
 | C390 | hard/medium | 6-docs | open | The tutor has no supported way to draw the labeled figures, force diagrams, fields and circuits the course dep |  |
 | C391 | hard/medium | 6-docs | open | The same tutor rules are written out in several instruction files, so each change must be made in several plac |  |
