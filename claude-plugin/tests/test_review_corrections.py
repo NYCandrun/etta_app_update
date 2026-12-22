@@ -1338,6 +1338,9 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         self.assertIs(self.device.amend(at(61), single, {"q9": KEY_ERROR})["passed"], True)
         row = self.row("alg_003")
         self.assertEqual((row["seeded"], row["attempts"]), (False, 1))
+        before = record_of(self.device, single)["before"]
+        self.assertEqual(before, dict(store.row({}, "alg_003"), mistakes=before["mistakes"]),
+                         "the record's copy from before the test-out is a row that is not placed")
         # Five right answers set aside leave five that count: too few for a pass.
         reply = self.device.amend(at(62), single, {"q%d" % n: REPEAT for n in range(1, 6)})
         self.assertIs(reply["passed"], False)

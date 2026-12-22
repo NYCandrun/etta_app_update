@@ -3593,6 +3593,9 @@ def _restore(state, quiz, cid):
     if _placement_is_gone(row, part["before"]):
         placement.unplace(row)
         placement.unplace(part["before"])
+        # Kept as a copy of a row is: without what is unset (store.set_row), defaults apart.
+        part["before"] = {name: value for name, value in part["before"].items()
+                          if value is not None or name in store.ROW_DEFAULTS}
     store.set_row(state, cid, row)
 
 
