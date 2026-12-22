@@ -46,8 +46,11 @@ def placement_table(table):
 
 
 def concept(cid, title, prerequisites=(), kind=None):
+    # C315: the build now holds a concept to the authoring conventions, so a concept made
+    # here has three objectives and three named mistakes (it had one of each).
     record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
-              "learning_objectives": ["Explain " + title], "error_patterns": ["mixes_up_" + cid],
+              "learning_objectives": [verb + " " + title for verb in ("Explain", "Apply", "Check")],
+              "error_patterns": [slip + "_" + cid for slip in ("mixes_up", "forgets", "misreads")],
               "difficulty_tier": 1}
     if kind:
         record["kind"] = kind
@@ -78,15 +81,15 @@ class TempDirCase(unittest.TestCase):
     def source_dir(self, change=None):
         """A 12-subject source in the plugin's format: one chain of concepts, each
         subject building on the one before; algebra ends with a capstone module and
-        trigonometry has a bridge. Source-only fields must not reach the data."""
+        trigonometry has a bridge. Source-only fields ("notes") must not reach the data."""
         src = tempfile.mkdtemp(prefix="src-", dir=self.tmp)
         previous = None
         for n, name in enumerate(constants.DOMAIN_ORDER):
             cid = "d%02d_001" % n
             first = dict(concept(cid, "Topic \u03b8 %d" % n, [previous] if previous else []),
                          notes="source only")
-            modules = [{"id": "d%02d_m01" % n, "title": "First", "order": 1, "extra": True,
-                        "concepts": [first]}]
+            modules = [{"id": "d%02d_m01" % n, "title": "First", "order": 1,
+                        "notes": "a remark on the module", "concepts": [first]}]
             if n == 0:
                 modules.append({"id": "d00_m02", "title": "Capstone", "order": 2, "concepts": [
                     concept("d00_002", "Algebra Capstone", [cid], kind="capstone")]})
@@ -175,14 +178,19 @@ class Build(TempDirCase):
         self.assertEqual(all_files(first), all_files(second))
 
     def test_fields_the_format_does_not_carry_are_left_out_and_noted(self):
+        # C315: this test's source once carried a second such field, "extra", which was left
+        # out and noted like "notes". Only the declared source-only names are left out now;
+        # any other unknown name stops the build (BuildFailures, a misspelled field name).
         notes = []
         self.build(self.source_dir(), notes=notes)
         text = json.dumps(all_files(os.path.join(self.tmp, "data"))
                           [os.path.join("curriculum", "algebra.json")].decode("utf-8"))
         self.assertNotIn("source only", text)
-        self.assertNotIn("extra", text)
-        self.assertIn("the format does not carry field 'extra'; it was left out", notes)
-        self.assertIn("the format does not carry field 'notes'; it was left out", notes)
+        self.assertNotIn("a remark on the module", text)
+        self.assertNotIn("notes", text)
+        self.assertEqual(TOOL.SOURCE_ONLY_FIELDS, ("notes",))
+        self.assertEqual([note for note in notes if "does not carry" in note],
+                         ["the format does not carry field 'notes'; it was left out"])
 
     def test_a_null_kind_is_an_ordinary_concept(self):
         def change(name, data):
@@ -264,6 +272,74 @@ class BuildFailures(TempDirCase):
                 data["modules"][0]["concepts"][0]["prerequisites"].append("d00_002")
         self.assert_build_fails(change, "d01_001: prerequisite d00_002 is a capstone")
 
+    # C315: the build accepted a concept with a misspelled optional field, one meaningless
+    # objective, repeated entries or a title another concept of the subject already has.
+
+    def test_a_misspelled_field_name(self):
+        # "kynd" was left out with a note nobody saw, and the capstone became an ordinary concept
+        def change(name, data):
+            if name == "algebra":
+                capstone = data["modules"][1]["concepts"][0]
+                capstone["kynd"] = capstone.pop("kind")
+        self.assert_build_fails(change, "d00_m02 concept d00_002: the format has no field 'kynd'")
+
+    def test_an_unknown_field_on_a_module_a_subject_or_a_project(self):
+        for level in ("module", "subject", "project"):
+            def change(name, data, level=level):
+                if name == "algebra":
+                    {"module": data["modules"][0], "subject": data,
+                     "project": data["projects"][0]}[level]["remark"] = "x"
+            self.assert_build_fails(change, "the format has no field 'remark'")
+
+    def test_a_concept_without_exactly_three_objectives(self):
+        for objectives in (["Explain it"], ["One", "Two"], ["One", "Two", "Three", "Four"]):
+            def change(name, data, objectives=objectives):
+                if name == "algebra":
+                    data["modules"][0]["concepts"][0]["learning_objectives"] = objectives
+            self.assert_build_fails(change, "d00_001: %d learning objectives; a concept has "
+                                            "exactly 3" % len(objectives))
+
+    def test_a_concept_with_fewer_than_three_error_patterns(self):
+        def change(name, data):
+            if name == "algebra":
+                data["modules"][0]["concepts"][0]["error_patterns"] = ["drops_the_sign", "adds_the_bases"]
+        self.assert_build_fails(change, "d00_001: 2 error patterns; a concept has at least 3")
+
+    def test_an_error_pattern_that_is_not_lowercase_words_joined_by_underscores(self):
+        for pattern in ("Some free text!!", "uses_T_instead_of_T_to_the_fourth", "drops__the_sign",
+                        "_drops_the_sign", "drops_the_sign_"):
+            def change(name, data, pattern=pattern):
+                if name == "algebra":
+                    data["modules"][0]["concepts"][0]["error_patterns"][0] = pattern
+            self.assert_build_fails(change, "d00_001: error pattern %r is not lowercase words "
+                                            "joined by single underscores" % pattern)
+
+    def test_a_repeated_prerequisite_objective_or_error_pattern(self):
+        for field, said in (("prerequisites", "prerequisites"),
+                            ("learning_objectives", "learning objectives"),
+                            ("error_patterns", "error patterns")):
+            def change(name, data, field=field):
+                if name == "trigonometry":
+                    record = data["modules"][0]["concepts"][0]
+                    if field == "prerequisites":
+                        record[field] = record[field] * 2
+                    else:
+                        record[field][-1] = record[field][0]
+            self.assert_build_fails(change, "d01_001: its %s list " % said)
+
+    def test_two_concepts_of_a_subject_with_the_same_title(self):
+        def change(name, data):
+            if name == "trigonometry":
+                data["modules"][0]["concepts"][1]["title"] = " topic \u03b8 1"
+        self.assert_build_fails(change, 'trigonometry: the title "Topic \u03b8 1" is used by '
+                                        "d01_001 and d01_002; a title is used once in a subject")
+
+    def test_the_same_title_in_two_subjects_is_allowed(self):
+        def change(name, data):
+            if name == "trigonometry":
+                data["modules"][0]["concepts"][0]["title"] = "Topic \u03b8 0"
+        self.build(self.source_dir(change))
+
     def test_a_subject_whose_concepts_build_on_a_subject_it_does_not_list(self):
         # The subject map, outline and "needs another subject first" read the declared list.
         def change(name, data):
@@ -309,7 +385,8 @@ class BuildFailures(TempDirCase):
         self.assertEqual(code, 0)
         self.assertIn("14 concepts (1 bridges, 1 capstones), 12 projects, 12 domains",
                       report.getvalue())
-        self.assertIn("note: the format does not carry field 'extra'", report.getvalue())
+        # C315: "extra" is no longer left out with a note; "notes" is the declared name
+        self.assertIn("note: the format does not carry field 'notes'", report.getvalue())
 
 
 # --- the placement table rules, on a small graph ----------------------------------

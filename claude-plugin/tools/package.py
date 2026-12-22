@@ -344,6 +344,7 @@ def validate_skill(skill_dir, validator, by_option=True):
 # --- the curriculum is the build of its source ----------------------------------------------
 
 def check_curriculum(skill_dir):
+    """(number of data files, the build's notes) when the shipped data is a fresh build."""
     data = os.path.join(skill_dir, "data")
     shipped_dir = os.path.join(data, "curriculum")
     if not os.path.isdir(shipped_dir) or not os.path.isfile(os.path.join(data, "placement.json")):
@@ -374,7 +375,8 @@ def check_curriculum(skill_dir):
         if stale:
             raise Refused(["the curriculum data is out of date with tools/curriculum_src (%s); run "
                            "python3 -B tools/build_curriculum.py and the tests" % "; ".join(stale)])
-        return len(fresh)
+        said = done.stdout.decode("utf-8", "replace").splitlines()
+        return len(fresh), [line[len("note: "):] for line in said if line.startswith("note: ")]
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -424,8 +426,10 @@ def build(plugin_dir=DEFAULT_PLUGIN_DIR, out_dir=DEFAULT_OUT, validator=None, sa
     skill_dir = os.path.join(plugin_dir, *SKILL_REL.split("/"))
     say("plugin %s %s" % (manifest["name"], manifest.get("version", "(no version)")))
     say("validator: " + validate_skill(skill_dir, validator, by_option))
-    say("curriculum: %d data files match a fresh build of tools/curriculum_src"
-        % check_curriculum(skill_dir))
+    count, notes = check_curriculum(skill_dir)
+    say("curriculum: %d data files match a fresh build of tools/curriculum_src" % count)
+    for note in notes:
+        say("curriculum note: " + note)
 
     plugin_entries, skill_entries = [], []
     prefix = SKILL_REL + "/"

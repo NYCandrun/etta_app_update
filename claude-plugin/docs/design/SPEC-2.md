@@ -94,6 +94,12 @@ beyond what this section states. Read counts from `index.json`.**
   (final) Also: each subject's `"prerequisites"` must reach (directly or through the subjects it names)
   every EARLIER subject its concepts' prerequisites belong to; a link to a LATER subject (thermodynamics'
   quantum statistics on quantum mechanics) cannot be listed, is allowed, and is named in the build notes.
+  (after the 1.14 audit) The build also holds every concept to the authoring conventions, which the
+  run-time check does not ask for: exactly three learning objectives; at least three error patterns, each
+  lowercase words joined by single underscores; nothing listed twice among a concept's prerequisites,
+  objectives or error patterns; no title used twice in one subject. A field name the format does not
+  know stops the build, except the source-only name `"notes"`, which is left out of the data and named
+  in the build notes. `docs/CURRICULUM-AUTHORING.md` gives the conventions and their reasons.
 - the build is deterministic, and a test asserts that the data in `SKILL/data` equals a fresh build from
   the source, so built data is never edited by hand.
 - writes `SKILL/data/placement.json` from the table in the tool; **fails the build unless every seed set is

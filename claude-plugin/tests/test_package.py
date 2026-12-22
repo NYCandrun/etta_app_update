@@ -153,6 +153,14 @@ class Built(unittest.TestCase):
             self.assertIn("%d bytes" % os.path.getsize(self.path(name)), lines[0])
             self.assertIn("%d entries" % count, lines[0])
 
+    def test_the_curriculum_builds_notes_are_shown(self):
+        # C315: the build's notes were captured and shown only when it failed, so nobody
+        # packaging the plugin saw what the build had left out or remarked on.
+        lines = [line for line in self.stdout.splitlines() if line.startswith("curriculum note: ")]
+        self.assertEqual(lines, ["curriculum note: thermodynamics has concepts that build on "
+                                 "quantum_mechanics, a later subject; they stay locked until then"],
+                         self.stdout)
+
     def test_gitignore_ignores_everything_but_itself(self):
         self.assertEqual(self.read(".gitignore").decode().split(), ["*", "!.gitignore"])
 
