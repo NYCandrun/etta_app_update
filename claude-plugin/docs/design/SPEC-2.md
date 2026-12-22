@@ -68,9 +68,11 @@ seeded from the older app's 421 hand-authored concepts and 38 projects plus the 
 topics (`TOOLS/additions`, written by the curriculum-union workflow), and then revised by the
 curriculum-v2 workflow: missing topics added, prerequisite links corrected, wrong error patterns and
 objectives fixed, overloaded concepts split, projects repaired and extended. One thing is guaranteed:
-every one of the older app's 421 concept ids and 38 project ids still exists and still means the same
-topic ~~, so imports from either desktop app keep working~~ (a test asserts that every id listed in
-`TESTS/fixtures/legacy_ids.json` is present, in the same subject). **The content is being revised while
+every concept id and project id ever published (the older app's 421 concept ids and 38 project ids
+among them) still exists and still means the same topic ~~, so imports from either desktop app keep
+working~~ (a test asserts that every id listed in `TESTS/fixtures/legacy_ids.json` is present, in the
+same subject, and that the list holds every id the curriculum has, so a new id is added to the list in
+the change that adds it and no line of the list is ever removed or edited). **The content is being revised while
 part 2 is built: `TOOLS/curriculum_src` holds a frozen snapshot until the revised files replace it, so
 code and tests must not hard-code counts, ids of new concepts, or anything else about the content
 beyond what this section states. Read counts from `index.json`.**
