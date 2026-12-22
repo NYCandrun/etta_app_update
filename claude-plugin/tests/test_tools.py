@@ -505,6 +505,26 @@ class Release(unittest.TestCase):
             self.assertIn(words, found)
 
 
+class TheAutomaticCheck(unittest.TestCase):
+    """C130: the whole suite runs on every push and pull request, on the oldest Python Etta
+    supports and on a current one, without a validator from outside the project."""
+
+    def test_the_workflow_runs_the_whole_check_on_both_pythons(self):
+        top = os.path.dirname(os.path.dirname(TESTS_DIR))
+        path = os.path.join(top, ".github", "workflows", "plugin.yml")
+        self.assertTrue(os.path.isfile(path), "%s is missing" % path)
+        with open(path, encoding="utf-8") as handle:
+            lines = [line.split("#")[0].rstrip() for line in handle.read().splitlines()]
+        text = "\n".join(lines)
+        self.assertIn("\non:\n  push:\n  pull_request:\n", text)
+        self.assertRegex(text, r'python-version: \["3\.8", "3\.x"\]')
+        self.assertIn("ETTA_SKILL_VALIDATOR: none", text)
+        runs = [line.strip() for line in lines if line.strip().startswith("run:")]
+        self.assertEqual(runs, ["run: python -B claude-plugin/tools/check.py"],
+                         "the whole suite, not the fast set and not a list of files")
+        self.assertTrue(os.path.isfile(os.path.join(top, "claude-plugin", "tools", "check.py")))
+
+
 class TheToolsKeepTheEngineRules(unittest.TestCase):
     """The tools are run by the automatic check on the oldest Python Etta supports."""
 
