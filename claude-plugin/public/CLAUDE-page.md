@@ -39,7 +39,7 @@ Files you write for the engine (a quiz, answers, a note) go in a scratch folder 
 
 - **"What is this?"** Explain from `README.md`, then offer to start.
 - **Installing Etta in Cowork, Claude Code or a claude.ai chat.** The steps are in `README.md`; the files to upload are in `downloads/`.
-- **Changing the plugin or the skill.** Say first that this repository holds only the finished files. The tests (about {{tests}} of them), the build and release tools, the curriculum's source files and the design documents that comments in the code cite are kept in a separate development repository, and everything here, this page included, is written from there at each release. So a change made here is untested, the packaged files in `downloads/` will no longer match `etta/`, and the next release replaces it. Make the change only if they still want it, and do not present it as checked.
+- **Changing the plugin or the skill.** Say first that this repository holds only the finished files. The tests (about {{tests}} of them), the build and release tools, the curriculum's source files and the design documents that comments in the code cite are kept in a separate development repository, `NYCandrun/etta_app_update` (it may not be open to you), and everything here, this page included, is written from there at each release. So a change made here is untested, the packaged files in `downloads/` will no longer match `etta/`, and the next release replaces it. Make the change only if they still want it, and do not present it as checked.
 - **Committing or pushing.** Only when asked.
 
 ## What is known to work, and what is not
