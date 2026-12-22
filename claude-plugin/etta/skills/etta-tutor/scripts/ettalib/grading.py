@@ -14,6 +14,28 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
    did not really use the idea in a new setting as an ordinary question.
 
 Correctness always comes from the canonical question, never from the caller.
+
+What this module owns: the verdict on one answer to one question, and the shape of
+the two results built from it (the key's, and the final one with the judgment in).
+It never reads or writes a file and knows nothing about scores, mastery or the
+learner's record: quizflow puts the results of a whole quiz together.
+
+What it must never do: let a judgment lower a keyed "correct" to "incorrect", credit
+a blank, guess a verdict the checker could not reach (that is "uncertain", for the
+tutor), or hold a free response's score to the range 0 to 1 instead of refusing it.
+
+What a reviewer should hold it to:
+- `grade_objective` returns None only for an answered question the key cannot check
+  (a free response).
+- `apply_judgment` raises exactly when `judgment_problem` names a problem, or when a
+  judgment asks for something not allowed (E_BAD_JUDGMENT); it never changes its
+  arguments.
+- An override needs "override": "correct" and a basis in OVERRIDE_BASES, and only ever
+  raises a keyed "incorrect".
+- "pattern" and "note" are kept on wrong answers only.
+
+Reading order: `grade_objective` and its two graders; `judgment_problem`, then
+`apply_judgment` with `_override_to_correct` and `lowering_marks`; the text helpers last.
 """
 
 from . import constants, mathq
@@ -51,6 +73,8 @@ def grade_objective(question, answer):
 
 
 def _result(verdict, correct_answer, learner_answer, misconception=None):
+    """The key's result for one answer, in the shape `grade_objective` returns. The score
+    follows the verdict: 1.0, 0.0, or None while the verdict is "uncertain"."""
     score = {"correct": 1.0, "incorrect": 0.0}.get(verdict)  # None while uncertain
     return {
         "verdict": verdict,
@@ -62,6 +86,9 @@ def _result(verdict, correct_answer, learner_answer, misconception=None):
 
 
 def _grade_multiple_choice(question, text):
+    """Right only when the option the learner chose is the one option marked correct. A
+    wrong option's misconception travels with the result; an answer that names no option
+    is incorrect and is shown as typed."""
     options = question.get("options") or []
     correct = next((option for option in options if option.get("isCorrect")), None)
     chosen = _chosen_option(options, text)
@@ -109,6 +136,8 @@ def option_text(text):
 
 
 def _grade_fill_in_blank(question, text):
+    """mathq.compare's verdict on a typed answer ("correct", "incorrect" or "uncertain"),
+    with the misconception of a known wrong answer when the answer is one."""
     blanks = question.get("blanks") or []
     tolerance = question.get("tolerance")
     verdict = mathq.compare(text, blanks, tolerance)
@@ -252,6 +281,7 @@ def lowering_marks(question, verdict, judgment):
 
 
 def _refuse_unless_right(qid, verdict, what):
+    """Raise E_BAD_JUDGMENT when the mark `what` is put on an answer that is not right."""
     if verdict != "correct":
         raise EttaError("E_BAD_JUDGMENT",
                         "%s was not answered right, so %s cannot apply: it only lowers what a right "
@@ -332,6 +362,8 @@ def sanitize_pattern(text):
 
 
 def _clean(text, one_line=False):
+    """Text from a judgment, trimmed (with `one_line`, every run of white space made one
+    space); None for anything that is not a string or is empty."""
     if not isinstance(text, str):
         return None
     text = " ".join(text.split()) if one_line else text.strip()

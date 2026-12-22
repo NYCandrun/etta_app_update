@@ -10,6 +10,33 @@ and, on sheets that cover several concepts, questions that match the plan.
 `redact` is the only view of them that may be shown to the learner.
 `question_fingerprints` and `loose_fingerprints` let the quiz flow refuse a
 question the learner has already seen answered, word for word or reworded.
+
+What this module owns: the canonical form of a question, which is what the quiz
+flow seals, grades and stores. Its keys, in this order: "id", "type", "prompt",
+"concept_id" (only where a question names its concept), then "options"
+(multiple_choice: {"id", "text", "isCorrect", "misconception" on a wrong option}),
+or "blanks" with "tolerance" and "common_wrong" when given (fill_in_blank), or
+"rubric" (free_response); then "explanation", "difficulty", "is_transfer", and
+"chart" when the question has a figure. `quiz new` adds "figure" once it is drawn.
+
+What it must never do: read or write a file, look at the learner's record, change
+the object it was given, or let anything from the answer key into `redact`.
+
+What a reviewer should hold it to:
+- Every problem of a quiz is reported in one E_BAD_QUIZ, in question order, each
+  question's own problems before those of the quiz as a whole; questions are returned
+  only when no problem at all was found.
+- A problem stops the quiz; a warning never does. The order of both lists is part of
+  what `quiz new` prints.
+- The fingerprints are compared with those of quizzes recorded long ago, so what goes
+  into each hash must not change.
+- `_repair_question` itself calls the helpers that read an accepted answer as a number
+  (mathq): how deep an expression may nest depends on the call stack left at that
+  point (see mathq), so the fill-in branch is not moved into a helper of its own.
+
+Reading order: `validate`, then `_repair_question` and the `_repair_*` helpers it
+calls, then `_check_whole_quiz`, `_check_plan` and `_check_repeats`; `redact` and the
+fingerprints stand on their own.
 """
 
 import collections
@@ -194,10 +221,13 @@ def _number_key(text):
 
 
 def _folded(text):
+    """`text` as the loose fingerprint reads it: single spaces, lower case."""
     return " ".join(str(text).split()).lower()
 
 
 def _hashed_text(question, keep_case=False):
+    """What stands for a question in a fingerprint: its prompt with single spaces (in lower
+    case unless `keep_case`), followed by its chart when it has one."""
     text = " ".join(str(question.get("prompt", "")).split())
     if not keep_case:
         text = text.lower()
@@ -209,6 +239,9 @@ def _hashed_text(question, keep_case=False):
 # --- reading the file ----------------------------------------------------------
 
 def _question_list(raw, problems):
+    """The list of questions in a quiz file, or None (with the reason added to `problems`)
+    when the file is not JSON or holds no list. Accepts the parsed file or its text, a bare
+    list or {"questions": [...]}."""
     if isinstance(raw, str):
         try:
             raw = json.loads(_without_code_fence(raw))
@@ -224,6 +257,7 @@ def _question_list(raw, problems):
 
 
 def _without_code_fence(text):
+    """`text` without the markdown code fence a model may wrap JSON in."""
     text = text.strip()
     for fence in ("```json", "```"):
         while text.startswith(fence):
@@ -236,20 +270,17 @@ def _without_code_fence(text):
 # --- one question --------------------------------------------------------------
 
 def _repair_question(item, qid, kind, phase_of=None, tagged=None):
-    """Returns (canonical question, problems, warnings) for one question."""
+    """Returns (canonical question, problems, warnings) for one question.
+
+    The question is built in the key order the module docstring gives, and the problems
+    and warnings are listed in the order the checks below are made: type, prompt, concept,
+    what the type holds, tolerance out of place, wording, figure. With a problem the
+    question is still returned, unfinished; `validate` drops it."""
     problems, warnings = [], []
     if not isinstance(item, dict):
         return None, ["not a JSON object"], warnings
 
-    qtype = item.get("type")
-    if not isinstance(qtype, str):
-        problems.append("missing string type")
-    elif qtype in FREE_TEXT_ALIASES:
-        qtype = "free_response"
-    elif qtype not in QUESTION_TYPES:
-        # Never guessed and never auto-zeroed: the author must fix it.
-        problems.append('unsupported question type "%s"' % qtype)
-
+    qtype = _repair_type(item, problems)
     prompt = item.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
         problems.append("missing string prompt")
@@ -259,24 +290,15 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
         explanation = ""
 
     question = {"id": qid, "type": qtype, "prompt": prompt.strip()}
-    if kind in KINDS_WITH_CONCEPTS:
-        concept_id = item.get("concept_id")
-        if isinstance(concept_id, str) and concept_id.strip():
-            question["concept_id"] = concept_id.strip()
-        else:
-            problems.append("%s question missing concept_id" % kind)
-    elif tagged is not None:
-        concept_id = item.get("concept_id")
-        if isinstance(concept_id, str) and concept_id.strip():
-            if concept_id.strip() in tagged:
-                question["concept_id"] = concept_id.strip()
-            else:
-                problems.append("concept_id %s is not a concept this test-out covers (a concept of its "
-                                "subject, or one a pass would place)" % concept_id.strip())
+    concept_id = _repair_concept_id(item, kind, tagged, problems)
+    if concept_id:
+        question["concept_id"] = concept_id
 
     if qtype == "multiple_choice":
         question["options"] = _repair_options(item.get("options"), problems, warnings)
     elif qtype == "fill_in_blank":
+        # Kept in this function on purpose: these helpers read the accepted answers as
+        # numbers, and that reading depends on the call depth (see the module docstring).
         question["blanks"] = _repair_blanks(item.get("blanks"), problems, warnings)
         tolerance = _repair_tolerance(item, question["blanks"], problems, warnings)
         measured = _measured(phase_of, question.get("concept_id"))
@@ -293,11 +315,9 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
                 warnings.append('blank "%s" has no "tolerance": if this is a measured quantity, an answer '
                                 'rounded differently will be marked wrong: add "tolerance": 0.01; ignore '
                                 "this for an exact value such as a unit conversion or a count" % numbers[0])
-        form = _FORM_WORDS.search(question["prompt"])
-        if form and not _ASKS_FOR_A_PART.search(question["prompt"]):
-            warnings.append('the prompt says "%s": if this blank asks for the expression itself, an equal but '
-                            "unsimplified answer is accepted too; use multiple_choice or free_response to "
-                            "test the form" % form.group(0))
+        form = _form_warning(question["prompt"])
+        if form:
+            warnings.append(form)
         common_wrong = _repair_common_wrong(item.get("common_wrong"), question["blanks"],
                                             warnings, question.get("tolerance"))
         if common_wrong:
@@ -313,20 +333,75 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
     question["is_transfer"] = _is_transfer(item)
 
     shown = [prompt, explanation] + [o["text"] for o in question.get("options") or []]
+    _check_wording(shown, question.get("rubric"), problems)
+    if item.get("chart") is not None:
+        figure = _repair_chart(item["chart"], problems, warnings)
+        if figure is not None:
+            question["chart"] = figure
+    return question, problems, warnings
+
+
+def _repair_type(item, problems):
+    """The question's type, a free-text alias repaired to "free_response". A missing or
+    unsupported type is a problem, and is returned as it was written."""
+    qtype = item.get("type")
+    if not isinstance(qtype, str):
+        problems.append("missing string type")
+    elif qtype in FREE_TEXT_ALIASES:
+        qtype = "free_response"
+    elif qtype not in QUESTION_TYPES:
+        # Never guessed and never auto-zeroed: the author must fix it.
+        problems.append('unsupported question type "%s"' % qtype)
+    return qtype
+
+
+def _repair_concept_id(item, kind, tagged, problems):
+    """The concept a question names ("concept_id", trimmed), or None when it names none or
+    may not name one.
+
+    On a placement check and on a sheet (KINDS_WITH_CONCEPTS) every question must name its
+    concept: a missing one is a problem. On a quiz about one concept a "concept_id" is read
+    only when `tagged` lists the concepts a question may name (a test-out on a subject's
+    capstone); one outside that list is a problem, and none at all is fine."""
+    concept_id = item.get("concept_id")
+    named = concept_id.strip() if isinstance(concept_id, str) else ""
+    if kind in KINDS_WITH_CONCEPTS:
+        if not named:
+            problems.append("%s question missing concept_id" % kind)
+        return named or None
+    if tagged is None or not named:
+        return None
+    if named not in tagged:
+        problems.append("concept_id %s is not a concept this test-out covers (a concept of its "
+                        "subject, or one a pass would place)" % named)
+        return None
+    return named
+
+
+def _form_warning(prompt):
+    """A warning when the prompt tells the learner what form to give the answer in (and does
+    not ask for one part of the result): a fill-in is compared by value, so the form is not
+    tested. Else None."""
+    form = _FORM_WORDS.search(prompt)
+    if form and not _ASKS_FOR_A_PART.search(prompt):
+        return ('the prompt says "%s": if this blank asks for the expression itself, an equal but '
+                "unsimplified answer is accepted too; use multiple_choice or free_response to "
+                "test the form" % form.group(0))
+    return None
+
+
+def _check_wording(shown, rubric, problems):
+    """Problems with the text the learner will read (`shown`: the prompt, the explanation
+    and the option texts) and with the rubric: a chart written as text, and British spelling."""
     if any(_CHART_FENCE.search(text) for text in shown):
         problems.append('contains an etta-chart block; text is never drawn, so put the figure in '
                         'the question\'s "chart" field (or keep charts for lessons)')
     # Etta is written in American English, and a quiz is the tutor's own writing: refused here,
     # it is rewritten before the learner sees it. Accepted answers ("blanks") are not checked,
     # because a learner may type a British spelling and still be right.
-    use = american.american_forms(shown + [question.get("rubric")])
+    use = american.american_forms(shown + [rubric])
     if use:
         problems.append("is not in American English; use: %s" % "; ".join(use))
-    if item.get("chart") is not None:
-        figure = _repair_chart(item["chart"], problems, warnings)
-        if figure is not None:
-            question["chart"] = figure
-    return question, problems, warnings
 
 
 def _precision_warning(prompt, blanks, tolerance):
@@ -401,6 +476,8 @@ def _repair_chart(raw, problems, warnings):
 
 
 def _difficulty(value):
+    """The question's difficulty from 1 to 5: 1 when it is not a whole number, otherwise
+    held to that range."""
     if isinstance(value, bool) or not isinstance(value, int):
         value = 1
     return min(5, max(1, value))
@@ -413,6 +490,11 @@ def _is_transfer(item):
 
 
 def _repair_options(raw_options, problems, warnings):
+    """The options of a multiple-choice question, each {"id", "text", "isCorrect"} and, on
+    a wrong option that gives one, "misconception". An option without an id gets the letter
+    of its place. An option that cannot be read is a problem and is left out. Fewer than two
+    options, two options with one id, and anything but exactly one correct option are
+    problems too; the warnings are about options that will confuse the checker or the learner."""
     if not isinstance(raw_options, list):
         problems.append("multiple_choice missing options array")
         return []
@@ -458,6 +540,7 @@ def _repair_options(raw_options, problems, warnings):
 
 
 def _letter(position):
+    """The id given to an option that has none: a, b, c ... by its place, then "opt27" on."""
     return "abcdefghijklmnopqrstuvwxyz"[position] if position < 26 else "opt%d" % (position + 1)
 
 
@@ -471,6 +554,9 @@ def _answer_text(value):
 
 
 def _repair_blanks(raw_blanks, problems, warnings):
+    """The accepted answers of a fill-in question as texts, empty ones dropped. None left is
+    a problem; one that holds symbols and cannot be read as a number draws a warning,
+    because it will be compared as text."""
     if not isinstance(raw_blanks, list):
         problems.append("fill_in_blank missing blanks array")
         return []
@@ -507,6 +593,10 @@ def _repair_common_wrong(raw, blanks, warnings, tolerance=None):
 # --- the quiz as a whole -------------------------------------------------------
 
 def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings):
+    """What only the whole quiz can show: how many questions the kind takes, the transfer
+    questions it needs or allows, a mix of question types, and, where the engine chose the
+    concepts, that the questions match them. Counted over `items` (every question as
+    written); `questions` holds only those without a problem."""
     count = len(items)
     _target, minimum, maximum = constants.QUIZ_KINDS[kind]
     if count < constants.MIN_QUESTIONS:
@@ -534,16 +624,21 @@ def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warning
         _check_plan(items, kind, expect_concepts, problems)
 
     if kind == "placement" and expect_concepts is not None:
-        expected = collections.Counter(expect_concepts)
-        named = [item.get("concept_id") for item in items if isinstance(item, dict)]
-        got = collections.Counter(cid.strip() for cid in named if isinstance(cid, str) and cid.strip())
-        if got != expected:
-            detail = []
-            if expected - got:
-                detail.append("missing " + ", ".join(sorted((expected - got).elements())))
-            if got - expected:
-                detail.append("not expected " + ", ".join(sorted((got - expected).elements())))
-            problems.append("placement needs one question per probe concept: " + "; ".join(detail))
+        _check_probes(items, expect_concepts, problems)
+
+
+def _check_probes(items, probes, problems):
+    """A placement check asks one question about each probe concept, and about nothing else."""
+    expected = collections.Counter(probes)
+    named = [item.get("concept_id") for item in items if isinstance(item, dict)]
+    got = collections.Counter(cid.strip() for cid in named if isinstance(cid, str) and cid.strip())
+    if got != expected:
+        detail = []
+        if expected - got:
+            detail.append("missing " + ", ".join(sorted((expected - got).elements())))
+        if got - expected:
+            detail.append("not expected " + ", ".join(sorted((got - expected).elements())))
+        problems.append("placement needs one question per probe concept: " + "; ".join(detail))
 
 
 def _check_repeats(questions, found):

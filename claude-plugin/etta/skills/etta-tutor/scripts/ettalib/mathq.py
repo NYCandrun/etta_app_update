@@ -30,6 +30,28 @@ adjudicates them instead of the key deciding. A blank is never correct.
 This parser is separate from `plotexpr` (the chart grammar), but the two agree on
 the order of operations: a power is worked out before a leading minus, so -2^2
 is -(2^2) = -4, as in standard notation, and (-2)^2 is 4.
+
+What this module owns: reading one typed answer or one accepted answer as a number
+or as text, and the three-way comparison built on that. It knows nothing about
+questions, quizzes or the learner's record.
+
+What it must never do: raise on any text (an unreadable answer is None or
+"uncertain", never an error), credit a blank, or let a key decide a match that
+needs the letter case, or the rule for a key of 0, ignored: those go to the tutor.
+
+What a reviewer should hold it to:
+- `evaluate` and `equivalent` stay the app's behavior, quirks included; every
+  correction of a quirk lives in `numeric_value`, `_text_form`, `_close` or `compare`.
+- `compare` returns "correct", "incorrect" or "uncertain" and nothing else, and
+  "incorrect" only when both sides were read as numbers.
+- How deep an expression may nest before it is unreadable depends on how much of the
+  interpreter's call stack is left when `evaluate` is called (the RecursionError it
+  catches). So a change that puts one more function call between a command and
+  `evaluate` moves that limit by one level: add helpers beside this path, not on it.
+
+Reading order: `evaluate` with `_tokenize` and `_Parser` (the app's parser), then
+`normalize`, `_text_form`, `_close` and `equivalent` (the app's comparison), then
+`numeric_value` and `compare` (what grading uses), then the tolerance helpers.
 """
 
 import math
@@ -38,6 +60,7 @@ import re
 from . import constants
 
 _ASCII_DIGITS = "0123456789"
+_NUMBER_CHARS = _ASCII_DIGITS + "."      # what a written number is made of
 _ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _OPERATORS = "+-*/^()"
 _NAMES = {"pi": math.pi, "e": math.e, "sqrt": "sqrt"}
@@ -88,13 +111,16 @@ def evaluate(text, finite_steps=False):
 
 
 def _strip_repeated_prefix(text, prefix):
+    """`text` without every leading copy of `prefix` ("x=x=4" is "4")."""
     while text.startswith(prefix):
         text = text[len(prefix):]
     return text
 
 
 def _tokenize(text):
-    """Numbers become floats; operators, parentheses and "sqrt" stay strings."""
+    """The tokens of `text`, or None when it holds anything that is not part of a numeric
+    expression. Numbers become floats; operators, parentheses and "sqrt" stay strings; the
+    names pi and e become their values."""
     tokens = []
     i = 0
     while i < len(text):
@@ -102,18 +128,14 @@ def _tokenize(text):
         if ch in _OPERATORS:
             tokens.append(ch)
             i += 1
-        elif ch in _ASCII_DIGITS or ch == ".":
-            start = i
-            while i < len(text) and (text[i] in _ASCII_DIGITS or text[i] == "."):
-                i += 1
+        elif ch in _NUMBER_CHARS:
+            start, i = i, _run_end(text, i, _NUMBER_CHARS)
             try:
                 tokens.append(float(text[start:i]))
             except ValueError:  # "." or "1.2.3"
                 return None
         elif ch in _ASCII_LETTERS:
-            start = i
-            while i < len(text) and text[i] in _ASCII_LETTERS:
-                i += 1
+            start, i = i, _run_end(text, i, _ASCII_LETTERS)
             name = text[start:i]
             if name not in _NAMES:
                 return None  # an unknown word, so not a numeric expression
@@ -121,6 +143,14 @@ def _tokenize(text):
         else:
             return None
     return tokens
+
+
+def _run_end(text, start, allowed):
+    """The index just past the run of `allowed` characters that begins at `start`."""
+    end = start
+    while end < len(text) and text[end] in allowed:
+        end += 1
+    return end
 
 
 class _Parser:
@@ -134,6 +164,7 @@ class _Parser:
     """
 
     def __init__(self, tokens):
+        """Start at the first of `tokens` (the list `_tokenize` made)."""
         self.tokens = tokens
         self.pos = 0
         self.left_the_reals = False  # a number or a step was infinite or undefined
@@ -145,15 +176,18 @@ class _Parser:
         return value
 
     def peek(self):
+        """The next token without taking it, or None at the end."""
         return self.tokens[self.pos] if self.pos < len(self.tokens) else None
 
     def take(self):
+        """The next token, moving past it; None at the end (the position then stays)."""
         token = self.peek()
         if token is not None:
             self.pos += 1
         return token
 
     def expr(self):
+        """A sum or difference of terms, worked out left to right."""
         total = self.term()
         while total is not None and self.peek() in ("+", "-"):
             op = self.take()
@@ -164,6 +198,7 @@ class _Parser:
         return total
 
     def term(self):
+        """A product or quotient of factors, worked out left to right."""
         total = self.factor()
         while total is not None and self.peek() in ("*", "/"):
             op = self.take()
@@ -174,6 +209,7 @@ class _Parser:
         return total
 
     def factor(self):
+        """A power, or the negative of a factor (so -2^2 is -4, and --2 is 2)."""
         if self.peek() == "-":
             self.take()
             value = self.factor()
@@ -181,6 +217,7 @@ class _Parser:
         return self.power()
 
     def power(self):
+        """An atom, raised to a factor when a "^" follows (2^3^2 is 2^(3^2))."""
         base = self.atom()
         if base is None or self.peek() != "^":
             return base
@@ -189,6 +226,7 @@ class _Parser:
         return None if exponent is None else self.seen(_power(base, exponent))
 
     def atom(self):
+        """A number, an expression in parentheses, or sqrt of one."""
         token = self.take()
         if isinstance(token, float):
             return self.seen(token)  # a number with hundreds of digits is read as infinity
@@ -202,6 +240,7 @@ class _Parser:
         return None
 
     def _closing_paren(self, value):
+        """`value` once its closing parenthesis has been taken; None when it is missing."""
         if value is None or self.take() != ")":
             return None
         return value
@@ -212,6 +251,8 @@ class _Parser:
 # float operations the same behavior.
 
 def _divide(a, b):
+    """a / b as a float that never raises: x/0 is an infinity with the sign of both
+    sides, and 0/0 (or NaN/0) is NaN."""
     try:
         return a / b
     except ZeroDivisionError:
@@ -221,6 +262,7 @@ def _divide(a, b):
 
 
 def _sqrt(value):
+    """The square root; NaN for a negative number, where Python would raise."""
     try:
         return math.sqrt(value)
     except ValueError:
@@ -228,6 +270,9 @@ def _sqrt(value):
 
 
 def _power(base, exponent):
+    """base ** exponent as a float that never raises: NaN for a negative base with a
+    fractional power, and an infinity (negative for a negative base and an odd power) for
+    zero to a negative power or a result too large to hold."""
     try:
         return math.pow(base, exponent)
     except (ValueError, OverflowError):
@@ -295,6 +340,7 @@ def _close(x, y):
 
 
 def _exact_whole(value):
+    """True for a whole number small enough (below 2^53) for a float to hold exactly."""
     return abs(value) < _EXACT_WHOLE_LIMIT and value == math.floor(value)
 
 
@@ -374,6 +420,7 @@ def compare(answer, accepted, tolerance=None):
     answer = "" if answer is None else str(answer)
     if not answer.strip():
         return "incorrect"
+    # Read here and not in a helper: see the module docstring on the call stack.
     value = numeric_value(answer)
     accepted_values = [numeric_value(item) for item in accepted]
     relative = usable_tolerance(tolerance)
@@ -381,24 +428,45 @@ def compare(answer, accepted, tolerance=None):
     for_the_tutor = False  # a match the key cannot be trusted to decide
     for item, item_value in zip(accepted, accepted_values):
         if value is not None and item_value is not None:
-            if relative:
-                if value == item_value or within_tolerance(value, item_value, tolerance):
-                    return "correct"
-            elif item_value == 0 and value != 0:
-                # Within MATH_TOLERANCE of a key of 0 is float residue or a wrong small
-                # number (an electron's charge for a net force of 0); only a person can tell.
-                for_the_tutor = for_the_tutor or _close(value, item_value)
-            elif _close(value, item_value):
-                return "correct"
-        elif text and text == _text_form(item):
+            match = _number_match(value, item_value, relative, tolerance)
+        else:
+            match = _text_match(answer, text, item)
+        if match == "correct":
             return "correct"
-        elif normalize(answer) == normalize(item):
-            for_the_tutor = True
+        for_the_tutor = for_the_tutor or match == "uncertain"
     if for_the_tutor:
         return "uncertain"
     if value is not None and any(v is not None for v in accepted_values):
         return "incorrect"
     return "uncertain"
+
+
+def _number_match(value, accepted_value, relative, tolerance):
+    """How a numeric answer stands against one numeric accepted answer: "correct",
+    "uncertain" (for the tutor) or None (no match).
+
+    `relative` says whether the question carries a usable `tolerance`. With one, the
+    answer is right when it is the accepted number or within the tolerance of it."""
+    if relative:
+        if value == accepted_value or within_tolerance(value, accepted_value, tolerance):
+            return "correct"
+        return None
+    if accepted_value == 0 and value != 0:
+        # Within MATH_TOLERANCE of a key of 0 is float residue or a wrong small
+        # number (an electron's charge for a net force of 0); only a person can tell.
+        return "uncertain" if _close(value, accepted_value) else None
+    return "correct" if _close(value, accepted_value) else None
+
+
+def _text_match(answer, text, item):
+    """How an answer stands against one accepted answer when either is not a number:
+    "correct" when the texts match as written (`text` is the answer's `_text_form`),
+    "uncertain" when they match only with the letter case ignored, else None."""
+    if text and text == _text_form(item):
+        return "correct"
+    if normalize(answer) == normalize(item):
+        return "uncertain"
+    return None
 
 
 def within_tolerance(value, accepted, tolerance):
