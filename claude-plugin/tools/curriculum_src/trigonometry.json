@@ -62,7 +62,7 @@
           ],
           "error_patterns": [
             "adds_360_instead_of_subtracting_to_find_coterminal_in_range",
-            "computes_reference_angle_by_subtracting_from_360_instead_of_180",
+            "subtracts_a_second_quadrant_angle_from_360_instead_of_180_for_its_reference_angle",
             "confuses_reference_angle_with_coterminal_angle",
             "places_terminal_side_in_wrong_quadrant_for_negative_angles"
           ],

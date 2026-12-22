@@ -501,7 +501,7 @@
             "forgets_to_subtract_all_previous_projections_in_gram_schmidt",
             "skips_normalization_step_producing_orthogonal_but_not_orthonormal_basis",
             "computes_coordinates_by_dot_products_in_a_basis_that_is_not_orthogonal",
-            "divides_by_inner_product_instead_of_squared_norm_in_projection"
+            "divides_by_the_norm_instead_of_the_squared_norm_in_projection"
           ],
           "difficulty_tier": 2
         },

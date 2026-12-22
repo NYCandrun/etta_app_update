@@ -845,6 +845,15 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertNotIn(label, patterns, cid)
             self.assertIn(now[cid], patterns, cid)
             self.assertGreaterEqual(len(patterns), 4, cid)
+        # Found by reading the labels of the same shapes ("instead of", "before", "only") once
+        # more: in a projection the squared norm is an inner product, so "divides by the inner
+        # product" was the right method; and in the fourth quadrant the reference angle is
+        # found by subtracting from 360.
+        self.assert_reworded([
+            ("linalg_020", "divides_by_inner_product_instead_of_squared_norm_in_projection",
+             "divides_by_the_norm_instead_of_the_squared_norm_in_projection"),
+            ("trig_003", "computes_reference_angle_by_subtracting_from_360_instead_of_180",
+             "subtracts_a_second_quadrant_angle_from_360_instead_of_180_for_its_reference_angle")])
 
     def test_a_named_mistake_names_what_the_learner_did(self):
         # C116: these said only that the learner "makes errors" in a step, or did it
