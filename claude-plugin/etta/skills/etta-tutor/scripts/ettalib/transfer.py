@@ -36,10 +36,9 @@ export_bundle(home, state, now)    the `export` command: exports/etta-export-<lo
 export_zip(home, out_path)         an export of this folder written to out_path; the sync
                                    commands use it for the copies made before a link (the copy
                                    before a join with verbatim=True)
-import_bundle(home, path, apply)   the `import` command. A zip is recognized by its first
-                                   bytes. A JSON export (versions 2 and 3, written before the
-                                   zip) is still read, and held to the same rules for the
-                                   fresh home. A dry run unless `apply`.
+import_bundle(home, path, apply)   the `import` command: import_zip for a file that starts as
+                                   a zip does; any other file is refused (E_BAD_IMPORT). A dry
+                                   run unless `apply`.
 import_zip(home, zip_path)         an export zip brought into a fresh home
 check_zip(zip_path)                reads and checks the whole of an export zip; writes nothing
 unpack_zip(zip_path, folder)       an export zip's files written into any folder as they are,
@@ -76,9 +75,8 @@ history, so such a folder opens with the whole exported state or does not open a
 
 What a reviewer should hold this module to:
 
-  - It writes through store alone (write_raw, remove_raw, write_text, save_quiz_record,
-    write_archive, clear_pending, begin_import, end_import, commit). It never opens a file
-    of the home for writing itself.
+  - It writes through store alone (write_raw, remove_raw, begin_import, end_import,
+    commit). It never opens a file of the home for writing itself.
   - An export is one write. Everything before it happens in memory: choose the files
     (_choose), hash them (_hash_file), build the zip (_zip_bytes), check it as an import
     would (_check_before_writing). Only then is the zip written (_write_export). A refused
@@ -91,9 +89,8 @@ What a reviewer should hold this module to:
   - An export and an import agree on what a good export is because they run the same check:
     _check, reached from check_zip for a file and from _check_before_writing for the bytes
     just built. There is no second validator.
-  - An import checks everything before it writes any of the export's files (for a zip:
-    check_zip, then _why_blocked, _in_the_way and _would_overwrite; for a JSON export:
-    _read_bundle, then _why_blocked and _would_overwrite), and a dry run stops there.
+  - An import checks everything before it writes any of the export's files (check_zip,
+    then _why_blocked, _in_the_way and _would_overwrite), and a dry run stops there.
   - Reading the home goes through store.load, in an export and in a dry run too. A load
     writes one thing only, a marker that went missing, so that is the one file a dry run
     can write, and the one file an export can write besides its zip. The one home that is
@@ -106,25 +103,20 @@ What a reviewer should hold this module to:
     marker last; one commit of the "import" event; the removal of the mark. A failure
     before the mark leaves the fresh record whole. From the mark on, a failure or a killed
     process leaves a folder no command loads until the import is run again there.
-  - An applied import of a JSON export writes its records first (_write_records), then
-    discards the fresh home's quiz in progress, and then saves the state in one commit.
   - A zip's files are checked against the listed SHA-256 twice: when the zip is checked,
     and again as each file is written (_write_member), so a zip that changes in between is
     caught.
-  - Every path read from an export is data. It is checked before it is used (_unsafe for a
-    zip, _is_carried_file for a JSON export) and written only through store, which refuses
-    a path that leaves the home.
+  - Every path read from an export is data. It is checked before it is used (_unsafe) and
+    written only through store, which refuses a path that leaves the home.
 
 Best read in this order: export_zip and the helpers after it (down to _write_export); then
 check_zip and _check with the checks they call; then import_zip, _why_zip_blocked,
 _replace_record and _write_member; then _export_say and describe_key, which only choose
-words; last import_bundle and the section for the JSON exports of versions 2 and 3, which
-are read but no longer written.
+words.
 """
 
 import calendar
 import collections
-import copy
 import hashlib
 import io
 import json
@@ -145,17 +137,7 @@ EXPORT_NAME = "etta-export-%s.zip"         # %s: the learner's local date
 # the same day already has EXPORT_NAME: the complete one is never written over.
 INCOMPLETE_NAME = "etta-export-%s-incomplete.zip"
 MANIFEST_NAME = "etta-export.json"         # the export zip's first member: its list of contents
-# The newest export written as one JSON file: 1 was the desktop app's own export, 2 carried
-# the state alone, 3 added the records. From version 4 (constants.EXPORT_VERSION) it is a zip.
-JSON_EXPORT_VERSION = 3
 READ_CHUNK_BYTES = 1024 * 1024             # how much of a file is read at a time while hashing it
-
-# Reading the JSON exports of versions 2 and 3 (exactly as before the zip):
-BUNDLE_FILE_MAX_BYTES = 512 * 1024         # one note, report, record or chart larger than this is not written
-READ_MAX_BYTES = 64 * 1024 * 1024          # a JSON file to import may be at most this large
-HISTORY_EVENTS_MAX = 10000                 # history summary events taken from a JSON export
-# What a JSON export's history summary keeps of each concept row: enough to redraw progress over time.
-COMPACT_ROW_FIELDS = ("mastery", "attempts", "seeded", "last_attempt", "completed_on")
 UNKNOWN_IDS_SHOWN = 20
 # The dry run of a zip's import names the files of no kind Etta keeps: at most this many, each
 # name cut to this many characters.
@@ -168,15 +150,8 @@ _UNKNOWN_NOTE = ("Rows for concepts this version of the curriculum does not have
                  "version of the skill will use them.")
 IMPORTS_KEPT = 20           # state["imports"]: one entry per applied import, newest last
 
-# Top-level parts of an exported state that belong to the home it is imported into.
-_HOME_OWN = ("schema_version", "skill_version", "curriculum", "created_at", "updated_at", "seq", "folder",
-             "checksum")
-
 _QUIZ_ID = partkeys.QUIZ_ID
 _PLACEMENT_QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-placement(-\d+)?$")
-_SAFE = r"[A-Za-z0-9_.-]+"
-_CARRIED_FILE = re.compile(r"^(lessons/(%s/)*%s\.md|quizzes/\d{4}-\d{2}/q-[A-Za-z0-9_-]+\.md"
-                           r"|projects/%s/feedback-%s\.md|charts/%s\.svg)$" % (_SAFE, _SAFE, _SAFE, _SAFE, _SAFE))
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _WHOLE_NUMBER = re.compile(r"-?[0-9]+")
 _ZIP_START = b"PK"                         # every zip file starts with these two bytes
@@ -192,7 +167,10 @@ ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, 
 
 # The files that make up the record itself, as opposed to the learner's files: these five by
 # name (compared in lower case, as partkeys compares them), and the history's day files. Any
-# other file under pending/ or archive/ is one of the learner's own.
+# other file under pending/ or archive/ is one of the learner's own. (Nothing writes
+# archive/history.jsonl since 1.15: the import of the one-file export did. The name stays
+# here, as archive/ stays the engine's in store and partkeys, so that such a file found in a
+# folder or an export is still handled as the engine's.)
 _RECORD_FILES = (C.MARKER_FILE, store.STATE_FILE, store.BAK_FILE, store.PENDING_FILE, store.ARCHIVE_FILE)
 _BACKUP_NAME = re.compile(r"state-\d{4}-\d{2}-\d{2}\.json")
 # The order the record's files are written in on import. state.json goes first, then its
@@ -242,8 +220,7 @@ _DATED_WHAT = {"log": "the history", "quiz": "the quiz records", "report": "the 
 def export_bundle(home, state, now):
     """The `export` command: write exports/etta-export-<the learner's local date>.zip.
 
-    Returns export_zip's reply. (The name is kept from the JSON exports, so the command line
-    calls it as before.) An export that is not complete does not replace a complete one made
+    Returns export_zip's reply. An export that is not complete does not replace a complete one made
     earlier the same day: it is written beside it as exports/etta-export-<date>-incomplete.zip,
     and the reply names the complete one under "kept_complete".
     """
@@ -544,22 +521,6 @@ def _against_complete(item):
     return item.get("reason") not in _ALWAYS_LEFT_OUT
 
 
-def _missing_own_events(home, state):
-    """How many of this home's changes (seq 0 to the state's seq) have no line in its history."""
-    return _own_history(home, state)[0]
-
-
-def _own_history(home, state):
-    """(how many of this home's changes, seq 0 to the state's seq, have no line in its
-    history: store.check_history's "missing"; the ids of the quizzes its history shows were
-    recorded: _recorded_quizzes).
-
-    The count starts at the record's first event. It is not the rebuild's count, which leaves
-    out everything before the last whole-state event: an export that lacks early history is
-    not the whole record, however well what is left can rebuild the state."""
-    return store.check_history(home, _last_seq(state))["missing"], _recorded_quizzes(home)
-
-
 def _recorded_quizzes(home):
     """The ids of the quizzes this home's history shows were recorded.
 
@@ -847,7 +808,7 @@ def describe_key(key):
         return "the files of project %s" % key[len(partkeys.PROJECT_PREFIX):]
     return {partkeys.CORE: "the core of the record", partkeys.CHARTS: "the charts",
             partkeys.VIEWS: "the dashboard and progress page",
-            partkeys.ARCHIVE: "the history brought in by an earlier import",
+            partkeys.ARCHIVE: "the files kept in the archive folder",
             partkeys.OTHER: "the other files in the Etta folder",
             partkeys.LOOSE: "files another device saved on their own"}.get(key, "the part %s" % key)
 
@@ -857,105 +818,12 @@ def describe_key(key):
 def import_bundle(home, path, apply=False, now=None, cur=None):
     """The `import` command: restore an export file into this home. A dry run unless `apply` is true.
 
-    A zip (recognized by its first bytes) goes to import_zip. A JSON export (versions 2 and 3)
-    is restored under the same rules: applying needs a fresh home (nothing learned there yet:
-    onboarding not done, no concept rows, no XP, no projects) that holds no file of its own
-    differing from what the export would write at the same path (a quiz record included),
-    otherwise E_HOME_NOT_EMPTY. Concept rows the curriculum does not know are kept (a newer
-    skill may know them) and listed. The records that came with the bundle (quiz records and
-    reports, lesson notes, project feedback, charts) are written to their usual places, and the
-    history summary to archive/history.jsonl. A quiz in progress in the fresh home is discarded,
-    as import_zip discards it: the dry run names it under "would_discard_quiz", and the applied
-    report under "discarded_quiz".
+    An export is a zip, and is recognized by its first bytes, whatever its name: it goes to
+    import_zip. Any other file is refused with E_BAD_IMPORT before the home is read, and
+    nothing is written: this version reads no export that is not a zip.
     """
-    if _looks_like_zip(path):
-        return import_zip(home, path, apply=apply, now=now, cur=cur)
-    from . import curriculum   # only needed here; keeps export usable on its own
-
-    now = now or clock.now()
-    cur = cur or curriculum.default()
-    # Read and check the export, and say what applying it would do. None of it is written yet.
-    bundle = _read_bundle(path)
-    incoming = bundle["state"]
-    state = store.load(home)
-
-    kept_rows, unknown = _rows_and_unknown(incoming, cur)
-    malformed = sorted(cid for cid in _as_dict(incoming.get("concepts")) if cid not in kept_rows)
-    # What the import would take is held to the record's shape, as a zip's state is. (A row
-    # that is no row at all is left out and counted, as this reader always did.)
-    _refuse_wrong_kinds(path, dict(incoming, concepts=kept_rows))
-    records, rejected = _bundle_records(bundle)
-
-    blocked = _why_blocked(home, state) or _would_overwrite(home, _bundle_files(records))
-    quiz = None if blocked else _quiz_in_progress(home)
-    report = _bundle_dry_report(bundle, kept_rows, unknown, records, len(malformed) + rejected, blocked)
-    if quiz and not apply:
-        report["would_discard_quiz"] = _would_discard(quiz)
-    if not apply:
-        return report               # the dry run ends here
-    if blocked:
-        raise EttaError("E_HOME_NOT_EMPTY", blocked[0], blocked[1])
-
-    # Applying, in three steps. First the records: if writing them fails, the home is still
-    # fresh and the import can simply be repeated.
-    dirty = _write_records(home, records)
-    # Then the fresh home's own quiz in progress goes, before the record it belonged to is
-    # replaced: answers given to it must never be recorded into the imported record. The save
-    # below reports the file under "removed".
-    if quiz:
-        store.clear_pending(home, state)
-
-    # Then the state, in one save (store.commit): from that save on the home is no longer fresh.
-    _take_exported_state(state, incoming, kept_rows)
-    _forget_last_event(state)
-    today = clock.today(state.get("settings"), now)
-    _note_import(state, EXPORT_KIND, today, path, len(kept_rows), 0)
-
-    payload = {"source": EXPORT_KIND, "file": os.path.basename(str(path)),
-               "exported_at": bundle.get("exported_at"), "concepts": len(kept_rows),
-               "unknown_concepts": len(unknown), "records": report["records"]}
-    saved = store.commit(home, state, "import", payload, now)
-    report.update({"applied": True, "imported": report.pop("would_import"),
-                   "seq": saved["seq"], "dirty": dirty + [p for p in saved["dirty"] if p not in dirty],
-                   "removed": saved["removed"]})
-    report.pop("can_apply")
-    if quiz:
-        report["discarded_quiz"] = quiz
-    return report
-
-
-def _bundle_files(records):
-    """[(relative path, SHA-256)] of every file an applied import of a JSON export's records
-    would write where the fresh home may hold a file of its own: the bundle's text files, and
-    its quiz records as store.save_quiz_record writes them. For _would_overwrite."""
-    files = [(rel, hashlib.sha256(text.encode("utf-8")).hexdigest()) for rel, text in records["files"].items()]
-    files.extend((store.quiz_record_path(record["quiz_id"]),
-                  hashlib.sha256(store.quiz_record_bytes(record)).hexdigest()) for record in records["quizzes"])
-    return files
-
-
-def _bundle_dry_report(bundle, kept_rows, unknown, records, damaged, blocked):
-    """What a dry run of a JSON export's import reports: what would be imported, whether it can
-    be applied to this home, and why not when it cannot. `damaged` counts the entries of the
-    export that are not usable; `blocked` is (message, fix) or None."""
-    report = {
-        "applied": False,
-        "can_apply": blocked is None,
-        "exported_at": bundle.get("exported_at"),
-        "would_import": _bundle_counts(bundle["state"], kept_rows),
-        "records": _record_counts(records),
-        "unknown_ids": unknown[:UNKNOWN_IDS_SHOWN],
-        "unknown_count": len(unknown),
-    }
-    if unknown:
-        report["unknown_note"] = _UNKNOWN_NOTE
-    if damaged:
-        report["damaged_entries"] = damaged
-    if bundle.get("left_out"):
-        report["left_out_at_export"] = bundle["left_out"]
-    if blocked:
-        report["blocked"] = blocked[0]
-    return report
+    _refuse_unless_zip(path)
+    return import_zip(home, path, apply=apply, now=now, cur=cur)
 
 
 def _rows_and_unknown(record, cur):
@@ -966,27 +834,6 @@ def _rows_and_unknown(record, cur):
     kept_rows = {cid: row for cid, row in rows.items() if isinstance(row, dict)}
     unknown = sorted(cid for cid in kept_rows if not cur.has(cid))
     return kept_rows, unknown
-
-
-def _take_exported_state(state, incoming, kept_rows):
-    """Bring a JSON export's state (`incoming`) into the fresh home's `state`, section by
-    section; `state` is changed in place and nothing is written. The sections that belong to
-    the home itself (_HOME_OWN) and any working key (one that starts with "_") are not taken;
-    the concept rows are replaced by `kept_rows`; the learner's own start date is kept."""
-    for section, value in incoming.items():
-        if section.startswith("_") or section in _HOME_OWN:
-            continue
-        if section == "concepts":
-            state["concepts"] = copy.deepcopy(kept_rows)
-        elif isinstance(value, dict) and isinstance(state.get(section), dict):
-            # Keys this version knows keep their defaults when the export lacks them.
-            merged = dict(state[section])
-            merged.update(copy.deepcopy(value))
-            state[section] = merged
-        else:
-            state[section] = copy.deepcopy(value)
-    if clock.parse_iso(incoming.get("created_at")) is not None:
-        state["created_at"] = incoming["created_at"]   # the learner's history started then, not today
 
 
 def import_zip(home, zip_path, apply=True, now=None, cur=None):
@@ -1337,14 +1184,17 @@ def _check_hashes(path, archive, entries, members):
     return snapshots
 
 
-def _looks_like_zip(path):
-    """Whether the file at `path` starts as a zip file does. Unreadable files are left to the
-    JSON reader, which says what is wrong with them."""
+def _refuse_unless_zip(path):
+    """E_BAD_IMPORT unless the file at `path` starts as a zip file does. A file that cannot be
+    read is refused here too, with the reason."""
     try:
         with open(path, "rb") as handle:
-            return handle.read(len(_ZIP_START)) == _ZIP_START
-    except (OSError, TypeError, ValueError):
-        return False
+            start = handle.read(len(_ZIP_START))
+    except (OSError, TypeError, ValueError) as exc:
+        raise EttaError("E_BAD_IMPORT", "Cannot read %s: %s" % (path, exc), _fix_another_file())
+    if start != _ZIP_START:
+        raise EttaError("E_BAD_IMPORT", "%s is not an Etta export: an export is the zip file that Etta's "
+                        "`export` command writes." % path, _fix_another_file())
 
 
 class _open_zip(object):
@@ -1494,25 +1344,24 @@ def _zip_state(path, manifest, snapshots):
     listed = _as_dict(manifest.get("learner")).get("created_at")
     if isinstance(listed, str) and listed != state.get("created_at"):
         raise _damaged(path, "its learner state is not the learner its list of contents names")
-    _refuse_wrong_kinds(path, state, breaking=True)
+    _refuse_wrong_kinds(path, state)
     return state
 
 
 WRONG_KINDS_NAMED = 3       # of the wrong values an export's state holds, in the refusal
 
 
-def _refuse_wrong_kinds(path, state, breaking=False):
-    """E_BAD_IMPORT when the learner state of the export at `path` holds the wrong kind of
-    value in a field the record's shape declares (store.wrong_kinds): text where a number
-    belongs, say. Such a state passes every hash and checksum and would become a record that
-    does not open, or stop the import part-way; so it is refused with the rest, before
-    anything is written. A field the engine does not know is no reason to refuse.
+def _refuse_wrong_kinds(path, state):
+    """E_BAD_IMPORT when the learner state of the export at `path` holds, in a field the
+    record's shape declares, the wrong kind of value of the sort that stops commands
+    (store.wrong_kinds with `breaking`): text where a number belongs, say. Such a state passes
+    every hash and checksum and would become a record that does not open, or stop the import
+    part-way; so it is refused with the rest, before anything is written. A field the engine
+    does not know is no reason to refuse.
 
-    A zip is held to the wrong values that stop commands only (`breaking`): it is copied
-    into the new folder file for file, an export may be the learner's only copy of the
-    record, and `doctor` reports the rest in the new folder. The JSON reader saves the state
-    it takes as a change of its own, and a save takes no wrong value at all."""
-    found = store.wrong_kinds(state, breaking=breaking)
+    The other wrong values are let through: the export is copied into the new folder file for
+    file, it may be the learner's only copy of the record, and `doctor` reports them there."""
+    found = store.wrong_kinds(state, breaking=True)
     if not found:
         return
     more = len(found) - WRONG_KINDS_NAMED
@@ -1776,8 +1625,7 @@ def older_export(what, version):
 def _not_an_export(path):
     """The E_BAD_IMPORT error for a file that is not an Etta export at all."""
     return EttaError("E_BAD_IMPORT", "%s is not an Etta export." % path,
-                     "Use a file written by Etta's `export` command: exports/etta-export-<date>.zip, or a .json "
-                     "export from an earlier version of Etta.")
+                     "Use a file written by Etta's `export` command: exports/etta-export-<date>.zip.")
 
 
 def _damaged(path, detail):
@@ -1823,19 +1671,6 @@ def _counted_as(rel):
             partkeys.ARCHIVE: "archive_files"}.get(key, "other_files")
 
 
-# --- the JSON exports of versions 2 and 3 --------------------------------------------------------
-
-def _record_counts(records):
-    """How many records of each kind a JSON export's bundle holds, for the import's report."""
-    files = records.get("files") or {}
-    return {"quizzes": len(records.get("quizzes") or []),
-            "reports": sum(1 for rel in files if rel.startswith("quizzes/")),
-            "lesson_notes": sum(1 for rel in files if rel.startswith("lessons/")),
-            "project_feedback": sum(1 for rel in files if rel.startswith("projects/")),
-            "charts": sum(1 for rel in files if rel.startswith("charts/")),
-            "history_events": len(records.get("history") or [])}
-
-
 def _is_fresh(state):
     """Nothing has been learned in this home yet, so restoring an export loses nothing."""
     return (not _as_dict(state.get("onboarding")).get("complete")
@@ -1843,120 +1678,6 @@ def _is_fresh(state):
             and not int(_as_dict(state.get("xp")).get("total") or 0)
             and not _as_dict(state.get("projects"))
             and not state.get("badges") and not state.get("milestones"))
-
-
-def _read_bundle(path):
-    """A JSON export (version 2 or 3) read from `path` and checked: it is an Etta export, not
-    from a newer version (E_NEWER_SCHEMA), its learner state is not in a data format older
-    than this version reads (E_OLDER_SCHEMA), it holds a learner state, and its state and
-    records match their checksums where it records them (E_BAD_IMPORT otherwise)."""
-    fix = ("Use a file written by Etta's `export` command: exports/etta-export-<date>.zip, or a .json export "
-           "from an earlier version of Etta.")
-    bundle = _read_json_file(path, fix)
-    if not isinstance(bundle, dict) or bundle.get("kind") != EXPORT_KIND or bundle.get("app") != "Etta":
-        raise EttaError("E_BAD_IMPORT", "%s is not an Etta export." % path, fix)
-    version = bundle.get("export_version")
-    state = bundle.get("state")
-    newer_data = isinstance(state, dict) and isinstance(state.get("schema_version"), int) \
-        and state["schema_version"] > C.SCHEMA_VERSION
-    if (isinstance(version, int) and version > JSON_EXPORT_VERSION) or newer_data:
-        raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of Etta." % path,
-                        "Update the Etta tutor skill, then import again. Nothing was changed.")
-    if store.older_schema(state):
-        raise _older_export(path, state)
-    if not isinstance(state, dict) or not isinstance(state.get("concepts"), dict):
-        raise EttaError("E_BAD_IMPORT", "%s holds no learner state." % path, fix)
-    damaged = EttaError("E_BAD_IMPORT",
-                        "%s has been changed or damaged since it was exported (its checksum does not match)." % path,
-                        "Use another export file, or the Etta folder's own backups. Nothing was changed.")
-    expected = bundle.get("state_checksum")
-    if expected is not None and expected != store.checksum(state):
-        raise damaged
-    records = bundle.get("records")
-    if records is not None:
-        if not isinstance(records, dict):
-            raise damaged
-        expected = bundle.get("records_checksum")
-        if expected is not None and expected != _digest(records):
-            raise damaged
-    return bundle
-
-
-def _bundle_records(bundle):
-    """The bundle's records that are safe to write: ({"quizzes","files","history"}, entries rejected)."""
-    records = _as_dict(bundle.get("records"))
-    rejected = 0
-    quizzes = []
-    for record in records.get("quizzes") or []:
-        if isinstance(record, dict) and _QUIZ_ID.match(str(record.get("quiz_id"))):
-            quizzes.append(record)
-        else:
-            rejected += 1
-    files = {}
-    for rel, text in sorted(_as_dict(records.get("files")).items()):
-        if _is_carried_file(rel) and isinstance(text, str) and len(text) <= BUNDLE_FILE_MAX_BYTES:
-            files[rel] = text
-        else:
-            rejected += 1
-    history = []
-    for event in (records.get("history") or [])[-HISTORY_EVENTS_MAX:]:
-        cleaned = _clean_summary_event(event)
-        if cleaned is None:
-            rejected += 1
-        else:
-            history.append(cleaned)
-    history.sort(key=lambda event: event["seq"])
-    return {"quizzes": quizzes, "files": files, "history": history}, rejected
-
-
-def _is_carried_file(rel):
-    """True for a relative path a JSON export may carry: a lesson note, quiz report, project
-    feedback or chart, with no hidden, "." or ".." part."""
-    return (isinstance(rel, str) and bool(_CARRIED_FILE.match(rel))
-            and not any(part.startswith(".") for part in rel.split("/")))
-
-
-def _compact_row(row):
-    """What a history summary keeps of one concept row (COMPACT_ROW_FIELDS, leaving out unset
-    and default values), or None for a row with nothing to keep."""
-    if not isinstance(row, dict):
-        return None
-    out = {}
-    for key in COMPACT_ROW_FIELDS:
-        value = row.get(key)
-        if value is None or value == store.ROW_DEFAULTS.get(key):
-            continue
-        out[key] = value
-    return out or None
-
-
-def _clean_summary_event(event):
-    """A history summary event as it may be written to archive/history.jsonl, or None."""
-    if not isinstance(event, dict) or type(event.get("seq")) is not int:
-        return None
-    if clock.parse_date(event.get("date")) is None:
-        return None
-    rows = _as_dict(event.get("patch")).get("concepts")
-    if not isinstance(rows, dict):
-        return None
-    cleaned = {"seq": event["seq"], "date": str(event["date"])[:10], "at": event.get("at"),
-               "type": str(event.get("type") or "event")[:40], "compact": True,
-               "patch": {"concepts": {str(cid): _compact_row(row) for cid, row in rows.items()}}}
-    if event.get("full"):
-        cleaned["full"] = True
-    return cleaned
-
-
-def _write_records(home, records):
-    """Write a bundle's records into the home. Returns the relative paths written."""
-    dirty = []
-    for record in records["quizzes"]:
-        dirty.extend(store.save_quiz_record(home, record))
-    for rel, text in sorted(records["files"].items()):
-        dirty.append(store.write_text(home, rel, text))
-    if records["history"]:
-        dirty.extend(store.write_archive(home, records["history"]))
-    return dirty
 
 
 def _bundle_counts(incoming, rows):
@@ -1974,27 +1695,6 @@ def _bundle_counts(incoming, rows):
         "study_days": len(_as_dict(_as_dict(incoming.get("activity")).get("seconds"))),
         "onboarding_complete": bool(onboarding.get("complete")),
     }
-
-
-# --- reading files ---------------------------------------------------------------------------
-
-def _read_json_file(path, fix):
-    """The JSON document in the file at `path`, or E_BAD_IMPORT (with `fix`) when it is too
-    large, cannot be read, is not JSON, or holds text that could not be saved again."""
-    try:
-        if os.path.getsize(path) > READ_MAX_BYTES:
-            raise EttaError("E_BAD_IMPORT", "%s is larger than this import reads (%d MB)."
-                            % (path, READ_MAX_BYTES // (1024 * 1024)), fix)
-        with open(path, "rb") as handle:
-            doc = json.loads(handle.read().decode("utf-8-sig"))
-        # Text that could not be saved again (half of a surrogate pair) means a damaged file.
-        json.dumps(doc, ensure_ascii=False).encode("utf-8")
-    except OSError as exc:
-        raise EttaError("E_BAD_IMPORT", "Cannot read %s: %s" % (path, exc), fix)
-    except (ValueError, RecursionError):
-        raise EttaError("E_BAD_IMPORT", "%s is not an Etta export file (a .zip or a .json file), or it is "
-                        "damaged." % path, fix)
-    return doc
 
 
 def _note_import(state, source, today, path, concepts, xp):
@@ -2032,16 +1732,6 @@ def _join_words(items):
 def _capital(text):
     """The text with its first letter made a capital."""
     return text[:1].upper() + text[1:]
-
-
-def _compact(value):
-    """The canonical JSON bytes of a value (sorted keys, no spaces), which _digest hashes."""
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
-def _digest(value):
-    """The SHA-256 a JSON export records for its records: of their canonical JSON."""
-    return hashlib.sha256(_compact(value)).hexdigest()
 
 
 def _as_dict(value):

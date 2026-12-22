@@ -694,6 +694,22 @@ class DeclaredShape(StoreCase):
             names = [field.name for field in table]
             self.assertEqual(len(names), len(set(names)), names)
 
+    def test_the_fields_a_mark_asks_for_and_a_value_lacks_are_named(self):
+        # C360: for the tables of files whose marked fields are always written.
+        inner = (shape.Field("why", shape.TEXT, "always"), shape.Field("note", shape.TEXT))
+        table = (shape.Field("plan", shape.TEXT, "always"), shape.Field("later", shape.TEXT),
+                 shape.Field("awaiting", inner, "always"), shape.Field("calls", shape.Many(inner), "always"),
+                 shape.Field("keyed", shape.Keyed(inner)))
+        whole = {"plan": "p1", "awaiting": None, "calls": [{"why": "a"}], "keyed": {"x": {"why": "b"}}}
+        self.assertEqual(shape.lacking(whole, table, "always"), [])
+        self.assertEqual(shape.lacking({"awaiting": {}, "calls": [{"why": "a"}, {}], "keyed": {"x": {"note": "n"}}},
+                                       table, "always"),
+                         ["plan", "awaiting.why", "calls[1].why", "keyed.x.why"])
+        self.assertEqual(shape.lacking(whole, table, "another mark"), [])
+        # A value of the wrong kind has no fields to look for: problems() is the one that says so.
+        self.assertEqual(shape.lacking({"plan": "p1", "awaiting": 3, "calls": "none"}, table, "always"), [])
+        self.assertEqual(shape.lacking("not a table", table, "always"), [])
+
     def test_a_wrong_kind_of_value_is_refused_before_anything_is_written(self):
         # As reproduced: these three were saved, checksummed and called healthy.
         self.init()
@@ -2048,7 +2064,7 @@ class IterEvents(StoreCase):
             first = next(walk)
             opened = read.call_count
         self.assertEqual(first["seq"], 0)
-        self.assertLessEqual(opened, 2, "the archive (absent) and the first day file")
+        self.assertEqual(opened, 1, "the first day file, and nothing else")     # C165: no archive is looked for
 
     def test_a_torn_last_line_and_a_repeated_line_are_skipped(self):
         newest = store._history_files(self.home)[-1]
@@ -2071,21 +2087,26 @@ class IterEvents(StoreCase):
     def test_nothing_to_read(self):
         self.assertEqual(list(store.iter_events(os.path.join(self.tmp, "nowhere"))), [])
 
-    def test_carried_history_comes_first_and_the_fresh_init_is_left_out(self):
+    def test_a_file_in_the_archive_folder_is_not_read_as_history(self):
+        # C165: until 1.15 the import of a one-file JSON export kept the history it brought
+        # in archive/history.jsonl, and iter_events read those events first and left out this
+        # folder's own "init". Nothing writes that file now, and one found there (written
+        # here by hand, as an earlier engine wrote it) is not read: the history is the
+        # folder's own, from its first event.
         carried = [{"seq": 1, "at": "2026-10-01T10:00:00Z", "date": "2026-10-01", "type": "quiz_record",
                     "compact": True, "patch": {"concepts": {"alg_001": {"attempts": 1, "mastery": 0.9}}}},
                    {"seq": 2, "at": "2026-11-01T10:00:00Z", "date": "2026-11-01", "type": "quiz_record",
                     "compact": True, "patch": {"concepts": {"alg_002": {"attempts": 1, "mastery": 0.8}}}}]
-        self.assertEqual(store.write_archive(self.home, carried), ["archive/history.jsonl"])
+        self.assertFalse(hasattr(store, "write_archive"))
+        os.makedirs(self.path("archive"))
+        with open(self.path("archive", "history.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write("".join(json.dumps(event) + "\n" for event in carried))
         events = list(store.iter_events(self.home))
-        self.assertEqual([(e.get("compact", False), e["seq"]) for e in events],
-                         [(True, 1), (True, 2), (False, 1), (False, 2), (False, 3), (False, 4)])
+        self.assertEqual([(e["type"], e["seq"]) for e in events],
+                         [("init", 0), ("test", 1), ("test", 2), ("test", 3), ("test", 4)])
         self.assertEqual([e["date"] for e in store.iter_events(self.home, since="2026-10-15")][:2],
-                         ["2026-11-01", "2026-12-20"])
-        self.assertEqual([e["seq"] for e in store.iter_events(self.home, since=3)], [4], "own events only")
-        # The archive is the engine's: no learner-file call may write over it, and load ignores it.
-        with self.assertRaises(EttaError):
-            store.write_text(self.home, "archive/history.jsonl", "x")
+                         ["2026-12-20", "2026-12-20"])
+        self.assertEqual([e["seq"] for e in store.iter_events(self.home, since=3)], [4])
         self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
 
 

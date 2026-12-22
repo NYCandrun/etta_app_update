@@ -6,6 +6,7 @@ assert properties only: no counts, no titles.
 """
 
 import copy
+import json
 import math
 import os
 import re
@@ -850,26 +851,35 @@ class ProgressSeriesTest(SmallCase):
             handle.write('{"seq": 99, "date": "2026-12-1')
         self.assertEqual(self.series()["completed"], [0, 2, 1, 1])
 
-    def test_history_brought_by_an_import_is_read(self):
-        """Compact events in archive/history.jsonl: summary rows only; a full event resets."""
-        self.finish_onboarding()
-        store.write_archive(self.home, [
-            {"seq": 1, "date": "2026-10-20", "type": "quiz_record", "compact": True,
-             "patch": {"concepts": {"alg_005": {"attempts": 1, "mastery": 0.95}}}},
-            {"seq": 2, "date": "2026-11-02", "type": "history_summary", "compact": True, "full": True,
-             "patch": {"concepts": {"alg_001": {"attempts": 1, "mastery": 0.9},
-                                    "alg_002": {"attempts": 2, "mastery": 0.82}}}},
-            {"seq": 3, "date": "2026-11-10", "type": "quiz_record", "compact": True,
-             "patch": {"concepts": {"alg_002": None, "alg_003": {"mastery": 0.81, "attempts": 1},
-                                    "alg_004": {"mastery": 0.4, "attempts": 1}}}},
-        ])
-        self.update_row("alg_003", attempts=1, mastery=0.81)
+    def test_a_history_file_in_the_archive_folder_is_not_read(self):
+        """C165: until 1.15 the import of a one-file JSON export left a summary of the history
+        it brought in archive/history.jsonl, and the series began with it. Nothing writes that
+        file now, and one found in a folder adds nothing: the series is the folder's own."""
+        self.three_weeks()
+        own = self.series()
+        os.makedirs(self.path("archive"))
+        with open(self.path("archive", "history.jsonl"), "w", encoding="utf-8") as handle:
+            for event in (
+                    {"seq": 1, "date": "2026-10-20", "type": "quiz_record", "compact": True,
+                     "patch": {"concepts": {"alg_005": {"attempts": 1, "mastery": 0.95}}}},
+                    {"seq": 2, "date": "2026-11-02", "type": "history_summary", "compact": True, "full": True,
+                     "patch": {"concepts": {"alg_001": {"attempts": 1, "mastery": 0.9},
+                                            "alg_002": {"attempts": 2, "mastery": 0.82}}}}):
+                handle.write(json.dumps(event) + "\n")
         out = self.series()
-        self.assertEqual(out["weeks"][:4], ["2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"])
-        self.assertEqual(out["weeks"][-1], "2026-12-14")
-        self.assertEqual(out["completed"][:4], [1, 1, 2, 2])
-        self.assertEqual([round(m, 4) for m in out["mastery"][:4]], [0.95, 0.95, 0.86, 0.7033])
-        self.assertEqual(out["completed"][-1], 1)                   # this week: the state
+        self.assertEqual(out["weeks"], ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"])
+        self.assertEqual(out, own)
+
+    def test_an_event_marked_full_carries_every_row(self):
+        """An event that carries every row (the import of an export whose history could not
+        rebuild its state writes one) gives the rows that the history before it lacks."""
+        self.finish_onboarding()
+        self.commit_on(-18, alg_003=dict(attempts=1, mastery=0.9), alg_005=dict(attempts=1, mastery=0.95))
+        os.remove(self.path("history", "2026-12", "%s.jsonl" % day(-18)))     # a hole in the history
+        self.state["_history_behind"] = True      # as transfer._commit_zip_import asks for a whole-state event
+        self.commit_on(-11, alg_004=dict(attempts=1, mastery=0.85))
+        self.assertIs(self.events()[-1].get("full"), True)
+        self.assertEqual(self.series()["completed"], [0, 0, 3, 3])
 
     def test_an_event_dated_after_today_counts_in_this_week(self):
         self.finish_onboarding()

@@ -94,7 +94,8 @@ EttaError with a fix.
 For the reviewer
 ----------------
 What this module owns: the order in which the pieces of the shared record run (the jobs and
-their stages), step.json's "data" (where a job is), and the words said at the end of a job.
+their stages), step.json's "data" (where a job is; JOB and STAGE list every field), and the
+words said at the end of a job.
 The work of each stage belongs to another module: syncsave (a save and its replies),
 syncload (the reads and applying them), replay and replayaside (setting a sitting aside and
 adding it back), syncjoin (a join).
@@ -128,12 +129,17 @@ Hold it to these:
   - A recorded change's save never takes the place of a job that still owes a replay
     (reply_field, _replay_owed): it answers {"then": "sync next"} instead.
   - One call cannot loop: it stops with an internal error after _MOST_TURNS stages.
+  - A job is made in one place (_new_job) and a stage in one (_new_stage), and a job holds
+    the fields JOB and STAGE name, no more and no fewer. A step.json whose job job_problem
+    does not pass is not gone on with, in whole or in part: the call begins the job that
+    fits it, as it does when there is none.
 
-The best order to read it in: the names and the table of jobs; next_step with _begin_for and
-_go_on (which job, which outcome); _Machine (run and print_step); the stages in the order a
-start job runs them, _stage_settle, _stage_replay, _stage_load, _stage_save with
-_save_result, _stage_cleanup and _stage_ready; then _start and _fresh (a sitting begun
-without a linked folder), reply_field, sitting_file, and the three functions for a join.
+The best order to read it in: the names, the table of jobs and the fields of a job (JOB);
+next_step with _begin_for and _go_on (which job, which outcome); _Machine (run and
+print_step); the stages in the order a start job runs them, _stage_settle, _stage_replay,
+_stage_load, _stage_save with _save_result, _stage_cleanup and _stage_ready; then _start and
+_fresh (a sitting begun without a linked folder), reply_field, sitting_file, and the three
+functions for a join.
 """
 
 import os
@@ -141,8 +147,8 @@ import shlex
 import shutil
 from datetime import timedelta
 
-from . import clock, partkeys, replay, replayaside, store, syncids, syncjoin, syncload, syncpack, syncsave
-from . import syncstate, syncsteps, transfer
+from . import clock, partkeys, replay, replayaside, shape, store, syncids, syncjoin, syncload, syncpack
+from . import syncsave, syncstate, syncsteps, transfer
 from . import constants as C
 from .errors import EttaError
 
@@ -162,6 +168,7 @@ STAGE_LOAD = "load"
 STAGE_SAVE = "save"
 STAGE_CLEANUP = "cleanup"
 STAGE_READY = "ready"
+STAGES = (STAGE_SETTLE, STAGE_REPLAY, STAGE_LOAD, STAGE_SAVE, STAGE_CLEANUP, STAGE_READY)
 
 _JOBS = {
     JOB_START: (STAGE_SETTLE, STAGE_REPLAY, STAGE_LOAD, STAGE_SAVE, STAGE_CLEANUP, STAGE_READY),
@@ -178,6 +185,69 @@ _ASKS_PRESENCE = (JOB_START, JOB_FRESH)
 WAITS_SAVED = syncstate.WAITS_SAVED     # the file a read saved
 WAITS_WROTE = syncstate.WAITS_WROTE     # the outcome of a write
 WAITS_NEXT = syncstate.WAITS_NEXT       # `sync next` again (after a wait or a say)
+WAITS = (WAITS_SAVED, WAITS_WROTE, WAITS_NEXT)
+
+# --- every field of the job in step.json ("data") --------------------------------------------------
+#
+# One line for each field, as shape.py declares the learner's record. job_problem holds the
+# job to these lines when step.json is read (_is_ctx), and _new_job and _new_stage when a job
+# or a stage is made, so a field is added here or the job that carries it is not taken up.
+# MADE marks what is there from the moment the job, the stage or the entry is made; a field
+# without the mark is added as the job goes. shape.VALUE: the field never holds nothing.
+
+MADE = "made"
+_PHASES = ("reading", "checked", "aside", "replace")    # of a load stage, in the order it goes through them
+
+_F, _V = shape.Field, shape.VALUE
+
+# One stage of a job: its name (STAGES) and its own progress.
+STAGE = (
+    _F("name", shape.TEXT, _V, MADE),
+    _F("begun", shape.FLAG, _V),            # settle, save: the stage's first turn was taken
+    _F("waits", shape.TEXT, _V),            # what the step it printed waits for (WAITS)
+    _F("closing", shape.FLAG, _V),          # save: this save marks the sitting closed
+    _F("after", shape.TEXT, _V),            # save: "wait" once a wait step was printed for a refused write
+    _F("then_turns", shape.WHOLE, _V),      # save: planned again after an earlier save was settled (once)
+    _F("phase", shape.TEXT, _V),            # load: how far it is (_PHASES)
+    _F("point", shape.WHOLE, _V),           # load: the event the sitting is set aside from
+    _F("aside", shape.TEXT, _V),            # load: the folder the sitting is set aside in
+    _F("reloads", shape.WHOLE, _V),         # load: how often the record was read again
+    _F("asked", shape.FLAG, _V),            # ready: the presence question was asked
+)
+
+JOB = (
+    _F("job", shape.TEXT, _V, MADE),                    # which job (_JOBS)
+    _F("stages", shape.Many(STAGE), _V, MADE),          # the stages still to run, the current one first
+    _F("says", shape.Many(shape.TEXT), _V, MADE),       # words for the learner not said yet
+    _F("replay_says", shape.Many((                      # what each replay found to say, until a save settles how
+        _F("say", shape.TEXT, MADE),
+        _F("on_top", shape.FLAG, _V, MADE))), _V, MADE),
+    _F("replayed", shape.Many(shape.TEXT), _V, MADE),   # set-aside sittings replayed and not yet cleaned up
+    _F("ours", shape.Many(shape.TEXT), _V, MADE),       # those this folder set aside itself, for a newer record
+    _F("presence", (                                    # the other device to ask about (section 7.3), or nothing
+        _F("device", shape.TEXT, MADE),
+        _F("label", shape.TEXT, MADE),
+        _F("last_save", shape.TEXT, _V, MADE)), MADE),
+    _F("moved", shape.FLAG, _V, MADE),                  # another device saved first during this job
+    _F("saved_ok", shape.FLAG, _V, MADE),               # the record holds everything this folder does
+    _F("cannot", (                                      # the save that could not be made, or nothing
+        _F("kind", shape.TEXT, MADE),
+        _F("reason", shape.TEXT, MADE),
+        _F("file", shape.TEXT, _V),                     # the sitting file written for it
+        _F("sitting_file_error", shape.ANYTHING, _V)), MADE),    # or why none could be written
+    _F("finished", shape.FLAG, _V, MADE),               # "ready" was printed
+    _F("fresh", (                                       # a fresh working copy, or a join: the record to load
+        _F("slug", shape.TEXT, _V, MADE),
+        _F("rec", shape.TEXT, _V, MADE),
+        _F("created_at", shape.TEXT, _V, MADE),
+        _F("name", shape.TEXT, MADE),
+        _F("label", shape.TEXT, _V, MADE)), _V),
+    _F("check_record", shape.FLAG, _V),                 # a save of several calls landed: "ready" asks for `sync verify`
+    _F("blocked", shape.TEXT, _V),                      # the command "ready" asks for in place of a load
+    _F("join", (                                        # a join's whole load is ready: the head it read
+        _F("head", shape.ANYTHING, MADE),
+        _F("version", shape.WHOLE, MADE)), _V),
+)
 
 # The outcome a call of `sync next` brings (one of these, or none).
 EVENT_NEXT = "next"
@@ -366,10 +436,72 @@ def _no_read_waiting():
 
 
 def _is_ctx(ctx):
-    """Whether the "data" of step.json is a job this module wrote: a job it knows, with a list of
-    named stages."""
-    return isinstance(ctx, dict) and ctx.get("job") in _JOBS and isinstance(ctx.get("stages"), list) \
-        and all(isinstance(stage, dict) and isinstance(stage.get("name"), str) for stage in ctx["stages"])
+    """Whether the "data" of step.json is a job this module wrote (job_problem finds nothing wrong
+    with it)."""
+    return job_problem(ctx) is None
+
+
+def job_problem(ctx):
+    """What keeps `ctx` from being a job as this module keeps one in step.json, in a few words;
+    None when it is one. It must have every field JOB marks MADE and no field JOB does not
+    name, each of the kind its line gives; its job is one of _JOBS, every stage is one of
+    STAGES, and what a stage waits for and the phase of a load are ones this module knows.
+
+    step.json is written and read by the same engine on the same device, so anything else in
+    it is damage or another program's work. A job that is not taken up is not gone on with:
+    the call begins the job that fits it (next_step), which settles a save left in flight."""
+    if not isinstance(ctx, dict):
+        return "it is not a JSON object"
+    lacking = shape.lacking(ctx, JOB, MADE)
+    if lacking:
+        return "it has no %s" % lacking[0]
+    unnamed = shape.undeclared(ctx, JOB)
+    if unnamed:
+        return "it has a field no job has, %s" % unnamed[0]
+    wrong = shape.problems(ctx, JOB)
+    if wrong:
+        return wrong[0]
+    if ctx["job"] not in _JOBS:
+        return "its job is not one of %s" % ", ".join(sorted(_JOBS))
+    for stage in ctx["stages"]:
+        if stage["name"] not in STAGES:
+            return "a stage is not one of %s" % ", ".join(STAGES)
+        if stage.get("waits", WAITS_NEXT) not in WAITS:
+            return "a stage waits for something that is not one of %s" % ", ".join(WAITS)
+        if stage.get("phase", _PHASES[0]) not in _PHASES:
+            return "the phase of a load is not one of %s" % ", ".join(_PHASES)
+    return None
+
+
+def _new_job(job, old, fresh=None):
+    """The job `job` just begun, none of its stages run yet: the one place a job is made, with
+    every field JOB marks MADE. `old` is the job before it, or None: of it the new job keeps
+    what outlives a job, the sittings replayed but not yet cleaned up and words not yet
+    said. `fresh` is the record a fresh working copy or a join loads. A job that job_problem
+    would not pass is a bug in this module."""
+    old = old or {}
+    ctx = {"job": job, "stages": [_new_stage(name) for name in _JOBS[job]],
+           "says": list(old.get("says") or []), "replay_says": list(old.get("replay_says") or []),
+           "replayed": list(old.get("replayed") or []), "ours": list(old.get("ours") or []),
+           "presence": None, "moved": False,
+           "saved_ok": False, "cannot": None, "finished": False}
+    if fresh is not None:
+        ctx["fresh"] = fresh
+    problem = job_problem(ctx)
+    if problem is not None:
+        raise ValueError("the job of `sync next` was made wrongly: %s" % problem)
+    return ctx
+
+
+def _new_stage(name, **progress):
+    """A stage not yet run, as a job lists it: the one place a stage is made. `progress` is what
+    it starts with, of the fields STAGE names."""
+    if name not in STAGES or not set(progress) <= set(field.name for field in STAGE):
+        raise ValueError("a stage is one of %s with fields STAGE names, not %r with %s"
+                         % (", ".join(STAGES), name, sorted(progress)))
+    stage = {"name": name}
+    stage.update(progress)
+    return stage
 
 
 # --- starting a sitting ------------------------------------------------------------------------
@@ -660,14 +792,7 @@ class _Machine(object):
     def begin(self, job, waiting_write=False, fresh=None):
         """Start a job afresh, keeping what outlives a job: the sittings replayed but not yet
         cleaned up, and words not yet said."""
-        old = self.ctx or {}
-        self.ctx = {"job": job, "stages": [{"name": name} for name in _JOBS[job]],
-                    "says": list(old.get("says") or []), "replay_says": list(old.get("replay_says") or []),
-                    "replayed": list(old.get("replayed") or []), "ours": list(old.get("ours") or []),
-                    "presence": None, "moved": False,
-                    "saved_ok": False, "cannot": None, "finished": False}
-        if fresh is not None:
-            self.ctx["fresh"] = fresh
+        self.ctx = _new_job(job, self.ctx, fresh)
         if job == JOB_CLOSING:
             self.stage_named(STAGE_SAVE)["closing"] = True
         if waiting_write:
@@ -690,13 +815,13 @@ class _Machine(object):
 
     def insert_after_current(self, names):
         """Add stages with these names to run right after the current one."""
-        self.ctx["stages"][1:1] = [{"name": name} for name in names]
+        self.ctx["stages"][1:1] = [_new_stage(name) for name in names]
 
     def run(self, event):
         """Work through the stages until one prints a step; return the reply."""
         for _ in range(_MOST_TURNS):
             if not self.ctx["stages"]:
-                self.ctx["stages"] = [{"name": STAGE_READY}]
+                self.ctx["stages"] = [_new_stage(STAGE_READY)]
             stage = self.ctx["stages"][0]
             out = _HANDLERS[stage["name"]](self, stage, event)
             event = None
@@ -889,10 +1014,10 @@ def _save_result(machine, stage, result):
         # then save again. A closing save stays a closing save.
         ctx["moved"] = True
         ctx["saved_ok"] = False
-        again = {"name": STAGE_SAVE}
+        again = _new_stage(STAGE_SAVE)
         if stage.get("closing"):
             again["closing"] = True
-        ctx["stages"][1:1] = [{"name": STAGE_LOAD}, {"name": STAGE_REPLAY}, again]
+        ctx["stages"][1:1] = [_new_stage(STAGE_LOAD), _new_stage(STAGE_REPLAY), again]
         return None
     if action == syncsave.CANNOT:
         _cannot(machine, result)
@@ -905,10 +1030,10 @@ def _save_result(machine, stage, result):
             raise EttaError(syncstate.UNKNOWN_OUTCOME if result["then"] == syncsave.THEN_CHECK
                             else syncstate.LOAD_UNFINISHED, result.get("reason") or "A save cannot be planned yet.",
                             "Run `%s`. Nothing was changed." % result["then"])
-        again = {"name": stage["name"], "then_turns": 1}
+        again = _new_stage(stage["name"], then_turns=1)
         if stage.get("closing"):
             again["closing"] = True
-        ctx["stages"][1:1] = [{"name": STAGE_SETTLE}, again]
+        ctx["stages"][1:1] = [_new_stage(STAGE_SETTLE), again]
         return None
     # Nothing to save, or no save waiting for that outcome.
     if syncstate.plan_outcome(machine.home) in (None, syncstate.OUTCOME_CONFIRMED, syncstate.OUTCOME_REFUSED) \
@@ -942,7 +1067,7 @@ def _cannot(machine, result):
     machine.say(text)
     # Nothing further can be saved in this job: what is left is to say so and be ready.
     ctx["stages"][1:] = [stage for stage in ctx["stages"][1:] if stage["name"] == STAGE_READY] \
-        or [{"name": STAGE_READY}]
+        or [_new_stage(STAGE_READY)]
 
 
 def _said_after_save(machine, saved):
@@ -1053,9 +1178,10 @@ def _loaded(machine, stage):
 def _reload(machine, stage):
     """Drop what was read and begin the load stage again, counting the reloads."""
     syncload.cancel(machine.home)
+    reloads = stage.get("reloads", 0) + 1
     stage.clear()
     stage["name"] = STAGE_LOAD
-    stage["reloads"] = stage.get("reloads", 0) + 1
+    stage["reloads"] = reloads
     return _stage_load(machine, stage, None)
 
 
@@ -1070,7 +1196,7 @@ def _begin_aside(machine, stage, checked):
         machine.say("This folder's unsaved work and your shared record have no history in common, so I couldn't "
                     "add one on top of the other. Nothing was changed in either.")
         machine.ctx["blocked"] = ("sync link --slug %s --record %s" % (shlex.quote(link["slug"]), link["rec"]))
-        machine.ctx["stages"][1:] = [{"name": STAGE_READY}]
+        machine.ctx["stages"][1:] = [_new_stage(STAGE_READY)]
         return None
     stage["phase"] = "aside"
     stage["point"] = point["seq"]
@@ -1439,7 +1565,7 @@ def _join_ready(machine, checked):
     else:
         comparison = syncjoin.compare(machine.home, incoming=syncload.record_dir(machine.home),
                                       head=checked["head"], now=machine.now)
-    machine.ctx["stages"][1:] = [{"name": STAGE_READY}]
+    machine.ctx["stages"][1:] = [_new_stage(STAGE_READY)]
     machine.ctx["join"] = {"head": checked.get("head"), "version": checked.get("version")}
     machine.extra["join"] = comparison
     return None

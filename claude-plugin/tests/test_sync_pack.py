@@ -38,6 +38,8 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import partkeys, syncids, syncpack  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
+import sync_retired  # noqa: E402
+
 CREATED = "2025-12-22T09:00:00Z"
 LEARNER = {"created_at": CREATED, "name": "Sam"}
 REC = syncids.record_id(CREATED)
@@ -731,23 +733,23 @@ class Unpacking(TempFolder):
     def test_a_damaged_part_is_reported_and_the_others_still_load(self):
         docs = dict(self.docs)
         del docs[self.slot(2)]
-        result = syncpack.unpack_record(self.head, docs)
+        result = sync_retired.unpack_record(self.head, docs)
         self.assertEqual(sorted(result["failed"]), ["log-2026-12-3"])
         self.assertEqual(result["loaded"], ["core", "views"])
         self.assertEqual(sorted(result["files"]),
                          ["PROGRESS.md", "dashboard.html", "etta.json", "state.json"])
         dest = self.folder("copy")
-        done = syncpack.unpack_into(dest, self.head, docs)
+        done = sync_retired.unpack_into(dest, self.head, docs)
         self.assertEqual(sorted(done["failed"]), ["log-2026-12-3"])
         self.assertEqual(sorted(folder_files(dest)), ["PROGRESS.md", "dashboard.html", "etta.json", "state.json"])
         message = done["failed"]["log-2026-12-3"].message
         self.assertIn("the history of the week of December 15, 2026", message)
 
     def test_only_the_keys_asked_for_are_unpacked(self):
-        result = syncpack.unpack_record(self.head, self.docs, keys=["views"])
+        result = sync_retired.unpack_record(self.head, self.docs, keys=["views"])
         self.assertEqual(sorted(result["files"]), ["PROGRESS.md", "dashboard.html"])
         with self.assertRaises(ValueError):
-            syncpack.unpack_record(self.head, self.docs, keys=["charts"])
+            sync_retired.unpack_record(self.head, self.docs, keys=["charts"])
 
     def test_listing_problems_name_missing_and_rewritten_slots(self):
         listed = {name: version for name, (version, _) in self.store.listing().items()}
@@ -780,11 +782,11 @@ class LooseAndDeletedPaths(TempFolder):
         self.docs = self.store.slot_docs()
 
     def test_loose_is_unpacked_after_every_other_part(self):
-        self.assertEqual([key for key, _, _ in syncpack.iter_record(self.head, self.docs)],
+        self.assertEqual([key for key, _, _ in sync_retired.iter_record(self.head, self.docs)],
                          ["charts", "core", "loose"])
 
     def test_loose_files_and_deleted_paths_win_over_every_other_part(self):
-        result = syncpack.unpack_record(self.head, self.docs)
+        result = sync_retired.unpack_record(self.head, self.docs)
         self.assertEqual({path: item["data"] for path, item in result["files"].items()},
                          {"state.json": b"newer state", "charts/a.svg": b"<svg>a</svg>",
                           "charts/c.svg": b"<svg>c</svg>"})
@@ -805,7 +807,7 @@ class LooseAndDeletedPaths(TempFolder):
             from ettalib import store
             return store.remove_raw(home, path)
 
-        done = syncpack.unpack_into(dest, self.head, self.docs, write=write, remove=remove)
+        done = sync_retired.unpack_into(dest, self.head, self.docs, write=write, remove=remove)
         self.assertEqual(order[-2:], [("remove", "charts/b.svg"), ("remove", "pending/quiz.json")])
         self.assertEqual(order[-4:-2], [("write", "charts/c.svg"), ("write", "state.json")])
         self.assertEqual(done["deleted"], ["charts/b.svg", "pending/quiz.json"])
@@ -815,7 +817,7 @@ class LooseAndDeletedPaths(TempFolder):
 
     def test_without_writers_the_engine_raw_writer_is_used(self):
         dest = self.folder("copy")
-        syncpack.unpack_into(dest, self.head, self.docs)
+        sync_retired.unpack_into(dest, self.head, self.docs)
         self.assertEqual(folder_files(dest)["state.json"], (b"newer state", BIG_TIME))
 
     def test_a_loose_part_may_not_delete_what_the_record_never_carries(self):
@@ -857,7 +859,7 @@ class AYearRoundTrip(TempFolder):
         store.commit(result)
         head, _ = store.head()
         dest = self.folder("copy")
-        done = syncpack.unpack_into(dest, head, store.slot_docs())
+        done = sync_retired.unpack_into(dest, head, store.slot_docs())
         self.assertEqual(done["failed"], {})
         original = folder_files(home)
         copied = folder_files(dest)
@@ -1140,7 +1142,7 @@ class SlotsOfASave(TempFolder):
                     self.assertEqual(self.store.docs[syncids.slot_path(REC, slot)][0], version)
         listing = self.store.listing()
         self.assertEqual(syncpack.find_strays(self.head, listing), [])
-        result = syncpack.unpack_record(self.head, self.store.slot_docs())
+        result = sync_retired.unpack_record(self.head, self.store.slot_docs())
         self.assertEqual(result["failed"], {})
 
 
@@ -1170,7 +1172,7 @@ class TheZlibFallback(TempFolder):
             store.commit(plan(None, 0, {"views": syncpack.pack_files("views", [file_item("PROGRESS.md", b"p")])},
                               self.rng))
         head, _ = store.head()
-        self.assertEqual(syncpack.unpack_record(head, store.slot_docs())["files"]["PROGRESS.md"]["data"], b"p")
+        self.assertEqual(sync_retired.unpack_record(head, store.slot_docs())["files"]["PROGRESS.md"]["data"], b"p")
 
     def test_an_xz_part_on_a_device_without_lzma_names_the_problem(self):
         store = ModelStore()
@@ -1179,7 +1181,7 @@ class TheZlibFallback(TempFolder):
         head, _ = store.head()
         with mock.patch.object(syncpack, "lzma", None):
             with self.assertRaises(EttaError) as caught:
-                syncpack.unpack_record(head, store.slot_docs())
+                sync_retired.unpack_record(head, store.slot_docs())
         self.assertEqual(caught.exception.code, "E_SYNC_NEEDS_LZMA")
         self.assertIn("no lzma module", caught.exception.message)
         self.assertNotIsInstance(caught.exception, syncpack.Damaged)
@@ -1244,7 +1246,7 @@ class PlainWords(unittest.TestCase):
             "project-alg_proj_01": "the files of the project alg_proj_01",
             "charts": "the charts the learner drew",
             "views": "the dashboard and the progress page",
-            "archive": "the history brought in by an import",
+            "archive": "the files kept in the archive folder",      # C165: no import brings history there now
             "other": "the other files kept in the Etta folder",
             "loose": "changes saved from a copy that held only part of the record",
         }

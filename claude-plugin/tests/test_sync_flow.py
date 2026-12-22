@@ -26,8 +26,8 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import partkeys, replay, replayaside, store, sync, synccmds, syncids, syncjoin  # noqa: E402
-from ettalib import syncload, syncpack, syncstate  # noqa: E402
+from ettalib import partkeys, replay, replayaside, shape, store, sync, synccmds, syncids, syncjoin  # noqa: E402
+from ettalib import syncload, syncpack, syncsave, syncstate  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
@@ -1065,6 +1065,170 @@ class Joining(FlowTest):
         self.assertEqual(caught.exception.code, syncpack.WRONG_RECORD)
         self.assertFalse(os.path.exists(os.path.join(other, syncids.SYNC_DIR)))
 
+
+
+class TheJob(FlowTest):
+    """C360: the job `sync next` keeps in step.json ("data") is made in one place and held to one
+    list of its fields (sync.JOB). The driver checks it after every call of every flow
+    (sync_driver.check_kept); here, what a job is made with, and what is not taken up."""
+
+    def machine(self):
+        return sync._Machine(self.home, syncstate.read_step(self.home), None, self.at(5), None)
+
+    def job_in_progress(self):
+        """A recorded change whose save was planned and never made: step.json keeps its job,
+        waiting for the outcome of a write. Returns step.json."""
+        D.note(self.home, "Planned, not yet written.", self.at(5))
+        field = sync.reply_field(self.home, recorded=True, now=self.at(6))
+        self.assertEqual(field["step"]["step"], "write")
+        step = syncstate.read_step(self.home)
+        self.assertIsNone(sync.job_problem(step["data"]))
+        self.assertEqual((step["data"]["job"], step["data"]["finished"]), (sync.JOB_SAVE, False))
+        return step
+
+    def test_a_job_just_begun_has_every_field_the_table_marks_and_no_other(self):
+        made = sorted(field.name for field in sync.JOB if sync.MADE in field.marks)
+        fresh = {"slug": self.fake.slug, "rec": self.rec, "created_at": "2026-12-21T10:00:00Z", "name": None,
+                 "label": "chat"}
+        for job, stages in sorted(sync._JOBS.items()):
+            machine = self.machine()
+            machine.begin(job, fresh=fresh if job in (sync.JOB_FRESH, sync.JOB_JOIN) else None)
+            self.assertIsNone(sync.job_problem(machine.ctx), job)
+            self.assertEqual(sorted(name for name in machine.ctx if name != "fresh"), made, job)
+            self.assertEqual([stage["name"] for stage in machine.ctx["stages"]], list(stages))
+            self.assertEqual(shape.undeclared(machine.ctx, sync.JOB), [])
+        self.assertEqual(sorted(field.name for field in sync.STAGE if sync.MADE in field.marks), ["name"])
+        # Every stage a job can name has a function that runs it.
+        self.assertEqual(sorted(sync._HANDLERS), sorted(sync.STAGES))
+
+    def test_what_outlives_a_job_is_carried_into_the_next(self):
+        machine = self.machine()
+        machine.begin(sync.JOB_NEXT)
+        machine.ctx.update(says=["One thing."], replay_says=[{"say": "Added.", "on_top": True}], replayed=["a1"],
+                           ours=["a1"], moved=True, saved_ok=True, finished=True, check_record=True)
+        machine.begin(sync.JOB_CLOSING)
+        self.assertIsNone(sync.job_problem(machine.ctx))
+        self.assertEqual([machine.ctx[name] for name in ("says", "replay_says", "replayed", "ours")],
+                         [["One thing."], [{"say": "Added.", "on_top": True}], ["a1"], ["a1"]])
+        self.assertEqual([machine.ctx[name] for name in ("moved", "saved_ok", "finished", "cannot", "presence")],
+                         [False, False, False, None, None])
+        self.assertNotIn("check_record", machine.ctx)
+        self.assertEqual([stage for stage in machine.ctx["stages"] if stage["name"] == sync.STAGE_SAVE],
+                         [{"name": sync.STAGE_SAVE, "closing": True}])
+
+    def test_a_job_with_a_field_missing_unnamed_or_of_the_wrong_kind_is_not_taken_up(self):
+        step = self.job_in_progress()
+        kept = json.dumps(step)
+
+        def spoiled(change):
+            again = json.loads(kept)
+            change(again["data"])
+            return again["data"]
+
+        for word, change in (
+                ("moved", lambda job: job.pop("moved")),
+                ("note", lambda job: job.update(note="added by hand")),
+                ("stages[0].color", lambda job: job["stages"][0].update(color="red")),
+                ("says", lambda job: job.update(says="One thing.")),
+                ("waits", lambda job: job["stages"][0].update(waits=3)),
+                ("job", lambda job: job.update(job="holiday")),
+                ("stage", lambda job: job["stages"][0].update(name="dance")),
+                ("phase", lambda job: job["stages"][0].update(phase="waning")),
+                ("cannot.reason", lambda job: job.update(cannot={"kind": "refused"}))):
+            job = spoiled(change)
+            self.assertIn(word, sync.job_problem(job) or "", word)
+            self.assertFalse(sync._is_ctx(job))
+        for job in (None, [], "a job", {}):
+            self.assertIsNotNone(sync.job_problem(job))
+            self.assertFalse(sync._is_ctx(job))
+        self.assertIsNone(sync.job_problem(json.loads(kept)["data"]))
+
+    def test_a_stage_is_made_only_with_a_name_and_fields_the_table_has(self):
+        self.assertEqual(sync._new_stage(sync.STAGE_SAVE, then_turns=1), {"name": sync.STAGE_SAVE, "then_turns": 1})
+        for name, progress in (("dance", {}), (sync.STAGE_SAVE, {"color": "red"})):
+            with self.assertRaises(ValueError):
+                sync._new_stage(name, **progress)
+        with self.assertRaises(ValueError):
+            sync._new_job(sync.JOB_FRESH, None, fresh={"slug": self.fake.slug})
+
+    def test_a_job_that_is_not_taken_up_is_begun_afresh_and_the_save_still_lands(self):
+        step = self.job_in_progress()
+        step["data"]["note"] = "added by hand"
+        syncstate.write_step(self.home, step["printed"], surface=step["surface"], began=step["began"],
+                             data=step["data"], waits_for=step["waits_for"], now=self.at(7))
+        self.assertIsNone(self.machine().ctx)
+        self.computer.now = self.at(8)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertEqual(syncstate.read_step(self.home)["data"]["job"], sync.JOB_NEXT)
+        self.assertEqual(sync.status_brief(self.home), {"linked": True, "unsaved": False, "unknown_outcome": False})
+        self.assertStoreHolds(self.home)
+
+    # Three fields are written only by a turn that no sitting above takes. The driver holds the
+    # job to the table after every call here as everywhere, so each must be a field it names.
+
+    def stages_kept(self):
+        """Every stage step.json is given from here on, in the order written (a copy of each)."""
+        kept, real = [], syncstate.write_step
+
+        def write(home, printed, **fields):
+            kept.extend(dict(stage) for stage in fields["data"]["stages"])
+            return real(home, printed, **fields)
+
+        patcher = mock.patch.object(syncstate, "write_step", write)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return kept
+
+    def test_a_save_planned_again_once_an_earlier_one_is_settled_keeps_that_in_its_stage(self):
+        D.note(self.home, "Planned twice.", self.at(5))
+        kept, real, asked = self.stages_kept(), syncsave.plan, []
+
+        def plan(home, **options):
+            asked.append(options)
+            if len(asked) == 1:     # as when an earlier save's outcome is not known yet
+                return {"action": syncsave.THEN, "step": None, "then": syncsave.THEN_CHECK,
+                        "reason": "An earlier save is not settled."}
+            return real(home, **options)
+
+        with mock.patch.object(syncsave, "plan", plan):
+            self.computer.now = self.at(6)
+            self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertIn({"name": sync.STAGE_SAVE, "then_turns": 1, "begun": True, "waits": sync.WAITS_WROTE}, kept)
+        self.assertStoreHolds(self.home)
+
+    def test_a_record_read_again_is_counted_in_the_load_stage(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.note_and_save(self.computer, "Remember the sign rule.", self.at(80))
+        kept, real, asked = self.stages_kept(), syncload.apply, []
+
+        def apply(home, **options):
+            asked.append(options)
+            if len(asked) <= 2:     # as when the folder saved or loaded since the reads
+                return {"applied": False, "status": syncload.STATUS_STALE}
+            return real(home, **options)
+
+        phone.now = self.at(200)
+        with mock.patch.object(syncload, "apply", apply):
+            self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
+        self.assertEqual(sorted(set(stage["reloads"] for stage in kept if "reloads" in stage)), [1, 2])
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_sitting_file_that_could_not_be_written_is_kept_with_the_save_that_could_not_be_made(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        D.note(phone.home, "Studied on the bus.", self.at(65))
+        phone.surface.refuse("quota", times=5)
+        phone.now = self.at(66)
+        failure = EttaError("E_WRITE_FAILED", "Cannot write the sitting file.", "Free some space.")
+        with mock.patch.object(sync, "sitting_file", side_effect=failure):
+            field, last = phone.save_recorded()
+        self.assertEqual((last["step"], last.get("unsaved")), ("ready", True))
+        self.assertIn("I couldn't make a file of it to download: Cannot write the sitting file.", phone.said_text())
+        job = syncstate.read_step(phone.home)["data"]
+        self.assertEqual(job["cannot"]["sitting_file_error"]["code"], "E_WRITE_FAILED")
+        self.assertNotIn("file", job["cannot"])
+        self.assertIsNone(sync.job_problem(job))
 
 
 class NotLinked(unittest.TestCase):
