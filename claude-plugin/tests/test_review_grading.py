@@ -498,6 +498,68 @@ class WholeNumbersInDigitsTest(unittest.TestCase):
         self.assertEqual(mathq.compare("7", ["9" * 5000]), "uncertain")
 
 
+class WholeNumbersWorkedOutTest(unittest.TestCase):
+    """Two different whole numbers are not the same answer because a float rounds one to the
+    other, however they are written (C050). Digits against digits was already exact; a
+    trailing ".0", a product or a power went through floats."""
+
+    def test_a_different_whole_number_is_not_credited(self):
+        # Failed before the fix: each of these was "correct", and the tutor could not take
+        # the credit back.
+        for answer, key in (("9007199254740992.0", "9007199254740993"), ("4503599627370496*2", "9007199254740993"),
+                            ("(10^16 + 1) - 10^16", "0"), ("2^60+1", "1152921504606846976"),
+                            ("4503599627370500.0", "4503599627370496"), ("10^20+1", "10^20"),
+                            ("100000000000000000001", "10^20"), ("2^53+1", "2^53"),
+                            ("8199999999999999", "8.2*10^15"), ("3^40", "12157665459056928800"),
+                            ("x = 2^53 + 1", "$2^53$"), ("9,007,199,254,740,992.0", "9007199254740993"),
+                            ("-2^60-1", "-1152921504606846976"), ("10^300+1", "10^300")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "incorrect")
+        self.assertEqual(verdict(blank("What is 2^60 + 2?", "1152921504606846978"), "2^60+1"), "incorrect")
+
+    def test_the_same_whole_number_written_another_way_is_still_right(self):
+        for answer, key in (("8.2*10^15", "82*10^14"), ("10^20", "1*10^(20)"), ("15*10^299", "1.5*10^(300)"),
+                            ("2^60+1", "1152921504606846977"), ("4503599627370496*2", "9007199254740992"),
+                            ("9007199254740992.0", "9007199254740992"), ("0.1*3*10^17", "3*10^16"),
+                            ("(2^54+2)/2", "2^53+1"), ("10^300", "10^150*10^150"), ("1/3*3", "1"),
+                            ("0.1*30", "3"), ("2^-2*4", "1"), ("(10^16 + 2) - 10^16", "6/3"),
+                            ("3^40", "12157665459056928801"), ("10^9+7", "1000000007")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+
+    def test_what_has_no_exact_whole_value_is_decided_as_before(self):
+        # A root, pi, a power that is not whole, a result that is not whole: floats decide.
+        for answer, key in (("sqrt(4)*2^53", "2^54"), ("2^53+0.5", "2^53"), ("2^0.5*2^0.5*2^53", "2^54"),
+                            ("1000000000.5", "1000000001"), ("0.1+0.2", "0.3"), ("2*pi", "6.283185307179586"),
+                            ("9007199254740992.5", "9007199254740993.5")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+
+    def test_a_tolerance_still_applies(self):
+        self.assertEqual(mathq.compare("9007199254740992.0", ["9007199254740993"], 0.01), "correct")
+        self.assertEqual(mathq.compare("2^60+1", ["1152921504606846976"], 0.01), "correct")
+
+    def test_another_accepted_answer_can_still_match(self):
+        self.assertEqual(mathq.compare("2^53+1", ["2^53", "9007199254740993"]), "correct")
+        self.assertEqual(mathq.compare("2^53+1", ["2^53", "nine quadrillion"]), "incorrect")
+
+    def test_the_exact_check_gives_up_on_a_value_too_long_to_carry(self):
+        # Each squaring doubles the digits of the exact value: forty of them would be a number
+        # of 10^14 digits. The check stops and the float comparison stands; it is never an
+        # error and never slow.
+        answer = "1+1/10^300"
+        for _ in range(40):
+            answer = "(%s)^2" % answer
+        self.assertEqual(mathq.compare(answer, ["1"]), "correct")
+        self.assertEqual(mathq.compare("7^(10^15)/7^(10^15)", ["1"]), "uncertain", "infinity on the way")
+        self.assertEqual(mathq.compare("2^(2^10)/2^(2^10-1)*2^53", ["2^54"]), "uncertain")
+        self.assertEqual(mathq.compare("0" * 5000 + "7.0", ["7"]), "correct")
+        self.assertEqual(mathq.compare("7*1", ["0" * 5000 + "7"]), "correct")
+        self.assertEqual(mathq.compare("5/0*0+2^53", ["2^53"]), "uncertain")
+        self.assertEqual(mathq.compare("0^0*2^53", ["2^53"]), "correct")
+        self.assertEqual(mathq.compare("2^53/(2-2+1)", ["2^53"]), "correct")
+
+
 class TooSmallForAFloatTest(unittest.TestCase):
     """A product, quotient or power of numbers that are not 0 is not 0, whatever a float
     makes of it."""

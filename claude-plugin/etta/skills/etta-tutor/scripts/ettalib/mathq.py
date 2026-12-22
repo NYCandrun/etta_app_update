@@ -30,7 +30,7 @@ none of the app's quirks that credited a wrong answer or refused a right one:
 - a value reached through infinity or an undefined step (1/(1/0) came out as 0);
 - two different whole numbers called equal because they are within one part
   in 10^9 of each other (1000000008 for 1000000007), or because a float cannot
-  tell them apart (2^53 + 1 for 2^53, both written out in digits);
+  tell them apart (2^53 + 1 for 2^53, written out in digits or worked out);
 - a comma read as a thousands separator where it is not one ("0,125" was 125, and
   the point "(2,100)" was 2100);
 - a product, quotient or power too small for a float, which came out as 0
@@ -67,10 +67,11 @@ What a reviewer should hold it to:
 
 Reading order: `evaluate` with `_tokenize`, `_mixed_number` and `_Parser` (the parser),
 then `normalize`, `_text_form`, `_close` and `equivalent` (the text form and how close
-two numbers must be), then `numeric_value` and `compare` (what grading uses), then the
-tolerance helpers.
+two numbers must be), then `numeric_value` and `compare` (what grading uses) with
+`_different_whole_numbers` and `_ExactParser`, then the tolerance helpers.
 """
 
+import fractions
 import math
 import re
 
@@ -112,6 +113,10 @@ _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
 # is not "ms" (milliseconds).
 _LETTER_GAP = re.compile(r"(?<=[A-Za-z]) +(?=[A-Za-z])")
 _KEPT_GAP = re.compile("%s|%s" % (_DIGIT_GAP.pattern, _LETTER_GAP.pattern))
+# The longest value `_ExactParser` carries, as the bits of its numerator and denominator
+# together (about 1,200 digits; the largest finite float has 1,024 bits). It bounds the work:
+# a power is refused before it is worked out when it would be longer.
+_EXACT_BITS_MAX = 4096
 # Whole numbers below this size are held exactly by a float.
 _EXACT_WHOLE_LIMIT = 2.0 ** 53
 # Two whole numbers this close, relative to their size, may be one number that float rounding
@@ -375,6 +380,57 @@ class _Parser:
         return value
 
 
+class _ExactParser(_Parser):
+    """The same grammar worked out in exact fractions, for `_different_whole_numbers`.
+
+    A method returns None, as on any failure, for what has no exact value here or is not
+    worth one: pi, e, a square root, a power that is not a whole number, a division by 0,
+    and a value longer than _EXACT_BITS_MAX."""
+
+    def seen(self, value):
+        """`value`, or None when it has grown too long to carry."""
+        return value if _bits(value) <= _EXACT_BITS_MAX else None
+
+    def term(self):
+        """A product or quotient of factors, worked out left to right."""
+        total = self.factor()
+        while total is not None and self.peek() in ("*", "/"):
+            op = self.take()
+            right = self.factor()
+            if right is None or (op == "/" and right == 0):
+                return None
+            total = self.seen(total * right if op == "*" else total / right)
+        return total
+
+    def power(self):
+        """An atom, raised to a whole-number factor when a "^" follows."""
+        base = self.atom()
+        if base is None or self.peek() != "^":
+            return base
+        self.take()
+        exponent = self.factor()
+        if exponent is None or exponent.denominator != 1 or (base == 0 and exponent < 0):
+            return None
+        if _bits(base) * abs(exponent) > _EXACT_BITS_MAX:
+            return None
+        return base ** exponent
+
+    def atom(self):
+        """A written number, or an expression in parentheses."""
+        token = self.take()
+        if isinstance(token, _Number) and len(token.written) <= _WHOLE_DIGITS_MAX:
+            digits, _, decimals = token.written.replace(",", "").partition(".")
+            return fractions.Fraction(int(digits + decimals), 10 ** len(decimals))
+        if token == "(":
+            return self._closing_paren(self.expr())
+        return None
+
+
+def _bits(value):
+    """How long the fraction `value` is: the bits of its numerator and of its denominator."""
+    return value.numerator.bit_length() + value.denominator.bit_length()
+
+
 # Rust floats never raise: 1/0 is infinity and sqrt(-1) is NaN, and such a value
 # can still lead to a finite result (1/(1/0) is 0). These helpers give Python's
 # float operations the same behavior.
@@ -523,7 +579,8 @@ def compare(answer, accepted, tolerance=None):
     who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule
     (`_close`: equal to about one part in 10^9, so a power-of-ten slip on a
     small value is never accepted; two whole numbers both written out in digits
-    are compared exactly, however large).
+    are compared exactly, however large, and a match is withdrawn when the two
+    sides work out exactly to different whole numbers).
     """
     answer = "" if answer is None else str(answer)
     if not answer.strip():
@@ -543,6 +600,8 @@ def compare(answer, accepted, tolerance=None):
                 match = "correct" if whole == item_whole else None
             else:
                 match = _number_match(value, item_value, relative, tolerance)
+                if match == "correct" and not relative and _different_whole_numbers(answer, item):
+                    match = None  # 2^53 + 1 for 2^53: equal as floats, and not the same number
         else:
             match = _text_match(answer, text, item)
         if match == "correct":
@@ -566,6 +625,35 @@ def _whole_number(text):
         return None
     whole = digits[0].whole()
     return -whole if negative and whole is not None else whole
+
+
+def _different_whole_numbers(answer, item):
+    """True when `answer` and the accepted answer `item` both work out, exactly, to whole
+    numbers and the two differ.
+
+    A float holds a whole number exactly only below 2^53, so "9007199254740992.0" and
+    "4503599627370496*2" equal 9007199254740993 as floats, and "(10^16 + 1) - 10^16"
+    equals 0. `compare` asks this once the floats have matched with no tolerance, and
+    withdraws the match: it only ever takes a credit away. False whenever either side has
+    no exact whole value (see `_ExactParser`), so everything else is decided as before."""
+    exact = [_exact_value(text) for text in (answer, item)]
+    if any(value is None or value.denominator != 1 for value in exact):
+        return False
+    return exact[0] != exact[1]
+
+
+def _exact_value(text):
+    """The value of the numeric expression `text` as an exact fraction, or None when
+    `_ExactParser` cannot give one (a mixed number included: it is never whole)."""
+    tokens = _tokenize(_bare(text))
+    if not tokens or _GAP in tokens:
+        return None
+    parser = _ExactParser(tokens)
+    try:
+        value = parser.expr()
+    except RecursionError:
+        return None
+    return value if parser.pos == len(tokens) else None
 
 
 def _number_match(value, accepted_value, relative, tolerance):
