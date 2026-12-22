@@ -642,7 +642,7 @@ OFFERED = {
     "init": NOTHING,                    # a new folder is not linked yet
     "status": BRIEF,
     "session": NOTHING, "brief": NOTHING, "concept": NOTHING, "outline": NOTHING, "search": NOTHING,
-    "lesson start": LATER, "lesson done": RECORDED,
+    "lesson start": LATER, "lesson done": RECORDED, "lesson notes": LATER,
     "note": RECORDED,
     "next": RECORDED,                   # when it adds or clears a request
     "mistakes": NOTHING,

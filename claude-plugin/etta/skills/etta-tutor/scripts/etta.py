@@ -27,8 +27,8 @@ when its .etta-sync/link.json exists. On a linked folder only:
     the placement quiz, import, rebuild --apply, and open when it records a curriculum
     upgrade) adds
     "sync": {"step": the write that saves it}; a step toward a recorded change
-    (quiz new, quiz submit, quiz discard, lesson start, project brief, chart,
-    dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,
+    (quiz new, quiz submit, quiz discard, lesson start, lesson notes, project brief,
+    chart, dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,
     either adds "sync": {"then": "sync next --check"}
   - open and status add "sync": {"linked", "unsaved", "unknown_outcome"}
   - the `sync` commands (sync next, status, page, link, unlink, sitting-file,
