@@ -1445,10 +1445,10 @@ def _save_held(home, state, event_type, payload, now):
     Everything that can refuse the save comes before the first write: a state or an event
     that cannot be written as JSON (E_WRITE_FAILED), a load of the shared record that is half
     moved into the folder (E_SYNC_LOAD_UNFINISHED), and another command having saved first
-    (E_BUSY). Then the writes, in this order: the event's line is appended to the history; the safety copies are
-    kept (best effort); state.json is replaced, and read back. The appended line is the point
-    of no return: from then on the change is saved, and if a later write fails the next load
-    replays the line onto the older snapshot."""
+    (E_BUSY). Then the writes, in this order: the event's line is appended to the history;
+    the safety copies are kept (best effort); state.json is replaced, and read back. The
+    appended line is the point of no return: from then on the change is saved, and if a
+    later write fails the next load replays the line onto the older snapshot."""
     snapshot = copy.deepcopy(_without_transient(state))
     try:
         snapshot["checksum"] = checksum(snapshot)

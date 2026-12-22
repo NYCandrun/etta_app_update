@@ -3022,9 +3022,10 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
     `changes` is {question id: {"basis": "relabel", "error_pattern", "note" (optional),
     "reason"}}. No verdict, score, mastery or schedule changes. Allowed on any recorded
     quiz still on file (`amend` has already refused a placement check), once per question,
-    and only for an answer that was wrong (not blank). The record and report are rewritten; on the concept's kept mistakes one count
-    moves from the old pattern to the new (the old entry goes at zero; nothing moves when
-    the old one is no longer kept); the history keeps the old label, the new and the reason.
+    and only for an answer that was wrong (not blank). The record and report are rewritten;
+    on the concept's kept mistakes one count moves from the old pattern to the new (the old
+    entry goes at zero; nothing moves when the old one is no longer kept); the history keeps
+    the old label, the new and the reason.
 
     `owed`: this relabel is already in the history and on the concept's row, and only the
     quiz's files were never written (quizlog.owed): they are written, and nothing is saved.
