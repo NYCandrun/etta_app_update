@@ -24,6 +24,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, day, needs_gamify  # noqa: E402
 
 from ettalib import clock, dashboard, gamify, session, store  # noqa: E402
+from ettalib import mastery as mastery_calc  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 
 NASTY_NAME = 'Ada <script>alert(1)</script> "quoted" & \'co\''
@@ -1127,6 +1128,16 @@ class MasteryWordsTest(unittest.TestCase):
                  (None, 0), ("0.9", 0), (True, 0), (float("nan"), 0)]
         for value, shown in cases:
             self.assertEqual(dashboard.mastery_percent(value), shown, value)
+
+    def test_mastery_percent_is_the_percentage_the_quiz_result_shows(self):
+        """C369: 0.575 (six of ten right on a first quiz) was 58% in the quiz result and 57% here,
+        because this module rounded with a rule of its own that lacked the float correction."""
+        for value, shown in ((0.575, 58), (0.145, 15), (0.285, 29), (0.565, 57)):
+            self.assertEqual(dashboard.mastery_percent(value), shown, value)
+        for step in range(10 ** C.MASTERY_DECIMALS + 1):
+            value = step / float(10 ** C.MASTERY_DECIMALS)
+            self.assertEqual(dashboard.mastery_percent(value),
+                             mastery_calc.percent_shown(value, mastery_calc.at_gate(value)), value)
 
     def test_concept_label(self):
         info = {"status": "completed", "unverified": False, "review_due": False}

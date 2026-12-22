@@ -26,7 +26,8 @@ Invariants a reviewer should hold it to:
   - both pages are rendered from one `view` (_gather), so they cannot disagree;
   - text from the learner, the tutor or the curriculum goes through _e (HTML) or _m
     (Markdown) before it enters a page;
-  - a mastery below the gate is never shown as the gate's percentage (mastery_percent);
+  - a mastery below the gate is never shown as the gate's percentage, and a mastery reads
+    the same here as in a quiz result (mastery_percent, which rounds by mastery.percent_shown);
   - progress over time ends with this week as the saved state has it, so its last point
     matches the rest of the page (progress_series);
   - a missing or damaged optional part of the state shows as nothing, never as an error
@@ -65,7 +66,6 @@ MD_JOURNAL = 4
 MD_BADGES_EARNED = 4
 MD_BADGES_NEXT = 3
 BADGES_NEXT = 6             # locked badges listed openly on the page; the rest fold away
-PERCENT = 100
 DAYS_IN_WEEK = 7
 
 # mark and word for each status; "placed" = counted as known by the placement check, never quizzed
@@ -280,16 +280,15 @@ def mastery_percent(value):
 
     A score under the gate never shows as the gate's percentage or more (79.96%
     is shown as 79%, not 80%), so the number never claims a completion the
-    engine has not granted.
+    engine has not granted. The rounding is mastery.percent_shown's, the one the
+    quiz result uses, so a score reads the same wherever it is shown; this
+    wrapper only adds the guard for a value that is not a number, and takes
+    "at the gate" for "completed" (a subject's average has no such flag).
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     held = mastery_calc.round_mastery(max(0.0, min(1.0, float(value))))
-    shown = int(math.floor(held * PERCENT + 0.5))
-    gate = int(math.floor(C.GATE * PERCENT + 0.5))
-    if held < C.GATE and shown >= gate:
-        shown = gate - 1
-    return shown
+    return mastery_calc.percent_shown(held, mastery_calc.at_gate(held))
 
 
 def concept_label(info, row=None):
