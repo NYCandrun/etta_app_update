@@ -225,7 +225,7 @@ def compare(home, incoming=None, head=None, source=SOURCE_SHARED, now=None):
     }
     A folder that is not an Etta home raises E_NO_HOME; no copy in `incoming` raises E_USAGE;
     a copy that is not a whole record raises E_SYNC_DAMAGED; a record written by a newer Etta
-    raises E_NEWER_SCHEMA.
+    raises E_NEWER_SCHEMA, and one in a data format older than this Etta reads E_OLDER_SCHEMA.
     """
     home, incoming = _places(home, incoming, source)
     return _compare(home, incoming, head, source, _now(now))
@@ -242,6 +242,8 @@ def _compare(home, incoming, head, source, now):
         raise _not_whole(source)
     if _newer_schema(theirs):
         raise _newer(source, theirs["schema_version"])
+    if store.older_schema(theirs):
+        raise _older(source, theirs["schema_version"])
     words = _Words(source, mine["settings"], now)
     out = {"source": source, "learner": _who(mine), "other_learner": _who(theirs), "common_point": None,
            "folder": None, "record": None, "ask": False, "choices": [], "recommended": None,
@@ -1087,6 +1089,14 @@ def _newer(source, version):
     return EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of Etta (data format %d; this version "
                      "reads up to %d), so it cannot be joined here." % (what, version, C.SCHEMA_VERSION),
                      "Update the Etta skill on this device, then try again. Nothing was changed.")
+
+
+def _older(source, version):
+    """The error for another record in a data format older than this engine reads: it is not
+    joined, compared or converted."""
+    if source == SOURCE_EXPORT:
+        return transfer.older_export("The export", version)
+    return syncpack.older_record(version)
 
 
 def _unreadable(path, why):

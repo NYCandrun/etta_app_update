@@ -303,6 +303,22 @@ class WholeLoad(LoadCase):
         self.assert_plain(error.fix)
         self.assertFalse(os.path.exists(syncstate.incoming_dir(phone)))
 
+    def test_a_record_last_saved_in_an_older_data_format_is_refused_before_anything_is_read_in(self):
+        # C375: a shared record written by a version whose data format this engine no longer
+        # reads is refused with its head: no part is asked for, nothing is kept or moved in.
+        path = syncids.head_path(self.rec)
+        data = dict(self.fake.document(path)["data"])
+        data["skill"] = dict(data["skill"], schema=C.SCHEMA_OLDEST_READ - 1)
+        data["checksum"] = syncids.head_checksum(data)
+        self.fake.put_document(path, data)
+        phone = self.phone()
+        error = self.assert_code("E_OLDER_SCHEMA", self.drive, phone)
+        self.assertIn("The shared record", error.message)
+        self.assertIn("Your shared Etta record", error.say)
+        self.assertEqual(self.ops().count(syncsteps.OP_QUERY), 0, "no part of the record was asked for")
+        self.assertFalse(os.path.exists(syncstate.incoming_dir(phone)), "what was read is not kept")
+        self.assertEqual(carried(phone), {})
+
     def test_a_head_that_keeps_failing_its_check_stops_the_load(self):
         path = syncids.head_path(self.rec)
         data = dict(self.fake.document(path)["data"])

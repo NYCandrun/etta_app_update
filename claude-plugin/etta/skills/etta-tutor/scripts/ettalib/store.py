@@ -33,6 +33,14 @@ save (`commit`). A lock left behind by a command that died is removed once it is
 a minute old, and a folder where the lock file cannot be made at all is saved to
 without one, so a learner is never locked out.
 
+The data format: a record names the number of the format it is in
+("schema_version", in the state and in etta.json). `load` refuses a higher
+number than this skill writes (E_NEWER_SCHEMA) and a lower one than it reads
+(E_OLDER_SCHEMA, constants.SCHEMA_OLDEST_READ), in both cases before anything
+is written. Between the two it runs the steps of UPGRADES in memory, and the
+next save records what they changed, with the new number, in its patch; the
+marker follows the state then (`_update_marker`).
+
 When the skill ships a different curriculum than the one the state was last
 saved with, `load` keeps every concept row (ids it does not know included) and
 marks the state; the next save records a "curriculum_upgrade" event first. A
@@ -137,7 +145,7 @@ import unicodedata
 import zlib
 from datetime import timedelta, timezone
 
-from . import clock, constants
+from . import clock, constants, shape
 from .errors import EttaError
 
 STATE_FILE = "state.json"
@@ -190,21 +198,19 @@ QUIZ_STYLE_DEFAULT = "sheet"
 MATH_STYLE_DEFAULT = "latex"
 
 # What a concept looks like before the learner has touched it. Rows equal to
-# this are not stored at all, which keeps state.json small.
-ROW_DEFAULTS = {
-    "mastery": 0.0,
-    "ease": constants.EASE_DEFAULT,
-    "interval": constants.INTERVAL_MIN,
-    "due": None,
-    "last_correct": None,
-    "last_attempt": None,
-    "attempts": 0,
-    "streak": 0,
-    "seeded": False,
-    "window": [],
-    "mistakes": [],
-    "awards": "",
-}
+# this are not stored at all, which keeps state.json small. Read from the one table of the
+# row's fields (shape.ROW, the fields marked SPARSE), in its order.
+ROW_DEFAULTS = shape.row_defaults(shape.SPARSE)
+
+# How a record of an earlier data format is brought up to this skill's: UPGRADES[n] is a
+# function that changes a state of format n, in place, into one of format n + 1. `load` runs
+# the steps in order, in memory (_upgrade); the next save writes the result. There must be a
+# step for every format from constants.SCHEMA_OLDEST_READ up to the one below
+# constants.SCHEMA_VERSION, so the number cannot be raised without deciding what happens to
+# the records already written: a load that finds no step fails. A step changes the state
+# only. A change to the history's or a quiz record's own form needs more than a step here.
+# Empty for now: format 2 is the oldest this skill reads, and the one it writes.
+UPGRADES = {}
 
 # These three are carried by the event itself (seq, at) or derived, so they
 # never appear in a patch.
@@ -385,11 +391,13 @@ def _record_in_history(folder):
 
 
 def _marker_for(state):
-    """What etta.json holds for a home whose record is `state`."""
+    """What etta.json holds for a home whose record is `state`. The data format it names is
+    the state's own: the marker follows the state, and never says more than the state holds."""
     return {
         "app": "Etta",
         "kind": "learner-home",
-        "schema_version": constants.SCHEMA_VERSION,
+        "schema_version": state["schema_version"] if _is_format(state.get("schema_version"))
+        else constants.SCHEMA_VERSION,
         "curriculum": state.get("curriculum") if isinstance(state.get("curriculum"), dict)
         else _current_curriculum(),
         "created_at": state.get("created_at"),
@@ -600,7 +608,12 @@ def load(home, finishing_import=False):
     record survives); take the best copy of the state (_best_copy); fold in the history events
     that copy lacks (_events_after_snapshot); note on the state, in working keys that are never
     saved, what was recovered and what the next save has to make good (_note_recovery). The
-    only file a load ever writes is a missing marker."""
+    only file a load ever writes is a missing marker.
+
+    A record in a data format this skill does not read is refused before any of that is
+    written: a newer one with E_NEWER_SCHEMA, an older one with E_OLDER_SCHEMA. One in an
+    earlier format that it does read is brought up to this skill's as the last step, in
+    memory (_upgrade)."""
     if not finishing_import:
         _refuse_unfinished_import(home)
     marker_path = os.path.join(home, constants.MARKER_FILE)
@@ -608,7 +621,7 @@ def load(home, finishing_import=False):
     _refuse_newer_schema(_read_json(marker_path))
 
     state, source = _best_copy(home)
-    _refuse_newer_schema(state)
+    _refuse_unread_schema(state)
     state.pop("checksum", None)
     state["seq"] = int(state.get("seq") or 0)
 
@@ -626,7 +639,12 @@ def load(home, finishing_import=False):
         state["_curriculum_changed"] = changed
     if restored:
         state["_marker_restored"] = True
-    state["_base"] = copy.deepcopy(_without_transient(state))
+    _refuse_newer_schema(state)     # a change replayed from the history may have raised the number
+    # The starting point of the next save's patch is the state as the folder holds it, taken
+    # before any step of UPGRADES runs: that patch then carries what the steps changed.
+    base = copy.deepcopy(_without_transient(state))
+    _upgrade(state)
+    state["_base"] = base
     return state
 
 
@@ -656,7 +674,7 @@ def _restore_missing_marker(home, marker_path):
     restored = False
     found = _record_without_marker(home)
     if found is not None:
-        _refuse_newer_schema(found)
+        _refuse_unread_schema(found)
         restored = _restore_marker(home, found)
     if not restored:
         raise EttaError("E_NO_HOME", "There is no Etta home at %s." % home,
@@ -673,7 +691,7 @@ def _best_copy(home):
         state = _read_snapshot(os.path.join(home, rel))
         if state is not None:
             return state, rel
-    state = rebuild(home)
+    state = _rebuilt(home)
     if state.get("_log_headless"):
         # Patches folded onto nothing would look like a learner who never started.
         raise EttaError("E_STATE_UNRECOVERABLE",
@@ -794,7 +812,16 @@ def _curriculum_change(state):
 
 
 def rebuild(home):
-    """The state as the history log tells it (not saved). Unreadable lines are skipped."""
+    """The state as the history log tells it, brought up to this skill's data format like a
+    state that `load` returns (not saved). Unreadable lines are skipped."""
+    state = _rebuilt(home)
+    _upgrade(state)
+    return state
+
+
+def _rebuilt(home):
+    """rebuild, in the data format the history itself is in: for `load`, which takes the
+    starting point of the next save's patch before it runs the steps of UPGRADES."""
     events, _ = _read_history(home)
     if not events:
         raise EttaError("E_STATE_UNRECOVERABLE",
@@ -838,6 +865,7 @@ def state_before(home, seq):
     for event in earlier:
         _apply_event(state, event)
     state.pop("checksum", None)
+    _upgrade(state)
     return state
 
 
@@ -869,6 +897,106 @@ def _refuse_newer_schema(record):
                         "This Etta folder was written by a newer version of the skill "
                         "(data format %d; this version reads up to %d)." % (version, constants.SCHEMA_VERSION),
                         "Update the Etta tutor skill, then try again. Nothing was changed.")
+
+
+def _refuse_unread_schema(state):
+    """_refuse_newer_schema, and E_OLDER_SCHEMA when the state names a data format older than
+    this skill reads (older_schema). Only the state is asked about an older format: the
+    marker follows the state, and may be a save behind it."""
+    _refuse_newer_schema(state)
+    _refuse_older_schema(state)
+
+
+def _refuse_older_schema(state):
+    """E_OLDER_SCHEMA when the state of a folder names a data format older than this skill reads."""
+    if older_schema(state):
+        raise older_schema_error(
+            "This Etta folder", state["schema_version"],
+            "To go on, run init on a new, empty folder and start a new record there.",
+            "Your Etta record in this folder was made by an earlier version of Etta, and this version cannot "
+            "read it. I have not changed anything in the folder, so please keep it exactly as it is. To carry "
+            "on, we can start a new record in a new folder.")
+
+
+def refuse_older_schema(home):
+    """E_OLDER_SCHEMA when the record in this folder is in a data format older than this skill
+    reads, as `load` would refuse it. Nothing is loaded for a command and nothing is written.
+
+    For the command line, which asks before every command: a command that never loads the
+    state (`chart`, `quiz review`, most `sync` commands) would otherwise read such a record
+    in part, or write a file into its folder. A folder that holds no record, or none that
+    reads, passes: `load` says what is wrong with it.
+
+    The marker is asked first, since it is small and the state is not: it names the state's
+    own format (_marker_for) and is raised only after the state (_save_held), so a marker of
+    a format this skill reads means the state is of one too, and the state is read here only
+    when the marker says older or says nothing."""
+    marker = _read_json(os.path.join(home, constants.MARKER_FILE))
+    if isinstance(marker, dict) and _is_format(marker.get("schema_version")) and not older_schema(marker):
+        return
+    _refuse_older_schema(_record_without_marker(home))
+
+
+def older_schema(record):
+    """Whether a state (or anything else that names its data format under "schema_version")
+    is in a format older than this skill reads: a number below constants.SCHEMA_OLDEST_READ.
+    One that names no number is not: other checks deal with a damaged file."""
+    version = record.get("schema_version") if isinstance(record, dict) else None
+    return _is_format(version) and version < constants.SCHEMA_OLDEST_READ
+
+
+def older_schema_error(what, version, go_on, say):
+    """The E_OLDER_SCHEMA error (returned, for the caller to raise) for a record in data format
+    `version`, older than this skill reads. `what` names the record at the start of a sentence
+    ("This Etta folder"), `go_on` is the sentence of the advice that says how the learner
+    starts again, and `say` the words for the learner.
+
+    Such a record is refused whole and left exactly as it is: it is never read in part,
+    converted or repaired. The one refusal serves the folder (`load`), an export (transfer)
+    and the shared record (the sync modules), each with its own words."""
+    return EttaError(
+        "E_OLDER_SCHEMA",
+        "%s was made by an earlier version of Etta (data format %d), and this version does not read it "
+        "(it reads data format %s)." % (what, version, _formats_read()),
+        "Nothing was changed, and nothing should be: do not write to it, and do not try to convert or "
+        "repair it. Tell the learner what \"say\" holds. %s Placement and test-outs bring a learner back "
+        "to where they were quickly." % go_on,
+        say)
+
+
+def _formats_read():
+    """The data formats this skill reads, in words for a message: "2", or "2 to 4"."""
+    oldest, newest = constants.SCHEMA_OLDEST_READ, constants.SCHEMA_VERSION
+    return str(newest) if oldest >= newest else "%d to %d" % (oldest, newest)
+
+
+def _is_format(version):
+    """Whether `version` is a data format number: a whole number, not true or false."""
+    return isinstance(version, int) and not isinstance(version, bool)
+
+
+def _upgrade(state):
+    """Bring a state in an earlier data format that this skill reads up to this skill's own, in
+    place: the steps of UPGRADES in order, each followed by its number. Nothing is written;
+    the working key "_format_raised" makes the save that writes the result move the marker's
+    number too (_save_held).
+
+    A state already in this skill's format, one in a format this skill does not read, and one
+    that names no format are left as they are. A format this skill reads with no step in the
+    table is a bug in the skill's scripts (constants.SCHEMA_VERSION was raised without one):
+    the load fails instead of calling data converted that is not."""
+    version = state.get("schema_version")
+    if not _is_format(version) or not constants.SCHEMA_OLDEST_READ <= version < constants.SCHEMA_VERSION:
+        return
+    while version < constants.SCHEMA_VERSION:
+        step = UPGRADES.get(version)
+        if step is None:
+            raise RuntimeError("no step in store.UPGRADES brings data format %d up to %d: the record was "
+                               "not changed" % (version, version + 1))
+        step(state)
+        version += 1
+        state["schema_version"] = version
+    state["_format_raised"] = True
 
 
 def _read_snapshot(path):
@@ -1229,6 +1357,7 @@ def commit(home, state, event_type, payload, now=None):
     """
     now = now or clock.now()
     dirty = []
+    _refuse_wrong_kinds(state)
     with _save_lock(home):
         if state.get("_curriculum_changed"):
             dirty.extend(_log_curriculum_upgrade(home, state, now))
@@ -1304,7 +1433,7 @@ def record_curriculum_upgrade(home, state, now=None):
     state["seq"] = int(state.get("seq") or 0) + 1
     state["updated_at"] = clock.iso(now)
     dirty = _save(home, state, "curriculum_upgrade", payload, now)
-    dirty.extend(rel for rel in _update_marker(home) if rel not in dirty)
+    dirty.extend(rel for rel in _update_marker(home, curriculum=_current_curriculum()) if rel not in dirty)
     out = {"seq": state["seq"], "dirty": dirty, "removed": _take_removed(state, dirty)}
     out.update(payload)
     return out
@@ -1331,7 +1460,7 @@ def _log_curriculum_upgrade(home, state, now):
     state["seq"] = int(state.get("seq") or 0) + 1
     local_date = clock.today(state.get("settings"), now).isoformat()
     event = {"seq": state["seq"], "at": clock.iso(now), "date": local_date,
-             "type": "curriculum_upgrade", "payload": payload,
+             "engine": constants.SKILL_VERSION, "type": "curriculum_upgrade", "payload": payload,
              "patch": {"concepts": {}, "curriculum": _current_curriculum()}}
     history_rel = _day_file(home, local_date)
     try:
@@ -1344,16 +1473,17 @@ def _log_curriculum_upgrade(home, state, now):
         # The next event's patch is measured from the state as this event left it.
         base["curriculum"] = _current_curriculum()
         base["seq"] = state["seq"]
-    return [history_rel] + _update_marker(home)
+    return [history_rel] + _update_marker(home, curriculum=_current_curriculum())
 
 
-def _update_marker(home):
-    """Keep etta.json's curriculum note in step with the state. Best effort; returns paths written."""
+def _update_marker(home, **notes):
+    """Keep etta.json in step with the state: set each of `notes` (its "curriculum", its
+    "schema_version") that the marker holds differently. Best effort; returns paths written."""
     path = os.path.join(home, constants.MARKER_FILE)
     marker = _read_json(path)
-    if not isinstance(marker, dict) or marker.get("curriculum") == _current_curriculum():
+    if not isinstance(marker, dict) or all(marker.get(key) == value for key, value in notes.items()):
         return []
-    marker["curriculum"] = _current_curriculum()
+    marker.update(copy.deepcopy(notes))
     try:
         _write_file(path, _pretty_json(marker))
     except OSError:
@@ -1367,9 +1497,61 @@ def _take_removed(state, dirty):
     return [rel for rel in removed if rel not in dirty]
 
 
+WRONG_KINDS_NAMED = 3       # of the wrong values a refused save found, in its message
+_PLACE_IN_A_LIST = re.compile(r"\[\d+\]")    # an entry's place in its list, in the name of a field
+
+
+def wrong_kinds(state, breaking=False):
+    """Plain sentences, one for each field of a state that holds the wrong kind of value by
+    the record's declared shape (shape.problems): [] when all is well. With `breaking`, only
+    those that stop commands. Working keys (those that start with "_") are not part of the
+    record and are not looked at. For a save, for `doctor` and for the import."""
+    return shape.problems(_without_transient(state), breaking=breaking)
+
+
+def _refuse_wrong_kinds(state):
+    """E_WRITE_FAILED when the state about to be saved holds the wrong kind of value in a
+    field the record's shape declares (shape.problems), and the change being saved put it
+    there. That is a bug in the engine, so the save is refused before its first write, and
+    before anything reads the value to work the save out.
+
+    A wrong value that was already in the record when it was loaded (it is in the working
+    key "_base" too) is not this change's doing: it is left as it is, `doctor` reports it,
+    and the save goes on, since the learner's next change may be the one that sets it right.
+    That holds wherever the value now stands in its row or its section (_whatever_its_place):
+    a quiz puts its entry first in a row's "recent", so the entries already there move along
+    by one, and it may keep the list as it stood in the row's "recent_at_day_start"."""
+    found = wrong_kinds(state)
+    if not found:
+        return
+    base = state.get("_base")
+    known = {_whatever_its_place(problem) for problem in wrong_kinds(base)} if isinstance(base, dict) else ()
+    new = [problem for problem in found if _whatever_its_place(problem) not in known]
+    if not new:
+        return
+    more = len(new) - WRONG_KINDS_NAMED
+    raise EttaError("E_WRITE_FAILED",
+                    "The change to be saved puts the wrong kind of value in the record: %s%s."
+                    % ("; ".join(new[:WRONG_KINDS_NAMED]), "; and %d more" % more if more > 0 else ""),
+                    "This is a bug in the skill's scripts. Nothing was written.")
+
+
+def _whatever_its_place(problem):
+    """A sentence of wrong_kinds, cut down to what stays the same when a change moves or
+    copies the value inside its concept's row (or, outside the rows, its section of the
+    state): the row or section, the name of the field itself, and what it holds.
+    "concepts.alg_001.recent[1].date holds 'soon', ..." and
+    "concepts.alg_001.recent_at_day_start.recent[0].date holds 'soon', ..." both become
+    "concepts.alg_001 date holds 'soon', ..."."""
+    field, holds, rest = problem.partition(" holds ")
+    names = _PLACE_IN_A_LIST.sub("", field).split(".")
+    return "%s %s%s%s" % (".".join(names[:2 if names[0] == "concepts" else 1]), names[-1], holds, rest)
+
+
 def _save(home, state, event_type, payload, now):
     """Append the event, keep the safety copies, replace state.json, check it: one save,
     with the folder's lock held from the check that nobody else has saved to the last write."""
+    _refuse_wrong_kinds(state)
     with _save_lock(home):
         return _save_held(home, state, event_type, payload, now)
 
@@ -1646,8 +1828,10 @@ def _refuse_if_logged(home, seq):
 def _save_held(home, state, event_type, payload, now):
     """_save, for a caller that holds the save lock.
 
-    Everything that can refuse the save comes before the first write: a state or an event
-    that cannot be written as JSON (E_WRITE_FAILED), a load of the shared record that is half
+    Everything that can refuse the save comes before the first write: a state in which this
+    change put the wrong kind of value (E_WRITE_FAILED, asked by `commit` and `_save` before
+    they come here: _refuse_wrong_kinds), a state or an event that cannot be written as JSON
+    (E_WRITE_FAILED), a load of the shared record that is half
     moved into the folder (E_SYNC_LOAD_UNFINISHED), a newest history file that cannot be read
     right now (E_WRITE_FAILED), and another command having saved first (E_BUSY). Then the
     writes, in this order: the event's line is appended to the history; the safety copies are
@@ -1671,6 +1855,7 @@ def _save_held(home, state, event_type, payload, now):
         "seq": snapshot["seq"],
         "at": clock.iso(now),
         "date": local_date,
+        "engine": constants.SKILL_VERSION,       # the version of the engine that wrote this event
         "type": event_type,
         "payload": payload or {},
         "patch": _make_patch({} if full else base, snapshot),
@@ -1713,7 +1898,11 @@ def _save_held(home, state, event_type, payload, now):
     # A working key, never saved: this command has saved a change, and which one. If the
     # command fails later on, its error can then say that the work itself is in the record.
     state["_saved_seq"] = snapshot["seq"]
-    return [history_rel, STATE_FILE]
+    written = [history_rel, STATE_FILE]
+    if state.pop("_format_raised", None):
+        # This save wrote what the steps of UPGRADES changed: the marker follows the state.
+        written.extend(_update_marker(home, schema_version=snapshot.get("schema_version")))
+    return written
 
 
 def _warn_if_day_file_is_new(home, state, snapshot, history_rel):

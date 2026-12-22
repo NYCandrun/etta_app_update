@@ -1311,6 +1311,10 @@ def check_head(head_data, rec, created_at, path=None):
     - a head of another record, or of another learner, raises E_SYNC_WRONG_RECORD;
     - a head in a format this engine does not read raises E_SYNC_NEWER_FORMAT, unless it
       plainly names another record or learner, which is said first: updating would not help;
+    - a head of this record whose learner data was last saved in a data format older than
+      this engine reads raises E_OLDER_SCHEMA (syncpack.older_record). The head names that
+      format itself, so a load or a join stops here, with the head, before any part of the
+      record is read into the folder;
     - any other fault raises E_SYNC_DAMAGED (syncpack.Damaged).
     `path`, when given, is where the head was read from; it must be this record's head."""
     if not syncids.is_record_id(rec):
@@ -1331,7 +1335,11 @@ def check_head(head_data, rec, created_at, path=None):
             if isinstance(named, str) and named != created_at:
                 raise syncpack.wrong_record("the record's learner started on %s, and this folder's learner on %s"
                                             % (named, created_at))
-    return syncpack.read_head(head_data, rec=rec, created_at=created_at)
+    head = syncpack.read_head(head_data, rec=rec, created_at=created_at)
+    older = syncpack.older_data(head)
+    if older is not None:
+        raise syncpack.older_record(older)
+    return head
 
 
 def check_before_load(home, head_data, path=None):

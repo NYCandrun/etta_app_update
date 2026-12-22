@@ -133,7 +133,9 @@ def json_exports(good):
         return oldexport.text(bundle)
 
     newer_state = copy.deepcopy(good)
-    newer_state["state"]["schema_version"] = 2
+    newer_state["state"]["schema_version"] = 3
+    older_state = copy.deepcopy(good)
+    older_state["state"]["schema_version"] = 1
     state_changed = copy.deepcopy(good)
     state_changed["state"]["xp"] = {"total": 999999}
     records_changed = copy.deepcopy(good)
@@ -154,6 +156,7 @@ def json_exports(good):
         ("records that are a list", "E_BAD_IMPORT", changed(records=[])),
         ("an export version from the future", "E_NEWER_SCHEMA", changed(export_version=9)),
         ("a data format from the future", "E_NEWER_SCHEMA", oldexport.text(oldexport.sealed(newer_state))),
+        ("the data format of an earlier version", "E_OLDER_SCHEMA", oldexport.text(oldexport.sealed(older_state))),
     ]
 
 
@@ -179,7 +182,12 @@ def zip_exports(t, good_path):
 
     def newer_state(manifest, members):
         state = state_of(members)
-        state["schema_version"] = 2
+        state["schema_version"] = 3
+        zipkit.set_member(manifest, members, "state.json", oldexport.state_text(state).encode("utf-8"))
+
+    def older_state(manifest, members):
+        state = state_of(members)
+        state["schema_version"] = 1
         zipkit.set_member(manifest, members, "state.json", oldexport.state_text(state).encode("utf-8"))
 
     def newer_marker(manifest, members):
@@ -224,6 +232,7 @@ def zip_exports(t, good_path):
     make("a zip version from the future", "E_NEWER_SCHEMA", lambda manifest, members: dict(manifest, export_version=5))
     make("a data format from the future", "E_NEWER_SCHEMA", newer_state)
     make("a marker from the future", "E_NEWER_SCHEMA", newer_marker)
+    make("the data format of an earlier version", "E_OLDER_SCHEMA", older_state)
     make("no list of files", "E_BAD_IMPORT", lambda manifest, members: dict(manifest, files="all of them"))
     make("an entry that is not a file", "E_BAD_IMPORT",
          lambda manifest, members: manifest["files"].append("PROGRESS.md"))

@@ -936,6 +936,115 @@ class ZipRefusals(ExportCase):
                             item.update(size=len(member[1]), sha256=hashlib.sha256(member[1]).hexdigest())
         self.refused(self.remake(newer_data), code="E_NEWER_SCHEMA")
 
+    def test_an_export_in_an_older_data_format_is_refused_whole(self):
+        # C375: an export made by a version that wrote an earlier data format (every version
+        # before 1.15 wrote format 1) is not read in part or converted. The dry run says so.
+        def older_data(manifest, members):
+            for member in members:
+                if member[0] in ("state.json", "state.json.bak"):
+                    state = json.loads(member[1].decode("utf-8"))
+                    state["schema_version"] = C.SCHEMA_OLDEST_READ - 1
+                    state["checksum"] = store.checksum(state)
+                    member[1] = json.dumps(state).encode("utf-8")
+                    for item in manifest["files"]:
+                        if item["path"] == member[0]:
+                            item.update(size=len(member[1]), sha256=hashlib.sha256(member[1]).hexdigest())
+        path = self.remake(older_data)
+        export_before = read_bytes(path)
+        error = self.refused(path, code="E_OLDER_SCHEMA", words="earlier version of Etta")
+        self.assertIn(os.path.basename(path), error.message)
+        self.assertIn("This export file", error.say)
+        self.assertIn("keep the file as it is", error.say)
+        self.assertIn("start a new record", error.say)
+        with self.assertRaises(EttaError) as caught:
+            transfer.check_zip(path)
+        self.assertEqual(caught.exception.code, "E_OLDER_SCHEMA")
+        self.assertEqual(read_bytes(path), export_before)
+        self.assertIs(transfer.import_bundle(self.fresh, self.zip_path, apply=False, now=LATER)["can_apply"], True,
+                      "the new folder is still new")
+
+
+    @staticmethod
+    def with_state(change):
+        """What `remake` takes to give an export whose state `change` has altered, with the
+        checksum, the size and the hash put right: only the value is wrong."""
+        def remade(manifest, members):
+            for member in members:
+                if member[0] in ("state.json", "state.json.bak"):
+                    state = json.loads(member[1].decode("utf-8"))
+                    change(state)
+                    state["checksum"] = store.checksum(state)
+                    member[1] = json.dumps(state).encode("utf-8")
+                    for item in manifest["files"]:
+                        if item["path"] == member[0]:
+                            item.update(size=len(member[1]), sha256=hashlib.sha256(member[1]).hexdigest())
+        return remade
+
+    def test_an_export_whose_state_holds_the_wrong_kind_of_value_is_refused_in_the_dry_run(self):
+        # C346, as reproduced: each of these imported cleanly (valid hashes, a matching
+        # checksum) and the record then failed to open, or the import stopped part-way and
+        # left the folder refusing every command.
+        with_state = self.with_state
+        for change, field in (
+                (lambda state: state["settings"].update(daily_goal_minutes="twenty"), "settings.daily_goal_minutes"),
+                (lambda state: state["xp"].update(total="a lot"), "xp.total"),
+                (lambda state: state["settings"].update(utc_offset_minutes=999999), "settings.utc_offset_minutes"),
+                (lambda state: next(iter(state["concepts"].values())).update(window="oops"), ".window"),
+                (lambda state: next(iter(state["concepts"].values())).update(attempts="many"), ".attempts")):
+            error = self.refused(self.remake(with_state(change)), words=field)
+            self.assertIn("wrong kind of value", error.message)
+            self.assertIn("Nothing was changed", error.fix)
+        # A field the engine does not know is no reason to turn a learner's export away, and
+        # neither is a wrong value that stops no command (a date that does not read is taken
+        # as no date): the export may be the learner's only copy. doctor reports the second.
+        for change in (lambda state: state["settings"].update(theme="dark"),
+                       lambda state: next(iter(state["concepts"].values())).update(due="soon")):
+            self.assertIs(transfer.import_bundle(self.fresh, self.remake(with_state(change)), apply=False,
+                                                 now=LATER)["can_apply"], True)
+        harmless = self.remake(with_state(lambda state: next(iter(state["concepts"].values())).update(due="soon")))
+        self.assertTrue(transfer.import_bundle(self.fresh, harmless, apply=True, now=LATER)["applied"])
+        self.assertEqual(len(store.wrong_kinds(store.load(self.fresh))), 1)
+        self.assertEqual(store.wrong_kinds(store.load(self.fresh), breaking=True), [])
+
+    def test_a_wrong_kind_that_stops_a_command_is_refused_in_a_field_that_may_hold_nothing_too(self):
+        # Review of C346: only the fields that may never hold nothing were asked about, so
+        # each of these still imported cleanly, and then a command stopped with E_INTERNAL
+        # on the record: `open` and `status` (the study time, the notes, the requests, the
+        # placement's total), `progress` (the target), the brief of the concept (its quiz
+        # ids, its last quiz or test-out, what worked) or the recording of a quiz (the
+        # modules and subjects completed).
+        def row(**fields):
+            return lambda state: next(iter(state["concepts"].values())).update(fields)
+        for change, field in (
+                (lambda state: state["activity"].update(seconds="a while"), "activity.seconds"),
+                (lambda state: state["activity"].update(seconds={"2026-12-20": "ten"}), "activity.seconds.2026-12-20"),
+                (lambda state: state["learner"].update(notes=7), "learner.notes"),
+                (lambda state: state["learner"].update(target=["algebra"]), "learner.target"),
+                (lambda state: state.update(requests=7), "requests"),
+                (lambda state: state["onboarding"].update(placement={"total": "ten"}), "onboarding.placement.total"),
+                (lambda state: state["xp"].update(modules=7), "xp.modules"),
+                (lambda state: state["xp"].update(domains="algebra"), "xp.domains"),
+                (lambda state: state["xp"].update(projects=7), "xp.projects"),
+                (lambda state: state.update(projects=[]), "projects"),
+                (row(quiz_ids=7), ".quiz_ids"),
+                (row(last_quiz=["q-1"]), ".last_quiz"),
+                (row(last_testout={"id": "q-1"}), ".last_testout"),
+                (row(explain="a picture"), ".explain")):
+            error = self.refused(self.remake(self.with_state(change)), words=field)
+            self.assertIn("wrong kind of value", error.message)
+        # Nothing in such a field is not a wrong value, and an entry of the wrong kind in one
+        # of these lists stops no command (the engine passes over it): neither turns an
+        # export away.
+        for change in (lambda state: state["learner"].update(notes=None, target=None),
+                       lambda state: state.update(requests=None),
+                       lambda state: state["onboarding"].update(placement={"total": None}),
+                       row(quiz_ids=None, last_quiz=None, last_testout=None, explain=None),
+                       row(quiz_ids=["q-1", 7, None]),
+                       lambda state: state["learner"].update(notes=["likes graphs"]),
+                       lambda state: state.update(requests=["alg_001"])):
+            self.assertIs(transfer.import_bundle(self.fresh, self.remake(self.with_state(change)), apply=False,
+                                                 now=LATER)["can_apply"], True)
+
 
 # --- the size warning --------------------------------------------------------------------------------
 

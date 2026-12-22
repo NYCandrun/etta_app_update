@@ -82,7 +82,7 @@ from ettalib.errors import EttaError  # noqa: E402
 
 QUIZ_STYLES = ("sheet", "one")
 MATH_STYLES = ("latex", "plain")
-UTC_OFFSET_RANGE = (-720, 840)        # minutes east of UTC: UTC-12 to UTC+14
+UTC_OFFSET_RANGE = C.UTC_OFFSET_RANGE  # minutes east of UTC: UTC-12 to UTC+14 (the record's shape reads it too)
 INTERESTS_KEPT = 8
 LOCKED_PROJECTS_SHOWN = 5
 ROWS_SHOWN = 20                       # differing concept ids listed by `rebuild`
@@ -1497,6 +1497,7 @@ def cmd_doctor(call):
     out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
                           and not report.get("duplicate_seqs") and not report.get("quiz_files_behind")
                           and not report.get("history_holes") and not report.get("quiz_records_unreadable")
+                          and not report.get("state_problems")
                           and not (isinstance(pending, dict) and pending.get("damaged")) and not no_copy
                           and not failed)
     return out
@@ -1587,8 +1588,9 @@ def _report_quiz_records(report, check):
 
 def _report_state(call, report):
     """Add to doctor's `report` what the learner's saved state says of itself: "state" ("ok",
-    or how it was recovered), its seq and curriculum, a pending curriculum upgrade, concepts
-    this curriculum does not know, and the quiz in progress.
+    or how it was recovered), its seq and curriculum, the fields that hold the wrong kind of
+    value ("state_problems", which makes the folder unhealthy; nothing is repaired), a pending
+    curriculum upgrade, concepts this curriculum does not know, and the quiz in progress.
 
     A state that cannot be loaded, or a quiz in progress that cannot be read, puts the error's
     code and message under "state"; so does an error nobody expected, as E_INTERNAL. What was
@@ -1610,6 +1612,13 @@ def _report_state(call, report):
                                "could not be applied" % (gap["unapplied"], gap["after_seq"]))
         report["seq"] = state["seq"]
         report["curriculum"] = state.get("curriculum")
+        wrong = store.wrong_kinds(state)
+        if wrong:
+            report["state_problems"] = {
+                "count": len(wrong), "fields": wrong[:ROWS_SHOWN],
+                "note": "Each of these fields holds the wrong kind of value. Nothing was changed. A setting is "
+                        "put right by setting it again; for anything else, tell the learner and do not edit "
+                        "the file."}
         if state.get("_curriculum_changed"):
             report["curriculum_upgrade"] = "pending: the next saved change (or open) records it"
         unknown = sorted(cid for cid in (state.get("concepts") or {}) if not cur.has(cid))
@@ -1942,6 +1951,15 @@ def folder_to_lock(call):
     return None
 
 
+def refuse_older_record(call):
+    """E_OLDER_SCHEMA for every command but the two health checks when the folder's record is in
+    a data format older than this version reads (store.refuse_older_schema). Such a record is
+    refused whole: no command reads a file of it or writes into its folder, whether or not the
+    command loads the state. `doctor` still answers, and says why the state does not load."""
+    if call.has_home and call.args.command not in ("doctor", "selfcheck"):
+        store.refuse_older_schema(call._home)
+
+
 # What an unexpected error (a bug) tells the tutor to do: when the command had saved nothing,
 # and when the fault came after its save.
 BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
@@ -1970,6 +1988,9 @@ def run(argv):
             if year is None or not NOW_YEARS[0] <= year <= NOW_YEARS[1]:   # date arithmetic needs room
                 raise usage_error("--now must be an ISO date-time such as 2026-12-20T15:00:00Z")
         call = Call(args)
+        # A record in an older data format is refused before anything is written in its folder,
+        # the lock file included.
+        refuse_older_record(call)
         # A command that writes holds the folder's lock from here to its end: its state is
         # loaded with the lock held (call.state loads on first use, inside the handler).
         with store.writer(folder_to_lock(call)):

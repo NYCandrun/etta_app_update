@@ -1,17 +1,22 @@
-"""Records written by a published version of Etta still open with the present engine.
+"""Records written by a published version of Etta, and what the present engine does with them.
 
 fixtures/record_1_14.json holds a learner's folder exactly as the engine of version 1.14.0
 wrote it over a week and a half of study, and fixtures/record_1_14_export.zip the export
 that folder's last command wrote (the fixture's "about" says what the learner did). The
-other tests build their records with the present engine, so they cannot notice when a
-change stops it reading what an earlier one wrote. These do:
+other tests build their records with the present engine, so they cannot notice what a
+change does to a record an earlier one wrote. These do.
 
-  - the stored folder is healthy as it stands, and a rebuild from its history gives the
-    state it holds;
-  - the learner goes on in it: a quiz recorded by 1.14.0 is read back and corrected, a new
-    lesson and quiz are recorded, the pages and an export are written;
-  - the stored export imports into a new folder with every row, and the files it carries
-    arrive unchanged.
+Version 1.14.0 wrote data format 1. From version 1.15 the engine writes format 2 and reads
+nothing older (C375: these tests once opened the folder, went on studying in it and
+imported the export). So what is checked now is the refusal:
+
+  - every command that opens the stored folder is refused with E_OLDER_SCHEMA, whose "say"
+    tells the learner in plain words, and the folder is left exactly as it was, byte for
+    byte and time for time;
+  - nothing can be recorded, imported or started in that folder, and a new record in a new
+    folder works beside it;
+  - the stored export is refused the same way in the dry run of an import and when it is
+    applied, and neither the export nor the new folder is changed.
 
 Never edit the stored files. When a release changes what the engine writes, add a pair
 made by that release and a test class for it here; the older pair stays.
@@ -36,9 +41,6 @@ from test_quizflow_support import answers_for, judgments_for, standard_quiz  # n
 
 FOLDER = os.path.join(_paths.FIXTURES_DIR, "record_1_14.json")
 EXPORT = os.path.join(_paths.FIXTURES_DIR, "record_1_14_export.zip")
-SECTIONS = ("settings", "learner", "onboarding", "concepts", "xp", "streak", "projects", "badges")
-# What an export carries of a folder: everything but the safety copies of other days.
-CARRIED = ("quizzes/", "lessons/", "charts/", "projects/", "history/")
 
 
 def stored():
@@ -103,90 +105,111 @@ class AFolderWrittenByVersion114(StoredCase):
             self.assertIn(expected, self.fixture["files"])
         self.assertFalse([name for name in self.fixture["files"] if name.startswith("exports/")])
 
-    def test_the_folder_is_healthy_as_it_stands(self):
-        before = self.fixture["files"]["state.json"]
-        kept = json.loads(before)
-        opened = self.call("open", "--root", self.root, home=False)
-        self.assertEqual(opened["found"], 1)
-        # C314: this test once required `open` to leave state.json as 1.14.0 wrote it. The
-        # course has changed since 1.14.0 and its version went up with it, so the first
-        # `open` now records that, once: one history line and the new number, and nothing of
-        # the learner's. Every command after it still leaves the record as it is.
-        current = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
-        self.assertEqual(kept["curriculum"], {"id": constants.CURRICULUM_ID, "version": 4})
-        self.assertEqual(opened["curriculum_upgrade"]["from"], kept["curriculum"])
-        self.assertEqual(opened["curriculum_upgrade"]["to"], current)
-        self.assertEqual(opened["curriculum_upgrade"]["concepts_kept"], len(kept["concepts"]))
-        after_open = self.read("state.json")
-        upgraded = json.loads(after_open)
-        self.assertEqual(sorted(key for key in set(kept) | set(upgraded)
-                                if kept.get(key) != upgraded.get(key)),
-                         ["checksum", "curriculum", "seq", "updated_at"])
-        self.assertEqual((upgraded["curriculum"], upgraded["seq"]), (current, kept["seq"] + 1))
+    def folder_files(self, home=None):
+        """{relative path: (bytes, modification time)} of every file in the folder."""
+        files = {}
+        home = home or self.home
+        for folder, _dirs, names in os.walk(home):
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, "rb") as handle:
+                    files[os.path.relpath(path, home).replace(os.sep, "/")] = (handle.read(),
+                                                                                os.stat(path).st_mtime_ns)
+        return files
+
+    def refused(self, *args, home=None):
+        """One command refused because the record is in a data format this engine does not
+        read. Returns the reply."""
+        reply = self.call(*args, home=home, code=2)
+        self.assertEqual(list(reply), ["ok", "code", "message", "fix", "say"], reply)
+        self.assertEqual(reply["code"], "E_OLDER_SCHEMA", reply)
+        self.assertIn("earlier version of Etta", reply["message"])
+        self.assertIn("data format 1", reply["message"])
+        self.assertIn("earlier version of Etta", reply["say"])
+        self.assertIn("start a new record", reply["say"])
+        self.assertNotIn("E_", reply["say"], "the words for the learner name no code")
+        return reply
+
+    def test_the_folder_is_refused_and_left_as_it_is(self):
+        # C375: this test once required the folder to open, healthy, and to read back the
+        # same. A record of data format 1 is now refused whole, with one plain message.
+        self.assertEqual(json.loads(self.fixture["files"]["state.json"])["schema_version"], 1)
+        before = self.folder_files()
+        opened = self.refused("open", "--root", self.root, home=False)
+        self.assertIn("This Etta folder", opened["message"])
+        self.assertIn("keep it exactly as it is", opened["say"])
+        self.assertIn("new record in a new folder", opened["say"])
+        self.assertIn("init on a new, empty folder", opened["fix"])
+        for command in (("open",), ("status",), ("session",), ("progress",), ("rebuild",), ("rebuild", "--apply"),
+                        ("export",), ("dashboard",), ("quiz", "status"), ("quiz", "review", self.fixture["last_quiz"]),
+                        ("project", "list"), ("badges",)):
+            self.assertEqual(self.refused(*command)["say"], opened["say"], command)
+        # doctor is the command to run when something is wrong: it answers, and says why.
         doctor = self.call("doctor")
-        self.assertIs(doctor["healthy"], True, doctor)
-        self.assertIs(self.call("rebuild")["identical"], True)
-        self.assertNotIn("curriculum_upgrade", self.call("status"))
-        self.call("session")
-        self.call("progress")
-        self.assertEqual(self.read("state.json"), after_open, "reading the record changed it")
-        loaded = store.load(self.home)
-        for section in SECTIONS:
-            self.assertEqual(loaded[section], kept[section], section)
+        self.assertIs(doctor["healthy"], False)
+        self.assertTrue(doctor["home"]["state"].startswith("E_OLDER_SCHEMA: "), doctor["home"])
+        self.assertEqual(self.folder_files(), before, "a refusal changed the folder")
 
-    def test_the_learner_goes_on(self):
-        last, wrong = self.fixture["last_quiz"], self.fixture["last_quiz_wrong"]
+    def test_nothing_is_recorded_in_it_and_a_new_record_starts_beside_it(self):
+        # C375: this test once had the learner go on in the folder (a correction, a lesson, a
+        # quiz, an export). None of that is taken now, and none of it leaves a trace.
+        before = self.folder_files()
         concept = self.fixture["lessons"][-1]
-        # A quiz 1.14.0 recorded is read back, and corrected: the key was wrong about one answer.
-        self.assertEqual(self.call("quiz", "review", last)["quiz_id"], last)
-        before = store.row(store.load(self.home), concept)
-        amended = self.call("quiz", "amend", last,
-                            "--file", self.write({wrong: {"verdict": "correct", "basis": "key_error"}}))
-        self.assertEqual(amended["score"]["correct"], amended["score"]["total"])
-        after = store.row(store.load(self.home), concept)
-        self.assertGreaterEqual(after["mastery"], before["mastery"])
-        self.assertEqual(after["attempts"], before["attempts"])
-        # The next lesson, and its quiz.
-        fresh = next(item["id"] for item in self.call("session")["queue"]
-                     if item["kind"] in ("new", "continue"))
-        self.assertNotIn(fresh, self.fixture["lessons"])
-        self.call("brief", fresh, "--for", "lesson")
-        self.call("lesson", "start", fresh)
-        self.call("lesson", "done", fresh)
-        quiz = standard_quiz("A later quiz")
+        wrong = self.fixture["last_quiz_wrong"]
+        for command in (
+                ("lesson", "start", concept),
+                ("lesson", "done", concept),
+                ("note", "--file", self.write("likes worked examples")),
+                ("set", "daily_goal_minutes", 30),
+                ("placement", "skip"),
+                ("quiz", "new", concept, "--kind", "standard", "--file", self.write(standard_quiz("A later quiz"))),
+                ("quiz", "amend", self.fixture["last_quiz"],
+                 "--file", self.write({wrong: {"verdict": "correct", "basis": "key_error"}})),
+                ("import", EXPORT), ("import", EXPORT, "--apply"),
+                # Commands that never load the state are refused too: nothing is read from
+                # the folder in part, and no file is written into it.
+                ("chart", "--file", self.write({"type": "function", "expr": "x^2", "x": [-2, 2]}), "--name", "later"),
+                ("init",), ("sync", "status")):
+            self.refused(*command)
+        self.assertEqual(self.folder_files(), before, "a refused command changed the folder")
+        # The way on: a new record in a new folder, beside the one that is kept.
+        fresh = os.path.join(self.root, "Etta 2")
+        self.call("init", "--goal-minutes", 15, home=fresh)
+        self.assertEqual(self.call("status", home=fresh)["gamification"]["xp"], 0)
+        quiz = standard_quiz("A first quiz")
+        self.call("placement", "skip", home=fresh)
+        first = next(item["id"] for item in self.call("session", home=fresh)["queue"])
+        self.call("lesson", "start", first, home=fresh)
+        self.call("lesson", "done", first, home=fresh)
         # C325: the warning this quiz draws is accepted.
-        self.call("quiz", "new", "--accept-warnings", fresh, "--kind", "standard", "--file", self.write(quiz))
-        self.call("quiz", "submit", "--file", self.write(answers_for(quiz)))
-        recorded = self.call("quiz", "record", "--file", self.write(judgments_for(quiz)))
+        self.call("quiz", "new", "--accept-warnings", first, "--kind", "standard", "--file", self.write(quiz),
+                  home=fresh)
+        self.call("quiz", "submit", "--file", self.write(answers_for(quiz)), home=fresh)
+        recorded = self.call("quiz", "record", "--file", self.write(judgments_for(quiz)), home=fresh)
         self.assertEqual(recorded["score"]["correct"], recorded["score"]["total"])
-        self.assertEqual(store.row(store.load(self.home), fresh)["attempts"], 1)
-        # The project 1.14.0 recorded is still passed, and the pages and an export are written.
-        listing = self.call("project", "list")
-        self.assertIn(self.fixture["project"], json.dumps(listing))
-        self.assertEqual(store.load(self.home)["projects"][self.fixture["project"]]["status"], "passed")
-        self.call("dashboard")
-        exported = self.call("export")
-        self.assertTrue(os.path.isfile(os.path.join(self.home, exported["path"])))
-        self.assertIs(self.call("doctor")["healthy"], True)
-        self.assertIs(self.call("rebuild")["identical"], True)
+        self.assertEqual(store.load(fresh)["schema_version"], constants.SCHEMA_VERSION)
+        self.assertIs(self.call("doctor", home=fresh)["healthy"], True)
+        self.assertEqual(self.folder_files(), before)
 
-    def test_the_stored_export_imports_into_a_new_folder(self):
+    def test_the_stored_export_is_refused_in_the_dry_run(self):
+        # C375: this test once imported the export into a new folder, row for row.
+        with open(EXPORT, "rb") as handle:
+            export_before = (handle.read(), os.stat(EXPORT).st_mtime_ns)
         laptop = os.path.join(self.tmp, "laptop", "Etta")
         self.call("init", "--goal-minutes", 15, home=laptop)
-        self.assertIs(self.call("import", EXPORT, home=laptop)["applied"], False)
-        self.assertIs(self.call("import", EXPORT, "--apply", home=laptop)["applied"], True)
-        there, here = store.load(laptop), json.loads(self.fixture["files"]["state.json"])
-        for section in SECTIONS:
-            self.assertEqual(there[section], here[section], section)
-        carried = [name for name in self.fixture["files"] if name.startswith(CARRIED)]
-        self.assertGreater(len(carried), 25)
-        for relpath in carried:
-            self.assertEqual(self.read(relpath, laptop), self.fixture["files"][relpath], relpath)
-        last = self.fixture["last_quiz"]
-        self.assertEqual(self.call("quiz", "review", last, home=laptop)["quiz_id"], last)
+        before = self.folder_files(laptop)
+        dry = self.refused("import", EXPORT, home=laptop)
+        self.assertIn(os.path.basename(EXPORT), dry["message"])
+        self.assertIn("This export file", dry["say"])
+        self.assertIn("keep the file as it is", dry["say"])
+        self.assertEqual(self.refused("import", EXPORT, "--apply", home=laptop)["say"], dry["say"])
+        self.assertEqual(self.folder_files(laptop), before, "a refused import changed the new folder")
+        with open(EXPORT, "rb") as handle:
+            self.assertEqual((handle.read(), os.stat(EXPORT).st_mtime_ns), export_before)
+        # The new folder is still new, and still the learner's to use.
+        status = self.call("status", home=laptop)
+        self.assertEqual(status["gamification"]["xp"], 0)
         self.assertIs(self.call("doctor", home=laptop)["healthy"], True)
-        self.assertIs(self.call("rebuild", home=laptop)["identical"], True)
-        self.assertEqual(self.call("status", home=laptop)["gamification"]["xp"], self.fixture["xp"])
 
 
 if __name__ == "__main__":

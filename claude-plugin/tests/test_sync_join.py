@@ -36,6 +36,7 @@ import _paths
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
+from ettalib import constants as C  # noqa: E402
 from ettalib import lessons, partkeys, quizflow, replay, replayaside, store  # noqa: E402
 from ettalib import syncids, syncjoin, syncpack, syncstate, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -421,6 +422,26 @@ class CompareTest(JoinCase):
                 json.dump(state, handle)
         before = snapshot(self.computer.home)
         self.assert_code("E_NEWER_SCHEMA", syncjoin.compare, self.computer.home)
+        self.assert_untouched(before)
+
+    def test_a_record_in_an_older_data_format_is_refused(self):
+        # C375: the copy staged for a join names its own data format. One older than this
+        # engine reads is not compared or joined; the folder is left as it is.
+        incoming = self.stage()
+        for name in (store.STATE_FILE, store.BAK_FILE):
+            path = os.path.join(incoming, name)
+            with open(path, "rb") as handle:
+                state = json.loads(handle.read().decode("utf-8"))
+            state["schema_version"] = C.SCHEMA_OLDEST_READ - 1
+            state["checksum"] = store.checksum(state)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(state, handle)
+        before = snapshot(self.computer.home)
+        error = self.assert_code("E_OLDER_SCHEMA", syncjoin.compare, self.computer.home)
+        self.assertIn("Your shared Etta record", error.say)
+        error = self.assert_code("E_OLDER_SCHEMA", syncjoin.compare, self.computer.home,
+                                 incoming=incoming, source=syncjoin.SOURCE_EXPORT)
+        self.assertIn("This export file", error.say)
         self.assert_untouched(before)
 
     def test_a_folder_whose_state_is_damaged_is_known_by_its_copy_or_its_marker(self):

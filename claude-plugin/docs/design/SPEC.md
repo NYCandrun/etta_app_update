@@ -118,6 +118,8 @@ Etta/
   dashboard.html, PROGRESS.md
 ```
 
+(1.15) The data format is now number 2 (`constants.SCHEMA_VERSION`), in the marker and in the state, and a record of format 1, which is everything written before 1.15, is refused whole (`E_OLDER_SCHEMA`). The example below is the first version's and is kept as written: it lacks the fields added since and shows a setting that is no longer stored. The listing that is kept true is the table in `ettalib/shape.py`, which names every section, setting and field with the kind of value it holds; the end-to-end tests fail when the engine stores a field the table does not name. A save refuses a wrong kind of value in a declared field (`E_WRITE_FAILED`, a bug), `doctor` reports one that a loaded record already holds, and nothing is repaired at load.
+
 ### state.json (schema_version 1)
 ```json
 {"schema_version":1,"skill_version":"1.0.0","curriculum":{"id":"astrolabe-421","version":3},
@@ -148,13 +150,13 @@ Etta/
 def discover(roots: list[str]) -> list[dict]      # find Etta homes: root itself, root/Etta, and one level of subfolders; [{"home","learner","last_active","schema_version"}]; when none is found, the folders among them that hold the mark of an import cut short, each with "import_unfinished": true
 def probe(home) -> dict                           # create-if-missing dir, write/rename/read-back a temp file; {"writable":bool,"atomic_rename":bool,"detail":str}
 def init_home(home, settings, learner, now=None) -> dict   # creates marker + fresh state (seq 0) + "init" event; EttaError E_ALREADY_INITIALIZED if marker exists
-def load(home) -> dict                            # returns state. Order: state.json (parse + checksum ok) -> state.json.bak -> newest backups/ -> rebuild(history) ; sets state["_recovered_from"] when not from state.json (transient key, never saved). EttaError E_NO_HOME if no marker, E_NEWER_SCHEMA if schema_version > SCHEMA_VERSION (fix: update the skill), E_STATE_UNRECOVERABLE.
+def load(home) -> dict                            # (1.15) a state in a data format older than SCHEMA_OLDEST_READ is refused with E_OLDER_SCHEMA before anything is written (never read in part, converted or repaired); the steps of store.UPGRADES, none yet, bring a format this engine reads up to SCHEMA_VERSION in memory, and the next save writes the result. returns state. Order: state.json (parse + checksum ok) -> state.json.bak -> newest backups/ -> rebuild(history) ; sets state["_recovered_from"] when not from state.json (transient key, never saved). EttaError E_NO_HOME if no marker, E_NEWER_SCHEMA if schema_version > SCHEMA_VERSION (fix: update the skill), E_STATE_UNRECOVERABLE.
 def new_state(settings, learner, now) -> dict
 def row(state, cid) -> dict ; def set_row(state, cid, row) -> None
 def commit(home, state, event_type, payload, now=None) -> dict
     # The ONLY way state changes reach disk. `state` is the already-mutated in-memory state.
     # 1 touch_activity(state, event_type, now)   2 seq += 1, updated_at   3 compute patch against the on-disk snapshot loaded by load() (kept in memory as state["_base"], transient)
-    # 4 append event {"seq","at","date","type","payload","patch"} to history/<month>/<date>.jsonl (flush + fsync)
+    # 4 append event {"seq","at","date","type","payload","patch"} to history/<month>/<date>.jsonl (flush + fsync); (1.15) every event also carries "engine", the version of the engine that wrote it (constants.SKILL_VERSION), after "date"
     # 5 daily backup if first write of the local day   6 write state.json atomically (tmp + os.replace; copy old to .bak first; if os.replace fails, fall back to plain overwrite)
     # 7 re-read and verify checksum; raise E_WRITE_FAILED if it does not match
     # returns {"seq":n,"dirty":[relative paths written, excluding backups]}

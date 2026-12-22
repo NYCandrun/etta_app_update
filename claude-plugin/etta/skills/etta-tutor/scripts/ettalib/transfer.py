@@ -626,7 +626,9 @@ def _check_before_writing(data):
                         "written, and any earlier export is as it was: %s" % exc.message,
                         "If the message names a file, move that file out of the Etta folder. If it says "
                         "state.json is missing or damaged, run doctor: the next change Etta saves in this "
-                        "folder writes state.json again. Then run the command again. Nothing was changed.")
+                        "folder writes state.json again. If it names a field that holds the wrong kind of "
+                        "value, run doctor, which says how one is put right. Then run the command again. "
+                        "Nothing was changed.")
 
 
 def _hash_file(home, rel):
@@ -878,6 +880,9 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
 
     kept_rows, unknown = _rows_and_unknown(incoming, cur)
     malformed = sorted(cid for cid in _as_dict(incoming.get("concepts")) if cid not in kept_rows)
+    # What the import would take is held to the record's shape, as a zip's state is. (A row
+    # that is no row at all is left out and counted, as this reader always did.)
+    _refuse_wrong_kinds(path, dict(incoming, concepts=kept_rows))
     records, rejected = _bundle_records(bundle)
 
     blocked = _why_blocked(home, state) or _would_overwrite(home, _bundle_files(records))
@@ -1241,8 +1246,9 @@ def check_zip(zip_path):
     no larger than IMPORT_TOTAL_MAX_BYTES; that every file's size and SHA-256 match the list;
     and that it holds a learner state this version of Etta can read.
 
-    Raises E_BAD_IMPORT (not an Etta export, damaged, or unsafe) or E_NEWER_SCHEMA (written by
-    a newer version of Etta). Returns {"path", "export_version", "exported_at", "learner":
+    Raises E_BAD_IMPORT (not an Etta export, damaged, or unsafe), E_NEWER_SCHEMA (written by
+    a newer version of Etta) or E_OLDER_SCHEMA (its record is in a data format older than this
+    version reads). Returns {"path", "export_version", "exported_at", "learner":
     {"created_at", "name"}, "files": [{"path", "size", "sha256", "mtime_ns"}] in the list's
     order, "bytes", "carried": counts by kind, "complete", "left_out", "state"}.
     """
@@ -1461,7 +1467,9 @@ def _hash_member(path, archive, info, keep):
 
 def _zip_state(path, manifest, snapshots):
     """The learner state an export zip holds: state.json, or state.json.bak when that is the
-    readable one. Refuses a newer data format and a state that is not the listed learner's."""
+    readable one. Refuses a newer data format, an older one than this version reads
+    (E_OLDER_SCHEMA: the export is never read in part or converted) and a state that is not
+    the listed learner's."""
     state = None
     for name in (store.STATE_FILE, store.BAK_FILE):
         state = _snapshot(snapshots.get(name))
@@ -1473,6 +1481,8 @@ def _zip_state(path, manifest, snapshots):
         if type(version) is int and version > C.SCHEMA_VERSION:
             raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of the skill." % path,
                             "Update the Etta tutor skill, then import again. Nothing was changed.")
+    if store.older_schema(state):
+        raise _older_export(path, state)
     if state is None or not isinstance(state.get("concepts"), dict):
         raise EttaError("E_BAD_IMPORT", "%s holds no learner state Etta can read (its state.json is missing or "
                         "damaged)." % path, "Run doctor in the Etta folder it came from, then export again. "
@@ -1480,7 +1490,34 @@ def _zip_state(path, manifest, snapshots):
     listed = _as_dict(manifest.get("learner")).get("created_at")
     if isinstance(listed, str) and listed != state.get("created_at"):
         raise _damaged(path, "its learner state is not the learner its list of contents names")
+    _refuse_wrong_kinds(path, state, breaking=True)
     return state
+
+
+WRONG_KINDS_NAMED = 3       # of the wrong values an export's state holds, in the refusal
+
+
+def _refuse_wrong_kinds(path, state, breaking=False):
+    """E_BAD_IMPORT when the learner state of the export at `path` holds the wrong kind of
+    value in a field the record's shape declares (store.wrong_kinds): text where a number
+    belongs, say. Such a state passes every hash and checksum and would become a record that
+    does not open, or stop the import part-way; so it is refused with the rest, before
+    anything is written. A field the engine does not know is no reason to refuse.
+
+    A zip is held to the wrong values that stop commands only (`breaking`): it is copied
+    into the new folder file for file, an export may be the learner's only copy of the
+    record, and `doctor` reports the rest in the new folder. The JSON reader saves the state
+    it takes as a change of its own, and a save takes no wrong value at all."""
+    found = store.wrong_kinds(state, breaking=breaking)
+    if not found:
+        return
+    more = len(found) - WRONG_KINDS_NAMED
+    raise EttaError("E_BAD_IMPORT",
+                    "%s holds the wrong kind of value in its learner state: %s%s."
+                    % (path, "; ".join(found[:WRONG_KINDS_NAMED]), "; and %d more" % more if more > 0 else ""),
+                    "Nothing was changed. The file was changed or damaged after it was exported, or the folder "
+                    "it came from holds that value: run doctor in that folder, put right what it names, and "
+                    "export again; or use another export file.")
 
 
 def _snapshot(data, checked=True):
@@ -1713,6 +1750,25 @@ def _fix_unpack_again():
     return "Check the folder is still connected and has room, then unpack the file again."
 
 
+def _older_export(path, state):
+    """The E_OLDER_SCHEMA error for the export at `path`, whose learner state is in a data
+    format older than this version reads (store.older_schema)."""
+    return older_export("The export %s" % path, state["schema_version"])
+
+
+def older_export(what, version):
+    """The E_OLDER_SCHEMA error (returned, for the caller to raise) for an export in data
+    format `version`, older than this version reads; `what` names the export at the start of
+    a sentence."""
+    return store.older_schema_error(
+        what, version,
+        "To go on, the learner starts a new record: in the new folder this import was meant for, or after "
+        "init on another new, empty folder.",
+        "This export file was made by an earlier version of Etta, and this version cannot read it. I have "
+        "not changed the file or your folder, so please keep the file as it is. To carry on, we can start a "
+        "new record.")
+
+
 def _not_an_export(path):
     """The E_BAD_IMPORT error for a file that is not an Etta export at all."""
     return EttaError("E_BAD_IMPORT", "%s is not an Etta export." % path,
@@ -1787,8 +1843,9 @@ def _is_fresh(state):
 
 def _read_bundle(path):
     """A JSON export (version 2 or 3) read from `path` and checked: it is an Etta export, not
-    from a newer version (E_NEWER_SCHEMA), holds a learner state, and its state and records
-    match their checksums where it records them (E_BAD_IMPORT otherwise)."""
+    from a newer version (E_NEWER_SCHEMA), its learner state is not in a data format older
+    than this version reads (E_OLDER_SCHEMA), it holds a learner state, and its state and
+    records match their checksums where it records them (E_BAD_IMPORT otherwise)."""
     fix = ("Use a file written by Etta's `export` command: exports/etta-export-<date>.zip, or a .json export "
            "from an earlier version of Etta.")
     bundle = _read_json_file(path, fix)
@@ -1801,6 +1858,8 @@ def _read_bundle(path):
     if (isinstance(version, int) and version > JSON_EXPORT_VERSION) or newer_data:
         raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of the skill." % path,
                         "Update the Etta tutor skill, then import again. Nothing was changed.")
+    if store.older_schema(state):
+        raise _older_export(path, state)
     if not isinstance(state, dict) or not isinstance(state.get("concepts"), dict):
         raise EttaError("E_BAD_IMPORT", "%s holds no learner state." % path, fix)
     damaged = EttaError("E_BAD_IMPORT",

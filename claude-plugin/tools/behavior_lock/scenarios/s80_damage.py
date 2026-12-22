@@ -119,8 +119,9 @@ def state_missing_or_damaged(t):
 
 @scenario("damage: the marker, the history and the versions")
 def marker_history_versions(t):
-    """The marker file missing or from a newer version; holes, repeats and unreadable lines in
-    the history; a snapshot older than the history; and records from another curriculum."""
+    """The marker file missing or from a newer version; a state in a newer data format and in
+    one from an earlier version; holes, repeats and unreadable lines in the history; a
+    snapshot older than the history; and records from another curriculum."""
     source = master(t)
 
     copy_of(t, source, "No marker")
@@ -143,8 +144,8 @@ def marker_history_versions(t):
     look(t)
 
     copy_of(t, source, "Newer marker")
-    t.change_json(t.inside("etta.json"), lambda marker: marker.update(schema_version=2),
-                  "the scenario set the marker's data format to 2")
+    t.change_json(t.inside("etta.json"), lambda marker: marker.update(schema_version=3),
+                  "the scenario set the marker's data format to 3")
     look(t)
     t.run("export")
     t.run("quiz", "status")
@@ -154,6 +155,16 @@ def marker_history_versions(t):
     state["schema_version"] = 3
     t.put(t.inside("state.json"), oldexport.state_text(state), note="the scenario set the state's data format to 3")
     look(t)
+
+    copy_of(t, source, "Older state")
+    for name in ("state.json", "state.json.bak"):
+        state = t.read_json(t.inside(name))
+        state["schema_version"] = 1
+        t.put(t.inside(name), oldexport.state_text(state), note="the scenario set the data format of %s to 1" % name)
+    look(t)
+    t.run("init", "--utc-offset", 0)                                        # never over a record that is kept
+    t.run("export")
+    t.run("quiz", "status")
 
     copy_of(t, source, "Hole in the history")
     days = history_files(t)

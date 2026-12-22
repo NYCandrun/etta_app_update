@@ -8,7 +8,7 @@ Ask just that, in plain words, before creating anything: a learner with a record
 
 - **An Etta folder** somewhere else: ask them to connect it (or give its path in Claude Code), then `open --root <that folder>`. That finds a record even when its `etta.json` marker went missing. Never `init` over an existing record.
 - **A shared record** (a page called "Etta learner record" in their Claude account, or its link): load it as `sync.md` says, rather than creating anything.
-- **An export file** (`etta-export-<date>.zip`, or a `.json` file from an earlier version of Etta): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterward.
+- **An export file** (`etta-export-<date>.zip`): skip the questions and create the home (step 4) with any `--goal-minutes`, since the import brings back their own settings; then `import <file>` (a dry run) and `import <file> --apply`. If they have moved time zone since, `set tz <zone>` afterward. If the dry run answers `E_OLDER_SCHEMA`, the file was made by an earlier version of Etta that this one does not read: tell the learner what its `say` holds, and go on in the new folder as for a new learner.
 
 ## 2. Where the record will live
 

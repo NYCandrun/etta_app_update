@@ -739,9 +739,12 @@ class Errors(CliCase):
 
     def test_a_bug_is_reported_as_one_json_object_with_exit_1(self):
         self.placed()
-        state = self.state()
-        state["concepts"]["alg_001"] = {"attempts": "many"}          # a state no command would write
-        store.commit(self.home, state, "test_setup", {})
+        # C346: this state, which no command would write, was once saved here with
+        # store.commit. A save now refuses it, so it is written into the file by hand.
+        state = json.loads(self.read("state.json"))
+        state["concepts"]["alg_001"] = {"attempts": "many"}
+        state["checksum"] = store.checksum(state)
+        self.write(os.path.join(self.home, "state.json"), state)
         reply = self.etta("status", code=1)
         self.assertEqual(reply["code"], "E_INTERNAL")
         self.assertIn("TypeError", reply["message"])
