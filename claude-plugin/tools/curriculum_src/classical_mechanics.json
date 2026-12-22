@@ -320,7 +320,7 @@
             "confuses_impulse_with_momentum",
             "forgets_momentum_is_a_vector_quantity",
             "thinks_a_longer_stopping_time_reduces_the_impulse_rather_than_the_average_force",
-            "reads_force_time_graph_area_incorrectly"
+            "counts_area_below_the_time_axis_as_positive_impulse_on_a_force_time_graph"
           ],
           "difficulty_tier": 1
         },

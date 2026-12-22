@@ -3,11 +3,12 @@
 
     python3 -B tools/build_curriculum.py [--src DIR] [--out DIR]
 
-The source of truth is tools/curriculum_src/<domain>.json, one pretty-printed file
-per subject in constants.DOMAIN_ORDER, in the older desktop app's format plus an
-optional per-concept "kind" ("bridge" or "capstone"; left out for an ordinary
-concept) and the per-subject "prerequisites" list (the subjects it builds on).
-The build writes, under the skill's data folder:
+The sources of truth are tools/curriculum_src/<domain>.json and the PLACEMENT table
+below. The first is one pretty-printed file per subject in constants.DOMAIN_ORDER, in
+the older desktop app's format plus an optional per-concept "kind" ("bridge" or
+"capstone"; left out for an ordinary concept) and the per-subject "prerequisites"
+list (the subjects it builds on). docs/CURRICULUM-AUTHORING.md says how a concept is
+written, changed and reviewed. The build writes, under the skill's data folder:
 
     curriculum/<domain>.json   the authored text, minified, known fields only
     curriculum/index.json      the compact graph index the scripts load first
@@ -16,16 +17,22 @@ The build writes, under the skill's data folder:
 Canonical order is DOMAIN_ORDER, then the modules (listed in increasing "order"),
 then the concepts as written. Ids are kept exactly as authored. Nothing is written
 unless the whole curriculum passes ettalib.curriculum.check (the rules the skill
-applies at run time with `curriculum validate`), the placement table fits it and
+applies at run time with `curriculum validate`), every concept keeps the authoring
+conventions (convention_problems: three objectives, named error patterns, nothing
+listed twice, no title used twice in a subject), the placement table fits it and
 every subject's "prerequisites" list reaches every subject its concepts build on
-(so "builds on", the subject map and the hints that name a subject are true). The build is deterministic: the
-same source always gives the same bytes, and a test compares the shipped data
-with a fresh build, so the data is never edited by hand.
+(so "builds on", the subject map and the hints that name a subject are true). A
+field name the format does not know stops the build too, except the source-only
+names (SOURCE_ONLY_FIELDS: "notes"), which are left out of the data and noted. The
+build is deterministic: the same source always gives the same bytes, and a test
+compares the shipped data with a fresh build, so the data is never edited by hand.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +67,17 @@ CONCEPT_FIELDS = ("id", "title", "prerequisites", "learning_objectives",
                   "error_patterns", "difficulty_tier")
 CONCEPT_OPTIONAL = ("kind",)
 PROJECT_FIELDS = ("id", "title", "description", "required_concepts", "learning_objectives")
+# Names a subject, module, concept or project may carry in the source that the data does
+# not: an author's remark. The build leaves them out and says so. Any other name the format
+# does not know stops the build, so a misspelled "kind" cannot quietly turn a capstone into
+# an ordinary concept.
+SOURCE_ONLY_FIELDS = ("notes",)
+
+# The authoring conventions the build holds every concept to (convention_problems below;
+# docs/CURRICULUM-AUTHORING.md gives the reasons).
+OBJECTIVES_PER_CONCEPT = 3
+MIN_ERROR_PATTERNS = 3
+ERROR_PATTERN_NAME = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")
 
 # The placement quiz asks one question per probe. Passing a ladder step (and every
 # step before it) seeds its modules, the probe and everything the probe depends
@@ -105,7 +123,8 @@ class BuildError(Exception):
 
 def _pick(record, fields, where, optional=(), dropped=None):
     """A copy of `record` holding exactly `fields` (then any `optional` ones present
-    and not null), in that order. Other keys are left out and named in `dropped`."""
+    and not null), in that order. The source-only names are left out and named in
+    `dropped`; any other name is refused."""
     if not isinstance(record, dict):
         raise BuildError(["%s is not an object" % where])
     missing = [field for field in fields if field not in record]
@@ -115,8 +134,17 @@ def _pick(record, fields, where, optional=(), dropped=None):
     for field in optional:
         if record.get(field) is not None:
             out[field] = record[field]
+    left_out = [key for key in record if key not in out and key not in optional]
+    unknown = [key for key in left_out if key not in SOURCE_ONLY_FIELDS]
+    if unknown:
+        named = "%s %s" % (where, record["id"]) if isinstance(record.get("id"), str) else where
+        raise BuildError(["%s: the format has no field %s; correct the name (the fields are %s), "
+                          "or keep a remark under %s, which the build leaves out"
+                          % (named, ", ".join(repr(key) for key in unknown),
+                             ", ".join(tuple(fields) + tuple(optional)),
+                             " or ".join(SOURCE_ONLY_FIELDS))])
     if dropped is not None:
-        dropped.update(key for key in record if key not in out and key not in optional)
+        dropped.update(left_out)
     return out
 
 
@@ -161,6 +189,54 @@ def read_source(src_dir, dropped=None):
             raise BuildError(["%s.json says its domain is %r" % (name, data["domain"])])
         domain_files.append(data)
     return domain_files
+
+
+# --- the authoring conventions ------------------------------------------------------
+
+def convention_problems(domain_files):
+    """Reasons a concept breaks the authoring conventions (empty = none does).
+
+    ettalib.curriculum.check is the integrity check the skill also runs on a learner's
+    device, and it asks only what the engine needs: a title, some objectives, some error
+    patterns, a tier in range. Every shipped concept keeps tighter habits, and the tutor's
+    instructions lean on them, so the build asks for those too: exactly three learning
+    objectives; at least three error patterns, each lowercase words joined by single
+    underscores; nothing listed twice in a concept's prerequisites, objectives or error
+    patterns; and no title used twice in one subject (asking for a concept by such a title
+    would only be answered with "which one?"). Call it after check() has passed.
+    """
+    problems = []
+    for data in domain_files:
+        titles = {}
+        for module in data["modules"]:
+            for concept in module["concepts"]:
+                cid = concept["id"]
+                objectives, patterns = concept["learning_objectives"], concept["error_patterns"]
+                if len(objectives) != OBJECTIVES_PER_CONCEPT:
+                    problems.append("%s: %d learning objectives; a concept has exactly %d"
+                                    % (cid, len(objectives), OBJECTIVES_PER_CONCEPT))
+                if len(patterns) < MIN_ERROR_PATTERNS:
+                    problems.append("%s: %d error patterns; a concept has at least %d"
+                                    % (cid, len(patterns), MIN_ERROR_PATTERNS))
+                for pattern in dict.fromkeys(patterns):
+                    if not ERROR_PATTERN_NAME.match(pattern):
+                        problems.append("%s: error pattern %r is not lowercase words joined by "
+                                        "single underscores" % (cid, pattern))
+                for said, items in (("prerequisites", concept["prerequisites"]),
+                                    ("learning objectives", objectives),
+                                    ("error patterns", patterns)):
+                    twice = sorted({item for item in items if items.count(item) > 1},
+                                   key=items.index)
+                    if twice:
+                        problems.append("%s: its %s list %s more than once"
+                                        % (cid, said, ", ".join(repr(item) for item in twice)))
+                titles.setdefault(" ".join(concept["title"].split()).lower(), []).append(concept)
+        for same in titles.values():
+            if len(same) > 1:
+                problems.append('%s: the title "%s" is used by %s; a title is used once in a subject'
+                                % (data["domain"], same[0]["title"],
+                                   " and ".join(concept["id"] for concept in same)))
+    return problems
 
 
 # --- the placement table ----------------------------------------------------------
@@ -433,6 +509,27 @@ def _write(path, data):
     return len(data)
 
 
+def course_hash(out_dir=DEFAULT_OUT):
+    """One sha256 that changes exactly when the built course does.
+
+    It is the sha256 of the lines "<sha256 of the file>  <name>" (each ended by a newline)
+    for curriculum/<subject>.json in DOMAIN_ORDER and then placement.json: what `sha256sum`
+    prints for those thirteen files, hashed again. index.json is left out, because it is
+    worked out from the subject files and carries the curriculum version itself.
+    tests/fixtures/curriculum_release.json records the hash of each curriculum version, and
+    a test fails when the course changes under a version number that is already recorded.
+    """
+    out_dir = os.path.abspath(out_dir)
+    paths = [("curriculum/%s.json" % name, os.path.join(out_dir, name + ".json"))
+             for name in constants.DOMAIN_ORDER]
+    paths.append((PLACEMENT_FILE, os.path.join(os.path.dirname(out_dir), PLACEMENT_FILE)))
+    lines = []
+    for name, path in paths:
+        with open(path, "rb") as handle:
+            lines.append("%s  %s\n" % (hashlib.sha256(handle.read()).hexdigest(), name))
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
 def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
     """Convert, validate, then write. Returns {path written: size in bytes}.
 
@@ -448,7 +545,8 @@ def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
         index = curriculum.build_index(domain_files)
         problems = curriculum.check(index, domain_files)
         if not problems:
-            problems = subject_problems(index) + placement_problems(PLACEMENT, index)
+            problems = (convention_problems(domain_files) + subject_problems(index)
+                        + placement_problems(PLACEMENT, index))
     except (KeyError, TypeError, AttributeError) as exc:
         # e.g. a list where an id or a prerequisites list should be
         raise BuildError(["the source has a value of the wrong kind (%r)" % (exc,)])
@@ -492,6 +590,7 @@ def main(argv=None):
     print("%d concepts (%d bridges, %d capstones), %d projects, %d domains; %d bytes in total"
           % (len(kinds), kinds.count("bridge"), kinds.count("capstone"),
              len(cur.projects()), len(cur.domains()), sum(written.values())))
+    print("curriculum version %d, course sha256 %s" % (cur.version, course_hash(args.out)))
     for note in notes:
         print("note: " + note)
     return 0

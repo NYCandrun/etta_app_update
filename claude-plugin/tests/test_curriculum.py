@@ -1,8 +1,9 @@
 """Tests for ettalib.curriculum: the API on a small curriculum written to a temporary
 folder (known shape, so exact answers), the rules `check` enforces, and properties
 of the shipped curriculum (its content is revised over time, so no counts and no
-titles are pinned here, only a few error patterns that must not be lost; see
-test_curriculum_build.py for the build tool)."""
+titles are pinned here, only a few error patterns that must not be lost and the
+corrections a review made, so that none comes back; see test_curriculum_build.py
+for the build tool)."""
 
 import json
 import os
@@ -792,6 +793,18 @@ class ShippedCurriculum(unittest.TestCase):
                 for row in module["concepts"]:
                     self.assertEqual(row["kind"], self.cur.kind(row["id"]))
 
+    def test_every_capstone_rests_on_its_whole_subject(self):
+        # The tutor is told a capstone "opens only when the whole subject is held"
+        # (references/teaching.md), and a concept opens on its own prerequisites. So every
+        # other concept of the subject must lie behind the capstone, a new one included
+        # (docs/CURRICULUM-AUTHORING.md, "Kind").
+        for domain in constants.DOMAIN_ORDER:
+            capstone = self.cur.capstone(domain)
+            self.assertIsNotNone(capstone, domain)
+            behind = set(self.cur.ancestors(capstone))
+            self.assertEqual([cid for cid in self.cur.domain_concepts(domain)
+                              if cid != capstone and cid not in behind], [], capstone)
+
     def test_subjects_build_only_on_earlier_subjects(self):
         for entry in self.cur.domains():
             prereqs = self.cur.domain_prereqs(entry["domain"])
@@ -816,6 +829,150 @@ class ShippedCurriculum(unittest.TestCase):
                  "alg_049": "uses_b_instead_of_negative_b_in_the_numerator"}
         for cid, label in added.items():
             self.assertIn(label, self.cur.concept(cid)["error_patterns"], cid)
+
+    def test_the_chain_rule_rests_on_the_trigonometric_derivatives_it_uses(self):
+        # C112: the chain rule, implicit differentiation and derivatives of inverse functions
+        # all differentiate trigonometric functions in their objectives, and each opened
+        # without "Derivatives of Trigonometric Functions" being held.
+        self.assertIn("calc1_010", self.cur.prereqs("calc1_011"))
+        for cid in ("calc1_011", "calc1_012", "calc1_013"):
+            self.assertIn("calc1_010", self.cur.ancestors(cid), cid)
+
+    def test_no_named_mistake_is_the_correct_method(self):
+        # C114: four concepts listed correct mathematics as a common mistake, and the tutor is
+        # told to warn learners off the listed mistakes. For an orthogonal matrix the inverse
+        # is the transpose; the point may be put in before solving for dy/dx; the square root
+        # of a product of positive factors is the product of their square roots; and -b does
+        # stand in the numerator, outside the radical. Each was replaced by a real slip.
+        was_correct = {"alg_049": "places_negative_b_only_in_numerator_not_under_radical",
+                       "linalg_022": "writes_q_inverse_instead_of_q_transpose_for_orthogonal_matrix",
+                       "trig_024": "takes_square_root_of_each_factor_separately_in_herons_formula",
+                       "calc1_012": "substitutes_point_before_solving_for_dy_dx"}
+        now = {"alg_049": "drops_plus_or_minus_and_reports_only_one_root",
+               "linalg_022": "lists_eigenvalues_in_d_in_a_different_order_from_their_eigenvectors_in_q",
+               "trig_024": "forgets_the_square_root_in_herons_formula",
+               "calc1_012": "substitutes_the_point_before_differentiating"}
+        for cid, label in was_correct.items():
+            patterns = self.cur.concept(cid)["error_patterns"]
+            self.assertNotIn(label, patterns, cid)
+            self.assertIn(now[cid], patterns, cid)
+            self.assertGreaterEqual(len(patterns), 4, cid)
+        # Found by reading the labels of the same shapes ("instead of", "before", "only") once
+        # more: in a projection the squared norm is an inner product, so "divides by the inner
+        # product" was the right method; and in the fourth quadrant the reference angle is
+        # found by subtracting from 360.
+        self.assert_reworded([
+            ("linalg_020", "divides_by_inner_product_instead_of_squared_norm_in_projection",
+             "divides_by_the_norm_instead_of_the_squared_norm_in_projection"),
+            ("trig_003", "computes_reference_angle_by_subtracting_from_360_instead_of_180",
+             "subtracts_a_second_quadrant_angle_from_360_instead_of_180_for_its_reference_angle")])
+
+    def test_a_named_mistake_names_what_the_learner_did(self):
+        # C116: these said only that the learner "makes errors" in a step, or did it
+        # "incorrectly", which gives the tutor nothing to build a wrong option or a diagnosis
+        # from. Each now names one slip that gives a wrong answer.
+        reworded = [
+            ("precalc_021", "makes_error_completing_the_square_with_leading_coefficient_not_one",
+             "adds_the_square_constant_to_the_other_side_without_the_factored_out_coefficient"),
+            ("calc1_033", "makes_error_in_back_substitution_triangle",
+             "labels_the_wrong_side_as_the_hypotenuse_in_the_back_substitution_triangle"),
+            ("diffeq_020", "makes_algebraic_error_solving_for_y_of_s",
+             "moves_initial_condition_terms_across_without_changing_sign_when_solving_for_y_of_s"),
+            ("thermo_001", "makes_errors_converting_celsius_to_fahrenheit",
+             "adds_32_before_multiplying_by_nine_fifths_when_converting_celsius_to_fahrenheit"),
+            ("thermo_018", "makes_errors_in_energy_level_spacing_for_two_state_system",
+             "takes_the_two_state_paramagnet_level_spacing_as_mu_b_instead_of_two_mu_b"),
+            ("alg_024", "graphs_one_equation_incorrectly_leading_to_wrong_intersection",
+             "plots_the_slope_as_run_over_rise_when_graphing_one_of_the_lines"),
+            ("alg_036", "groups_incorrectly_after_splitting_middle_term",
+             "keeps_the_signs_inside_the_second_group_when_factoring_out_a_negative"),
+            ("alg_039", "factors_incorrectly_before_canceling",
+             "factors_a_difference_of_squares_as_a_squared_binomial_before_canceling"),
+            ("mech_012", "reads_force_time_graph_area_incorrectly",
+             "counts_area_below_the_time_axis_as_positive_impulse_on_a_force_time_graph"),
+            ("diffeq_019", "performs_partial_fractions_incorrectly_in_s_domain",
+             "uses_a_constant_numerator_over_an_irreducible_quadratic_factor_in_partial_fractions"),
+            ("diffeq_020", "incorrectly_expresses_piecewise_function_in_terms_of_unit_steps",
+             "adds_each_new_piece_with_its_unit_step_without_subtracting_the_piece_it_replaces"),
+            ("precalc_024", "incorrectly_simplifies_radical_expressions_when_dividing_by_x",
+             "replaces_the_square_root_of_x_squared_by_x_when_x_goes_to_negative_infinity"),
+            ("calc1_024", "uses_power_rule_exponent_adjustment_in_reverse_incorrectly",
+             "multiplies_by_the_new_exponent_instead_of_dividing_by_it_in_the_reverse_power_rule"),
+            ("calc1_041", "squares_derivative_incorrectly_in_arc_length_formula",
+             "squares_a_sum_term_by_term_when_squaring_the_derivative_in_arc_length"),
+            ("calc1_061", "simplifies_ratio_of_factorials_incorrectly",
+             "treats_2n_factorial_as_two_times_n_factorial_when_simplifying_the_ratio"),
+            ("calc1_048", "uses_center_of_series_incorrectly_in_ratio_test",
+             "centers_the_interval_of_convergence_at_zero_instead_of_at_the_series_center"),
+            ("calc1_062", "cycles_powers_of_i_incorrectly_when_splitting_the_series",
+             "takes_i_squared_as_plus_one_when_splitting_the_series_into_real_and_imaginary_parts"),
+            ("trig_024", "computes_semi_perimeter_incorrectly_in_herons_formula",
+             "uses_the_full_perimeter_instead_of_half_of_it_in_herons_formula")]
+        self.assert_reworded(reworded)
+
+    def test_a_named_mistake_is_written_in_lowercase_words(self):
+        # C317: a symbol flattened into a name read ambiguously ("a_T", "kT", "f_F"). Each
+        # is now said in words, and every label is lowercase words joined by underscores.
+        reworded = [
+            ("astro_005", "uses_T_instead_of_T_to_the_fourth_in_stefan_boltzmann_law",
+             "uses_temperature_to_the_first_power_instead_of_the_fourth_in_stefan_boltzmann_law"),
+            ("astro_054", "expects_ionization_only_when_kT_approaches_the_ionization_energy",
+             "expects_ionization_only_when_the_thermal_energy_kt_approaches_the_ionization_energy"),
+            ("mvc_042", "subtracts_a_T_from_the_magnitude_of_a_instead_of_using_quadrature",
+             "subtracts_tangential_acceleration_from_total_acceleration_instead_of_using_quadrature"),
+            ("mvc_024", "draws_the_vector_F_of_P_from_the_origin_instead_of_from_P",
+             "draws_each_field_vector_from_the_origin_instead_of_from_its_own_point"),
+            ("mvc_040", "drops_the_grad_f_dot_F_term_in_divergence_of_f_F",
+             "drops_the_gradient_dot_field_term_in_the_divergence_of_a_scalar_times_a_vector_field"),
+            ("qm_015", "confuses_radial_wavefunction_R_with_reduced_u_equals_rR",
+             "confuses_the_radial_wavefunction_with_the_reduced_one_that_is_r_times_it"),
+            ("qm_016", "confuses_L_squared_eigenvalue_l_squared_with_l_times_l_plus_one",
+             "takes_the_angular_momentum_squared_eigenvalue_as_l_squared_instead_of_l_times_l_plus_one"),
+            ("qm_016", "thinks_all_components_of_L_can_be_simultaneously_determined",
+             "thinks_all_components_of_angular_momentum_can_be_simultaneously_determined"),
+            ("thermo_016", "writes_temperature_as_dS_dU_instead_of_its_reciprocal",
+             "writes_temperature_as_the_energy_derivative_of_entropy_instead_of_its_reciprocal")]
+        self.assert_reworded(reworded)
+        for cid in self.ids:
+            for label in self.cur.concept(cid)["error_patterns"]:
+                self.assertRegex(label, r"^[a-z0-9]+(_[a-z0-9]+)*$", cid)
+
+    def test_two_quantum_objectives_no_longer_reach_ahead(self):
+        # C113: qm_013 asked for commutators of the angular momentum operator, which qm_016
+        # introduces (and qm_016 rests on qm_013, so no prerequisite could mend it); qm_040
+        # gave the density of states "for spin-1/2 particles", and spin is taught in qm_018,
+        # which rests on qm_040. Both objectives were reworded.
+        self.assertIn("qm_013", self.cur.ancestors("qm_016"))
+        self.assertIn("qm_040", self.cur.ancestors("qm_018"))
+        commutators = self.cur.concept("qm_013")["learning_objectives"][1]
+        self.assertIn("position, momentum and the Hamiltonian", commutators)
+        self.assertNotIn("L\u0302", commutators)
+        states = self.cur.concept("qm_040")["learning_objectives"][1]
+        self.assertNotIn("spin-\u00bd particles", states)
+        # for one spin state: half of the form that carries the factor 2 for spin
+        self.assertIn("for one spin state, g(E) = (V/4\u03c0\u00b2)(2m/\u210f\u00b2)^(3/2) \u221aE", states)
+
+    def test_the_curvature_tensors_are_read_where_the_field_equations_need_them(self):
+        # C115: the third objective of astro_061 held the geodesic derivation and the meaning
+        # of two curvature tensors. It now asks for the derivation only; reading the Riemann
+        # and Ricci tensors as tidal divergence moved to astro_032, its only dependent.
+        self.assertEqual(self.cur.dependents("astro_061"), ["astro_032"])
+        geodesics = self.cur.concept("astro_061")["learning_objectives"]
+        self.assertEqual(geodesics[2], "Derive the geodesic equation from extremal proper time")
+        self.assertFalse([text for text in geodesics if "Riemann" in text or "Ricci" in text])
+        field_equations = self.cur.concept("astro_032")["learning_objectives"]
+        self.assertEqual(len(field_equations), 3)
+        self.assertIn("Interpret the Riemann tensor and its contraction, the Ricci tensor, as "
+                      "measures of the tidal divergence of nearby geodesics", field_equations[0])
+        self.assertIn("Einstein's field equations", field_equations[0])
+
+    def assert_reworded(self, reworded):
+        """Each (concept, old label, new label): the old one is gone and the new one is there."""
+        for cid, old, new in reworded:
+            patterns = self.cur.concept(cid)["error_patterns"]
+            self.assertNotIn(old, patterns, cid)
+            self.assertIn(new, patterns, cid)
+            self.assertEqual(len(set(patterns)), len(patterns), cid)
 
     def test_concept_opens_only_its_domain_file(self):
         cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))

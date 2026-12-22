@@ -87,13 +87,24 @@ beyond what this section states. Read counts from `index.json`.**
 - `index.json` domains gain `"prerequisites": [domain, ...]` (the subjects each subject builds on, from the
   source file) and `"capstone": "<id>"` (null when the subject has none).
 - ~~copies `TOOLS/additions/etta_v1_map.json` to `SKILL/data/import/etta_v1_map.json` when it exists.~~
-- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (4).
+- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (~~4~~ 5).
+  (after the 1.14 audit) The number goes up by one in every release whose course differs from the one
+  last published, and only then: the course was revised twice under the number 4, so no record got its
+  `curriculum_upgrade` line. `TESTS/fixtures/curriculum_release.json` keeps one hash of the built course
+  (the subject files and `placement.json`; `course_hash` in the build tool) for each version, and a test
+  fails when the course changes under a version already listed.
 - all part 1 validations apply (id patterns, duplicates, exactly-non-empty objectives and error patterns,
   tier 1..5, dangling prerequisite, cycle, project requiring an unknown concept), plus: at most one
   capstone per subject and nothing depends on a capstone; module ids unique and ordered.
   (final) Also: each subject's `"prerequisites"` must reach (directly or through the subjects it names)
   every EARLIER subject its concepts' prerequisites belong to; a link to a LATER subject (thermodynamics'
   quantum statistics on quantum mechanics) cannot be listed, is allowed, and is named in the build notes.
+  (after the 1.14 audit) The build also holds every concept to the authoring conventions, which the
+  run-time check does not ask for: exactly three learning objectives; at least three error patterns, each
+  lowercase words joined by single underscores; nothing listed twice among a concept's prerequisites,
+  objectives or error patterns; no title used twice in one subject. A field name the format does not
+  know stops the build, except the source-only name `"notes"`, which is left out of the data and named
+  in the build notes. `docs/CURRICULUM-AUTHORING.md` gives the conventions and their reasons.
 - the build is deterministic, and a test asserts that the data in `SKILL/data` equals a fresh build from
   the source, so built data is never edited by hand.
 - writes `SKILL/data/placement.json` from the table in the tool; **fails the build unless every seed set is

@@ -213,7 +213,7 @@
             "uses_magnitude_of_acceleration_as_the_rate_of_change_of_speed",
             "assumes_zero_acceleration_when_speed_is_constant",
             "uses_kappa_v_instead_of_kappa_v_squared_for_normal_acceleration",
-            "subtracts_a_T_from_the_magnitude_of_a_instead_of_using_quadrature"
+            "subtracts_tangential_acceleration_from_total_acceleration_instead_of_using_quadrature"
           ],
           "difficulty_tier": 2
         }
@@ -621,7 +621,7 @@
             "Interpret vector fields as velocity and force fields and sketch their flow lines, as for F = ⟨−y, x⟩ and the inverse-square field F = −r/|r|³"
           ],
           "error_patterns": [
-            "draws_the_vector_F_of_P_from_the_origin_instead_of_from_P",
+            "draws_each_field_vector_from_the_origin_instead_of_from_its_own_point",
             "draws_gradient_vectors_parallel_to_level_curves",
             "assumes_every_vector_field_is_a_gradient_field",
             "draws_inverse_square_field_arrows_growing_with_distance"
@@ -870,7 +870,7 @@
           ],
           "error_patterns": [
             "writes_laplacian_of_f_as_the_vector_of_second_partials",
-            "drops_the_grad_f_dot_F_term_in_divergence_of_f_F",
+            "drops_the_gradient_dot_field_term_in_the_divergence_of_a_scalar_times_a_vector_field",
             "reverses_the_signs_in_the_curl_of_curl_identity",
             "assumes_zero_curl_implies_zero_divergence"
           ],

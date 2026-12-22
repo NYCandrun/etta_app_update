@@ -231,6 +231,7 @@
           "title": "The Chain Rule",
           "prerequisites": [
             "calc1_009",
+            "calc1_010",
             "precalc_004"
           ],
           "learning_objectives": [
@@ -261,7 +262,7 @@
             "forgets_dy_dx_factor_when_differentiating_y_terms",
             "treats_y_as_a_constant_during_differentiation",
             "fails_to_apply_product_rule_to_xy_terms",
-            "substitutes_point_before_solving_for_dy_dx"
+            "substitutes_the_point_before_differentiating"
           ],
           "difficulty_tier": 2
         },
@@ -569,7 +570,7 @@
           ],
           "error_patterns": [
             "forgets_constant_of_integration",
-            "uses_power_rule_exponent_adjustment_in_reverse_incorrectly",
+            "multiplies_by_the_new_exponent_instead_of_dividing_by_it_in_the_reverse_power_rule",
             "applies_power_rule_to_x_to_the_minus_one",
             "applies_derivative_rules_instead_of_antiderivative_rules"
           ],
@@ -761,7 +762,7 @@
           "error_patterns": [
             "selects_wrong_trig_substitution_for_radical_form",
             "forgets_to_convert_dx_in_terms_of_d_theta",
-            "makes_error_in_back_substitution_triangle",
+            "labels_the_wrong_side_as_the_hypotenuse_in_the_back_substitution_triangle",
             "omits_absolute_value_when_simplifying_radical"
           ],
           "difficulty_tier": 3
@@ -977,7 +978,7 @@
           ],
           "error_patterns": [
             "forgets_the_one_under_the_square_root_in_arc_length",
-            "squares_derivative_incorrectly_in_arc_length_formula",
+            "squares_a_sum_term_by_term_when_squaring_the_derivative_in_arc_length",
             "confuses_arc_length_formula_with_surface_area_formula",
             "uses_delta_x_instead_of_ds_element"
           ],
@@ -1201,7 +1202,7 @@
           ],
           "error_patterns": [
             "misinterprets_ratio_test_result_of_one_as_convergent",
-            "simplifies_ratio_of_factorials_incorrectly",
+            "treats_2n_factorial_as_two_times_n_factorial_when_simplifying_the_ratio",
             "inverts_the_ratio_as_a_n_over_a_n_plus_1",
             "drops_absolute_values_so_a_negative_ratio_limit_looks_less_than_one"
           ],
@@ -1228,7 +1229,7 @@
           "error_patterns": [
             "forgets_to_check_endpoint_convergence_separately",
             "confuses_radius_of_convergence_with_interval_of_convergence",
-            "uses_center_of_series_incorrectly_in_ratio_test",
+            "centers_the_interval_of_convergence_at_zero_instead_of_at_the_series_center",
             "assumes_convergence_at_endpoints_without_testing"
           ],
           "difficulty_tier": 2
@@ -1265,7 +1266,7 @@
             "Represent an oscillation A cos(ωt + φ) as Re[A e^(i(ωt + φ))] and use this form to add oscillations of the same frequency and to differentiate them"
           ],
           "error_patterns": [
-            "cycles_powers_of_i_incorrectly_when_splitting_the_series",
+            "takes_i_squared_as_plus_one_when_splitting_the_series_into_real_and_imaginary_parts",
             "forgets_the_factor_2_or_2i_in_complex_forms_of_cos_and_sin",
             "drops_the_factor_i_when_differentiating_e_to_the_i_omega_t",
             "adds_amplitudes_of_oscillations_with_different_phases_directly"

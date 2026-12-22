@@ -533,7 +533,7 @@
           ],
           "error_patterns": [
             "misclassifies_conic_by_ignoring_discriminant_b_sq_minus_4ac",
-            "makes_error_completing_the_square_with_leading_coefficient_not_one",
+            "adds_the_square_constant_to_the_other_side_without_the_factored_out_coefficient",
             "forgets_to_factor_out_coefficient_before_completing_the_square",
             "fails_to_recognize_degenerate_case_like_two_intersecting_lines"
           ],
@@ -664,7 +664,7 @@
           "error_patterns": [
             "gives_limit_zero_when_the_numerator_degree_is_higher",
             "forgets_to_consider_sign_of_leading_coefficients_for_equal_degree",
-            "incorrectly_simplifies_radical_expressions_when_dividing_by_x",
+            "replaces_the_square_root_of_x_squared_by_x_when_x_goes_to_negative_infinity",
             "confuses_limit_at_infinity_with_infinite_limit_at_finite_point"
           ],
           "difficulty_tier": 2

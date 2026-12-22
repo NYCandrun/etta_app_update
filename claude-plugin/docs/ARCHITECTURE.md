@@ -42,7 +42,7 @@ Each line says what the module owns, checked against the module itself.
 | Module | What it owns |
 |---|---|
 | `curriculum.py` | Reading the course: `data/curriculum/index.json` (the whole graph of concepts, modules, subjects and prerequisites) and, only when one concept's text is asked for, that subject's file. It answers questions about order, prerequisites, kinds (concept, bridge, capstone), projects and search. `build_index` and `check` are plain functions shared with the build tool. It knows nothing about a learner and writes nothing. |
-| data files | `data/curriculum/*.json` and `data/placement.json` are built by `tools/build_curriculum.py` from `tools/curriculum_src/` and are never edited by hand. |
+| data files | `data/curriculum/*.json` are built by `tools/build_curriculum.py` from `tools/curriculum_src/`, and `data/placement.json` from the `PLACEMENT` table inside that tool (`docs/design/SPEC-2.md` puts the table there, beside the checks that hold it to the course). Neither is ever edited by hand. `docs/CURRICULUM-AUTHORING.md` says how a concept is written, changed and reviewed. |
 
 ### The session plan and the brief
 
@@ -244,6 +244,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 | All text Etta writes is American English. | `ettalib/american.py` defines it; `quizschema._check_wording` refuses a British quiz; `tools/american_english.py` and `tests/test_american_english.py` check every file, this one included. |
 | The numbers in `references/engine.md` are the values in `constants.py`, and the instructions name only commands that exist. | `tests/test_hardening.py`, `tests/test_instructions.py`. |
 | The shipped curriculum data is exactly what the build tool makes. | `tests/test_curriculum_build.py` compares the shipped data with a fresh build. |
+| Every concept keeps the authoring conventions, and the curriculum version goes up when the course changes. | `docs/CURRICULUM-AUTHORING.md` states them. `tools/build_curriculum.py` (`convention_problems`) refuses a concept that breaks one a machine can check, and a field name the format does not know. `tests/test_curriculum_build.py` fails when the built course differs from the one recorded for `constants.CURRICULUM_VERSION` in `tests/fixtures/curriculum_release.json`. |
 
 ## 6. A reading order for a first review
 

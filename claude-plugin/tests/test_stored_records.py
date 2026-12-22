@@ -31,7 +31,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import etta  # noqa: E402
-from ettalib import store  # noqa: E402
+from ettalib import constants, store  # noqa: E402
 from test_quizflow_support import answers_for, judgments_for, standard_quiz  # noqa: E402
 
 FOLDER = os.path.join(_paths.FIXTURES_DIR, "record_1_14.json")
@@ -105,16 +105,32 @@ class AFolderWrittenByVersion114(StoredCase):
 
     def test_the_folder_is_healthy_as_it_stands(self):
         before = self.fixture["files"]["state.json"]
-        self.assertEqual(self.call("open", "--root", self.root, home=False)["found"], 1)
+        kept = json.loads(before)
+        opened = self.call("open", "--root", self.root, home=False)
+        self.assertEqual(opened["found"], 1)
+        # C314: this test once required `open` to leave state.json as 1.14.0 wrote it. The
+        # course has changed since 1.14.0 and its version went up with it, so the first
+        # `open` now records that, once: one history line and the new number, and nothing of
+        # the learner's. Every command after it still leaves the record as it is.
+        current = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
+        self.assertEqual(kept["curriculum"], {"id": constants.CURRICULUM_ID, "version": 4})
+        self.assertEqual(opened["curriculum_upgrade"]["from"], kept["curriculum"])
+        self.assertEqual(opened["curriculum_upgrade"]["to"], current)
+        self.assertEqual(opened["curriculum_upgrade"]["concepts_kept"], len(kept["concepts"]))
+        after_open = self.read("state.json")
+        upgraded = json.loads(after_open)
+        self.assertEqual(sorted(key for key in set(kept) | set(upgraded)
+                                if kept.get(key) != upgraded.get(key)),
+                         ["checksum", "curriculum", "seq", "updated_at"])
+        self.assertEqual((upgraded["curriculum"], upgraded["seq"]), (current, kept["seq"] + 1))
         doctor = self.call("doctor")
         self.assertIs(doctor["healthy"], True, doctor)
         self.assertIs(self.call("rebuild")["identical"], True)
-        self.call("status")
+        self.assertNotIn("curriculum_upgrade", self.call("status"))
         self.call("session")
         self.call("progress")
-        self.assertEqual(self.read("state.json"), before, "reading the record changed it")
+        self.assertEqual(self.read("state.json"), after_open, "reading the record changed it")
         loaded = store.load(self.home)
-        kept = json.loads(before)
         for section in SECTIONS:
             self.assertEqual(loaded[section], kept[section], section)
 

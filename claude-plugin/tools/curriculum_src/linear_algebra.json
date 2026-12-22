@@ -501,7 +501,7 @@
             "forgets_to_subtract_all_previous_projections_in_gram_schmidt",
             "skips_normalization_step_producing_orthogonal_but_not_orthonormal_basis",
             "computes_coordinates_by_dot_products_in_a_basis_that_is_not_orthogonal",
-            "divides_by_inner_product_instead_of_squared_norm_in_projection"
+            "divides_by_the_norm_instead_of_the_squared_norm_in_projection"
           ],
           "difficulty_tier": 2
         },
@@ -547,7 +547,7 @@
           "error_patterns": [
             "uses_non_orthonormal_eigenvectors_in_orthogonal_diagonalization",
             "forgets_that_spectral_theorem_requires_symmetry",
-            "writes_q_inverse_instead_of_q_transpose_for_orthogonal_matrix",
+            "lists_eigenvalues_in_d_in_a_different_order_from_their_eigenvectors_in_q",
             "assumes_non_symmetric_real_matrices_have_real_eigenvalues"
           ],
           "difficulty_tier": 2

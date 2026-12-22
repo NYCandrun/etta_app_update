@@ -39,3 +39,8 @@ FIXTURES_DIR = os.path.join(_HERE, "fixtures")
 # A new id is added to the file in the change that adds it (test_curriculum_build.py fails
 # until it is); a line already there is never removed or edited.
 LEGACY_IDS = os.path.join(FIXTURES_DIR, "legacy_ids.json")
+# {"versions": {curriculum version: course hash}}: the built course of each curriculum
+# version (course_hash in tools/build_curriculum.py). test_curriculum_build.py fails when the
+# course changes under a version already listed; the line of a published version is never
+# edited or removed.
+CURRICULUM_RELEASE = os.path.join(FIXTURES_DIR, "curriculum_release.json")

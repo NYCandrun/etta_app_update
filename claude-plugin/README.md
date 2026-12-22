@@ -11,7 +11,7 @@ Everything here needs Python 3.8 or later and nothing else. There is nothing to 
 | `etta/` | The plugin, exactly as it is shipped: the manifest, the commands, the agents, and the skill in `etta/skills/etta-tutor/` (the tutor's instructions, the engine in `scripts/`, the curriculum data in `data/`). |
 | `tests/` | The tests (`unittest`, about 3,200 of them) and their stored records in `tests/fixtures/`. |
 | `tools/` | `check.py` (run the tests), `package.py` (build the three files), `release.py` (publish a build), `build_curriculum.py` with `curriculum_src/` (the curriculum's source), `american_english.py` (the wording check), `behavior_lock/` (compare the engine's behavior before and after a change). |
-| `docs/` | `ARCHITECTURE.md`: how the engine is built, the rules the code is held to (section 5) and which test files cover which area (section 6). `docs/design/`: the design documents. |
+| `docs/` | `ARCHITECTURE.md`: how the engine is built, the rules the code is held to (section 5) and which test files cover which area (section 6). `CURRICULUM-AUTHORING.md`: how a concept is written, changed and reviewed. `docs/design/`: the design documents. |
 
 ## Running the tests
 
@@ -43,6 +43,10 @@ python3 -B tools/build_curriculum.py
 ```
 
 A learner's record is keyed by concept and project ids, so an id that has been published is never renamed, removed or moved to another subject. `tests/fixtures/legacy_ids.json` lists every published id; add a new id to it in the change that adds the concept, and never remove or edit a line that is already there.
+
+`docs/CURRICULUM-AUTHORING.md` is the guide for writing or changing a concept: what each field means, the conventions the build enforces (three objectives, named mistakes written as lowercase words, no unknown field), the ones only an author can keep, and where the placement table lives (the `PLACEMENT` table in the build tool, not the source folder).
+
+The curriculum has a version of its own, `CURRICULUM_VERSION` in `constants.py`. It goes up by one in every release whose course differs from the one last published. `tests/fixtures/curriculum_release.json` records a hash of the course for each version, and a test fails when the course changes under a version already recorded; the guide says what to do then.
 
 ## Raising the version
 
