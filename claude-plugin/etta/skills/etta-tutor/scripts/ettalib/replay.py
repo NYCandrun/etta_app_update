@@ -149,7 +149,7 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        how the record is known to hold a set-aside event (_Known.match) and
                        how a step cut short is found again (_landed). An event without one
                        is never taken for another.
-  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES, NAMED_TYPES and
+  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES and
                        REQUEST_TYPE, and with lesson_start, lesson_done, note, preference,
                        setting and project_record. An event of any other type is named to the learner as
                        one this version does not know.
@@ -361,8 +361,6 @@ CHANGE_NO_LOG = ("the saved copy of that quiz on this record was changed or dama
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
                 "requests_cleared", "request_met")
-# Not replayed, and named (section 7.1).
-NAMED_TYPES = ("placement", "placement_skip", "import", "rebuild")
 # What the learner asked to do next: not replayed, and named unless the sitting met or cleared it
 # later or the newer record holds it too (_requests_to_name).
 REQUEST_TYPE = "request"

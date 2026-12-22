@@ -86,7 +86,6 @@ QUESTION_KEYS_ALSO_READ = ("isTransfer", "id", "figure")
 OPTION_KEYS = ("id", "text", "isCorrect", "misconception")
 OPTION_KEYS_ALSO_READ = ("is_correct",)
 COMMON_WRONG_KEYS = ("answer", "misconception")
-PUBLIC_KEYS = ("id", "type", "prompt", "options", "figure")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
 # A fill-in is compared by VALUE, so "sqrt(50)" is accepted for 5*sqrt(2) and 45000
 # for 4.5*10^4. A prompt that tells the learner what form to give the answer in may be

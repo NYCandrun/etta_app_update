@@ -262,8 +262,6 @@ WORD_NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "ei
 # Quizzes that are not about one concept: the kind stands in for the concept
 # in the quiz id, and the title names the quiz.
 TITLES = {"placement": "Placement check", "mixed": "Mixed review", "milestone": "Milestone review"}
-PLACEMENT_NAME = "placement"
-PLACEMENT_TITLE = TITLES["placement"]
 SHEET_KINDS = ("mixed", "milestone")             # one sheet across several planned concepts
 QUIZ_XP_KINDS = ("standard", "review", "retry", "testout")   # QUIZ_XP, once per concept
 REVIEW_XP_KINDS = ("review", "mixed", "check")   # review XP when passed, once per concept per day

@@ -117,7 +117,6 @@ KIND_EXPORT = "export"
 
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December")
-_DAY_SECONDS = 24 * 60 * 60
 
 # What the last saved item was, by the kind of its event (for `sync unlink`'s words).
 _SAVED_ITEM = {"quiz_record": "the quiz recorded", "testout_failed": "the test-out recorded",

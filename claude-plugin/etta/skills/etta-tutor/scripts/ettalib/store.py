@@ -1091,11 +1091,6 @@ def _history_files(home):
     return files
 
 
-def _read_events(path):
-    """The usable events in one day file. A torn or damaged line is skipped."""
-    return list(_events_in(path))
-
-
 def _events_in(path):
     """The usable events of one JSONL file, read a line at a time. A torn or damaged line is skipped."""
     for event in _lines_in(path):

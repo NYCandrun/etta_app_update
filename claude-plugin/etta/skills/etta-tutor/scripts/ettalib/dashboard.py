@@ -77,8 +77,6 @@ STATUS_MARKS = {
     "available": ("○", "Available"),
     "locked": ("🔒", "Locked"),
 }
-# the same four words for a whole subject (a subject is "completed" when every concept in it is)
-SUBJECT_STATUSES = ("completed", "in_progress", "available", "locked")
 PROJECT_MARKS = {
     "passed": ("✓", "Passed"),
     "submitted": ("•", "Submitted"),
@@ -488,12 +486,6 @@ def _first_worked(row):
     if row.get("attempts") == 1:
         return row.get("last_attempt")   # tested out or quizzed without a lesson
     return None
-
-
-def _patterns(state, cur):
-    """The mistake patterns seen most often across all concepts, most frequent first
-    (the first PATTERNS_SHOWN of them)."""
-    return _pattern_tally(state, cur)["ranked"][:PATTERNS_SHOWN]
 
 
 def _pattern_tally(state, cur):

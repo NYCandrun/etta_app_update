@@ -41,8 +41,6 @@ from . import clock
 from . import constants as C
 from . import mastery as mastery_calc
 
-QUALITIES = ("failed", "hard", "good", "easy")
-
 
 def grow(interval, ease):
     """The next interval after a successful review: from 1 day to 6, then times the ease."""
