@@ -296,6 +296,19 @@ LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
 }
 # How a function may use a row without changing a field of it.
 ROW_METHODS_THAT_ONLY_READ = {"get", "items", "keys", "values"}
+# What changes a field's value where it stands: row["x"].append(...) writes the field "x".
+METHODS_THAT_CHANGE_A_VALUE = {"append", "extend", "insert", "remove", "pop", "popitem", "clear", "sort",
+                               "reverse", "update", "setdefault"}
+# The check follows one name for the row. So the functions it starts from may use the
+# learner's record only to take that row (store.row) and to store it (store.set_row), or
+# hand the record to a function listed here, which has been read and changes no row.
+GIVEN_THE_RECORD_AND_CHANGE_NO_ROW = {("quizflow", "_status")}
+# Not read by the check, because it is written outside the functions the check starts from
+# and a correction has a rule for each: the XP flags and dates a grading sets on the row
+# (gamify; XP is never taken back), a placement and the test-outs behind it
+# (placement.mark and quizflow._stand_behind, undone by _take_back_placements), and a
+# capstone question's mistake kept on another concept (_keep_tagged_mistakes, undone by
+# _take_back_tagged_mistakes).
 
 
 def engine_modules():
@@ -439,16 +452,59 @@ def function_named(tree, name):
     return None
 
 
+def function_called(imports, module, call):
+    """(engine module, function name) for a call written in `module` as name(...) or as
+    module.name(...), or None for any other call."""
+    called = call.func
+    if isinstance(called, ast.Name):
+        return module, called.id
+    if isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) \
+            and called.value.id in imports[module][0]:
+        return imports[module][0][called.value.id], called.attr
+    return None
+
+
+def other_ways_to_a_row(modules, imports, module, function, name, readers, record="state"):
+    """Every use a function makes of the learner's record (`record`) through which it could
+    change a row unseen by row_writes, which follows the one name `name`: as text, none
+    when the record is only used as `name = store.row(record, ...)`, as
+    store.set_row(record, ..., name), and as an argument of one of `readers`
+    ((module, function) pairs: GIVEN_THE_RECORD_AND_CHANGE_NO_ROW)."""
+    definition = function_named(modules[module], function)
+    parent = {child: node for node in ast.walk(definition) for child in ast.iter_child_nodes(node)}
+    found = []
+    for node in ast.walk(definition):
+        if not (isinstance(node, ast.Name) and node.id == record):
+            continue
+        call = parent[node]
+        called = function_called(imports, module, call) \
+            if isinstance(call, ast.Call) and node in call.args else None
+        if called == ("store", "row"):
+            holder = parent[call]
+            known = isinstance(holder, ast.Assign) and [getattr(target, "id", None)
+                                                        for target in holder.targets] == [name]
+        elif called == ("store", "set_row"):
+            known = len(call.args) == 3 and getattr(call.args[2], "id", None) == name
+        else:
+            known = called in readers
+        if not known:
+            found.append("%s.%s line %d: the record is used in a way that may reach a row under "
+                         "another name than %r" % (module, function, node.lineno, name))
+    return found
+
+
 def row_writes(modules, imports, module, function, name, found=None):
     """The fields a function writes on the row (a dict) it knows as `name`, read from the
     source and followed into every engine function the row is handed to.
 
     Returns {"fields": the keys written (row["x"] = ..., del row["x"], row.pop("x"),
-    row.setdefault("x", ...), row.update({"x": ...}) and row.update(x=...)),
+    row.setdefault("x", ...), row.update({"x": ...}) and row.update(x=...), and a value
+    changed where it stands: row["x"]["k"] = ..., row["x"].append(...)),
     "bulk": (module, function, argument) for each row.update(argument) whose keys the
     source does not spell out, "unread": every other use of the row that might change
     it and that this check cannot follow, as text}. Reading the row is no use of that
-    kind: row["x"], a method of ROW_METHODS_THAT_ONLY_READ, a comparison."""
+    kind: row["x"], a method of ROW_METHODS_THAT_ONLY_READ, a comparison. A value of the
+    row handed to a function (helper(row["x"])) is not followed."""
     found = {"fields": set(), "bulk": set(), "unread": [], "seen": set()} if found is None else found
     if (module, function, name) in found["seen"]:
         return found
@@ -467,34 +523,41 @@ def row_writes(modules, imports, module, function, name, found=None):
     def unread(node, what):
         found["unread"].append("%s.%s line %d: %s" % (module, function, node.lineno, what))
 
+    def changed_in_place(value):
+        """Is this value of the row changed where it stands, however deep in it:
+        row["x"]["k"] = ..., del row["x"][0], row["x"]["k"].append(...)?"""
+        over = parent[value]
+        while isinstance(over, ast.Subscript) and over.value is value and isinstance(over.ctx, ast.Load):
+            value, over = over, parent[over]
+        if isinstance(over, ast.Subscript) and over.value is value:
+            return True
+        return isinstance(over, ast.Attribute) and over.attr in METHODS_THAT_CHANGE_A_VALUE \
+            and isinstance(parent[over], ast.Call) and parent[over].func is over
+
     def handed_on(call, parameter):
         """The row is an argument of this call: follow it into the function called."""
-        called = call.func
-        if isinstance(called, ast.Name):
-            target = module
-        elif isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) \
-                and called.value.id in imports[module][0]:
-            target, called = imports[module][0][called.value.id], ast.Name(id=called.attr)
-        else:
+        called = function_called(imports, module, call)
+        if called is None:
             return unread(call, "the row is handed to a call that is not a function of the engine")
-        other = function_named(modules[target], called.id)
+        target, called = called
+        other = function_named(modules[target], called)
         if other is None:
-            return unread(call, "the row is handed to %s, which is not a function of %s" % (called.id, target))
+            return unread(call, "the row is handed to %s, which is not a function of %s" % (called, target))
         if isinstance(parameter, int):
             if any(isinstance(arg, ast.Starred) for arg in call.args[:parameter]) \
                     or parameter >= len(other.args.args):
-                return unread(call, "which parameter of %s takes the row cannot be told" % called.id)
+                return unread(call, "which parameter of %s takes the row cannot be told" % called)
             parameter = other.args.args[parameter].arg
         if parameter not in [arg.arg for arg in other.args.args + other.args.kwonlyargs]:
-            return unread(call, "%s has no parameter %r" % (called.id, parameter))
-        row_writes(modules, imports, target, called.id, parameter, found)
+            return unread(call, "%s has no parameter %r" % (called, parameter))
+        row_writes(modules, imports, target, called, parameter, found)
 
     for node in ast.walk(definition):
         if not (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)):
             continue
         up = parent[node]
         if isinstance(up, ast.Subscript) and up.value is node:
-            if not isinstance(up.ctx, ast.Load):
+            if not isinstance(up.ctx, ast.Load) or changed_in_place(up):
                 key = literal(up.slice)
                 if key is None:
                     unread(up, "a field is written under a key that is not spelled out")
@@ -527,6 +590,8 @@ def row_writes(modules, imports, module, function, name, found=None):
                         found["fields"].add(keyword.arg)
             elif up.attr not in ROW_METHODS_THAT_ONLY_READ:
                 unread(call, "row.%s() may change the row" % up.attr)
+            elif changed_in_place(call):
+                unread(call, "what row.%s() hands back is changed where it stands" % up.attr)
         elif isinstance(up, ast.Call) and node in up.args:
             handed_on(up, up.args.index(node))
         elif isinstance(up, ast.keyword) and up.arg is not None:
@@ -552,6 +617,11 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
         self.assertEqual(found["unread"], [],
                          "the check cannot tell what this writes on the row: write each field as "
                          'row["name"] = ..., or teach row_writes to read it')
+        self.assertEqual(other_ways_to_a_row(self.modules, self.imports, "quizflow", function, "row",
+                                             GIVEN_THE_RECORD_AND_CHANGE_NO_ROW), [],
+                         "the check follows the name `row` alone: take the row once with store.row, "
+                         "under that name, and hand the record on only to a function that changes no "
+                         "row (GIVEN_THE_RECORD_AND_CHANGE_NO_ROW)")
         return found
 
     def schedule_fields(self):
@@ -590,6 +660,11 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
                 "    row.setdefault('defaulted', 0)\n"
                 "    row.update({'in_a_dict': 1}, by_keyword=2)\n"
                 "    row.update(fields)\n"
+                "    held = row['read_inside']['k'] or row['read_inside'].get('k') or row['read_inside'][0]\n"
+                "    row['set_inside']['k'] = held\n"
+                "    row['added_inside']['a']['n'] += 1\n"
+                "    del row['deleted_inside'][0]\n"
+                "    row['grown']['list'].append(1)\n"
                 "    helper.note(quiz, row)\n"
                 "    _local(entry=row)\n"
                 "def _local(entry):\n"
@@ -602,20 +677,45 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
         imports = {name: engine_imports(tree, modules) for name, tree in modules.items()}
         found = row_writes(modules, imports, "flow", "grade", "row")
         self.assertEqual(found["fields"], {"set", "added", "deleted", "popped", "defaulted", "in_a_dict",
-                                           "by_keyword", "in_a_local_function", "in_another_module"})
+                                           "by_keyword", "set_inside", "added_inside", "deleted_inside",
+                                           "grown", "in_a_local_function", "in_another_module"})
         self.assertEqual(found["bulk"], {("flow", "grade", "fields")})
         self.assertEqual(found["unread"], [])
 
     def test_the_check_says_what_it_cannot_follow(self):
         for line in ("row[name] = 1", "row.pop(name)", "row.update(**fields)", "row.update(make())",
                      "row.clear()", "other = row", "return row", "kept.append(row)",
-                     "nowhere(row)", "helper.nowhere(row)", "helper.note(*quiz, row)", "put = row.update"):
+                     "nowhere(row)", "helper.nowhere(row)", "helper.note(*quiz, row)", "put = row.update",
+                     "row[name]['k'] = 1", "row.get('kept', {})['k'] = 1", "row.get('kept').append(1)"):
             modules = {"flow": ast.parse("from . import helper\ndef grade(row, name):\n    %s\n" % line),
                        "helper": ast.parse("def note(quiz, kept):\n    pass\n")}
             imports = {name: engine_imports(tree, modules) for name, tree in modules.items()}
             found = row_writes(modules, imports, "flow", "grade", "row")
             self.assertEqual(len(found["unread"]), 1, line)
             self.assertEqual((found["fields"], found["bulk"]), (set(), set()), line)
+
+    def test_the_check_says_when_a_row_is_reached_another_way(self):
+        def ways(line):
+            modules = {"flow": ast.parse("from . import helper, store\n"
+                                         "def grade(state, cid):\n"
+                                         "    row = store.row(state, cid)\n"
+                                         "    %s\n"
+                                         "    store.set_row(state, cid, row)\n"
+                                         "def _status(state, cid):\n"
+                                         "    pass\n" % line),
+                       "helper": ast.parse("def note(state, cid):\n    pass\n"),
+                       "store": ast.parse("def row(state, cid):\n    pass\n"
+                                          "def set_row(state, cid, row):\n    pass\n")}
+            imports = {name: engine_imports(tree, modules) for name, tree in modules.items()}
+            return other_ways_to_a_row(modules, imports, "flow", "grade", "row", {("flow", "_status")})
+
+        for line in ("row['set'] = 1", "done = _status(state, cid)"):
+            self.assertEqual(ways(line), [], line)
+        for line in ("again = store.row(state, cid)", "row, again = store.row(state, cid), 1",
+                     "store.row(state, cid)['set'] = 1", "state['concepts'][cid]['set'] = 1",
+                     "rows = state.get('concepts')", "helper.note(state, cid)", "kept = state",
+                     "store.set_row(state, cid, {'set': 1})", "store.set_row(state, cid, dict(row, set=1))"):
+            self.assertEqual(len(ways(line)), 1, line)
 
     def test_every_field_a_quiz_writes_is_put_back_or_listed(self):
         found = self.written("_update_concept")
@@ -628,9 +728,11 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
                    for node in ast.walk(definition) if isinstance(node, ast.Assign)
                    and any(isinstance(name, ast.Name) and name.id == "fields"
                            for target in node.targets for name in ast.walk(target))]
-        self.assertEqual(made_by, ["_schedule_update"],
+        used = [node for node in ast.walk(definition) if isinstance(node, ast.Name) and node.id == "fields"]
+        self.assertEqual((made_by, len(used)), (["_schedule_update"], 2),
                          "the fields put on the row in one piece are no longer simply what "
-                         "_schedule_update hands back, which is all schedule_fields checks")
+                         "_schedule_update hands back, which is all schedule_fields checks: they are "
+                         "to be made once, by that function, and used once, in row.update(fields)")
         written = found["fields"] | self.schedule_fields()
         put_back = set(quizflow.SCHEDULE_FIELDS) | set(quizflow.TRACKING_FIELDS)
         self.assertEqual(len(put_back), len(quizflow.SCHEDULE_FIELDS) + len(quizflow.TRACKING_FIELDS),
