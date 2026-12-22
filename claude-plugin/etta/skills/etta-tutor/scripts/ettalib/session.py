@@ -76,10 +76,10 @@ MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "
 # course, concepts the learner who gets four answers in five right completes in the first
 # PACE_SIMULATED_DAYS days).
 SIMULATED_PACE = {
-    15: {"every_day": (2.9, 70), "four_days": (7.4, 50)},
+    15: {"every_day": (2.9, 70), "four_days": (7.4, 45)},
     30: {"every_day": (1.8, 115), "four_days": (3.9, 65)},
-    45: {"every_day": (1.5, 150), "four_days": (2.8, 75)},
-    60: {"every_day": (1.0, 175), "four_days": (2.1, 85)},
+    45: {"every_day": (1.5, 150), "four_days": (2.8, 85)},
+    60: {"every_day": (1.0, 175), "four_days": (2.1, 95)},
 }
 PACE_SIMULATED_DAYS = 300       # the days the four-in-five learner was simulated for
 PACE_YEAR_DAYS = 365            # days in a year, for the always-right learner's years
@@ -863,27 +863,34 @@ class _View:
     def shaky_load(self):
         """Review minutes an average sitting can expect from concepts not yet solid.
 
-        Each quizzed concept below EXPERT_MASTERY brings its review's minutes
-        once per interval, spread over settings.days_per_week sittings a week,
-        unless its last quiz passed with mastery at or above THROTTLE_HELD_MASTERY:
-        a concept passed comfortably is consolidated, and the throttle is there for
-        genuinely weak ones (counting every completed concept under EXPERT_MASTERY
-        held back a learner who passes their reviews).
+        Each quizzed concept below EXPERT_MASTERY brings its review's minutes to the
+        share of sittings it is due at (see _shaky_loads), unless its last quiz passed
+        with mastery at or above THROTTLE_HELD_MASTERY: a concept passed comfortably is
+        consolidated, and the throttle is there for genuinely weak ones (counting every
+        completed concept under EXPERT_MASTERY held back a learner who passes their
+        reviews).
         """
-        per_day = sum(load for load, _ in self._shaky_loads())
-        return per_day * DAYS_IN_WEEK / _days_per_week(self.state)
+        return sum(load for load, _ in self._shaky_loads())
 
     def _shaky_loads(self):
-        """[(review minutes a day, id)] for every concept loading the throttle."""
+        """[(review minutes a sitting, id)] for every concept loading the throttle.
+
+        The learner sits every DAYS_IN_WEEK / settings.days_per_week days on average, and
+        a concept comes back once per interval, so it is due at that many days / interval
+        of the sittings, and at no more than every one: a concept that returns daily is
+        still reviewed once a sitting, however many days lie between two sittings.
+        """
+        days_between_sittings = DAYS_IN_WEEK / float(_days_per_week(self.state))
         out = []
         for cid in self.touched():
             row = self.row(cid)
             if row["attempts"] > 0 and self.shaky(cid):
-                out.append((_review_kind(self, cid)[1] / float(max(1, row["interval"])), cid))
+                share = min(1.0, days_between_sittings / max(1, row["interval"]))
+                out.append((_review_kind(self, cid)[1] * share, cid))
         return out
 
     def shaky_by_load(self):
-        """Ids of the concepts loading the throttle, the most review a day first, then course order."""
+        """Ids of the concepts loading the throttle, the most review a sitting first, then course order."""
         return [cid for _, cid in sorted(self._shaky_loads(),
                                          key=lambda pair: (-pair[0], self.position(pair[1])))]
 
@@ -1177,7 +1184,8 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
             a test-out request a "testout" item (TESTOUT_MINUTES). They change
             the order only: never catch-up or consolidation
         consolidate: while the weak concepts (see shaky_load) would bring more
-            than half the daily goal of review to an average sitting, no NEW
+            than half the daily goal of review to an average sitting (each
+            counted once a sitting at most, however far apart the sittings), no NEW
             concept is started (lessons already begun are still offered); the
             plan's held_back says which topics are settling (_held_back)
         weekly new concept: in consolidate (never in catch-up), with no lesson
@@ -1467,9 +1475,12 @@ def _one_more_review(chosen, due, sizes, half, goal, check_minutes):
 def _held_back(view):
     """Why no new topic comes today while weak ones settle: {"settling": up to
     HELD_BACK_TITLES titles of the weak concepts carrying the most review load, "say"}.
-    The numbers come from the rules that release new material: consolidation ends as
-    weak concepts pass a quiz at THROTTLE_HELD_MASTERY, and the weekly new-topic rule
-    brings one in after WEEKLY_NEW_AFTER_DAYS days while most quizzes pass."""
+    The sentence follows the rules that release new material: consolidation ends when
+    the weak concepts' reviews take no more than half the daily goal of a sitting
+    (shaky_load). A pass shortens a concept's review, which may be enough, and a pass
+    with mastery at THROTTLE_HELD_MASTERY takes the concept out of the count, which
+    for the last weak concept always is. The weekly new-topic rule brings one in after
+    WEEKLY_NEW_AFTER_DAYS days while most quizzes pass."""
     weak = view.shaky_by_load()
     settling = [_title(view.cur, cid) for cid in weak[:HELD_BACK_TITLES]]
     more = len(weak) - len(settling)
@@ -1479,10 +1490,16 @@ def _held_back(view):
         week = "a week"
     else:
         week = "%d days" % C.WEEKLY_NEW_AFTER_DAYS
-    say = ("No new topic today: %s still %s to settle. New topics come back once %s a quiz with "
-           "mastery %d%% or more, or after %s with nothing new if most of your quizzes are passing."
-           % (_names_of(names), "needs" if one else "need", "it passes" if one else "enough of them pass",
-              int(C.THROTTLE_HELD_MASTERY * PERCENT + 0.5), week))
+    held = int(C.THROTTLE_HELD_MASTERY * PERCENT + 0.5)
+    if one:
+        release = ("its reviews get shorter: passing its next quiz may be enough, and a pass with "
+                   "mastery %d%% or more always is" % held)
+    else:
+        release = ("their reviews get shorter: passing their next quizzes may be enough, and a pass "
+                   "with mastery %d%% or more takes a topic off this list" % held)
+    say = ("No new topic today: %s still %s to settle. New topics come back as %s; or after %s with "
+           "nothing new if most of your quizzes are passing."
+           % (_names_of(names), "needs" if one else "need", release, week))
     return {"settling": settling, "say": say}
 
 

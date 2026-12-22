@@ -264,7 +264,8 @@ day, 1074 at 15 every day, 1426 at 30 minutes four days a week and 2707 at 15 fo
 same as before the weekly rule, the new review order and the milestone pricing. The 80%-right learner,
 who never forgets between sittings, completes in 300 days: 71 concepts at 15 minutes every day, 48 at
 15 four days a week, 115 at 30 every day, 67 at 30 four days a week, 149 at 45 every day, 75 at 45
-four days a week, 173 at 60 every day and 85 at 60 four days a week. onboarding.md quotes the
+four days a week, 173 at 60 every day and 85 at 60 four days a week (with the consolidation throttle's
+corrected count, below, the four-days-a-week figures of the same runs are 44, 64, 87 and 98). onboarding.md quotes the
 always-right figures and three of the 80%-right ones. Its range for real learners ("roughly 5 to 80
 concepts in the first 300 days at 30 minutes") comes from the pace study's learners who improve
 gradually or struggle and who forget between sittings; re-run on the final engine they completed 4 to
@@ -318,7 +319,17 @@ to do: after today's plan it names an open retry, else the not-yet-held concept 
 
 (final) Consolidation throttle: `consolidate` is true, and no new concept is offered (a begun lesson
 still keeps its slot), when the expected review load of weak concepts exceeds `half`: the sum over
-quizzed concepts of their review minutes / interval, times 7 / `settings.days_per_week`. A concept
+quizzed concepts of their review minutes times min(1, (7 / `settings.days_per_week`) / interval), the
+share of the learner's sittings the concept is due at. ~~The sum of review minutes / interval, times
+7 / `settings.days_per_week`.~~ (final, the owner's decision in the 1.14 audit) That earlier count
+weighed a concept that comes back daily as if it were reviewed on every calendar day between two
+sittings, when it is reviewed once a sitting: at 30 minutes four days a week one failed quiz (a
+10-minute refresh, counted as 17.5) stopped all new material. Studying every day, the two counts are
+the same. Measured with the test's `simulate` over 300 days, six seeds each, the 80%-right learner at
+four days a week completes on average 45 concepts at 15 minutes (43 before), 66 at 30 (58), 83 at 45
+(75) and 95 at 60 (84); twice a week 17 (21), 29 (31), 40 (36) and 48 (37); once a week 7 (6), 11 (10),
+14 (13) and 18 (17); the always-right learner and every-day learners are unchanged, and all five
+properties hold in every run. `session.SIMULATED_PACE` was refreshed from the runs the tests use. A concept
 counts as weak unless its mastery is >= `EXPERT_MASTERY` or its last quiz passed (`last_quiz_passed`,
 a mixed share by its own `passed`) with mastery >= `THROTTLE_HELD_MASTERY` (0.75). A concept passed
 comfortably is consolidated; the throttle exists for genuinely weak ones. Counting every concept below
