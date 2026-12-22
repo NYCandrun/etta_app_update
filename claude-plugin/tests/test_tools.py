@@ -297,9 +297,10 @@ class Release(unittest.TestCase):
         git(self.public, "add", "-A")
         git(self.public, "commit", "-q", "-m", "The public pages")
 
-    def release(self, public=None):
+    def release(self, public=None, **settings):
         env = {k: v for k, v in os.environ.items() if k != "ETTA_SKILL_VALIDATOR"}
         env.update(GIT_ENV)
+        env.update(settings)
         done = subprocess.run([sys.executable, "-B", os.path.join(self.base, "tools", "release.py"),
                                public or self.public], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, env=env, cwd=self.work, timeout=600)
@@ -397,6 +398,35 @@ class Release(unittest.TestCase):
         self.assertIn("FAILED: test_bad", stdout)
         self.assertIn("Refusing to release", stderr)
         self.assertIn("the tests did not all pass", stderr)
+        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
+
+    def test_the_tests_are_run_on_the_engine_that_is_released(self):
+        # tests/_paths.py lets a setting point the tests at another copy of the engine
+        # (ETTA_SKILL_DIR and the like). Left in place for the release's test run, the
+        # suite could pass on that copy while a different engine was published.
+        with open(os.path.join(self.base, "tests", "test_settings.py"), "w") as handle:
+            handle.write("import os\nimport unittest\n\n\nclass Settings(unittest.TestCase):\n"
+                         "    def test_none_points_elsewhere(self):\n"
+                         "        self.assertEqual(sorted(name for name in os.environ\n"
+                         "                                if name.startswith('ETTA_')), ['ETTA_SKILL_VALIDATOR'])\n")
+        self.commit(self.dev, "A test that sees the settings")
+        elsewhere = os.path.join(self.work, "another-engine")
+        code, stdout, stderr = self.release(ETTA_SKILL_DIR=elsewhere, ETTA_SCRIPTS_DIR=elsewhere,
+                                            ETTA_SKILL_VALIDATOR="none")
+        self.assertEqual(code, 0, stdout + stderr)
+        self.assertIn("built-in check only (ETTA_SKILL_VALIDATOR is none)", stdout)
+
+    def test_a_packaged_file_that_git_does_not_hold_is_refused(self):
+        # A file git ignores does not show as an uncommitted change, yet the build would
+        # hold it: the release would then not be the build of the commit it names.
+        with open(os.path.join(self.dev, ".gitignore"), "a") as handle:
+            handle.write("scratch-notes.md\n")
+        self.commit(self.dev, "A name that git ignores")
+        with open(os.path.join(self.base, "etta", "skills", "etta-tutor", "references",
+                               "scratch-notes.md"), "w") as handle:
+            handle.write("Not committed, and not shown by git status.\n")
+        self.assertEqual(git(self.dev, "status", "--porcelain"), "")
+        self.refused("files that are not in git", "skills/etta-tutor/references/scratch-notes.md")
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
 
     def test_a_plugin_the_build_refuses_stops_the_release(self):
@@ -549,6 +579,13 @@ class Release(unittest.TestCase):
             handle.write("Something else called etta.\n")
         self.refused("does not hold the Etta plugin")
         self.assertEqual(os.listdir(os.path.join(self.public, "etta")), ["notes.txt"])
+        # A link in place of either folder would send the files somewhere else.
+        shutil.rmtree(os.path.join(self.public, "etta"))
+        os.makedirs(os.path.join(self.work, "aside"))
+        os.symlink(os.path.join(self.work, "aside"), os.path.join(self.public, "downloads"))
+        self.refused("downloads in the public checkout is a symbolic link")
+        self.assertEqual(os.listdir(os.path.join(self.work, "aside")), [])
+        self.assertFalse(os.path.exists(os.path.join(self.public, "etta")))
 
     def test_the_read_back_names_every_difference(self):
         self.released()

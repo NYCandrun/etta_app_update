@@ -20,7 +20,8 @@ the public checkout:
      in ettalib/constants.py and "version" in etta/.claude-plugin/plugin.json). Refuses
      also when an ignore rule of the public checkout matches a new file of the release,
      because "git add" would then leave that file out of the commit.
-  5. Runs the whole test suite (tools/check.py) and refuses on any failure.
+  5. Runs the whole test suite (tools/check.py) on this repository's engine, whatever
+     the environment's ETTA_ settings say, and refuses on any failure.
   6. Empties PUBLIC_CHECKOUT/etta and writes every plugin file into it fresh, copies the
      three packages into PUBLIC_CHECKOUT/downloads and writes downloads/SHA256SUMS
      (`sha256sum -c SHA256SUMS` in that folder checks the packages).
@@ -390,9 +391,14 @@ def differences(public, build_dir, plugin_dir):
 # --- the release -------------------------------------------------------------------------------
 
 def run_suite():
-    """Run every test (tools/check.py); its report goes straight to the screen."""
+    """Run every test (tools/check.py); its report goes straight to the screen. The tests
+    can be pointed at another copy of the engine by a setting (ETTA_SKILL_DIR and the
+    like, tests/_paths.py), so every Etta setting but the validator's is left out of
+    their environment: what is tested is what is released."""
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith("ETTA_") or name == "ETTA_SKILL_VALIDATOR"}
     sys.stdout.flush()
-    return subprocess.call([sys.executable, "-B", CHECK])
+    return subprocess.call([sys.executable, "-B", CHECK], env=env)
 
 
 def release(public, say=print):
