@@ -68,6 +68,43 @@ class RecordRefusals(QuizCase):
         for bad in ({"q8": {"score": "high"}}, {"q8": {"feedback": "nice"}}, {"q8": 1}):
             self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, bad)
 
+    def test_a_judgment_with_a_key_that_is_not_read_is_refused_by_name(self):
+        # C031: "pattern" for "error_pattern" was dropped in silence, and the diagnosis with it.
+        self.submit(answers_for(self.quiz, wrong=("q1", "q6")))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"pattern": "sign slip", "notes": "x"}
+        judgments["judgments"]["q6"] = {"eror_pattern": "sign slip", "note": "x"}
+        judgments["judgments"]["q2"] = {"guessed": True}
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertEqual(error.message,                 # in the order the file gives them
+                         'These judgments hold keys that are not read: q1 "pattern" (write '
+                         '"error_pattern"), q1 "notes" (write "note"), q6 "eror_pattern", q2 "guessed".')
+        self.assertIn("score, verdict, override, basis, feedback, error_pattern, note, set_aside, "
+                      "not_transfer", error.fix)
+        self.assertIn("Nothing was recorded", error.fix)
+        self.assertEqual(self.state["concepts"], {})
+        self.assertEqual(self.events("quiz_record"), [])
+        judgments["judgments"]["q1"] = {"error_pattern": "sign slip", "note": "x"}
+        judgments["judgments"]["q6"] = {"error_pattern": "unit slip", "note": "x"}
+        del judgments["judgments"]["q2"]
+        reply = self.record(judgments)
+        self.assertEqual(reply["score"]["correct"], 8)
+        self.assertEqual(sorted(m["pattern"] for m in self.row()["mistakes"]), ["sign slip", "unit slip"])
+
+    def test_a_judgment_that_is_not_an_object_is_refused(self):
+        # C031: a bare string was dropped in silence. A free response still asks for its
+        # score first (test_an_unusable_score_counts_as_missing); null is no judgment.
+        self.submit(answers_for(self.quiz, wrong=("q6",)))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q6"] = "sign slip"
+        judgments["judgments"]["q7"] = None
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertEqual(error.message, 'q6: a judgment is a JSON object, not "sign slip".')
+        self.assertIn('{"error_pattern": ', error.fix)
+        self.assertEqual(self.events("quiz_record"), [])
+        del judgments["judgments"]["q6"]
+        self.assertEqual(self.record(judgments)["score"]["correct"], 9)
+
     def test_judgment_for_an_unknown_question(self):
         self.submit(answers_for(self.quiz))
         error = self.assertRaisesCode("E_UNKNOWN_QUESTION", self.record, {"q8": {"score": 1}, "q12": {"score": 1}})

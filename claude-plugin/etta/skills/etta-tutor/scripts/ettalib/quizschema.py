@@ -28,6 +28,13 @@ What a reviewer should hold it to:
   only when no problem at all was found.
 - A problem stops the quiz; a warning never does. The order of both lists is part of
   what `quiz new` prints.
+- A key it does not know is never dropped without a word: in a question, an option or a
+  common_wrong entry it is a problem that names the key (QUESTION_KEYS, OPTION_KEYS,
+  COMMON_WRONG_KEYS), because a misspelled "tolerance" or "misconception" is otherwise
+  lost in silence.
+- A check added after quizzes were already recorded refuses a new quiz only: with
+  `repeats_refused` False (a recorded quiz brought into the record again) what it finds
+  is a warning, so a quiz an earlier engine accepted can still be carried.
 - The fingerprints of earlier quizzes are made again from their recorded questions at
   each comparison and are never stored, so both sides always use the same recipe.
 
@@ -61,6 +68,15 @@ PER_CONCEPT_SLACK = 1
 # quantities and a numeric blank should say how close is close enough (SPEC-2 3.2).
 MEASURED_PHASES = (3, 4)
 USUAL_OPTION_COUNT = 4
+# Every key a question may hold as the tutor writes it, in the order a message lists them,
+# and the further ones that are read or carried: the other spelling of "is_transfer", and
+# "id" and "figure", which a question already made canonical holds.
+QUESTION_KEYS = ("type", "prompt", "concept_id", "options", "blanks", "tolerance", "common_wrong",
+                 "rubric", "explanation", "difficulty", "is_transfer", "chart")
+QUESTION_KEYS_ALSO_READ = ("isTransfer", "id", "figure")
+OPTION_KEYS = ("id", "text", "isCorrect", "misconception")
+OPTION_KEYS_ALSO_READ = ("is_correct",)
+COMMON_WRONG_KEYS = ("answer", "misconception")
 PUBLIC_KEYS = ("id", "type", "prompt", "options", "figure")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
 # A fill-in is compared by VALUE, so "sqrt(50)" is accepted for 5*sqrt(2) and 45000
@@ -103,9 +119,11 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeat
     tests (a test-out on a subject's capstone), the concept ids a question's
     optional "concept_id" may name; None means questions name no concept.
 
-    `repeats_refused`: a question that repeats another question of the same quiz word
-    for word is a problem. False makes it a warning, for a quiz that was already sat and
-    recorded and is being brought into the record again (the sync modules' replay).
+    `repeats_refused`: True for a quiz that is new. False is for a quiz that was already
+    sat and recorded and is being brought into the record again (the sync modules' replay),
+    perhaps by an engine that did not yet make these checks, and makes each of them a
+    warning: a question that repeats another question of the same quiz word for word, a
+    key that is not known, and an "is_transfer" that is not true or false.
     """
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
@@ -115,7 +133,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeat
     if items is not None:
         for number, item in enumerate(items, start=1):
             qid = "q%d" % number
-            question, found, noticed = _repair_question(item, qid, kind, phase_of, tagged)
+            question, found, noticed = _repair_question(item, qid, kind, phase_of, tagged, repeats_refused)
             problems.extend("%s: %s" % (qid, text) for text in found)
             warnings.extend("%s: %s" % (qid, text) for text in noticed)
             if not found:
@@ -269,16 +287,20 @@ def _without_code_fence(text):
 
 # --- one question --------------------------------------------------------------
 
-def _repair_question(item, qid, kind, phase_of=None, tagged=None):
+def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
     """Returns (canonical question, problems, warnings) for one question.
 
     The question is built in the key order the module docstring gives, and the problems
-    and warnings are listed in the order the checks below are made: type, prompt, concept,
-    what the type holds, tolerance out of place, wording, figure. With a problem the
-    question is still returned, unfinished; `validate` drops it."""
+    and warnings are listed in the order the checks below are made: keys that are not
+    known, type, prompt, concept, what the type holds, tolerance out of place, the transfer
+    flag, wording, figure. With a problem the question is still returned, unfinished;
+    `validate` drops it. `fresh` is False for a quiz that was already recorded: what a
+    newer check finds is then a warning (see `validate`, `repeats_refused`)."""
     problems, warnings = [], []
     if not isinstance(item, dict):
         return None, ["not a JSON object"], warnings
+    newer = problems if fresh else warnings     # where a check added since goes
+    _unknown_keys(item, QUESTION_KEYS, QUESTION_KEYS_ALSO_READ, "", newer)
 
     qtype = _repair_type(item, problems)
     prompt = item.get("prompt")
@@ -295,7 +317,7 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
         question["concept_id"] = concept_id
 
     if qtype == "multiple_choice":
-        question["options"] = _repair_options(item.get("options"), problems, warnings)
+        question["options"] = _repair_options(item.get("options"), problems, warnings, newer)
     elif qtype == "fill_in_blank":
         question["blanks"] = _repair_blanks(item.get("blanks"), problems, warnings)
         tolerance = _repair_tolerance(item, question["blanks"], problems, warnings)
@@ -317,7 +339,7 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
         if form:
             warnings.append(form)
         common_wrong = _repair_common_wrong(item.get("common_wrong"), question["blanks"],
-                                            warnings, question.get("tolerance"))
+                                            warnings, question.get("tolerance"), newer)
         if common_wrong:
             question["common_wrong"] = common_wrong
     elif qtype == "free_response":
@@ -329,6 +351,10 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
     question["explanation"] = explanation
     question["difficulty"] = _difficulty(item.get("difficulty"))
     question["is_transfer"] = _is_transfer(item)
+    flag = item["is_transfer"] if "is_transfer" in item else item.get("isTransfer")
+    if flag is not None and not isinstance(flag, bool):
+        # Only a real true counts, so "true" in quotes would silently make an ordinary question.
+        newer.append('"is_transfer" must be true or false, not %s' % json.dumps(flag))
 
     shown = [prompt, explanation] + [o["text"] for o in question.get("options") or []]
     _check_wording(shown, question.get("rubric"), problems)
@@ -337,6 +363,17 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
         if figure is not None:
             question["chart"] = figure
     return question, problems, warnings
+
+
+def _unknown_keys(item, known, also_read, where, found):
+    """Add to `found` one line for each key of `item` that is neither in `known` (the keys the
+    tutor writes, which the line lists) nor in `also_read`. `where` leads the line ("option
+    b: "). A key that is not read is a field that is lost: a misspelled "tolerance" leaves a
+    question without one."""
+    for key in item:
+        if key not in known and key not in also_read:
+            found.append('%sunknown key %s: it would not be read, so correct its name or remove it '
+                         "(the keys are %s)" % (where, json.dumps(key), ", ".join(known)))
 
 
 def _repair_type(item, problems):
@@ -487,13 +524,15 @@ def _is_transfer(item):
     return flag is True
 
 
-def _repair_options(raw_options, problems, warnings):
+def _repair_options(raw_options, problems, warnings, newer=None):
     """The options of a multiple-choice question, each {"id", "text", "isCorrect"} and, on
     a wrong option that gives one, "misconception". An id is kept bare ("A)" is "A"), and an
     option without an id gets the letter of its place. An option that cannot be read is a
     problem and is left out. Fewer than two options, two options with one id, and anything
     but exactly one correct option are problems too; the warnings are about options that
-    will confuse the checker or the learner."""
+    will confuse the checker or the learner. `newer` is the list a check added since quizzes
+    were first recorded adds to (`problems` unless given: see `_repair_question`)."""
+    newer = problems if newer is None else newer
     if not isinstance(raw_options, list):
         problems.append("multiple_choice missing options array")
         return []
@@ -514,6 +553,7 @@ def _repair_options(raw_options, problems, warnings):
             option_id = _letter(position)
         flag = raw["isCorrect"] if "isCorrect" in raw else raw.get("is_correct")
         option = {"id": option_id.strip(), "text": text.strip(), "isCorrect": flag is True}
+        _unknown_keys(raw, OPTION_KEYS, OPTION_KEYS_ALSO_READ, "option %s: " % option["id"], newer)
         misconception = raw.get("misconception")
         if isinstance(misconception, str) and misconception.strip() and not option["isCorrect"]:
             option["misconception"] = misconception.strip()
@@ -581,13 +621,15 @@ def _repair_blanks(raw_blanks, problems, warnings):
     return blanks
 
 
-def _repair_common_wrong(raw, blanks, warnings, tolerance=None):
-    """Optional known wrong answers, each tagged with the misconception behind it."""
+def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
+    """Optional known wrong answers, each tagged with the misconception behind it. A key an
+    entry may not hold goes to `newer` (the warnings unless given: see `_repair_question`)."""
     kept = []
     if raw is None:
         return kept
     for entry in raw if isinstance(raw, list) else [raw]:
         entry = entry if isinstance(entry, dict) else {}
+        _unknown_keys(entry, COMMON_WRONG_KEYS, (), "common_wrong: ", warnings if newer is None else newer)
         answer = _answer_text(entry.get("answer"))
         misconception = entry.get("misconception")
         if not answer or not isinstance(misconception, str) or not misconception.strip():

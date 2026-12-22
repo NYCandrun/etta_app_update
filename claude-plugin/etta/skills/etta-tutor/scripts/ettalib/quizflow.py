@@ -208,6 +208,7 @@ _amend_results, _restore, _take_back_placements and _relabel.
 """
 
 import copy
+import json
 import math
 import re
 
@@ -229,6 +230,11 @@ AMEND_BASES = {"key_error": "the answer key was wrong",
 LOWERING_BASES = ("repeat", "not_transfer")
 RELABEL = "relabel"
 SEE_RUBRIC = "(see rubric)"
+# The keys a judgment of `quiz record` may hold (grading.apply_judgment reads these and no
+# others), and what was most likely meant by a name that is not one of them.
+JUDGMENT_KEYS = ("score", "verdict", "override", "basis", "feedback", "error_pattern", "note",
+                 "set_aside", "not_transfer")
+JUDGMENT_KEY_MEANT = {"pattern": "error_pattern", "misconception": "error_pattern", "notes": "note"}
 ELLIPSIS = "\u2026"
 QUIZ_IDS_KEPT = 6            # per concept: the newest recorded quizzes on it, for the fresh-questions check
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -1213,6 +1219,11 @@ def record(home, state, cur, judgments, felt, now):
     judgments, felt = _judgments(judgments, felt)
     questions = store.unseal(pending["sealed"])
     today = clock.today(state.get("settings"), now)
+    # Judgments being replayed were accepted when they were first sent, perhaps by an engine
+    # that did not yet refuse what it does not read: they are taken as they were then.
+    fresh = not store.replaying()
+    if fresh:
+        _refuse_unread_keys(_by_question(judgments, questions, "judgments"))
     quiz = {
         "quiz_id": pending["quiz_id"], "kind": pending["kind"], "concept": pending["concept"],
         "title": pending["title"], "date": today.isoformat(),
@@ -1224,6 +1235,10 @@ def record(home, state, cur, judgments, felt, now):
     }
     if pending.get("concepts"):
         quiz["concepts"] = list(pending["concepts"])
+    if fresh:
+        # After _results: a free response whose judgment is a bare number is first asked for
+        # its score (E_MISSING_JUDGMENT).
+        _refuse_unread_judgments(_by_question(judgments, questions, "judgments"))
     _refuse_empty(quiz, "E_BAD_JUDGMENT")
     _set_score(quiz)
     # The judgments as they were sent, kept with the first results they gave.
@@ -1269,6 +1284,34 @@ def _judgments(obj, felt):
         raise EttaError("E_BAD_FELT", "felt must be \"hard\" or \"ok\", not %r." % (felt,),
                         "Leave it out unless the learner said how the quiz felt.")
     return obj, felt
+
+
+def _refuse_unread_keys(judged):
+    """Refuse (E_BAD_JUDGMENT) judgments that hold a key grading does not read, naming every
+    one: "pattern" for "error_pattern" would otherwise leave a wrong answer in the record
+    with no diagnosis, without a word. `judged` is {question id: judgment}."""
+    unread = []
+    for qid, judgment in judged.items():
+        for key in judgment if isinstance(judgment, dict) else ():
+            if key not in JUDGMENT_KEYS:
+                meant = JUDGMENT_KEY_MEANT.get(key)
+                unread.append('%s "%s"%s' % (qid, key, ' (write "%s")' % meant if meant else ""))
+    if unread:
+        raise EttaError("E_BAD_JUDGMENT",
+                        "These judgments hold keys that are not read: %s." % ", ".join(unread),
+                        "A judgment holds only: %s. Correct the names and call quiz record again. "
+                        "Nothing was recorded." % ", ".join(JUDGMENT_KEYS))
+
+
+def _refuse_unread_judgments(judged):
+    """Refuse (E_BAD_JUDGMENT) a judgment that is not a JSON object (a bare label, say): it
+    would be read as no judgment at all. None is no judgment, and is left alone."""
+    for qid, judgment in judged.items():
+        if judgment is not None and not isinstance(judgment, dict):
+            raise EttaError("E_BAD_JUDGMENT",
+                            "%s: a judgment is a JSON object, not %s." % (qid, _clip(json.dumps(judgment), 80)),
+                            'Write it as {"%s": {"error_pattern": "...", "note": "..."}}, with the keys '
+                            "that apply, and call quiz record again. Nothing was recorded." % qid)
 
 
 def _results(questions, answers, objective, judgments, credited_then=()):

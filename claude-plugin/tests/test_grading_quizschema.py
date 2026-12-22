@@ -230,9 +230,73 @@ class QuestionRuleTests(Base):
     def test_transfer_flag_spellings(self):
         self.assertTrue(self.one(free(is_transfer=True))["is_transfer"])
         self.assertTrue(self.one(free(isTransfer=True))["is_transfer"])
-        self.assertFalse(self.one(free(is_transfer="yes"))["is_transfer"])
         # As in the app: is_transfer, when present, is the one that is read.
         self.assertFalse(self.one(free(is_transfer=None, isTransfer=True))["is_transfer"])
+
+    def test_a_transfer_flag_that_is_not_true_or_false_is_refused(self):
+        # C031: "yes" (and "true" in quotes) used to make an ordinary question without a word.
+        # Only a real true counts, as before; a new quiz that writes anything else is now refused.
+        for flag in ("yes", "true", 1):
+            message = self.problems([free(is_transfer=flag), free("b"), free("c")])
+            self.assertIn('q1: "is_transfer" must be true or false, not %s' % json.dumps(flag), message)
+            self.assertIn("q1: ", self.problems([free(isTransfer=flag), free("b"), free("c")]))
+        # A quiz that was already recorded is still read, with a warning, and the flag is false.
+        questions, warnings = quizschema.validate([free(is_transfer="yes"), free("b"), free("c")],
+                                                  "retry", repeats_refused=False)
+        self.assertFalse(questions[0]["is_transfer"])
+        self.assertEqual(warnings, ['q1: "is_transfer" must be true or false, not "yes"'])
+
+    def test_a_key_that_is_not_known_is_refused_by_name(self):
+        # C031: a misspelled field was dropped in silence, and the question lost what it held.
+        keys = ("type, prompt, concept_id, options, blanks, tolerance, common_wrong, rubric, "
+                "explanation, difficulty, is_transfer, chart")
+        message = self.problems([fib(tolerence=0.01), free("b", explantion="x"), free("c")])
+        self.assertIn('- q1: unknown key "tolerence": it would not be read, so correct its name or '
+                      "remove it (the keys are %s)" % keys, message)
+        self.assertIn('- q2: unknown key "explantion"', message)
+        self.assertIn("The quiz has 2 problem(s):", message)
+        for misnamed in ("commonWrong", "common_wrongs", "transfer", "answer", "Prompt"):
+            self.assertIn('q1: unknown key "%s"' % misnamed,
+                          self.problems([fib(**{misnamed: 1}), free("b"), free("c")]))
+
+    def test_a_key_that_is_not_known_in_an_option_or_a_common_wrong_entry_is_refused(self):
+        # C031
+        options = [{"id": "a", "text": "x", "isCorrect": True},
+                   {"id": "b", "text": "y", "misconcepton": "slip"},
+                   {"text": "z", "is_correct": False, "note": "n"}, {"text": "w"}]
+        message = self.problems([mc(options=options), free("b"), free("c")])
+        self.assertIn('- q1: option b: unknown key "misconcepton": it would not be read, so correct its '
+                      "name or remove it (the keys are id, text, isCorrect, misconception)", message)
+        self.assertIn('- q1: option c: unknown key "note"', message)
+        self.assertIn("The quiz has 2 problem(s):", message)
+        wrongs = [{"answer": "-4", "misconception": "sign_error", "label": "x"}]
+        self.assertIn('- q1: common_wrong: unknown key "label": it would not be read, so correct its '
+                      "name or remove it (the keys are answer, misconception)",
+                      self.problems([fib(common_wrong=wrongs), free("b"), free("c")]))
+
+    def test_every_key_the_engine_reads_or_writes_is_known(self):
+        # C031: both spellings that are read, and a question already made canonical ("id",
+        # and "figure" once drawn), as a recorded quiz brought into the record again holds it.
+        raw = [mc(isTransfer=True, options=[{"id": "a", "text": "x", "is_correct": True},
+                                            {"id": "b", "text": "y", "isCorrect": False,
+                                             "misconception": "slip"},
+                                            {"text": "z"}, {"text": "w"}]),
+               fib(tolerance=0.01, concept_id="alg_001"), free("c", figure={"path": "charts/x.svg"})]
+        questions, warnings = quizschema.validate(raw, "retry")
+        self.assertEqual(warnings, [])
+        again, warnings = quizschema.validate(copy.deepcopy(questions), "retry")
+        self.assertEqual(warnings, [])
+        self.assertEqual([q["type"] for q in again], [q["type"] for q in questions])
+
+    def test_an_unknown_key_in_a_recorded_quiz_is_only_a_warning(self):
+        # C031: a quiz an earlier engine accepted can still be brought into the record again.
+        raw = [fib(tolerence=0.01), mc(options=[{"text": "x", "isCorrect": True, "why": "w"},
+                                                {"text": "y"}, {"text": "z"}, {"text": "v"}]),
+               free("c")]
+        questions, warnings = quizschema.validate(raw, "retry", repeats_refused=False)
+        self.assertEqual(len(questions), 3)
+        self.assertEqual([text.split(":")[0] + ":" + text.split(":")[1] for text in warnings],
+                         ['q1: unknown key "tolerence"', "q2: option a"])
 
     def test_is_correct_spellings(self):
         question = self.one(mc(options=[{"id": "a", "text": "x", "is_correct": True},
