@@ -478,9 +478,12 @@ class Journey(unittest.TestCase):
         self.assertEqual(state["updated_at"], events[-1]["at"], context)
         for event in events:
             # C376: "engine" (the version that wrote the event) is on every event.
+            # C007: and so is "origin", the id of the action, which no other event of the
+            # folder shares unless it repeats the same action in a replay.
             self.assertEqual(sorted(key for key in event if key != "full"),
-                             ["at", "date", "engine", "patch", "payload", "seq", "type"])
+                             ["at", "date", "engine", "origin", "patch", "payload", "seq", "type"])
             self.assertEqual(event["engine"], C.SKILL_VERSION)
+            self.assertRegex(event["origin"], r"^[df][A-Za-z0-9]+-%d-\d{8}T\d{6}Z$" % event["seq"])
             self.assertEqual((shape.undeclared(event, shape.EVENT), shape.problems(event, shape.EVENT)), ([], []),
                              "an event holds a field that ettalib/shape.py does not declare\n" + context)
         leftovers = [os.path.join(base, name) for base, _, names in os.walk(home)

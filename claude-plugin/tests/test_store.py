@@ -387,7 +387,8 @@ class Commit(StoreCase):
                                   "removed": []})
         event = read_events(self.home)[-1]
         # C376: every event names the engine that wrote it; this list had no "engine".
-        self.assertEqual(list(event), ["seq", "at", "date", "engine", "type", "payload", "patch"])
+        # C007: and carries its origin, after the engine; this list had no "origin".
+        self.assertEqual(list(event), ["seq", "at", "date", "engine", "origin", "type", "payload", "patch"])
         self.assertEqual(event["engine"], constants.SKILL_VERSION)
         self.assertEqual((event["seq"], event["at"], event["date"], event["type"], event["payload"]),
                          (1, "2026-12-20T15:03:00Z", "2026-12-20", "quiz_record", {"quiz_id": "q-1"}))
@@ -528,7 +529,8 @@ class TheEngineOnEveryEvent(StoreCase):
         self.assertTrue(events[-1]["full"])
         for event in events:
             self.assertEqual(event["engine"], constants.SKILL_VERSION, event["type"])
-            self.assertEqual(list(event)[:5], ["seq", "at", "date", "engine", "type"], event["type"])
+            # C007: the origin comes between the engine and the type; this list went on with "type".
+            self.assertEqual(list(event)[:6], ["seq", "at", "date", "engine", "origin", "type"], event["type"])
 
     def test_the_version_is_the_writing_engine_s_and_the_record_keeps_who_created_it(self):
         self.init()
@@ -543,6 +545,74 @@ class TheEngineOnEveryEvent(StoreCase):
         self.assertEqual(state["skill_version"], created_by, "the state still names the engine that created it")
         self.assertNotIn("engine", state, "the event's field is the event's alone")
         self.assertEqual(store.rebuild(self.home)["xp"]["total"], 5, "the history replays as before")
+
+
+class TheOriginOfEveryEvent(StoreCase):
+    """C007: each event carries an id for the action it records, made from where it was
+    written, its seq and its time, so the same commands at the same times write the same ids
+    and two devices that go on from one record never write the same id."""
+
+    def link(self, device):
+        """A link to the shared record, as a linked folder holds one."""
+        os.makedirs(self.path(store.SYNC_DIR), exist_ok=True)
+        with open(self.path(store.SYNC_DIR, store.SYNC_LINK_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"app": "Etta", "kind": "sync-link", "device": device}, handle)
+
+    def note(self, when):
+        state = store.load(self.home)
+        state["xp"]["total"] += 5
+        store.commit(self.home, state, "note", {}, now=at(when))
+        return read_events(self.home)[-1]
+
+    def test_a_folder_on_its_own_names_itself_in_the_origin_with_the_seq_and_the_time(self):
+        state = self.init()
+        self.assertEqual(state["folder"], "f20261220T150000Z", "made from the time the record was started here")
+        self.assertEqual(read_events(self.home)[0]["origin"], "f20261220T150000Z-0-20261220T150000Z")
+        self.assertEqual(self.note("2026-12-20T15:03:07Z")["origin"], "f20261220T150000Z-1-20261220T150307Z")
+        self.assertEqual(store.load(self.home)["folder"], "f20261220T150000Z")
+        self.assertEqual(store.rebuild(self.home)["folder"], "f20261220T150000Z", "the history holds it too")
+
+    def test_a_linked_folder_names_its_device(self):
+        self.init()
+        self.link("d4k9x2m7pq")
+        self.assertEqual(self.note("2026-12-20T15:03:00Z")["origin"], "d4k9x2m7pq-1-20261220T150300Z")
+        # A link that cannot be read, or names no device, leaves the folder's own value.
+        for damaged in ("{not json", json.dumps({"device": None}), json.dumps(["d4k9x2m7pq"])):
+            with open(self.path(store.SYNC_DIR, store.SYNC_LINK_FILE), "w", encoding="utf-8") as handle:
+                handle.write(damaged)
+            self.assertTrue(self.note("2026-12-20T15:04:00Z")["origin"].startswith("f20261220T150000Z-"), damaged)
+
+    def test_two_devices_going_on_from_one_record_write_different_origins_in_the_same_second(self):
+        self.init()
+        other = os.path.join(self.tmp, "other", "Etta")
+        shutil.copytree(self.home, other)
+        self.link("dthisdevic")
+        mine = self.note("2026-12-20T15:03:00Z")
+        self.home = other
+        self.link("dotherdevi")
+        theirs = self.note("2026-12-20T15:03:00Z")
+        self.assertEqual((mine["seq"], mine["at"], mine["type"]), (theirs["seq"], theirs["at"], theirs["type"]))
+        self.assertNotEqual(mine["origin"], theirs["origin"])
+
+    def test_the_line_that_records_a_change_of_course_has_an_origin_of_its_own(self):
+        self.init()
+        for name in ("state.json", "etta.json"):
+            with open(self.path(name), encoding="utf-8") as handle:
+                held = json.load(handle)
+            held["curriculum"] = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION - 1}
+            if name == "state.json":
+                held["checksum"] = store.checksum(held)
+            with open(self.path(name), "w", encoding="utf-8") as handle:
+                json.dump(held, handle)
+        self.note("2026-12-20T15:04:00Z")
+        events = read_events(self.home)
+        self.assertEqual([event["type"] for event in events], ["init", "curriculum_upgrade", "note"])
+        self.assertEqual([event["origin"] for event in events[1:]],
+                         ["f20261220T150000Z-1-20261220T150400Z", "f20261220T150000Z-2-20261220T150400Z"])
+
+    def test_the_link_s_name_written_out_here_is_the_sync_modules_own(self):
+        from ettalib import syncids
+        self.assertEqual(store.SYNC_LINK_FILE, syncids.LINK_FILE)
 
 
 class DeclaredShape(StoreCase):

@@ -151,7 +151,7 @@ THE HISTORY EVENTS OF A RECORDED QUIZ
 store.commit appends each event to the day's history file as one line: {"seq", "at",
 "date", "type", "payload", "patch"}, where the patch is what the command changed in the
 state. This module chooses the type and the payload. Inside a replay store.commit adds
-"replayed_from" to the payload.
+"replayed_from" and "replayed_quiz" to the payload.
 
 quiz_record, testout_failed (a test-out that was not passed) and quiz_amend carry the
 payload _graded_payload builds:
@@ -182,8 +182,8 @@ Who reads the two events of a change:
                   "at"; the payload's "quiz_id", "log_n" and "changes", and for an
                   earlier engine's event the keys of "amended" and the ids in
                   "relabeled"). same_command and same_amendment compare the command
-                  sent again with the event; event_ref, changes_of and same_as_event
-                  read an event's change for the replay.
+                  sent again with the event; event_ref and changes_of read an
+                  event's change for the replay.
   this module     _same_relabel compares a relabel sent again with its event;
                   _owed_first quotes the event in its refusal; _as_saved reads the
                   event's patch when the state before it cannot be rebuilt.

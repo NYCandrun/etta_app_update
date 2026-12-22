@@ -117,6 +117,11 @@ def stored():
     # C376: and its events did not name the engine that wrote them, as every event now does.
     # Each stored event is given the field, where the present engine puts it, with the
     # present engine's own version, so that a folder written now can be compared with it.
+    # C007: nor did its state name the folder or its events carry an origin. Both are given
+    # as the present engine would have written them: the folder from the time the record was
+    # started, and each event's origin from the folder, the event's seq and its time. An event
+    # the stored replay wrote takes the origin of the event it repeats, and names the quiz it
+    # repeats, as a replay now does.
     for files in fixture["stages"].values():
         for rel in files:
             files[rel] = as_saved_now(rel, files[rel])
@@ -131,13 +136,43 @@ def as_saved_now(rel, text):
     text = re.sub(r'("schema_version":\s*)1\b', lambda found: found.group(1) + str(C.SCHEMA_VERSION), text)
     if rel == "state.json":
         state = json.loads(text)
-        text = text.replace(state["checksum"], store.checksum(state))
+        assert text == json.dumps(state, sort_keys=True, indent=1, ensure_ascii=False) + "\n", "not as the engine writes it"
+        state["folder"] = STORED_FOLDER
+        state["checksum"] = store.checksum(state)
+        text = json.dumps(state, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
     if rel.startswith("history/"):
         text, lines = re.subn(r'(?m)^(\{"seq":\d+,"at":"[^"]*","date":"[^"]*",)("type":)',
                               lambda found: '%s"engine":%s,%s' % (found.group(1), json.dumps(C.SKILL_VERSION),
                                                                  found.group(2)), text)
         assert lines == text.count("\n"), "a stored event that does not start as an event does"
+        text = "".join(with_origin(line) + "\n" for line in text.splitlines())
     return text
+
+
+# The stored folder's record was started at 15:00:00 UTC on December 21, 2026 (its created_at).
+STORED_FOLDER = "f20261221T150000Z"
+
+
+def with_origin(line):
+    """A stored history line with the origin the present engine would have given its event,
+    after "engine", and with the folder's name in the first event's whole state. An event the
+    stored replay wrote (it carries "replayed_from") repeats the stored event of the same
+    sequence number, so it takes that event's origin, and names the quiz it repeats."""
+    event = json.loads(line)
+    assert json.dumps(event, ensure_ascii=False, separators=(",", ":")) == line, "not as the engine writes it"
+    payload = event["payload"]
+    first = payload.get("replayed_from") or event["at"]
+    origin = "%s-%d-%s" % (STORED_FOLDER, event["seq"], first.replace("-", "").replace(":", ""))
+    if "replayed_from" in payload:
+        payload["replayed_quiz"] = payload["quiz_id"]
+    if event.get("full"):
+        event["patch"]["folder"] = STORED_FOLDER
+    out = {}
+    for key, value in event.items():
+        out[key] = value
+        if key == "engine":
+            out["origin"] = origin
+    return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
 def put(home, files):
@@ -853,12 +888,29 @@ class TwoChangesInOneSecond(ReplayCase):
         self.assertIn("(95 out of 100)", reply["say"])
 
     def test_the_very_same_review_is_one_action(self):
+        # C007: this had each device record a review with the same score in the same second,
+        # and pinned that the two are one action because type, time, project and score agree.
+        # Events are matched by their origin now. The very same review is this device's own
+        # event, held by the record too (its save landed, and the common point given falls
+        # before it): that one is dropped, as before.
+        self.review(self.mine, 82)
+        shutil.rmtree(self.other.home)
+        self.other = self.mine.copy_to(self.other.home)
+        self.other.note(at(55), "Later, on the other device")
+        reply = self.replay(self.set_aside(point=self.point))
+        self.assertEqual(self.kinds(reply["carried"] + reply["not_carried"]), [], reply["say"])
+        self.assertEqual(reply["already"], reply["events"])
+        self.assertEqual(self.scores(), [82])
+
+    def test_two_reviews_with_one_score_in_one_second_are_both_kept(self):
+        # C007: two devices that each review the project are two actions, whatever they agree in.
         self.review(self.other, 82)
         self.review(self.mine, 82)
         reply = self.replay(self.set_aside())
-        self.assertEqual(self.kinds(reply["carried"] + reply["not_carried"]), [], reply["say"])
-        self.assertEqual(reply["already"], 1)
-        self.assertEqual(self.scores(), [82])
+        self.assertEqual(reply["not_carried"], [], reply["say"])
+        self.assertEqual(self.kinds(reply["carried"]), ["project"])
+        self.assertEqual(reply["already"], 0)
+        self.assertEqual(self.scores(), [82, 82])
 
 
 # --- a correction added in part -------------------------------------------------------------------

@@ -68,10 +68,9 @@ READING ORDER
 
 begin, add and event_fields (what is written); entries with the earlier-format rules
 under it; first_judgments and its helpers, then override_basis (the first grading);
-event_ref, changes_of and held_changes (a change, for the replay), with same_as_event and
-event_holds (is an event of the newer record this change, whole or in part); then
-logged_changes, owed and the comparisons that decide whether a command sent again is the
-one that was saved.
+event_ref, changes_of and held_changes (a change, for the replay); then logged_changes,
+owed and the comparisons that decide whether a command sent again is the one that was
+saved.
 """
 
 import collections
@@ -503,61 +502,6 @@ def held_changes(record, changes):
             if relabel and labels.get(qid) and labels[qid] == _decides(record, qid, change)[1]:
                 found[qid] = SAME
     return found
-
-
-def same_as_event(event_type, mine, theirs):
-    """Whether two quiz_amend (or two quiz_relabel) payloads of one quiz and one second hold
-    the same change, so that the second device's event is the first's own, already there.
-
-    `theirs` must hold every question of `mine` with the same change as sent: two devices
-    that changed different questions in one second, or one question in two ways, made two
-    changes. Events from an earlier engine are compared on what they carry: a correction's
-    questions with their bases, a relabel's questions with their new labels."""
-    mine, theirs = _dict(mine), _dict(theirs)
-    ours, held = mine.get("changes"), theirs.get("changes")
-    if isinstance(ours, dict) and isinstance(held, dict):
-        return all(qid in held and _as_sent(held[qid]) == _as_sent(change) for qid, change in ours.items())
-    if event_type == "quiz_relabel":
-        ours, held = _labels(mine), _labels(theirs)
-        return all(held.get(qid) == label for qid, label in ours.items())
-    ours, held = _dict(mine.get("amended")), _dict(theirs.get("amended"))
-    return all(qid in held and _basis(held[qid]) == _basis(change) for qid, change in ours.items())
-
-
-def event_holds(event_type, payload, changes):
-    """Whether a quiz_amend or quiz_relabel event (its payload) committed at least one of
-    `changes` ({question id: change as sent}) the same way.
-
-    This is how a replay knows its own change again after it was carried in part: the
-    replayed event holds only the questions that were sent, so same_as_event, which asks for
-    all of them, does not match it. An event from an earlier engine is read on what it
-    carries, as in same_as_event: a relabel's questions with their new labels, a
-    correction's questions (every one corrected so far) with their bases."""
-    payload = _dict(payload)
-    sent = payload.get("changes")
-    if isinstance(sent, dict):
-        return any(qid in sent and _as_sent(sent[qid]) == _as_sent(change) for qid, change in changes.items())
-    if event_type == "quiz_relabel":
-        labels = _labels(payload)
-        return any(labels.get(qid) is not None
-                   and labels[qid] == grading.sanitize_pattern(_dict(change).get("error_pattern"))
-                   for qid, change in changes.items())
-    held = _dict(payload.get("amended"))
-    return any(qid in held and _basis(held[qid]) == _basis(change) for qid, change in changes.items())
-
-
-def _labels(payload):
-    """{question id: its new label} of a quiz_relabel payload."""
-    return {item.get("id"): item.get("now") for item in payload.get("relabeled") or [] if isinstance(item, dict)}
-
-
-def _as_sent(change):
-    """The part of a change as sent that decides what it does: its basis with the verdict
-    and score of a correction, or the new label of a relabel. The words that go with it
-    (feedback, note, reason) are left out."""
-    change = _dict(change)
-    return (change.get("basis"), change.get("verdict"), change.get("score"),
-            grading.sanitize_pattern(change.get("error_pattern")))
 
 
 def _decides(record, qid, change):
