@@ -228,17 +228,35 @@ def new_aside_dir(home, now=None):
         number += 1
 
 
-def aside_dirs(home):
+def aside_dirs(home, strict=False):
     """The set-aside sittings in .etta-sync/aside/, oldest first, as absolute paths. A folder still
-    being written (its name ends in ".partial") is left out."""
+    being written (its name ends in ".partial") is left out.
+
+    An aside/ that cannot be listed counts as holding no sittings, unless `strict`. With
+    `strict`, only an aside/ that does not exist holds none; any other failure to list it raises
+    E_BAD_FILE. That is for a caller about to remove .etta-sync/ (`sync unlink`): a sitting it
+    could not see may be the only copy of some work, so it must stop instead."""
     root = aside_root(home)
     try:
         names = os.listdir(root)
-    except OSError:
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        if strict:
+            raise _aside_unreadable(root, exc)
         return []
     found = [name for name in names if not name.endswith(PARTIAL_SUFFIX)
              and os.path.isdir(os.path.join(root, name)) and not os.path.islink(os.path.join(root, name))]
     return [os.path.join(root, name) for name in sorted(found, key=_aside_order)]
+
+
+def _aside_unreadable(root, exc):
+    """The error for an aside/ that is there but cannot be listed, when the caller must know
+    every set-aside sitting before it removes anything."""
+    return EttaError("E_BAD_FILE",
+                     "Cannot read %s, where this device keeps work it set aside: %s." % (root, exc.strerror or exc),
+                     "Nothing was removed. Check that the Etta folder is still connected and that this folder "
+                     "in it can be read, then run the command again.")
 
 
 def _aside_order(name):

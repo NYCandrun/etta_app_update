@@ -47,15 +47,16 @@ Invariants to hold it to:
   - `sync link --record` and `sync adopt` join only after a comparison, and where the
     comparison asks, only with the learner's choice; another learner's record is refused first;
   - `sync unlink` removes .etta-sync/ only when every set-aside sitting is a sitting file in
-    exports/ or has been moved there whole (_keep_asides); otherwise it stops with the folder
-    still linked;
+    exports/ or has been moved there whole (_keep_set_aside), on a folder that is not linked
+    as much as on a linked one; otherwise it stops with nothing removed and a linked folder
+    still linked. Sittings it cannot list count as sittings it could not keep;
   - `sync verify` repairs a part only from a folder whose base is the head just checked, with
     nothing unsaved and nothing waiting (_repair), and never assumes a document's version.
 
 The best order to read it in: the names and small helpers; status with store_use and
 _warnings; page; link, then its three moves (_link_new, _link_record, _copy_here) and
-_join_again; unlink, then _unlink_now, _keep_asides and _put_back; sitting_file; adopt;
-verify, then _check_record, _finish_verify and _repair.
+_join_again; unlink, then _clear_without_a_link, _unlink_now, _keep_set_aside, _keep_asides and
+_put_back; sitting_file; adopt; verify, then _check_record, _finish_verify and _repair.
 
 Several helpers of `sync link` take the same long list of values (the slug, the record, the
 choice, the surface, the page's link, the time and the curriculum). They are the command's own
@@ -242,7 +243,8 @@ def status(home, now=None):
     kept on this device only have now been reported, so that the tutor tells the learner about
     each one once (section 2.2); an unlinked folder is not written at all.
 
-    Not linked: {"linked": False, "last_whole_export"}. Linked: {"linked": True,
+    Not linked: {"linked": False, "last_whole_export"}, and, only when .etta-sync/ still holds
+    something of a link that is gone, what _left_without_a_link adds. Linked: {"linked": True,
       "page": {"title", "slug", "link"} (the link when `sync link` was given it),
       "record": {"id", "learner", "learner_started"},
       "device": {"id", "label", "linked_at"},
@@ -266,6 +268,7 @@ def status(home, now=None):
     out = {"linked": False, "home": home, "last_whole_export": last_whole_export(home, now, state)}
     link = syncstate.read_link(home)
     if link is None:
+        out.update(_left_without_a_link(home))
         return out
     base = syncstate.read_base(home, damaged_as_missing=True)
     found = syncstate.scan(home, base=base)
@@ -303,6 +306,36 @@ def status(home, now=None):
 
 
 PAGE_LINK_FIELD = "page_link"   # link.json: the record page's link, when `sync link` was given it
+# The warning for a load half moved into the folder, linked or not: `sync next` finishes either.
+_WARN_LOAD_UNFINISHED = "Moving a loaded copy of the record into this folder was interrupted: run `sync next`."
+
+
+def _left_without_a_link(home):
+    """What `sync status` adds for a folder that is not linked but whose .etta-sync/ still holds
+    work: {} for an ordinary folder, which is all a folder that was never linked gets. Otherwise
+    "sittings_waiting" (set-aside sittings, which may be the only copy of that work),
+    "load_unfinished" (a join or a copy of the shared record stopped while its files were being
+    moved in) and "warnings", sentences for the tutor. Reads only."""
+    waiting = len(syncstate.aside_dirs(home))
+    half_loaded = _load_marker_present(home)
+    if not waiting and not half_loaded:
+        return {}
+    warnings = []
+    if half_loaded:
+        warnings.append(_WARN_LOAD_UNFINISHED)
+    if waiting:
+        warnings.append("This folder is not linked, but its .etta-sync/ still holds work set aside for a shared "
+                        "record (%s) that may be nowhere else. Do not delete .etta-sync/ by hand: `sync unlink` "
+                        "puts that work in exports/ before it removes anything."
+                        % ("1 sitting" if waiting == 1 else "%d sittings" % waiting))
+    return {"sittings_waiting": waiting, "load_unfinished": half_loaded, "warnings": warnings}
+
+
+def _load_marker_present(home):
+    """Whether .etta-sync/apply.json is there: a load was being moved into this folder and was not
+    finished. Only looks for the file, so that it can be asked of a folder that is not linked
+    without reading (or refusing) a marker another version of Etta wrote."""
+    return os.path.lexists(os.path.join(syncstate.sync_dir(home), syncstate.APPLY_FILE))
 
 
 def store_use(home, base):
@@ -351,7 +384,7 @@ def _warnings(report):
     if report["unknown_outcome"]:
         warnings.append("Nobody knows yet whether the last save reached the shared record: run `sync next --check`.")
     if report["load_unfinished"]:
-        warnings.append("Moving a loaded copy of the record into this folder was interrupted: run `sync next`.")
+        warnings.append(_WARN_LOAD_UNFINISHED)
     if report["not_held"]:
         warnings.append("This folder does not hold %s, which failed its check when the record was loaded."
                         % _and([item["what"] for item in report["not_held"]]))
@@ -730,6 +763,12 @@ _SAY_KEEP_SHARED = ("Your shared record holds everything up to now. This folder 
                     "snapshot as of today, which you can keep as a backup or delete.")
 _SAY_NEUTRAL = ("This folder is no longer linked to your shared record. It keeps everything it holds, and the page "
                 "'%s' still holds the shared record.")
+_SAY_NOT_LINKED = "This folder is not linked to a shared record, so there is nothing to unlink."
+_SAY_ASIDE_FILES = ("The work this device had set aside is in %s, so it can still be added to your shared record "
+                    "if you link this folder again.")
+_SAY_HALF_LOADED = ("A copy of your shared record was being moved into this folder when an earlier command stopped, "
+                    "and that was never finished, so this folder may hold a mix of its own files and the shared "
+                    "record's.")
 _SAY_KEPT_ASIDE = ("Some work this device had set aside could not be made into a sitting file, so I've kept it as it "
                    "was in %s. It is not lost, but %s cannot be added to a shared record the way a sitting file can.")
 KEPT_ASIDE_PREFIX = "etta-sitting-kept-"    # exports/etta-sitting-kept-<aside name>/: a set-aside sitting kept whole
@@ -758,16 +797,21 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     Returns {"unlinked", "home", "lacking" (None, or {"work", "last_saved"}), "files" (the
     files written into exports/), "kept_aside" (the set-aside folders moved into exports/),
     "say"} or, on the first call, a step. "save_error" is added when the save the first call
-    began was refused and the unlink went ahead."""
+    began was refused and the unlink went ahead.
+
+    A folder that is not linked has nothing to unlink, and whatever .etta-sync/ it still holds is
+    removed; the reply is _clear_without_a_link's. A set-aside sitting left there is kept first,
+    in the same way.
+
+    Whenever set-aside sittings cannot be listed (.etta-sync/aside/ is there but cannot be read),
+    the command stops with E_BAD_FILE and nothing removed."""
     now = now or clock.now()
     if keep is not None and keep not in KEEPS:
         raise _usage("--keep is folder or shared, not %r" % (keep,))
     home = _etta_home(home, "sync unlink")
     link_data = syncstate.read_link(home)
     if link_data is None:
-        removed = syncstate.remove_sync_state(home)
-        return {"unlinked": False, "home": home, "removed_sync_state": removed,
-                "say": "This folder is not linked to a shared record, so there is nothing to unlink."}
+        return _clear_without_a_link(home, now)
     pending = syncstate.apply_pending(home)
     if pending is not None:
         raise syncstate.load_unfinished(pending)
@@ -788,6 +832,38 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
         reply["after_ready"] = again
         return reply
     return _unlink_now(home, keep, now)
+
+
+def _clear_without_a_link(home, now):
+    """`sync unlink` on a folder that is not linked: remove whatever .etta-sync/ it still holds.
+
+    Such a folder may still hold set-aside sittings (a join that stopped partway, or a link.json
+    that went missing), and they may be the only copy of that work. So each is kept first,
+    exactly as the unlink of a linked folder keeps it (_keep_set_aside), and nothing is removed
+    when one cannot be kept or the sittings cannot be listed.
+
+    Returns {"unlinked": False, "home", "removed_sync_state" (whether there was a .etta-sync/),
+    "say"}, which is the whole reply for a folder that was never linked. When set-aside work
+    was kept, "files", "dirty" and "kept_aside" are added, as in unlink's reply. When a load of
+    the shared record had been half moved into the folder, "load_unfinished" is added and the
+    words say that the folder may hold a mix: the marker goes with .etta-sync/, so this reply is
+    the last place that is known."""
+    half_loaded = _load_marker_present(home)
+    files, kept = _keep_set_aside(home, now)
+    removed = syncstate.remove_sync_state(home)
+    out = {"unlinked": False, "home": home, "removed_sync_state": removed}
+    say = [_SAY_NOT_LINKED]
+    if files or kept:
+        out.update({"files": files, "dirty": list(files), "kept_aside": kept})
+    if files:
+        say.append(_SAY_ASIDE_FILES % _join_words(files))
+    if kept:
+        say.append(_SAY_KEPT_ASIDE % (_join_words(kept), "it" if len(kept) == 1 else "they"))
+    if half_loaded:
+        out["load_unfinished"] = True
+        say.append(_SAY_HALF_LOADED)
+    out["say"] = " ".join(say)
+    return out
 
 
 def _unlink_without_the_save(home, keep, now, refusal):
@@ -834,13 +910,8 @@ def _unlink_now(home, keep, now):
     state = store.load(home)
     settings = _settings(state)
     this_year = clock.today(settings, now).year
-    exports = os.path.join(home, transfer.EXPORTS_DIR)
-    had_exports = os.path.lexists(exports)
-    files, unwritten = _sitting_files_of_asides(home, exports, now)
+    files, kept = _keep_set_aside(home, now)
     set_aside_files = list(files)
-    # A sitting that could not be made into a sitting file is the only copy of that work, and
-    # .etta-sync/ is about to go: it is moved to exports/ first, or the unlink stops here.
-    kept = _keep_asides(home, unwritten, files, had_exports)
     base = syncstate.read_base(home, damaged_as_missing=True)
     lacking = _record_lacks(home, base, bool(files or kept), settings, this_year)
     if lacking is not None and keep == KEEP_SHARED and not files:
@@ -855,12 +926,29 @@ def _unlink_now(home, keep, now):
             "kept_aside": kept, "say": say}
 
 
+def _keep_set_aside(home, now):
+    """Make every set-aside sitting safe before .etta-sync/ is removed: each becomes a sitting
+    file in exports/, and one that cannot is moved there whole (_keep_asides). Returns (the
+    sitting files written, the folders moved), both as paths inside the Etta folder.
+
+    Whoever removes .etta-sync/ calls this first, whether or not the folder is linked. When a
+    sitting cannot be kept either way (E_WRITE_FAILED), or the sittings cannot be listed
+    (E_BAD_FILE), the error goes on and the caller removes nothing."""
+    exports = os.path.join(home, transfer.EXPORTS_DIR)
+    had_exports = os.path.lexists(exports)
+    files, unwritten = _sitting_files_of_asides(home, exports, now)
+    # A sitting that could not be made into a sitting file is the only copy of that work, and
+    # .etta-sync/ is about to go: it is moved to exports/ first, or the caller stops here.
+    return files, _keep_asides(home, unwritten, files, had_exports)
+
+
 def _sitting_files_of_asides(home, exports, now):
     """Write a sitting file into exports/ for each set-aside sitting still waiting. Returns
     (the files written, as paths inside the Etta folder; the set-aside folders that could not
-    be made into one)."""
+    be made into one). An aside/ that cannot be listed stops it (E_BAD_FILE): reading that as
+    "no sittings" would let the caller remove them unseen."""
     files, unwritten = [], []
-    for aside in syncstate.aside_dirs(home):
+    for aside in syncstate.aside_dirs(home, strict=True):
         try:
             written = replayaside.write_sitting_file(aside, exports, now=now)
         except (EttaError, ValueError, OSError):
@@ -911,8 +999,7 @@ def _unlink_words(home, keep, lacking, never_saved, files, set_aside_files, kept
     else:
         say.append(_SAY_NEUTRAL % PAGE_TITLE)
     if set_aside_files and keep != KEEP_SHARED:
-        say.append("The work this device had set aside is in %s, so it can still be added to your shared record "
-                   "if you link this folder again." % _join_words(set_aside_files))
+        say.append(_SAY_ASIDE_FILES % _join_words(set_aside_files))
     if kept:
         say.append(_SAY_KEPT_ASIDE % (_join_words(kept), "it" if len(kept) == 1 else "they"))
     return " ".join(say)
@@ -925,7 +1012,7 @@ def _keep_asides(home, asides, written, had_exports):
 
     When one cannot be moved either, nothing is removed: the folders moved so far go back, the
     sitting files this call wrote (`written`) are taken away again, and E_WRITE_FAILED is raised,
-    so the folder stays linked and every set-aside sitting stays where it was."""
+    so a linked folder stays linked and every set-aside sitting stays where it was."""
     exports = os.path.join(home, transfer.EXPORTS_DIR)
     moved = []
     try:
@@ -944,8 +1031,8 @@ def _keep_asides(home, asides, written, had_exports):
                         "The work set aside in %s could not be written as a sitting file, and could not be "
                         "moved to %s/ either (%s), so this folder was not unlinked."
                         % (aside, transfer.EXPORTS_DIR, exc.strerror or exc),
-                        "Nothing was removed and the folder is still linked. Check that %s/ in the Etta folder "
-                        "is a folder that can be written to, then run sync unlink again."
+                        "Nothing was removed, and a folder that was linked still is. Check that %s/ in the Etta "
+                        "folder is a folder that can be written to, then run sync unlink again."
                         % transfer.EXPORTS_DIR)
     return [os.path.relpath(target, home).replace(os.sep, "/") for _aside, target in moved]
 
