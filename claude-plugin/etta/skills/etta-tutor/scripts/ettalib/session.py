@@ -543,6 +543,22 @@ def quiz_passed(entry):
             and percent >= C.PASS_FRACTION * PERCENT)
 
 
+def mistake_settled(row, mistake):
+    """Has the learner left this recorded mistake behind? True once its concept (`row`) has
+    had MISTAKE_SETTLED_AFTER passed quizzes on days after the day the mistake was last
+    seen. A mistake seen again takes the new date, so "passed since" is "not made since".
+    Read from the row's `recent` quizzes; a milestone's share carries no "passed" mark and
+    does not count. The brief and the dashboard both ask here: a settled mistake is
+    history, not a habit to re-test or to watch."""
+    seen = _date_text(mistake.get("date"))
+    if not seen:
+        return False
+    later = [quiz for quiz in row.get("recent") or []
+             if isinstance(quiz, dict) and quiz.get("kind") != "milestone"
+             and (_date_text(quiz.get("date")) or "") > seen and quiz_passed(quiz)]
+    return len(later) >= C.MISTAKE_SETTLED_AFTER
+
+
 def push_recent(row, entry):
     """Put a quiz's `recent` entry on the row, newest first, keeping RECENT_QUIZZES_KEPT. The
     quiz flow builds the entry ({"date", "kind", "percent", "quiz_id", "passed"}; "passed"

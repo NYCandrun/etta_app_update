@@ -1678,6 +1678,38 @@ class Resume(unittest.TestCase):
         self.assertEqual(session.resume(state, self.CUR, TODAY)["step"], "review")
 
 
+class SettledMistakes(unittest.TestCase):
+    """C352: a recorded mistake is settled once enough passed quizzes on its concept came
+    after the day it was last seen."""
+
+    def row(self, *recent):
+        return done(recent=[dict({"kind": "review", "percent": 100, "passed": True}, **entry) for entry in recent])
+
+    def test_two_later_passes_settle_it(self):
+        mistake = {"date": days_ago(10), "pattern": "sign error"}
+        self.assertEqual(C.MISTAKE_SETTLED_AFTER, 2)
+        self.assertFalse(session.mistake_settled(self.row(), mistake))
+        self.assertFalse(session.mistake_settled(self.row({"date": days_ago(3)}), mistake))
+        self.assertTrue(session.mistake_settled(self.row({"date": days_ago(3)}, {"date": days_ago(8)}), mistake))
+
+    def test_only_passed_quizzes_after_that_day_count(self):
+        mistake = {"date": days_ago(10), "pattern": "sign error"}
+        later = {"date": days_ago(3)}
+        for other in ({"date": days_ago(10)},                               # the same day
+                      {"date": days_ago(12)},                               # before it
+                      {"date": days_ago(5), "passed": False, "percent": 60},
+                      {"date": days_ago(5), "kind": "milestone"},           # a share of a milestone
+                      "junk"):
+            row = done(recent=[dict({"kind": "review", "percent": 100, "passed": True}, **later), other
+                               if not isinstance(other, dict)
+                               else dict({"kind": "review", "percent": 100, "passed": True}, **other)])
+            self.assertFalse(session.mistake_settled(row, mistake), other)
+        # a mistake with no date that can be read is never settled
+        both = self.row({"date": days_ago(3)}, {"date": days_ago(8)})
+        self.assertFalse(session.mistake_settled(both, {"pattern": "sign error"}))
+        self.assertFalse(session.mistake_settled({}, mistake))
+
+
 class Retries(unittest.TestCase):
 
     def test_retries_today_counts_retry_quizzes_on_this_local_day(self):

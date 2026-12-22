@@ -250,6 +250,44 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         ])
         self.assertNotIn("forgets_to_subtract_added_constant_to_maintain_equality", got)
 
+    def test_a_mistake_left_behind_is_marked_settled_and_no_longer_recurring(self):
+        # C352: a pattern seen twice stayed "recurring", with the note to re-test it, however
+        # many clean quizzes followed. Two passed quizzes after the day it was last seen
+        # settle it: it stays in the brief as history, marked, and is no longer a target.
+        passes = [{"date": "2026-12-21", "kind": "review", "percent": 100, "passed": True},
+                  {"date": "2026-12-19", "kind": "retry", "percent": 100, "passed": True},
+                  {"date": "2026-12-19", "kind": "review", "percent": 40, "passed": False}]
+        self.set_row(TARGET, recent=passes, mastery=0.9, streak=2)
+        got = self.build("review")
+        self.assertEqual([(mistake["date"], mistake.get("settled")) for mistake in got["mistakes"]],
+                         [("2026-12-19", None), ("2026-12-19", None), ("2026-12-17", True)],
+                         "the mistakes of December 19 have one pass on a later day: not settled yet")
+        self.assertEqual(list(got["mistakes"][2])[-1], "settled")
+        self.assertNotIn("recurring_patterns", got, "the alg_007 sighting alone is one, not two")
+        self.assertIn(brief.RETEST_NOTE, got["plan"]["notes"], "two listed mistakes are still live")
+        # a third pass settles the last one: nothing is left to re-test or reinforce
+        self.set_row(TARGET, recent=[{"date": "2026-12-22", "kind": "review", "percent": 100, "passed": True}]
+                     + passes[:2])
+        got = self.build("review")
+        self.assertEqual([mistake.get("settled") for mistake in got["mistakes"]], [True, True, True])
+        self.assertNotIn(brief.RETEST_NOTE, got["plan"]["notes"])
+        self.assertNotIn("reinforce", self.build("lesson", cid="alg_009")["plan"])
+        # a quiz that was not passed, a milestone's share and a quiz on the same day do not count
+        for entry in ({"date": "2026-12-21", "kind": "review", "percent": 60, "passed": False},
+                      {"date": "2026-12-21", "kind": "milestone", "percent": 100},
+                      {"date": "2026-12-15", "kind": "retry", "percent": 100, "passed": True}):
+            self.set_row(TARGET, recent=[passes[1], entry])
+            self.assertEqual([mistake.get("settled") for mistake in self.build("review")["mistakes"]],
+                             [None, None, None], entry)
+
+    def test_a_settled_mistake_on_a_prerequisite_is_not_carried_to_what_builds_on_it(self):
+        # C352: the prerequisite's own later quizzes decide.
+        self.assertIn("drops_the_negative_sign", self.build("quiz")["recurring_patterns"])
+        self.set_row("alg_007", recent=[{"date": "2026-12-20", "kind": "review", "percent": 100, "passed": True},
+                                        {"date": "2026-12-19", "kind": "retry", "percent": 100, "passed": True}])
+        self.assertEqual(self.build("quiz")["recurring_patterns"],
+                         ["uses_b_instead_of_b_over_2_when_completing_the_square"])
+
     def test_shaky_prerequisites_and_their_reasons(self):
         self.assertEqual(self.build("lesson")["shaky_prerequisites"], [
             {"id": "alg_006", "title": "Multi-Step Equations", "reason": "unverified placement"},

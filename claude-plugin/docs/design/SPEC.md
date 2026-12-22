@@ -352,7 +352,7 @@ Returns (omit empty fields):
             "prerequisites":[{"id","title","status","mastery"}],"unlocks":["titles of direct dependents"]},
  "learner":{"status","mastery","band":"low|mid|high","attempts","streak","ease","days_since_last","next_review","last_quiz":{"date","percent"}},
  "mistakes":[up to MISTAKES_IN_BRIEF newest {"date","q","a","correct","pattern","note"}],
- "recurring_patterns":["patterns seen >= 2 times across this concept and its direct prerequisites"],
+ "recurring_patterns":["patterns seen >= 2 times across this concept and its direct prerequisites"],   # (the 1.14 audit) a mistake is "settled" once its concept has MISTAKE_SETTLED_AFTER passed quizzes on later days (session.mistake_settled, read from the row's `recent`): the brief marks it "settled": true, leaves it out of recurring_patterns, the re-test note and `reinforce`, and the dashboard leaves it out of patterns_to_watch
  "shaky_prerequisites":[{"id","title","reason":"unverified placement"|"mastery 0.55"|"review overdue 9 days"}],
  "what_worked":{"this_concept":"analogy","recent":["analogy","scaffold"]},
  "profile":{"goal","target","interests":[...],"notes":[newest 5 texts]},

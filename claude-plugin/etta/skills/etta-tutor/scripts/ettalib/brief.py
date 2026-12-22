@@ -227,7 +227,15 @@ def _mistakes_shown(row, lead):
         # the older ones come in a short form, to keep the brief small.
         mistakes += [_mistake(mistake, short=True)
                      for mistake in row["mistakes"][C.MISTAKES_IN_BRIEF:C.MISTAKES_KEPT]]
+    for shown, mistake in zip(mistakes, row["mistakes"]):
+        if session.mistake_settled(row, mistake):
+            shown["settled"] = True     # history: passed quizzes have followed it (see _live)
     return mistakes
+
+
+def _live(mistakes):
+    """Is any listed mistake still one to work on (not marked settled)?"""
+    return any(not mistake.get("settled") for mistake in mistakes)
 
 
 def leads_to(state, cur, cid, today):
@@ -420,13 +428,15 @@ def _testout(records, row):
 
 
 def _recurring_patterns(state, cur, cid):
-    """Error patterns seen at least twice across this concept and its direct prerequisites."""
+    """Error patterns seen at least twice across this concept and its direct prerequisites,
+    leaving out a mistake its own concept's later quizzes have settled."""
     counts = {}
     shown = {}
     for rid in [cid] + cur.prereqs(cid):
-        for mistake in store.row(state, rid)["mistakes"]:
+        row = store.row(state, rid)
+        for mistake in row["mistakes"]:
             pattern = " ".join(str(mistake.get("pattern") or "").split())
-            if pattern:
+            if pattern and not session.mistake_settled(row, mistake):
                 key = pattern.replace("_", " ").lower()
                 seen = mistake.get("count")
                 seen = seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
@@ -626,7 +636,7 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     elif purpose == "review" and situation["refresh"]:
         plan["refresh"] = True
         notes.append("The last quiz was not a pass: briefly re-teach from the listed mistakes, then quiz.")
-    elif mistakes:
+    elif _live(mistakes):
         notes.append(RETEST_NOTE)
     if stepped_down:
         notes.append(BAND_DOWN_NOTE)
@@ -887,7 +897,7 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
         plan["warm_start"] = True
         depth_band = _at_most(BANDS[min(len(BANDS) - 1, BANDS.index(band) + 1)], FIRST_BAND_MAX)
     plan["depth"] = DEPTH_BY_BAND[depth_band]
-    plan["reinforce"] = True if mistakes and not (situation["relearn"] or situation["reteach"]
+    plan["reinforce"] = True if _live(mistakes) and not (situation["relearn"] or situation["reteach"]
                                                   or situation["after_check"]) else None
     if purpose == "lesson" and info["status"] != "locked":
         first = _check_first(state, cur, cid, row, situation["today"])

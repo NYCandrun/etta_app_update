@@ -491,8 +491,10 @@ def _patterns(state, cur):
 
 
 def _pattern_tally(state, cur):
-    """{"ranked": every mistake pattern, most frequent first, then most recently seen;
-    "mistakes": every recorded mistake, repeats counted}.
+    """{"ranked": every mistake pattern still live, most frequent first, then most recently
+    seen; "mistakes": every recorded mistake, repeats counted}. A mistake its concept's
+    later quizzes have settled (session.mistake_settled) is counted but is not a pattern
+    to watch.
 
     Each pattern carries its count, the day last seen, the concepts it was seen in
     (the first PATTERN_CONCEPTS_SHOWN in course order) and the note of its newest example.
@@ -509,7 +511,7 @@ def _pattern_tally(state, cur):
             seen = seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
             total += seen
             label = mistake.get("pattern")
-            if not isinstance(label, str):
+            if not isinstance(label, str) or session.mistake_settled(row, mistake):
                 continue
             label = " ".join(label.replace("_", " ").lower().split())
             if not label:

@@ -1431,8 +1431,11 @@ class Journey(unittest.TestCase):
         self.assertEqual(sum(counts[key] for key in ("completed", "in_progress", "available", "locked")),
                          len(CUR.ids()))
         self.assertEqual(progress["gamification"]["xp"], self.xp_total())
+        # C352: four, not five. The slip recorded on alg_026 on day 0 has three passed quizzes on
+        # that concept after it, so it is settled and no longer a pattern to watch; the three on
+        # alg_027 and the one on alg_051 are still live.
         self.assertEqual([(entry["pattern"], entry["count"]) for entry in progress["patterns_to_watch"][:2]],
-                         [("adds instead of subtracting", 5), ("stops before back substituting", 3)])
+                         [("adds instead of subtracting", 4), ("stops before back substituting", 3)])
         self.assertEqual(len(progress["forecast"]), 7)
 
         dashboard = self.etta("dashboard")
