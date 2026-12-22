@@ -1135,11 +1135,14 @@ def _commit_zip_import(home, loaded, zip_path, checked, concepts, unknown_concep
     payload = {"source": EXPORT_KIND, "file": os.path.basename(str(zip_path)),
                "exported_at": checked["exported_at"], "export_version": checked["export_version"],
                "files": len(checked["files"]), "concepts": concepts, "unknown_concepts": unknown_concepts}
-    if not checked["complete"]:
+    if not checked["complete"] or store.state_before(home, loaded["seq"] + 1) is None:
         # The exported history may not rebuild the exported state (an export made from a record
         # recovered across a hole in its history carries the recovered state, and this folder
         # then sees no hole): the import's own event records the whole state, so that this
-        # folder's history can rebuild its record from here on.
+        # folder's history can rebuild its record from here on. What the export says of itself
+        # is not relied on alone: one written before the count began at the record's first
+        # event may lack that event and still say it is complete, so the history just written
+        # is asked whether it can tell the record up to here (store.state_before).
         loaded["_history_behind"] = True
     return store.commit(home, loaded, "import", payload, now)
 

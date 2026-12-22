@@ -995,6 +995,39 @@ class DoctorAndTheExportAgree(Case):
         self.assertIs(out["healthy"], True, "a history that starts late is a partial copy, not damage")
         self.assertNotIn("history_holes", report)
 
+    def test_an_export_that_lacks_its_first_event_is_made_whole_by_the_import_whatever_it_claims(self):
+        """C061: a zip written before the count was put right lacks the record's first event and
+        still says it is complete. Imported, its history could not rebuild the record, so with
+        the snapshot and its copies gone nothing opened."""
+        first_day = self.day_file(3)
+        self.rewrite(first_day, self.lines(first_day)[1:])
+        whole = {"events": 0, "unreadable_lines": 0, "missing": 0, "holes": 0}
+        with mock.patch.object(store, "check_history", return_value=whole):      # the count as it was
+            export, zip_path = self.export(self.home)
+        self.assertIs(export["complete"], True)
+        target = self.new_home("Target", now=IMPORT_NOW)
+        report = self.etta(target, "import", zip_path, "--apply", now=IMPORT_NOW)
+        self.assertIs(report["applied"], True)
+        last = json.loads(self.lines(os.path.join(target, "history", "2026-05", "2026-05-12.jsonl"))[-1])
+        self.assertEqual((last["type"], last.get("full")), ("import", True))
+        rebuilt = self.etta(target, "rebuild", now=IMPORT_NOW)
+        self.assertEqual((rebuilt["identical"], "log_incomplete" in rebuilt), (True, False))
+        # The history alone now brings the record back.
+        xp = store.load(target)["xp"]
+        for name in ("state.json", "state.json.bak"):
+            os.remove(os.path.join(target, name))
+        shutil.rmtree(os.path.join(target, "backups"))
+        status = self.etta(target, "status", now=IMPORT_NOW)
+        self.assertEqual((status["recovered_from"], status["gamification"]["xp"]), ("history", xp["total"]))
+
+    def test_the_import_of_a_whole_export_still_records_only_what_it_changed(self):
+        export, zip_path = self.export(self.home)
+        self.assertIs(export["complete"], True)
+        target = self.new_home("Target", now=IMPORT_NOW)
+        self.etta(target, "import", zip_path, "--apply", now=IMPORT_NOW)
+        last = json.loads(self.lines(os.path.join(target, "history", "2026-05", "2026-05-12.jsonl"))[-1])
+        self.assertEqual((last["type"], "full" in last), ("import", False))
+
     def test_a_history_line_lost_or_cut_from_the_middle_is_damage(self):
         """As reported (C016): doctor said healthy, and counted the cut line as an event."""
         seq = store.load(self.home)["seq"]
