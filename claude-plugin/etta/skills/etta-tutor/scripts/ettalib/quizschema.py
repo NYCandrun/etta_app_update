@@ -160,7 +160,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeat
         lines = ["The quiz has %d problem(s):" % len(problems)]
         lines.extend("- " + text for text in problems)
         raise EttaError("E_BAD_QUIZ", "\n".join(lines),
-                        "Rewrite the quiz file fixing these and call quiz new again")
+                        "Rewrite the quiz file fixing these and call quiz new again.")
     return questions, warnings
 
 

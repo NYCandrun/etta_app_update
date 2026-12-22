@@ -911,7 +911,7 @@ def _refuse_newer_schema(record):
     version = record.get("schema_version") if isinstance(record, dict) else None
     if isinstance(version, int) and version > constants.SCHEMA_VERSION:
         raise EttaError("E_NEWER_SCHEMA",
-                        "This Etta folder was written by a newer version of the skill "
+                        "This Etta folder was written by a newer version of Etta "
                         "(data format %d; this version reads up to %d)." % (version, constants.SCHEMA_VERSION),
                         "Update the Etta tutor skill, then try again. Nothing was changed.")
 

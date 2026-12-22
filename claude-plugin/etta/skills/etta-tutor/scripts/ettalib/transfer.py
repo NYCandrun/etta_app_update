@@ -1380,7 +1380,7 @@ def _read_manifest(path, archive, info):
         raise _not_an_export(path)
     version = manifest.get("export_version")
     if type(version) is int and version > C.EXPORT_VERSION:
-        raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of the skill." % path,
+        raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of Etta." % path,
                         "Update the Etta tutor skill, then import again. Nothing was changed.")
     if version != C.EXPORT_VERSION:
         raise _not_an_export(path)
@@ -1479,7 +1479,7 @@ def _zip_state(path, manifest, snapshots):
     for record in (state, marker):
         version = record.get("schema_version") if isinstance(record, dict) else None
         if type(version) is int and version > C.SCHEMA_VERSION:
-            raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of the skill." % path,
+            raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of Etta." % path,
                             "Update the Etta tutor skill, then import again. Nothing was changed.")
     if store.older_schema(state):
         raise _older_export(path, state)
@@ -1856,7 +1856,7 @@ def _read_bundle(path):
     newer_data = isinstance(state, dict) and isinstance(state.get("schema_version"), int) \
         and state["schema_version"] > C.SCHEMA_VERSION
     if (isinstance(version, int) and version > JSON_EXPORT_VERSION) or newer_data:
-        raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of the skill." % path,
+        raise EttaError("E_NEWER_SCHEMA", "%s was written by a newer version of Etta." % path,
                         "Update the Etta tutor skill, then import again. Nothing was changed.")
     if store.older_schema(state):
         raise _older_export(path, state)

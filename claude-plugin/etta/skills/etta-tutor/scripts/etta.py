@@ -10,7 +10,9 @@ Every call prints exactly one JSON object:
 A failure that comes after the command saved a change also carries "saved": true and
 "saved_seq": the learner's record holds that change. An unexpected error names the engine's
 line ("where") and the calls that led to it ("trace"), and keeps the whole traceback in
-exports/etta-error-report.txt in the learner's folder ("report").
+exports/etta-error-report.txt in the learner's folder ("report"). What every reply holds,
+what a field's name means wherever it appears, and every error code are written down in
+docs/design/REPLIES.md, which tests/test_cli.py holds every command's reply to.
 
 Commands that change the learner's folder list the files they wrote under
 "dirty" and the files they deleted under "removed" (paths relative to the

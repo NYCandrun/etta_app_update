@@ -100,8 +100,9 @@ class Base(unittest.TestCase):
         with self.assertRaises(EttaError) as caught:
             quizschema.validate(raw, kind, expect_concepts)
         self.assertEqual(caught.exception.code, "E_BAD_QUIZ")
+        # C372: the advice now ends with a period, as every fix line does.
         self.assertEqual(caught.exception.fix,
-                         "Rewrite the quiz file fixing these and call quiz new again")
+                         "Rewrite the quiz file fixing these and call quiz new again.")
         return caught.exception.message
 
 

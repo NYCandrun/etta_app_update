@@ -21,6 +21,7 @@ plays whole conversations with a model for that.
 Standard library only.
 """
 
+import ast
 import glob
 import importlib.util
 import os
@@ -34,6 +35,10 @@ SKILL_DIR = _paths.SKILL_DIR
 PLUGIN_DIR = _paths.PLUGIN_DIR
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+from test_hardening import code_names, codes_in, engine_files, error_sites, parse  # noqa: E402
+
+REPLIES = os.path.join(_paths.DESIGN_DIR, "REPLIES.md")       # the reply contract, with every error code
 
 
 def _engine():
@@ -157,6 +162,7 @@ class CommandsAndFlags(unittest.TestCase):
 
 class ErrorCodes(unittest.TestCase):
     ENGINE_CODES = None
+    RAISED = None           # C160: the codes an EttaError is built with, read from the source
 
     @classmethod
     def setUpClass(cls):
@@ -164,6 +170,52 @@ class ErrorCodes(unittest.TestCase):
         for path in glob.glob(os.path.join(_paths.SCRIPTS_DIR, "**", "*.py"), recursive=True):
             codes.update(re.findall(r"[\"'](E_[A-Z_]+)[\"']", read(path)))
         cls.ENGINE_CODES = codes
+        # ENGINE_CODES holds every quoted code anywhere in the engine, a table or a comparison
+        # included, so a code left only in such a place would still count as the engine's.
+        # RAISED holds only what an error is built with. E_INTERNAL is built by etta.run itself.
+        cls.RAISED = set().union(*[found for _, found, _ in error_sites()]) | {"E_INTERNAL"}
+
+    def test_the_codes_read_from_the_source_are_the_engines_own(self):
+        self.assertGreater(len(self.RAISED), 60)
+        self.assertEqual(sorted(code for code in self.RAISED if not re.match(r"E_[A-Z_]+$", code)), [])
+        self.assertEqual(sorted(self.RAISED - self.ENGINE_CODES), [])
+
+    def test_every_code_the_instructions_name_is_built_into_an_error(self):
+        wrong = []
+        for rel, text in docs().items():
+            wrong += ["%s: %s" % (rel, code) for code in set(re.findall(r"\bE_[A-Z_]+\b", text)) - self.RAISED]
+        self.assertEqual(sorted(wrong), [])
+
+    def test_the_replays_tables_name_only_codes_the_engine_raises(self):
+        # C160: the replay of a sitting decides by code what a refused step means. A code
+        # renamed where it is raised would have left its old name in these tables unnoticed.
+        from ettalib import replay
+        self.assertGreater(len(replay._STOP_CODES), 4)
+        self.assertGreater(len(replay.QUIZ_REFUSALS), 8)
+        self.assertEqual(sorted(set(replay._STOP_CODES) - self.RAISED), [])
+        self.assertEqual(sorted(set(replay.QUIZ_REFUSALS) - self.RAISED), [])
+
+    def test_every_code_the_engine_compares_an_error_with_is_one_it_raises(self):
+        names, compared = code_names(), {}
+        for path in engine_files():
+            for node in ast.walk(parse(path)):
+                if not isinstance(node, ast.Compare):
+                    continue
+                sides = [node.left] + list(node.comparators)
+                if any(isinstance(side, ast.Attribute) and side.attr == "code" for side in sides):
+                    for side in sides:
+                        for code in codes_in(side, names):
+                            compared.setdefault(code, os.path.basename(path))
+        self.assertGreater(len(compared), 8)
+        self.assertEqual({code: where for code, where in compared.items() if code not in self.RAISED}, {})
+
+    def test_the_contract_lists_every_code_and_no_other(self):
+        # C160: errors.py promises a stable code; docs/design/REPLIES.md is where they are listed.
+        table = [line for line in read(REPLIES).split("### The codes", 1)[1].splitlines() if line.startswith("|")]
+        listed = re.findall(r"`(E_[A-Z_]+)`", "\n".join(table))
+        self.assertEqual(sorted(code for code in set(listed) if listed.count(code) > 1), [], "listed twice")
+        self.assertEqual(sorted(self.RAISED - set(listed)), [], "raised and not listed")
+        self.assertEqual(sorted(set(listed) - self.RAISED), [], "listed and not raised")
 
     def test_every_code_named_is_one_the_engine_raises(self):
         wrong = []
