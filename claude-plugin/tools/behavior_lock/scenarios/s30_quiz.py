@@ -182,7 +182,10 @@ def files_the_checker_refuses(t):
     text_tolerance[5].update(blanks=["north"], tolerance=0.01)
     other_names = standard(t.new_sheet())
     other_names[7]["type"] = "essay"                         # another name for a free response
-    for content in (five_options, same_text, id_as_text, all_choice, odd_blanks, precise, text_tolerance, other_names):
+    # Two options with the same text drew a warning until 1.14; a new quiz is refused for them now.
+    t.refused("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "standard", "--file",
+              t.write(same_text, "bad%03d.json" % (t.files + 1)))
+    for content in (five_options, id_as_text, all_choice, odd_blanks, precise, text_tolerance, other_names):
         made = t.run("quiz", "new", "alg_001", "--kind", "standard", "--file",
                      t.write(content, "warned%03d.json" % (t.files + 1)))
         if t.expect(made.exit == 0, "a quiz sealed with warnings"):
