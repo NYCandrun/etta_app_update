@@ -637,6 +637,13 @@ class OddValuesInAFile(SheetCase):
         reply = self.refused_file("E_BAD_FILE", "record", "judgments.json", "NaN")
         self.assertIn("NaN", reply["message"])
 
+    def test_a_number_deep_inside_lists_is_refused_in_a_message_of_ordinary_length(self):
+        self.answered()
+        reply = self.refused_file("E_BAD_FILE", "record", "judgments.json", "[" * 400 + "NaN" + "]" * 400)
+        self.assertIn("[0][0][0]", reply["message"])
+        self.assertIn('"...', reply["message"])
+        self.assertLess(len(reply["message"]), 400)
+
     def test_a_tolerance_hundreds_of_digits_long_is_refused(self):
         self.placed()
         quiz = standard_quiz()

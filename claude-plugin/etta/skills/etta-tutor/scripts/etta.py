@@ -225,11 +225,16 @@ def read_json(path):
                         "and run the command again.")
     if found is not None:
         place, number = found
+        if len(place) > PLACE_SHOWN:        # deep inside lists: the end of the way there says enough
+            place = "..." + place[-PLACE_SHOWN:]
         raise EttaError("E_BAD_FILE", "%s gives %s the value %s, which is not a number Etta can keep."
                         % (path, json.dumps(place) if place else "its one entry", json.dumps(number)),
                         "Give it an ordinary number (one as large as 1e999 is read as Infinity), or the text it "
                         "was meant to hold, and run the command again. Nothing was changed.")
     return data
+
+
+PLACE_SHOWN = 80        # the most characters of a place in a file that an error's message shows
 
 
 def _not_finite(value, place=""):
