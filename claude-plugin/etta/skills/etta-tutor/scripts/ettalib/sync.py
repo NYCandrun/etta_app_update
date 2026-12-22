@@ -520,7 +520,10 @@ def _which_learner_step(learners, slug, surface, root, saved):
     """The say step that asks which of several learners this is. It carries "learners", and its
     "then" is the same --start command with --record to fill in and the same saved listing:
     the listing serves the answer too, so it is not read again."""
-    names = _join_words([item["name"] or "a learner with no name" for item in learners])
+    # Each with the day they started: the page's list keeps the name a record was first saved
+    # with (often none), so the name alone may be an old one, or the same for two learners.
+    names = _join_words(["%s (started %s)" % (item["name"] or "a learner with no name", _day_words(item["started"]))
+                         for item in learners])
     again = _fresh_command(slug, None, surface, root).replace(
         "--start", "--start --record <the record id of the learner chosen>", 1)
     step = syncsteps.say_step("Your record page keeps %d learners: %s. Which one are you?" % (len(learners), names),
@@ -577,6 +580,15 @@ def _learners_listed(saved):
         out.append({"record": rec, "name": name, "created_at": created_at, "started": created_at[:10]})
     out.sort(key=lambda item: (item["name"].lower(), item["created_at"]))
     return out, read
+
+
+def _day_words(day):
+    """2027-01-04 as "January 4, 2027"; anything else as given."""
+    try:
+        year, month, number = (int(part) for part in str(day).split("-"))
+        return "%s %d, %d" % (replay.MONTHS[month - 1], number, year)
+    except (ValueError, IndexError):
+        return str(day)
 
 
 def _join_words(items):

@@ -798,6 +798,13 @@ class TwoDevices(FlowTest):
         self.assertEqual(len(phone.asked), 1)
         self.assertEqual([item["name"] for item in phone.asked[0]["learners"]], ["Ada", "Ben"])
         self.assertIn("Which one are you?", phone.asked[0]["text"])
+        # C021: the name is the one the record was first saved with, so each learner is also
+        # told by the day they started.
+        started = phone.asked[0]["learners"][0]["started"]
+        self.assertRegex(started, r"^\d{4}-\d{2}-\d{2}$")
+        self.assertIn("Ada (started %s %d, %s) and Ben (started " % (
+            ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+             "November", "December")[int(started[5:7]) - 1], int(started[8:]), started[:4]), phone.asked[0]["text"])
         self.assertSameRecord(self.home, phone.home)
         sibling = D.Tutor(self.fake, phone.surface, kind="chat", now=self.at(70), choose="Ben")
         self.assertEqual(sibling.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
@@ -808,6 +815,29 @@ class TwoDevices(FlowTest):
         # Both working copies are Etta homes the engine can open.
         for home in (phone.home, sibling.home):
             self.assertTrue(store.is_home(home))
+
+    def test_two_learners_with_no_name_are_told_apart_by_the_day_they_started(self):
+        # C021: a name is optional at the start, and the page's list keeps the first one.
+        for number, day in ((1, 2), (2, 9)):
+            home = D.new_learner(os.path.join(self.tmp, "Nameless-%d" % number), "", self.at(2, days=day))
+            D.link_new(home, self.fake.slug, "computer", self.at(2, days=day))
+            D.Tutor(self.fake, self.fake.default, home=home, now=self.at(3, days=day)).next()
+        step = sync.next_step(start=True, slug=self.fake.slug, surface="chat", root=self.sandbox,
+                              saved=self.listing_of_learners(), now=self.at(5, days=10))
+        text = step["text"]
+        self.assertIn("keeps 3 learners", text)
+        named = [item["started"] for item in step["learners"] if not item["name"]]
+        self.assertEqual(len(named), 2)
+        self.assertNotEqual(named[0], named[1])
+        self.assertEqual(text.count("a learner with no name (started "), 2)
+        self.assertEqual(text.count("(started "), 3)
+
+    def listing_of_learners(self):
+        """The file a read of the page's list of learners saves, as the fake store gives it."""
+        reply = self.fake.default.run_code_step({"step": "read", "op": "list", "code_tool": "db_list",
+                                                 "code_args": {"slug": self.fake.slug, "collection": syncids.STORE_ROOT,
+                                                               "limit": 100, "as_file": True}})
+        return reply["file"]
 
     def test_a_folder_on_a_surface_without_the_tools_records_locally_and_saves_next_sitting(self):
         # No sync calls at all: the learner studies and the folder records as usual.
