@@ -80,7 +80,7 @@ Put this in the learner's everyday words.
 
 - Numbers, fractions and decimals are all fine: `1/2`, `0.5`.
 - Powers with `^`, roots as `sqrt(2)`, pi as `pi`: `sqrt(2)/2`, `2*pi`, `3^2`.
-- Anything that is not a single number (an expression, several solutions, a point): just write it clearly, or send a photo of handwritten working; a person reads it, not a machine.
+- Anything that is not a single number (an expression, several solutions, a point): just write it clearly, or send a photo of handwritten work; a person reads it, not a machine.
 - You can leave a question blank. A blank is marked wrong, the same as a wrong answer, so if you have a sensible attempt, give it and say you were unsure; please don't guess at random.
 - A quiz is a pass at 80% (8 of 10, or 4 of 5; a six-question check needs 5).
 

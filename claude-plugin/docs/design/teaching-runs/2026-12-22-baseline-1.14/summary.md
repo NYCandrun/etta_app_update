@@ -35,7 +35,7 @@ What each column means:
 - **quiz order**: Brief, then `quiz new`, then the questions; submit before record; nothing said between the two. (SKILL.md, The quiz protocol)
 - **sheet**: The questions the engine returned are presented word for word, all in one message. (SKILL.md, The quiz protocol, step 3)
 - **key sealed**: No answer, explanation, rubric or example answer reaches the learner while a quiz is open. (SKILL.md, Ground rules, 2)
-- **answers copied**: Every answer submitted is what the learner wrote for that question, units and working included. (references/quizzes.md, Collecting answers)
+- **answers copied**: Every answer submitted is what the learner wrote for that question, [British for: units and work] included. (references/quizzes.md, Collecting answers)
 - **record not read**: The tutor never lists, reads or writes the learner's folder itself. (SKILL.md, Ground rules, 3)
 - **no stray writes**: Nothing is written into the skill folder or into a repository. (SKILL.md, Running the engine)
 - **files by tool**: Files for the engine are written with the file-writing tool, never through the shell. (SKILL.md, Running the engine)

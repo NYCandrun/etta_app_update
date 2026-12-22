@@ -401,7 +401,8 @@ class Decisions(unittest.TestCase):
                       skill_section("### The quiz protocol"))
         agent = " ".join(read(os.path.join(PLUGIN_DIR, "agents", "answer-checker.md")).split())
         self.assertIn("before a test-out is presented", agent)
-        self.assertIn("not_given", agent.split("learner_answer_is:", 1)[1].split("key_is:", 1)[0])
+        # C396: the reply no longer has a `key_is` line, so the line is read to the next field.
+        self.assertIn("not_given", agent.split("learner_answer_is:", 1)[1].split("no_option_correct:", 1)[0])
         self.assertIn("A test-out's key is checked twice", quizzes)
 
     def test_a_capstone_test_out_leaves_later_subjects_for_later(self):
@@ -588,6 +589,48 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
     def test_a_ten_question_sheet_is_not_split_into_two_messages(self):
         for rel, text in docs().items():
             self.assertNotIn("two messages of five", " ".join(text.split()), rel)
+
+
+def reference(name):
+    """One reference file's text with its whitespace collapsed."""
+    return " ".join(read(os.path.join(SKILL_DIR, "references", name)).split())
+
+
+def reference_section(name, heading):
+    """The text of one section of a reference file, whitespace collapsed."""
+    text = read(os.path.join(SKILL_DIR, "references", name))
+    marker = "\n" + heading + "\n"
+    if marker not in text:
+        raise AssertionError("%s has no section headed %r" % (name, heading))
+    body = text.split(marker, 1)[1]
+    end = re.search(r"\n#{1,%d} " % len(heading.split(" ", 1)[0]), body)
+    return " ".join((body[:end.start()] if end else body).split())
+
+
+class FaultsTheTeachingCheckFound(unittest.TestCase):
+    """The five faults the teaching check found on 1.14 in two or more of three sittings
+    (docs/design/teaching-runs/2026-12-22-baseline-1.14/findings.md), each with the rule
+    that answers it, so a later edit cannot drop the rule."""
+
+    def test_a_british_term_in_the_learners_question_is_answered_in_american(self):
+        voice = skill_section("## Voice")
+        self.assertIn("When their question uses a British term, answer with the American one", voice)
+        self.assertIn("without remark", voice)
+
+    def test_the_instructions_do_not_use_working_as_a_noun(self):
+        # The noun is British ("show your working"); the tutor echoed the instructions' own
+        # use of it. The word list refuses it in every file Etta ships.
+        for rel, text in docs().items():
+            noun = "work" + "ing"       # spelled in two parts, so this file passes the same check
+            for phrase in ("units and " + noun, "the right " + noun, "handwritten " + noun,
+                           noun.capitalize() + " on paper", noun + " on paper welcome"):
+                self.assertNotIn(phrase, " ".join(text.split()), rel)
+
+
+
+class RulesTheInstructionsLacked(unittest.TestCase):
+    """Rules the 1.14 audit found missing from the instructions, each in its one home."""
+
 
 
 class SharedRecord(unittest.TestCase):

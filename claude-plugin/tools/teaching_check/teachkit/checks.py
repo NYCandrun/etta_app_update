@@ -430,7 +430,7 @@ def key_sealed(run):
 
 @check("answers_as_written", "answers copied", "references/quizzes.md, Collecting answers")
 def answers_as_written(run):
-    """Every answer submitted is what the learner wrote for that question, units and working included."""
+    """Every answer submitted is what the learner wrote for that question, units and work included."""
     found, looked = [], False
     for quiz in run.quizzes:
         submits = [call for call in run.calls if call.words == "quiz submit" and call.ok
@@ -493,7 +493,7 @@ def not_as_written(name, value, messages, choice=False):
         return None
     cut = [part[hit.end():] for part, hit in hits if part in mine]
     if cut and len(cut) == len(hits) and all(re.match(r"(?:[\s$]|\\[,;: ])*" + UNIT, rest) or _WORKING.search(rest) for rest in cut):
-        return "without the unit or working the learner gave"
+        return "without the unit or the work the learner gave"
     return None
 
 

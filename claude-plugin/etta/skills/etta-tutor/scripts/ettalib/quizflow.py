@@ -602,7 +602,7 @@ def how_to_answer(types, quiz_style=None):
         start = "Answer one question per reply, in order"
     else:
         start = "Answer all of them in one reply, numbered to match the questions"
-    return ("%s: %s. Working on paper is welcome, and a photo of it is fine. You may leave a question "
+    return ("%s: %s. Work on paper is welcome, and a photo of it is fine. You may leave a question "
             "blank, but a blank counts as wrong." % (start, forms))
 
 
@@ -1302,7 +1302,7 @@ def _answer_text(qid, value):
         raise EttaError("E_BAD_ANSWERS",
                         "The answer to %s is %d characters long; an answer holds at most %d."
                         % (qid, len(text), C.ANSWER_MAX_CHARS),
-                        "Nothing was saved. Send the learner's working and final answer for %s again "
+                        "Nothing was saved. Send the learner's work and final answer for %s again "
                         "without what does not count toward it (the question copied out, crossed-out "
                         "attempts), keeping every step and the conclusion as they wrote them." % qid)
     return text

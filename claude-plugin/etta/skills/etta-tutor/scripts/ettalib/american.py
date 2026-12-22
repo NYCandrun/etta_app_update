@@ -3,7 +3,8 @@
 Etta is written in American English throughout. This module is the one definition of what is
 British: spelling, wording and day-first dates. The engine uses it to refuse a quiz the tutor
 wrote with British wording in it; the development tools use it to check every file, and they
-also hold Etta's own files to a house style (HOUSE_STYLE) that a quiz is not held to.
+also hold Etta's own files to a house style (HOUSE_STYLE, HOUSE_WORDING) that a quiz is not
+held to.
 
 A rule belongs here only if it can never fire on correct American mathematics or physics, because
 the engine acts on it without reading the sentence. "In brackets" is not British when the sentence
@@ -102,6 +103,12 @@ HOUSE_STYLE = [
     (r"(?<![a-z])spelt(?![a-z])", "spelled"), (r"(?<![a-z])rubbish(?![a-z])", "garbage or nonsense"),
 ]
 
+# House style in wording, matched like WORDING. "She was working on paper all day" is correct
+# American, so a quiz is never refused for it; Etta's own words to a learner say "work on paper".
+HOUSE_WORDING = [
+    (r"working on paper( is| was)? welcome", "work on paper"),
+]
+
 # The words above that count in lower case only are capitalized in names ("Rogers Centre",
 # "Labour Party"), but also at the start of a sentence or a heading ("Centre of mass",
 # "Sulphur burns with a blue flame"). There the British spelling still counts when a
@@ -123,6 +130,11 @@ SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
 # "Show your working." is British; "her working for 6 hours", "his working out 3 days a week"
 # and "the working and reference electrodes" are not.
 _AFTER_WORKING = r"(?= (to|is|was|shows?|here|below|above|so|if)\b|[.,;:!?)]|$)"
+# The same noun without "your": "show all working", "a line of working", "units and working
+# included", "full working". Each counts only where a clause ends or one of a few plain words
+# follows: "show working pressures", "the line of working people", "units and working fluids"
+# and "a full working day" have a noun after them.
+_WORK_SHOWN = r"(?= (included|shown)\b|[.,;:!?)]|$)"
 _CLAUSE_END = r"(?=[.,;:!?)]|$)"
 # "Full marks for a correct setup" and "half marks on question 10" give credit. "The top marks
 # the highest point" has a verb, and "the half marks on the ruler" are marks.
@@ -144,8 +156,14 @@ WORDING = [
     (r"(your|their|my|his|her|do|doing|take|taking|sit|sitting|two|three|four) (?-i:A levels)"
      r"(?! (off|out|up)\b)", "an American exam"),
     (r"sixth form(er|ers| college)", "high school"),
-    (r"(show|shows|showing|showed|check|checks|checking|see) (your|their|the|my|his|her) working( out)?"
-     + _AFTER_WORKING, "show your work"),
+    (r"(show|shows|showing|showed|check|checks|checking|see) ((all|any|some) (of )?)?(your|their|the|my|his|her) "
+     r"working( out)?" + _AFTER_WORKING, "show your work"),
+    (r"(show|shows|showing|showed) ((all|any|some|no|full|more|clear) )?working( out)?"
+     + r"(?= (to|is|was|here|below|above|so|if|for|in)\b|[.;:!?)]|$)", "show your work"),
+    (r"lines? of working" + _AFTER_WORKING, "a line of work"),
+    (r"(units?|steps|answers?) and working" + _WORK_SHOWN, "units and work"),
+    (r"(with|without|no) working (shown|included)", "with the work shown"),
+    (r"(right|correct|full|handwritten|rough) working" + _AFTER_WORKING, "work, or the steps"),
     (r"with the working" + _AFTER_WORKING, "with the work shown"),
     # Not "have a go-kart race", "have a go/no-go decision" or "at University of Michigan".
     (r"have a go(?= at\b|[.,;!?)]|$)", "try"),
@@ -153,7 +171,7 @@ WORDING = [
     (r"round brackets", "parentheses"),
     (r"(?<!\\)surds?", "radical"), (r"noughts?", "zero"), (r"(?-i:zed)", "zee"),
     (r"quiz to mark", "quiz to grade"), (r"ready to be marked" + _CLAUSE_END, "ready to be graded"),
-    (r"(my|your|their|his|her) working" + _AFTER_WORKING, "my work, your work"),
+    (r"(my|your|their|his|her) (own )?working" + _AFTER_WORKING, "my work, your work"),
     (r"(quiz|quizzes) %s marked(?= (%s|when|once|after|before)\b|[.,;:!?)]|$)" % (_BE, _HOW_MARKED), "graded"),
     (r"(answers?|tests?) %s marked(?= (%s)\b)" % (_BE, _HOW_MARKED), "graded"),
     # Grading is what is done to a quiz or to a written answer. "To mark the test point", "to
@@ -178,6 +196,8 @@ DAY_FIRST = re.compile(
 _SPELLING = [(re.compile(pattern, re.I), better) for pattern, better in SPELLING]
 _HOUSE_STYLE = [(re.compile(pattern, re.I), better) for pattern, better in HOUSE_STYLE]
 _WORDING = [(re.compile(r"(?<![A-Za-z])(?:%s)(?![A-Za-z])" % pattern, re.I), better) for pattern, better in WORDING]
+_HOUSE_WORDING = [(re.compile(r"(?<![A-Za-z])(?:%s)(?![A-Za-z])" % pattern, re.I), better)
+                  for pattern, better in HOUSE_WORDING]
 _ALLOWED = re.compile("|".join(ALLOWED), re.I)
 _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s)[^A-Za-z]{0,4}(%s)(s?)(?= [a-z])" % "|".join(SENTENCE_START))
 
@@ -185,9 +205,10 @@ _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s)[^A-Za-z]{0,4}(%s)(s?)(?= [a-z])" %
 def problems_in(text, house_style=True):
     """[(line number, what was found, what to use instead)] for one piece of text.
 
-    `house_style` adds the HOUSE_STYLE forms, for Etta's own files. The engine leaves them
-    out when it reads a quiz the tutor wrote."""
+    `house_style` adds the HOUSE_STYLE and HOUSE_WORDING forms, for Etta's own files. The
+    engine leaves them out when it reads a quiz the tutor wrote."""
     spelling = _SPELLING + _HOUSE_STYLE if house_style else _SPELLING
+    wording = _WORDING + _HOUSE_WORDING if house_style else _WORDING
     found = []
     for number, line in enumerate(text.split("\n"), 1):
         line = _ALLOWED.sub(" ", line)
@@ -195,7 +216,7 @@ def problems_in(text, house_style=True):
             for match in pattern.finditer(line):
                 word = _word_around(line, match)
                 found.append((number, word, _american(word, pattern, better)))
-        for pattern, better in _WORDING:
+        for pattern, better in wording:
             for match in pattern.finditer(line):
                 found.append((number, match.group(0), better))
         for match in _SENTENCE_START.finditer(line):
