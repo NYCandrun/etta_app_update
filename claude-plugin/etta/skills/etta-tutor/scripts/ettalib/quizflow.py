@@ -276,6 +276,9 @@ TRACKING_FIELDS = ("recent", "completed_on", "retries", "recent_at_day_start", "
 INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is "
                 "wrong or the learner's answer is equivalent, override it. Score each to_judge item. "
                 "Diagnose the misconception behind every wrong answer. Then call quiz record.")
+# What a sheet's report says where another quiz's says "Pass" or "Not a pass yet".
+SHEET_HAS_NO_PASS = {"mixed": "A mixed review has no pass of its own: each topic is judged on its own questions.",
+                     "milestone": "A milestone review has no passing score."}
 # On a to_judge item whose answer equals the key in value but only writes back the prompt's
 # own expression (grading.restates_prompt).
 RESTATES_NOTE = ("This answer equals the key in value, but it only writes back an expression the prompt shows. "
@@ -2573,12 +2576,16 @@ def _report(quiz, to_home=""):
     for the figures' links."""
     score = "**Score: %d of %d right (%d%%)**" % (quiz["score"]["correct"], quiz["score"]["total"],
                                                   quiz["score"]["percent"])
-    if quiz["kind"] != "placement":
+    # A sheet has no pass of its own (its "passed" is the whole sheet against the pass mark,
+    # which decides nothing), so its report must not name one.
+    if quiz["kind"] != "placement" and quiz["kind"] not in SHEET_KINDS:
         score += " - " + ("Pass" if quiz["passed"] else "Not a pass yet")
     title = "Quiz: " + quiz["title"] if quiz.get("concept") else quiz["title"]
     parts = ["# " + title,
              "%s \u00b7 %s quiz \u00b7 %s" % (quiz["date"], quiz["kind"], quiz["quiz_id"]),
              score]
+    if quiz["kind"] in SHEET_KINDS:
+        parts.append(SHEET_HAS_NO_PASS[quiz["kind"]])
     if quiz["score"].get("partial_credit"):
         parts.append(_partial_credit_line(quiz["score"]["partial_credit"]))
     for number, (q, result) in enumerate(_pairs(quiz, every=True), start=1):

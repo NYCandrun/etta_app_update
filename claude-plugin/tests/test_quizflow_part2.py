@@ -688,6 +688,18 @@ class Mixed(SheetCase):
     def planned(self):
         return [item["id"] for item in self.plan("mixed")["concepts"]]
 
+    def test_the_report_of_a_mixed_review_names_no_pass_for_the_sheet(self):
+        # C027: a mixed review is judged topic by topic. The report once said "Pass" or "Not
+        # a pass yet" by the whole sheet's 80%, which could contradict what the learner was told.
+        concepts = self.planned()
+        _, _, reply = self.sit_sheet("mixed", concepts, 3, wrong=("q1", "q2", "q4"))
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Score: 9 of 12 right (75%)**\n\nA mixed review has no pass of its own: each topic "
+                      "is judged on its own questions.\n", report)
+        self.assertNotIn("Pass", report)
+        self.assertNotIn("Not a pass", report)
+        self.assertIn("Needs another look", reply["say"])
+
     def test_the_plan_is_todays_plain_reviews(self):
         built = session.build(self.state, CUR, START.date())
         out = self.plan("mixed")
@@ -902,6 +914,15 @@ class Milestone(SheetCase):
         self.set_rows({cid: completed_row(last_attempt=day(offset), last_correct=day(offset), due=day(30),
                                           interval=30, recent=recent_pass(offset))
                        for cid, offset in self.DONE.items()})
+
+    def test_the_report_of_a_milestone_names_no_pass(self):
+        # C027: a milestone review has no passing score.
+        chosen = [item["id"] for item in self.plan("milestone")["concepts"]]
+        _, quiz, reply = self.sit_sheet("milestone", chosen, 2)
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Score: %d of %d right (100%%)**\n\nA milestone review has no passing score.\n"
+                      % (len(quiz), len(quiz)), report)
+        self.assertNotIn("Pass", report)
 
     def test_the_plan_picks_the_longest_unseen_of_each_subject_then_overall(self):
         out = self.plan("milestone")
