@@ -1318,8 +1318,9 @@ def cmd_doctor(call):
     The folder is healthy only when every check ran and found nothing wrong: it can be written
     to, the state loaded as it was saved, the quiz in progress (if any) can be read, no two
     events share a number, the history has no hole, every quiz record in the folder can be
-    read, and no quiz's files are behind its record. What the folder merely does not hold (a
-    working copy) is reported and is not a fault."""
+    read, no quiz's files are behind its record, and the safety copies it holds are not all
+    unreadable. What the folder merely does not hold (a working copy) is reported and is not
+    a fault."""
     from ettalib import quizflow, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
@@ -1356,6 +1357,8 @@ def cmd_doctor(call):
             "note": "Each of these changes is in the learner's record, but the quiz's own record file and "
                     "report could not be written when it was saved. Send the same quiz amend again, on "
                     "its own and exactly as before: it writes the two files and saves nothing twice."}
+    no_copy = _report_safety_copies(report, _doctor_check(failed, "safety_copies",
+                                                          lambda: store.safety_copies(home)))
     if failed:
         report["checks_failed"] = failed
     out["home"] = report
@@ -1363,8 +1366,29 @@ def cmd_doctor(call):
     out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
                           and not report.get("duplicate_seqs") and not report.get("quiz_files_behind")
                           and not report.get("history_holes") and not report.get("quiz_records_unreadable")
-                          and not (isinstance(pending, dict) and pending.get("damaged")) and not failed)
+                          and not (isinstance(pending, dict) and pending.get("damaged")) and not no_copy
+                          and not failed)
     return out
+
+
+def _report_safety_copies(report, copies):
+    """Add to doctor's `report` what store.safety_copies found (`copies`, None when that check
+    failed): "safety_copies", the previous snapshot and the daily backups as they read now.
+    Returns True when the folder holds such copies and none of them can be read, which makes
+    it unhealthy and adds a "note". A folder that holds none (a new one, a working copy) is
+    reported and is not a fault."""
+    if not copies:
+        return False
+    report["safety_copies"] = copies
+    held = copies["backups"] or copies["previous_snapshot"] != "missing"
+    if not held or copies["usable"]:
+        return False
+    copies["note"] = ("None of the safety copies in this folder (state.json.bak, backups/) can be read, so "
+                      "the history is the only fallback if state.json is damaged. The learner's record "
+                      "itself is not affected. The next saved change writes state.json.bak again; if a "
+                      "save then warns that a safety copy could not be written, check the folder, and "
+                      "offer an export to keep somewhere else.")
+    return True
 
 
 def _doctor_check(failed, name, check):

@@ -1523,10 +1523,16 @@ def _save_held(home, state, event_type, payload, now):
     # Nothing has been written so far. The history line goes first and is the point of no return.
     try:
         _append_line(os.path.join(home, history_rel), line)
-        _keep_safety_copies(home, local_date, data)
+        not_kept = _keep_safety_copies(home, local_date, data)
         _write_file(state_path, data)
     except OSError as exc:
         raise _write_failed(exc)
+    if not_kept:
+        # The save stands without them, but nobody should rely on a copy that is not there.
+        state.setdefault("_warnings", []).append(
+            "The change was saved, but a safety copy of the record could not be written: %s. The history "
+            "still holds every change. Run doctor, and check the folder if this happens again."
+            % "; ".join("%s (%s)" % item for item in not_kept))
     written = _read_snapshot(state_path)
     if written is None or written["checksum"] != snapshot["checksum"]:
         raise _write_failed("state.json did not read back as it was written")
@@ -1621,7 +1627,9 @@ def _write_failed(detail):
 
 
 def _keep_safety_copies(home, local_date, new_data):
-    """The daily backup and state.json.bak. Best effort: a failure here never blocks a save."""
+    """The daily backup and state.json.bak. Best effort: a failure here never blocks a save,
+    and one copy that cannot be written does not stop the other. Returns [(relative path, the
+    error)] for each copy that could not be written, for the save to say so."""
     old_data = None
     state_path = os.path.join(home, STATE_FILE)
     if _read_snapshot(state_path) is not None:   # never let a damaged file replace a good copy
@@ -1630,16 +1638,44 @@ def _keep_safety_copies(home, local_date, new_data):
                 old_data = handle.read()
         except OSError:
             old_data = None
+    not_kept = []
+    backup_rel = "%s/state-%s.json" % (BACKUPS_DIR, local_date)
     try:
-        backup = os.path.join(home, BACKUPS_DIR, "state-%s.json" % local_date)
+        backup = os.path.join(home, *backup_rel.split("/"))
         if not os.path.exists(backup):
             _write_file(backup, old_data if old_data is not None else new_data)
             for rel in _backup_paths(home)[constants.BACKUPS_KEPT:]:
                 _remove(os.path.join(home, rel))
+    except OSError as exc:
+        not_kept.append((backup_rel, exc))
+    try:
         if old_data is not None:
             _write_file(os.path.join(home, BAK_FILE), old_data)
-    except OSError:
-        pass
+    except OSError as exc:
+        not_kept.append((BAK_FILE, exc))
+    return not_kept
+
+
+def safety_copies(home):
+    """What this folder holds of the copies a save keeps beside state.json, each read and
+    checked; nothing is changed. For `doctor`, so that a safety net that is not there is said.
+
+    {"previous_snapshot": "ok", "missing" or "damaged" (state.json.bak),
+     "backups": how many daily backups the folder holds,
+     "newest_backup": the date of the newest ("YYYY-MM-DD"), or None when there is none,
+     "newest_backup_ok": whether that one reads with a good checksum (None when there is none),
+     "usable": whether at least one of these copies could restore the record}
+
+    A new folder has no state.json.bak before its second save, and a working copy holds
+    neither kind, so a missing copy is no damage; copies that are there and all unreadable are."""
+    bak = os.path.join(home, BAK_FILE)
+    previous = "missing" if not os.path.lexists(bak) else "ok" if _read_snapshot(bak) is not None else "damaged"
+    backups = _backup_paths(home)
+    good = [rel for rel in backups if _read_snapshot(os.path.join(home, rel)) is not None]
+    return {"previous_snapshot": previous, "backups": len(backups),
+            "newest_backup": backups[0][len(BACKUPS_DIR) + len("/state-"):-len(".json")] if backups else None,
+            "newest_backup_ok": (backups[0] in good) if backups else None,
+            "usable": previous == "ok" or bool(good)}
 
 
 def checksum(state):

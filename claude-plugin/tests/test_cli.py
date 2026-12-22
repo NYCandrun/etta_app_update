@@ -1057,6 +1057,47 @@ class OtherCommands(CliCase):
         self.assertIs(doctor["home"]["writable"], True)
         self.assertIn("recovered_from", self.etta("status", now=at(91)))
 
+    def test_a_safety_copy_that_cannot_be_written_is_said_and_doctor_reports_the_copies(self):
+        # C402: with backups/ refused, the save went through with no warning and no
+        # state.json.bak, and doctor said healthy without a word about the copies.
+        self.placed()
+        doctor = self.etta("doctor", now=at(5))
+        self.assertEqual(doctor["home"]["safety_copies"],
+                         {"previous_snapshot": "ok", "backups": 1, "newest_backup": "2026-12-21",
+                          "newest_backup_ok": True, "usable": True})
+        self.assertIs(doctor["healthy"], True)
+        shutil.rmtree(os.path.join(self.home, "backups"))
+        os.remove(os.path.join(self.home, "state.json.bak"))
+        self.write(os.path.join(self.home, "backups"), "in the way")
+        saved = self.etta("note", "--file", self.write("note.json", {"text": "likes diagrams"}),
+                          now="2026-12-22T15:00:00Z")
+        (warning,) = saved["warnings"]
+        self.assertIn("backups/state-2026-12-22.json", warning)
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "state.json.bak")), "the other copy is kept")
+        doctor = self.etta("doctor", now="2026-12-22T15:01:00Z")
+        self.assertEqual(doctor["home"]["safety_copies"],
+                         {"previous_snapshot": "ok", "backups": 0, "newest_backup": None,
+                          "newest_backup_ok": None, "usable": True})
+        self.assertIs(doctor["healthy"], True)
+
+    def test_doctor_is_unhealthy_when_every_safety_copy_in_the_folder_is_unreadable(self):
+        self.placed()
+        for name in ["state.json.bak"] + ["backups/" + name for name in os.listdir(os.path.join(self.home, "backups"))]:
+            self.write(os.path.join(self.home, *name.split("/")), "{ cut sho")
+        doctor = self.etta("doctor", now=at(5))
+        self.assertIs(doctor["home"]["safety_copies"]["usable"], False)
+        self.assertIn("state.json.bak", doctor["home"]["safety_copies"]["note"])
+        self.assertIs(doctor["healthy"], False)
+        # A working copy holds no safety copy at all, and is healthy.
+        copy = os.path.join(self.tmp, "sandbox", "Etta")
+        os.makedirs(copy)
+        for name in ("etta.json", "state.json"):
+            shutil.copy(os.path.join(self.home, name), os.path.join(copy, name))
+        doctor = self.etta("doctor", now=at(6), home=copy)
+        self.assertEqual(doctor["home"]["safety_copies"]["backups"], 0)
+        self.assertNotIn("note", doctor["home"]["safety_copies"])
+        self.assertIs(doctor["healthy"], True)
+
     def test_testout_and_review_through_the_command_line(self):
         self.placed()
         passed = self.sit("alg_010", "testout", choice_quiz("T", 8, 2), 0)
