@@ -486,7 +486,10 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
         if kind == "testout" and cur.kind(concept) == "capstone":
             warnings.extend(_capstone_testout_warnings(cur, concept, questions))
     digest = quizschema.content_hash(questions)
-    _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title, questions, today)
+    unread = _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title,
+                           questions, today)
+    if unread and fresh:
+        warnings.append(_unread_warning(unread))
     if warnings and not accept_warnings:
         # Nothing has been written yet, and the caller keeps the quiz file.
         raise EttaError("E_QUIZ_WARNINGS",
@@ -700,13 +703,16 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
     A question is refused when it matches an earlier one word for word
     (quizschema.question_fingerprints), or when only its wording changed: the same numbers
     or options and the same answer (quizschema.loose_fingerprints). The message names the
-    earlier quiz by its own title and date."""
+    earlier quiz by its own title and date.
+
+    Returns the ids of the quizzes a row names whose record is not in the folder (a working
+    copy that holds only some of them): the new questions were not compared with those."""
     wanted = set(concepts)
     ids = _row_quiz_ids(state, concepts)
     if today is not None and wanted:
         ids.extend((quiz_id, False) for quiz_id in store.quiz_ids_on(home, today))
-    exact, loose = {}, {}
-    for old in _earlier_quizzes(home, ids, wanted):
+    exact, loose, unread = {}, {}, []
+    for old in _earlier_quizzes(home, ids, wanted, unread):
         source = _quiz_name(old)
         if old.get("hash") == digest:
             raise EttaError("E_STALE_QUIZ",
@@ -719,19 +725,38 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
             if mark:
                 loose.setdefault(mark, source)
     if not exact and not loose:
-        return
+        return unread
     found = []
     for q, mark, near in zip(questions, quizschema.question_fingerprints(questions),
                              quizschema.loose_fingerprints(questions)):
         if mark in exact:
             found.append("%s repeats a question word for word from the %s." % (q["id"], exact[mark]))
         elif near and near in loose:
-            found.append("%s copies a question from the %s under new wording (same numbers or options, "
-                         "same answer): write a new problem, not new wording." % (q["id"], loose[near]))
+            # What matched, not what the author did: another problem with the same numbers
+            # and the same answer is matched as well as a reworded copy.
+            found.append("%s has the same numbers or options and the same answer as a question from the %s: "
+                         "change the numbers; a new setting alone is not enough." % (q["id"], loose[near]))
     if found:
         raise EttaError("E_STALE_QUIZ", " ".join(found),
-                        "Write fresh questions in their place (new numbers or a new setting): the "
-                        "review of that quiz showed the learner those answers.")
+                        "Write fresh questions in their place, with new numbers: the review of that quiz "
+                        "showed the learner those answers.")
+    return unread
+
+
+def _unread_warning(quiz_ids):
+    """What `quiz new` says when records the fresh-questions check should read are not in
+    the folder: the check was incomplete, which a tutor on a working copy can put right."""
+    paths = []
+    for quiz_id in quiz_ids:
+        try:
+            paths.append(store.quiz_record_path(quiz_id))
+        except EttaError:
+            paths.append(str(quiz_id))
+    return ("the fresh-questions check could not read %d earlier quiz record%s (%s), so these questions were "
+            "not compared with %s: on a working copy, copy %s in from the learner's folder and call quiz "
+            "new again" % (len(paths), "" if len(paths) == 1 else "s", ", ".join(paths),
+                           "it" if len(paths) == 1 else "them",
+                           "that file" if len(paths) == 1 else "those files"))
 
 
 def _row_quiz_ids(state, concepts):
@@ -748,14 +773,14 @@ def _row_quiz_ids(state, concepts):
     return ids
 
 
-def _earlier_quizzes(home, ids, wanted):
+def _earlier_quizzes(home, ids, wanted, unread):
     """The record of each quiz in `ids` that a new quiz is compared with, once each, read
     one at a time as the caller asks for the next. `ids` holds (quiz id, known) pairs: a
     quiz not known to be about one of the `wanted` concepts (one of today's) is read to
     find out, and left out when it is not.
 
     Also left out: an id that is not one, and a quiz whose record is lost (there is nothing
-    to compare with)."""
+    to compare with); the id of a lost record that a row names is added to `unread`."""
     seen = set()
     for quiz_id, known in ids:
         if not isinstance(quiz_id, str) or not quiz_id or quiz_id in seen:
@@ -766,6 +791,8 @@ def _earlier_quizzes(home, ids, wanted):
         seen.add(quiz_id)
         if old:
             yield old
+        elif known:
+            unread.append(quiz_id)
 
 
 def _quiz_name(record):

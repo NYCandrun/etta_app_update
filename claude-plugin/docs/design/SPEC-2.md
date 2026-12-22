@@ -157,7 +157,10 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   - every quiz needs fresh questions (`E_STALE_QUIZ`). The guard now also refuses questions from any
     quiz on the concept recorded on the learner's local today, not only from the last quiz and the last
     test-out, since a learner may take several in a day (`store.quiz_ids_on` lists the quizzes
-    recorded that day, including one opened on an earlier day and recorded after midnight). On a later day only the last quiz counts, as before;
+    recorded that day, including one opened on an earlier day and recorded after midnight). On a later day
+    the concept's last six quizzes (`QUIZ_IDS_KEPT`, the row's `quiz_ids`) and its last test-out count
+    (once only the last quiz did); after 1.14 `quiz new` warns, naming the files, when one of those
+    records is not in the folder, since the questions were then not compared with it;
   - the same-day guard: a second quiz on one day never pushes the review out, a second pass that day
     does not add to the pass streak, and a concept completed on a same-day retry still comes back the
     next day;

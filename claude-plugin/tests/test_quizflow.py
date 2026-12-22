@@ -213,9 +213,13 @@ class FreshQuestions(QuizCase):
         reworded[5] = plate("A metal sheet is cut as a rectangle whose diagonal measures 13 cm and whose "
                             "perimeter is 34 cm. Find its area in square centimeters.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reworded, now=later(days=6))
-        self.assertEqual(error.message, "q6 copies a question from the Real Number System quiz of 2026-12-21 "
-                                        "under new wording (same numbers or options, same answer): write a "
-                                        "new problem, not new wording.")
+        # C331: the message says what matched, not what the author did (a different problem
+        # with the same numbers and answer is matched too), and what will clear it.
+        self.assertEqual(error.message, "q6 has the same numbers or options and the same answer as a question "
+                                        "from the Real Number System quiz of 2026-12-21: change the numbers; "
+                                        "a new setting alone is not enough.")
+        self.assertIn("with new numbers", error.fix)
+        self.assertNotIn("or a new setting", error.fix)
 
     def test_the_same_options_and_answer_under_a_new_prompt_are_refused(self):
         first = standard_quiz("A")
@@ -224,8 +228,32 @@ class FreshQuestions(QuizCase):
         again = standard_quiz("B 102")
         again[0] = prime_choice("Pick the number that has exactly two factors.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=again, now=later(days=6))
-        self.assertTrue(error.message.startswith("q1 copies a question from the Real Number System quiz"),
-                        error.message)
+        # C331: reworded as above.
+        self.assertTrue(error.message.startswith("q1 has the same numbers or options and the same answer as a "
+                                                 "question from the Real Number System quiz"), error.message)
+
+    def test_an_earlier_record_that_cannot_be_read_is_said(self):
+        # C033: on a working copy that holds only some quiz records the check compared with
+        # fewer quizzes than it names, and said nothing. Now the quiz is held back (C325)
+        # until the records are copied in, or sealed with the warning when it is accepted.
+        first = self.sit(quiz=standard_quiz("A"))
+        second = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
+        for reply in (first, second):
+            os.remove(os.path.join(self.home, "quizzes", "2026-12", reply["quiz_id"] + ".json"))
+        fresh = varied(standard_quiz("B 102"))
+        warning = ("the fresh-questions check could not read 2 earlier quiz records (quizzes/2026-12/%s.json, "
+                   "quizzes/2026-12/%s.json), so these questions were not compared with them: on a working "
+                   "copy, copy those files in from the learner's folder and call quiz new again"
+                   % (second["quiz_id"], first["quiz_id"]))
+        error = self.assertRaisesCode("E_QUIZ_WARNINGS", quizflow.new, self.home, self.state, CUR, FIRST,
+                                      "standard", fresh, later(days=3), accept_warnings=False)
+        self.assertIn(warning, error.message)
+        self.assertEqual(self.new(quiz=fresh, now=later(days=3))["warnings"], [warning])
+
+    def test_with_every_earlier_record_there_nothing_is_said(self):
+        # C033
+        self.sit(quiz=standard_quiz("A"))
+        self.assertEqual(self.new(quiz=varied(standard_quiz("B 102")), now=later(days=3))["warnings"], [])
 
     def test_the_same_word_options_over_a_new_number_are_a_new_question(self):
         first = standard_quiz("A")
