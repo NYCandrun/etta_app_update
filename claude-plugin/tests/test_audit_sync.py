@@ -170,8 +170,9 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz"])
 
     def test_a_record_whose_marks_cannot_be_given_again_is_named_and_not_replayed_without_them(self):
-        # A record from an earlier engine (it has no log of what the tutor sent), changed by
-        # hand: the wrong answer carries a mark only a right answer can have.
+        # A record changed by hand: its log of what the tutor sent is gone, and the wrong
+        # answer carries a mark only a right answer can have. (C165: the judgments of a
+        # record without a log are no longer worked out, so it is not carried either way.)
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",), marks={"q1": {"set_aside": "repeat"}})
         record = store.load_quiz_record(self.mine.home, quiz_id)
         del record["log"]

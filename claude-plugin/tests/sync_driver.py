@@ -39,7 +39,7 @@ import _paths
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
-from ettalib import lessons, quizflow, store, sync, syncstate  # noqa: E402
+from ettalib import lessons, quizflow, store, sync, syncsave, syncstate  # noqa: E402
 from sync_fake_store import ReplyLost, SittingStopped, StoreRefused, version_of  # noqa: E402
 from test_quizflow_support import CUR, answers_for, judgments_for, standard_quiz  # noqa: E402
 
@@ -90,6 +90,25 @@ def parse_command(text, values):
         out[_VALUE_FLAGS[flag]] = value
         index += 2
     return out
+
+
+def check_kept(home):
+    """C360: after every call the driver makes, the job step.json keeps is one sync.JOB names in
+    full, and the save in out/plan.json one syncsave.PLAN names in full: no field missing, none
+    unnamed, none of the wrong kind. Every flow played through this driver so holds the two
+    tables to what the engine writes."""
+    if not home or not os.path.isdir(home):
+        return
+    step = syncstate.read_step(home, damaged_as_missing=True)
+    if step and step["data"]:
+        problem = sync.job_problem(step["data"])
+        if problem is not None:
+            raise DriverError("step.json keeps a job that sync.JOB does not describe: %s" % problem)
+    plan = syncstate.read_plan(home, damaged_as_missing=True)
+    if plan is not None and plan.get("kind") == syncsave.PLAN_KIND:
+        problem = syncsave.plan_problem(plan)
+        if problem is not None:
+            raise DriverError("out/plan.json is a plan that syncsave.PLAN does not describe: %s" % problem)
 
 
 class Tutor(object):
@@ -144,6 +163,7 @@ class Tutor(object):
         reply = sync.next_step(now=self.now, cur=CUR, **kwargs)
         if reply.get("home"):
             self.home = reply["home"]
+        check_kept(self.home)
         return reply
 
     # --- following the steps -----------------------------------------------------------------------
@@ -250,6 +270,7 @@ class Tutor(object):
         """What a tutor does after a command that recorded a change: carry out the "sync" field of
         its reply (sync.reply_field) to "ready". Returns the field, and the last step reached."""
         field = sync.reply_field(self.home, recorded=True, state=state, now=self.now, cur=CUR)
+        check_kept(self.home)
         if isinstance(field, dict) and "step" in field:
             return field, self.follow(dict(field["step"], home=self.home))
         if isinstance(field, dict) and "then" in field:

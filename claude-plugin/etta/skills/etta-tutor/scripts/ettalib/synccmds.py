@@ -1279,7 +1279,7 @@ def adopt(home, file, choose=None, surface=None, now=None, cur=None):
                       export in the place of the shared record. Where the learner must choose,
                       the choices are printed, each with the command to run, and nothing changes
       anything else   refused, with nothing written: another learner's file with
-                      E_SYNC_WRONG_RECORD, an older JSON export with how to bring it in instead
+                      E_SYNC_WRONG_RECORD, a file that is neither of the two with E_BAD_FILE
     """
     now = now or clock.now()
     home, _ = _linked_home(home, "sync adopt")
@@ -1299,7 +1299,7 @@ def adopt(home, file, choose=None, surface=None, now=None, cur=None):
             raise _usage("--choose is for an export; a sitting file is always added on top of the record")
         return _adopt_sitting(home, path, surface, now, cur)
     if kind != KIND_EXPORT:
-        raise _not_adoptable(path, kind)
+        raise _not_adoptable(path)
     return _adopt_export(home, path, choose, surface, now, cur)
 
 
@@ -1355,14 +1355,14 @@ def _adopt_export(home, path, choose, surface, now, cur):
 
 
 def _file_kind(path):
-    """"sitting" or "export" from a zip's first member; "json" for an older export; None."""
+    """"sitting" or "export" from a zip's first member; None for any other file."""
     try:
         with open(path, "rb") as handle:
-            start = handle.read(4)
+            start = handle.read(2)
     except OSError:
         return None
-    if start[:2] != b"PK":
-        return "json" if start.lstrip()[:1] in (b"{", b"[") or start[:3] == b"\xef\xbb\xbf" else None
+    if start != b"PK":
+        return None
     try:
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
@@ -1375,15 +1375,10 @@ def _file_kind(path):
     return None
 
 
-def _not_adoptable(path, kind):
-    """The error for a file `sync adopt` cannot bring back: an older JSON export, with the way to
-    bring it in instead, or a file that is neither a sitting file nor an export."""
-    if kind == "json":
-        return EttaError("E_BAD_FILE", "%s is an older export, written as JSON, which cannot be added to a shared "
-                                       "record directly." % path,
-                         "Make a new Etta folder with `init`, `import` this file into it, then link that folder with "
-                         "`sync link --slug <slug> --record <record id>`, which joins the two (move 8 in "
-                         "references/sync.md). Nothing was changed.")
+def _not_adoptable(path):
+    """The error for a file `sync adopt` cannot bring back: one that is neither a sitting file
+    nor an export. (A one-file JSON export is such a file since 1.15, which reads no export
+    that is not a zip.)"""
     return EttaError("E_BAD_FILE", "%s is neither a sitting file nor an export of an Etta record." % path,
                      "Give the etta-sitting or etta-export zip the learner downloaded. Nothing was changed.")
 
@@ -1670,7 +1665,7 @@ def _history_report(events, seq):
     {"events", "short" (how many changes the newest event stops before the last one), "holes"
     (numbers skipped between two events that are both there, from the last whole-state event
     on, as store.check_history counts them)}. A history that starts late is not counted: a
-    record begun from an older export has one."""
+    record whose early history was lost has one."""
     counts = store.history_counts(events, seq)
     return {"events": counts["events"], "short": max(0, seq - counts["newest"]), "holes": counts["holes"]}
 

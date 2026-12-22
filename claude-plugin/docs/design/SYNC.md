@@ -57,7 +57,7 @@ The engine compares the learner, then the history files line by line. An `import
 | The folder is behind | The folder's last line appears unchanged in the store's history | The folder is updated from the store. Files that exist only in the folder are kept and saved; a learner-written file that differs on both sides takes the store's version and is named (the folder's copy is in the before-link zip) | No; told what was updated |
 | The folder is ahead | The store's newest line appears unchanged in the folder's history | The folder is saved as the new head | No; told |
 | Both have work | Neither, but they share an earlier line | Three choices: combine (recommended: the folder's events after the newest shared line are set aside and replayed onto the shared record, 7.1), keep the shared record (the folder is replaced; its copy is in the before-link zip), keep the folder (the shared record is replaced after the engine writes it to `exports/etta-shared-before-link-<date>.zip`) | Yes |
-| No shared history | No common line (for example a folder rebuilt from an older JSON export) | The same choices without "combine": the histories cannot be lined up safely | Yes |
+| No shared history | No common line (for example a folder whose early history was lost) | The same choices without "combine": the histories cannot be lined up safely | Yes |
 
 What the learner is asked, for example: "This folder and your shared record both have work the other lacks: this folder has 4 quizzes from December 10 to 12 that the shared record doesn't. I recommend adding them on top of the shared record; anything that can't be carried I'll name. Either way I'll keep a full copy of this folder first. Should I go ahead?"
 
@@ -89,7 +89,7 @@ A pure function `part_key(relative path)`, in `ettalib/partkeys.py`, names the p
 | `charts` | named charts (`charts/*.svg` not named after a quiz) | a chart drawn |
 | `project-<id>` | `projects/<id>/*`, each file up to 512 KB | a project briefed or recorded |
 | `views` | `dashboard.html`, `PROGRESS.md` | `dashboard` run |
-| `archive` | `archive/` (history brought in by an import) | an import |
+| `archive` | `archive/`, a folder kept for the engine. Until 1.15 the import of a one-file export put the history it carried there; that import is gone, nothing writes there now, and no command reads it. The key stays so that a file found there is carried as before | never, since 1.15 |
 | `other` | any other file, each up to 512 KB, 2 MB in all | rarely |
 | `loose` | reserved for the lean load (3.2): files written, and paths deleted, under keys a device did not load. The first build never writes it, but its unpacker applies it, last, if present | never, in the first build |
 
@@ -461,7 +461,7 @@ Today `export` caps the file at 16 MiB and, after a heavy year, left out 924 of 
 
 Import:
 
-- Recognized by its first bytes. JSON exports (versions 2 and 3) import exactly as today. (1.15) Every JSON export was written in data format 1, which is no longer read: an export in an older data format, zip or JSON, is refused in the dry run with `E_OLDER_SCHEMA` and nothing is changed.
+- Recognized by its first bytes. (1.15) Nothing but a zip is read. The reader of the one-file JSON exports (versions 2 and 3, which Etta wrote while it was being developed and no published version did) was removed: a file that does not start as a zip does is refused with `E_BAD_IMPORT` before the folder is looked at, and nothing is changed. An export in an older data format is refused in the dry run with `E_OLDER_SCHEMA`, and nothing is changed.
 - A zip is checked before anything is written: every member path against the carried patterns (no absolute paths, no `..`, nothing into `.etta-sync/`), size limits (64 MB a file, 2 GB in all), every SHA-256.
 - Only into a fresh home, as today. The fresh home's own files from `init` (its state, marker and the `init` day file) are removed first; the exported files are written verbatim with their recorded times through `store.write_raw`; an `import` event is appended after the exported history's last sequence number. The history is whole, so `rebuild` works. The reply's `imported` counts the record as it loads after the files are written, so changes the exported history holds beyond the exported `state.json` are counted.
 - The dry run names the files of no kind Etta keeps (`other_files`: up to 20 paths and how many more), and says so when any is hidden or is a file a program reads as its settings or instructions (`.claude/settings.json`, `CLAUDE.md`). They are carried all the same: the list is there so that an export made by someone else is not applied unseen.
@@ -527,7 +527,7 @@ Two short checks settle the rest. **Nothing in the build waits for either**: the
 
 **Engine changes** (`tests/test_sync_engine.py`): `write_raw` and `remove_raw` refuse paths outside the home and keep exact modification times; `.etta-sync/` is refused by `write_text`; an older curriculum loads and saves without lowering the record's curriculum version; replayed events carry `replayed_from`, the origin they are given and `replayed_quiz`; the project evaluation file is written. The origin of a new event is tested in `tests/test_store.py` (`TheOriginOfEveryEvent`).
 
-**Export** (`tests/test_export_zip.py`): every quiz record of the year; the zip import is byte-identical apart from the import event, modification times exact; JSON exports still import; escaping paths, oversize members and bad hashes refused; the size warning above 25 MB; a "not held" key named in `left_out`.
+**Export** (`tests/test_export_zip.py`): every quiz record of the year; the zip import is byte-identical apart from the import event, modification times exact; a JSON export is refused whole; escaping paths, oversize members and bad hashes refused; the size warning above 25 MB; a "not held" key named in `left_out`.
 
 **Sync commands** (`tests/test_sync_flow.py`, `tests/test_cli_sync.py`, `tests/test_sync_moves.py`):
 

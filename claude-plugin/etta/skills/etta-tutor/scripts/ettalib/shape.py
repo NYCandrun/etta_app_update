@@ -41,6 +41,9 @@ What the checks do with the table:
                             wrong values that stop commands: those in a field marked VALUE
                             or STOPS.
   undeclared(value, kind)   the fields no table names, for the tests.
+  lacking(value, kind, mark)  the fields that carry a mark and are not there. The record's own
+                            tables are never asked this (a field that is missing passes);
+                            it is for the two tables below.
 
 Who asks: `store` before a save (a wrong kind that the change being saved brought in is a
 bug, refused before the first write; one that was already in the record when it was loaded
@@ -48,6 +51,12 @@ is left as it is), `doctor` (reported, and not healthy), and the import (a wrong
 stops commands is refused in the dry run, so a damaged or hand-made export never becomes a
 record that does not open; one that stops nothing is let through, since an export may be a
 learner's only copy, and `doctor` reports it in the new folder).
+
+Two files of a linked folder's sync state are declared with the same lines, each in the
+module that owns it: syncsave.PLAN (out/plan.json, the save in progress) and sync.JOB (the
+job in step.json). Those files are written and read by one engine on one device, so there
+every field is always written, and a file with a field missing, a field no line names or a
+wrong kind of value is not taken up (syncsave.plan_problem, sync.job_problem).
 
 This module knows the engine's numbers (constants) and how a date reads (clock), and
 nothing else: any other module may import it.
@@ -387,6 +396,35 @@ def undeclared(value, kind=STATE):
     out = []
     _unknown(value, kind, "", out)
     return out
+
+
+def lacking(value, kind, mark):
+    """The fields that carry `mark` and that `value` (read as `kind`) does not have, each as
+    the path to it: [] when it has them all. For a table whose marked fields are always
+    written (syncsave.PLAN, sync.JOB)."""
+    out = []
+    _lacking(value, kind, mark, "", out)
+    return out
+
+
+def _lacking(value, kind, mark, where, out):
+    """Add to `out` the path of each field of `kind` that carries `mark` and is not in `value`.
+    A value of the wrong kind has no fields to look for: problems() reports it."""
+    if isinstance(kind, tuple):
+        if not isinstance(value, dict):
+            return
+        for field in kind:
+            if field.name not in value:
+                if mark in field.marks:
+                    out.append(_join(where, field.name))
+            elif value[field.name] is not None:
+                _lacking(value[field.name], field.kind, mark, _join(where, field.name), out)
+    elif isinstance(kind, Many):
+        for index, item in enumerate(value if isinstance(value, list) else ()):
+            _lacking(item, kind.kind, mark, "%s[%d]" % (where, index), out)
+    elif isinstance(kind, Keyed):
+        for name, item in (value.items() if isinstance(value, dict) else ()):
+            _lacking(item, kind.kind, mark, _join(where, name), out)
 
 
 def _check(value, kind, where, out, stops, itself=None):

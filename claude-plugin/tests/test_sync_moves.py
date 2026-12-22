@@ -122,7 +122,7 @@ def exports(home, prefix):
 
 def rewrite_history(home):
     """Every history line written again with other spacing: the same events, but no line the record
-    holds, as in a folder rebuilt from an older JSON export."""
+    holds, as in a folder whose history was written out again by another program."""
     for path in store.history_paths(home):
         with open(path, "rb") as handle:
             events = [json.loads(raw.decode("utf-8")) for raw in handle if raw.strip()]
@@ -823,7 +823,7 @@ class BringingBack(MovesTest):
         self.assertEqual(notes_of(self.home), ["Only in the export.", "Only in the record."])
         self.assertStoreHolds(self.home)
 
-    def test_another_learners_files_and_older_exports_are_refused_with_nothing_written(self):
+    def test_another_learners_files_and_a_json_export_are_refused_with_nothing_written(self):
         ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
         D.note(ben, "Ben's.", self.at(3))
         zip_path = os.path.join(self.tmp, "ben.zip")
@@ -843,8 +843,14 @@ class BringingBack(MovesTest):
             json.dump({"app": "Etta", "kind": "skill-export", "export_version": 3}, handle)
         with self.assertRaises(EttaError) as caught:
             synccmds.adopt(self.home, old, now=self.at(9))
-        self.assertIn("`init`", caught.exception.fix)
-        self.assertIn("`import`", caught.exception.fix)
+        # C165: until 1.15 the fix said to `init` a folder and `import` this file there. The
+        # import no longer reads a one-file JSON export, so the file is refused as what it
+        # is to this version, no export at all, and the tutor is not sent to a command that
+        # would refuse it too.
+        self.assertEqual(caught.exception.code, "E_BAD_FILE")
+        self.assertIn("neither a sitting file nor an export", caught.exception.message)
+        self.assertNotIn("import", caught.exception.fix)
+        self.assertIn("Nothing was changed", caught.exception.fix)
         self.assertEqual(carried(self.home), before)
         self.assertEqual(syncstate.aside_dirs(self.home), [])
         self.assertFalse(os.path.exists(syncstate.incoming_dir(self.home)))

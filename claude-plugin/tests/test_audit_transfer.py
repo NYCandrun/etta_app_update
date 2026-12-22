@@ -38,7 +38,7 @@ from ettalib.errors import EttaError  # noqa: E402
 from test_cli import CliCase, at  # noqa: E402
 from test_export_zip import EXPORTED, LATER, QUIZ_ID, START, ExportCase, read_bytes, snapshot, write_bytes  # noqa: E402
 from test_quizflow_support import answers_for, mc  # noqa: E402
-from test_surfaces_transfer import write_json_export  # noqa: E402
+from test_surfaces_transfer import json_export  # noqa: E402
 
 POSIX = os.sep == "/"       # a backslash or a colon can be part of a file name only where "/" separates names
 
@@ -358,20 +358,23 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
         self.assertEqual(read_bytes(os.path.join(self.fresh, "dashboard.html")), b"<html></html>")
         self.assertEqual(read_bytes(os.path.join(self.fresh, "lessons", "mine.md")), b"# Only here\n")
 
-    def test_a_json_export_does_not_overwrite_a_differing_file_either(self):
-        store.write_text(self.home, "lessons/algebra/notes.md", "# The exported notes\n")
-        json_path = os.path.join(self.home, write_json_export(self.home, store.load(self.home), EXPORTED)["path"])
-        store.write_text(self.fresh, "lessons/algebra/notes.md", "# My own notes\n")
-        before = snapshot(self.fresh)
-        dry = transfer.import_bundle(self.fresh, json_path)
-        self.assertIs(dry["can_apply"], False)
-        self.assertIn("lessons/algebra/notes.md", dry["blocked"])
-        with self.assertRaises(EttaError) as caught:
-            transfer.import_bundle(self.fresh, json_path, apply=True, now=LATER)
-        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
-        self.assertEqual(snapshot(self.fresh), before)
-        store.write_text(self.fresh, "lessons/algebra/notes.md", "# The exported notes\n")
-        self.assertIs(transfer.import_bundle(self.fresh, json_path, apply=True, now=LATER)["applied"], True)
+    def test_a_json_export_overwrites_nothing_because_it_is_not_read(self):
+        # C165: until 1.15 a one-file JSON export was imported, and held to the same rule (a
+        # differing file of the learner's blocks it). It is no longer read at all: whatever
+        # files it names, the folder is left as it was, with or without a file in the way.
+        json_path = os.path.join(self.tmp, "etta-export-2026-12-20.json")
+        with open(json_path, "w", encoding="utf-8") as handle:
+            handle.write(json_export(store.load(self.home),
+                                     files={"lessons/algebra/notes.md": "# The exported notes\n"}))
+        for own in ("# My own notes\n", "# The exported notes\n"):
+            store.write_text(self.fresh, "lessons/algebra/notes.md", own)
+            before = snapshot(self.fresh)
+            for apply in (False, True):
+                with self.assertRaises(EttaError) as caught:
+                    transfer.import_bundle(self.fresh, json_path, apply=apply, now=LATER)
+                self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+            self.assertEqual(snapshot(self.fresh), before)
+        self.assertEqual(store.load(self.fresh)["seq"], 0)
 
     def test_the_dry_run_says_a_quiz_in_progress_will_be_discarded(self):
         self.assertNotIn("would_discard_quiz", transfer.import_bundle(self.fresh, self.zip_path))
@@ -481,8 +484,10 @@ class MissingQuizRecords(ExportCase):
                 ("placement", {"skipped": False}))):
             state["xp"]["total"] += 1                     # any change, so that each event is saved
             store.commit(self.home, state, kind, payload, day + timedelta(minutes=seq))
-        found = transfer._own_history(self.home, store.load(self.home))
-        self.assertEqual(found, (0, {"q-20261214-170000-placement-2"}))
+        # C165: asked of the two functions the export itself uses. (transfer._own_history, which
+        # gave both answers at once, served only the writer of the one-file JSON export.)
+        self.assertEqual(transfer.record_check(self.home, store.load(self.home))["history"]["missing"], 0)
+        self.assertEqual(transfer._recorded_quizzes(self.home), {"q-20261214-170000-placement-2"})
         out, _ = self.export()
         self.assertEqual(self.missing(out), {"quiz_records": 1})
         store.save_quiz_record(self.home, {"quiz_id": "q-20261214-170000-placement-2", "kind": "placement"})

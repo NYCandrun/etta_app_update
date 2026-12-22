@@ -134,17 +134,17 @@ file is JSON with sorted keys. Its fields, with who sets each:
                           (_relabel).
   "log"                   what the tutor sent, in order: the judgments of `record`, then
                           the changes of each correction and relabel. Written and read by
-                          quizlog alone (its docstring gives the shape). A record an
-                          earlier engine wrote has none, and is never given one.
+                          quizlog alone (its docstring gives the shape). Every record
+                          has one; `amend` refuses a record whose log is gone.
 
 Who reads it:
 
   this module     _refuse_stale ("hash", "questions", "concept", "concepts", "title",
                   "kind", "date"); `review`; `amend` and _relabel (all of it);
                   _in_record, _log_dropped and _new_quiz_id (only that a record exists).
-  quizlog.py      "log"; and, for a record without one or a change the log misses,
-                  "results", "amended", "relabeled", "questions", "answers",
-                  "recorded_at" and "felt".
+  quizlog.py      "log"; and, to check that the judgments of the first grading still
+                  give its results and to compare two changes, "questions", "answers"
+                  and "results".
   store.py        quiz_ids_on: "date".
   brief.py        "title", "concept", "kind", "date", "questions", "results", "score",
                   "passed".
@@ -181,19 +181,17 @@ quiz_relabel carries the payload _relabel builds: "quiz_id", "kind", "concept" a
 "relabeled": [{"id", "was": the old pattern, "now": the new one, "reason"}], for the
 questions of this relabel only.
 
-Both events of a change also carry, for a quiz whose record has a log, the two fields
-quizlog.event_fields gives: "log_n", the number of the log entry the event committed,
-and "changes", that entry's changes as the tutor sent them.
+Both events of a change also carry the two fields quizlog.event_fields gives: "log_n",
+the number of the log entry the event committed, and "changes", that entry's changes as
+the tutor sent them.
 
 Who reads the two events of a change:
 
   quizlog.py      logged_changes and owed find a change the history holds and the
-                  record file does not show (the event's "type", "compact", "seq" and
-                  "at"; the payload's "quiz_id", "log_n" and "changes", and for an
-                  earlier engine's event the keys of "amended" and the ids in
-                  "relabeled"). same_command and same_amendment compare the command
-                  sent again with the event; event_ref and changes_of read an
-                  event's change for the replay.
+                  record file does not show (the event's "type", "seq" and "at"; the
+                  payload's "quiz_id", "log_n" and "changes"). same_command and
+                  same_amendment compare the command sent again with the event;
+                  event_ref and changes_of read an event's change for the replay.
   this module     _same_relabel compares a relabel sent again with its event;
                   _owed_first quotes the event in its refusal; _as_saved reads the
                   event's patch when the state before it cannot be rebuilt.
@@ -201,8 +199,6 @@ Who reads the two events of a change:
                   an owed quiz_amend.
   replay.py       a quiz_amend or a quiz_relabel becomes `quiz amend` on the same quiz
                   in the newer record, with the changes quizlog reads from the event.
-                  The "questions" of a quiz_record or testout_failed go to quizlog for
-                  the patterns as first recorded (_recorded_patterns).
   syncjoin.py,    name or count events by their type, and read "quiz_id" and "concept"
   synccmds.py,    from the payload of any quiz event.
   replayaside.py
@@ -2846,8 +2842,8 @@ def _key_was_wrong(quiz, qid):
     """Whether the tutor credited this question's answer with the basis "key_error": by a
     correction ("amended"), or by an override at first grading, whose basis only the
     record's log keeps (quizlog.override_basis). The tutor gives that basis for a wrong key
-    and for an ambiguous question alike. An override in a record without a log does not
-    count: its basis was never stored."""
+    and for an ambiguous question alike. An override in a record whose log is gone does
+    not count: the log alone holds its basis."""
     change = (quiz.get("amended") or {}).get(qid)
     if change and change["basis"] == "key_error":
         return True
@@ -2912,6 +2908,8 @@ def amend(home, state, cur, quiz_id, changes, now):
                         "quiz new CONCEPT --kind testout. If placement credited a concept they do not "
                         "know, teach that concept and quiz it (lesson start CONCEPT, then quiz new CONCEPT "
                         "--kind standard): that quiz's result replaces the placement. Nothing was changed.")
+    if not quizlog.has_log(quiz):
+        raise _no_log(quiz_id)
     named = _by_question(changes, quiz["questions"], "changes")
     _refuse_unsaveable(named)
     relabels = [qid for qid, change in named.items()
@@ -2926,10 +2924,9 @@ def amend(home, state, cur, quiz_id, changes, now):
     if owed is not None:
         if not quizlog.same_command(quiz, owed, "relabeled" if relabels else "amended", named):
             raise _owed_first(quiz, owed)
-        if owed["changes"]:
-            # The words that went with the change then (a feedback, a note, a reason) are
-            # the ones the history holds, so they are the ones the files are given.
-            named = copy.deepcopy(owed["changes"])
+        # The words that went with the change then (a feedback, a note, a reason) are
+        # the ones the history holds, so they are the ones the files are given.
+        named = copy.deepcopy(owed["changes"])
     if relabels:
         return _relabel(home, state, cur, quiz, named, now, owed)
     if owed is not None:
@@ -2963,6 +2960,19 @@ def amend(home, state, cur, quiz_id, changes, now):
     out = _grade_and_save(home, state, cur, quiz, was, "quiz_amend", now, cids, owed)
     out["amended"] = amended
     return out
+
+
+def _no_log(quiz_id):
+    """The refusal of a correction or a relabel of a quiz whose record does not hold its
+    log (quizlog.has_log): what the tutor sent when the quiz was recorded. Every record
+    this engine writes holds it, so the file was changed by hand or damaged. The change is
+    not worked out another way (returned, for the caller to raise)."""
+    return EttaError("E_AMEND_TOO_LATE",
+                     "The record of %s does not hold the log of what was sent when it was recorded "
+                     "(its file was changed or damaged), so the quiz cannot be corrected or "
+                     "relabeled." % quiz_id,
+                     "Explain the correction to the learner instead; the next quiz on the concept "
+                     "records where they stand. Nothing was changed.")
 
 
 def _refuse_unrecorded(home, state, quiz_id):

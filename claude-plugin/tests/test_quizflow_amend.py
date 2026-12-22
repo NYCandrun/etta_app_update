@@ -387,18 +387,26 @@ class ReportOfAWrongKey(AmendCase):
             self.assertIn("**Explanation:** %s for A fill %d" % (KEY_EXPLANATION, number), section)
             self.assertNotIn("**Answer key:**", section)
 
-    def test_a_record_without_a_log_keeps_the_explanation_of_an_override(self):
-        # An earlier engine did not store the basis of an override, and it is not made up.
+    def test_a_record_without_its_log_is_not_corrected_or_relabeled(self):
+        # C165: such a record was once corrected by rules that worked the commands out from
+        # what it held, and its report kept the explanation of an override whose basis was
+        # unknown. Every record now has its log; one that lost it is refused whole.
         quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"},
                             "q7": {"error_pattern": "sign_slip"}})
         record = store.load_quiz_record(self.home, quiz_id)
         del record["log"]
         store.save_quiz_record(self.home, record)
-        self.amend(quiz_id, {"q7": {"basis": "relabel", "error_pattern": "order_of_operations",
-                                    "reason": "the work shows the order"}})
-        section = self.section(quiz_id, 6)
-        self.assertIn("**Explanation:** %s for A fill 6" % KEY_EXPLANATION, section)
-        self.assertNotIn("**Answer key:**", section)
+        report = self.read("quizzes/2026-12/%s.md" % quiz_id)
+        events = len(list(store.iter_events(self.home)))
+        for changes in ({"q7": {"basis": "relabel", "error_pattern": "order_of_operations",
+                                "reason": "the work shows the order"}},
+                        {"q7": KEY_ERROR}):
+            error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, quiz_id, changes)
+            self.assertIn("does not hold the log of what was sent", error.message)
+            self.assertIn("Nothing was changed.", error.fix)
+        self.assertEqual(store.load_quiz_record(self.home, quiz_id), record, "no log is made up for it")
+        self.assertEqual(self.read("quizzes/2026-12/%s.md" % quiz_id), report)
+        self.assertEqual(len(list(store.iter_events(self.home))), events, "and nothing is saved")
 
     def test_the_review_never_held_the_explanation_of_a_credited_answer(self):
         quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"}})

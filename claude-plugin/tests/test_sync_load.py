@@ -42,6 +42,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import clock, partkeys, store, syncids, syncload, syncpack, syncstate, syncsteps  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
+import sync_retired  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
 
 UTC = datetime.timezone.utc
@@ -139,7 +140,7 @@ class LoadCase(unittest.TestCase):
         plan = syncpack.plan_save(base["head"] if base else None, base["version"] if base else 0, streams,
                                   link["rec"], link["learner"], syncpack.new_plan_id(), link["device"],
                                   clock.iso(when), store.load(home)["seq"], "a" * 64, gone=found["gone"],
-                                  adopt=syncload.strays_for_save(home, base) if base else ())
+                                  adopt=sync_retired.strays_for_save(home, base) if base else ())
         version = base["version"] + 1 if base else 1
         if publish:
             self.publish(plan, version)
@@ -1048,14 +1049,14 @@ class Strays(LoadCase):
         self.assertEqual(syncload.read_strays(phone)["strays"],
                          [{"slot": "s000000001", "version": 1, "base": 0},
                           {"slot": "s000000002", "version": 1, "base": 1}])
-        self.assertEqual(syncload.strays_for_save(phone), [["s000000001", 1]])
+        self.assertEqual(sync_retired.strays_for_save(phone), [["s000000001", 1]])
         self.write(phone, "charts/slope.svg", "<svg>from the phone</svg>\n", later(30))
         plan = self.save(home=phone, when=later(31))
         self.assertEqual(plan["adopted"], [["s000000001", 1]])
         self.assertIn(["s000000001", 1, 2], plan["head"]["free"])
         # Adopted, the first is in the free list and no longer stray. The head is now at version
         # 2, so the save that wrote the second, which expected version 1, can never commit either.
-        self.assertEqual(syncload.strays_for_save(phone), [["s000000002", 1]])
+        self.assertEqual(sync_retired.strays_for_save(phone), [["s000000002", 1]])
 
     def test_a_changed_load_finds_no_strays_and_keeps_what_the_listing_found(self):
         self.stray("s000000001", 0)
@@ -1069,7 +1070,7 @@ class Strays(LoadCase):
         self.assertEqual(out["mode"], syncload.MODE_CHANGED)
         self.assertIsNone(out["strays"])
         syncload.apply(phone)
-        self.assertEqual(syncload.strays_for_save(phone), [["s000000001", 1]])
+        self.assertEqual(sync_retired.strays_for_save(phone), [["s000000001", 1]])
 
 
 if __name__ == "__main__":

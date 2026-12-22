@@ -1,8 +1,10 @@
-"""A JSON export file as earlier versions of Etta wrote it (export versions 2 and 3).
+"""A JSON export file as Etta wrote it while it was being developed (export versions 2 and 3).
 
-The engine today writes a zip, but it still imports the older JSON files, so the scenarios
-need such files to import. This module makes one from a learner's folder with nothing but
-the standard library: it reads the folder's files and never calls into the engine.
+The engine writes a zip and reads nothing else: from 1.15 it refuses one of these files
+whole, where it used to import it. The scenarios need such files to play that refusal. This
+module makes one from a learner's folder with nothing but the standard library: it reads the
+folder's files and never calls into the engine. (state_text, the text of a state file with
+its checksum, serves the scenarios that damage a folder or a zip too.)
 """
 
 import hashlib
@@ -78,7 +80,7 @@ def build(home, exported_at, version=3):
 
 
 def text(bundle):
-    """The file's text for a bundle, as the earlier versions wrote it."""
+    """The file's text for a bundle, as those versions wrote it."""
     return _compact(bundle) + "\n"
 
 
