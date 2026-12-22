@@ -902,8 +902,11 @@ def cmd_badges(call):
 
 
 def cmd_forecast(call):
-    """`forecast`: the reviews coming up over --days days, held between 1 and C.FORECAST_MAX_DAYS."""
-    days = max(1, min(C.FORECAST_MAX_DAYS, call.args.days))
+    """`forecast`: the reviews coming up over --days days, from 1 to C.FORECAST_MAX_DAYS. A
+    number outside that is refused, not held to the nearest end."""
+    days = call.args.days
+    if not 1 <= days <= C.FORECAST_MAX_DAYS:
+        raise usage_error("--days must be between 1 and %d" % C.FORECAST_MAX_DAYS)
     return {"forecast": session.forecast(call.state, call.cur, call.today, days)}
 
 
@@ -991,9 +994,13 @@ def cmd_lesson_start(call):
 
 
 def cmd_lesson_done(call):
-    """`lesson done`: a lesson has finished. --notes-file holds the notes as plain text, not JSON."""
+    """`lesson done`: a lesson has finished. --notes-file holds the notes as plain text, not JSON.
+    A --rungs outside 0 to lessons.EXPLAIN_RUNGS_MAX is refused, so the record never holds a
+    number the tutor did not send."""
     from ettalib import lessons
     args = call.args
+    if not 0 <= args.rungs <= lessons.EXPLAIN_RUNGS_MAX:
+        raise usage_error("--rungs must be between 0 and %d" % lessons.EXPLAIN_RUNGS_MAX)
     notes = read_text(args.notes_file) if args.notes_file else None
     out = lessons.done(call.home, call.state, call.cur, call.concept(args.concept), call.now,
                        rungs=args.rungs, worked=args.worked, notes_text=notes)
