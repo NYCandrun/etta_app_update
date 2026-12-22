@@ -1514,8 +1514,9 @@ def _refuse_wrong_kinds(state):
     A wrong value that was already in the record when it was loaded (it is in the working
     key "_base" too) is not this change's doing: it is left as it is, `doctor` reports it,
     and the save goes on, since the learner's next change may be the one that sets it right.
-    That holds wherever the value now stands in its list (_whatever_its_place): a quiz puts
-    its entry first in a row's "recent", and the entries already there move along by one."""
+    That holds wherever the value now stands in its row or its section (_whatever_its_place):
+    a quiz puts its entry first in a row's "recent", so the entries already there move along
+    by one, and it may keep the list as it stood in the row's "recent_at_day_start"."""
     found = wrong_kinds(state)
     if not found:
         return
@@ -1532,11 +1533,15 @@ def _refuse_wrong_kinds(state):
 
 
 def _whatever_its_place(problem):
-    """A sentence of wrong_kinds with the place of each list entry taken out of the name of
-    its field ("recent[1].date" becomes "recent[].date"), so that the same wrong value reads
-    the same before and after a change moved it along its list."""
+    """A sentence of wrong_kinds, cut down to what stays the same when a change moves or
+    copies the value inside its concept's row (or, outside the rows, its section of the
+    state): the row or section, the name of the field itself, and what it holds.
+    "concepts.alg_001.recent[1].date holds 'soon', ..." and
+    "concepts.alg_001.recent_at_day_start.recent[0].date holds 'soon', ..." both become
+    "concepts.alg_001 date holds 'soon', ..."."""
     field, holds, rest = problem.partition(" holds ")
-    return _PLACE_IN_A_LIST.sub("[]", field) + holds + rest
+    names = _PLACE_IN_A_LIST.sub("", field).split(".")
+    return "%s %s%s%s" % (".".join(names[:2 if names[0] == "concepts" else 1]), names[-1], holds, rest)
 
 
 def _save(home, state, event_type, payload, now):

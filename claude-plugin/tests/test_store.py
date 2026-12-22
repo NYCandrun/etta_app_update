@@ -731,6 +731,36 @@ class DeclaredShape(StoreCase):
         self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][1].update(date="later"),
                             "concepts.alg_001.recent[1].date", "'later'")
 
+    def test_a_wrong_value_already_in_a_row_does_not_stop_a_save_that_copies_it_within_the_row(self):
+        # Review of C346: when a quiz pushes an earlier day's quiz out of a full "recent", the
+        # row keeps the list as it stood in "recent_at_day_start" (session.push_recent). A
+        # wrong value already in that list then stands in a second field of the same row,
+        # and the save was refused as if the change had brought it in.
+        self.init()
+        quiz = {"date": "2026-12-20", "kind": "standard", "passed": True, "percent": 90, "quiz_id": "q-1"}
+        full = [dict(quiz, quiz_id="q-%d" % n) for n in range(constants.RECENT_QUIZZES_KEPT)]
+        self.commit_row("2026-12-20T15:03:00Z", attempts=1, recent=full)
+
+        def damage(state):
+            row = state["concepts"].get("alg_001")
+            if row:
+                row["recent"][0]["kind"] = 7
+        self.bad_state(damage)
+        state = store.load(self.home)
+        row = store.row(state, "alg_001")
+        session.push_recent(row, dict(quiz, date="2026-12-21", quiz_id="q-next"))
+        self.assertEqual(row["recent_at_day_start"]["recent"][0]["kind"], 7, "the list as it stood is kept")
+        store.set_row(state, "alg_001", row)
+        saved = store.commit(self.home, state, "quiz_record", {}, now=at("2026-12-21T15:03:00Z"))
+        self.assertEqual(saved["seq"], 2)
+        self.assertEqual(len(shape.problems(store._without_transient(store.load(self.home)))), 2)
+        # The same wrong value in another concept's row, or in a field of another name, was
+        # not in the record: that is the change's own, and is refused.
+        self.assert_refused(lambda state: state["concepts"].update(
+            alg_002={"attempts": 1, "recent": [dict(quiz, kind=7)]}), "concepts.alg_002.recent[0].kind")
+        self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][0].update(quiz_id=7),
+                            "concepts.alg_001.recent[0].quiz_id")
+
     def test_a_field_the_table_does_not_name_is_saved_and_never_a_problem(self):
         # A newer engine's field, or one of a concept this course no longer teaches.
         self.init()
