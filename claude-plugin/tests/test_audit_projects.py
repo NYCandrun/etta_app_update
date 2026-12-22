@@ -29,9 +29,11 @@ import copy
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 import _paths
 from test_cli import CliCase
@@ -44,6 +46,10 @@ from test_sync_replay import PID as REPLAY_PID
 from test_sync_replay import RESULT as REPLAY_RESULT
 from test_sync_replay import ReplayCase, at
 
+if _paths.SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _paths.SCRIPTS_DIR)
+
+import etta  # noqa: E402
 from ettalib import chart, curriculum, placement, projects, store
 from ettalib import constants as C
 from ettalib.errors import EttaError
@@ -154,6 +160,138 @@ class ReviewFilesOnTheCommandLine(CliCase):
                 with open(path, "rb") as handle:
                     found[os.path.relpath(path, self.home)] = handle.read()
         return found
+
+
+class AReviewSentAgainAfterAFailedWrite(CliCase):
+    """C126: a review whose save failed partway, sent again as the error says to. When the
+    save had reached the history, the second sending was counted as a second attempt; when
+    it had not, the first sending's feedback page stayed in the folder under the date's name
+    and the review was filed under another."""
+
+    PID = ReviewFilesOnTheCommandLine.PID
+    open_project = ReviewFilesOnTheCommandLine.open_project
+    review = ReviewFilesOnTheCommandLine.review
+    snapshot = ReviewFilesOnTheCommandLine.snapshot
+    BODY = {"score": 85, "summary": "A clear model.", "strengths": ["Every step is justified"],
+            "improvements": ["State the domain"], "files": ["model.txt"]}
+    WHEN = "2026-01-02T10:00:00Z"
+
+    def setUp(self):
+        super().setUp()
+        previous = os.environ.get("ETTA_NOW")
+        self.addCleanup(self.restore_now, previous)
+        self.open_project()
+        self.result = self.write("result.json", self.BODY)
+
+    @staticmethod
+    def restore_now(previous):
+        if previous is None:
+            os.environ.pop("ETTA_NOW", None)
+        else:
+            os.environ["ETTA_NOW"] = previous
+
+    def record_here(self, now=WHEN):
+        """`project record` in this process, so that one of its writes can be refused."""
+        return etta.run(["--home", self.home, "--now", now, "project", "record", self.PID, "--file", self.result])
+
+    def refusing(self, function, wanted):
+        """Refuse the store's write of the file whose path ends with `wanted`."""
+        real = getattr(store, function)
+
+        def write(path, *more):
+            if str(path).replace(os.sep, "/").endswith(wanted):
+                raise OSError(28, "No space left on device")
+            return real(path, *more)
+        return mock.patch.object(store, function, side_effect=write)
+
+    def review_files(self):
+        folder = os.path.join(self.home, "projects", self.PID)
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_a_review_that_reached_the_history_is_not_counted_a_second_time(self):
+        with self.refusing("_write_file", "state.json"):
+            code, refused = self.record_here()
+        self.assertEqual((code, refused["code"]), (2, "E_WRITE_FAILED"), refused)
+        self.assertIn("status", refused["fix"])
+        self.etta("status", now="2026-01-02T10:01:00Z")         # as the error says: the save is in the history
+        self.assertEqual(self.state()["projects"][self.PID]["attempts"], 1)
+        code, again = self.record_here(now="2026-01-02T10:02:00Z")
+        self.assertEqual(code, 0, again)
+        self.assertIs(again["already_recorded"], True)
+        self.assertEqual((again["score"], again["passed"], again["attempts"], again["xp"]), (85, True, 1, []))
+        self.assertEqual(again["feedback_path"], "projects/%s/feedback-2026-01-02.md" % self.PID)
+        self.assertEqual(again["evaluation_path"], "projects/%s/evaluation-2026-01-02.json" % self.PID)
+        self.assertEqual(again["dirty"], [])
+        self.assertIn("already", again["say"])
+        self.assertEqual(len(project_events(self.home)), 1)
+        state = self.state()
+        self.assertEqual(state["projects"][self.PID]["attempts"], 1)
+        self.assertEqual([(entry["score"], entry["feedback"]) for entry in state["projects"][self.PID]["submissions"]],
+                         [(85, "feedback-2026-01-02.md")])
+        self.assertEqual(state["xp"]["total"], C.PROJECT_XP)
+        self.assertEqual(self.review_files(), ["evaluation-2026-01-02.json", "feedback-2026-01-02.md"])
+        # The second sending saved nothing, so state.json is still the copy from before the
+        # review, and each load adds the review from the history. The next saved change writes it.
+        self.etta("note", "--file", self.write("note.json", {"text": "Works carefully."}), now="2026-01-02T10:03:00Z")
+        self.assertIs(self.etta("doctor", now="2026-01-02T10:04:00Z")["healthy"], True)
+        self.assertEqual(self.state()["projects"][self.PID]["attempts"], 1)
+
+    def test_a_review_whose_save_never_reached_the_history_leaves_no_page_behind(self):
+        for function, wanted in (("_append_line", ".jsonl"), ("_write_file_at", "evaluation-2026-01-02.json")):
+            with self.subTest(refused=wanted):
+                before = self.snapshot()
+                with self.refusing(function, wanted):
+                    code, refused = self.record_here()
+                self.assertEqual((code, refused["code"]), (2, "E_WRITE_FAILED"), refused)
+                self.assertEqual(self.snapshot(), before, "nothing was saved, and no file is left")
+                self.assertEqual(project_events(self.home), [])
+        code, again = self.record_here(now="2026-01-02T10:02:00Z")
+        self.assertEqual(code, 0, again)
+        self.assertNotIn("already_recorded", again)
+        self.assertEqual((again["attempts"], again["feedback_path"]),
+                         (1, "projects/%s/feedback-2026-01-02.md" % self.PID))
+        self.assertEqual(self.review_files(), ["evaluation-2026-01-02.json", "feedback-2026-01-02.md"])
+
+    def test_the_same_result_sent_again_in_a_later_sitting_is_the_review_already_saved(self):
+        """references/extras.md has the tutor keep a result it could not record and record it
+        next time: when it had been recorded after all, the second sending adds nothing."""
+        first = self.etta("project", "record", self.PID, "--file", self.result, now=self.WHEN)
+        before = self.snapshot()
+        again = self.etta("project", "record", self.PID, "--file", self.result, now="2026-01-05T09:00:00Z")
+        self.assertIs(again["already_recorded"], True)
+        self.assertEqual((again["attempts"], again["feedback_path"], again["evaluation_path"]),
+                         (1, first["feedback_path"], first["evaluation_path"]))
+        self.assertEqual(self.snapshot(), before, "nothing was written")
+        # Another review, or the same words with another score, is a new attempt as before.
+        other = self.review("2026-01-05T09:10:00Z", 85)
+        self.assertNotIn("already_recorded", other)
+        self.assertEqual(other["attempts"], 2)
+        changed = self.etta("project", "record", self.PID, "--file",
+                            self.write("changed.json", dict(self.BODY, score=90)), now="2026-01-05T09:20:00Z")
+        self.assertEqual((changed["attempts"], changed.get("already_recorded")), (3, None))
+        # Only the newest review is compared: the first result, sent now, is a fourth attempt.
+        fourth = self.etta("project", "record", self.PID, "--file", self.result, now="2026-01-05T09:30:00Z")
+        self.assertEqual(fourth["attempts"], 4)
+
+    def test_a_review_saved_under_an_earlier_date_than_the_newest_history_file_keeps_its_files(self):
+        """Guards the fix (C126): the learner's date can come round again after a change of time
+        zone. The review's files then carry an earlier date than the newest history file, which
+        is where its line goes all the same (store._day_file) and where it is looked for: the
+        save is not taken for one that never reached the history, and its files stay."""
+        self.etta("project", "record", self.PID, "--file", self.write("first.json", dict(self.BODY, score=55)),
+                  now="2026-01-02T00:30:00Z")                           # January 2 where days are counted
+        self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
+        with self.refusing("_write_file", "state.json"):
+            code, refused = self.record_here(now="2026-01-02T01:00:00Z")    # January 1 again, five hours behind
+        self.assertEqual((code, refused["code"]), (2, "E_WRITE_FAILED"), refused)
+        self.assertEqual([event["payload"]["score"] for event in project_events(self.home)], [55, 85])
+        self.assertEqual(self.review_files(), ["evaluation-2026-01-01.json", "evaluation-2026-01-02.json",
+                                               "feedback-2026-01-01.md", "feedback-2026-01-02.md"])
+        self.etta("status", now="2026-01-02T01:01:00Z")                 # as the error says
+        code, again = self.record_here(now="2026-01-02T01:02:00Z")
+        self.assertEqual((code, again.get("already_recorded"), again["attempts"]), (0, True, 2), again)
+        self.assertEqual(again["feedback_path"], "projects/%s/feedback-2026-01-01.md" % self.PID)
+        self.assertEqual(len(project_events(self.home)), 2)
 
 
 @needs_gamify

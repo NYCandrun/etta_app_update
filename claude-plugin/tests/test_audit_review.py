@@ -53,6 +53,7 @@ from test_quizflow_support import answers_for, choice_quiz, judgments_for, sheet
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
+import etta  # noqa: E402
 from ettalib import constants, mathq, partkeys, projects, replay, replayaside, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
@@ -227,11 +228,12 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
     """The lock is one another command's save left (or holds): E_BUSY says "nothing was saved"."""
 
     def refused_with_the_lock_held(self, *args, **kwargs):
-        lock = write_lock(self.home)
-        before = tree(self.home)
+        home = kwargs.get("home") or self.home
+        lock = write_lock(home)
+        before = tree(home)
         refused = self.fails("E_BUSY", *args, **kwargs)
         self.assertIn("nothing was saved", refused["message"])
-        self.assertEqual(tree(self.home), before, "no file of the folder was made or changed")
+        self.assertEqual(tree(home), before, "no file of the folder was made or changed")
         os.remove(lock)
         return refused
 
@@ -275,6 +277,197 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
         self.assertEqual(self.project_files(pid),
                          ["BRIEF.md", "evaluation-2026-12-21.json", "feedback-2026-12-21.md"])
         self.assertEqual(self.state()["projects"][pid]["attempts"], 1)
+
+
+    def test_a_finished_lessons_page_is_not_replaced(self):
+        """C071: the new page used to replace the old one before the save was refused."""
+        self.placed()
+        concept = test_cli.FIRST
+        self.etta("lesson", "start", concept, now="2026-12-21T15:10:00Z")
+        first = self.etta("lesson", "done", concept, "--notes-file", self.write("first.md", "FIRST PAGE.\n"),
+                          now="2026-12-21T15:20:00Z")
+        page = next(path for path in first["dirty"] if path.startswith("lessons/"))
+        self.assertIn("FIRST PAGE.", self.read(page))
+        self.refused_with_the_lock_held("lesson", "done", concept, "--notes-file",
+                                        self.write("second.md", "SECOND PAGE.\n"), now="2026-12-21T15:30:00Z")
+        self.assertIn("FIRST PAGE.", self.read(page))
+        again = self.etta("lesson", "done", concept, "--notes-file", self.write("second.md", "SECOND PAGE.\n"),
+                          now="2026-12-21T15:31:00Z")
+        self.assertEqual(again["xp"], [])
+        self.assertIn("SECOND PAGE.", self.read(page))
+
+    def test_quiz_record_leaves_no_record_and_no_report(self):
+        """C024: `quiz record` wrote the quiz's record and report before its save, with no check."""
+        self.placed()
+        quiz = standard_quiz("A")
+        # C325: the warning this quiz draws is accepted.
+        started = self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
+                            "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
+        self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q2",))),
+                  now="2026-12-21T15:15:00Z")
+        judgments = self.write("judgments.json", judgments_for(quiz, ("q2",)))
+        self.refused_with_the_lock_held("quiz", "record", "--file", judgments, now="2026-12-21T15:16:00Z")
+        self.assertEqual([path for path in tree(self.home) if path.startswith("quizzes/")], [])
+        self.assertEqual(self.etta("quiz", "status", now="2026-12-21T15:16:30Z")["phase"], "awaiting_judgment")
+        recorded = self.etta("quiz", "record", "--file", judgments, now="2026-12-21T15:17:00Z")
+        self.assertEqual((recorded["quiz_id"], recorded["score"]["correct"]), (started["quiz_id"], 9))
+
+    def test_an_import_keeps_the_quiz_in_progress_and_replaces_nothing(self):
+        """C060: an import refused for the lock had already deleted the fresh folder's quiz in
+        progress, replaced the record's files and left the mark of an import cut short."""
+        self.placed()
+        self.sit("alg_001", "standard", standard_quiz("A"), 0)
+        bundle = os.path.join(self.home, self.etta("export", now=minute_at(20))["path"])
+        fresh = os.path.join(self.tmp, "Laptop", "Etta")
+        self.init(home=fresh)
+        probes = self.etta("placement", "probes", home=fresh, now=minute_at(22))["probes"]
+        quiz = [dict(test_cli.mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
+        # C325: the warning this quiz draws is accepted.
+        started = self.etta("quiz", "new", "--accept-warnings", "--kind", "placement",
+                            "--file", self.write("placement.json", quiz), home=fresh, now=minute_at(23))
+        self.etta("quiz", "save", "--file", self.write("part.json", {"answers": {"q1": "b"}}), home=fresh,
+                  now=minute_at(24))
+        self.refused_with_the_lock_held("import", bundle, "--apply", home=fresh, now=minute_at(25))
+        self.assertFalse(os.path.exists(os.path.join(fresh, store.IMPORT_MARK_FILE)))
+        status = self.etta("status", home=fresh, now=minute_at(26))
+        self.assertEqual(status["pending_quiz"]["quiz_id"], started["quiz_id"])
+        # Repeating the step works, and the reply still names the quiz it discards.
+        applied = self.etta("import", bundle, "--apply", home=fresh, now=minute_at(27))
+        self.assertEqual(applied["discarded_quiz"], {"quiz_id": started["quiz_id"], "kind": "placement"})
+        self.assertEqual(self.state(fresh)["concepts"], self.state()["concepts"])
+
+
+class TwoCommandsAtTheSameMoment(ProjectCase):
+    """C067 and the faults it explains (C024, C025, C125): two commands that overlapped could
+    both read the record, and the one whose save was then refused had already written a file of
+    its own, sometimes over the file of the command that was saved.
+
+    Each test runs one command in this process and, at the moment that command has read the
+    record and written nothing yet, a second command as a real process, to its end. The first
+    holds the folder's lock from before it read, so the second waits and is refused: it has
+    written nothing, and the first's files are the ones the record names."""
+
+    def setUp(self):
+        super().setUp()
+        previous = os.environ.get("ETTA_NOW")
+        self.addCleanup(HomeCase._restore_now, previous)
+
+    def during(self, first, second, now="2026-12-21T16:00:00Z"):
+        """Returns (the first command's exit code and reply, the second's reply)."""
+        seen = {}
+        real_load = store.load
+
+        def load(home, *args, **kwargs):
+            state = real_load(home, *args, **kwargs)
+            if not seen:
+                seen["before"] = tree(self.home)
+                try:
+                    seen["reply"] = self.fails("E_BUSY", *second, now=now)
+                except AssertionError as failure:       # raised below, not taken for a bug of the first command
+                    seen["failure"] = failure
+                seen["after"] = tree(self.home)
+            return state
+
+        with mock.patch.object(store, "load", side_effect=load):
+            code, out = etta.run(["--home", self.home, "--now", now] + [str(arg) for arg in first])
+        self.assertTrue(seen, "the first command read the record")
+        if "failure" in seen:
+            raise seen["failure"]
+        self.assertIn("nothing was saved", seen["reply"]["message"])
+        self.assertEqual(seen["after"], seen["before"], "the refused command made and changed no file")
+        self.assertEqual((code, out["ok"]), (0, True), out)
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+        self.assertEqual(store.repeated_seqs(self.home), [])
+        return out, seen["reply"]
+
+    def events(self, kind):
+        return [event for path in store.history_paths(self.home) for event in store.events_in(path)
+                if event["type"] == kind]
+
+    def test_a_lesson_finished_while_a_setting_is_changed(self):
+        self.placed()
+        concept = test_cli.FIRST
+        self.etta("lesson", "start", concept, now="2026-12-21T15:10:00Z")
+        done, _ = self.during(("lesson", "done", concept, "--notes-file", self.write("notes.md", "The page.\n")),
+                              ("set", "days_per_week", "4"))
+        page = next(path for path in done["dirty"] if path.startswith("lessons/"))
+        self.assertIn("The page.", self.read(page))
+        self.assertEqual(len(self.events("lesson_done")), 1)
+        self.assertEqual(self.events("setting"), [], "the setting was refused, and said so")
+        self.assertIs(self.etta("doctor", now="2026-12-21T16:05:00Z")["healthy"], True)
+
+    def submitted(self, quiz):
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
+                  "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
+        self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q2",))),
+                  now="2026-12-21T15:15:00Z")
+
+    def test_two_judgments_of_one_quiz(self):
+        """C024: the refused judgment had replaced the saved one's quiz record and report."""
+        self.placed()
+        quiz = standard_quiz("A")
+        self.submitted(quiz)
+        kind_one = self.write("kind.json", judgments_for(quiz, ("q2",)))            # 9 of 10
+        strict_one = self.write("strict.json", judgments_for(quiz, ("q2", "q8")))   # 8 of 10
+        recorded, _ = self.during(("quiz", "record", "--file", kind_one), ("quiz", "record", "--file", strict_one))
+        self.assertEqual(recorded["score"]["correct"], 9)
+        event, = self.events("quiz_record")
+        self.assertEqual(event["payload"]["quiz_id"], recorded["quiz_id"])
+        review = self.etta("quiz", "review", recorded["quiz_id"], now="2026-12-21T16:05:00Z")
+        self.assertEqual(review["score"]["correct"], 9, "the quiz's file is the one the record names")
+        report = next(path for path in recorded["dirty"] if path.startswith("quizzes/") and path.endswith(".md"))
+        self.assertIn("9 of 10", self.read(report))
+        # Sent again afterward, the other judgment is refused as a quiz already recorded.
+        before = tree(self.home)
+        again = self.etta("quiz", "record", "--file", strict_one, now="2026-12-21T16:06:00Z", code=2)
+        self.assertIn(again["code"], ("E_NO_PENDING_QUIZ", "E_ALREADY_RECORDED"))
+        self.assertEqual(tree(self.home), before)
+        self.assertIs(self.etta("doctor", now="2026-12-21T16:07:00Z")["healthy"], True)
+
+    def test_two_saves_of_a_quiz_in_progress(self):
+        """C025: the refused save had rewritten the quiz in progress, dropping the answer that
+        the other command had reported as saved."""
+        self.placed()
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
+                  "--file", self.write("quiz.json", standard_quiz("A")), now="2026-12-21T15:10:00Z")
+        self.during(("quiz", "save", "--file", self.write("b.json", {"answers": {"q1": "b"}})),
+                    ("quiz", "save", "--file", self.write("a.json", {"answers": {"q1": "a"}})))
+        self.assertEqual(store.read_pending(self.home)["saved_answers"], {"q1": "b"})
+        self.assertEqual(len(self.events("quiz_save")), 1)
+
+    def test_two_submissions_of_one_quiz(self):
+        """C025: a refused submit had left its answers in the quiz in progress, with no event."""
+        self.placed()
+        quiz = standard_quiz("A")
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
+                  "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
+        first = self.write("first.json", answers_for(quiz, ("q2",)))
+        second = self.write("second.json", answers_for(quiz, ("q3", "q4")))
+        self.during(("quiz", "submit", "--file", first), ("quiz", "submit", "--file", second))
+        self.assertEqual(store.read_pending(self.home)["answers"], answers_for(quiz, ("q2",))["answers"])
+        self.assertEqual(len(self.events("quiz_submit")), 1)
+
+    def test_two_reviews_of_one_project(self):
+        """C125: the refused review had replaced the saved review's feedback and evaluation."""
+        pid = "alg_proj_03"
+        self.open_project(pid)
+        good = self.write("good.json", {"score": 91, "summary": "Review A scored 91.", "strengths": ["clear"],
+                                        "improvements": ["test more"]})
+        poor = self.write("poor.json", {"score": 12, "summary": "Review B scored 12.", "strengths": ["a start"],
+                                        "improvements": ["finish it"]})
+        recorded, _ = self.during(("project", "record", pid, "--file", good), ("project", "record", pid, "--file", poor))
+        self.assertEqual(recorded["score"], 91)
+        self.assertEqual(self.project_files(pid),
+                         ["BRIEF.md", "evaluation-2026-12-21.json", "feedback-2026-12-21.md"])
+        event, = self.events("project_record")
+        self.assertEqual((event["payload"]["score"], event["payload"]["evaluation"]),
+                         (91, "evaluation-2026-12-21.json"))
+        self.assertEqual(json.loads(self.read(recorded["evaluation_path"]))["result"]["score"], 91)
+        self.assertIn("91 out of 100", self.read(recorded["feedback_path"]))
+        self.assertEqual(self.state()["projects"][pid]["submissions"][0]["score"], 91)
 
 
 class AReviewWhoseSaveIsRefusedLeavesNoFiles(ProjectCase):

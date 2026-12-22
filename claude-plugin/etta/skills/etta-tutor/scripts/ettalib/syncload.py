@@ -1340,6 +1340,7 @@ def _say(checked_load, home=None):
 
 # --- applying -----------------------------------------------------------------------------------------------
 
+@store.as_writer
 def apply(home, replace=False, keep=(), link=None, now=None):
     """Move the checked load into the folder. Returns {"applied": True, "status": "applied",
     "written", "removed", "backups", "keys", "not_held", "core", "say"}, or {"applied": False,
@@ -1732,6 +1733,7 @@ def _keep_strays(home, checked_load):
         _write_json(home, STRAYS_PATH, out)
 
 
+@store.as_writer
 def finish_pending(home, now=None):
     """Finish a load that was interrupted while being moved into place: None when there is none.
 

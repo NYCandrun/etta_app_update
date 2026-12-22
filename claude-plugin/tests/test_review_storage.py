@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from datetime import date, datetime, timezone
@@ -243,6 +244,16 @@ class ACutImport(Case):
         self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
         self.assertIn("etta-export-2026-05-10.zip", refused["message"])
         self.assertIn("Run the import again in this folder", refused["fix"])
+        # C067: the import held the folder's lock for its whole length, and a killed process
+        # leaves it behind. Until that lock is a minute old, a command that writes is refused
+        # for it, with the advice to wait a minute; the commands that read say what happened.
+        lock = os.path.join(home, store.LOCK_FILE)
+        self.assertTrue(os.path.isfile(lock))
+        busy = self.etta(home, "set", "daily_goal_minutes", "45", now=IMPORT_NOW, code=2)
+        self.assertEqual(busy["code"], "E_BUSY")
+        self.assertIn("wait a minute", busy["fix"])
+        a_minute_ago = time.time() - store.LOCK_ABANDONED_SECONDS - 30
+        os.utime(lock, (a_minute_ago, a_minute_ago))
         for command in (("session",), ("set", "daily_goal_minutes", "45"), ("export",), ("quiz", "status")):
             self.assertEqual(self.etta(home, *command, now=IMPORT_NOW, code=2)["code"], "E_IMPORT_UNFINISHED")
         doctor = self.etta(home, "doctor", now=IMPORT_NOW)

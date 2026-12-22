@@ -35,9 +35,13 @@ a second time.
 
 Invariants a reviewer should hold it to (all of them in `record`):
   - the whole result is checked before anything is changed (_checked_result);
+  - a result that is the newest review's own, sent again, is answered with that review
+    ("already_recorded") and changes nothing (_same_as_newest); never during a replay;
   - store.refuse_if_stale comes before the review's two files are written;
   - the two files are written before the state is committed, and the commit is the
-    last change made;
+    last change made; when the save fails before its line reaches the history, the
+    files this review wrote are removed again (_take_back), so "nothing was saved" is
+    true of them too and the review, sent again, takes the same names;
   - a list over its limit is refused; a text over its limit is saved cut and named in
     the reply's "warnings" (_cut_to_fit measures what _checked_result will cut).
 
@@ -255,6 +259,9 @@ def record(home, state, cur, pid, result, now):
     date = today.isoformat()
 
     previous = _records(state).get(pid) or {}
+    saved_earlier = _same_as_newest(home, pid, previous, result)
+    if saved_earlier:
+        return _already_recorded(project, previous, result, saved_earlier, cut)
     attempts = int(previous.get("attempts") or 0) + 1
     passed_now = result["score"] >= C.PROJECT_PASS_SCORE
     passed = passed_now or previous.get("status") == "passed"
@@ -269,8 +276,12 @@ def record(home, state, cur, pid, result, now):
     folder = "%s/%s" % (PROJECTS_DIR, pid)
     feedback_path = store.write_text(home, "%s/%s" % (folder, name),
                                      _feedback_text(cur, project, result, date, attempts, passed_now))
-    evaluation_path = store.write_text(home, "%s/%s" % (folder, evaluation_name),
-                                       _evaluation_text(pid, date, attempts, name, result))
+    try:
+        evaluation_path = store.write_text(home, "%s/%s" % (folder, evaluation_name),
+                                           _evaluation_text(pid, date, attempts, name, result))
+    except EttaError:
+        _take_back(home, [feedback_path])
+        raise
 
     for entry in result["patterns"]:
         _add_mistake(state, entry, project["title"], name, date)
@@ -300,7 +311,14 @@ def record(home, state, cur, pid, result, now):
                "files": result["files"], "evaluation": evaluation_name}
     if badges:
         payload["badges"] = [badge["id"] for badge in badges]
-    saved = store.commit(home, state, "project_record", payload, now)
+    try:
+        saved = store.commit(home, state, "project_record", payload, now)
+    except EttaError:
+        # A save that never reached the history leaves no page behind: sent again, the review
+        # then takes the same names. One that did reach it is recorded, and keeps its files.
+        if not _in_history(home, pid, evaluation_name):
+            _take_back(home, [feedback_path, evaluation_path])
+        raise
 
     out = {"project": {"id": pid, "title": project["title"]},
            "score": result["score"], "passed": passed_now, "pass_score": C.PROJECT_PASS_SCORE,
@@ -316,6 +334,65 @@ def record(home, state, cur, pid, result, now):
     if cut:
         out["warnings"] = [_cut_warning(cut)]
     return out
+
+
+def _same_as_newest(home, pid, previous, result):
+    """The feedback file's name of the project's newest review when `result` (checked and
+    cleaned) is that review's own result, as its evaluation file keeps it; else None.
+
+    A review whose save failed after its line reached the history is recorded all the same,
+    and the tutor, told that the save failed, sends it again; so does a tutor that kept a
+    result to record in a later sitting when it had been recorded after all. Counting that
+    as another attempt would put the same review in the journal twice. Only the newest
+    review is compared, and never during a replay: there the same result from another
+    device is that device's own review."""
+    if store.replaying() is not None:
+        return None
+    journal = [entry for entry in previous.get("submissions") or [] if isinstance(entry, dict)]
+    name = journal[0].get("feedback") if journal else None
+    if not isinstance(name, str) or not (name.startswith("feedback-") and name.endswith(".md")):
+        return None
+    kept = read_evaluation(home, pid, "evaluation-%s.json" % name[len("feedback-"):-len(".md")])
+    return name if kept is not None and kept == result else None
+
+
+def _already_recorded(project, previous, result, feedback_name, cut):
+    """record's reply for a review that is in the record already (_same_as_newest): the saved
+    review's score, files and attempt number, no XP, nothing written, and "already_recorded"."""
+    pid = project["id"]
+    folder = "%s/%s" % (PROJECTS_DIR, pid)
+    passed = result["score"] >= C.PROJECT_PASS_SCORE
+    out = {"project": {"id": pid, "title": project["title"]},
+           "score": result["score"], "passed": passed, "pass_score": C.PROJECT_PASS_SCORE,
+           "status": previous.get("status"), "attempts": int(previous.get("attempts") or 0),
+           "xp": [], "feedback_path": "%s/%s" % (folder, feedback_name),
+           "evaluation_path": "%s/evaluation-%s.json" % (folder, feedback_name[len("feedback-"):-len(".md")]),
+           "patterns_recorded": len(result["patterns"]),
+           "say": "This review is already in the record, saved earlier: %s Nothing was recorded a second time."
+                  % _say(result["score"], passed, []),
+           "dirty": [], "already_recorded": True}
+    if cut:
+        out["warnings"] = [_cut_warning(cut)]
+    return out
+
+
+def _in_history(home, pid, evaluation_name):
+    """Whether the newest day file of the history holds a project_record event of this project
+    that names this evaluation file: the review's save got as far as its history line."""
+    paths = store.history_paths(home)
+    return any(event.get("type") == "project_record" and isinstance(event.get("payload"), dict)
+               and event["payload"].get("project") == pid and event["payload"].get("evaluation") == evaluation_name
+               for event in (store.events_in(paths[-1]) if paths else []))
+
+
+def _take_back(home, paths):
+    """Remove the files a review wrote before its save failed. Best effort: the failure that
+    is reported is the save's own, and a file that cannot be removed only stays."""
+    for path in paths:
+        try:
+            store.remove_file(home, path)
+        except EttaError:
+            pass
 
 
 def _journal_entry(result, date, passed_now, feedback_name):

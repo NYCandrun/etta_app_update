@@ -439,7 +439,8 @@ def _only_sync_state(folder):
     fresh copy whose load stopped before any file was moved in. Such a folder may take a fresh
     copy; anything else is the learner's and is never written into by a load."""
     try:
-        return all(name == syncids.SYNC_DIR for name in os.listdir(folder))
+        # (The lock a command holds in the folder while it runs is not a file of the learner's.)
+        return all(name in (syncids.SYNC_DIR, store.LOCK_FILE) for name in os.listdir(folder))
     except FileNotFoundError:
         return True
     except OSError:
