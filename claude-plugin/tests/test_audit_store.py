@@ -1114,20 +1114,17 @@ class EveryStopPoint(unittest.TestCase):
     shared record are in their own files; lesson notes and project reviews had none.
 
     KNOWN holds the stop points that break rule 5 or 6 today, each with the issue that owns
-    it. One that starts to hold fails here too, so that its entry is taken out with the fix."""
+    it. One that starts to hold fails here too, so that its entry is taken out with the fix.
+    (It held three stop points of `project record` until C126 was fixed, and is empty now.)
+
+    One allowance, since C126: a project review sent again after its save reached the history
+    is found already recorded and saves nothing, so state.json is brought up to date by the
+    next change that is saved, and rule 4 is checked after one."""
 
     PROJECT = "alg_proj_03"
     WHEN = "2026-12-21T10:05:00Z"
     # (command, the write that is refused): the issue that owns it.
-    KNOWN = {
-        # The review's feedback page is in the folder before its save: sent again, the review
-        # is filed under a second name, and the first page stays.
-        ("project record", "write projects/alg_proj_03/evaluation-2026-12-21.json"): "C126",
-        ("project record", "append history/2026-12/2026-12-21.jsonl"): "C126",
-        # The save is in the history when state.json fails, so the review is recorded; the
-        # refusal does not say so, and sent again it is counted as a second attempt.
-        ("project record", "write state.json"): "C126",
-    }
+    KNOWN = {}
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-stop-points-")
@@ -1233,6 +1230,10 @@ class EveryStopPoint(unittest.TestCase):
                 if code != 0:
                     again_code, again = self.run_etta(home, *args)
                     self.assertEqual(again_code, 0, "rule 3: %s" % (again,))
+                    if again.get("already_recorded"):
+                        # C126: the review was in the history, and sending it again saved nothing.
+                        self.assertEqual((name, where), ("project record", "write state.json"))
+                        self.assertEqual(self.run_etta(home, "next", "--clear", now="2026-12-21T10:06:30Z")[0], 0)
                 doctor = self.run_etta(home, "doctor", now="2026-12-21T10:07:00Z")[1]
                 self.assertIs(doctor["healthy"], True, "rule 4: %s" % (doctor,))
                 self.assertEqual(temporary_files(home), [])
