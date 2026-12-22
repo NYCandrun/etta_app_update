@@ -10,8 +10,11 @@ printed is carried out exactly as printed, and its reply goes back to the functi
 it.
 """
 
+import copy
 import datetime
+import functools
 import hashlib
+import itertools
 import json
 import os
 import random
@@ -20,6 +23,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths
 
@@ -27,9 +31,11 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import lessons, partkeys, store, syncids, syncpack, syncsave, syncstate, syncsteps  # noqa: E402
+from ettalib import lessons, partkeys, shape, store, synccmds, syncids, syncpack, syncsave  # noqa: E402
+from ettalib import syncstate, syncsteps  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
+import sync_driver  # noqa: E402
 import sync_retired  # noqa: E402
 from sync_fake_store import FakeStore, ReplyLost, SittingStopped, StoreRefused, version_of  # noqa: E402
 
@@ -82,6 +88,22 @@ class SaveTest(unittest.TestCase):
         self.link(self.home)
         self.rec = syncstate.read_link(self.home)["rec"]
         self.head_path = syncids.head_path(self.rec)
+        self.hold_plans_to_the_table()
+
+    def hold_plans_to_the_table(self):
+        """C360: every plan.json a test of this file makes the engine write is one the table of
+        its fields names (syncsave.PLAN): no field missing, none unnamed, none of the wrong kind."""
+        def checked(real):
+            def write(*args, **kwargs):
+                written = real(*args, **kwargs)
+                if written.get("kind") == syncsave.PLAN_KIND:
+                    self.assertIsNone(syncsave.plan_problem(written), written)
+                return written
+            return write
+        for name in ("write_plan", "mark_plan_refused"):
+            patcher = mock.patch.object(syncstate, name, checked(getattr(syncstate, name)))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     # --- folders -------------------------------------------------------------------------------
 
@@ -1140,6 +1162,654 @@ class Words(SaveTest):
                                  "calls_done": 0, "call_in_flight": 1, "awaiting": None,
                                  "keys": ["core", "log-2026-12-3"]})
         self.assertEqual(syncsave.head_step(self.home)["path"], self.head_path)
+
+
+# --- every state by every reply (C360) ----------------------------------------------------------------------
+
+# The three tables below stand, word for word, in the description at the top of syncsave.py
+# (test_the_module_shows_the_same_tables), which also says what each word means. A table is
+# read from the top: the first row whose cells all fit decides. "any" fits everything, and the
+# name of a group (REPLY_GROUPS, HEAD_GROUPS) fits each of its members. The tests below go
+# through every combination of the values of each column: one that no row fits fails, and so
+# does one for which syncsave does something other than its row says.
+
+REPLY_TABLE = """
+  the save in out/            first save  the reply                      what follows
+  no save                     any         any                            nothing
+  a plan that cannot be read  any         wrote, any                     nothing
+  a plan that cannot be read  any         refused, any                   nothing
+  a plan that cannot be read  any         lost, any                      nothing
+  a plan that cannot be read  any         check                          read_head, no plan
+  the only call               yes         wrote, the version expected    read_head, check
+  the only call               no          wrote, the version expected    confirmed
+  an earlier call             any         wrote, the version expected    write, the next call
+  the commit call             yes         wrote, the version expected    read_head, check
+  the commit call             no          wrote, the version expected    confirmed
+  a call in flight            any         wrote, another version         read_head, mismatch
+  a call in flight            any         wrote, another call named      read_head, mismatch
+  the only call               any         wrote, no call named           never
+  the only call               any         wrote, a confirmed call named  never
+  a call of several           any         wrote, no call named           usage error
+  a call of several           any         wrote, a confirmed call named  write, the same call
+  a call marked sent          any         refused, version_conflict      read_head, conflict
+  a call marked sent          any         refused, too_large             smaller
+  a call marked sent          any         refused, too_many_documents    smaller
+  a call marked sent          any         refused, rate                  wait
+  a call marked sent          any         refused, store_full            cannot, store_full
+  a call marked sent          any         refused, no_access             cannot, no_access
+  a call marked sent          any         refused, unknown               read_head, unknown
+  a call in flight            any         lost                           write, the same call
+  a call in flight            any         lost again                     read_head, lost
+  a call in flight            any         lost, no retry keys            read_head, lost
+  no call in flight           any         wrote, any                     read_head, mismatch
+  no call in flight           any         lost, any                      read_head, lost
+  a refused call              any         refused, any                   read_head, check
+  a save                      any         check                          read_head, as before
+"""
+
+HEAD_TABLE = """
+  the save in out/            why the head is read  first save  the head               tries    what follows
+  any                         any                   yes         gone                   any      never
+  a call marked sent          a refusal             any         any                    any      never
+  no save                     any                   any         any                    any      nothing
+  a plan that cannot be read  any                   any         unmoved                any      nothing
+  a plan that cannot be read  any                   any         any                    any      moved
+  any                         any                   any         names this plan        any      confirmed
+  any                         any                   any         names it in its chain  any      confirmed, behind
+  any                         any                   any         gone                   any      cannot, record_missing
+  any                         any                   any         another save           any      moved
+  any                         any                   any         unmoved                used up  cannot, refused
+  a refused call              conflict              any         unmoved                left     write, new slots
+  a later call                any                   any         unmoved                left     write, the same call
+  any                         any                   any         unmoved                left     write, a new plan
+"""
+
+AFTER_TABLE = """
+  the save recorded took  first save  what `sync next` prints      what `sync verify` then reads
+  one call                any         ready                        nothing: it is not asked for
+  several calls           any         ready, naming `sync verify`  the record's listing and the directory entry
+"""
+
+ANY = "any"
+YES, NO = "yes", "no"
+FIRST_SAVE = (YES, NO)
+
+# The save in out/: the first column of the first two tables.
+NO_SAVE, UNREADABLE = "no save", "a plan that cannot be read"
+ONLY_CALL, EARLIER_CALL, COMMIT_CALL = "the only call", "an earlier call", "the commit call"
+FIRST_CALL, LATER_CALL = "the first call", "a later call"
+REFUSED_CALL, ENDED = "a refused call", "a save that ended"
+REPLY_STATES = (NO_SAVE, UNREADABLE, ONLY_CALL, EARLIER_CALL, COMMIT_CALL, REFUSED_CALL, ENDED)
+HEAD_STATES = (NO_SAVE, UNREADABLE, FIRST_CALL, LATER_CALL, REFUSED_CALL, ENDED)
+
+# The reply: `--wrote` in each form it can be given, `--refused` for each kind of refusal
+# syncsteps knows, `--lost`, and no reply at all.
+WROTE_EXPECTED, WROTE_OTHER = "wrote, the version expected", "wrote, another version"
+WROTE_NO_CALL = "wrote, no call named"
+WROTE_CONFIRMED_CALL, WROTE_OTHER_CALL = "wrote, a confirmed call named", "wrote, another call named"
+WROTES = (WROTE_EXPECTED, WROTE_OTHER, WROTE_NO_CALL, WROTE_CONFIRMED_CALL, WROTE_OTHER_CALL)
+REFUSALS = tuple("refused, " + kind for kind in syncsteps.REFUSAL_KINDS)
+LOST, LOST_AGAIN, LOST_NO_KEYS = "lost", "lost again", "lost, no retry keys"
+LOSTS = (LOST, LOST_AGAIN, LOST_NO_KEYS)
+CHECK = "check"
+REPLIES = WROTES + REFUSALS + LOSTS + (CHECK,)
+
+# The first line of a store's error, for each kind of refusal.
+REFUSAL_LINES = {
+    syncsteps.VERSION_CONFLICT: "version_mismatch: expected 3",
+    syncsteps.TOO_LARGE: "payload too large (413)",
+    syncsteps.TOO_MANY_DOCUMENTS: "too many files in one call",
+    syncsteps.RATE: "rate_limited: slow down",
+    syncsteps.STORE_FULL: "quota_exceeded: storage full",
+    syncsteps.NO_ACCESS: "403 forbidden",
+    syncsteps.UNKNOWN: "the gremlins said no",
+}
+
+# What the head read shows, and whether a try is left on it.
+THIS_PLAN, IN_CHAIN, ANOTHER_SAVE = "names this plan", "names it in its chain", "another save"
+UNMOVED, GONE = "unmoved", "gone"
+HEADS = (THIS_PLAN, IN_CHAIN, ANOTHER_SAVE, UNMOVED, GONE)
+TRIES_LEFT, TRIES_USED_UP = "left", "used up"
+TRIES = (TRIES_LEFT, TRIES_USED_UP)
+REFUSAL_WHYS = (syncsave.WHY_CONFLICT, syncsave.WHY_UNKNOWN)
+
+REPLY_GROUPS = {
+    "a call in flight": (ONLY_CALL, EARLIER_CALL, COMMIT_CALL),
+    "a call of several": (EARLIER_CALL, COMMIT_CALL),
+    "a call marked sent": (ONLY_CALL, EARLIER_CALL, COMMIT_CALL, ENDED),
+    "no call in flight": (REFUSED_CALL, ENDED),
+    "a save": (ONLY_CALL, EARLIER_CALL, COMMIT_CALL, REFUSED_CALL, ENDED),
+    "wrote, any": WROTES, "refused, any": REFUSALS, "lost, any": LOSTS,
+}
+HEAD_GROUPS = {
+    "a call marked sent": (FIRST_CALL, LATER_CALL, ENDED),
+    "a refusal": REFUSAL_WHYS,
+}
+
+# What follows, where the words of a row stand for more than one answer.
+SMALLER, AS_BEFORE, NEVER, USAGE_ERROR = "smaller", "read_head, as before", "never", "usage error"
+NEW_PLAN, NEW_SLOTS = "write, a new plan", "write, new slots"
+SAME_CALL, NEXT_CALL = "write, the same call", "write, the next call"
+CANNOT_TOO_LARGE = "cannot, " + syncsave.CANNOT_TOO_LARGE
+
+# The ways a plan.json is one that cannot be read: the file damaged, and each way a JSON
+# object is not a plan as syncsave writes one (syncsave.plan_problem).
+NOT_JSON, FIELD_MISSING, FIELD_UNNAMED, WRONG_KIND = "not JSON", "a field missing", "a field no line names", \
+    "a wrong kind of value"
+UNREADABLE_WAYS = (NOT_JSON, FIELD_MISSING, FIELD_UNNAMED, WRONG_KIND)
+
+ONE_CALL, SEVERAL_CALLS = "one call", "several calls"
+
+
+def rows_of(table):
+    """The rows of a table as tuples of cells, its heading left out; cells stand two or more spaces apart."""
+    return [tuple(re.split(r"\s{2,}", line.strip())) for line in table.strip().splitlines()[1:]]
+
+
+def row_for(rows, key, groups):
+    """The first row of `rows` whose cells fit the values of `key`, or None when no row does."""
+    for row in rows:
+        if all(cell in (ANY, value) or value in groups.get(cell, ()) for cell, value in zip(row, key)):
+            return row
+    return None
+
+
+class EveryStateByEveryReply(SaveTest):
+    """C360: every state a save can be in, by every reply that can reach it, with what must
+    follow; the same for every head a read can show. The states were described one function
+    at a time, and a combination nobody had written down (a version reported for an earlier
+    call of a first save) was a fault. Here a combination with no row fails."""
+
+    def setUp(self):
+        SaveTest.setUp(self)
+        # Files of three more parts, so that a save split two documents a call still takes
+        # several calls.
+        self.more = ("charts/orbit.svg", "projects/alg_proj_01/notes.txt", "reading-list.txt")
+        for rel in self.more:
+            self.write(rel, "as first written")
+        self.kept = {YES: self.keep("never saved")}
+        phone = self.copy_device("phone")       # the head another device's first save would write
+        self.assertEqual(syncsave.plan(phone, now=at(3))["action"], syncsave.WRITE)
+        with open(syncstate.out_file(phone, syncsave.HEAD_FILE), "rb") as handle:
+            self.another_first_head = json.loads(handle.read().decode("utf-8"))
+        self.save()
+        self.saved_once = dict((path, found["data"]) for path, found in self.store.documents().items())
+        self.note(when=at(30))
+        for rel in self.more:
+            self.write(rel, "and written again, longer")
+        self.kept[NO] = self.keep("saved once")
+        self.states = {}
+        self.used = set()
+
+    # --- the folder, brought to a state ---------------------------------------------------------
+
+    def keep(self, name):
+        """A copy of the folder as it stands, to put back later (put_back)."""
+        copy = os.path.join(self.tmp, name)
+        shutil.copytree(self.home, copy)
+        return copy
+
+    def put_back(self, copy):
+        shutil.rmtree(self.home)
+        shutil.copytree(copy, self.home)
+
+    def brought_to(self, key, bring):
+        """The folder in the state `bring` leaves it in: made once for `key` and kept, then put
+        back from that copy, so that every reply meets the state untouched. Returns what
+        `bring` returned."""
+        if key not in self.states:
+            self.states[key] = (bring(), self.keep("state %d" % len(self.states)))
+        else:
+            self.put_back(self.states[key][1])
+        return self.states[key][0]
+
+    def planned(self, first, documents=None):
+        """The folder with the save of this sitting just planned: a record's first save or a
+        later one, split `documents` a call when given. Returns plan.json."""
+        self.put_back(self.kept[first])
+        if documents is not None:
+            syncstate.set_call_limit(self.home, {"documents": documents})
+        answer = syncsave.plan(self.home, now=at(31))
+        self.assertEqual(answer["action"], syncsave.WRITE, answer)
+        return self.plan_json()
+
+    def flight(self):
+        """(plan.json, the number of its call marked sent or None)."""
+        record = self.plan_json()
+        sent = [number for number, call in enumerate(record["calls"]) if call["status"] == syncsave.CALL_SENT]
+        return record, (sent[0] if sent else None)
+
+    @staticmethod
+    def mark(record, number):
+        """What the step of call `number` named after --call: nothing in a save of one call."""
+        return syncsave.call_mark(record["calls"][number]) if len(record["calls"]) > 1 else None
+
+    def confirm_up_to(self, target):
+        """Report each call as written, the way its step asked, until call `target` is in flight."""
+        record, number = self.flight()
+        while number < target:
+            answer = syncsave.confirm(self.home, record["calls"][number]["confirm_version"],
+                                      call=self.mark(record, number))
+            self.assertEqual(answer["action"], syncsave.WRITE, answer)
+            record, number = self.flight()
+        return record
+
+    def spoil(self, how):
+        """Make plan.json one that cannot be read, in one of UNREADABLE_WAYS."""
+        record = self.plan_json()
+        if how == FIELD_MISSING:
+            del record["attempts"]
+        elif how == FIELD_UNNAMED:
+            record["note"] = "added by hand"
+        elif how == WRONG_KIND:
+            record["calls"][0]["lost"] = "once"
+        with open(syncstate.plan_file(self.home), "w", encoding="utf-8") as handle:
+            handle.write("{not json" if how == NOT_JSON else json.dumps(record))
+
+    def state_now(self, states):
+        """The state of the save in out/, in the words of the tables' first column (those of
+        `states`, which name a call in flight by the table they belong to)."""
+        if not os.path.lexists(syncstate.plan_file(self.home)):
+            return NO_SAVE
+        try:
+            record, number = self.flight()
+        except (ValueError, KeyError, TypeError):
+            return UNREADABLE
+        if syncsave.plan_problem(record) is not None:
+            return UNREADABLE
+        if number is None:
+            self.assertIn(syncsave.CALL_REFUSED, [call["status"] for call in record["calls"]])
+            return REFUSED_CALL
+        if record["outcome"] == syncstate.OUTCOME_REFUSED:
+            return ENDED
+        if states is HEAD_STATES:
+            return FIRST_CALL if number == 0 else LATER_CALL
+        if len(record["calls"]) == 1:
+            return ONLY_CALL
+        return COMMIT_CALL if record["calls"][number]["commit"] else EARLIER_CALL
+
+    def head(self, which, first):
+        """(the head's data, its version) as a read of the store gives them, for one of HEADS;
+        None when there can be no such head. Call it while plan.json can be read."""
+        record = self.plan_json()
+        with open(record["head_file"], "rb") as handle:
+            own = json.loads(handle.read().decode("utf-8"))
+        if which == THIS_PLAN:
+            return own, record["head_version"]
+        if which == IN_CHAIN:
+            mine = syncpack.read_head(own)
+            newer = syncpack.plan_save(mine, record["head_version"], {}, self.rec, mine["learner"], "pnewerplan0",
+                                       "dphone0000", "2026-12-21T11:00:00Z", mine["seq"] + 1, "b" * 64)
+            return newer["head"], record["head_version"] + 1
+        base = syncstate.read_base(self.home)
+        self.assertEqual(base is None, first == YES)
+        if which == ANOTHER_SAVE:
+            if base is None:
+                return self.another_first_head, 1
+            other = syncpack.plan_save(base["head"], base["version"], {}, self.rec, base["head"]["learner"],
+                                       "potherplan0", "dphone0000", "2026-12-21T11:00:00Z", base["head"]["seq"] + 1,
+                                       "b" * 64)
+            return other["head"], base["version"] + 1
+        if which == UNMOVED:
+            return (None, None) if base is None else (base["head"], base["version"])
+        # GONE: the head the folder is based on is no longer there. A first save is based on no
+        # head, so for it a read that finds none is the unmoved head, and nothing can be gone.
+        return None if base is None else (None, None)
+
+    def what_follows(self, before, answer):
+        """An answer of syncsave in the words of the tables' last column. `before` is plan.json
+        as the reply found it (None when it could not be read)."""
+        action = answer["action"]
+        if action == syncsave.WRITE:
+            after = self.plan_json()
+            if before is None or after["plan"] != before["plan"]:
+                with_new_slots = before is not None and after["fresh_slot_replans"] > before["fresh_slot_replans"]
+                return NEW_SLOTS if with_new_slots else NEW_PLAN
+            sent = [number for number, call in enumerate(before["calls"]) if call["status"] == syncsave.CALL_SENT]
+            return NEXT_CALL if sent and answer["call"] - 1 > sent[0] else SAME_CALL
+        if action == syncsave.READ_HEAD:
+            if answer["plan"] is None:
+                return "read_head, no plan"
+            self.assertEqual(self.plan_json()["awaiting"], {"why": answer["why"]}, "plan.json keeps why")
+            return "read_head, " + answer["why"]
+        if action == syncsave.CANNOT:
+            return "cannot, " + answer["kind"]
+        if action == syncsave.CONFIRMED:
+            self.assertEqual(answer["calls"], len(before["calls"]), "the answer says how many calls the save took")
+            return "confirmed, behind" if answer["behind"] else "confirmed"
+        return action
+
+    def row(self, rows, key, groups):
+        """What follows `key` by the table, which must have a row for it."""
+        found = row_for(rows, key, groups)
+        self.assertIsNotNone(found, "the table has no row for %s" % (key,))
+        self.used.add(found)
+        return found[-1]
+
+    # --- a reply to a write step -----------------------------------------------------------------
+
+    def bring_for_reply(self, state, first, documents, how):
+        """Bring the folder to one of REPLY_STATES. `how` is the way a plan cannot be read
+        (UNREADABLE_WAYS), or the kind of refusal that left a refused call."""
+        if state == ONLY_CALL:
+            self.planned(first)
+            return
+        record = self.planned(first, documents)
+        self.assertGreater(len(record["calls"]), 2)
+        if state == NO_SAVE:
+            syncstate.clear_out(self.home)
+        elif state == UNREADABLE:
+            self.spoil(how)
+        else:
+            self.confirm_up_to(len(record["calls"]) - 1 if state == COMMIT_CALL else 1)
+        if state == REFUSED_CALL:
+            self.assertIn(syncsave.refused(self.home, REFUSAL_LINES[how])["action"],
+                          (syncsave.WAIT, syncsave.READ_HEAD))
+        elif state == ENDED:
+            moved = syncsave.settle(self.home, *self.head(ANOTHER_SAVE, first))
+            self.assertEqual(moved["action"], syncsave.MOVED)
+
+    def give(self, reply, detail):
+        """Give `reply` to the save in out/, as `sync next` passes it on. Returns (plan.json as
+        the reply found it, or None; what followed), or None when the state has no such
+        reply: a step that named no call, no confirmed call to name, no call not sent yet."""
+        try:
+            record, number = self.flight()
+            if number is None:
+                number = [call["status"] for call in record["calls"]].index(syncsave.CALL_REFUSED)
+            version, mark = record["calls"][number]["confirm_version"], self.mark(record, number)
+            marks = dict((status, [self.mark(record, index) for index, call in enumerate(record["calls"])
+                                   if call["status"] == status and mark is not None])
+                         for status in (syncsave.CALL_DONE, syncsave.CALL_WAITING))
+        except (OSError, ValueError, KeyError, TypeError):
+            # No plan that can be read: the tutor can still report anything at all.
+            record, version, mark, marks = None, 1, "aaaaaaaa", {syncsave.CALL_DONE: ["bbbbbbbb"]}
+        if self.state_now(REPLY_STATES) == UNREADABLE:
+            record = None
+        wrote = functools.partial(syncsave.confirm, self.home, now=at(32))
+        if reply == WROTE_EXPECTED:
+            give = functools.partial(wrote, version, call=mark)
+        elif reply == WROTE_OTHER:
+            give = functools.partial(wrote, {"one more": version + 1, "no number": "", "true": True}[detail], call=mark)
+        elif reply == WROTE_NO_CALL:
+            if mark is None:
+                return None
+            give = functools.partial(wrote, version)
+        elif reply == WROTE_CONFIRMED_CALL:
+            if not marks[syncsave.CALL_DONE]:
+                return None
+            give = functools.partial(wrote, version, call=marks[syncsave.CALL_DONE][0])
+        elif reply == WROTE_OTHER_CALL:
+            if detail == "a call not sent yet" and not marks.get(syncsave.CALL_WAITING):
+                return None
+            named = marks[syncsave.CALL_WAITING][-1] if detail == "a call not sent yet" else "zzzzzzzz"
+            give = functools.partial(wrote, version, call=named)
+        elif reply in REFUSALS:
+            line = REFUSAL_LINES[reply[len("refused, "):]]
+            self.assertEqual("refused, " + syncsteps.classify_refusal(line), reply)
+            give = functools.partial(syncsave.refused, self.home, line, now=at(32))
+        elif reply == LOST_NO_KEYS:
+            give = functools.partial(syncsave.lost, self.home, retry_keys=False)
+        elif reply in LOSTS:
+            if reply == LOST_AGAIN:
+                syncsave.lost(self.home)
+            give = functools.partial(syncsave.lost, self.home)
+        else:
+            if detail == "after a wrong version" and record is not None:
+                self.assertEqual(wrote("", call=mark)["action"], syncsave.READ_HEAD)
+            give = functools.partial(syncsave.check, self.home)
+        before = None if record is None else self.plan_json()
+        try:
+            return before, self.what_follows(before, give())
+        except EttaError as error:
+            self.assertEqual(error.code, "E_USAGE")
+            self.assertEqual(self.plan_json(), before, "a wrong command line changes nothing")
+            return before, USAGE_ERROR
+
+    DETAILS = {WROTE_OTHER: ("one more", "no number", "true"),
+               WROTE_OTHER_CALL: ("a call not sent yet", "no call of the plan"),
+               CHECK: ("at once", "after a wrong version")}
+
+    def test_every_reply_in_every_state_is_followed_as_the_table_says(self):
+        rows, seen = rows_of(REPLY_TABLE), set()
+        for state, first, reply in itertools.product(REPLY_STATES, FIRST_SAVE, REPLIES):
+            follows = self.row(rows, (state, first, reply), REPLY_GROUPS)
+            hows = (None,)
+            if state == UNREADABLE:
+                hows = UNREADABLE_WAYS
+            elif state == REFUSED_CALL:
+                # The kind of refusal that left the call refused matters only to what a later
+                # check finds kept as the reason.
+                hows = (syncsteps.RATE, syncsteps.VERSION_CONFLICT, syncsteps.UNKNOWN) if reply == CHECK \
+                    else (syncsteps.RATE,)
+            given = 0
+            for documents, how, detail in itertools.product((1, 2) if follows == SMALLER else (1,), hows,
+                                                            self.DETAILS.get(reply, (None,))):
+                self.brought_to((state, first, documents, how),
+                                lambda: self.bring_for_reply(state, first, documents, how))
+                self.assertEqual(self.state_now(REPLY_STATES), state)
+                got = self.give(reply, detail)
+                if got is None:
+                    continue
+                given += 1
+                before, followed = got
+                expected = follows
+                if follows == SMALLER:
+                    # A call of several documents is planned again in smaller calls; one that
+                    # already held a single document has nothing smaller to try.
+                    sent = [call for call in before["calls"] if call["status"] == syncsave.CALL_SENT][0]
+                    expected = NEW_PLAN if len(sent["documents"]) > 1 else CANNOT_TOO_LARGE
+                    seen.add(expected)
+                elif follows == AS_BEFORE:
+                    expected = "read_head, " + ((before["awaiting"] or {}).get("why") or syncsave.WHY_CHECK)
+                    seen.add(expected)
+                self.assertEqual(followed, expected, (state, first, reply, documents, how, detail))
+            self.assertEqual(given == 0, follows == NEVER, (state, first, reply))
+        self.assertEqual(self.used, set(rows), "a row of the table is never reached")
+        self.assertEqual(seen, set([NEW_PLAN, CANNOT_TOO_LARGE] + ["read_head, " + why for why in (
+            syncsave.WHY_CHECK, syncsave.WHY_MISMATCH, syncsave.WHY_CONFLICT, syncsave.WHY_UNKNOWN)]))
+
+    # --- the head decides ---------------------------------------------------------------------------
+
+    def read_the_head_for(self, state, why, first):
+        """From a save with a call in flight: bring it to one of HEAD_STATES, then give the
+        reply after which the head is read for `why`. False when that state never has its
+        head read for that reason."""
+        record, number = self.flight()
+        if state == LATER_CALL and number == 0:
+            record, number = self.confirm_up_to(1), 1
+        if state == ENDED:
+            self.assertEqual(syncsave.check(self.home)["action"], syncsave.READ_HEAD)
+            self.assertEqual(syncsave.settle(self.home, *self.head(ANOTHER_SAVE, first))["action"], syncsave.MOVED)
+        elif state == REFUSED_CALL and why not in REFUSAL_WHYS:
+            self.assertEqual(syncsave.refused(self.home, REFUSAL_LINES[syncsteps.RATE])["action"], syncsave.WAIT)
+        if why == syncsave.WHY_CHECK:
+            answer = syncsave.check(self.home)
+        elif why == syncsave.WHY_LOST:
+            answer = syncsave.lost(self.home, retry_keys=False)
+        elif why == syncsave.WHY_MISMATCH:
+            answer = syncsave.confirm(self.home, "", call=self.mark(record, number))
+        else:
+            kind = syncsteps.VERSION_CONFLICT if why == syncsave.WHY_CONFLICT else syncsteps.UNKNOWN
+            answer = syncsave.refused(self.home, REFUSAL_LINES[kind])
+        self.assertEqual((answer["action"], answer["why"]), (syncsave.READ_HEAD, why))
+        return self.state_now(HEAD_STATES) == state
+
+    def bring_for_head(self, state, why, first, tries):
+        """Bring the folder to where a read of the head is awaited: the save in one of
+        HEAD_STATES, the head read for `why`, and with TRIES_USED_UP the same read already
+        answered by an unmoved head as often as leaves no try. Returns False when the state
+        never has its head read for that reason."""
+        self.planned(first, 1)
+        if state in (NO_SAVE, UNREADABLE):
+            return True
+        rounds = 0
+        if tries == TRIES_USED_UP:
+            rounds = 1 if why in REFUSAL_WHYS else syncsave.SAVE_ATTEMPTS - 1
+        for number in range(rounds):
+            if not self.read_the_head_for(state, why, first):
+                return False
+            again = syncsave.settle(self.home, *self.head(UNMOVED, first), now=at(32 + number))
+            self.assertEqual(again["action"], syncsave.WRITE, "a try was left")
+        return self.read_the_head_for(state, why, first)
+
+    def test_every_head_read_in_every_state_decides_as_the_table_says(self):
+        rows, decided = rows_of(HEAD_TABLE), {}
+        for state, why, first, head, tries in itertools.product(HEAD_STATES, syncsave.WHYS, FIRST_SAVE, HEADS, TRIES):
+            key = (state, why, first, head, tries)
+            follows = self.row(rows, key, HEAD_GROUPS)
+            # Where there is no plan to read, there is no reason and no count of tries either:
+            # one settling stands for every reason and both counts.
+            once = (state, first, head) if state in (NO_SAVE, UNREADABLE) else key
+            if once not in decided:
+                decided[once] = self.decide(*key)
+            self.assertEqual(decided[once], follows, key)
+        self.assertEqual(self.used, set(rows), "a row of the table is never reached")
+
+    def decide(self, state, why, first, head, tries):
+        """What settle() does with `head` in this state, in the words of the table; NEVER when
+        the state never has its head read for that reason, or there can be no such head."""
+        if not self.brought_to((state, why, first, tries), lambda: self.bring_for_head(state, why, first, tries)):
+            return NEVER
+        found = self.head(head, first)
+        if found is None:
+            return NEVER
+        before = self.plan_json()
+        if state == NO_SAVE:
+            syncstate.clear_out(self.home)
+        elif state == UNREADABLE:
+            self.spoil(NOT_JSON if first == YES else FIELD_UNNAMED)
+        self.assertEqual(self.state_now(HEAD_STATES), state)
+        answer = syncsave.settle(self.home, found[0], found[1], now=at(40))
+        return self.what_follows(None if state in (NO_SAVE, UNREADABLE) else before, answer)
+
+    # --- once the save is recorded ---------------------------------------------------------------------
+
+    def verify(self, fake, now):
+        """`sync verify` followed through its reads, as a tutor makes them: (the first step that
+        is not a read, the paths of the documents it read one by one)."""
+        step, gets = synccmds.verify(self.home, surface=syncsteps.SURFACE_CODE, now=now), []
+        while step["step"] == syncsteps.STEP_READ:
+            answer = fake.default.call(step["code_tool"], copy.deepcopy(step["code_args"]))
+            saved, cursor = answer.get("file"), answer.get("nextCursor") or None
+            if step["op"] == "get":
+                gets.append(step["code_args"]["path"])
+                saved, cursor = (saved if answer.get("exists") else None), None
+            step = synccmds.verify(self.home, saved=saved or "none", cursor=cursor, surface=syncsteps.SURFACE_CODE,
+                                   now=now)
+        return step, gets
+
+    def recorded(self, calls, first, tutor=sync_driver.Tutor):
+        """The save of this sitting carried out through `sync next` by a tutor, in one call or
+        in several, against a store of its own: a page that holds no record yet, or the record
+        as the folder's one save left it. Returns (the store, the last step printed)."""
+        fake = FakeStore()
+        self.addCleanup(fake.close)
+        if first == NO:
+            fake.put_documents(self.saved_once)
+        self.put_back(self.kept[first])
+        if calls == SEVERAL_CALLS:
+            syncstate.set_call_limit(self.home, {"documents": 1})
+        tutor = tutor(fake, fake.default, home=self.home, now=at(31))
+        last = tutor.next()
+        self.assertEqual(last["step"], syncsteps.STEP_READY, tutor.steps[-3:])
+        writes = [step for step in tutor.steps if step["step"] == syncsteps.STEP_WRITE]
+        self.assertEqual(len(writes) > 1, calls == SEVERAL_CALLS)
+        self.assertEqual(["--call" in step["then"] for step in writes], [calls == SEVERAL_CALLS] * len(writes),
+                         "each step of a save of several calls names its call, and no other step does")
+        self.assertEqual(tutor.said, [])
+        return fake, last
+
+    def test_what_follows_a_recorded_save_is_what_the_table_says(self):
+        rows = rows_of(AFTER_TABLE)
+        entry = syncids.entry_path(self.rec)
+        for calls, first in itertools.product((ONE_CALL, SEVERAL_CALLS), FIRST_SAVE):
+            found = row_for(rows, (calls, first), {})
+            self.assertIsNotNone(found, (calls, first))
+            self.used.add(found)
+            fake, last = self.recorded(calls, first)
+            printed, reads = "ready", "nothing: it is not asked for"
+            if "next" in last:
+                self.assertEqual(last["next"], "sync verify")
+                printed = "ready, naming `sync verify`"
+                checked, gets = self.verify(fake, at(33))
+                self.assertEqual(gets, [entry])
+                self.assertEqual(checked["step"], syncsteps.STEP_READY)
+                self.assertEqual(checked["say"], "Every part of your shared record passed its check.")
+                self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+                reads = "the record's listing and the directory entry"
+            self.assertEqual((printed, reads), found[2:], (calls, first))
+        self.assertEqual(self.used, set(rows))
+
+    def test_the_write_of_a_missing_directory_entry_is_no_save_and_every_reply_to_it_is_a_new_check(self):
+        # The entry is written in a call of its own, the first, by a first save of several
+        # calls. Here that call is reported and never made, which no report and no head can show.
+        class Forgetful(sync_driver.Tutor):
+            def _write(self, step):
+                if [item["path"] for item in step["code_args"]["files"]] == [entry]:
+                    return self.call(sync_driver.parse_command(step["then"], lambda words: "1"))
+                return sync_driver.Tutor._write(self, step)
+
+        entry = syncids.entry_path(self.rec)
+        fake, last = self.recorded(SEVERAL_CALLS, YES, tutor=Forgetful)
+        self.assertEqual(last["next"], "sync verify")
+        self.assertIsNone(fake.document(entry))
+        step, gets = self.verify(fake, at(33))
+        self.assertEqual(gets, [entry])
+        self.assertEqual(step["step"], syncsteps.STEP_WRITE)
+        self.assertEqual([item["path"] for item in step["code_args"]["files"]], [entry])
+        self.assertEqual((step["then"], step["if_refused"], step["if_no_reply"]), ("sync verify",) * 3)
+        self.assertIsNone(syncsave.pending(self.home), "it is not a save: no plan.json waits for its reply")
+        fake.default.call(step["code_tool"], copy.deepcopy(step["code_args"]))
+        checked, gets = self.verify(fake, at(34))
+        self.assertEqual(gets, [entry], "the write is not taken on trust: the entry is read again")
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+
+    # --- the tables and the fields, as the module declares them -------------------------------------
+
+    def test_the_module_shows_the_same_tables(self):
+        shown = [line.strip() for line in syncsave.__doc__.splitlines()]
+        for table in (REPLY_TABLE, HEAD_TABLE, AFTER_TABLE):
+            lines = [line.strip() for line in table.strip().splitlines()]
+            self.assertIn(lines[0], shown, "the module's description lacks a table")
+            start = shown.index(lines[0])
+            self.assertEqual(shown[start:start + len(lines)], lines)
+            self.assertEqual(shown[start + len(lines)], "", "the module's table has a row more than this one")
+
+    def test_the_tables_cover_every_kind_the_engine_knows(self):
+        self.assertEqual(sorted(REFUSAL_LINES), sorted(syncsteps.REFUSAL_KINDS))
+        self.assertEqual(set(syncsave.WHYS), set([syncsave.WHY_CHECK, syncsave.WHY_LOST, syncsave.WHY_MISMATCH])
+                         | set(REFUSAL_WHYS))
+        self.assertEqual(set(syncsave.CALL_STATES), set([syncsave.CALL_WAITING, syncsave.CALL_SENT,
+                                                         syncsave.CALL_DONE, syncsave.CALL_REFUSED]))
+
+    def test_a_plan_just_made_has_every_field_the_table_marks_and_no_other(self):
+        for first in FIRST_SAVE:
+            record = self.planned(first, 1)
+            self.assertIsNone(syncsave.plan_problem(record))
+            made = [field.name for field in syncsave.PLAN if syncsave.MADE in field.marks]
+            self.assertEqual(sorted(record), sorted(made))
+            for call in record["calls"]:
+                self.assertEqual(sorted(call), sorted(field.name for field in syncsave.PLAN_CALL))
+        self.assertEqual(shape.undeclared(record, syncsave.PLAN), [])
+        self.assertEqual(shape.lacking(record, syncsave.PLAN, syncsave.MADE), [])
+
+    def test_a_plan_with_a_field_missing_unnamed_or_of_the_wrong_kind_is_not_taken_up(self):
+        for how, word in ((FIELD_MISSING, "attempts"), (FIELD_UNNAMED, "note"), (WRONG_KIND, "lost")):
+            self.planned(NO)
+            self.spoil(how)
+            self.assertIn(word, syncsave.plan_problem(self.plan_json()), how)
+            self.assertIsNone(syncsave.pending(self.home), how)
+            self.assertEqual(syncstate.plan_outcome(self.home), syncstate.OUTCOME_UNKNOWN,
+                             "the save's outcome is still unknown, so nothing new is planned over it")
+            self.assertEqual(syncsave.plan(self.home, now=at(33))["then"], "sync next --check")
+        for change in (lambda record: record.update(kind="another"), lambda record: record.update(calls=[]),
+                       lambda record: record["calls"][0].update(status="flying"),
+                       lambda record: record["calls"][0].update(documents=[]),
+                       lambda record: record.update(awaiting={"why": "a hunch"})):
+            record = self.planned(NO)
+            change(record)
+            self.assertIsNotNone(syncsave.plan_problem(record))
 
 
 if __name__ == "__main__":

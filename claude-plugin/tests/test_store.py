@@ -694,6 +694,22 @@ class DeclaredShape(StoreCase):
             names = [field.name for field in table]
             self.assertEqual(len(names), len(set(names)), names)
 
+    def test_the_fields_a_mark_asks_for_and_a_value_lacks_are_named(self):
+        # C360: for the tables of files whose marked fields are always written.
+        inner = (shape.Field("why", shape.TEXT, "always"), shape.Field("note", shape.TEXT))
+        table = (shape.Field("plan", shape.TEXT, "always"), shape.Field("later", shape.TEXT),
+                 shape.Field("awaiting", inner, "always"), shape.Field("calls", shape.Many(inner), "always"),
+                 shape.Field("keyed", shape.Keyed(inner)))
+        whole = {"plan": "p1", "awaiting": None, "calls": [{"why": "a"}], "keyed": {"x": {"why": "b"}}}
+        self.assertEqual(shape.lacking(whole, table, "always"), [])
+        self.assertEqual(shape.lacking({"awaiting": {}, "calls": [{"why": "a"}, {}], "keyed": {"x": {"note": "n"}}},
+                                       table, "always"),
+                         ["plan", "awaiting.why", "calls[1].why", "keyed.x.why"])
+        self.assertEqual(shape.lacking(whole, table, "another mark"), [])
+        # A value of the wrong kind has no fields to look for: problems() is the one that says so.
+        self.assertEqual(shape.lacking({"plan": "p1", "awaiting": 3, "calls": "none"}, table, "always"), [])
+        self.assertEqual(shape.lacking("not a table", table, "always"), [])
+
     def test_a_wrong_kind_of_value_is_refused_before_anything_is_written(self):
         # As reproduced: these three were saved, checksummed and called healthy.
         self.init()
