@@ -89,6 +89,8 @@ ORDINARY_AMERICAN = (
     "Goethe's Theory of Colours appeared in 1810, a century after Newton's Opticks.",
     "Andrew Marvell wrote 400 lines in 8 days and William Jewell 300. How many per day each?",
     "Zed has 12 marbles and gives 5 to Ana. How many are left?",
+    # C329: the name was refused, since "defence" counted in any letter case.
+    "The Ministry of Defence ordered 12 radar sets at $40,000 each. What did they cost in all?",
     # marks, levels and tests that are not about grading
     "Which part marks the boundary of the region x > 2?",
     "A flag at the top marks the summit, 300 m above the base. What is the climb in km?",
@@ -143,6 +145,8 @@ HOUSE_STYLE_ONLY = (
     "The force points upwards and the acceleration points downwards.",
     "From then onwards the speed is constant; the spiral winds inwards, then outwards.",
     "The two forwards scored 12 and 15 points. What is their mean?",
+    # C329: the noun is spelled this way in American physics too, so a quiz keeps it.
+    "Newton's law of gravitation is the analogue of Coulomb's law. Which constant plays the part of k?",
 )
 # British wording that a quiz is still refused for, with a form the reply must offer.
 BRITISH_IN_A_QUIZ = (
@@ -198,6 +202,7 @@ class TheCheckerTest(unittest.TestCase):
                                     ("Sulphur burns with a blue flame.", "Sulfur"),
                                     ("Labour costs rise by 4% a year.", "Labor"),
                                     ("Programmes of study differ.", "Programs"),
+                                    ("Defence spending rose by 3%. What is it now?", "Defense"),   # C329
                                     ("**Theatre seats** are arranged in rows.", "Theater")):
             with self.subTest(text=text):
                 self.assertEqual([better for _n, _found, better in american.problems_in(text, False)],
@@ -320,6 +325,9 @@ class TheCheckerTest(unittest.TestCase):
                 ("tyres", "tires"), ("cheque", "check"), ("cheques", "checks"), ("chequered", "checkered"),
                 ("plough", "plow"), ("storey", "story"), ("storeys", "stories"), ("enquiry", "inquiry"),
                 ("encyclopaedia", "encyclopedia"), ("paediatric", "pediatric"),
+                # C329: the advice was "vaporise", itself British.
+                ("vapour", "vapor"), ("vapourise", "vaporize"), ("vapourised", "vaporized"),
+                ("vapourisation", "vaporization"),
                 ("E_BAD_JUDGEMENT", "E_BAD_JUDGMENT"), ("bg_colour", "bg_color")):
             with self.subTest(word=word):
                 found = american.problems_in("Here is %s in a sentence." % word)
