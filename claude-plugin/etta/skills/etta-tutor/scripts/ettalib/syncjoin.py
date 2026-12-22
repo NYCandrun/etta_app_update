@@ -15,8 +15,8 @@ compare(home) says which of the six cases of section 1.4 applies, and writes not
                        the other record lacks
   folder-ahead         the other way round
   both-have-work       each has work the other lacks, after the newest line they share
-  no-shared-history    the two histories share no line at all (a folder rebuilt from an
-                       older JSON export, for example)
+  no-shared-history    the two histories share no line at all (a folder whose early
+                       history was lost, for example)
 
 The comparison finds the common point (the newest sequence number at which both histories
 hold the identical event line, replayaside.find_common_point: from the head's chain first
