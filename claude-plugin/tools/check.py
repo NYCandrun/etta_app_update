@@ -45,6 +45,7 @@ SLOW = (
     "test_american_english",
     "test_audit_grading",
     "test_audit_review",
+    "test_behavior_lock",
     "test_cli",
     "test_cli_sync",
     "test_e2e_journey",

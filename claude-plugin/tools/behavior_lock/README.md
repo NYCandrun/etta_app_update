@@ -92,16 +92,20 @@ When a difference is wanted (the audit's fixes, for example), the tool still hel
 difference it shows must be exactly the intended one and nothing else. Record the engine
 with the fix as the new "before", and clean up from there.
 
-What the lock cannot see: anything no scenario plays. The coverage table below says what is
-played. Behavior under two commands running at the same moment, behavior on another
-operating system, and the speed of the engine are not covered.
+What the lock cannot see: anything no scenario plays. The `coverage` command (see
+"Coverage" below) prints a table of what a recording plays. A change to a rule is seen
+only when a scenario that is played uses that rule, so a recording made with `--only`
+proves little: use the whole set for a real comparison. Behavior under two commands
+running at the same moment, behavior on another operating system, and the speed of the
+engine are not covered.
 
 ## What keeps two recordings of the same engine identical
 
 The same engine gives the same recording on every run, in any temporary folder, with any
 hash seed, any number of jobs, at any wall-clock time and in any time zone of the machine.
-This was checked on the whole set (see the end of this file). Three kinds of things make
-it so, and every recording lists them in its header.
+This was checked on the whole set, though only after the tool was added (see the end of
+this file for what was checked and when). Three kinds of things make it so, and every
+recording lists them in its header.
 
 ### Pinned (fixed from outside, so the real value is recorded)
 
@@ -225,4 +229,10 @@ Run `python3 behavior_lock.py coverage <recording> --engine <folder that holds e
 
 ## The check of the tool itself
 
-The tool was not finished being tested against itself when it was added to the repository: the planned step of planting small behavior changes in copies of the engine and confirming that each one is caught was not run. Ten of its scenarios were recorded twice on an unchanged engine and compared as identical. Treat a match as strong evidence beside the test suite, not as proof on its own.
+What has been checked, and what has not:
+
+- **Two recordings of the same engine are identical: checked on the whole set.** When the tool was added to the repository, only ten of its scenarios had been recorded twice and compared. During the audit of version 1.14 the whole set was recorded twice on the unchanged engine, the second time with another hash salt and in another temporary folder, and the two compared as `identical: 56 scenarios, 7808 commands` (`docs/audit-1.14`, issue C318). A whole recording took about a quarter of an hour at `--jobs 4` on a machine that was doing other work.
+- **A changed engine is caught: checked only in a few small trials.** The planned step, a dozen copies of the engine each with one small behavior change, recorded on the whole set, with a table of which changes were caught, was not run. The audit made a few trials on a handful of scenarios. A changed quiz XP was caught by the two "first lesson" scenarios. A changed `EASE_DOWN` was not caught by those two, and in another trial was caught by one of three short scenarios. A changed `EASE_UP` was not caught by nine short scenarios, none of which records an "easy" quiz, and was caught at once by "amend: too late", one of the scenarios in the whole set that do. So the tool sees a change exactly when a scenario that is played uses the changed rule.
+- **The tool still runs: checked by a test.** `tests/test_behavior_lock.py` records the two "first lesson" scenarios twice (once from a copy of the skill, with another hash salt) and expects `identical`, then changes one number in the copy and expects a difference. It is part of the test suite, so the tool cannot quietly stop working after a change to the engine. It says nothing about the other scenarios.
+
+Treat a match on the whole set as strong evidence beside the test suite, not as proof on its own.

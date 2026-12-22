@@ -268,11 +268,11 @@ The tests are in `tests/` and use `unittest`; run one file from that folder with
 | Export and import | `test_export_zip.py`, `test_surfaces_transfer.py`, `test_audit_transfer.py`, `test_sync_partkeys.py` |
 | The shared record | `test_sync_state.py`, `test_sync_steps.py`, `test_sync_pack.py`, `test_sync_save.py`, `test_sync_load.py`, `test_sync_join.py`, `test_sync_aside.py`, `test_sync_replay.py`, `test_sync_flow.py`, `test_sync_moves.py`, `test_cli_sync.py`, `test_audit_sync.py`, `test_review_syncsave.py`, `test_review_unlink.py`, `test_sync_fake_store.py` |
 | Whole learners, start to finish | `test_e2e_journey.py`, `test_e2e_scenarios.py`, `test_audit_integration.py` |
-| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`), `test_tools.py` (`tools/check.py` and `tools/release.py`) |
+| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`), `test_tools.py` (`tools/check.py` and `tools/release.py`), `test_behavior_lock.py` (`tools/behavior_lock`, on two short scenarios) |
 
 Files that hold no tests of their own: `_paths.py` (where the skill is found), the `*_support.py` files (shared fixtures), and `sync_fake_store.py` with `sync_driver.py` (a stand-in for the page's database, and a tutor that plays the steps `sync next` prints against it).
 
-For a change that should alter nothing a tutor or a learner can observe, `tools/behavior_lock` plays a fixed set of scenarios through the command line and records every reply and every file after every command; record the engine before and after the change and compare the two recordings (`tools/behavior_lock/README.md`).
+For a change that should alter nothing a tutor or a learner can observe, `tools/behavior_lock` plays a fixed set of scenarios through the command line and records every reply and every file after every command; record the engine before and after the change and compare the two recordings (`tools/behavior_lock/README.md`). "Before" is recorded when it is needed, from the engine as it was before the change (for a change since the last release, the engine of the last published version); no recording is kept in the repository, since one is about 75 MB. The tool is not part of the automatic check, which only tries it on its two shortest scenarios (`tests/test_behavior_lock.py`).
 
 ## 7. Known limits a reviewer will otherwise rediscover
 
