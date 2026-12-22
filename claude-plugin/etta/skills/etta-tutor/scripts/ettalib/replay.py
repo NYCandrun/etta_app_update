@@ -60,7 +60,11 @@ What each event becomes (the table of section 7.1):
   import, rebuild
   quiz_new, quiz_submit,        parts of a quiz (above); a discarded or expired quiz carries
   quiz_save, quiz_discard,      nothing, so nothing is said about it. Answers saved partway are
-  quiz_expired                  carried with the quiz in progress
+  quiz_expired                  carried with the quiz in progress. One discard is repeated,
+                                through quiz discard and without a word: of a quiz the newer
+                                record still holds open and unanswered, when the other device
+                                has done nothing with it since the common point (otherwise the
+                                quiz the sitting took in its place could not be started)
   request, requests_cleared,    not replayed, and nothing is said: what the learner asked to do
   request_met                   next is a short list they can ask for again
   charts and other files        copied where the newer record lacks them, with their own
@@ -305,7 +309,8 @@ SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "q
 # Not replayed, and named (section 7.1).
 NAMED_TYPES = ("placement", "placement_skip", "import", "rebuild")
 
-# Which event a step writes, to tell on a later call whether an interrupted step landed.
+# Which event a step writes, to tell on a later call whether an interrupted step landed. A
+# quiz_discard step has no entry: run again, it finds the quiz gone and does nothing.
 _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
              "quiz_record": RECORD_TYPES, "quiz_amend": ("quiz_amend",), "quiz_relabel": ("quiz_relabel",),
              "lesson_start": ("lesson_start",), "lesson_done": ("lesson_done",),
@@ -555,6 +560,12 @@ class _Replay(object):
                 if _is_quiz_id(now_id) and info["state"] in ("todo", "present"):
                     info.update(now=now_id, state="present")
             return _settled(step, ALREADY)
+        if kind == "quiz_discard" and quiz_id and quiz_id not in known.quiz_ids and self._holds_open(quiz_id):
+            # The sitting dropped a quiz that this record still holds open, and the other device
+            # has done nothing with it since the common point: it is dropped here as well, in
+            # its turn, so that the quiz the sitting took in its place can be started.
+            step.update(action="quiz_discard", drop=quiz_id)
+            return step
         if kind in QUIZ_TYPES:
             step = self._quiz_step(step, payload, quiz_id, quizzes, recorded, pending_id, last_submit)
             if step["action"] in CHANGE_TYPES:
@@ -594,10 +605,12 @@ class _Replay(object):
 
         A quiz is replayed only when the sitting recorded it or left it in progress. Of its events,
         the quiz_new starts it, only the last quiz_submit puts answers in, and the record grades
-        it. A correction or a relabel is planned whatever became of its quiz, because it may change
-        a quiz recorded before the sitting (_step_for adds the change itself to the step). A
-        placement is never replayed: once an event of a quiz says it is one, every later step of
-        that quiz is passed over (the placement event itself is named)."""
+        it. A quiz_discard or quiz_expired that comes here carries nothing (_step_for plans the
+        one discard that does: of a quiz this record still holds open). A correction or a
+        relabel is planned whatever became of its quiz, because it may change a quiz recorded
+        before the sitting (_step_for adds the change itself to the step). A placement is never
+        replayed: once an event of a quiz says it is one, every later step of that quiz is
+        passed over (the placement event itself is named)."""
         kind = step["type"]
         if quiz_id is None or kind in ("quiz_discard", "quiz_expired"):
             return _settled(step, SKIPPED)
@@ -722,6 +735,13 @@ class _Replay(object):
         except EttaError:
             return False
         return bool(pending.get("hash")) and record.get("hash") == pending.get("hash")
+
+    def _holds_open(self, quiz_id):
+        """Whether this folder's quiz in progress is the quiz `quiz_id`, still waiting for its
+        answers (quiz discard refuses a quiz whose answers are in)."""
+        mine = store.read_pending(self.home)
+        return (isinstance(mine, dict) and bool(mine.get("sealed")) and mine.get("quiz_id") == quiz_id
+                and mine.get("answers") is None)
 
     def _home_holds_pending(self, pending):
         """Whether this folder's quiz in progress is the one set aside, answers and all: the same
@@ -1109,6 +1129,14 @@ class _Replay(object):
         self._note_files(out)
         self.progress["quizzes"][step["quiz"]].update(now=out["quiz_id"], state="recorded", started_here=False)
         return CARRIED, self._quiz_item(step, out["quiz_id"], out.get("score") or {})
+
+    def _do_quiz_discard(self, step, state, stamp):
+        """Drop the quiz in progress that the sitting dropped, when this record still holds it
+        open and unanswered (planned in _step_for). It carries no learning, so nothing is said
+        of it. Run again after an interrupted call, it finds the quiz gone and does nothing."""
+        if self._holds_open(step["drop"]):
+            self._note_files(quizflow.discard(self.home, state, stamp))
+        return SKIPPED, None
 
     def _give_up(self, step, stamp, exc):
         """A quiz that cannot be carried: one this replay started is taken back, unless the
