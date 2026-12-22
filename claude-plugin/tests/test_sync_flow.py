@@ -9,6 +9,7 @@ learner: every device ends up holding the same record, nothing recorded is lost,
 never left damaged, and the learner is told plainly what was and was not saved.
 """
 
+import copy
 import hashlib
 import os
 import shutil
@@ -24,7 +25,8 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import partkeys, replayaside, store, sync, syncids, syncjoin, syncload, syncpack, syncstate  # noqa: E402
+from ettalib import partkeys, replay, replayaside, store, sync, synccmds, syncids, syncjoin  # noqa: E402
+from ettalib import syncload, syncpack, syncstate  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
@@ -50,6 +52,10 @@ def notes_of(home):
 def head_of(fake, rec):
     found = fake.document(syncids.head_path(rec))
     return syncpack.read_head(found["data"], rec=rec) if found else None
+
+
+class Stopped(BaseException):
+    """The process was stopped at this point: not an error any engine code catches."""
 
 
 class FlowTest(unittest.TestCase):
@@ -509,6 +515,163 @@ class TwoDevices(FlowTest):
         self.assertSameRecord(self.home, phone.home)
         quizzes = [event for event in D.events(self.home) if event["type"] == "quiz_record"]
         self.assertEqual(len(quizzes), 1)
+
+    def test_a_retry_after_the_loaded_copy_could_not_be_cleared_keeps_the_sitting_set_aside(self):
+        # C003: the folder has taken the newer record, and the folder the load was read into
+        # cannot be removed. The engine says to run `sync next` again; that retry used to find
+        # the load still there, take the folder for unchanged and delete the set-aside sitting.
+        phone = self.loaded_phone()
+        D.quiz(phone.home, self.at(62), cid="alg_001", tag="phone")
+        D.note(phone.home, "From the phone.", self.at(66))
+        self.note_and_save(self.computer, "From the computer.", self.at(64))
+        phone.now = self.at(67)
+        real = shutil.rmtree
+        incoming = os.path.realpath(syncstate.incoming_dir(phone.home))
+        failed = []
+
+        def fails_once(path, *args, **kwargs):
+            if os.path.realpath(path) == incoming and not failed and syncstate.apply_pending(phone.home) is None \
+                    and "From the computer." in notes_of(phone.home):
+                failed.append(path)
+                raise PermissionError(13, "a file in it is in use", path)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(shutil, "rmtree", fails_once):
+            with self.assertRaises(EttaError) as caught:
+                phone.save_recorded()
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        self.assertIn("run `sync next` again", caught.exception.fix)
+        self.assertNotIn("were not changed", caught.exception.fix, "they had just been replaced")
+        self.assertEqual(notes_of(phone.home), ["From the computer."])
+        self.assertEqual(len(syncstate.aside_dirs(phone.home)), 1)
+        last = phone.next()
+        self.assertEqual(last["step"], "ready")
+        self.assertIn("Added to your record", phone.said_text())
+        self.assertEqual(sorted(notes_of(phone.home)), ["From the computer.", "From the phone."])
+        self.assertEqual(len([event for event in D.events(phone.home) if event["type"] == "quiz_record"]), 1)
+        self.assertEqual(syncstate.aside_dirs(phone.home), [])
+        self.assertFalse(os.path.exists(syncstate.incoming_dir(phone.home)))
+        self.assertFalse(sync.status_brief(phone.home)["unsaved"])
+        self.assertStoreHolds(phone.home)
+
+    def stopped_before_the_replace(self):
+        """The phone saved first, the computer's save was refused and its sitting set aside, and
+        the call was stopped just before the folder took the newer record."""
+        phone = self.loaded_phone()
+        self.note_and_save(phone, "Saved from the phone.", self.at(62))
+        D.note(self.home, "From the computer.", self.at(63))
+        self.computer.now = self.at(64)
+        real = syncload.apply
+
+        def stops_before_the_replace(home, replace=False, **kwargs):
+            if replace:
+                raise Stopped()
+            return real(home, replace=replace, **kwargs)
+
+        with mock.patch.object(syncload, "apply", stops_before_the_replace):
+            with self.assertRaises(Stopped):
+                self.computer.save_recorded()
+        stage = syncstate.read_step(self.home)["data"]["stages"][0]
+        self.assertEqual((stage["name"], stage["phase"]), ("load", "replace"))
+        self.assertEqual(len(syncstate.aside_dirs(self.home)), 1)
+        self.assertIsNone(syncstate.apply_pending(self.home))
+
+    def test_a_quiz_submitted_after_a_sync_stopped_before_the_replace_is_set_aside_with_the_rest(self):
+        # C009: the copy set aside before the stop was reused as it was, so work done after the
+        # stop that is not yet a recorded change was dropped when the folder took the record.
+        self.stopped_before_the_replace()
+        sheet = D.standard_quiz("after")
+        quiz = D.quizflow.new(self.home, store.load(self.home), D.CUR, "alg_001", "standard", copy.deepcopy(sheet),
+                              self.at(66))
+        D.quizflow.submit(self.home, store.load(self.home), D.CUR, D.answers_for(sheet), self.at(67))
+        self.assertEqual(sync.reply_field(self.home, recorded=False, now=self.at(67)), "later")
+        self.computer.now = self.at(70)
+        last = self.computer.next()
+        self.assertEqual(last["step"], "ready")
+        pending = store.read_pending(self.home)
+        self.assertIsNotNone(pending, "the quiz in progress was dropped")
+        self.assertEqual(sorted(notes_of(self.home)), ["From the computer.", "Saved from the phone."])
+        self.assertIn("the quiz", self.computer.said_text())
+        self.assertIn("you were in the middle of", self.computer.said_text())
+        self.assertEqual([event["type"] for event in D.events(self.home) if event["type"].startswith("quiz_")],
+                         ["quiz_new", "quiz_submit"])
+        self.assertIsNotNone(quiz["quiz_id"])
+        self.assertEqual(syncstate.aside_dirs(self.home), [])
+
+    def test_a_lesson_started_after_a_sync_stopped_before_the_replace_is_kept(self):
+        self.stopped_before_the_replace()
+        D.lessons.start(self.home, store.load(self.home), D.CUR, "alg_001", self.at(66))
+        self.computer.now = self.at(70)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertIn("lesson_start", [event["type"] for event in D.events(self.home)])
+        self.assertEqual(sorted(notes_of(self.home)), ["From the computer.", "Saved from the phone."])
+
+    def stopped_before_the_replay(self, partway):
+        """The computer has a recorded quiz and a note unsaved, the phone saved first, and the
+        computer's sync was stopped after its folder took the newer record: before the replay,
+        or (`partway`) after two of the set-aside events were replayed."""
+        phone = self.loaded_phone()
+        self.note_and_save(phone, "Saved from the phone.", self.at(62))
+        D.quiz(self.home, self.at(50), cid="alg_001", tag="computer")
+        D.note(self.home, "From the computer.", self.at(63))
+        self.computer.now = self.at(64)
+        real = replay.run
+
+        def stops(home, aside, now=None, cur=None, limit=None):
+            if partway:
+                real(home, aside, now=now, cur=cur, limit=2)
+            raise Stopped()
+
+        with mock.patch.object(replay, "run", stops):
+            with self.assertRaises(Stopped):
+                self.computer.save_recorded()
+        self.assertEqual(len(syncstate.aside_dirs(self.home)), 1)
+        self.assertNotIn("From the computer.", notes_of(self.home))
+
+    def test_a_recorded_change_after_a_sync_stopped_before_its_replay_finishes_the_replay_first(self):
+        # C012: the save of the next recorded change began a job with no replay in it, replaced
+        # the job that still owed one, and ended in "ready" with the sitting still set aside.
+        for partway in (False, True):
+            with self.subTest(partway=partway):
+                self.setUp()
+                self.stopped_before_the_replay(partway)
+                brief = sync.status_brief(self.home)
+                self.assertEqual(sorted(brief), ["linked", "unknown_outcome", "unsaved"])
+                self.assertTrue(brief["unsaved"], "work set aside is work the shared record lacks")
+                status = synccmds.status(self.home, now=self.at(65))
+                self.assertEqual(status["sittings_waiting"], 1)
+                self.assertIn("run `sync next`", " ".join(status["warnings"]))
+                self.assertIn("set aside", " ".join(status["warnings"]))
+                D.note(self.home, "Written after the stop.", self.at(69))
+                self.computer.now = self.at(70)
+                self.computer.said = []
+                field, last = self.computer.save_recorded()
+                self.assertEqual(field, {"then": "sync next"})
+                self.assertEqual(last["step"], "ready")
+                self.assertNotIn("unsaved", last)
+                self.assertIn("Added to your record", self.computer.said_text())
+                self.assertEqual(sorted(notes_of(self.home)),
+                                 ["From the computer.", "Saved from the phone.", "Written after the stop."])
+                self.assertEqual(len([event for event in D.events(self.home) if event["type"] == "quiz_record"]), 1)
+                self.assertEqual(syncstate.aside_dirs(self.home), [])
+                self.assertFalse(sync.status_brief(self.home)["unsaved"])
+                self.assertEqual(synccmds.status(self.home, now=self.at(71))["warnings"], [])
+                self.assertStoreHolds(self.home)
+
+    def test_a_set_aside_copy_that_cannot_be_read_does_not_hold_up_the_save_of_a_recorded_change(self):
+        self.stopped_before_the_replay(partway=False)
+        aside = syncstate.aside_dirs(self.home)[0]
+        for name in os.listdir(aside):
+            path = os.path.join(aside, name)
+            if os.path.isfile(path):
+                with open(path, "w") as handle:
+                    handle.write("not what was set aside")
+        self.assertFalse(sync._aside_whole(aside))
+        D.note(self.home, "Written after the stop.", self.at(69))
+        field = sync.reply_field(self.home, recorded=True, now=self.at(70))
+        self.assertIn("step", field)
+        self.assertEqual(field["step"]["step"], "write")
 
     def test_a_first_save_is_refused_whole_when_the_record_already_has_a_head(self):
         twin = os.path.join(self.tmp, "Twin")

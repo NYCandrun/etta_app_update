@@ -79,8 +79,8 @@ Folder-only use is never touched: a folder without .etta-sync/link.json gets
 E_SYNC_NOT_LINKED from every call here, and nothing is written in it.
 
 reply_field() gives the "sync" field of a command's reply (section 5.2): the write step of a
-save already planned, "later", or {"then": "sync next --check"} while an earlier save's
-outcome is unknown. sitting_file() writes the sitting file of section 8.2.
+save already planned, "later", {"then": "sync next --check"} while an earlier save's
+outcome is unknown, or {"then": "sync next"} while a sitting set aside is still to be replayed. sitting_file() writes the sitting file of section 8.2.
 begin_join_load(), join_details() and complete_join() let `sync link` load a whole record for
 joining and finish the join with a replay and a save. status_brief() gives the "sync" field of
 `open` and `status` (section 5.4).
@@ -120,6 +120,12 @@ Hold it to these:
   - What an interrupted call must find again is kept in step.json at once (keep): the folder
     a sitting is set aside in, before the copy is made, and each sitting replayed, as soon
     as its replay is done.
+  - A set-aside copy made by a call that then stopped is trusted only once the folder has taken
+    the record (its base is the head the load read, _took): it is then the only copy of the
+    sitting, and goes to the replay whatever else failed. Until then the folder still holds
+    the sitting, and the call that goes on sets it aside again from the folder as it is.
+  - A recorded change's save never takes the place of a job that still owes a replay
+    (reply_field, _replay_owed): it answers {"then": "sync next"} instead.
   - One call cannot loop: it stops with an internal error after _MOST_TURNS stages.
 
 The best order to read it in: the names and the table of jobs; next_step with _begin_for and
@@ -963,10 +969,12 @@ def _stage_load(machine, stage, event):
         phase = "checked"
     if phase == "checked":
         return _loaded(machine, stage)
+    # Either of the two phases below is met here only by a call that goes on after an earlier
+    # one stopped: the call that sets a sitting aside runs both without coming back here.
     if phase == "aside":
-        return _set_aside(machine, stage)
+        return _set_aside(machine, stage, resumed=True)
     if phase == "replace":
-        return _replace(machine, stage)
+        return _replace(machine, stage, resumed=True)
     return None
 
 
@@ -1042,11 +1050,14 @@ def _begin_aside(machine, stage, checked):
     return _set_aside(machine, stage)
 
 
-def _set_aside(machine, stage):
-    """Copy this sitting into the set-aside folder the stage names (from the start again when an
-    interrupted call left the copy incomplete), then go on to replace the folder's files."""
+def _set_aside(machine, stage, resumed=False):
+    """Copy this sitting into the set-aside folder the stage names, then go on to replace the
+    folder's files. The copy is made from the start again when an interrupted call left it
+    incomplete, and also whenever an earlier call made it (`resumed`): the folder has not taken
+    the record yet, so it still holds all of the sitting, and it may hold work done since that
+    copy that is not a recorded change yet (a quiz started or submitted, a lesson started)."""
     home, aside = machine.home, stage["aside"]
-    if not _aside_whole(aside):
+    if resumed or not _aside_whole(aside):
         if os.path.isdir(aside):
             _remove_inside(home, aside)
         replayaside.set_aside(home, stage["point"], aside, store_home=syncload.record_dir(home), now=machine.now)
@@ -1055,13 +1066,28 @@ def _set_aside(machine, stage):
     return _replace(machine, stage)
 
 
-def _replace(machine, stage):
+def _replace(machine, stage, resumed=False):
     """Let the folder take the record (syncload.apply with replace) and put a replay stage next,
-    which adds the sitting set aside back on top."""
+    which adds the sitting set aside back on top.
+
+    A call that goes on after an earlier one stopped here (`resumed`) first finds out how far
+    that one came. The load is gone: the folder took the record. The load is still there and
+    the folder's base is its head: the folder took the record and the earlier call stopped
+    before the load was cleared away, so the copy set aside is the only copy of the sitting
+    and is kept for the replay. Otherwise the folder has not taken the record: the sitting is
+    set aside again from the folder as it is now (_set_aside)."""
     home = machine.home
-    if syncload.checked(home) is None:
+    read = syncload.checked(home)
+    if read is None:
         machine.insert_after_current([STAGE_REPLAY])
         return None             # the replace was applied (an interrupted apply finished first)
+    if _took(home, read):
+        syncload.cancel(home)
+        machine.say(syncload._say(read))    # what the stopped call would have said of the load
+        machine.insert_after_current([STAGE_REPLAY])
+        return None
+    if resumed:
+        return _set_aside(machine, stage, resumed=True)
     applied = syncload.apply(home, replace=True, now=machine.now)
     if not applied.get("applied"):
         # The folder saved or loaded since the reads: nothing moved. Read the record again; the
@@ -1071,6 +1097,16 @@ def _replace(machine, stage):
     machine.say(applied.get("say"))
     machine.insert_after_current([STAGE_REPLAY])
     return None
+
+
+def _took(home, read):
+    """Whether this folder has already taken the checked load `read`: its base is the very head
+    that load read (the same generation, plan and version). A save by this folder would have
+    made a head with a plan of its own, so only applying this load leaves that base."""
+    base = syncstate.read_base(home, damaged_as_missing=True)
+    head = read.get("head")
+    return base is not None and head is not None and base["head"]["gen"] == head["gen"] \
+        and base["head"]["plan"] == head["plan"] and base["version"] == read.get("version")
 
 
 def _aside_whole(aside):
@@ -1205,7 +1241,8 @@ def reply_field(home, recorded=True, state=None, now=None, cur=None):
                       next save.
 
     While an earlier save's outcome is unknown: {"then": "sync next --check"}; while a load is
-    half applied: {"then": "sync next"}. When there is nothing to save: "later". When the save
+    half applied, or a sitting set aside has not been replayed yet (a recorded change only):
+    {"then": "sync next"}. When there is nothing to save: "later". When the save
     cannot be made from here, or something the tutor must act on stops it: {"step": a say
     step} (in a chat with the sitting file to offer) or {"error": {"code", "message", "fix"}}.
     The command itself has already done its work, so nothing here fails it."""
@@ -1221,6 +1258,11 @@ def reply_field(home, recorded=True, state=None, now=None, cur=None):
         now = now or clock.now()
         step = syncstate.read_step(home, damaged_as_missing=True)
         machine = _Machine(os.path.abspath(home), step, None, now, cur)
+        if _replay_owed(machine):
+            # A job that set a sitting aside was stopped before it added it back. A save begun
+            # here would take that job's place and end in "ready" with the sitting still
+            # waiting; `sync next` goes on with the job (or begins one that replays), and saves.
+            return {"then": syncsave.THEN_NEXT}
         machine.begin(JOB_SAVE)
         save = machine.stage_named(STAGE_SAVE)
         save["begun"] = True
@@ -1238,12 +1280,22 @@ def reply_field(home, recorded=True, state=None, now=None, cur=None):
         return {"error": exc.to_dict()}
 
 
+def _replay_owed(machine):
+    """Whether a set-aside sitting that can be read whole has not been replayed yet. One that
+    cannot be read is passed over, so a damaged copy does not hold up every save; one already
+    replayed waits only for the save that carries it."""
+    replayed = (machine.ctx or {}).get("replayed") or []
+    return any(os.path.basename(aside) not in replayed and _aside_whole(aside)
+               for aside in syncstate.aside_dirs(machine.home))
+
+
 def status_brief(home):
     """{"linked", "unsaved", "unknown_outcome"} for `open` and `status` on a linked folder
-    (section 5.4), or None when the folder is not linked."""
+    (section 5.4), or None when the folder is not linked. A sitting still set aside is work the
+    shared record lacks, so it counts as unsaved even when no file of the folder differs."""
     if syncstate.read_link(home) is None:
         return None
-    return {"linked": True, "unsaved": bool(syncstate.scan(home)["unsaved"]),
+    return {"linked": True, "unsaved": bool(syncstate.scan(home)["unsaved"]) or bool(syncstate.aside_dirs(home)),
             "unknown_outcome": syncstate.plan_outcome(home) == syncstate.OUTCOME_UNKNOWN}
 
 

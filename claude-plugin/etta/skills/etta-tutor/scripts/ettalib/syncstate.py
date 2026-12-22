@@ -1271,8 +1271,8 @@ def _check_not_a_link(home, path):
 def _removal_failed(exc):
     """The error for a file of the sync state that could not be removed."""
     return EttaError("E_WRITE_FAILED", "Could not remove a file of this folder's sync state: %s" % exc,
-                     "Check the folder is still connected and writable, then run `sync next` again. The "
-                     "learner's own files were not changed.")
+                     "Check the folder is still connected and writable, then run `sync next` again. None of "
+                     "the learner's work was lost.")
 
 
 def _escapes(home):

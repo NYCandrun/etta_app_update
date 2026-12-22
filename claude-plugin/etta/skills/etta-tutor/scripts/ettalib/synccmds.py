@@ -392,6 +392,10 @@ def _warnings(report):
     if report["not_held"]:
         warnings.append("This folder does not hold %s, which failed its check when the record was loaded."
                         % _and([item["what"] for item in report["not_held"]]))
+    if report["sittings_waiting"]:
+        warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
+                        "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1
+                                          else "%d sittings" % report["sittings_waiting"]))
     return warnings
 
 

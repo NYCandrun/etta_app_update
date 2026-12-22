@@ -283,7 +283,7 @@ When the folder is linked, every command that records a change adds `"sync": {"s
 
 `quiz new`, `quiz submit`, `quiz discard`, `lesson start`, `project brief`, `chart` and `dashboard` add `"sync": "later"`. They are steps toward a recorded change, and their files go with the next save. If a chat's sandbox is lost in the middle of a quiz, the questions and the learner's answers are still in the conversation, and the tutor issues the quiz again (6.5); a computer folder keeps them anyway.
 
-While a save's outcome is unknown, replies carry `"sync": {"then": "sync next --check"}` instead of a new plan. An unlinked folder's replies carry no `sync` field.
+While a save's outcome is unknown, replies carry `"sync": {"then": "sync next --check"}` instead of a new plan. While a sitting set aside has not been replayed yet (a sync stopped between taking the newer record and adding the sitting back), a recorded change carries `"sync": {"then": "sync next"}`: a save planned there would take the place of the job that still owes the replay and end in `ready` with the sitting waiting. An unlinked folder's replies carry no `sync` field.
 
 ### 5.3 Saved files
 
@@ -301,7 +301,7 @@ As both surfaces were seen to write them: one JSON object per line with `id`, `d
 | `sync adopt --file F` | brings a sitting file, or an export of the same learner, onto the shared record (7.4) |
 | `sync verify` | full listing; checks every part; lists stray documents for adoption by the next commit; prints a repair plan for any damaged part this folder holds intact (new slots, recorded versions, no version assumed) |
 
-Changes to existing commands, on a linked folder only: `open` and `status` gain `sync`: `{"linked", "unsaved", "unknown_outcome"}`.
+Changes to existing commands, on a linked folder only: `open` and `status` gain `sync`: `{"linked", "unsaved", "unknown_outcome"}`. A sitting still set aside counts as unsaved, and `sync status` warns of it.
 
 The prototype's `replay_quizzes.py` becomes `ettalib/replay.py`, running the engine's functions in-process. `fake_store.py` becomes the test helper of section 11.
 
