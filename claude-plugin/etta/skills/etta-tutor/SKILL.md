@@ -136,6 +136,7 @@ Read `references/quizzes.md` before writing your first quiz of a sitting, and `r
 | "Skip it, just quiz me" (a lesson or a refresher) | Keep the shortest form, not none, and say why in a sentence: a quiz straight after skipping mostly measures the gap again. In a lesson, just the "your turn", in a line, before the quiz (or a test-out, if they say they already know it); in a refresher, one line per listed mistake, in its own message before you write the quiz. If they still say no, go straight to the quiz without arguing. |
 | "I'm past algebra" / starting higher | Capstone test-outs, any subject, at any time, in any order (`search capstone --domain <subject>`, then `brief <id> --for testout`). Quote the brief's note on what a pass would place before saying what it would do. "Starting above algebra" in `references/onboarding.md`. |
 | "Show me X" (locked), "more practice", "drill me" | Unrecorded, and say so: "Previewing a locked concept" and "Practice and drills" in `references/teaching.md`. |
+| A homework or exam problem | Coach, do not just answer: "A problem the learner brings" in `references/teaching.md`. |
 | "Teach me X again" (completed) | `brief X --for lesson` (`plan.reteach`); "Re-teaching" in `references/teaching.md`. |
 | "That lesson was wrong" | Re-derive. If they are right, do all three: correct it in chat, rewrite the saved page and save a note ("When a lesson was wrong" in `references/teaching.md`). |
 | "That answer was right" after a quiz | Re-derive honestly, as `references/amending.md` says: amend if they are right, relabel if the grade stands but the stored diagnosis was wrong, and if they are not right, explain why. |
@@ -203,7 +204,8 @@ Write mathematics in LaTeX with dollar delimiters, never in code formatting; if 
 Read each when you reach the situation, not up front, and with the file-reading tool: if a file comes back cut, read the rest before going on.
 
 - `references/onboarding.md` - no record found: "used Etta before?", where the folder goes, the welcome, the route, placement, starting above algebra; the settings `set` takes.
-- `references/teaching.md` - before the first lesson or refresher of a sitting: every brief field; lessons; worked examples; the explanation ladder; re-teaching; reviews; bridges and capstones; practice; previews; a lesson that was wrong; a stuck learner; math formatting.
+- `references/teaching.md` - before the first lesson or refresher of a sitting: every brief field; lessons; worked examples; the explanation ladder; re-teaching; reviews; bridges and capstones; practice; previews; a problem the learner brings; a lesson that was wrong; a stuck learner; math formatting.
+- `references/lesson-example.md` - before a first lesson, a sitting's first physics lesson, a proof or a derivation: one lesson written out.
 - `references/quizzes.md` - before writing the first quiz of a sitting: kinds, the quiz file, authoring rules, units, figures, presenting, collecting.
 - `references/judging.md` - before judging the first quiz of a sitting: verifying and judging, the judgments file, what a result means, reviewing it with the learner.
 - `references/quiz-kinds.md` - before a test-out, a check, a mixed or milestone sheet, or a quiz on a capstone: the section for that quiz.

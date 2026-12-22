@@ -631,6 +631,49 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
 class RulesTheInstructionsLacked(unittest.TestCase):
     """Rules the 1.14 audit found missing from the instructions, each in its one home."""
 
+    def test_what_the_chart_command_can_draw_is_written_down_and_the_rest_is_words(self):
+        # C390 (the owner's decision): words only for what it cannot draw.
+        text = reference_section("charts.md", "## What it can draw, and what it cannot")
+        for can in ("A path or an outline", "A curve that is not a function of x", "A number line"):
+            self.assertIn(can, text, can)
+        self.assertIn("The two axes are scaled separately", text)
+        self.assertIn("in words only", text)
+        self.assertIn("Never a hand-aligned text picture", text)
+        visuals = reference_section("teaching.md", "## Visuals")
+        self.assertIn("never as a hand-aligned text picture", visuals)
+        self.assertNotIn("For a number line, use the chart command", visuals)      # its home is charts.md now
+        figures = reference_section("quizzes.md", "## Figures")
+        self.assertIn('An objective that says "draw" or "sketch"', figures)
+        self.assertIn("only ever a chart spec", figures)
+
+    def test_a_problem_the_learner_brings_is_coached(self):
+        # C400
+        text = reference_section("teaching.md", "## A problem the learner brings")
+        self.assertIn("coach it, do not hand over the answer", text)
+        self.assertIn("Ask what they have tried", text)
+        self.assertIn("Say once that it is not recorded", text)
+        self.assertIn("`search <words>`", text)
+        self.assertIn("A test they are taking right now", text)
+        self.assertIn('"A problem the learner brings" in `references/teaching.md`',
+                      skill_section("## Things learners ask for"))
+        self.assertIn("a problem the learner brings",
+                      read(os.path.join(SKILL_DIR, "references", "teaching.md")).split("\n## ")[0])
+        self.assertIn("a problem from inside it is coached", reference_section("teaching.md", "## Scope"))
+
+    def test_one_lesson_is_written_out_with_what_physics_and_proofs_need(self):
+        # C389
+        text = reference("lesson-example.md")
+        for heading in ("## Physics lessons", "## Proofs and derivations", "## One lesson written out"):
+            self.assertIn(heading, text)
+        for habit in ("Name the system and the model", "Work in symbols and put the numbers in last",
+                      "the units come out right", "one limiting case", "the size is sensible",
+                      "State the claim exactly", "Leave one step for the learner"):
+            self.assertIn(habit, text, habit)
+        self.assertIn("do not reuse its topic, numbers or sentences", text)
+        self.assertIn("Your turn", text)
+        self.assertLess(len(text.encode("utf-8")), 5000, "the example is short: it is read before a first lesson")
+        self.assertIn("read `lesson-example.md`", reference_section("teaching.md", "## Lesson structure"))
+
     def test_words_from_a_sync_step_are_given_when_the_turn_ends(self):
         # C395: a `say` step in the middle of the loop was told at once, which ended the turn
         # with the record half loaded.

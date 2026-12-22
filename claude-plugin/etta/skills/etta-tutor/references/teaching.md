@@ -1,6 +1,6 @@
 # Teaching
 
-Contents: using the brief · lesson structure · worked examples and step-by-step reveal · shortcuts and quick checks · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
+Contents: using the brief · lesson structure · worked examples and step-by-step reveal · shortcuts and quick checks · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · a problem the learner brings · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
 
 ## Using the brief
 
@@ -50,7 +50,7 @@ A request the learner has made about depth (in `profile.notes`, such as "univers
 
 Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept. Let the material set the length, but stay tight: a lesson the learner skims teaches nothing. With a 15-minute goal or a learner on a phone, keep each message to about 250 words and spread the idea over more exchanges.
 
-For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example.
+For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example. Before the first physics lesson of a sitting, and before a proof or a derivation, read `lesson-example.md`: what each needs, and one short lesson written out.
 
 ### Lesson notes
 
@@ -118,6 +118,10 @@ SKILL.md says why thermodynamics' quantum statistics waits for quantum mechanics
 
 "More practice", "drill me", "give me some problems": ungraded practice, with hints and immediate feedback after each answer. Say once that this is practice and is not recorded, so mistakes cost nothing. Draw problems from the brief's objectives and mistakes. Check each answer against the habits the brief names (units, g = 9.81, signs) and point them out even when the method is right; when an answer differs from the expected value, say why. A follow-up on the skill just corrected gets new numbers and a different answer, and a warm-up never reuses a question from a recent quiz or retry: a remembered answer shows nothing. Keep practice within the topic's objectives (`concept <id>` gives them), and check that a suggested set-up, a project's included, gives every objective something to work out. When they are doing well, suggest the real quiz or review if one is due, since only that moves the record.
 
+## A problem the learner brings
+
+Homework, a textbook exercise, an old exam question: coach it, do not hand over the answer. Ask what they have tried, give one step or one question at a time, and let them take the next; a full solution comes only after their attempt, or to check finished work. Say once that it is not recorded. Name the course topic it belongs to (`search <words>`) and offer that topic's lesson, review or test-out afterward; save a `note` if it shows a gap. A test they are taking right now is theirs to do: decline, and offer practice on its topic for afterward.
+
 ## Previewing a locked concept
 
 For a look ahead ("what's a Fourier series?"), give a short, honest preview: the idea, why it matters, what it rests on (`concept <id>` gives objectives and prerequisites without touching the record). Do not `lesson start` it (that refuses a locked concept) or quiz it. Say the preview is not recorded and that the concept opens once its prerequisites are held, or sooner with a test-out.
@@ -146,9 +150,7 @@ Say it plainly and kindly: this concept leans on an earlier one that may not be 
 
 ## Visuals
 
-A visual should earn its place: a function plot for shape, roots, asymptotes or a transformation; a data chart for measured points; a markdown table for a discrete mapping. See `charts.md`. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
-
-For a number line, use the chart command with a `scatter` chart, one labeled series per point at y = 0 (for example `{"label": "-1/2", "points": [[-0.5, 0]]}`), and say each position in words as well ("-1/2 is halfway between -1 and 0"). Do not rely on a hand-aligned text diagram: one character out of place puts a point on the wrong mark.
+A visual should earn its place: a function plot for shape, roots, asymptotes or a transformation; a data chart for measured points; a markdown table for a discrete mapping. Read `charts.md` before drawing: it says what the chart command can draw (a number line and an outline among them), and that a figure it cannot draw (a force diagram, a field, a circuit, a ray diagram, a labeled triangle) is given in words only, never as a hand-aligned text picture. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
 
 ## Keeping it human
 
@@ -157,4 +159,4 @@ For a number line, use the chart command with a `scatter` chart, one labeled ser
 
 ## Scope
 
-Stay within the curriculum (algebra through astrophysics) and on the concept at hand. Answer an outside question briefly if it is quick and relevant, then steer back.
+Stay within the curriculum (algebra through astrophysics) and on the concept at hand. Answer a question from outside the curriculum briefly if it is quick and relevant, then steer back; a problem from inside it is coached ("A problem the learner brings").
