@@ -2576,7 +2576,7 @@ def _report(quiz, to_home=""):
     for the figures' links."""
     score = "**Score: %d of %d right (%d%%)**" % (quiz["score"]["correct"], quiz["score"]["total"],
                                                   quiz["score"]["percent"])
-    # A sheet has no pass of its own (its "passed" is the whole sheet against the pass mark,
+    # A sheet has no pass of its own (its "passed" is the whole sheet against the passing score,
     # which decides nothing), so its report must not name one.
     if quiz["kind"] != "placement" and quiz["kind"] not in SHEET_KINDS:
         score += " - " + ("Pass" if quiz["passed"] else "Not a pass yet")
