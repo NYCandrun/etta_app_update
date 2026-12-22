@@ -1,6 +1,17 @@
 """Where each concept stands today and what to study next.
 
-Everything here only READS the learner state; nothing is written.
+This module owns two decisions. The first is where one concept stands on one day:
+held, due, locked, in progress or completed (the `_View` class and the public functions
+that ask it). The second is the day's study plan, built from those standings (`build`
+and `_plan`). Other modules ask here instead of working out a standing or an order for
+themselves; where one states a rule again (the brief does, and its docstring says
+where), the two statements must change together.
+
+Everything here only READS the learner state; nothing is written. It reads no file and
+never reads the clock: the day is always passed in as `today`. Two helpers the quiz flow
+uses to keep a row's history work on what is handed to them and nothing else:
+`push_recent` changes the row it is given, and `count_retry` returns a new value. Saving
+is the caller's work.
 
 Mastery only fades once a review is overdue, a prerequisite keeps its
 dependents open while its review is no more than OVERDUE_GRACE_DAYS late, and
@@ -15,8 +26,28 @@ and ignored.
 `cur` is the curriculum (anything with ids, prereqs, dependents, domain,
 domain_rank, closure and meta; `position` is used when it exists). `today` is
 the learner's local date.
+
+What a reviewer should hold this module to:
+  - nothing here changes `state`;
+  - the same arguments always give the same answer, with the keys of every dictionary
+    in the same order: the command line prints them in the order they are built;
+  - in a plan's queue the reviews come before the new material, and a review is never
+    filtered by subject;
+  - a lesson not yet begun is never planned without the check it needs, and at most
+    CHECKS_PER_SESSION checks are planned for a day, counting those already taken;
+  - requests change the order of new material only, never catch-up or consolidation;
+  - a concept the learner has begun never shows as locked.
+The time rules themselves (halves, limits, what "urgent" means) are written out once,
+in the docstring of `_plan`.
+
+Reading order: `_View` first (one day's standing of each concept; everything else asks
+it), then `build`, then `_plan` and its steps in the order `_plan` calls them
+(`_new_material`, `_reviews_that_fit`, `_new_with_checks`, `_queue`, `_plan_result`).
+The public functions at the top are thin: most build a `_View` and ask it one question.
+`pace` and the helpers after it only put numbers into words.
 """
 
+import collections
 import math
 import weakref
 from datetime import date, datetime
@@ -88,6 +119,8 @@ def learner_row(state, cid):
 
 
 def _filled(stored):
+    """A stored row (or None) with every default filled in: a copy whose lists the caller may
+    change, with only well-formed entries kept in `recent`."""
     row = dict(ROW_DEFAULTS)
     row.update(stored or {})
     row["window"] = list(row["window"] or [])
@@ -233,14 +266,7 @@ def build(state, cur, today, minutes=None, domain=None):
     if minutes and queue and queue[0]["est_minutes"] > minutes:
         plan["too_short"] = True
 
-    if view.all_completed():
-        plan["mode"] = "maintenance" if queue or counted else "finished"
-    elif not queue and not counted:
-        plan["mode"] = "all_caught_up"
-    elif catch_up:
-        plan["mode"] = "catch_up"
-    else:
-        plan["mode"] = "normal"
+    plan["mode"] = _mode(view, queue, counted, catch_up)
     if not queue:
         next_due = view.next_due()
         if next_due is not None:
@@ -256,6 +282,18 @@ def build(state, cur, today, minutes=None, domain=None):
         if blocked is not None:
             plan["domain_blocked"] = blocked
     return plan
+
+
+def _mode(view, queue, milestone_counted, catch_up):
+    """The mode of a plan for a learner past onboarding (before that it is "first_run").
+    A milestone counted in the plan's minutes is something to do, like an item in the queue."""
+    if view.all_completed():
+        return "maintenance" if queue or milestone_counted else "finished"
+    if not queue and not milestone_counted:
+        return "all_caught_up"
+    if catch_up:
+        return "catch_up"
+    return "normal"
 
 
 def _room_for_milestone(plan, minutes, limit):
@@ -485,6 +523,7 @@ def testout_offer(state, cur, cid, today):
 
 
 def _names_of(items):
+    """"A", "A and B" or "A, B and C": the names as a sentence lists them."""
     items = list(items)
     return items[0] if len(items) == 1 else "%s and %s" % (", ".join(items[:-1]), items[-1])
 
@@ -649,6 +688,7 @@ _POSITIONS = weakref.WeakKeyDictionary()   # by curriculum object: its positions
 
 
 def _cached_positions(cur):
+    """positions(cur), worked out once for each curriculum object and remembered while it lives."""
     try:
         found = _POSITIONS.get(cur)
     except TypeError:      # an object that cannot be weakly referenced: no cache
@@ -684,16 +724,19 @@ class _View:
 
     @property
     def known(self):
+        """The ids the curriculum knows, as a set (worked out on first use)."""
         if self._known is None:
             self._known = set(self._order())
         return self._known
 
     def position(self, cid):
+        """The concept's canonical position in the curriculum."""
         if self._positions is None:
             self._positions = _cached_positions(self.cur)
         return self._positions[cid]
 
     def _order(self):
+        """The curriculum's ids, in the order of cur.ids()."""
         return _cached_positions(self.cur).keys()
 
     def row(self, cid):
@@ -725,6 +768,7 @@ class _View:
         return max(0, (self.today - due).days) if due is not None else 0
 
     def effective(self, cid):
+        """Mastery after forgetting (see the module's effective), remembered per concept."""
         if cid not in self._effective:
             row = self.row(cid)
             if row["seeded"] and row["attempts"] == 0:
@@ -737,6 +781,9 @@ class _View:
         return self._effective[cid]
 
     def held(self, cid):
+        """Does this concept count as known for unlocking what depends on it? A concept never
+        quizzed is held only when it was placed; a quizzed one while its mastery is at the gate
+        and its review is no more than OVERDUE_GRACE_DAYS late. Remembered per concept."""
         if cid not in self._held:
             row = self.row(cid)
             if row["attempts"] == 0:
@@ -748,9 +795,12 @@ class _View:
         return self._held[cid]
 
     def blocked_by(self, cid):
+        """The direct prerequisites the learner does not hold, in the order the curriculum lists them."""
         return [pid for pid in self.cur.prereqs(cid) if not self.held(pid)]
 
     def is_due(self, cid):
+        """Should this concept be reviewed today? Only a quizzed concept can be due: on or after
+        its review date, or at once when it has none."""
         row = self.row(cid)
         if row["attempts"] == 0:
             return False
@@ -852,6 +902,7 @@ class _View:
                     or row["window"])
 
     def status(self, cid):
+        """The dictionary the module's status() returns (its docstring describes it)."""
         row = self.row(cid)
         attempted = row["attempts"] > 0
         unverified = bool(row["seeded"]) and not attempted
@@ -874,6 +925,7 @@ class _View:
                 "blocked_by": blocked if name == "locked" else []}
 
     def all_completed(self):
+        """Is every concept of the curriculum completed (quizzed and at the gate, or placed)?"""
         # Only a concept quizzed or placed can be completed: count those first.
         placed_or_quizzed = sum(1 for cid in self.touched()
                                 if self.row(cid)["attempts"] > 0 or self.row(cid)["seeded"])
@@ -971,6 +1023,8 @@ class _View:
         return seen >= C.WEEKLY_NEW_MIN_QUIZZES and passed >= C.WEEKLY_NEW_PASS_SHARE * seen
 
     def retries_today(self, cid):
+        """Retry quizzes on this concept recorded on the learner's local today: the row's `retries`
+        counter or its `recent` quizzes, whichever says more (see the module's retries_today)."""
         day = self.today.isoformat()
         row = self.row(cid)
         remembered = sum(1 for quiz in row["recent"]
@@ -1000,6 +1054,7 @@ class _View:
         return max(remembered, counted)
 
     def milestone(self):
+        """The dictionary the module's milestone() returns (its docstring describes it)."""
         record = self.state.get("milestones") or {}
         last = clock.parse_date(record.get("last")) if isinstance(record, dict) else None
         completed = sum(1 for cid in self.touched() if self.completed_quizzed(cid))
@@ -1027,6 +1082,67 @@ class _View:
 
 
 # --- the plan ----------------------------------------------------------------------
+
+class _PlanFacts:
+    """What every step of one plan reads: worked out once at the top of _plan, then only read.
+
+    `needs_check` and `entry` live here because several steps ask them about the same
+    concepts and must get the same answers.
+    """
+
+    def __init__(self, view, goal, new_per_session, due, sizes, catch_up, checked, asked):
+        self.view = view
+        self.goal = goal                            # the minutes this plan is sized for
+        self.half = goal // 2                       # the reviews' share while new material is offered
+        self.limit = goal + C.NEW_MINUTES           # no plan is ever longer
+        self.new_per_session = new_per_session
+        self.due = due                              # every due review, in serving order
+        self.sizes = sizes                          # {id: (kind, minutes)} for each of them
+        self.catch_up = catch_up
+        self.checked = checked                      # the concepts whose check was recorded today
+        self.allowed = max(0, C.CHECKS_PER_SESSION - len(checked))     # checks still open today
+        self.asked = asked                          # the learner's requests: [(id, kind, date)]
+        self.testouts = dict((cid, when) for cid, kind, when in asked if kind == TESTOUT_KIND)
+        self.lessons_asked = dict((cid, when) for cid, kind, when in asked if kind != TESTOUT_KIND)
+
+    def needs_check(self, cid):
+        """The placed, never-quizzed prerequisite to check before new material `cid`, or None.
+
+        One check per new concept: one taken today on a prerequisite counts. A test-out
+        needs none: it is a measurement itself.
+        """
+        if cid in self.testouts:
+            return None
+        unchecked = self.view.unchecked_prerequisites(cid)
+        if not unchecked or any(pid in self.checked for pid in self.view.cur.prereqs(cid)):
+            return None
+        return unchecked[0]
+
+    def entry(self, cid):
+        """The queue item for new material: a requested test-out, or a lesson."""
+        if cid in self.testouts:
+            return _testout_item(self.view, cid, self.testouts[cid])
+        item = _new_item(self.view, cid)
+        if cid in self.lessons_asked and item["kind"] == "new":
+            item["why"] = _asked_why(self.view, self.lessons_asked[cid])
+        return item
+
+
+# What one step of _plan hands to the next. Each is built in one place and then only read.
+#
+# _NewMaterial (from _new_material): `kept` is the lesson that always keeps its slot (the
+# first one begun, or the weekly new concept), or None; `kept_minutes` its minutes, with
+# its check's when the weekly new concept needs one; `others` the remaining candidates in
+# the order they are offered; `consolidate` whether weak concepts hold new lessons back;
+# `weekly_new` the id the weekly rule let in, or None.
+_NewMaterial = collections.namedtuple("_NewMaterial", "kept kept_minutes others consolidate weekly_new")
+# _Picks (from _new_with_checks): `planned` is the new material that fit before any check
+# was priced; `new_ids` what is offered in the end; `checks` {new id: the prerequisite to
+# check before it}; `alone` the ids whose check comes without them; `waiting` the ids that
+# wait for a later sitting (those, and any whose check could not be had today); `stand_in`
+# the candidate that took a waiting concept's slot, or None.
+_Picks = collections.namedtuple("_Picks", "planned new_ids checks alone waiting stand_in")
+
 
 def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
     """Reviews first, inside an honest time budget, then new concepts.
@@ -1107,105 +1223,135 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
     while recent concepts are secure, so a struggling learner's backlog stays
     small; and sizing plain reviews as the mixed sheet they can be given in is
     what lets a 15-minute learner keep the whole curriculum in rotation.
+
+    The body is the steps in order, each in its own function: what new material may be
+    offered and in what order (_new_material); which due reviews fit (_reviews_that_fit);
+    which new material fits, with the checks it needs (_new_with_checks); the reviews
+    taking the time back when none of it is left (_reviews_again); then the queue (_queue)
+    and the facts that explain it (_plan_result). _PlanFacts carries what they all read.
     """
     due = view.due_in_order()
     sizes = {cid: _review_kind(view, cid) for cid in due}
-    half = goal // 2
-    limit = goal + C.NEW_MINUTES
-    due_minutes = _review_minutes(due, sizes)
     daily = goal if daily_goal is None else daily_goal
+    catch_up = _catch_up(due, sizes, days_away, daily)
+    checked = view.checked_today()
+    facts = _PlanFacts(view, goal, new_per_session, due, sizes, catch_up, checked,
+                       _requests(view, domain))
+
+    offer = _new_material(facts, domain, daily // 2)
+    chosen = _reviews_that_fit(facts, offer)
+    picks = _new_with_checks(facts, offer, _review_minutes(chosen, sizes))
+    if picks.planned and not picks.new_ids and not catch_up:
+        _reviews_again(facts, chosen, C.REVIEW_MINUTES * len(picks.checks))
+    queue = _queue(facts, offer, chosen, picks)
+    return _plan_result(facts, offer, chosen, queue)
+
+
+def _catch_up(due, sizes, days_away, daily):
+    """Is this a catch-up day? `daily` is the learner's daily goal, whatever time today has."""
+    due_minutes = _review_minutes(due, sizes)
     daily_half = daily // 2
     # Time away alone is no backlog: a learner keeping a weekly rhythm with one review
     # due is not in catch-up. Away CATCHUP_AWAY_DAYS counts only with more than half the
     # daily goal of review waiting.
-    catch_up = bool(due) and ((days_away >= C.CATCHUP_AWAY_DAYS and due_minutes > daily_half)
-                              or due_minutes > daily + daily_half)
+    return bool(due) and ((days_away >= C.CATCHUP_AWAY_DAYS and due_minutes > daily_half)
+                          or due_minutes > daily + daily_half)
 
-    # A placed, never-quizzed direct prerequisite is checked just before the lesson that
-    # builds on it: a measurement priced as a review, counted with the reviews, at most
-    # CHECKS_PER_SESSION a day (checks already taken today count). A new concept is never
-    # offered without its check: when both do not fit, the check comes alone and the
-    # concept waits for the next sitting. A lesson begun before its check gets the check
-    # before it continues, or says that it went without one when today's check is used.
-    checked = view.checked_today()
-    allowed = max(0, C.CHECKS_PER_SESSION - len(checked))
-    asked = _requests(view, domain)
-    testouts = dict((cid, when) for cid, kind, when in asked if kind == TESTOUT_KIND)
-    lessons_asked = dict((cid, when) for cid, kind, when in asked if kind != TESTOUT_KIND)
 
-    def needs_check(cid):
-        # One check per new concept: one taken today on a prerequisite counts. A test-out
-        # needs none: it is a measurement itself.
-        if cid in testouts:
-            return None
-        unchecked = view.unchecked_prerequisites(cid)
-        if not unchecked or any(pid in checked for pid in view.cur.prereqs(cid)):
-            return None
-        return unchecked[0]
+def _new_material(facts, domain, daily_half):
+    """Which new material today's plan may offer, in the order it is offered (a _NewMaterial).
 
-    def entry(cid):
-        # The queue item for new material: a requested test-out, or a lesson.
-        if cid in testouts:
-            return _testout_item(view, cid, testouts[cid])
-        item = _new_item(view, cid)
-        if cid in lessons_asked and item["kind"] == "new":
-            item["why"] = _asked_why(view, lessons_asked[cid])
-        return item
-
-    candidates = _with_requests(view, _new_candidates(view, domain), asked)
+    The candidates are the open concepts not yet quizzed, requests first (_with_requests).
+    The first lesson already begun is `kept`. Catch-up drops everything but that lesson;
+    consolidation drops every lesson not yet begun, except the one the weekly new-concept
+    rule lets in, which then takes the kept lesson's place.
+    """
+    view = facts.view
+    candidates = _with_requests(view, _new_candidates(view, domain), facts.asked)
     begun = [cid for cid in candidates if _lesson_begun(view, cid)]
     kept = begun[0] if begun else None          # the lesson that always keeps its slot
     kept_minutes = _new_item(view, kept)["est_minutes"] if kept else 0
-    if catch_up:
+    if facts.catch_up:
         candidates = []
     # Like catch-up, judged against the daily goal: an average sitting, not tonight's time.
     consolidate = bool(candidates) and view.shaky_load() > daily_half
     weekly_new = None
     if consolidate:
-        fresh = [cid for cid in candidates if not _lesson_begun(view, cid) and cid not in testouts]
+        fresh = [cid for cid in candidates
+                 if not _lesson_begun(view, cid) and cid not in facts.testouts]
         candidates = [cid for cid in candidates if _lesson_begun(view, cid)]
         if kept is None and fresh:
-            weekly_new = _weekly_new(view, fresh[0], due, sizes, limit,
-                                     needs_check(fresh[0]) is not None, allowed)
+            weekly_new = _weekly_new(view, fresh[0], facts.due, facts.sizes, facts.limit,
+                                     facts.needs_check(fresh[0]) is not None, facts.allowed)
         if weekly_new is not None:
             # It takes the slot a begun lesson would have; its check (when it needs one)
             # is counted with it, so the reviews that already waited still fit beside both.
             kept = weekly_new
             kept_minutes = (_new_item(view, kept)["est_minutes"]
-                            + (C.REVIEW_MINUTES if needs_check(kept) else 0))
+                            + (C.REVIEW_MINUTES if facts.needs_check(kept) else 0))
             candidates = [kept]
     others = [cid for cid in candidates if cid != kept]
-    # Half the goal is kept for new material only when there is some to offer.
-    review_cap = half if (others or kept) else goal
+    return _NewMaterial(kept, kept_minutes, others, consolidate, weekly_new)
 
+
+def _reviews_that_fit(facts, offer):
+    """The due reviews today's plan serves, in serving order: a leading part of `facts.due`,
+    always at least one when any is due.
+
+    In catch-up, and for an urgent review, the test is the whole plan against the limit
+    (the kept lesson's minutes set aside first); for the others it is the reviews alone
+    against their cap.
+    """
+    view = facts.view
+    something_new = offer.others or offer.kept
+    # Half the goal is kept for new material only when there is some to offer.
+    review_cap = facts.half if something_new else facts.goal
     chosen = []
-    for cid in due:
+    for cid in facts.due:
         if chosen:
-            minutes = _review_minutes(chosen + [cid], sizes)
-            if catch_up or view.urgent(cid):
-                if minutes + kept_minutes > limit:
+            minutes = _review_minutes(chosen + [cid], facts.sizes)
+            if facts.catch_up or view.urgent(cid):
+                if minutes + offer.kept_minutes > facts.limit:
                     break
             elif minutes > review_cap:
                 break
         chosen.append(cid)
-    if not (others or kept):
-        _one_more_review(chosen, due, sizes, half, goal, 0)
-    review_total = _review_minutes(chosen, sizes)
+    if not something_new:
+        _one_more_review(chosen, facts.due, facts.sizes, facts.half, facts.goal, 0)
+    return chosen
+
+
+def _new_with_checks(facts, offer, review_total):
+    """The new material that fits after `review_total` minutes of review, with the checks
+    it needs (a _Picks).
+
+    A placed, never-quizzed direct prerequisite is checked just before the lesson that
+    builds on it: a measurement priced as a review, counted with the reviews, at most
+    CHECKS_PER_SESSION a day (checks already taken today count). A new concept is never
+    offered without its check: when both do not fit, the check comes alone and the
+    concept waits for the next sitting. A lesson begun before its check gets the check
+    before it continues, or says that it went without one when today's check is used
+    (_new_entry_explained).
+    """
+    kept = offer.kept
+
+    def funded(checks):
+        # What fits once the checks chosen so far are paid for.
+        return _funded_new(facts.view, kept, offer.others, facts.new_per_session, facts.goal,
+                           facts.half, review_total + C.REVIEW_MINUTES * len(checks))
 
     checks, alone, waiting = {}, [], []
-    if kept and needs_check(kept) and len(checks) < allowed:
-        checks[kept] = needs_check(kept)
-    new_ids = _funded_new(view, kept, others, new_per_session, goal, half,
-                          review_total + C.REVIEW_MINUTES * len(checks))
+    if kept and facts.needs_check(kept) and len(checks) < facts.allowed:
+        checks[kept] = facts.needs_check(kept)
+    new_ids = funded(checks)
     planned = list(new_ids)
     for cid in planned:
-        unchecked = [needs_check(cid)] if needs_check(cid) else []
+        unchecked = facts.needs_check(cid)
         if cid == kept or cid not in new_ids or not unchecked:
             continue
-        if len(checks) < allowed:
-            checks[cid] = unchecked[0]
-            with_check = _funded_new(view, kept, others, new_per_session, goal, half,
-                                     review_total + C.REVIEW_MINUTES * len(checks))
+        if len(checks) < facts.allowed:
+            checks[cid] = unchecked
+            with_check = funded(checks)
             if cid in with_check:
                 new_ids = with_check
                 continue
@@ -1213,66 +1359,96 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
         waiting.append(cid)                     # its check came alone, or today's check is spent
         new_ids = [each for each in new_ids if each != cid]
 
-    stand_in = None
-    if waiting:
-        # The free slot goes to the next candidate that needs no check, when it fits.
-        spent = (review_total + C.REVIEW_MINUTES * len(checks)
-                 + sum(entry(cid)["est_minutes"] for cid in new_ids))
-        for cid in others:
-            if cid in new_ids or cid in waiting or needs_check(cid) is not None:
-                continue
-            if (spent + entry(cid)["est_minutes"] <= goal + C.REVIEW_MINUTES
-                    or (kept is None and not new_ids and spent <= half)):
-                stand_in = cid
-                new_ids = new_ids + [cid]
-                break
+    stand_in = _stand_in(facts, offer, review_total, checks, new_ids, waiting)
+    if stand_in is not None:
+        new_ids = new_ids + [stand_in]
+    return _Picks(planned, new_ids, checks, alone, waiting, stand_in)
 
-    if planned and not new_ids and not catch_up:
-        # The new material planned for today did not survive its check: the half of the
-        # goal kept for it goes back to the reviews, beside the checks already planned
-        # (which stay as they are). Only then: when nothing new was funded in the first
-        # place, the simulations show that giving the reviews that time instead bunches
-        # them, and a review in a later catch-up then waits three sittings.
-        check_minutes = C.REVIEW_MINUTES * len(checks)
-        for cid in due[len(chosen):]:
-            minutes = _review_minutes(chosen + [cid], sizes) + check_minutes
-            if view.urgent(cid):
-                if minutes > limit:
-                    break
-            elif minutes > goal:
-                break
-            chosen.append(cid)
-        _one_more_review(chosen, due, sizes, half, goal, check_minutes)
 
-    queue = [_review_item(view, cid, sizes[cid]) for cid in chosen]
-    for cid in _mixed_sheet(chosen, sizes):
+def _stand_in(facts, offer, review_total, checks, new_ids, waiting):
+    """When a new concept waits for its check, the next candidate that needs no check and
+    fits takes the free slot: its id, or None."""
+    if not waiting:
+        return None
+    spent = (review_total + C.REVIEW_MINUTES * len(checks)
+             + sum(facts.entry(cid)["est_minutes"] for cid in new_ids))
+    for cid in offer.others:
+        if cid in new_ids or cid in waiting or facts.needs_check(cid) is not None:
+            continue
+        if (spent + facts.entry(cid)["est_minutes"] <= facts.goal + C.REVIEW_MINUTES
+                or (offer.kept is None and not new_ids and spent <= facts.half)):
+            return cid
+    return None
+
+
+def _reviews_again(facts, chosen, check_minutes):
+    """The new material planned for today did not survive its check: the half of the goal
+    kept for it goes back to the reviews (added to `chosen` in place), beside the checks
+    already planned, which stay as they are.
+
+    Only then: when nothing new was funded in the first place, the simulations show that
+    giving the reviews that time instead bunches them, and a review in a later catch-up
+    then waits three sittings.
+    """
+    for cid in facts.due[len(chosen):]:
+        minutes = _review_minutes(chosen + [cid], facts.sizes) + check_minutes
+        if facts.view.urgent(cid):
+            if minutes > facts.limit:
+                break
+        elif minutes > facts.goal:
+            break
+        chosen.append(cid)
+    _one_more_review(chosen, facts.due, facts.sizes, facts.half, facts.goal, check_minutes)
+
+
+def _queue(facts, offer, chosen, picks):
+    """The plan's items in the order they are studied: the reviews, then each new concept
+    with its check just before it (a check may come alone, its concept waiting)."""
+    view = facts.view
+    queue = [_review_item(view, cid, facts.sizes[cid]) for cid in chosen]
+    for cid in _mixed_sheet(chosen, facts.sizes):
         queue[chosen.index(cid)].update(est_minutes=C.MIXED_MINUTES_PER_CONCEPT, in_mixed=True)
-    for cid in planned + [each for each in new_ids if each not in planned]:
-        if cid in checks:
-            queue.append(_check_item(view, checks[cid], cid, alone=cid in alone))
-        if cid in new_ids:
-            item = entry(cid)
-            if cid == kept and cid not in checks and item["kind"] == "continue" and needs_check(cid):
-                # The begun lesson keeps its slot although today's check is used: the plan
-                # says so, and a spoken check stands in for the one it could not have.
-                item["why"] += ("; %s is placed and not yet checked, and today's check is used: "
-                                "give a quick spoken check first" % _title(view.cur, needs_check(cid)))
-            if cid == stand_in:
-                item["why"] += "; %s waits for its check" % _title(view.cur, waiting[0])
-            queue.append(item)
-    out = {"queue": queue, "n_due_total": len(due), "catch_up": catch_up}
+    for cid in picks.planned + [each for each in picks.new_ids if each not in picks.planned]:
+        if cid in picks.checks:
+            queue.append(_check_item(view, picks.checks[cid], cid, alone=cid in picks.alone))
+        if cid in picks.new_ids:
+            queue.append(_new_entry_explained(facts, offer, picks, cid))
+    return queue
+
+
+def _new_entry_explained(facts, offer, picks, cid):
+    """The queue item for new material `cid`, its `why` saying so when it goes without the
+    check it needs or stands in for a concept that waits."""
+    view = facts.view
+    item = facts.entry(cid)
+    if (cid == offer.kept and cid not in picks.checks and item["kind"] == "continue"
+            and facts.needs_check(cid)):
+        # The begun lesson keeps its slot although today's check is used: the plan
+        # says so, and a spoken check stands in for the one it could not have.
+        item["why"] += ("; %s is placed and not yet checked, and today's check is used: "
+                        "give a quick spoken check first" % _title(view.cur, facts.needs_check(cid)))
+    if cid == picks.stand_in:
+        item["why"] += "; %s waits for its check" % _title(view.cur, picks.waiting[0])
+    return item
+
+
+def _plan_result(facts, offer, chosen, queue):
+    """What _plan returns: the queue with the facts that explain it (which reviews did not
+    fit, why nothing new comes, why the weekly new concept does)."""
+    view, due = facts.view, facts.due
+    out = {"queue": queue, "n_due_total": len(due), "catch_up": facts.catch_up}
     left = due[len(chosen):]
     if left:
         out["reviews_left_out"] = [{"id": cid, "title": _title(view.cur, cid)}
                                    for cid in left[:REVIEWS_LEFT_OUT_SHOWN]]
-    if consolidate:
+    if offer.consolidate:
         out["consolidate"] = True
         if not any(item["kind"] == "new" for item in queue):
             out["held_back"] = _held_back(view)
-    if weekly_new is not None:
-        out["weekly_new"] = weekly_new
+    if offer.weekly_new is not None:
+        out["weekly_new"] = offer.weekly_new
         for item in queue:
-            if item["id"] == weekly_new and item["kind"] in NEW_KINDS:
+            if item["id"] == offer.weekly_new and item["kind"] in NEW_KINDS:
                 item["why"] += ("; added although weaker topics are still settling: nothing new for "
                                 "%d days, and most recent quizzes across all topics are passing"
                                 % C.WEEKLY_NEW_AFTER_DAYS)
@@ -1370,6 +1546,8 @@ def _testout_item(view, cid, when):
 
 
 def _asked_why(view, when):
+    """The `why` of an item the learner asked for, naming the day they asked when the request
+    carries a date that can be read."""
     day = clock.parse_date(when)
     if day is None:
         return "you asked for this"
@@ -1450,16 +1628,22 @@ def _mixed_sheet(chosen, sizes):
 
 
 def _review_minutes(ids, sizes):
+    """The minutes these reviews take together: each at its own size, except that the plain
+    reviews one mixed sheet covers (_mixed_sheet) take MIXED_MINUTES_PER_CONCEPT each."""
     sheet = set(_mixed_sheet(ids, sizes))
     return sum(C.MIXED_MINUTES_PER_CONCEPT if cid in sheet else sizes[cid][1] for cid in ids)
 
 
 def _lesson_begun(view, cid):
+    """Has a lesson on this concept been started or finished?"""
     row = view.row(cid)
     return bool(row["lesson_started"] or row["lesson_done"])
 
 
 def _review_item(view, cid, kind_minutes):
+    """The queue item for a due review. `kind_minutes` is _review_kind's answer. A refresh is
+    shown as kind "review" with "refresh": true, and a relearn after a failed check carries
+    "after_check": true."""
     kind, minutes = kind_minutes
     why = _review_reason(view, cid)
     waiting = view.waiting_dependents(cid)
@@ -1604,6 +1788,7 @@ def _subject_names(cur):
 
 
 def _possessive(name):
+    """"Algebra's", "Mechanics'": the name with its possessive ending."""
     return name + ("'" if name.endswith("s") else "'s")
 
 
@@ -1645,6 +1830,8 @@ def _new_candidates(view, domain):
 
 
 def _new_item(view, cid):
+    """The queue item for a concept not yet quizzed: "continue" when its lesson is begun (priced
+    as a quiz once the lesson is finished), else "new" with why it comes next."""
     cur = view.cur
     row = view.row(cid)
     if row["lesson_done"]:
@@ -1661,6 +1848,7 @@ def _new_item(view, cid):
 # --- small helpers ---------------------------------------------------------------------
 
 def _as_date(value):
+    """A date from a date, a datetime or "YYYY-MM-DD"; anything else is a ValueError."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
@@ -1717,15 +1905,19 @@ def _title(cur, cid):
 
 
 def _domain_label(domain):
+    """A subject's key in words ("physics_mechanics" gives "Physics Mechanics"), for the places
+    that do not look up the curriculum's display name."""
     return str(domain).replace("_", " ").title()
 
 
 def _item(cur, cid, kind, minutes, why):
+    """A queue item: the six fields every kind of item carries, in the order the plan prints them."""
     return {"id": cid, "title": _title(cur, cid), "domain": cur.domain(cid),
             "kind": kind, "est_minutes": minutes, "why": why}
 
 
 def _review_reason(view, cid):
+    """Why this review is due, in words, for the start of its item's `why`."""
     row = view.row(cid)
     due = clock.parse_date(row["due"])
     if due is None:
@@ -1770,10 +1962,12 @@ def _pending_item(pending, cur, known):
 
 
 def _resume_item(cur, cid, step, reason):
+    """What resume() returns for a concept (a quiz in progress is built by _pending_item)."""
     return {"id": cid, "title": _title(cur, cid), "reason": reason, "step": step}
 
 
 def _date_text(value):
+    """The value as "YYYY-MM-DD", or "" when it is not a date, so that dates compare as text."""
     parsed = clock.parse_date(value)
     return parsed.isoformat() if parsed else ""
 

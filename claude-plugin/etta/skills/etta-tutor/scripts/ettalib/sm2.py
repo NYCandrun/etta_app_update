@@ -5,6 +5,25 @@ and an interval in days (1..180). One update is made per recorded quiz: the
 quiz is graded by its fraction correct, run through the SM-2 table the
 desktop apps used (`apply`), and then the chat-tutor rules documented in
 `update_etta2` are applied.
+
+This module owns the schedule fields of a concept's row: ease, interval, due, streak,
+attempts, last_attempt and last_correct. It never touches mastery or the window of
+answers (the mastery module's), reads no file and writes nothing: every function is a
+calculation, and `update_etta2` returns the fields for the quiz flow to write.
+
+What a reviewer should hold this module to:
+  - `update_etta2` applies its rules in the order its docstring lists them; the order
+    is the behavior (the same-day guard must stay last);
+  - a concept left under the gate comes back the next day;
+  - a second quiz on one day never lengthens the interval or raises the ease, and a
+    pass then leaves a streak of one or more as it is;
+  - intervals are whole days, rounded half up as the desktop apps rounded them (`grow`);
+    for a row whose stored values are in range, the interval stays within INTERVAL_MIN
+    and INTERVAL_MAX and the ease within EASE_MIN and EASE_MAX.
+
+Reading order: `grow` and `apply` (the table), `share_passed`, then `update_etta2`
+with the three decisions it names (`_passed`, `_streak_after`, `_quality`) and the two
+readings of the review date (`_held_interval`, `_early`).
 """
 
 import math
@@ -89,29 +108,9 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
     same_day = row.get("last_attempt") == today_text
 
     fraction = n_correct / n_total
-    slipped_share = False
-    if share:
-        passed = share_passed(n_correct, n_total)
-        slipped_share = passed and n_correct < n_total
-    else:
-        passed = fraction >= C.PASS_FRACTION
-    old_streak = row.get("streak", 0)
-    if not passed:
-        new_streak = 0
-    elif same_day:
-        new_streak = max(1, old_streak)     # one sitting: the streak counts days of spaced recall
-    else:
-        new_streak = old_streak + 1
-
-    if fraction < C.FAIL_FRACTION and not passed:
-        quality = "failed"
-    elif not passed or felt == "hard":
-        quality = "hard"
-    elif (not slipped_share and new_streak >= C.EASY_STREAK
-          and fraction >= C.EASY_FRACTION):
-        quality = "easy"
-    else:
-        quality = "good"
+    passed, slipped_share = _passed(n_correct, n_total, fraction, share)
+    new_streak = _streak_after(row.get("streak", 0), passed, same_day)
+    quality = _quality(fraction, passed, felt, slipped_share, new_streak)
 
     base = _held_interval(row, old_interval, today)
     early = _early(row, today)
@@ -131,13 +130,45 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
         # skipped, but its next review is pushed out at least this far.
         interval = min(C.INTERVAL_MAX, max(interval, C.EXPERT_MIN_INTERVAL_DAYS))
 
-    if row.get("last_attempt") == today_text:
+    if same_day:
         # A second quiz on the same day is cramming, not spaced recall: it may
         # shorten the schedule but never push the next review further out.
         interval = min(interval, old_interval)
         ease = min(ease, old_ease)
 
     return _fields(row, ease, interval, new_streak, today, passed), quality
+
+
+def _passed(n_correct, n_total, fraction, share):
+    """(passed, slipped): whether the quiz was a pass, and whether it was a share of a mixed
+    sheet that passed with a wrong answer (which may be "good" but never "easy")."""
+    if share:
+        passed = share_passed(n_correct, n_total)
+        return passed, passed and n_correct < n_total
+    return fraction >= C.PASS_FRACTION, False
+
+
+def _streak_after(old_streak, passed, same_day):
+    """The streak after this quiz: 0 after a miss; one more after a pass, unless the concept
+    was already quizzed today, when it stays as it is (at least 1)."""
+    if not passed:
+        return 0
+    if same_day:
+        return max(1, old_streak)     # one sitting: the streak counts days of spaced recall
+    return old_streak + 1
+
+
+def _quality(fraction, passed, felt, slipped_share, new_streak):
+    """The quality SM-2 is given for one quiz: "failed" (under FAIL_FRACTION), "hard" (any
+    other miss, or a pass the learner said felt hard), "easy" (a clean pass at EASY_FRACTION
+    or more with a streak of EASY_STREAK), else "good"."""
+    if fraction < C.FAIL_FRACTION and not passed:
+        return "failed"
+    if not passed or felt == "hard":
+        return "hard"
+    if not slipped_share and new_streak >= C.EASY_STREAK and fraction >= C.EASY_FRACTION:
+        return "easy"
+    return "good"
 
 
 def _held_interval(row, old_interval, today):
@@ -159,14 +190,18 @@ def _early(row, today):
 
 
 def _ease_down(ease):
+    """The ease after a miss or a hard quiz: EASE_DOWN lower, never under EASE_MIN."""
     return max(ease - C.EASE_DOWN, C.EASE_MIN)
 
 
 def _iso(day):
+    """The day as "YYYY-MM-DD", whether it came as a date or already as text."""
     return day if isinstance(day, str) else day.isoformat()
 
 
 def _fields(row, ease, interval, new_streak, today, counts_as_correct):
+    """The schedule fields to write onto the concept's row after a quiz. `last_correct` moves
+    to today only when the quiz was a pass."""
     today_text = _iso(today)
     return {
         "ease": ease,

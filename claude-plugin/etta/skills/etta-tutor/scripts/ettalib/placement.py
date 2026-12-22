@@ -30,6 +30,27 @@ A seed is a placement decision, not a quiz result: the concept keeps
 attempts == 0, is shown as "Placed (unverified)", is never queued and does not
 fade until the learner really attempts it. The row says what placed it:
 `seeded_by` is "placement" or, for a subject credit, "testout".
+
+This module owns the decision of which concepts a placement or a capstone test-out
+marks as known, and the one function that writes that mark onto a row (`_mark`). It
+does not own what "placed" then means for locking, planning or fading: session reads
+the mark.
+
+What a reviewer should hold this module to:
+  - a placement never changes a concept that has been quizzed, is already placed, or
+    has a lesson begun (`untouched` is the one test, and the quiz flow and the brief
+    use it too, so all three agree on what a pass places);
+  - a concept no probe vouches for is never placed, whatever the score;
+  - rows are marked in the curriculum's order, never in the order of a set, so the
+    saved state is the same on every run;
+  - `apply_result` and `skip` save once, with one store.commit; `credit_subject`
+    changes the state it is given and leaves the saving to its caller;
+  - unusable placement data is reported as E_CURRICULUM_DATA, never as a crash (`_plan`).
+
+Reading order: `apply_result` with the three steps under it (`_answers`,
+`_rung_reached`, `_seeds_earned`), then `_seeds_for`, `_seed` and `_mark`; `skip`;
+then `credit_subject` with `subject_credit_ids` and `subject_left_out`. `_plan` reads
+and checks the placement file.
 """
 
 import json
@@ -89,26 +110,9 @@ def apply_result(home, state, cur, results, now):
     today = clock.today(state.get("settings"), now)
     late = bool((state.get("onboarding") or {}).get("complete"))
 
-    answered = {}
-    for result in results or []:
-        if not isinstance(result, dict):
-            continue
-        probe = result.get("concept_id")
-        answered[probe] = bool(result.get("correct")) and answered.get(probe, True)
-
-    rung = 0
-    for step in plan["ladder"]:
-        if not answered.get(step["probe"]):
-            break
-        rung += 1
-
-    seeds = set()
-    for step in plan["ladder"][:rung]:
-        seeds.update(_seeds_for(cur, step))
-    for step in plan["side"]:
-        if answered.get(step["probe"]) and rung >= step["min_rung"]:
-            seeds.update(_seeds_for(cur, step))
-    chosen = _seed(state, cur, seeds, today)
+    answered = _answers(results)
+    rung = _rung_reached(plan, answered)
+    chosen = _seed(state, cur, _seeds_earned(cur, plan, answered, rung), today)
     seeded = len(chosen)
     by_domain = _by_domain(cur, chosen)
 
@@ -137,6 +141,40 @@ def apply_result(home, state, cur, results, now):
         out["say"] += (" First, a quick %d-question check of %s, which placement counted as known."
                        % (C.QUIZ_KINDS["check"][0], check["title"]))
     return out
+
+
+def _answers(results):
+    """{probe id: answered correctly} from the placement results. A probe answered both right
+    and wrong counts as wrong, and an entry that is not a result is passed over."""
+    answered = {}
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        probe = result.get("concept_id")
+        answered[probe] = bool(result.get("correct")) and answered.get(probe, True)
+    return answered
+
+
+def _rung_reached(plan, answered):
+    """The learner's rung: how many ladder probes were passed in a row, counting from the first."""
+    rung = 0
+    for step in plan["ladder"]:
+        if not answered.get(step["probe"]):
+            break
+        rung += 1
+    return rung
+
+
+def _seeds_earned(cur, plan, answered, rung):
+    """The concepts the answers vouch for: those of every ladder step up to the rung reached,
+    and those of each side probe answered correctly by a learner who reached its min_rung."""
+    seeds = set()
+    for step in plan["ladder"][:rung]:
+        seeds.update(_seeds_for(cur, step))
+    for step in plan["side"]:
+        if answered.get(step["probe"]) and rung >= step["min_rung"]:
+            seeds.update(_seeds_for(cur, step))
+    return seeds
 
 
 def _first_step(state, cur, today):
@@ -299,6 +337,8 @@ def _seed(state, cur, seeds, today):
 
 
 def _mark(state, ids, today, by):
+    """Write the placement onto each row in `ids`: placed, by what (`by`), mastery raised to
+    SEED_MASTERY at least, and a first review date SEED_REVIEW_DAYS ahead. Changes `state` only."""
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
     for cid in ids:
         row = store.row(state, cid)
@@ -348,6 +388,8 @@ def untouched(row):
 
 
 def _start_sentence(cur, start, from_the_top, untested=False):
+    """The sentence of the reply that names where the learner starts ("" when there is nothing
+    to start). It begins with a space, to follow the sentence before it."""
     if start is None:
         return ""
     domain_title = start["domain"]

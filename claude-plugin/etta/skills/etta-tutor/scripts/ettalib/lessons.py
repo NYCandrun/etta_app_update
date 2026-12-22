@@ -12,6 +12,25 @@ The tutor (Claude) teaches in chat; these functions record what happened:
             that teaching notes never push it out
 
 Each function changes the state and saves it with one store.commit.
+
+This module owns the record of lessons (`lesson_started`, `lesson_done`, `explain` on a
+concept's row), the notes file a lesson may leave, and the learner's notes and
+preferences. It does not decide whether a concept is locked or completed (it asks
+session) nor how much XP, which streak or which badges follow (it asks gamify).
+
+What a reviewer should hold this module to:
+  - a lesson on a locked concept is refused (E_LOCKED) before anything is changed;
+  - lesson XP is granted once per concept, and never for a lesson on a concept already
+    quizzed and completed;
+  - in `done` the order is: the row, the XP, the streak and the badges in memory, then
+    the notes file, then the one commit. The notes file comes before the commit on
+    purpose: if the save fails, a stray notes file is harmless;
+  - a note or preference over its limit is refused, never cut, and saying the same
+    thing again moves it to the top instead of repeating it.
+
+Reading order: `start`, `done` (with `_record_explaining`, `_write_notes` and
+`_notes_header`), then `add_note`. `drop_request` is also called by etta.py, when a
+test-out the learner asked for has been recorded.
 """
 
 from . import clock
@@ -89,12 +108,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
 
     rungs = max(0, min(EXPLAIN_RUNGS_MAX, int(rungs or 0)))
     strategy = clip(" ".join(str(worked or "").lower().split()), STRATEGY_MAX_CHARS)
-    if rungs > 0:
-        explain = dict(row.get("explain") or {})   # keeps an earlier "worked" if none is given now
-        explain["rungs"] = rungs
-        if strategy:
-            explain["worked"] = strategy
-        row["explain"] = explain
+    _record_explaining(row, rungs, strategy)
     store.set_row(state, cid, row)
 
     level_before = gamify.level(_xp_total(state))["level"]
@@ -106,11 +120,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     badges = gamify.check_badges(state, cur, today, event={"type": "lesson", "concept": cid})
 
     # The notes file goes first: if the save below fails, a stray notes file is harmless.
-    notes_path = None
-    if notes_text and notes_text.strip():
-        relpath = "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
-        text = _notes_header(cur, cid, today_text) + notes_text.strip() + "\n"
-        notes_path = store.write_text(home, relpath, text)
+    notes_path = _write_notes(home, cur, meta, cid, today_text, notes_text)
 
     payload = {"concept": cid, "rungs": rungs, "worked": strategy or None,
                "xp": sum(item["amount"] for item in earned)}
@@ -132,6 +142,27 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     if badges:
         out["badges"] = badges
     return out
+
+
+def _record_explaining(row, rungs, strategy):
+    """Put on the row how much re-explaining the lesson took and the strategy that landed.
+    Nothing is recorded for a lesson that needed none (rungs 0)."""
+    if rungs > 0:
+        explain = dict(row.get("explain") or {})   # keeps an earlier "worked" if none is given now
+        explain["rungs"] = rungs
+        if strategy:
+            explain["worked"] = strategy
+        row["explain"] = explain
+
+
+def _write_notes(home, cur, meta, cid, today_text, notes_text):
+    """Write the lesson's notes file under its header and return its path; None, and no
+    file, when the tutor gave no notes."""
+    if not (notes_text and notes_text.strip()):
+        return None
+    relpath = "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
+    text = _notes_header(cur, cid, today_text) + notes_text.strip() + "\n"
+    return store.write_text(home, relpath, text)
 
 
 def add_note(home, state, text, now, preference=False):
@@ -174,6 +205,8 @@ def add_note(home, state, text, now, preference=False):
 
 
 def _refuse_if_long(text, limit, what, fix):
+    """Raise E_NOTE_TOO_LONG when the text is over `limit` characters (`what` names it in the
+    message: "note" or "preference")."""
     if len(text) > limit:
         raise EttaError("E_NOTE_TOO_LONG",
                         "The %s is %d characters; at most %d are kept. Nothing was saved."
@@ -188,10 +221,13 @@ def clip(text, limit):
 
 
 def _xp_total(state):
+    """The learner's total XP (0 before any is earned)."""
     return (state.get("xp") or {}).get("total") or 0
 
 
 def _refuse_if_locked(state, cur, meta, today):
+    """Raise E_LOCKED when the concept is locked, naming the prerequisites the learner does
+    not hold and whether a test-out is on offer instead."""
     info = session.status(state, cur, meta["id"], today)
     if info["status"] != "locked":
         return
