@@ -258,7 +258,9 @@ The best order to read it in.
      the quizzes.
   5. _judgments and _change_quiz, with quizlog.py beside them: how a recorded grading, a
      correction and a relabel are repeated.
-  6. _copy_files, then result and _say: the files, and what is said.
+  6. _copy_files, then result and _say: the files, and what is said. The item for each
+     thing carried is built in one place (_quiz_item, _open_item, _lesson_item, _note_item,
+     _setting_item, _project_item), whether its step ran to the end or was found landed.
 """
 
 import json
@@ -1376,9 +1378,7 @@ class _Replay(object):
         cid = self._concept(step)
         out = lessons.start(self.home, state, self.cur, cid, stamp)
         self._note_files(out)
-        title = self._title(cid)
-        return CARRIED, self._item("lesson", step, "The lesson you started on %s on %s was added." % (title, self._date_of(step)),
-                                   part="the lesson you started on %s" % title, concept=cid)
+        return CARRIED, self._lesson_item(step, cid, started=True)
 
     def _do_lesson_done(self, step, state, stamp):
         """Finish the lesson again on this record, with its rungs and worked strategy, and with
@@ -1389,9 +1389,7 @@ class _Replay(object):
         worked = step.get("worked") if isinstance(step.get("worked"), str) else None
         out = lessons.done(self.home, state, self.cur, cid, stamp, rungs=rungs, worked=worked, notes_text=notes)
         self._note_files(out)
-        title = self._title(cid)
-        return CARRIED, self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
-                                   part="the lesson on %s" % title, concept=cid)
+        return CARRIED, self._lesson_item(step, cid, started=False)
 
     def _lesson_notes(self, cid):
         """The lesson notes set aside for a concept, without the header the engine writes (it is
@@ -1419,12 +1417,7 @@ class _Replay(object):
         preference = bool(step.get("preference"))
         out = lessons.add_note(self.home, state, step.get("text") or "", stamp, preference=preference)
         self._note_files(out)
-        if preference:
-            text = out["preference"]["text"]
-            return CARRIED, self._item("note", step, 'What you asked for ("%s") was kept.' % text,
-                                       part='what you asked for ("%s")' % text)
-        text = out["note"]["text"]
-        return CARRIED, self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
+        return CARRIED, self._note_item(step, out["preference" if preference else "note"]["text"])
 
     def _do_setting(self, step, state, stamp):
         """Apply the setting, unless the other device changed the same setting later (by original
@@ -1441,29 +1434,19 @@ class _Replay(object):
                 % (label, _value_words(key, other.get("value")), shown), key=key)
         saved = _apply_setting(self.home, state, key, value, stamp)
         self._note_files(saved)
-        text = "Your %s was set to %s." % (label, shown)
-        part = "your %s set to %s" % (label, shown)
-        if other:
-            text = ("Your %s was changed on both devices; this device's later change, to %s, is kept (your "
-                    "other device had set %s)." % (label, shown, _value_words(key, other.get("value"))))
-            part += " (it was changed on both devices; this later change is kept)"
-        return CARRIED, self._item("setting", step, text, part=part, key=key)
+        return CARRIED, self._setting_item(step)
 
     def _do_project_record(self, step, state, stamp):
         """Record the project review again from the evaluation kept beside its feedback. A review
         saved without one cannot be recorded again, and is named."""
         pid, name = step.get("project"), step.get("evaluation")
         result = projects.read_evaluation(self.files_dir, pid, name) if name else None
-        title = self._project_title(pid)
         if result is None:
             raise _NotCarried("it was saved before Etta kept project reviews in a form that can be added "
                               "again; its feedback file is kept, and the work can be reviewed again")
         out = projects.record(self.home, state, self.cur, pid, result, stamp)
         self._note_files(out)
-        return CARRIED, self._item("project", step, "The review of your project %s from %s was added (%d out of 100)."
-                                   % (title, self._date_of(step), out["score"]),
-                                   part="the review of your project %s (%d out of 100)" % (title, out["score"]),
-                                   project=pid)
+        return CARRIED, self._project_item(step, out["score"])
 
     # --- files ----------------------------------------------------------------------------------------
 
@@ -1636,35 +1619,57 @@ class _Replay(object):
         return self._item("quiz", step, "The %s from %s was added%s." % (words, self._date_of(step), mark),
                           part="the %s%s" % (words, mark), quiz_id=step["quiz"], now=now_id)
 
+    def _lesson_item(self, step, cid, started):
+        """The item of a lesson carried: one started, or one finished."""
+        title = self._title(cid)
+        if started:
+            return self._item("lesson", step, "The lesson you started on %s on %s was added."
+                              % (title, self._date_of(step)), part="the lesson you started on %s" % title, concept=cid)
+        return self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
+                          part="the lesson on %s" % title, concept=cid)
+
+    def _note_item(self, step, text):
+        """The item of a note carried, or of what the learner asked for, in the engine's own copy
+        of its text."""
+        if step.get("preference"):
+            return self._item("note", step, 'What you asked for ("%s") was kept.' % text,
+                              part='what you asked for ("%s")' % text)
+        return self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
+
+    def _setting_item(self, step):
+        """The item of a setting applied. When the other device changed the same setting earlier
+        (the step's "other"), it says that this device's later change is the one kept."""
+        key = step.get("key")
+        label, shown = SETTING_WORDS.get(key, "settings"), _value_words(key, step.get("value"))
+        text = "Your %s was set to %s." % (label, shown)
+        part = "your %s set to %s" % (label, shown)
+        other = step.get("other")
+        if other:
+            text = ("Your %s was changed on both devices; this device's later change, to %s, is kept (your "
+                    "other device had set %s)." % (label, shown, _value_words(key, other.get("value"))))
+            part += " (it was changed on both devices; this later change is kept)"
+        return self._item("setting", step, text, part=part, key=key)
+
+    def _project_item(self, step, score):
+        """The item of a project review carried, with its score when the record gives one."""
+        title = self._project_title(step.get("project"))
+        mark = " (%d out of 100)" % score if type(score) is int else ""
+        return self._item("project", step, "The review of your project %s from %s was added%s."
+                          % (title, self._date_of(step), mark),
+                          part="the review of your project %s%s" % (title, mark), project=step.get("project"))
+
     def _landed_item(self, step, payload):
-        """The item of a step that landed in an interrupted call, from its own event."""
+        """The item of a step that landed in an interrupted call, from its own event: the same
+        item the step gives when it runs to its end (each is built in one place)."""
         action = step["action"]
         if action in ("lesson_start", "lesson_done") and step.get("describe"):
-            title = self._title(step.get("concept"))
-            if action == "lesson_done":
-                return self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
-                                  part="the lesson on %s" % title, concept=step.get("concept"))
-            return self._item("lesson", step, "The lesson you started on %s on %s was added."
-                              % (title, self._date_of(step)), part="the lesson you started on %s" % title,
-                              concept=step.get("concept"))
+            return self._lesson_item(step, step.get("concept"), started=action == "lesson_start")
         if action == "note":
-            text = payload.get("text") or step.get("text")
-            if step.get("preference"):
-                return self._item("note", step, 'What you asked for ("%s") was kept.' % text,
-                                  part='what you asked for ("%s")' % text)
-            return self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
+            return self._note_item(step, payload.get("text") or step.get("text"))
         if action == "setting":
-            label = SETTING_WORDS.get(step.get("key"), "settings")
-            shown = _value_words(step.get("key"), step.get("value"))
-            return self._item("setting", step, "Your %s was set to %s." % (label, shown),
-                              part="your %s set to %s" % (label, shown), key=step.get("key"))
+            return self._setting_item(step)
         if action == "project_record":
-            title = self._project_title(step.get("project"))
-            score = payload.get("score")
-            mark = " (%d out of 100)" % score if isinstance(score, int) else ""
-            return self._item("project", step, "The review of your project %s from %s was added%s."
-                              % (title, self._date_of(step), mark),
-                              part="the review of your project %s%s" % (title, mark), project=step.get("project"))
+            return self._project_item(step, payload.get("score"))
         return None
 
     def _words_of(self, quiz_id, record=None):

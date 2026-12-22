@@ -880,6 +880,43 @@ class DaysLaterTest(ReplayCase):
 
 # --- interrupted and resumed --------------------------------------------------------------------------
 
+class ASettingChangedOnBothDevicesResumed(ReplayCase):
+    """C410: the words for a setting that landed in a call cut short had no form for a setting
+    the other device changed too, so the cut-off replay said less than one in one go."""
+
+    def setUp(self):
+        ReplayCase.setUp(self)
+        self.other.set(at(40), "days_per_week", 3)
+        self.mine.set(at(56), "days_per_week", 4)
+        self.aside = self.set_aside()
+        self.twin = Device(os.path.join(self.tmp, "twin", "Etta"))
+        shutil.copytree(self.mine.home, self.twin.home, copy_function=shutil.copy2)
+        twin_aside = syncids.sync_path(self.twin.home, syncids.ASIDE_DIR, os.path.basename(self.aside))
+        self.whole = replay.run(self.twin.home, twin_aside, at(150), cur=CUR)
+
+    def test_the_later_change_is_said_to_be_kept_over_the_other_device_s_either_way(self):
+        self.assertIn("changed on both devices", self.whole["say"])
+        self.assertIn("this device's later change", self.whole["carried"][0]["text"])
+        real = replay._Replay._finish
+        stopped = []
+
+        def finish(this, step, outcome, item):
+            if step.get("action") == "setting" and not stopped:
+                stopped.append(1)
+                raise RuntimeError("the session ended here")
+            return real(this, step, outcome, item)
+
+        with mock.patch.object(replay._Replay, "_finish", finish):
+            with self.assertRaises(RuntimeError):
+                self.replay(self.aside)
+        self.assertEqual(store.load(self.mine.home)["settings"]["days_per_week"], 4, "the setting landed")
+        reply = self.replay(self.aside)
+        self.assertEqual(reply["carried"], self.whole["carried"])
+        self.assertEqual(reply["say"], self.whole["say"])
+        self.assertEqual(history_lines(self.mine.home), history_lines(self.twin.home))
+        self.assertHealthy()
+
+
 class ResumeTest(ReplayCase):
     """A sitting with every kind of step, replayed in pieces or interrupted, ends exactly as a
     replay in one go does."""
@@ -936,6 +973,123 @@ class ResumeTest(ReplayCase):
         records = [event for event in self.replayed() if event["type"] == "quiz_record"]
         self.assertEqual(len(records), 1, "the quiz landed before the session ended")
         self.assertSameAsWhole(self.replay(self.aside))
+
+    # C410: the sentences for a step that landed in a call cut short were a second copy of the
+    # normal ones, and no test ran them (only the recorded quiz above, which has its own).
+    LANDING = ("quiz_start", "quiz_submit", "quiz_record", "lesson_start", "lesson_done", "note", "setting",
+               "project_record")
+
+    def stop_after_landing(self, action):
+        """Replay until the first step of this action has written its event, and end the call
+        there, before its progress is kept. Returns the step."""
+        real = replay._Replay._finish
+        stopped = []
+
+        def finish(this, step, outcome, item):
+            if step.get("action") == action and not stopped:
+                stopped.append(dict(step))
+                raise RuntimeError("the session ended here")
+            return real(this, step, outcome, item)
+
+        with mock.patch.object(replay._Replay, "_finish", finish):
+            with self.assertRaises(RuntimeError):
+                self.replay(self.aside)
+        self.assertEqual(len(stopped), 1)
+        return stopped[0]
+
+    def landed_then_carried_on(self, action):
+        landed = []
+        real = replay._Replay._landed
+
+        def spy(this, step):
+            found = real(this, step)
+            landed.append((step.get("action"), found))
+            return found
+
+        self.stop_after_landing(action)
+        before = len(self.replayed())
+        with mock.patch.object(replay._Replay, "_landed", spy):
+            reply = self.replay(self.aside)
+        self.assertIn((action, True), landed, "the step was found in the record, not replayed again")
+        self.assertSameAsWhole(reply)
+        self.assertGreaterEqual(len(self.replayed()), before)
+
+    def test_a_quiz_opened_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("quiz_start")
+
+    def test_answers_put_in_before_their_progress_was_kept_are_said_as_in_one_go(self):
+        self.landed_then_carried_on("quiz_submit")
+
+    def test_a_quiz_recorded_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("quiz_record")
+
+    def test_a_lesson_started_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("lesson_start")
+
+    def test_a_lesson_done_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("lesson_done")
+
+    def test_a_note_added_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("note")
+
+    def test_a_setting_applied_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("setting")
+
+    def test_a_project_review_added_before_its_progress_was_kept_is_said_as_in_one_go(self):
+        self.landed_then_carried_on("project_record")
+
+    def test_every_kind_of_step_the_sitting_holds_has_a_test_of_its_landing(self):
+        actions = []
+        real = replay._Replay._finish
+
+        def finish(this, step, outcome, item):
+            actions.append(step.get("action"))
+            return real(this, step, outcome, item)
+
+        with mock.patch.object(replay._Replay, "_finish", finish):
+            self.replay(self.aside)
+        # A "files" step writes no event (the copy is simply made again), and the sitting holds
+        # no correction: test_review_corrections has those.
+        self.assertEqual(sorted(set(actions) - set(self.LANDING)), ["files"])
+        self.assertEqual(sorted(set(self.LANDING) - set(actions)), [])
+        self.assertEqual(sorted(set(replay._LANDS_AS) - set(self.LANDING)), ["quiz_amend", "quiz_relabel"])
+
+    def test_a_quiz_the_replay_started_and_could_not_record_is_taken_back(self):
+        # C410: nothing ran the taking back of a quiz the replay itself had started.
+        real = quizflow.record
+        calls = []
+
+        def record(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise EttaError("E_BAD_JUDGMENTS", "These judgments do not fit the quiz.", "Judge it again.")
+            return real(*args, **kwargs)
+
+        held = store.read_pending(self.mine.home)
+        self.assertIsNone(held, "the newer record has no quiz in progress of its own")
+        with mock.patch.object(quizflow, "record", record):
+            reply = self.replay(self.aside)
+        self.assertTrue(reply["done"])
+        written = self.replayed()
+        kinds = [event["type"] for event in read_events(self.mine.home)][self.newest_seq:]
+        first = kinds.index("quiz_new")
+        self.assertEqual(kinds[first:first + 3], ["quiz_new", "quiz_submit", "quiz_discard"],
+                         "the quiz the replay started is closed by a discard, as `quiz discard` would")
+        discard = [event for event in read_events(self.mine.home) if event["type"] == "quiz_discard"][-1]
+        started = [event for event in written if event["type"] == "quiz_new"][0]
+        self.assertEqual(discard["payload"]["quiz_id"], started["payload"]["quiz_id"])
+        self.assertEqual((discard["payload"]["kind"], discard["payload"]["concept"]), ("review", "alg_001"))
+        named = [item for item in reply["not_carried"] if item["kind"] == "quiz"]
+        self.assertEqual(len(named), 1)
+        self.assertNotIn("E_BAD_JUDGMENTS", reply["say"])
+        # The rest of the sitting is carried all the same, and the last quiz is open, not this one.
+        self.assertEqual(len(reply["carried"]), len(self.whole["carried"]) - 1)
+        mine = store.read_pending(self.mine.home)
+        self.assertEqual(mine["concept"], "alg_003")
+        self.assertHealthy()
+        again = self.replay(self.aside)
+        self.assertEqual((again["carried"], again["not_carried"]), (reply["carried"], reply["not_carried"]))
+        self.assertEqual(len(self.replayed()), len(written))
 
     def test_an_event_that_did_not_land_is_replayed_on_the_next_call(self):
         real = quizflow.record
