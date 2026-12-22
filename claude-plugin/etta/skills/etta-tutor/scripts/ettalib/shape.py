@@ -164,6 +164,12 @@ ONBOARDING = (
     Field("placement", PLACEMENT),
 )
 
+# The quiz answer a kept mistake was seen in: the quiz's id and the question's.
+MISTAKE_SOURCE = (
+    Field("quiz", TEXT),
+    Field("q", TEXT),
+)
+
 # One kept mistake of a concept (the entries of a row's "mistakes").
 MISTAKE = (
     Field("date", DATE),
@@ -174,6 +180,8 @@ MISTAKE = (
     Field("note", TEXT),
     Field("count", WHOLE),
     Field("transfer", FLAG),
+    Field("source", MISTAKE_SOURCE),            # the answer shown as the entry's example (store.mistake_sources)
+    Field("also", Many(MISTAKE_SOURCE)),        # the other quiz answers the entry counts, newest first
 )
 
 # One recent quiz of a concept (the entries of a row's "recent").
