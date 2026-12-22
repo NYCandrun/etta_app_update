@@ -39,10 +39,6 @@ WHAT IT MUST NEVER DO
 - Read a verdict from the quiz in progress: `record` and `judging` check the answers
   again (_checked_now), because the checker may have been corrected since `submit`.
 - Change a recorded quiz other than through `amend`, or take back XP or a badge.
-- Put a function call between a command and the checker: `new` calls
-  quizschema.validate itself, and `submit`, `judging` and `record` reach
-  grading.grade_objective exactly as they do now. How deep an answer may nest before
-  the checker cannot read it depends on the call depth at that point (see mathq).
 
 WHAT A REVIEWER SHOULD HOLD IT TO
 
@@ -435,8 +431,7 @@ def new(home, state, cur, concept, kind, raw, now):
     In order: refuse a quiz already in progress; check who may sit this kind and validate
     the questions (one branch for each family of kinds); refuse questions seen before;
     draw the figures; drop an expired quiz this one replaces; seal and store the quiz;
-    commit. quizschema.validate is called from here and not from a helper: see the module
-    docstring on the call depth.
+    commit.
     """
     if kind not in C.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", "Unknown quiz kind %r." % (kind,),

@@ -126,6 +126,28 @@ class EvaluateTests(unittest.TestCase):
     def test_very_deep_nesting_is_unreadable_not_a_crash(self):
         self.assertIsNone(mathq.evaluate("(" * 5000 + "1" + ")" * 5000))
 
+    def test_the_nesting_limit_is_the_parsers_own_wherever_it_is_called_from(self):
+        # C303: the limit used to be whatever the call stack had left, so one more function
+        # call above the parser moved it.
+        def through(calls, text):
+            return mathq.evaluate(text) if calls == 0 else through(calls - 1, text)
+
+        limit = mathq.DEPTH_MAX
+        for calls in (0, 50, 200, 400):
+            for opening, closing in (("(", ")"), ("sqrt(", ")"), ("-", ""), ("1^", "")):
+                fits = opening * limit + "1" + closing * limit
+                too_deep = opening * (limit + 1) + "1" + closing * (limit + 1)
+                self.assertEqual(through(calls, fits), 1.0 if opening != "-" else 1.0 * (-1) ** limit,
+                                 (calls, opening))
+                self.assertIsNone(through(calls, too_deep), (calls, opening))
+
+    def test_a_long_answer_that_does_not_nest_is_not_limited(self):
+        # C303: the limit counts nesting, not length.
+        count = 10 * mathq.DEPTH_MAX
+        self.assertEqual(mathq.evaluate("+".join(["(1)"] * count)), float(count))
+        self.assertEqual(mathq.evaluate("*".join(["-1"] * count)), 1.0)
+        self.assertEqual(mathq.evaluate("((2^3)^2)" + "*(1^(1))" * count), 64.0)
+
     def test_commas_are_deleted_like_the_app(self):
         # Kept for exactness; compare() does not trust this (see CompareTests).
         self.assertEqual(mathq.evaluate("(1, 2)"), 12.0)

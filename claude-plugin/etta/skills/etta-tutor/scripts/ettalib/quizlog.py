@@ -63,9 +63,6 @@ WHAT IT MUST NEVER DO
 - Change a result, a score or anything else in a record besides "log": quizflow grades.
 - Write a file or save the state. It reads the history (logged_changes) and nothing else.
 - Make up what was never stored.
-- Put a function call between a caller and the answer checker: first_judgments reaches
-  grading.grade_objective through one helper, as the replay's own code did (see mathq on
-  why the depth of that call matters).
 
 READING ORDER
 

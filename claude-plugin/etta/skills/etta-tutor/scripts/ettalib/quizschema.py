@@ -30,9 +30,6 @@ What a reviewer should hold it to:
   what `quiz new` prints.
 - The fingerprints of earlier quizzes are made again from their recorded questions at
   each comparison and are never stored, so both sides always use the same recipe.
-- `_repair_question` itself calls the helpers that read an accepted answer as a number
-  (mathq): how deep an expression may nest depends on the call stack left at that
-  point (see mathq), so the fill-in branch is not moved into a helper of its own.
 
 Reading order: `validate`, then `_repair_question` and the `_repair_*` helpers it
 calls, then `_check_whole_quiz`, `_check_plan` and `_check_repeats`; `redact` and the
@@ -300,8 +297,6 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None):
     if qtype == "multiple_choice":
         question["options"] = _repair_options(item.get("options"), problems, warnings)
     elif qtype == "fill_in_blank":
-        # Kept in this function on purpose: these helpers read the accepted answers as
-        # numbers, and that reading depends on the call depth (see the module docstring).
         question["blanks"] = _repair_blanks(item.get("blanks"), problems, warnings)
         tolerance = _repair_tolerance(item, question["blanks"], problems, warnings)
         measured = _measured(phase_of, question.get("concept_id"))
