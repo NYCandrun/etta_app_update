@@ -257,6 +257,22 @@ class TheSyncCommandLine(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.cli = Cli(self, in_process=True, cwd=self.tmp)
 
+    def test_set_and_the_replay_read_one_list_of_settings(self):
+        # C362: the settings `set` takes and the settings a replay applies were two lists kept
+        # in step by hand; both are now the one list in constants.py.
+        from ettalib import constants as C
+        from ettalib import replay
+        self.assertIs(etta.SETTING_KEYS, C.SETTING_KEYS)
+        self.assertIs(replay.SETTING_KEYS, C.SETTING_KEYS)
+        self.assertIs(etta.LEARNER_SETTINGS, C.LEARNER_SETTINGS)
+        self.assertIs(replay.LEARNER_KEYS, C.LEARNER_SETTINGS)
+        # the replay's words for each setting cover exactly that list
+        self.assertEqual(sorted(replay.SETTING_WORDS), sorted(C.SETTING_KEYS + C.LEARNER_SETTINGS))
+        # and each is a setting the record's shape declares
+        from ettalib import shape
+        self.assertEqual(sorted(C.SETTING_KEYS), sorted(field.name for field in shape.SETTINGS))
+        self.assertLessEqual(set(C.LEARNER_SETTINGS), set(field.name for field in shape.LEARNER))
+
     def test_the_names_written_out_in_etta_py_are_the_sync_modules_own(self):
         self.assertEqual(etta.SYNC_SURFACES, syncsteps.SURFACES)
         self.assertEqual(etta.SYNC_CHOICES, syncjoin.CHOICES)

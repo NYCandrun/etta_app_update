@@ -90,8 +90,7 @@ NEXT_REVIEW_TITLES_SHOWN = 5          # concepts named in the status payload's n
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
-SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
-                "math_style", "route", "tz", "utc_offset_minutes")
+SETTING_KEYS = C.SETTING_KEYS         # what `set` changes under "settings" (the replay reads the same list)
 
 # The shared learner record. These names are the sync modules' own, written out here so that
 # reading the command line imports none of them (tests/test_cli_sync.py checks they agree).
@@ -104,7 +103,7 @@ SYNC_KEEPS = ("folder", "shared")               # sync unlink --keep: which copy
 SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--record", "--page-link")
 # Stored by earlier versions and now ignored: kept in the state, never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
-LEARNER_SETTINGS = ("name", "goal", "target")          # the learner fields init and set take
+LEARNER_SETTINGS = C.LEARNER_SETTINGS                  # the learner fields init and set take
 LEARNER_KEYS = LEARNER_SETTINGS + ("interests",)       # the learner fields the status payload shows
 # Settings whose change alters how long the course takes: `set` returns the new pace.
 PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")

@@ -143,6 +143,15 @@ PENDING_QUIZ_TTL_HOURS = 48
 # still (submitted answers never expire) are found through the day's own history instead.
 QUIZ_LOOKBACK_DAYS = 3
 
+# --- settings ----------------------------------------------------------------
+# The one list of what `set` changes: the settings (stored under "settings") and the learner's
+# own fields (under "learner"). etta.py's `set` and the replay of a setting made on another
+# device (replay.py) both read it, and the record's shape declares each (shape.SETTINGS,
+# shape.LEARNER).
+SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
+                "math_style", "route", "tz", "utc_offset_minutes")
+LEARNER_SETTINGS = ("name", "goal", "target")
+
 # --- session -----------------------------------------------------------------
 GOAL_CHOICES = (15, 30, 45, 60)
 GOAL_DEFAULT = 30

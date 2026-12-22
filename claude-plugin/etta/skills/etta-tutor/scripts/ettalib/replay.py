@@ -341,10 +341,10 @@ _STOP_CODES = ("E_BUSY", "E_WRITE_FAILED", "E_READONLY", "E_NO_HOME", "E_STATE_U
                "E_NEWER_SCHEMA", "E_BAD_PATH")
 
 # The settings `set` stores, as etta.py's `set` does: the learner's own fields under "learner",
-# everything else under "settings" (see the handoff note in run's docstring).
-LEARNER_KEYS = ("name", "goal", "target")
-SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
-                "math_style", "route", "tz", "utc_offset_minutes")
+# everything else under "settings" (see the handoff note in run's docstring). The two lists are
+# the ones etta.py reads (constants.py); SETTING_WORDS below has a line for each name in them.
+LEARNER_KEYS = C.LEARNER_SETTINGS
+SETTING_KEYS = C.SETTING_KEYS
 SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_session": "number of new topics a sitting",
                  "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "math style",
                  "route": "route through the course", "tz": "time zone",
