@@ -29,7 +29,8 @@ Results: `found: 1` comes with the status payload; `found: 2` or more lists `hom
 | `charts/` | Generated SVG charts and quiz figures | learner |
 | `projects/` | Project briefs, what a brief says the learner is given (`GIVEN.md` and the data files it names, written by you; see `extras.md`), the learner's submissions, feedback, and each review's recorded result (`evaluation-<date>.json`, kept so the review can be carried to another device) | learner, and you for submissions |
 | `backups/` | Daily copies of the record, newest 7 | engine |
-| `exports/` | Export zips (`etta-export-<date>.zip`), full copies kept before linking to a shared record (`etta-before-link-<date>.zip`), and sitting files (`etta-sitting-<date>.zip`) | learner |
+| `exports/` | Export zips (`etta-export-<date>.zip`), full copies kept before linking to a shared record (`etta-before-link-<date>.zip`), sitting files (`etta-sitting-<date>.zip`), and `etta-error-report.txt` after an `E_INTERNAL` | learner |
+| `.etta-lock`, `.etta-importing` | Marks that come and go: a command is writing; an import is unfinished ("Export and import") | engine only |
 | `.etta-sync/` | Only in a folder linked to a shared record: the link and where saving stands | engine only |
 | `dashboard.html`, `PROGRESS.md` | Progress views, written at setup and refreshed by `ETTA dashboard` (the tutor runs it at the end of any sitting that recorded something) | learner |
 

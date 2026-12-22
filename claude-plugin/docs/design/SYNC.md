@@ -1,5 +1,14 @@
 # Etta: one learner record shared across devices
 
+> **Read this first.** This document records decisions in the order they were made, so a
+> rule stated here may have been changed by a later one. For what the engine does now, read
+> `references/sync.md`, `sync-moves.md` and `sync-problems.md` (what the tutor does), the
+> description at the top of each sync module, and `docs/ARCHITECTURE.md`. Where this document and
+> the tests differ, the tests are right. Sections 11 and 12 are the plan as it was written
+> before the build. The checks of section 10 against a real phone and the real store have
+> not been run and written down: `SYNC-LIVE.md` is the checklist for them, and holds no
+> results yet.
+
 Design for the build. Written December 21, 2026 and revised the same day, first after review and then after the owner's decisions: three ways to keep a record, all first-class and interoperable; saving after every recorded change on every device; the lean load deferred; the phone probe shortened. Where this document and `SPEC-2.md` disagree about the shared record, this document wins; on everything else `SPEC-2.md` stands. Priorities, in order: teaching quality, an honest and durable record, token efficiency.
 
 ## Summary
@@ -71,7 +80,7 @@ What the learner is asked, for example: "This folder and your shared record both
 | `etta/<record id>/p/head` | document | The head (2.4) |
 | `etta/<record id>/p/<slot id>` | documents | Slots, each holding one slice of one part (2.3) |
 
-- **Record id**: the first 10 characters (lowercase base32) of the SHA-256 of the learner's `state.created_at`. Two devices that link the same learner at the same moment aim at the same directory entry, and the second create is refused, so one learner never gets two records by accident. A learner who starts afresh with `init` has a new `created_at` and a new record, which is what they asked for.
+- **Record id**: the first 10 characters (lowercase base32) of the SHA-256 of the learner's `state.created_at`. Two devices that link the same learner at the same moment aim at the same directory entry, and the second create is refused, so one learner never gets two records by accident. A learner who starts afresh with `init` has a new `created_at` and a new record, which is what they asked for. An accepted limit follows from this: the identity is the second the record was started, so two different learners whose records were started in the same second have one record id, and a sitting file of one would be accepted by the other (`replayaside._checked_manifest` compares `created_at` and the id made from it, nothing else). It takes that coincidence and one learner's file handed to the other; a random id would end it, and would also end the property above.
 - **Slot id**: `s` and 9 random lowercase letters and digits.
 - **Rules**, declared with the page: `{"db": {"rules": [{"path": "etta", "read": "owner", "write": "owner"}]}}`. The per-person area `data/users/<id>/` is not used: the chat tool may have no way to learn the user's id, and with owner-only rules on a private artifact it adds nothing (9).
 
@@ -209,6 +218,8 @@ Every working copy holds every part. The store's `in` filter takes at most 30 va
 | A typical learner (3 to 4 quizzes a sitting) | about 60% of the above | |
 | A folder that was kept, nothing new | the head: 1 | 35 to 100 KB |
 | A folder that was kept, another device saved since | the head, then a query by part id for the parts that changed since this folder's base: 2 | only the changed parts: one other sitting about 0.35 to 0.6 MB; a week of phone saves about 0.6 to 1.2 MB, because each key's newest part replaces the older ones |
+
+The cost grows with the record, by decision: every recorded change sends the `core` part again, which holds the whole of `state.json`, and a fresh working copy reads every part (the lean load of 3.2 is deferred). The sizes in 2.7 were measured on the simulated year; the times in this table and the tokens in 6.4 are estimates, and none was taken on a phone. `SYNC-LIVE.md` has the step that times a fresh load there. The lean load is worth building when that time passes about a minute (section 10), not before.
 
 A listing is not a snapshot. The engine takes the head from the listing, checks every slot it names against the recorded version, and for any slot that disagrees reads the head again and queries the parts concerned. After three rounds without agreement it stops and says so; this needs two saves to land during one load.
 
@@ -436,7 +447,7 @@ When the other device changed only keys this device did not change, and at most 
 
 ### 7.3 Presence
 
-The head's `open` field costs nothing extra. Phone chats are usually abandoned rather than closed, so the warning is narrow: only when another device's last save was within the last 30 minutes and its sitting was not closed, the tutor asks: "Are you still in the middle of a session on your other device? If so, it's best to finish there first." A presence write at load time is not built now; `sync status` counts replays, which will show whether it is needed.
+The head's `open` field costs nothing extra. Phone chats are usually abandoned rather than closed, so the warning is narrow: only when another device's last save was within the last 30 minutes and its sitting was not closed, the tutor asks: "Are you still in the middle of a session on your other device? If so, it's best to finish there first." A presence write at load time is not built now; `sync status` counts replays, which will show whether it is needed. So the question is a courtesy and its absence is no assurance: a load writes nothing, and a sitting that has only loaded cannot be seen. Two chats that both load before either saves are asked nothing; what protects the record then is that the second save is refused whole and that sitting's work is replayed on top of the first (7.1).
 
 ### 7.4 Bringing work back
 
@@ -490,7 +501,7 @@ Artifact data is not in the account's data export and is erased with the artifac
 
 **Already shown on the owner's phone**, in an ordinary claude.ai chat: the built-in artifact tool read a database document (get, and a query) straight into a sandbox file, in the same one-object-per-line format as Claude Code's; it wrote a document from a sandbox file given by path, without typing the contents (version 1, content exact); the engine ran in the sandbox (Python 3.13.18, `/tmp` writable): `init`, `doctor` (healthy, 550 concepts) and `selfcheck` (all passed).
 
-Two short checks settle the rest. **Nothing in the build waits for either**: the engine's steps are generic, the chat instructions describe operations rather than a tool's argument names, the engine learns per-call limits from refusals, and finding the record works from its link.
+Two short checks settle the rest. **Neither has been run and written down** (as of version 1.15): the rows of the table below are still open, the files this document once named for their answers (`SYNC-PROBE.md`, `SYNC-STORE-CHECK.md`, `tools/sync_live/`) were never made, and the tests run against a stand-in for the store (`tests/sync_fake_store.py`) written from the same assumptions. `SYNC-LIVE.md` is the one-page checklist for both, with a place for each result. One row matters more than the others: whether a phone chat's tool makes a write depend on each document's expected version. The engine never checks that itself; it rests on the store refusing such a write and on one sentence to the tutor (`references/sync-moves.md`, "Where the tools may not reach"), so until that row is answered a save from a phone chat is safe only if the chat's tool keeps the rule that Claude Code's tools state. **Nothing in the build waits for either**: the engine's steps are generic, the chat instructions describe operations rather than a tool's argument names, the engine learns per-call limits from refusals, and finding the record works from its link.
 
 - **The phone probe**: about 20 minutes, by the owner in a phone chat with a test page, following a script.
 - **The store check**: an agent in Claude Code against a fresh record in the test artifact, on day one.
@@ -518,6 +529,8 @@ Two short checks settle the rest. **Nothing in the build waits for either**: the
 | Store full | `sync status` warns at 80 MB | A second artifact for closed years, designed when a learner reaches 60 MB |
 
 ## 11. Tests
+
+This section and section 12 are the plan as it was written before the build, kept as a record. They name files and owners that did not end up that way: `docs/ARCHITECTURE.md` says which module owns what (section 2) and which test files cover the shared record (section 6). The integration run of 11.2 and the phone checks of 11.3 are in `SYNC-LIVE.md`, which has not been run.
 
 ### 11.1 Unit tests, grouped by the piece that owns them
 
@@ -564,7 +577,7 @@ In the test artifact (slug `73b382c7-47e2-43b3-b21e-a0aa241376fe`), using a fres
 8. Rules checked with `asLevel` `view` and `interact`.
 9. `sync verify` from a full listing: every part passes; stray documents adopted.
 
-Results go into `docs/design/SYNC-LIVE.md`.
+Results go into `docs/design/SYNC-LIVE.md` (none are there yet).
 
 ### 11.3 Checks the owner runs on the phone at the end
 
@@ -578,6 +591,8 @@ Results go into `docs/design/SYNC-LIVE.md`.
 8. On a second computer folder that was never linked, confirm Etta works exactly as before and never mentions the shared record unasked.
 
 ## 12. Work breakdown
+
+The plan before the build (see the note at the head of section 11). What differs today: the pack format and the sync commands, planned as `syncpack.py` and `sync.py`, were built as the nine modules whose names begin with `sync`; the functions planned for `replay.py` other than `run` are in `replayaside.py` (`common_point`, `set_aside`, `write_sitting_file`, `read_sitting_file`); and the Phone probe, Store check and Live run pieces were never done, so `SYNC-PROBE.md`, `SYNC-STORE-CHECK.md` and `tools/sync_live/` do not exist.
 
 Each piece owns its files; no two pieces edit the same file. "Done" always includes: the whole suite passes (`python3 -B tools/check.py`, run from `claude-plugin/`), Python 3.8 syntax, standard library only, nothing written inside the skill folder at run time, plain English everywhere. Paths are under `claude-plugin/`; engine files are under `etta/skills/etta-tutor/scripts/`.
 

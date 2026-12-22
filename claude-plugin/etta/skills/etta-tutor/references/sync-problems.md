@@ -26,7 +26,7 @@ Every message says exactly what was and was not saved. Most come from the engine
 | `E_SYNC_NEEDS_LZMA` | This device's Python cannot read the record | That it can be used from their other devices |
 | `E_SYNC_NOT_LINKED` | The folder keeps its record on its own; nothing to save | Nothing |
 | `E_USAGE` from a sync command | Run the printed command again exactly, only its placeholders filled in | Nothing |
-| Another device saved in the last half hour and did not close its sitting | The question comes as a `say` step | "Are you still in the middle of a session on your other device? If so, it's best to finish there first." |
+| Another device saved in the last half hour and did not close its sitting | The question comes as a `say` step. A chat that has only loaded cannot be seen, so no question is no sign that no other session is open | "Are you still in the middle of a session on your other device? If so, it's best to finish there first." |
 
 ## Other sync commands
 
