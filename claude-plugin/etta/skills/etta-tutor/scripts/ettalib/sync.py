@@ -492,6 +492,9 @@ def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=No
     """A fresh copy: list the learners in the page, choose one, then load the whole record."""
     then = _fresh_command(slug, record, surface, root)
     if not listed:
+        # The listing of learners is one page by design, so "if_more" is the same command as
+        # "then" and takes no cursor: an entry is under 200 bytes and a page keeps a handful of
+        # learners, far below what one page of a listing holds.
         step = syncsteps.list_step(slug, syncids.STORE_ROOT, then=then + " --saved <the file the read saved>",
                                    if_more=then + " --saved <the file the read saved>",
                                    if_nothing=then + " --saved " + NOTHING_SAVED)

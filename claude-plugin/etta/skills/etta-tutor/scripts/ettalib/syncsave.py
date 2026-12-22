@@ -202,8 +202,9 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     closed   True for `sync next --closing`: the presence list says this sitting is closed
     force    save a head even when no file changed (to mark the sitting closed)
     strays   stray documents a full listing found ({"slot", "version", "base"}, as
-             syncpack.find_strays gives them); by default step.json's data["strays"]. Only
-             those the head's version has passed are adopted
+             syncpack.find_strays gives them); none by default, as when a save is planned
+             again after a refusal: they wait for a later save. Only those the head's
+             version has passed are adopted
 
     Returns a "write" result, "nothing" when there is nothing to save, "then" while an
     earlier save's outcome is unknown or a load is half applied, or "cannot" when the head
@@ -250,7 +251,7 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     if began is None:
         began = step.get("began") or saved_at
     if strays is None:
-        strays = step.get("data", {}).get("strays") or []
+        strays = []
     limit = syncsteps.call_limit(link.get("call_limit"))
     plan_id = syncpack.new_plan_id(rng)     # drawn before plan_save draws the part and slot ids
     try:
