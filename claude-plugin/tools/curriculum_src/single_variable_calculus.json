@@ -231,6 +231,7 @@
           "title": "The Chain Rule",
           "prerequisites": [
             "calc1_009",
+            "calc1_010",
             "precalc_004"
           ],
           "learning_objectives": [

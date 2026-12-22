@@ -817,6 +817,14 @@ class ShippedCurriculum(unittest.TestCase):
         for cid, label in added.items():
             self.assertIn(label, self.cur.concept(cid)["error_patterns"], cid)
 
+    def test_the_chain_rule_rests_on_the_trigonometric_derivatives_it_uses(self):
+        # C112: the chain rule, implicit differentiation and derivatives of inverse functions
+        # all differentiate trigonometric functions in their objectives, and each opened
+        # without "Derivatives of Trigonometric Functions" being held.
+        self.assertIn("calc1_010", self.cur.prereqs("calc1_011"))
+        for cid in ("calc1_011", "calc1_012", "calc1_013"):
+            self.assertIn("calc1_010", self.cur.ancestors(cid), cid)
+
     def test_concept_opens_only_its_domain_file(self):
         cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))
         first, last = self.ids[0], self.ids[-1]
