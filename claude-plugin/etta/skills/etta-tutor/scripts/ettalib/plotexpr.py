@@ -311,7 +311,11 @@ class _Parser:
         """The whole expression as a function of x; ValueError when tokens are left over."""
         fn = self.parse_add()
         if self.pos != len(self.tokens):
-            raise ValueError("unexpected %r" % (self.peek()[1],))
+            kind, value = self.peek()
+            if kind in ("num", "ident"):   # two operands side by side: "x x", "x sin(x)", "x 2"
+                shown = _short("%g" % value if kind == "num" else value)
+                raise ValueError("a * is missing before '%s': write products with *" % shown)
+            raise ValueError("unexpected %r" % (value,))
         return fn
 
     def parse_add(self):
@@ -370,6 +374,10 @@ class _Parser:
             return self.parse_bracketed()
         if kind == "ident":
             if self.peek()[0] == "lparen":
+                if value == "x":
+                    raise ValueError("x is the variable, not a function: write x*(...)")
+                if value in CONSTS:
+                    raise ValueError("%s is a number, not a function: write %s*(...)" % (value, value))
                 if value not in FUNCS:
                     raise ValueError("unknown function: %s" % _short(value))
                 self.take()
@@ -386,6 +394,8 @@ class _Parser:
             raise ValueError("unknown name: %s (the variable is x; write products with *)" % _short(value))
         if kind == "end":
             raise ValueError("expression ends too early")
+        if (kind, value) == ("op", "*") and self.pos >= 2 and self.tokens[self.pos - 2] == ("op", "*"):
+            raise ValueError("write a power with ^, not **")
         raise ValueError("unexpected %r" % (value,))
 
     def parse_bracketed(self):

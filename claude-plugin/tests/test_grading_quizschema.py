@@ -837,6 +837,39 @@ class FigureSchemaTests(Base):
         self.assertEqual(len(warnings), 1)
         self.assertTrue(warnings[0].startswith("q1: chart: labels are drawn as plain text"))
 
+    def test_a_figure_that_does_not_show_what_it_asks_for_is_an_error(self):
+        """C123: nobody looks at the picture before the learner, so the validator draws it."""
+        bars = ["%s energy at %s" % (kind, where) for kind in ("Kinetic", "Potential")
+                for where in ("release", "the top", "the bottom")]
+        for spec, reason in (
+                ({"funcs": [{"expr": "x+100"}], "domain": [0, 1], "range": [0, 1]}, "function 1 does not show"),
+                ({"funcs": [{"expr": "sqrt(x-20)"}]}, "function 1 does not show"),
+                ({"kind": "line", "data": [{"points": [[1, 2]]}]}, "series 1 has a single point"),
+                ({"kind": "bar", "categories": bars, "data": [{"points": [[i, i] for i in range(6)]}]},
+                 "3 different bar names are all drawn as"),
+                ({"kind": "bar", "data": [{"points": [[i, i] for i in range(60)]}]}, "bar names are not drawn")):
+            with self.subTest(spec=spec):
+                message = self.problems([mc(chart=spec), free("b"), free("c")])
+                self.assertIn("q1: chart: ", message)
+                self.assertIn(reason, message)
+
+    def test_a_figure_drawn_but_not_as_written_is_a_warning(self):
+        """C334, C123, C121: a wave too fast to draw, a cut title, more rows than the table lists."""
+        months = ("January February March April May June July August September October November December").split()
+        for spec, reason in (
+                ({"funcs": [{"expr": "sin(2*pi*440*x)"}], "domain": [0, 1]}, "function 1 changes too fast"),
+                (dict(LINE, title="A line " * 40), "a title or label is too long to fit"),
+                ({"kind": "bar", "categories": months, "data": [{"points": [[i, i] for i in range(12)]}]},
+                 "6 of the bar names are cut short"),
+                ({"kind": "scatter", "data": [{"points": [[i, i % 5] for i in range(41)]}]},
+                 "lists 40 of this chart's 41 rows")):
+            with self.subTest(spec=spec):
+                questions, warnings = quizschema.validate([mc(chart=spec), free("b"), free("c")], "retry")
+                self.assertEqual(questions[0]["chart"], spec)
+                self.assertEqual(len(warnings), 1)
+                self.assertTrue(warnings[0].startswith("q1: chart: "))
+                self.assertIn(reason, warnings[0])
+
     def test_redact_shows_the_figure_and_never_the_spec(self):
         questions, _ = quizschema.validate([mc(chart=LINE), free("b"), free("c")], "retry")
         self.assertNotIn("figure", quizschema.redact(questions)[0])

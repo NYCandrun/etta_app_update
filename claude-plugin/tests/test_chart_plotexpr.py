@@ -181,6 +181,38 @@ class TotalityTests(unittest.TestCase):
 class ParseFailureTests(Rejects):
     """app: parse failures (the app returns null; here ValueError)"""
 
+    def message(self, expr):
+        with self.assertRaises(ValueError) as caught:
+            plotexpr.compile(expr)
+        return str(caught.exception)
+
+    def test_a_missing_times_sign_is_named_as_that(self):
+        """C340: these were refused as 'unknown function: x' and "unexpected 'x'"."""
+        self.assertEqual(self.message("x(x+1)"), "x is the variable, not a function: write x*(...)")
+        self.assertEqual(self.message("2*x(x+1)"), "x is the variable, not a function: write x*(...)")
+        self.assertEqual(self.message("pi(x)"), "pi is a number, not a function: write pi*(...)")
+        self.assertEqual(self.message("e(x)"), "e is a number, not a function: write e*(...)")
+        self.assertEqual(self.message("x x"), "a * is missing before 'x': write products with *")
+        self.assertEqual(self.message("pi x"), "a * is missing before 'x': write products with *")
+        self.assertEqual(self.message("x sin(x)"), "a * is missing before 'sin': write products with *")
+        self.assertEqual(self.message("x 2"), "a * is missing before '2': write products with *")
+        self.assertEqual(self.message("2 3.5"), "a * is missing before '3.5': write products with *")
+
+    def test_a_power_written_with_two_stars_is_named_as_that(self):
+        """C340: this was refused as "unexpected '*'"."""
+        for expr in ("x**2", "2**x", "(x+1)**2", "x ** 2", "sin(x)**2"):
+            self.assertEqual(self.message(expr), "write a power with ^, not **", expr)
+
+    def test_other_messages_are_as_they_were(self):
+        self.assertEqual(self.message("sec(x)"), "unknown function: sec")
+        self.assertEqual(self.message("foo(x)"), "unknown function: foo")
+        self.assertEqual(self.message("x)"), "unexpected ')'")
+        self.assertEqual(self.message("x*/2"), "unexpected '/'")
+        self.assertEqual(self.message("*x"), "unexpected '*'")
+        self.assertEqual(self.message("2*"), "expression ends too early")
+        self.assertEqual(self.message("y"), "unknown name: y (the variable is x; write products with *)")
+        self.assertEqual(self.message("sin"), "sin needs brackets, e.g. sin(x)")
+
     def test_unknown_function(self):
         self.assert_rejected("foo(x)", "sec(x)", "Sin(x)")
 

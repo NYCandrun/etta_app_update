@@ -471,10 +471,13 @@ def _repair_chart(raw, problems, warnings):
     Kept as written (a copy): `quiz new` draws it into charts/<quiz_id>-<qid>.svg.
     """
     spec, found, noticed = chart.check(raw)
+    if spec is not None and not found:
+        found, drawn = chart.drawn_faults(spec, figure=True)
+        noticed = noticed + chart.repeated_tick_labels(spec) + drawn
     if spec is None or found:
         problems.append("chart: " + ("; ".join(found) if found else "it cannot be drawn"))
         return None
-    warnings.extend("chart: " + text for text in noticed + chart.repeated_tick_labels(spec))
+    warnings.extend("chart: " + text for text in noticed)
     return copy.deepcopy(raw)
 
 

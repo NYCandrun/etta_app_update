@@ -26,7 +26,8 @@ Invariants a reviewer should hold it to:
   - both pages are rendered from one `view` (_gather), so they cannot disagree;
   - text from the learner, the tutor or the curriculum goes through _e (HTML) or _m
     (Markdown) before it enters a page;
-  - a mastery below the gate is never shown as the gate's percentage (mastery_percent);
+  - a mastery below the gate is never shown as the gate's percentage, and a mastery reads
+    the same here as in a quiz result (mastery_percent, which rounds by mastery.percent_shown);
   - progress over time ends with this week as the saved state has it, so its last point
     matches the rest of the page (progress_series);
   - a missing or damaged optional part of the state shows as nothing, never as an error
@@ -46,6 +47,7 @@ from . import clock, session, store
 from . import constants as C
 from . import mastery as mastery_calc
 from . import projects as projects_mod
+from .errors import EttaError
 
 HTML_FILE = "dashboard.html"
 MARKDOWN_FILE = "PROGRESS.md"
@@ -65,7 +67,6 @@ MD_JOURNAL = 4
 MD_BADGES_EARNED = 4
 MD_BADGES_NEXT = 3
 BADGES_NEXT = 6             # locked badges listed openly on the page; the rest fold away
-PERCENT = 100
 DAYS_IN_WEEK = 7
 
 # mark and word for each status; "placed" = counted as known by the placement check, never quizzed
@@ -138,6 +139,11 @@ MAP_PORT_STEP = 16          # spacing of arrow ends along a box edge
 MAP_LANE_MARGIN = 10        # room kept between a detouring arrow and a box
 MAP_ARROW = 7               # arrowhead length
 
+# Every table is written between these two, so that one too wide for a phone scrolls sideways
+# inside its own box (.tablewrap) and the page does not.
+TABLE_OPEN = '<div class="tablewrap"><table>'
+TABLE_CLOSE = "</table></div>"
+
 # Colors: one accent for every bar, meter and line (blue, checked for both themes),
 # a paler step of the same blue for the unfilled track, gray inks for text, and a
 # mid gray for the subject map's arrows. Print uses the light values on white.
@@ -208,6 +214,7 @@ border-radius:.25rem;padding:0 .375rem;white-space:nowrap}
 .map .s-locked text.name{fill:var(--ink2);font-weight:400}
 .badges{list-style:none;margin:0;padding:0;columns:2;column-gap:2rem}
 .badges li{break-inside:avoid;padding:.1875rem 0;font-size:.875rem}
+.tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.875rem;margin-top:.5rem}
 th,td{text-align:left;vertical-align:top;padding:.25rem .5rem .25rem 0;border-bottom:1px solid var(--line)}
 td.n{font-variant-numeric:tabular-nums}
@@ -231,7 +238,7 @@ footer{color:var(--ink2);font-size:.8125rem;margin-top:1.5rem}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font-size:11pt}.page{max-width:none;padding:0}
 .tile,.resume,.module,.chart,tr{break-inside:avoid}h2,h3{break-after:avoid}
-.chart{overflow:visible}.chart svg{min-width:0;max-width:100%}}
+.chart,.tablewrap{overflow:visible}.chart svg{min-width:0;max-width:100%}}
 """
 
 
@@ -274,16 +281,15 @@ def mastery_percent(value):
 
     A score under the gate never shows as the gate's percentage or more (79.96%
     is shown as 79%, not 80%), so the number never claims a completion the
-    engine has not granted.
+    engine has not granted. The rounding is mastery.percent_shown's, the one the
+    quiz result uses, so a score reads the same wherever it is shown; this
+    wrapper only adds the guard for a value that is not a number, and takes
+    "at the gate" for "completed" (a subject's average has no such flag).
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     held = mastery_calc.round_mastery(max(0.0, min(1.0, float(value))))
-    shown = int(math.floor(held * PERCENT + 0.5))
-    gate = int(math.floor(C.GATE * PERCENT + 0.5))
-    if held < C.GATE and shown >= gate:
-        shown = gate - 1
-    return shown
+    return mastery_calc.percent_shown(held, mastery_calc.at_gate(held))
 
 
 def concept_label(info, row=None):
@@ -637,11 +643,15 @@ def _resume(home, state, cur, today, now):
 
 def _pending_quiz(home, state, now):
     """The quiz in progress in the shape session.resume() reads, or None (none, expired or unreadable,
-    or a stray copy of a quiz that is already recorded: nothing of that one is left to pick up)."""
+    or a stray copy of a quiz that is already recorded: nothing of that one is left to pick up).
+
+    A damaged pending file needs no catch here: quizflow.status answers "damaged" for it, with no
+    quiz id. Only a refusal the engine words itself, or a file that cannot be opened, is taken as
+    "no quiz"; any other exception is a fault in the code and is left to show."""
     from . import quizflow   # only needed here; quizflow pulls in grading and charts
     try:
         live = quizflow.status(home, state, now)
-    except Exception:   # a damaged pending file must not stop the learner seeing their progress
+    except (EttaError, OSError):   # must not stop the learner seeing their progress
         return None
     if not isinstance(live, dict) or not live.get("pending") or not live.get("quiz_id"):
         return None
@@ -649,7 +659,7 @@ def _pending_quiz(home, state, now):
         return None
     try:
         raw = _as_dict(store.read_pending(home))
-    except Exception:   # read just above by quizflow; a race with a writer leaves only the title unknown
+    except (EttaError, OSError):   # read just above by quizflow; a race with a writer leaves only the title unknown
         raw = {}
     ref = _as_dict(live.get("concept"))
     title = (_text(ref.get("title")) or _text(live.get("title")) or _text(raw.get("title"))
@@ -659,32 +669,21 @@ def _pending_quiz(home, state, now):
 
 
 def _badges(state):
-    """gamify.badges(state) made safe to show: [{"name", "earned": date or None, "requirement"}], or None.
+    """gamify.badges(state) as the pages show it: [{"name", "earned", "requirement"}] in gamify's order.
 
-    None when this version of gamify has no badges (there is then nothing to show).
+    "earned" is the date the badge was earned, None while it is locked, or "" when the state
+    says earned without a date that can be read (the one part that comes from the learner's
+    state, so the one part read with care). A fault in gamify.badges is not caught here.
     """
     from . import gamify
-    try:
-        listed = gamify.badges(state)
-    except (KeyError, TypeError, ValueError, AttributeError):
-        return None
     out = []
-    for badge in listed if isinstance(listed, list) else []:
-        if not isinstance(badge, dict):
-            continue
-        name = _text(badge.get("name") or badge.get("title") or badge.get("id"))
-        if not name:
-            continue
-        earned = None
-        for key in ("earned", "earned_on", "date"):
-            parsed = clock.parse_date(badge.get(key)) if isinstance(badge.get(key), str) else None
-            if parsed is not None:
-                earned = parsed.isoformat()
-                break
-        if earned is None and badge.get("earned") is True:
-            earned = ""   # earned, date not known
-        out.append({"name": name, "earned": earned,
-                    "requirement": _text(badge.get("requirement") or badge.get("description"))})
+    for badge in gamify.badges(state):
+        parsed = clock.parse_date(badge["earned"]) if isinstance(badge["earned"], str) else None
+        if parsed is not None:
+            earned = parsed.isoformat()
+        else:
+            earned = "" if badge["earned"] is True else None   # "": earned, date not known
+        out.append({"name": _text(badge["name"]), "earned": earned, "requirement": _text(badge["requirement"])})
     return out
 
 
@@ -1034,12 +1033,12 @@ def _html_subjects(view):
     domains = view["domains"]
     out = ['<section class="card">', "<h2>Subjects</h2>",
            '<p class="muted small">How the subjects build on each other: each arrow points from a subject '
-           "to one that builds on it. Each box gives the subject's status in words and how many of its "
-           "concepts are completed.</p>",
+           "to the next one that builds on it. The table lists everything a subject builds on. Each box "
+           "gives the subject's status in words and how many of its concepts are completed.</p>",
            '<div class="chart map">%s</div>' % _map_svg(view),
            '<p class="key"><span>Filled box, thick edge: completed</span><span>Solid edge: in progress</span>'
            "<span>Thin edge: available</span><span>Dashed edge: locked</span></p>",
-           "<details><summary>Show as a table</summary><table>",
+           "<details><summary>Show as a table</summary>" + TABLE_OPEN,
            '<tr><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">Completed</th>'
            '<th scope="col">Builds on</th></tr>']
     for domain in domains:
@@ -1047,7 +1046,7 @@ def _html_subjects(view):
         out.append('<tr><td>%s</td><td>%s %s</td><td class="n">%s</td><td>%s</td></tr>'
                    % (_e(domain["display_name"]), mark, _e(word), _e(_completed_words(domain)),
                       _e(_builds_on(domain, view["names"]))))
-    out += ["</table></details>", "</section>"]
+    out += [TABLE_CLOSE + "</details>", "</section>"]
     return "\n".join(out)
 
 
@@ -1099,6 +1098,33 @@ def _map_layout(domains):
             spot[name] = x + MAP_NODE_W / 2.0
     height = 2 * MAP_TOP + len(rows) * MAP_NODE_H + (len(rows) - 1) * MAP_GAP_Y
     return place, width, height, layer, prereqs
+
+
+def _direct_steps(prereqs, layer):
+    """{subject: the subjects an arrow is drawn from}: `prereqs` without each subject that another
+    of the listed ones already builds on, at any number of steps.
+
+    The curriculum lists everything a subject builds on (Calculus lists Algebra, Trigonometry
+    and Pre-Calculus), and one arrow for each made the map a tangle: most ran down the same
+    few lines past the boxes between. The arrow from Pre-Calculus says the same, since
+    Pre-Calculus builds on the other two. Only steps to a higher row are followed, so
+    subjects that list one another (faulty data) take no arrow from each other this way.
+    """
+    above = {}   # subject -> every subject reached from it by steps to a higher row
+
+    def reach(name):
+        """Everything `name` builds on, directly or through another subject."""
+        if name not in above:
+            above[name] = set()
+            for source in prereqs[name]:
+                if layer[source] < layer[name]:
+                    above[name] |= {source} | reach(source)
+        return above[name]
+
+    return {target: [source for source in sources
+                     if not any(other != source and layer[other] < layer[target] and source in reach(other)
+                                for other in sources)]
+            for target, sources in prereqs.items()}
 
 
 def _map_edges(place, width, layer, prereqs):
@@ -1160,11 +1186,12 @@ def _free_lane(x0, x1, width, place, layers_between):
 
 
 def _map_svg(view):
-    """The subject map as one SVG: every arrow first, then the boxes drawn over them."""
+    """The subject map as one SVG: an arrow for every direct step (_direct_steps) first, then the
+    boxes drawn over them. The description for screen readers lists everything a subject builds on."""
     domains = view["domains"]
     names = view["names"]
     place, width, height, layer, prereqs = _map_layout(domains)
-    edges = _map_edges(place, width, layer, prereqs)
+    edges = _map_edges(place, width, layer, _direct_steps(prereqs, layer))
     described = " ".join(_map_sentence(d, names) for d in domains)
     out = ['<svg viewBox="0 0 %d %d" role="img" aria-labelledby="map-title map-desc">' % (width, height),
            '<title id="map-title">How the subjects build on each other</title>',
@@ -1251,17 +1278,17 @@ def _html_progress(view):
                % (_percent(C.GATE, 1), ", over the last %d weeks" % len(weeks)
                   if len(weeks) >= PROGRESS_WEEKS else ""))
     out.append('<div class="chart trend">%s</div>' % _trend_svg(series))
-    out.append("<details><summary>Show as a table</summary><table>")
+    out.append("<details><summary>Show as a table</summary>" + TABLE_OPEN)
     out.append('<tr><th scope="col">Week of</th><th scope="col">Completed</th>'
                '<th scope="col">Average mastery of started concepts</th></tr>')
     for week, done, level in zip(weeks, series["completed"], series["mastery"]):
         out.append('<tr><td>%s</td><td class="n">%d</td><td class="n">%s</td></tr>'
                    % (_e(_short_date(week, with_year=True)), done, _level_text(level)))
-    out.append("</table></details>")
+    out.append(TABLE_CLOSE + "</details>")
     out.append("<h3>By subject</h3>")
     out.append('<p class="muted small">The average mastery of the concepts started in each subject, week '
                "by week; the dashed line is the %d%% needed to complete a concept.</p>" % _percent(C.GATE, 1))
-    out.append('<table><tr><th scope="col">Subject</th><th scope="col">Completed by quiz</th>'
+    out.append(TABLE_OPEN + '<tr><th scope="col">Subject</th><th scope="col">Completed by quiz</th>'
                '<th scope="col">Average mastery</th><th scope="col">Now</th></tr>')
     for domain in view["domains"]:
         trend = domain["trend"]
@@ -1272,7 +1299,7 @@ def _html_progress(view):
                    % (_e(domain["display_name"]), done[-1] if done else 0, _e(moved),
                       _spark_svg(trend["mastery"], weeks, domain["display_name"]),
                       _level_text(domain["mastery"], "not started")))
-    out.append("</table>")
+    out.append(TABLE_CLOSE)
     out.append("</section>")
     return "\n".join(out)
 
@@ -1409,13 +1436,13 @@ def _html_forecast(view):
         out.append('<p class="muted small">Reviews falling due on each of the next %d days. '
                    "Today includes anything overdue.</p>" % len(days))
         out.append('<div class="chart">%s</div>' % _forecast_svg(days))
-        out.append("<details><summary>Show as a table</summary><table>")
+        out.append("<details><summary>Show as a table</summary>" + TABLE_OPEN)
         out.append('<tr><th scope="col">Day</th><th scope="col">Reviews</th><th scope="col">Including</th></tr>')
         for n, day in enumerate(days):
             names = ", ".join(view["titles"].get(cid, cid) for cid in day["ids"])
             out.append('<tr><td>%s</td><td class="n">%d</td><td>%s</td></tr>'
                        % (_e(_day_label(day["date"], n)), day["due"], _e(names)))
-        out.append("</table></details>")
+        out.append(TABLE_CLOSE + "</details>")
     out.append("</section>")
     return "\n".join(out)
 
@@ -1485,10 +1512,8 @@ def _html_pattern(entry):
 
 def _html_badges(view):
     """The badges: the earned ones, newest first, then the locked ones (the first BADGES_NEXT
-    openly, the rest folded away). Nothing at all when gamify has no badges."""
+    openly, the rest folded away)."""
     badges = view["badges"]
-    if badges is None:
-        return ""
     earned = _earned_badges(badges)
     locked = [b for b in badges if b["earned"] is None]
     out = ['<section class="card">', "<h2>Badges</h2>",
@@ -1541,14 +1566,14 @@ def _html_projects(view):
     journal = view["journal"]
     if journal:
         out.append("<h3>Project journal</h3>")
-        out.append('<table><tr><th scope="col">Date</th><th scope="col">Project</th><th scope="col">Score</th>'
+        out.append(TABLE_OPEN + '<tr><th scope="col">Date</th><th scope="col">Project</th><th scope="col">Score</th>'
                    '<th scope="col">Result</th><th scope="col">Headline</th></tr>')
         for entry in journal:
             mark, word = JOURNAL_RESULTS[entry["result"]]
             out.append('<tr><td>%s</td><td>%s</td><td class="n">%s</td><td>%s %s</td><td>%s</td></tr>'
                        % (_e(_journal_date(entry)), _e(entry["project"]), _e(_score_text(entry["score"])),
                           mark, _e(word), _e(entry["headline"])))
-        out.append("</table>")
+        out.append(TABLE_CLOSE)
     out.append("</section>")
     return "\n".join(out)
 
@@ -1792,10 +1817,8 @@ def _md_patterns(view):
 
 
 def _md_badges(view):
-    """The newest earned badges and the next locked ones, each list capped ([] when there are no badges)."""
+    """The newest earned badges and the next locked ones, each list capped."""
     badges = view["badges"]
-    if badges is None:
-        return []
     earned = _earned_badges(badges)
     locked = [b for b in badges if b["earned"] is None]
     lines = ["## Badges", "", "%d of %d earned." % (len(earned), len(badges))]
@@ -1849,9 +1872,15 @@ def _e(text):
 
 
 def _m(text):
-    """One line of text made safe for Markdown: no raw HTML, no table breaks."""
+    """One line of text made safe for Markdown: no raw HTML, no table breaks, and no emphasis,
+    code or link read into a formula (2*x*y, [a,b]). A backslash goes before each of
+    \\ * ` [ and |. An underscore is left alone: inside a word (alg_003, v_0) it is not
+    emphasis, and the raw file stays readable."""
     line = " ".join(str(text).split())
-    return line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("|", "\\|")
+    line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    for mark in ("\\", "*", "`", "[", "|"):   # the backslash first, so the ones added here stay single
+        line = line.replace(mark, "\\" + mark)
+    return line
 
 
 def _text(value):
