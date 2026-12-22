@@ -298,6 +298,15 @@ class Decisions(unittest.TestCase):
         self.assertIn('"alone": true', skill)
         self.assertIn("next sitting", skill.split("### Checks", 1)[1].split("\n## ", 1)[0])
 
+    def test_the_prerequisite_check_comes_before_lesson_start(self):
+        # C086: a lesson the learner has started never locks, so `lesson start` before the
+        # check of a placed prerequisite let a lesson with nothing taught escape the lock a
+        # failed check applies. The step has the check first, and the brief's note says so.
+        step = skill_section("### A new concept").split(" 2. Teach", 1)[0]
+        self.assertIn("`check_first`", step)
+        self.assertLess(step.index("`check_first`"), step.index("ETTA lesson start"))
+        self.assertIn("before `ETTA lesson start`", step)
+
     def test_a_capstone_test_out_leaves_later_subjects_for_later(self):
         # No quantum statistics in a thermodynamics test-out; nothing waiting for a later
         # subject is credited.

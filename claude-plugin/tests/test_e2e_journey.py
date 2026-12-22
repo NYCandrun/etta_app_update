@@ -1191,17 +1191,23 @@ class Journey(unittest.TestCase):
         self.assertEqual(status["next_review"], min(row["due"] for row in self.state()["concepts"].values()
                                                     if row.get("attempts") and row["due"] > day(9)))
         plan = status["session"]
+        # C091: this pinned a plan that consolidated (three reviews, nothing new). The one failed
+        # concept is a 10-minute refresh at each sitting, not over half of 30 minutes; it was
+        # counted 7 / 4 times over (17.5). So something new is offered, the reviews keep to
+        # half the goal, and the failed concept is still re-taught (a refresh) before it is tested.
         self.assertEqual((plan["mode"], plan["days_away"], plan["n_due_total"], plan["n_review"], plan["n_new"]),
-                         ("normal", 4, 3, 3, 0))
-        # SPEC-2: with this much shaky work, the sitting consolidates instead of starting
-        # something new, and the failed concept is re-taught (a refresh) before it is tested.
-        self.assertIs(plan["consolidate"], True)
+                         ("normal", 4, 3, 2, 1))
+        self.assertNotIn("consolidate", plan)
+        self.assertNotIn("held_back", plan)
         self.assertNotIn("mixed_option", plan, "a refresh is not a plain review, so two are not enough")
-        self.assertEqual([(item["id"], item["kind"], unblocked(item["why"]), item["refresh"]) for item in plan["queue"]],
+        self.assertEqual([(item["id"], item["kind"], unblocked(item["why"]), item.get("refresh")) for item in plan["queue"]],
                          [("alg_027", "review", "due since Thursday, December 24; last quiz was under the passing score",
                            True),
-                          (cid, "review", "due since Monday, December 28", False),
-                          ("alg_051", "review", "due today", False)])
+                          ("alg_015", "check", "placed, not yet checked; a quick check before Systems of Linear "
+                           "Inequalities, which follows at the next sitting", None),
+                          ("linalg_001", "new", "next in Linear Algebra; Systems of Linear Inequalities waits for "
+                           "its check", None)])
+        self.assertEqual([item["id"] for item in plan["reviews_left_out"]], [cid, "alg_051"])
         self.assertEqual(self.etta("forecast")["forecast"][0],
                          {"date": day(9), "due": 3, "ids": ["alg_026", "alg_027", "alg_051"],
                           "titles": [CUR.meta(each)["title"] for each in ("alg_026", "alg_027", "alg_051")]})
@@ -1425,8 +1431,11 @@ class Journey(unittest.TestCase):
         self.assertEqual(sum(counts[key] for key in ("completed", "in_progress", "available", "locked")),
                          len(CUR.ids()))
         self.assertEqual(progress["gamification"]["xp"], self.xp_total())
+        # C352: four, not five. The slip recorded on alg_026 on day 0 has three passed quizzes on
+        # that concept after it, so it is settled and no longer a pattern to watch; the three on
+        # alg_027 and the one on alg_051 are still live.
         self.assertEqual([(entry["pattern"], entry["count"]) for entry in progress["patterns_to_watch"][:2]],
-                         [("adds instead of subtracting", 5), ("stops before back substituting", 3)])
+                         [("adds instead of subtracting", 4), ("stops before back substituting", 3)])
         self.assertEqual(len(progress["forecast"]), 7)
 
         dashboard = self.etta("dashboard")

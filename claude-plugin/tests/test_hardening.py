@@ -442,7 +442,8 @@ class LearnerTextStaysOffTheCommandLine(unittest.TestCase):
         for command, flag in (("note", "--file"), ("quiz save", "--file"), ("quiz submit", "--file"),
                               ("quiz record", "--file"),
                               ("quiz amend", "--file"), ("quiz new", "--file"), ("project record", "--file"),
-                              ("lesson done", "--notes-file"), ("init", "--profile-file"), ("set", "--file"),
+                              ("lesson done", "--notes-file"), ("lesson notes", "--notes-file"),
+                              ("init", "--profile-file"), ("set", "--file"),
                               ("chart", "--file")):
             self.assertIn(flag, by_command[command], command)
 

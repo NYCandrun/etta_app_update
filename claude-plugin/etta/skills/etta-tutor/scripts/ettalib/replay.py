@@ -367,7 +367,8 @@ QUIZ_REFUSALS = {
     "E_NOT_ENOUGH_DUE": "your other device already took the reviews it was made of",
     "E_MILESTONE_NOT_DUE": "your other device already took this month's milestone review",
     "E_STALE_QUIZ": "it repeats a question your other device already asked",
-    "E_TESTOUT_LIMIT": "that topic was already tested out of today on your other device",
+    "E_TESTOUT_LIMIT": "that topic was already tested out of on your other device, and its next test-out "
+                       "was not open yet",
     "E_ALREADY_ATTEMPTED": "your other device has already quizzed that topic, so there is nothing to test out of",
     "E_NOT_PLACED": "your other device has already quizzed that topic, so a placement check no longer applies",
     "E_NOT_ATTEMPTED": "the quiz it followed was not added",

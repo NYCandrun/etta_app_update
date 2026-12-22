@@ -13,7 +13,8 @@ uses to keep a row's history work on what is handed to them and nothing else:
 `push_recent` changes the row it is given, and `count_retry` returns a new value. Saving
 is the caller's work.
 
-Mastery only fades once a review is overdue, a prerequisite keeps its
+The faded mastery of an overdue review (mastery.decayed) is used only to order due
+reviews that have waited equally long, a prerequisite keeps its
 dependents open while its review is no more than OVERDUE_GRACE_DAYS late, and
 reviews are served before new material inside an honest time budget (see
 `build`).
@@ -76,10 +77,10 @@ MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "
 # course, concepts the learner who gets four answers in five right completes in the first
 # PACE_SIMULATED_DAYS days).
 SIMULATED_PACE = {
-    15: {"every_day": (2.9, 70), "four_days": (7.4, 50)},
+    15: {"every_day": (2.9, 70), "four_days": (7.4, 45)},
     30: {"every_day": (1.8, 115), "four_days": (3.9, 65)},
-    45: {"every_day": (1.5, 150), "four_days": (2.8, 75)},
-    60: {"every_day": (1.0, 175), "four_days": (2.1, 85)},
+    45: {"every_day": (1.5, 150), "four_days": (2.8, 85)},
+    60: {"every_day": (1.0, 175), "four_days": (2.1, 95)},
 }
 PACE_SIMULATED_DAYS = 300       # the days the four-in-five learner was simulated for
 PACE_YEAR_DAYS = 365            # days in a year, for the always-right learner's years
@@ -355,10 +356,11 @@ def next_up(state, cur, today, exclude=None, domain=None):
 
 
 def _after_the_plan(state, cur, today, first, domain=None):
-    """next_up when today's plan is used up: a retry open today, then the soonest relearn or
-    review of a started concept that is not complete. A placed concept whose check failed
-    gets no retry (a check is a measurement, and the concept needs its first lesson): it
-    comes as a relearn marked after_check, as the plan shows it. When every started concept
+    """next_up when today's plan is used up: a retry open today (_View.retry_offered), then
+    the soonest relearn or review of a started concept that is not complete. A concept whose
+    check did not hold up gets no retry (a check is a measurement); when it was placed and
+    never taught it needs its first lesson, and comes as a relearn marked after_check, as
+    the plan shows it. When every started concept
     is complete, the first item of the next day's plan that is not in `first` (built as a
     pure read), with "on" set to that date and "; next sitting" added to its why; a
     check keeps its "for" and "alone". None only when that plan is empty too."""
@@ -369,9 +371,7 @@ def _after_the_plan(state, cur, today, first, domain=None):
     started = [cid for cid in started if view.row(cid)["attempts"] > 0]
     unheld = [cid for cid in started if view.status(cid)["status"] != "completed"]
     for cid in unheld:
-        if failed_check(view.row(cid)):
-            continue
-        if view.retries_today(cid) < C.RETRIES_OFFERED_PER_DAY:
+        if view.retry_offered(cid):
             return _item(cur, cid, "retry", C.REVIEW_MINUTES,
                          "not complete yet; a short %d-question retry is open today"
                          % C.QUIZ_KINDS["retry"][0])
@@ -404,16 +404,24 @@ def _after_the_plan(state, cur, today, first, domain=None):
 def struggling(state, cur, cid, today=None):
     """Is the learner stuck on this concept, and which prerequisites to revisit first.
 
-    The flag rests on evidence, not on the number of quizzes: the window holds
-    STRUGGLE_MIN_ANSWERS answers or more, mastery is under STRUGGLE_MAX_MASTERY
-    and the last quiz was not a pass (streak 0). So a first quiz that goes badly can raise it at once.
+    Two reasons raise the flag. The first rests on evidence, not on the number of
+    quizzes: the window holds STRUGGLE_MIN_ANSWERS answers or more, mastery is under
+    STRUGGLE_MAX_MASTERY and the last quiz was not a pass (streak 0). So a first quiz
+    that goes badly can raise it at once. The second is a plateau, marked
+    "reason": "plateau" with the number of "quizzes": PLATEAU_MIN_QUIZZES quizzes or
+    more on a concept that has never been completed and is still under the gate, with
+    PLATEAU_MIN_ANSWERS answers or more in the window. It is advice for the tutor
+    only: the plan is the same with and without it.
     The detour lists direct prerequisites placed but never quizzed first, then
     those under the gate, at most C.DETOUR_MAX.
     """
     row = learner_row(state, cid)
-    flag = (len(row["window"][-C.WINDOW:]) >= C.STRUGGLE_MIN_ANSWERS
+    answers = len(row["window"][-C.WINDOW:])
+    flag = (answers >= C.STRUGGLE_MIN_ANSWERS
             and row["mastery"] < C.STRUGGLE_MAX_MASTERY
             and row["streak"] == 0)
+    plateau = (not flag and row["attempts"] >= C.PLATEAU_MIN_QUIZZES and answers >= C.PLATEAU_MIN_ANSWERS
+               and not row.get("completed_on") and not mastery_calc.at_gate(row["mastery"]))
     unverified, weak = [], []
     for pid in cur.prereqs(cid):
         prereq = learner_row(state, pid)
@@ -421,7 +429,11 @@ def struggling(state, cur, cid, today=None):
             unverified.append({"id": pid, "title": _title(cur, pid), "reason": "unverified"})
         elif not mastery_calc.at_gate(prereq["mastery"]):
             weak.append({"id": pid, "title": _title(cur, pid), "reason": "weak"})
-    return {"flag": flag, "detour": (unverified + weak)[:C.DETOUR_MAX]}
+    out = {"flag": flag or plateau}
+    if plateau:
+        out.update(reason="plateau", quizzes=row["attempts"])
+    out["detour"] = (unverified + weak)[:C.DETOUR_MAX]
+    return out
 
 
 def resume(state, cur, today, pending=None):
@@ -431,7 +443,8 @@ def resume(state, cur, today, pending=None):
     quizflow.status() or the pending quiz file, since this module reads only
     the state); the most recent lesson started or finished with no quiz yet;
     the most recently quizzed concept that is not completed (a retry when it
-    was quizzed today and the retry offered today is not yet taken, else its review). Returns {"id", "title", "reason",
+    was quizzed today and a retry is offered (retry_available), else its review, or for
+    a placed concept whose check failed its first lesson). Returns {"id", "title", "reason",
     "step"}; step is one of finish_quiz, grade_quiz, finish_lesson, take_quiz,
     retry, review. A pending placement quiz has id None.
     """
@@ -466,16 +479,22 @@ def resume(state, cur, today, pending=None):
         standing = "not completed yet (mastery %d%%, last quiz %s)" % (
             mastery_calc.percent_shown(row["mastery"], False), _when(when, view.today))
         quizzed_today = _date_text(row["last_attempt"]) == view.today.isoformat()
-        if quizzed_today and view.retries_today(cid) < C.RETRIES_OFFERED_PER_DAY:
+        if quizzed_today and view.retry_offered(cid):
             # A retry belongs to the day of the quiz; on a later day the plan's review is the step.
             return _resume_item(cur, cid, "retry",
                                 standing + "; a short retry is still available today")
         due = clock.parse_date(row["due"])
-        if due is None or due <= view.today:
-            later = "its review is due"
-        else:
-            later = "the review comes back " + _when(due.isoformat(), view.today)
-        lead = "; today's retry is used, so " if quizzed_today else "; "
+        waits = due is not None and due > view.today
+        if failed_check(row):
+            # As the plan shows it: a relearn marked after_check, the concept's first lesson.
+            later = "its lesson comes " + _when(due.isoformat(), view.today) if waits else "its lesson is next"
+            return _resume_item(cur, cid, "review", standing + "; placed, but its check showed it was "
+                                "never learned, so " + later)
+        later = "the review comes back " + _when(due.isoformat(), view.today) if waits else "its review is due"
+        lead = "; "
+        if quizzed_today:
+            used = view.retries_today(cid) >= C.RETRIES_OFFERED_PER_DAY
+            lead = "; today's retry is used, so " if used else "; a check has no retry, so "
         return _resume_item(cur, cid, "review", standing + lead + later)
     return None
 
@@ -509,6 +528,9 @@ def testout_offer(state, cur, cid, today):
     """The test-out half of an E_LOCKED fix, to follow "Teach or review the prerequisite
     first": an offer when one may be taken, else why not."""
     outside = testout_outside(state, cur, cid, today)
+    opens = testout_reopens(state, cur, cid, today)
+    if not outside and opens is not None:
+        return "; a test-out on %s opens again %s." % (cid, _when(opens.isoformat(), today))
     if not outside:
         return ", or offer a test-out quiz: quiz new %s --kind testout." % cid
     first = outside[0]
@@ -519,6 +541,12 @@ def testout_offer(state, cur, cid, today):
         text += "; %s's capstone test-out places that subject (quiz new %s --kind testout)" % (
             _domain_label(first), capstone)
     return text + "."
+
+
+def testout_reopens(state, cur, cid, today):
+    """The first day a test-out on this concept is open again when that is after `today`,
+    else None (see _View.testout_reopens). quiz new and the plan both ask here."""
+    return _View(state, cur, today).testout_reopens(cid)
 
 
 def _names_of(items):
@@ -535,6 +563,22 @@ def quiz_passed(entry):
     percent = entry.get("percent")
     return (isinstance(percent, (int, float)) and not isinstance(percent, bool)
             and percent >= C.PASS_FRACTION * PERCENT)
+
+
+def mistake_settled(row, mistake):
+    """Has the learner left this recorded mistake behind? True once its concept (`row`) has
+    had MISTAKE_SETTLED_AFTER passed quizzes on days after the day the mistake was last
+    seen. A mistake seen again takes the new date, so "passed since" is "not made since".
+    Read from the row's `recent` quizzes; a milestone's share carries no "passed" mark and
+    does not count. The brief and the dashboard both ask here: a settled mistake is
+    history, not a habit to re-test or to watch."""
+    seen = _date_text(mistake.get("date"))
+    if not seen:
+        return False
+    later = [quiz for quiz in row.get("recent") or []
+             if isinstance(quiz, dict) and quiz.get("kind") != "milestone"
+             and (_date_text(quiz.get("date")) or "") > seen and quiz_passed(quiz)]
+    return len(later) >= C.MISTAKE_SETTLED_AFTER
 
 
 def push_recent(row, entry):
@@ -594,9 +638,25 @@ def failed_check(row):
     recent = [quiz for quiz in (row.get("recent") or []) if isinstance(quiz, dict)]
     if not row.get("seeded") or row.get("attempts", 0) <= 0 or row.get("lesson_done") or not recent:
         return False
-    if any(quiz.get("kind") != "check" for quiz in recent):
+    if any(quiz.get("kind") != "check" for quiz in recent) or check_short(row):
         return False
     return not mastery_calc.at_gate(row.get("mastery") or 0.0)
+
+
+def check_short(row):
+    """The newest quiz on this concept is a check that was passed on the answers that counted,
+    but fewer than MIN_EVIDENCE_ROWS answers are on record (a repeated question was set
+    aside), so mastery is capped under the gate. The check is an answer short, not failed:
+    a short retry settles it, and until then it is an ordinary concept not yet complete."""
+    newest = _newest_quiz(row)
+    return (newest.get("kind") == "check" and quiz_passed(newest)
+            and len((row.get("window") or [])[-C.WINDOW:]) < C.MIN_EVIDENCE_ROWS)
+
+
+def _newest_quiz(row):
+    """The newest entry of the row's `recent` quizzes, or {} when it has none."""
+    recent = row.get("recent") or []
+    return recent[0] if recent and isinstance(recent[0], dict) else {}
 
 
 def checked_on(row, day):
@@ -631,16 +691,16 @@ def count_retry(stored, day):
 
 
 def retry_available(state, cur, cid, today):
-    """True when the plan offers a short retry today: the concept has been quizzed,
-    is not completed, and the RETRIES_OFFERED_PER_DAY offered today are not yet taken.
+    """True when a short retry is offered today: the concept has been quizzed, is not
+    completed, the RETRIES_OFFERED_PER_DAY offered today are not yet taken, and its newest
+    quiz is not a check that did not hold up (that concept needs teaching, not another
+    quiz; a check that is only an answer short, check_short, is settled by a retry).
 
     This is an offer, not a limit: a learner who wants to keep going may always quiz
-    again (a second pass on the same day never pushes the review out).
+    again (a second pass on the same day never pushes the review out). The quiz reply,
+    next_up and resume all ask here, so they name a retry in the same cases.
     """
-    view = _View(state, cur, today)
-    row = view.row(cid)
-    return (row["attempts"] > 0 and view.status(cid)["status"] != "completed"
-            and view.retries_today(cid) < C.RETRIES_OFFERED_PER_DAY)
+    return _View(state, cur, today).retry_offered(cid)
 
 
 def milestone(state, cur, today):
@@ -863,27 +923,34 @@ class _View:
     def shaky_load(self):
         """Review minutes an average sitting can expect from concepts not yet solid.
 
-        Each quizzed concept below EXPERT_MASTERY brings its review's minutes
-        once per interval, spread over settings.days_per_week sittings a week,
-        unless its last quiz passed with mastery at or above THROTTLE_HELD_MASTERY:
-        a concept passed comfortably is consolidated, and the throttle is there for
-        genuinely weak ones (counting every completed concept under EXPERT_MASTERY
-        held back a learner who passes their reviews).
+        Each quizzed concept below EXPERT_MASTERY brings its review's minutes to the
+        share of sittings it is due at (see _shaky_loads), unless its last quiz passed
+        with mastery at or above THROTTLE_HELD_MASTERY: a concept passed comfortably is
+        consolidated, and the throttle is there for genuinely weak ones (counting every
+        completed concept under EXPERT_MASTERY held back a learner who passes their
+        reviews).
         """
-        per_day = sum(load for load, _ in self._shaky_loads())
-        return per_day * DAYS_IN_WEEK / _days_per_week(self.state)
+        return sum(load for load, _ in self._shaky_loads())
 
     def _shaky_loads(self):
-        """[(review minutes a day, id)] for every concept loading the throttle."""
+        """[(review minutes a sitting, id)] for every concept loading the throttle.
+
+        The learner sits every DAYS_IN_WEEK / settings.days_per_week days on average, and
+        a concept comes back once per interval, so it is due at that many days / interval
+        of the sittings, and at no more than every one: a concept that returns daily is
+        still reviewed once a sitting, however many days lie between two sittings.
+        """
+        days_between_sittings = DAYS_IN_WEEK / float(_days_per_week(self.state))
         out = []
         for cid in self.touched():
             row = self.row(cid)
             if row["attempts"] > 0 and self.shaky(cid):
-                out.append((_review_kind(self, cid)[1] / float(max(1, row["interval"])), cid))
+                share = min(1.0, days_between_sittings / max(1, row["interval"]))
+                out.append((_review_kind(self, cid)[1] * share, cid))
         return out
 
     def shaky_by_load(self):
-        """Ids of the concepts loading the throttle, the most review a day first, then course order."""
+        """Ids of the concepts loading the throttle, the most review a sitting first, then course order."""
         return [cid for _, cid in sorted(self._shaky_loads(),
                                          key=lambda pair: (-pair[0], self.position(pair[1])))]
 
@@ -1036,6 +1103,38 @@ class _View:
             counted = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
         return max(remembered, counted)
 
+    def retry_offered(self, cid):
+        """Is a short retry offered on this concept today (see the module's retry_available)?"""
+        row = self.row(cid)
+        if row["attempts"] <= 0 or self.status(cid)["status"] == "completed":
+            return False
+        if _newest_quiz(row).get("kind") == "check" and not check_short(row):
+            return False
+        return self.retries_today(cid) < C.RETRIES_OFFERED_PER_DAY
+
+    def testout_reopens(self, cid):
+        """The first day a test-out on this concept is open again when that is after today,
+        else None: TESTOUT_WAIT_DAYS after the last test-out on it that did not become a
+        quiz, the wait growing with how many of those there have been.
+
+        Nothing more is stored for this. While a concept has never been quizzed, its
+        `quiz_ids` are exactly those test-outs (the failed ones, and a pass on a capstone
+        left for later), and its `testouts` counter holds the day of the last one. A
+        test-out too short to count is in neither (quizflow._note_testout_sat). A row from
+        before `quiz_ids` was kept is read as one such test-out.
+        """
+        row = self.row(cid)
+        kept = row.get("testouts")
+        last = clock.parse_date(kept.get("date")) if isinstance(kept, dict) else None
+        if row["attempts"] > 0 or last is None:
+            return None
+        ids = row.get("quiz_ids")
+        sat = len([quiz_id for quiz_id in ids if isinstance(quiz_id, str) and quiz_id]) \
+            if isinstance(ids, list) else 1
+        wait = C.TESTOUT_WAIT_DAYS[min(max(sat, 1), len(C.TESTOUT_WAIT_DAYS)) - 1]
+        opens = clock.add_days(last, wait)
+        return opens if opens > self.today else None
+
     def testouts_today(self, cid):
         """Test-outs on this concept recorded on the learner's local today: the row's
         `testouts` counter ({"date", "n"}, kept by the quiz flow) or its `recent`
@@ -1177,7 +1276,8 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
             a test-out request a "testout" item (TESTOUT_MINUTES). They change
             the order only: never catch-up or consolidation
         consolidate: while the weak concepts (see shaky_load) would bring more
-            than half the daily goal of review to an average sitting, no NEW
+            than half the daily goal of review to an average sitting (each
+            counted once a sitting at most, however far apart the sittings), no NEW
             concept is started (lessons already begun are still offered); the
             plan's held_back says which topics are settling (_held_back)
         weekly new concept: in consolidate (never in catch-up), with no lesson
@@ -1467,9 +1567,12 @@ def _one_more_review(chosen, due, sizes, half, goal, check_minutes):
 def _held_back(view):
     """Why no new topic comes today while weak ones settle: {"settling": up to
     HELD_BACK_TITLES titles of the weak concepts carrying the most review load, "say"}.
-    The numbers come from the rules that release new material: consolidation ends as
-    weak concepts pass a quiz at THROTTLE_HELD_MASTERY, and the weekly new-topic rule
-    brings one in after WEEKLY_NEW_AFTER_DAYS days while most quizzes pass."""
+    The sentence follows the rules that release new material: consolidation ends when
+    the weak concepts' reviews take no more than half the daily goal of a sitting
+    (shaky_load). A pass shortens a concept's review, which may be enough, and a pass
+    with mastery at THROTTLE_HELD_MASTERY takes the concept out of the count, which
+    for the last weak concept always is. The weekly new-topic rule brings one in after
+    WEEKLY_NEW_AFTER_DAYS days while most quizzes pass."""
     weak = view.shaky_by_load()
     settling = [_title(view.cur, cid) for cid in weak[:HELD_BACK_TITLES]]
     more = len(weak) - len(settling)
@@ -1479,10 +1582,16 @@ def _held_back(view):
         week = "a week"
     else:
         week = "%d days" % C.WEEKLY_NEW_AFTER_DAYS
-    say = ("No new topic today: %s still %s to settle. New topics come back once %s a quiz with "
-           "mastery %d%% or more, or after %s with nothing new if most of your quizzes are passing."
-           % (_names_of(names), "needs" if one else "need", "it passes" if one else "enough of them pass",
-              int(C.THROTTLE_HELD_MASTERY * PERCENT + 0.5), week))
+    held = int(C.THROTTLE_HELD_MASTERY * PERCENT + 0.5)
+    if one:
+        release = ("its reviews get shorter: passing its next quiz may be enough, and a pass with "
+                   "mastery %d%% or more always is" % held)
+    else:
+        release = ("their reviews get shorter: passing their next quizzes may be enough, and a pass "
+                   "with mastery %d%% or more takes a topic off this list" % held)
+    say = ("No new topic today: %s still %s to settle. New topics come back as %s; or after %s with "
+           "nothing new if most of your quizzes are passing."
+           % (_names_of(names), "needs" if one else "need", release, week))
     return {"settling": settling, "say": say}
 
 
@@ -1517,14 +1626,50 @@ def _requests(view, domain):
     return out
 
 
+NOT_IN_PLAN = "not in the plan"
+
+
+def request_standing(state, cur, request, today):
+    """Where one of the learner's requests ({"id", "kind"}) stands with the plan: (standing, ids).
+
+    "open": the plan serves it when its turn comes. "locked": it waits for `ids` (the
+    subjects a test-out lies outside of, or the concepts a lesson needs first). "waiting
+    for its check": a lesson whose placed prerequisites `ids` no quiz has checked yet, by
+    the plan's own rule (_PlanFacts.needs_check: one checked today is enough). NOT_IN_PLAN:
+    the plan does not serve it as asked: a test-out of a concept whose lesson has begun
+    or that has been quizzed, or a lesson on a concept already quizzed or placed.
+    """
+    view = _View(state, cur, today)
+    cid = request["id"]
+    row = view.row(cid)
+    if request.get("kind") == TESTOUT_KIND:
+        outside = _outside(view, cid)
+        if outside:
+            return "locked", outside
+        if row["attempts"] > 0 or _lesson_begun(view, cid):
+            return NOT_IN_PLAN, []
+        return "open", []
+    info = view.status(cid)
+    if info["status"] == "locked":
+        return "locked", list(info["blocked_by"])
+    if row["attempts"] > 0 or row["seeded"]:
+        return NOT_IN_PLAN, []
+    if info["status"] == "available":
+        unchecked = view.unchecked_prerequisites(cid)
+        day = view.today.isoformat()
+        if unchecked and not any(checked_on(view.row(pid), day) for pid in cur.prereqs(cid)):
+            return "waiting for its check", unchecked
+    return "open", []
+
+
 def _testout_open(view, cid):
     """May a requested test-out on `cid` go in today's plan? Not when quiz new would refuse
-    it, nor once one on it was taken today."""
+    it (already quizzed, today's test-outs on it used, still waiting after one that was not
+    passed, or outside the learner's subjects), nor once its lesson has begun."""
     row = view.row(cid)
-    taken = view.testouts_today(cid)
-    if row["attempts"] > 0 or taken > 0 or taken >= C.TESTOUTS_PER_DAY or _lesson_begun(view, cid):
+    if row["attempts"] > 0 or view.testouts_today(cid) >= C.TESTOUTS_PER_DAY or _lesson_begun(view, cid):
         return False
-    return not _outside(view, cid)
+    return view.testout_reopens(cid) is None and not _outside(view, cid)
 
 
 def _with_requests(view, candidates, asked):

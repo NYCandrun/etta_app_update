@@ -120,6 +120,61 @@ class RequestTests(HomeCase):
         self.assertFalse(lessons.drop_request({}, OPEN, "lesson"))
 
 
+class LessonNotesTests(HomeCase):
+    """C082: correcting a saved lesson page used to mean running `lesson done` again, which
+    also recorded a lesson taken that day (the lesson date, the streak, a history event, and
+    through the lesson date a shorter next review). `lesson notes` rewrites the page only."""
+
+    def folder_bytes(self):
+        found = {}
+        for folder, _dirs, files in os.walk(self.home):
+            for name in files:
+                path = os.path.join(folder, name)
+                if os.sep + "lessons" + os.sep not in path:
+                    with open(path, "rb") as handle:
+                        found[os.path.relpath(path, self.home)] = handle.read()
+        return found
+
+    def test_a_corrected_page_replaces_the_page_and_changes_nothing_else(self):
+        state = self.new_state()
+        lessons.start(self.home, state, self.cur, OPEN, NOW)
+        done = lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
+        before, kept = self.folder_bytes(), copy.deepcopy(state)
+        out = lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=9), "corrected version\n")
+        self.assertEqual(out, {"concept": {"id": OPEN, "title": "Real Numbers"},
+                               "notes_path": done["notes_path"], "lesson_done": "2026-12-21",
+                               "dirty": [done["notes_path"]]})
+        text = self.read(out["notes_path"])
+        self.assertNotIn("first version", text)
+        self.assertTrue(text.endswith("---\n\n*Corrected 2026-12-30.*\n\ncorrected version\n"), text[-80:])
+        self.assertIn(OPEN + " \u00b7 2026-12-21", text, "the header keeps the day of the lesson")
+        self.assertEqual(self.folder_bytes(), before, "the record and its history are byte for byte the same")
+        self.assertEqual(state, kept)
+        self.assertEqual(os.listdir(os.path.join(self.home, "lessons", "algebra")), ["alg_001-real-numbers.md"])
+
+    def test_a_page_is_corrected_only_for_a_finished_lesson_and_with_text(self):
+        state = self.new_state()
+        for begun in (False, True):
+            with self.assertRaises(EttaError) as caught:
+                lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW, "a page")
+            self.assertEqual(caught.exception.code, "E_USAGE")
+            self.assertIn("lesson done", caught.exception.fix)
+            if not begun:
+                lessons.start(self.home, state, self.cur, OPEN, NOW)
+        lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
+        for empty in (None, "", "  \n"):
+            with self.assertRaises(EttaError) as caught:
+                lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW, empty)
+            self.assertEqual(caught.exception.code, "E_USAGE")
+        self.assertIn("first version", self.read("lessons/algebra/alg_001-real-numbers.md"))
+
+    def test_a_lesson_finished_without_a_page_can_be_given_one(self):
+        state = self.new_state()
+        lessons.done(self.home, state, self.cur, OPEN, NOW)
+        out = lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=1), "the page")
+        self.assertIn("the page", self.read(out["notes_path"]))
+
+
 class LessonDoneTests(HomeCase):
     def test_xp_is_given_exactly_once_across_repeated_calls(self):
         state = self.new_state()

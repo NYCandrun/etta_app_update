@@ -250,6 +250,44 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         ])
         self.assertNotIn("forgets_to_subtract_added_constant_to_maintain_equality", got)
 
+    def test_a_mistake_left_behind_is_marked_settled_and_no_longer_recurring(self):
+        # C352: a pattern seen twice stayed "recurring", with the note to re-test it, however
+        # many clean quizzes followed. Two passed quizzes after the day it was last seen
+        # settle it: it stays in the brief as history, marked, and is no longer a target.
+        passes = [{"date": "2026-12-21", "kind": "review", "percent": 100, "passed": True},
+                  {"date": "2026-12-19", "kind": "retry", "percent": 100, "passed": True},
+                  {"date": "2026-12-19", "kind": "review", "percent": 40, "passed": False}]
+        self.set_row(TARGET, recent=passes, mastery=0.9, streak=2)
+        got = self.build("review")
+        self.assertEqual([(mistake["date"], mistake.get("settled")) for mistake in got["mistakes"]],
+                         [("2026-12-19", None), ("2026-12-19", None), ("2026-12-17", True)],
+                         "the mistakes of December 19 have one pass on a later day: not settled yet")
+        self.assertEqual(list(got["mistakes"][2])[-1], "settled")
+        self.assertNotIn("recurring_patterns", got, "the alg_007 sighting alone is one, not two")
+        self.assertIn(brief.RETEST_NOTE, got["plan"]["notes"], "two listed mistakes are still live")
+        # a third pass settles the last one: nothing is left to re-test or reinforce
+        self.set_row(TARGET, recent=[{"date": "2026-12-22", "kind": "review", "percent": 100, "passed": True}]
+                     + passes[:2])
+        got = self.build("review")
+        self.assertEqual([mistake.get("settled") for mistake in got["mistakes"]], [True, True, True])
+        self.assertNotIn(brief.RETEST_NOTE, got["plan"]["notes"])
+        self.assertNotIn("reinforce", self.build("lesson", cid="alg_009")["plan"])
+        # a quiz that was not passed, a milestone's share and a quiz on the same day do not count
+        for entry in ({"date": "2026-12-21", "kind": "review", "percent": 60, "passed": False},
+                      {"date": "2026-12-21", "kind": "milestone", "percent": 100},
+                      {"date": "2026-12-15", "kind": "retry", "percent": 100, "passed": True}):
+            self.set_row(TARGET, recent=[passes[1], entry])
+            self.assertEqual([mistake.get("settled") for mistake in self.build("review")["mistakes"]],
+                             [None, None, None], entry)
+
+    def test_a_settled_mistake_on_a_prerequisite_is_not_carried_to_what_builds_on_it(self):
+        # C352: the prerequisite's own later quizzes decide.
+        self.assertIn("drops_the_negative_sign", self.build("quiz")["recurring_patterns"])
+        self.set_row("alg_007", recent=[{"date": "2026-12-20", "kind": "review", "percent": 100, "passed": True},
+                                        {"date": "2026-12-19", "kind": "retry", "percent": 100, "passed": True}])
+        self.assertEqual(self.build("quiz")["recurring_patterns"],
+                         ["uses_b_instead_of_b_over_2_when_completing_the_square"])
+
     def test_shaky_prerequisites_and_their_reasons(self):
         self.assertEqual(self.build("lesson")["shaky_prerequisites"], [
             {"id": "alg_006", "title": "Multi-Step Equations", "reason": "unverified placement"},
@@ -325,6 +363,13 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         self.assertTrue(struggle["flag"])
         self.assertEqual([step["id"] for step in struggle["detour"]], ["alg_006", "alg_007"])
         self.assertNotIn("struggle", self.build("lesson", cid="alg_007"))
+
+    def test_a_plateau_reaches_the_brief_with_its_reason(self):
+        # C092: quizzed six times, never completed, mastery between the bands.
+        self.set_row("alg_007", attempts=C.PLATEAU_MIN_QUIZZES, window=[1, 0, 1, 1, 0, 1, 1, 0, 1, 1])
+        for purpose in ("lesson", "review"):
+            struggle = self.build(purpose, cid="alg_007")["struggle"]
+            self.assertEqual((struggle["flag"], struggle["reason"], struggle["quizzes"]), (True, "plateau", 6))
 
     def test_build_only_reads(self):
         before = copy.deepcopy(self.state)
@@ -577,8 +622,10 @@ class PlacedLearnerTests(HomeCase):
         self.assertEqual(got["plan"], {
             "warm_start": True, "depth": "standard",
             "check_first": {"id": "alg_006", "title": "Multi-Step Equations"},
-            "notes": ["Check Multi-Step Equations first (six questions, no teaching), as the plan would; if "
-                      "today's check is already used, give a quick spoken check instead."]})
+            # C086: the note now says the check comes before `lesson start`
+            "notes": ["Check Multi-Step Equations first, before lesson start (six questions, no teaching), "
+                      "as the plan would; if today's check is already used, give a quick spoken check "
+                      "instead."]})
         self.assertEqual(self.build("alg_007", "explain")["plan"]["warm_start"], True)
 
     def test_no_warm_start_when_something_beneath_was_not_placed(self):
@@ -1120,6 +1167,41 @@ class CapstoneQuizTests(PlacedLearnerTests):
             self.assertEqual(self.build("trig_005", purpose)["learner"]["testout"], want, purpose)
         self.assertIn("Last test-out on Monday, December 21: 7 of 10, 8 needed; write fresh questions.",
                       self.build("trig_005", "testout")["plan"]["notes"])
+
+    def test_the_test_out_brief_says_when_quiz_new_would_take_it_again(self):
+        # C090: two test-outs on it were not passed, the last one yesterday: three days' wait.
+        quiz_id = "q-20261220-090000-trig_005"
+        verdicts = ["correct"] * 7 + ["incorrect"] * 3
+        store.save_quiz_record(self.home, quiz_record(quiz_id, "trig_005", "testout", "2026-12-20", verdicts))
+        row = store.row(self.state, "trig_005")
+        row.update(last_testout=quiz_id, testouts={"date": "2026-12-20", "n": 1},
+                   quiz_ids=[quiz_id, "q-20261219-090000-trig_005"])
+        store.set_row(self.state, "trig_005", row)
+        wait = ("quiz new refuses this test-out until 2026-12-23 (E_TESTOUT_LIMIT): the wait grows after each "
+                "test-out that is not passed. Offer the lesson meanwhile.")
+        self.assertEqual(TODAY.isoformat(), "2026-12-21")
+        self.assertIn(wait, self.build("trig_005", "testout")["plan"]["notes"])
+        row["testouts"] = {"date": "2026-12-18", "n": 1}
+        store.set_row(self.state, "trig_005", row)
+        self.assertFalse([note for note in self.build("trig_005", "testout")["plan"]["notes"]
+                          if "quiz new refuses" in note])
+
+    def test_a_test_out_too_short_to_count_is_described_as_that(self):
+        # C089: "5 of 5, 4 needed" would read as a pass that was not given.
+        quiz_id = "q-20261221-090000-trig_005"
+        record = quiz_record(quiz_id, "trig_005", "testout", "2026-12-21", ["correct"] * 5)
+        record["passed"] = False
+        store.save_quiz_record(self.home, record)
+        row = store.row(self.state, "trig_005")
+        row.update(last_testout=quiz_id)
+        store.set_row(self.state, "trig_005", row)
+        got = self.build("trig_005", "testout")
+        self.assertEqual(got["learner"]["testout"], {"date": "2026-12-21", "score": "5 of 5", "passed": False,
+                                                     "needed": "6 answers that count"})
+        self.assertIn("Last test-out on Monday, December 21: 5 of 5, too few answers to count (6 answers that "
+                      "count needed); write fresh questions.", got["plan"]["notes"])
+        self.assertFalse([note for note in got["plan"]["notes"] if "quiz new refuses" in note],
+                         "it does not count against the day: a fresh one can follow at once")
 
 
 class ExplainRouteTests(HomeCase):

@@ -11,7 +11,7 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, KEY_EXPLANATION, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
-    day, free, judgments_for, later, mc, standard_quiz)
+    completed_row, day, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
 
@@ -464,6 +464,29 @@ class AmendLowering(AmendCase):
         reply = self.amend(first["quiz_id"], changes)
         self.assertEqual(reply["score"], {"correct": 1, "total": 1, "percent": 100})
 
+    def test_a_lowering_mark_that_raises_mastery_says_why(self):
+        # C079: 8 of 10 with one of the two new-setting answers right is 73%. Marking that
+        # right answer "not really a new setting" leaves one new-setting answer, which is
+        # too few to score on its own, so mastery follows the plain share right: 80%, and the
+        # topic completes. The formula is as documented; the result did not explain the rise.
+        first = self.sit(wrong=("q1", "q10"))
+        self.assertEqual((self.row()["mastery"], first["gate"]["cleared"]), (0.725, False))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.8, True))
+        self.assertEqual(reply["mastery"]["why"],
+                         "With the correction, this quiz counts 10 answers (8 right), so mastery rose from 73% "
+                         "to 80%; only 1 answer in a new setting is left, too few to score on its own, so "
+                         "mastery follows the plain share of answers right.")
+        self.assertEqual(self.row()["window"], [0] + [1] * 8 + [2])
+
+    def test_a_lowering_mark_that_lowers_mastery_keeps_the_plain_sentence(self):
+        # C079: the added clause is only for a rise.
+        first = self.sit(wrong=("q1",))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        self.assertEqual(reply["mastery"]["why"], "With the correction, this quiz counts 10 answers (9 right), "
+                                                  "so mastery fell from 93% to 90%.")
+
     def test_not_in_a_new_setting_is_worked_out_again_from_before_the_quiz(self):
         first = self.sit(wrong=("q1",))                                    # 0.925
         self.assertEqual(self.row()["window"], [0] + [1] * 7 + [3, 3])
@@ -569,6 +592,27 @@ class Relabel(AmendCase):
         self.assertEqual(self.saved(), before)
 
 
+class AmendATestOut(QuizCase):
+
+    def test_a_pass_that_a_correction_leaves_with_fewer_than_six_answers_is_taken_back(self):
+        # C089: setting right answers aside afterward leaves "5 of 5 right", which is too
+        # little to place anything, so the pass and its placements go back.
+        quiz = choice_quiz("T", 8, 2)
+        reply = self.sit(cid="alg_010", kind="testout", quiz=quiz)
+        self.assertEqual((reply["passed"], reply["seeded"]), (True, 7))
+        amended = quizflow.amend(self.home, self.state, CUR, reply["quiz_id"],
+                                 {qid: {"basis": "repeat"} for qid in ("q1", "q2", "q3")}, later(minutes=30))
+        self.assertEqual(amended["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertIs(amended["passed"], False)
+        self.assertTrue(amended["say"].startswith(
+            "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with the repeated "
+            "questions set aside, so with the correction it is no longer a pass. Solving One-Variable Linear "
+            "Equations goes back to where it was before the test-out, and the 7 concepts it had marked as "
+            "placed are no longer placed."), amended["say"])
+        self.assertEqual([cid for cid, row in self.state["concepts"].items() if row.get("seeded")], [])
+        self.assertEqual(self.row("alg_010")["attempts"], 0)
+
+
 class AmendAReview(AmendCase):
 
     def test_the_review_is_regraded_on_top_of_the_first_quiz(self):
@@ -589,6 +633,33 @@ class AmendAReview(AmendCase):
         self.assertEqual(row["review_xp_date"], day(6))
         self.assertEqual(self.xp(), xp_after_review, "review XP for that day is not given twice")
         self.assertEqual(reply["unlocked"], [], "nothing new opened: it was already complete")
+
+
+    def test_a_lesson_taken_again_after_the_quiz_does_not_bring_the_review_sooner(self):
+        # C081: a review passed 3 days into a 180-day interval keeps its date. The lesson is
+        # finished again the next day, and then the quiz is corrected in the learner's favor:
+        # the lesson came after the quiz, so the date still holds (it used to move to 8 days out).
+        self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
+                                            last_correct=day(-3), lesson_done=day(-40))})
+        review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
+        self.assertEqual(self.row()["due"], day(177))
+        row = self.row()
+        row["lesson_done"] = day(1)
+        store.set_row(self.state, FIRST, row)
+        reply = self.amend(review["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, hours=1))
+        self.assertEqual(reply["score"]["correct"], 5)
+        self.assertEqual((self.row()["due"], self.row()["lesson_done"]), (day(177), day(1)))
+        self.assertEqual(reply["schedule"]["next_review"], day(177))
+
+    def test_a_lesson_taken_again_before_the_quiz_still_brings_the_review_sooner(self):
+        # C081: the deliberate rule is untouched, on first grading and after a correction.
+        self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
+                                            last_correct=day(-3), lesson_done=day(-1))})
+        review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
+        sooner = self.row()["due"]
+        self.assertLess(sooner, day(30))
+        reply = self.amend(review["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, hours=1))
+        self.assertEqual((reply["schedule"]["next_review"], self.row()["due"]), (sooner, sooner))
 
 
 class AmendSpecialKinds(AmendCase):

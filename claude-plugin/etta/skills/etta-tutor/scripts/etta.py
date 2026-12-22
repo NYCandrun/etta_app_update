@@ -400,11 +400,12 @@ def done_today(call):
 
 def request_entries(state, cur, today):
     """The lessons and test-outs the learner asked to do next (`next`), in order, each with
-    its title, kind, date and standing: "open"; "locked", with the titles it needs; or
-    "waiting for its check" (a placed prerequisite is checked first; the plan holds it)."""
+    its title, kind, date and standing: "open"; "locked", with the titles it needs;
+    "waiting for its check" (a placed prerequisite is checked first; the plan holds it); or
+    "not in the plan", with why. A spent request (_request_spent) is left out."""
     out = []
     for request in state.get("requests") or []:
-        if not isinstance(request, dict) or not cur.has(request.get("id")):
+        if not isinstance(request, dict) or not cur.has(request.get("id")) or _request_spent(state, request):
             continue
         cid = request["id"]
         entry = {"id": cid, "title": cur.meta(cid)["title"], "kind": request.get("kind"),
@@ -415,36 +416,60 @@ def request_entries(state, cur, today):
 
 
 def _request_standing(state, cur, request, today):
-    """Where one request stands: {"standing": "open"}; {"standing": "locked", "needs": [...]},
-    naming the subjects a test-out lies outside of or the concepts a lesson waits for; or
-    {"standing": "waiting for its check", "checks": [...]} for a lesson whose placed
-    prerequisites have not been checked by a quiz yet."""
-    cid = request["id"]
-    if request.get("kind") == "testout":
-        outside = session.testout_outside(state, cur, cid, today)
-        if not outside:
-            return {"standing": "open"}
+    """Where one request stands, by session.request_standing: {"standing": "open"};
+    {"standing": "locked", "needs": [...]}, naming the subjects a test-out lies outside of or
+    the concepts a lesson waits for; {"standing": "waiting for its check", "checks": [...]}
+    for a lesson whose placed prerequisites the plan would still check first; or
+    {"standing": "not in the plan", "why": ...} for a request the plan does not serve."""
+    testout = request.get("kind") == "testout"
+    standing, ids = session.request_standing(state, cur, request, today)
+    if standing == "locked" and testout:
         names = {item["domain"]: item["display_name"] for item in cur.domains()}
-        return {"standing": "locked", "needs": [names.get(domain, domain) for domain in outside]}
-    info = session.status(state, cur, cid, today)
-    if info["status"] == "locked":
-        return {"standing": "locked", "needs": [cur.meta(pid)["title"] for pid in info["blocked_by"]]}
-    if info["status"] == "available":
-        checks = unchecked_prerequisites(state, cur, cid)
-        if checks:
-            return {"standing": "waiting for its check", "checks": [cur.meta(pid)["title"] for pid in checks]}
-    return {"standing": "open"}
+        return {"standing": standing, "needs": [names.get(domain, domain) for domain in ids]}
+    if standing == "locked":
+        return {"standing": standing, "needs": [cur.meta(pid)["title"] for pid in ids]}
+    if standing == "waiting for its check":
+        return {"standing": standing, "checks": [cur.meta(pid)["title"] for pid in ids]}
+    if standing == session.NOT_IN_PLAN:
+        return {"standing": standing, "why": REQUEST_NOT_PLANNED["testout" if testout else "lesson"]}
+    return {"standing": standing}
 
 
-def unchecked_prerequisites(state, cur, cid):
-    """Direct prerequisites placed as known that no quiz has checked yet, in course order."""
-    rows = state.get("concepts") or {}
-    found = []
-    for pid in cur.prereqs(cid):
-        row = rows.get(pid) if isinstance(rows.get(pid), dict) else {}
-        if row.get("seeded") and not row.get("attempts"):
-            found.append(pid)
-    return sorted(found, key=cur.position)
+# Why the plan does not serve a request, by its kind (session.request_standing).
+REQUEST_NOT_PLANNED = {
+    "testout": "its lesson has begun, so the plan continues the lesson; quiz new still takes the test-out "
+               "until the concept's first quiz is recorded",
+    "lesson": "it has been quizzed or placed, so the plan brings it back as a review or a check, not as a "
+              "new lesson; lesson start teaches it again and takes the request off the list",
+}
+
+
+def _request_spent(state, request):
+    """A test-out request whose concept has since been quizzed: there is nothing left to
+    test out of. It is not listed, not counted among the REQUESTS_KEPT, and leaves the
+    stored list at the next change to it (a record from before such a request was removed
+    when the quiz was recorded, or a quiz put back from another device)."""
+    return request.get("kind") == "testout" and store.row(state, request.get("id"))["attempts"] > 0
+
+
+def _requests_met(state, cur, reply, unquizzed):
+    """The requests a quiz just recorded has met, each as {"id", "kind"}: a test-out request
+    once its concept has a recorded quiz or its test-out was taken (pass or fail), and a
+    lesson request when the quiz was the concept's first (`unquizzed`: the concepts with a
+    lesson request that had no quiz before it), so that a request to be taught a concept
+    again outlives its reviews."""
+    concept = reply.get("concept") if isinstance(reply.get("concept"), dict) else {}
+    taken = concept.get("id") if reply.get("kind") == "testout" else None
+    met = []
+    for item in state.get("requests") or []:
+        if not isinstance(item, dict) or not cur.has(item.get("id")):
+            continue
+        cid, kind = item["id"], item.get("kind")
+        quizzed = store.row(state, cid)["attempts"] > 0
+        if (quizzed or cid == taken) if kind == "testout" else (quizzed and cid in unquizzed):
+            if {"id": cid, "kind": kind} not in met:
+                met.append({"id": cid, "kind": kind})
+    return met
 
 
 def standing(state, cur, today):
@@ -946,6 +971,15 @@ def cmd_lesson_done(call):
     return with_sync(call, out)
 
 
+def cmd_lesson_notes(call):
+    """`lesson notes`: replace a finished lesson's saved page with a corrected one. Nothing
+    else changes and nothing is recorded, so the page goes with the next save."""
+    from ettalib import lessons
+    out = lessons.rewrite_notes(call.home, call.state, call.cur, call.concept(call.args.concept), call.now,
+                                read_text(call.args.notes_file))
+    return with_sync(call, out, recorded=False)
+
+
 def cmd_note(call):
     """`note --file`: keep one observation about the learner, or with --preference something
     the learner asked for."""
@@ -958,10 +992,11 @@ def cmd_next(call):
     """What the learner agreed to do next: `next <concept>` asks for its lesson (`--testout`:
     a test-out on it), `next` alone lists what is asked for, `next --clear` empties the list.
     The plan serves these before course order; one leaves the list when its lesson starts
-    or its test-out is recorded."""
+    or the quiz that meets it is recorded (cmd_quiz_record)."""
     args = call.args
     state, cur, today = call.state, call.cur, call.today
-    requests = [item for item in state.get("requests") or [] if isinstance(item, dict)]
+    requests = [item for item in state.get("requests") or []
+                if isinstance(item, dict) and not _request_spent(state, item)]
     if args.clear:
         if args.concept or args.testout:
             raise usage_error("next --clear takes no concept")
@@ -1063,18 +1098,21 @@ def cmd_quiz_save(call):
 
 
 def cmd_quiz_record(call):
-    """`quiz record`: grade and save the submitted quiz. A test-out the learner had asked for
-    (`next --testout`) leaves the list of requests here, in a commit of its own whose files
-    are added to the reply's."""
+    """`quiz record`: grade and save the submitted quiz. A request the quiz has met (`next`;
+    see _requests_met) leaves the list here, in a commit of its own whose files are added
+    to the reply's."""
     from ettalib import lessons, quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
+    unquizzed = [item.get("id") for item in call.state.get("requests") or []
+                 if isinstance(item, dict) and call.cur.has(item.get("id"))
+                 and store.row(call.state, item["id"])["attempts"] == 0]
     out = quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now)
-    concept = out.get("concept") if isinstance(out.get("concept"), dict) else {}
-    if out.get("kind") == "testout" and lessons.drop_request(call.state, concept.get("id"), "testout"):
-        # The test-out the learner asked for has been taken, pass or fail: it leaves the list.
-        saved = store.commit(call.home, call.state, "request_met",
-                             {"id": concept.get("id"), "kind": "testout"}, call.now)
+    for met in _requests_met(call.state, call.cur, out, unquizzed):
+        # A test-out the learner asked for has been taken, pass or fail, or the concept has
+        # its first quiz another way: the request leaves the list.
+        lessons.drop_request(call.state, met["id"], met["kind"])
+        saved = store.commit(call.home, call.state, "request_met", met, call.now)
         out["dirty"] = list(out.get("dirty") or []) + [rel for rel in saved["dirty"]
                                                        if rel not in (out.get("dirty") or [])]
         out["removed"] = list(out.get("removed") or []) + saved["removed"]
@@ -1661,7 +1699,7 @@ def build_parser():
     sub.add_argument("text", nargs="+")
     sub.add_argument("--domain")
 
-    lesson = group("lesson", "lesson start | lesson done")
+    lesson = group("lesson", "lesson start | lesson done | lesson notes")
     sub = add(lesson, "start", cmd_lesson_start, "a lesson has begun")
     sub.add_argument("concept", nargs="+")
     sub = add(lesson, "done", cmd_lesson_done, "a lesson has finished")
@@ -1669,6 +1707,9 @@ def build_parser():
     sub.add_argument("--rungs", type=int, default=0)
     sub.add_argument("--worked")
     sub.add_argument("--notes-file")
+    sub = add(lesson, "notes", cmd_lesson_notes, "correct a finished lesson's saved page")
+    sub.add_argument("concept", nargs="+")
+    sub.add_argument("--notes-file", required=True)
     sub = add(commands, "note", cmd_note, "keep one observation about the learner")
     sub.add_argument("--file", required=True)
     sub.add_argument("--preference", action="store_true",

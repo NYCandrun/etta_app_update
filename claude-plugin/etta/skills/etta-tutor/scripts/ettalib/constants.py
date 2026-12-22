@@ -58,6 +58,8 @@ EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
 RETRIES_OFFERED_PER_DAY = 1 # short retries the plan offers per concept per local day; an offer, not
                             # a limit: a learner who wants to keep going may always quiz again
 TESTOUTS_PER_DAY = 1        # test-outs per concept per local day
+TESTOUT_WAIT_DAYS = (1, 3, 7)   # days before a test-out on a concept opens again after its first, its
+                                # second, and every later test-out that was not passed
 
 # --- grading -----------------------------------------------------------------
 FREE_RESPONSE_PASS = 0.7
@@ -140,7 +142,10 @@ SEED_REVIEW_DAYS = 60
 STRUGGLE_MIN_ANSWERS = 6    # answers in the window before a struggle flag can show
 STRUGGLE_MAX_MASTERY = 0.3
 DETOUR_MAX = 3              # prerequisites a struggle flag suggests revisiting first
+PLATEAU_MIN_QUIZZES = 6     # quizzes on a concept never completed before the flag reports a plateau
+PLATEAU_MIN_ANSWERS = 10    # answers in the window before a plateau can show
 RECURRING_MISTAKE_MIN = 2   # a mistake pattern seen this often in a concept's record is "recurring"
+MISTAKE_SETTLED_AFTER = 2   # passed quizzes on a concept after a mistake was last seen that settle it
 
 # --- learner memory kept in state --------------------------------------------
 MISTAKES_KEPT = 5

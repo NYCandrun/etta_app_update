@@ -29,12 +29,14 @@ everything beneath it, except what rests on a later subject (subject_left_out).
 A seed is a placement decision, not a quiz result: the concept keeps
 attempts == 0, is shown as "Placed (unverified)", is never queued and does not
 fade until the learner really attempts it. The row says what placed it:
-`seeded_by` is "placement" or, for a subject credit, "testout".
+`seeded_by` is "placement", the quiz id of the test-out that placed it, or
+"testout" on a row written before that id was kept.
 
 This module owns the decision of which concepts a placement or a capstone test-out
-marks as known, and the one function that writes that mark onto a row (`_mark`). It
-does not own what "placed" then means for locking, planning or fading: session reads
-the mark.
+marks as known, and the one function that writes that mark onto a row (`mark`; the
+quiz flow calls it for a test-out's placements), with the one that takes it off
+again beside it (`unplace`). It does not own what "placed" then means for locking,
+planning or fading: session reads the mark.
 
 What a reviewer should hold this module to:
   - a placement never changes a concept that has been quizzed, is already placed, or
@@ -48,11 +50,12 @@ What a reviewer should hold this module to:
   - unusable placement data is reported as E_CURRICULUM_DATA, never as a crash (`_plan`).
 
 Reading order: `apply_result` with the three steps under it (`_answers`,
-`_rung_reached`, `_seeds_earned`), then `_seeds_for`, `_seed` and `_mark`; `skip`;
+`_rung_reached`, `_seeds_earned`), then `_seeds_for`, `_seed`, `mark` and `unplace`; `skip`;
 then `credit_subject` with `subject_credit_ids` and `subject_left_out`. `_plan` reads
 and checks the placement file.
 """
 
+import copy
 import json
 import os
 
@@ -223,8 +226,9 @@ def skip(home, state, cur, now):
     return out
 
 
-def credit_subject(state, cur, capstone_id, today):
+def credit_subject(state, cur, capstone_id, today, by=BY_TESTOUT):
     """Place a whole subject after a passed test-out on its capstone. Changes `state` only.
+    `by` is what the rows name as having placed them: the test-out's quiz id.
 
     Every concept of the capstone's subject, and every concept those build on
     (in any subject), is marked as placed (unverified) when it has no attempts,
@@ -239,7 +243,7 @@ def credit_subject(state, cur, capstone_id, today):
     for cid in ids:
         domain = cur.domain(cid)
         by_domain[domain] = by_domain.get(domain, 0) + 1
-    _mark(state, ids, day, BY_TESTOUT)
+    mark(state, ids, day, by)
     return {"n": len(ids), "by_domain": by_domain}
 
 
@@ -332,13 +336,14 @@ def _seed(state, cur, seeds, today):
     Returns the ids marked, in canonical order."""
     chosen = [cid for cid in cur.ids()     # canonical order, so the saved state does not depend on set order
               if cid in seeds and untouched(store.row(state, cid))]
-    _mark(state, chosen, today, BY_PLACEMENT)
+    mark(state, chosen, today, BY_PLACEMENT)
     return chosen
 
 
-def _mark(state, ids, today, by):
-    """Write the placement onto each row in `ids`: placed, by what (`by`), mastery raised to
-    SEED_MASTERY at least, and a first review date SEED_REVIEW_DAYS ahead. Changes `state` only."""
+def mark(state, ids, today, by):
+    """Write the placement onto each row in `ids`: placed, by what (`by`: BY_PLACEMENT or a
+    test-out's quiz id), mastery raised to SEED_MASTERY at least, and a first review date
+    SEED_REVIEW_DAYS ahead. Changes `state` only. The only writer of the mark."""
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
     for cid in ids:
         row = store.row(state, cid)
@@ -348,6 +353,14 @@ def _mark(state, ids, today, by):
         row["last_correct"] = today.isoformat()
         row["due"] = due
         store.set_row(state, cid, row)
+
+
+def unplace(row):
+    """Take a placement off a row that was never quizzed: the four fields `mark` sets go
+    back to what a new row holds, and the row names no test-out. Changes the row only."""
+    for field in ("seeded", "mastery", "last_correct", "due"):
+        row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
+    row["seeded_by"] = row["seeded_also"] = None
 
 
 def _by_domain(cur, ids):

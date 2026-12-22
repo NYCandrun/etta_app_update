@@ -1145,6 +1145,23 @@ class SummaryTest(SmallCase):
         # The concepts are named in curriculum order.
         self.assertEqual(out[0]["concepts"], [self.title(cid) for cid in ("alg_001", "alg_002", "alg_003")])
 
+    def test_a_pattern_the_learner_left_behind_is_not_one_to_watch(self):
+        # C352: "Patterns to watch" ranked by lifetime count, with no look at what followed.
+        # Two passed quizzes on the concept after the mistake was last seen settle it.
+        def mistakes(*patterns):
+            return [{"date": day(-9), "q": "q", "a": "a", "correct": "c", "pattern": p, "note": None, "count": 2}
+                    for p in patterns]
+        passes = [{"date": day(-n), "kind": "review", "percent": 100, "passed": True} for n in (1, 4)]
+        self.update_row("alg_003", mistakes=mistakes("sign error", "units"), recent=passes)
+        self.update_row("alg_002", mistakes=mistakes("sign error"), recent=passes[:1])
+        out = self.summary()
+        self.assertEqual([(p["pattern"], p["count"]) for p in out["patterns_to_watch"]], [("sign error", 2)],
+                         "still live on alg_002, which has one pass since")
+        self.assertEqual(out["patterns_to_watch"][0]["concepts"], [self.title("alg_002")])
+        self.assertEqual(out["mistakes_total"], 6, "every recorded mistake is still counted")
+        self.update_row("alg_002", recent=passes)
+        self.assertEqual(self.summary()["patterns_to_watch"], [])
+
     def test_eight_patterns_are_shown_with_their_newest_note_and_the_rest_are_counted(self):
         labels = ["pattern %d" % n for n in range(10)]
         self.update_row("alg_003", mistakes=[

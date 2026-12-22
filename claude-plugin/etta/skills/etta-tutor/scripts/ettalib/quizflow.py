@@ -105,7 +105,7 @@ file is JSON with sorted keys. Its fields, with who sets each:
   "per_concept"           a sheet only: {concept id: {"before", "quality", "after"}},
                           the same three for each planned concept (_part picks the place).
   "seeded"                the concepts this quiz placed as known but unverified
-                          (_grade_and_save, _seed): the concepts a passed test-out
+                          (_grade_and_save, placement.mark): the concepts a passed test-out
                           vouched for. A list on every quiz that counted, empty on all
                           the others.
   "credited",             on a passed test-out that placed something (_credit): how
@@ -611,10 +611,22 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
             raise EttaError("E_ALREADY_ATTEMPTED",
                             "%s has already been quizzed, so there is nothing to test out of." % title,
                             "Use --kind standard (or review).")
+        # One rule with the plan (session.testout_reopens): a day at the least, and longer
+        # after each test-out that was not passed, so a subject cannot be guessed at daily.
+        opens = session.testout_reopens(state, cur, concept, today)
+        fix = "Learn it with a lesson, or test out %s with fresh questions." % (
+            _when(opens, today) if opens else "tomorrow")
         if _count_on(row.get("testouts"), today) >= C.TESTOUTS_PER_DAY:
             raise EttaError("E_TESTOUT_LIMIT",
                             "%s was already tested out of today (%d a day)." % (title, C.TESTOUTS_PER_DAY),
-                            "Learn it with a lesson, or test out tomorrow with fresh questions.")
+                            fix)
+        if opens:
+            waits = [str(days) for days in C.TESTOUT_WAIT_DAYS]
+            raise EttaError("E_TESTOUT_LIMIT",
+                            "%s was last tested out of on %s without a pass, and its next test-out opens %s "
+                            "(the wait grows with each one: %s day, then %s)."
+                            % (title, row["testouts"]["date"], _when(opens, today), waits[0],
+                               ", then ".join(waits[1:])), fix)
         outside = session.testout_outside(state, cur, concept, today)
         if outside:
             first = outside[0]
@@ -675,6 +687,11 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
     and mixed and milestone shares), its last test-out, and, since there is no daily limit
     on quizzes, every quiz on it recorded on the learner's local `today`. A row saved
     before `quiz_ids` was kept is read from its last quiz and last test-out, as before.
+    A quiz filed under another concept, or under none, is earlier for a concept too in
+    the questions it asked about it (their "concept_id"): the placement check's question
+    on a probed concept, and a capstone test-out's tagged question taken today
+    (_earlier_quizzes). That is not asked of a sitting being put back from another
+    device, which may have been recorded before it was refused.
 
     A question is refused when it matches an earlier one word for word
     (quizschema.question_fingerprints), or when only its wording changed: the same numbers
@@ -684,10 +701,13 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
     ids = _row_quiz_ids(state, concepts)
     if today is not None and wanted:
         ids.extend((quiz_id, False) for quiz_id in store.quiz_ids_on(home, today))
+    by_question = not store.replaying()
+    if by_question and wanted:
+        ids.extend((quiz_id, False) for quiz_id in _placement_quiz_ids(home, state))
     exact, loose = {}, {}
-    for old in _earlier_quizzes(home, ids, wanted):
+    for old in _earlier_quizzes(home, ids, wanted, by_question):
         source = _quiz_name(old)
-        if old.get("hash") == digest:
+        if old.get("hash") is not None and old.get("hash") == digest:
             raise EttaError("E_STALE_QUIZ",
                             "These are the same questions as the %s." % source,
                             "Write fresh questions: the review of that quiz showed the learner those answers.")
@@ -727,11 +747,15 @@ def _row_quiz_ids(state, concepts):
     return ids
 
 
-def _earlier_quizzes(home, ids, wanted):
+def _earlier_quizzes(home, ids, wanted, by_question=False):
     """The record of each quiz in `ids` that a new quiz is compared with, once each, read
     one at a time as the caller asks for the next. `ids` holds (quiz id, known) pairs: a
-    quiz not known to be about one of the `wanted` concepts (one of today's) is read to
-    find out, and left out when it is not.
+    quiz not known to be about one of the `wanted` concepts (one of today's, or the
+    placement check) is read to find out, and left out when it is not.
+
+    With `by_question`, a quiz about other concepts, or about none, that asked questions
+    about a wanted concept (their "concept_id") is given too, cut down to those questions
+    and without its hash: only they were this concept's, so only they are compared.
 
     Also left out: an id that is not one, and a quiz whose record is lost (there is nothing
     to compare with)."""
@@ -741,10 +765,27 @@ def _earlier_quizzes(home, ids, wanted):
             continue
         old = _recorded(home, quiz_id)
         if not known and not (wanted & ({old.get("concept")} | set(old.get("concepts") or []))):
-            continue        # another concept's quiz today
+            asked = [q for q in old.get("questions") or []
+                     if isinstance(q, dict) and q.get("concept_id") in wanted] if by_question else []
+            if not asked:
+                continue        # another concept's quiz
+            old = dict(old, questions=asked, hash=None)
         seen.add(quiz_id)
         if old:
             yield old
+
+
+def _placement_quiz_ids(home, state):
+    """The ids of the learner's placement check, when one was taken (not skipped): the
+    quizzes recorded on the placement's day whose id names a placement check. Its
+    questions are filed under no concept, so no row remembers it."""
+    placed = (state.get("onboarding") or {}).get("placement")
+    if not isinstance(placed, dict) or not placed.get("total"):
+        return []
+    day = clock.parse_date(placed.get("date"))
+    if day is None:
+        return []
+    return [quiz_id for quiz_id in store.quiz_ids_on(home, day) if "-placement" in quiz_id]
 
 
 def _quiz_name(record):
@@ -1367,6 +1408,17 @@ def _set_score(quiz):
     has made sure that some do (_refuse_empty), so the total is never 0."""
     quiz["score"] = _score(_pairs(quiz))
     quiz["passed"] = quiz["score"]["correct"] / quiz["score"]["total"] >= C.PASS_FRACTION
+    if _testout_short(quiz):
+        # Too few answers left to place anything on. The same when a sitting is put back
+        # from another device, so a test-out never passes there that did not pass here.
+        quiz["passed"] = False
+
+
+def _testout_short(quiz):
+    """A test-out left with fewer counted answers than the fewest a test-out may ask
+    (questions set aside as repeats): too little evidence for a pass, however many were
+    right, and not a sitting that counts against the daily limit."""
+    return quiz["kind"] == "testout" and len(_pairs(quiz)) < C.QUIZ_KINDS["testout"][1]
 
 
 def _score(pairs):
@@ -1509,7 +1561,10 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     counted = quiz["passed"] or kind != "testout"   # a failed test-out leaves the concept as it was
     left = _left_for_later(cur, quiz) if counted and kind == "testout" else None
     if counted:
-        _seed(state, was["seeds"], quiz_day, quiz["quiz_id"])
+        # A passed test-out vouches for the prerequisites never started: placed, by this
+        # test-out. One another test-out had already placed is not among the seeds;
+        # _stand_behind notes this test-out on it.
+        placement.mark(state, was["seeds"], quiz_day, quiz["quiz_id"])
         quiz["seeded"] = quiz.get("seeded", []) + was["seeds"]
         _update_concepts(state, cur, quiz, cids, quiz_day, left, first)
         if kind == "testout":
@@ -1528,8 +1583,10 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     for cid in cids:
         _part(quiz, cid)["after"] = store.row(state, cid)
     quiz["xp"] = quiz.get("xp", []) + earned
-    badges = gamify.check_badges(state, cur, today,
-                                 event={"kind": kind, "percent": quiz["score"]["percent"]})
+    event = {"kind": kind, "percent": quiz["score"]["percent"]}
+    if not counted and _testout_short(quiz):
+        del event["percent"]        # "5 of 5" on a test-out too short to count is no perfect score
+    badges = gamify.check_badges(state, cur, today, event=event)
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
 
@@ -1621,7 +1678,15 @@ def _note_failed_testout(state, cur, quiz, cids, quiz_day, first):
 def _note_testout_sat(row, quiz):
     """Keep a test-out that did not become a quiz on the concept's row (a failed one, or a
     pass on a capstone left for later): the day's count, and the quiz itself in
-    `last_testout` and `quiz_ids`. Counted once however often it is called for one quiz."""
+    `last_testout` and `quiz_ids`. Counted once however often it is called for one quiz.
+
+    A test-out too short to count (_testout_short) is kept in `last_testout` only, which
+    still keeps its questions from being asked again: it is not counted against the day,
+    so a fresh one can follow at once, and it is not one of the test-outs the growing wait
+    counts (session's testout_reopens reads `quiz_ids` and `testouts`)."""
+    if _testout_short(quiz):
+        row["last_testout"] = quiz["quiz_id"]
+        return
     if row.get("last_testout") != quiz["quiz_id"]:
         row["testouts"] = {"date": quiz["date"], "n": _count_on(row.get("testouts"), quiz["date"]) + 1}
     row["last_testout"] = quiz["quiz_id"]
@@ -1705,31 +1770,13 @@ def _left_for_later(cur, quiz):
     return left if left["ids"] else None
 
 
-def _seed(state, seeds, quiz_day, quiz_id):
-    """A passed test-out vouches for the prerequisites never started: mark them as placed,
-    by this test-out (`seeded_by` is its quiz id). A concept another test-out had already
-    placed is not among `seeds`; _stand_behind notes this test-out on it."""
-    due = clock.add_days(quiz_day, C.SEED_REVIEW_DAYS).isoformat()
-    for cid in seeds:
-        row = store.row(state, cid)
-        row.update({"seeded": True, "seeded_by": quiz_id, "mastery": max(row["mastery"], C.SEED_MASTERY),
-                    "last_correct": quiz_day.isoformat(), "due": due})
-        store.set_row(state, cid, row)
-
-
 def _credit(state, cur, quiz, seeds, quiz_day):
     """What a passed test-out placed as unverified: {"n", "by_domain"}. On a subject's
     capstone, the whole subject and everything beneath it (placement.credit_subject)."""
     cid = quiz["concept"]
     if cur.kind(cid) == "capstone":
-        ids = placement.subject_credit_ids(state, cur, cid)
-        got = placement.credit_subject(state, cur, cid, quiz_day)
-        for sid in ids:
-            # Which test-out placed it, so a later check can say so.
-            row = store.row(state, sid)
-            if row.get("seeded"):
-                row["seeded_by"] = quiz["quiz_id"]
-                store.set_row(state, sid, row)
+        # Each row names the test-out that placed it, so a later check can say so.
+        got = placement.credit_subject(state, cur, cid, quiz_day, by=quiz["quiz_id"])
         quiz["subject_credit"] = cur.domain(cid)
         left = placement.subject_left_out(cur, cid)
         if left["ids"]:
@@ -1749,7 +1796,7 @@ def _credit(state, cur, quiz, seeds, quiz_day):
 
 def _stand_behind(state, cur, quiz):
     """A passed test-out vouches for a set of concepts, and places those of them never
-    started (_seed, _credit). One of them that an earlier test-out had already placed
+    started (placement.mark, _credit). One of them that an earlier test-out had already placed
     changes in nothing but this: the row's `seeded_also` gains this quiz's id, after the
     `seeded_by` that names the test-out that placed it.
 
@@ -1830,54 +1877,16 @@ def _update_concept(state, cur, quiz, cid, quiz_day):
 
 
 def _schedule_update(row, quiz, right, quiz_day, new_mastery):
-    """(the row's new schedule fields, the schedule's quality) from the one rule that applies:
-    the milestone rule on a milestone sheet, sm2.update_etta2 after every other quiz.
+    """(the row's new schedule fields, the schedule's quality) from the one rule that applies,
+    both of them the schedule module's: sm2.update_milestone for a concept's share of a
+    milestone sheet, sm2.update_etta2 after every other quiz.
 
     `right` says, answer by answer, whether the concept's counted answers were right, and
     `new_mastery` is the mastery those answers give."""
     if quiz["kind"] == "milestone":
-        fields, quality = _milestone_schedule(row, all(right), quiz_day)
-        if not mastery.at_gate(new_mastery):
-            # The milestone's answers count toward mastery, and they left it under the gate:
-            # the concept is no longer held and whatever rests on it waits. Like after every
-            # other quiz (sm2.update_etta2) it comes back tomorrow, however long its
-            # interval was. This also covers the rare milestone answered all right that
-            # still lowers mastery, because older right answers left the window.
-            fields.update(interval=C.INTERVAL_MIN,
-                          due=clock.add_days(quiz_day, C.INTERVAL_MIN).isoformat())
-    else:
-        fields, quality = sm2.update_etta2(row, sum(right), len(right), quiz.get("felt"),
-                                           quiz_day, new_mastery, share=quiz["kind"] == "mixed")
-    return fields, quality
-
-
-def _milestone_schedule(row, all_right, quiz_day):
-    """The milestone rule: it nudges the schedule in proportion and never pushes a review out.
-
-    All right: ease up by MILESTONE_EASE_UP (capped), the due date unchanged.
-    Anything wrong (one wrong answer in two is weak evidence, so this is a slip, not a
-    reset): ease down by MILESTONE_EASE_DOWN (floored), and the interval multiplied by
-    MILESTONE_SLIP_INTERVAL_FACTOR (halved, never below INTERVAL_MIN). The review comes
-    that many days after the milestone, or sooner if it was already due sooner, and
-    never before tomorrow, since the milestone has just asked about it.
-    Attempts and streak are left alone; the dates record the sitting.
-
-    One rule stands above these and is applied by the caller (_update_concept), which knows
-    the new mastery: when the milestone's answers leave mastery under the gate, the concept
-    comes back tomorrow with an interval of INTERVAL_MIN, as after any other quiz.
-    """
-    day = quiz_day.isoformat()
-    if all_right:
-        return {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
-                "last_attempt": day, "last_correct": day}, "held"
-    held = row.get("interval") or C.INTERVAL_MIN
-    interval = max(C.INTERVAL_MIN, int(held * C.MILESTONE_SLIP_INTERVAL_FACTOR))
-    due = clock.add_days(quiz_day, interval)
-    was_due = clock.parse_date(row.get("due"))
-    if was_due is not None and was_due < due:
-        due = max(was_due, clock.add_days(quiz_day, C.INTERVAL_MIN))
-    return {"ease": max(C.EASE_MIN, row["ease"] - C.MILESTONE_EASE_DOWN),
-            "interval": interval, "due": due.isoformat(), "last_attempt": day}, "slipped"
+        return sm2.update_milestone(row, all(right), quiz_day, new_mastery)
+    return sm2.update_etta2(row, sum(right), len(right), quiz.get("felt"),
+                            quiz_day, new_mastery, share=quiz["kind"] == "mixed")
 
 
 def _mistakes(quiz, pairs):
@@ -2033,7 +2042,7 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     look = mastery.outlook(row["window"], cleared) if counted and not cleared else None
     if look is not None:
         out["outlook"] = look
-    out["retry"] = _retry(state, row, cid, cleared, today, quiz, pairs, look)
+    out["retry"] = _retry(state, cur, cid, today, look)
     struggle = session.struggling(state, cur, cid, today)
     if struggle["flag"]:
         out["struggle"] = struggle
@@ -2042,30 +2051,23 @@ def _outcome(state, cur, quiz, was, cid, now_status, counted, today):
     return out
 
 
-def _retry(state, row, cid, cleared, today, quiz, pairs, look):
+def _retry(state, cur, cid, today, look):
     """The short retry: {"available", "n", "n_transfer", "needs_transfer", "can_complete"},
     and "best" while the concept is not complete.
 
     From mastery.outlook: n and n_transfer are the fewest questions in a new setting a
     perfect retry needs to complete the concept (four questions if that can do it, else
     five); when no retry can complete it today, the retry is practice of four questions,
-    one of them in a new setting. "best" is the mastery a perfect retry of that mix gives."""
-    out = {"available": _retry_available(state, row, cid, cleared, today, quiz),
+    one of them in a new setting. "best" is the mastery a perfect retry of that mix gives.
+    Whether one is offered is session.retry_available's rule, which the plan's next_up and
+    the resume line also follow: never after a check that did not hold up."""
+    out = {"available": session.retry_available(state, cur, cid, today),
            "n": C.QUIZ_KINDS["retry"][0], "n_transfer": 0, "needs_transfer": False, "can_complete": False}
     if look is not None:
         out.update({"n": look["retry"]["n"], "n_transfer": look["retry"]["n_transfer"],
                     "needs_transfer": look["retry"]["n_transfer"] >= 1,
                     "can_complete": look["retry"]["completes"], "best": look["retry"]["best"]})
     return out
-
-
-def _retry_available(state, row, cid, cleared, today, quiz):
-    """A short retry is offered: quizzed, not completed, and today's offered retry not yet
-    taken. An offer, not a limit: the learner may always quiz again. Never after a check
-    that did not hold up: that concept needs a lesson, not another quiz."""
-    if row["attempts"] <= 0 or cleared or quiz["kind"] == "check":
-        return False
-    return session.retries_today(state, cid, today) < C.RETRIES_OFFERED_PER_DAY
 
 
 def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
@@ -2080,8 +2082,8 @@ def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
     before = mastery.percent_shown(before_row["mastery"], was_complete)
     after = mastery.percent_shown(row["mastery"], cleared)
     if quiz.get("amended"):
-        return ("With the correction, this quiz counts %d answers (%d right), so mastery %s." % (
-            added, added_right, _moved(before, after)))
+        return ("With the correction, this quiz counts %d answers (%d right), so mastery %s%s." % (
+            added, added_right, _moved(before, after), _lowering_rise(quiz, cid, new, before, after)))
     if not old:
         source = "an estimate from placement" if before_row.get("seeded") else "not yet measured"
         return ("Mastery was %s; these are your first %d answers on it (%d right), so it is now %d%%."
@@ -2097,6 +2099,23 @@ def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
                   "that is about new settings")
     return ("This quiz added %d answers (%d right). Nothing has dropped out of your last %d yet%s, "
             "so mastery %s." % (added, added_right, C.WINDOW, reason, moved))
+
+
+def _lowering_rise(quiz, cid, window, before, after):
+    """The clause that says why mastery rose after a correction that lowers what a right
+    answer counts for (left out as a repeat, or not really a new setting): the window is
+    left with fewer answers in a new setting than are scored on their own
+    (MIN_TRANSFER_ROWS), so mastery follows the plain share right. "" in every other case."""
+    lowered = any(result.get("set_aside") or result.get("not_transfer")
+                  for _q, result in _pairs(quiz, cid, every=True))
+    left = sum(1 for answer in window if answer & mastery.TRANSFER_BIT)
+    if after <= before or not lowered or left >= C.MIN_TRANSFER_ROWS:
+        return ""
+    if left == 0:
+        return "; no answer in a new setting is left, so mastery follows the plain share of answers right"
+    return ("; only %d answer%s in a new setting %s left, too few to score on %s own, so mastery follows "
+            "the plain share of answers right" % (left, "" if left == 1 else "s", "is" if left == 1 else "are",
+                                                  "its" if left == 1 else "their"))
 
 
 def _moved(before, after):
@@ -2162,11 +2181,22 @@ def _say(state, cur, quiz, outcome, counted, credited, relocked, next_item, was,
     title = quiz["title"]
     said = _score_said(quiz["score"])
     needed = _percent(C.PASS_FRACTION)
+    if not counted and _testout_short(quiz):
+        said = ("%s, but a test-out needs %d answers that count and this one has %d with the repeated "
+                "questions set aside, so" % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"]))
+        if was.get("taken_back"):
+            return _say_taken_back(said, title, None, was["taken_back"])
+        return ("%s it is not a pass. Nothing has changed: %s stays where it was in the course. A fresh "
+                "test-out on it can be taken right away, with new questions." % (said, title))
     if not counted and was.get("taken_back"):
         return _say_taken_back(said, title, needed, was["taken_back"])
     if not counted:
-        return ("%s - not enough to test out of %s (%d%% needed). Nothing has changed: it stays "
+        text = ("%s - not enough to test out of %s (%d%% needed). Nothing has changed: it stays "
                 "where it was in the course." % (said, title, needed))
+        opens = session.testout_reopens(state, cur, quiz["concept"], today)
+        if opens:
+            text += " Another test-out on it opens %s, with new questions." % _when(opens, today)
+        return text
     back = _comes_back(title, outcome["schedule"]["next_review"], today)
     gate = outcome["gate"]
     if quiz["kind"] == "check":
@@ -2208,9 +2238,15 @@ def _say_not_passed(title, said, needed, outcome, back, later, today):
 
 
 def _say_taken_back(said, title, needed, taken_back):
-    """A passed test-out that a correction turned into a fail: what went back with it."""
-    text = ("%s - not enough to test out of %s (%d%% needed), so with the correction it is no longer a "
-            "pass. %s goes back to where it was before the test-out" % (said, title, needed, title))
+    """A passed test-out that a correction turned into a fail: what went back with it.
+    `needed` is None when the correction left too few answers to count (`said` then
+    already says so)."""
+    if needed is None:
+        text = "%s with the correction it is no longer a pass. %s goes back to where it was before the " \
+               "test-out" % (said, title)
+    else:
+        text = ("%s - not enough to test out of %s (%d%% needed), so with the correction it is no longer a "
+                "pass. %s goes back to where it was before the test-out" % (said, title, needed, title))
     n, kept = taken_back["n"], taken_back["kept"]
     if n:
         text += ", and the %d %s it had marked as placed %s no longer placed" % (
@@ -2227,12 +2263,26 @@ def _say_taken_back(said, title, needed, taken_back):
 
 
 def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today):
-    """A check of a placed concept: it held up, or the concept needs a lesson (no retry)."""
+    """A check of a placed concept: it held up; or it was passed but is an answer short of
+    the evidence a completed concept needs (a short retry settles it); or the concept
+    needs teaching (no retry)."""
     title, cid = quiz["title"], quiz["concept"]
     who = _placed_by(cur, was["rows"][cid].get("seeded_by"), today)
     if outcome["gate"]["cleared"]:
         return "%s - %s holds up, so %s was right about it. %s." % (
             said, title, who, _comes_back(title, outcome["schedule"]["next_review"], today))
+    row = store.row(state, cid)
+    if session.check_short(row):
+        short = C.MIN_EVIDENCE_ROWS - len(row["window"][-C.WINDOW:])
+        text = ("%s - nothing here says %s was wrong about %s, but with the repeated question%s set aside "
+                "the check is %d answer%s short of the %d it takes to count it as complete. %s"
+                % (said, who, title, "" if short == 1 else "s", short, "" if short == 1 else "s",
+                   C.MIN_EVIDENCE_ROWS,
+                   _retry_offer(title, outcome["retry"], _when(outcome["schedule"]["next_review"], today))))
+        if relocked:
+            text += " Until then %s wait%s." % (_names([item["title"] for item in relocked]),
+                                               "s" if len(relocked) == 1 else "")
+        return text
     text = "%s - %s needs some work: %s counted it as known, but this check says otherwise." % (said, title, who)
     if relocked:
         builds = _names([item["title"] for item in relocked])
@@ -2241,7 +2291,10 @@ def _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today)
                  % (title, builds, "builds" if one else "build", "that waits" if one else "those wait"))
     else:
         text += " You'll want it solid before anything builds on it."
-    text += " If we stop here, %s comes back as a lesson next time." % title
+    if session.failed_check(row):
+        text += " If we stop here, %s comes back as a lesson next time." % title
+    else:       # its lesson was given before the check
+        text += " If we stop here, %s comes back next time, re-taught before it is quizzed again." % title
     begun = [did for did in cur.dependents(cid)
              if store.row(state, did)["attempts"] == 0
              and (store.row(state, did).get("lesson_started") or store.row(state, did).get("lesson_done"))]
@@ -2933,7 +2986,7 @@ def _take_back_placements(state, quiz, cids):
                 backed += 1
             else:
                 taken += 1
-                _unplace(row)
+                placement.unplace(row)
             # The test-out the placement rests on from now on, when one is left.
             row["seeded_by"] = others.pop(0) if others else None
         row["seeded_also"] = others or None     # store.set_row leaves out what is None
@@ -2953,14 +3006,6 @@ def _take_back_placements(state, quiz, cids):
     if backed:
         out["backed"] = backed
     return out
-
-
-def _unplace(row):
-    """Take a placement off a row that was never quizzed: the four fields _seed and a subject
-    credit set go back to what a new row holds, and the row names no test-out."""
-    for field in ("seeded", "mastery", "last_correct", "due"):
-        row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
-    row["seeded_by"] = row["seeded_also"] = None
 
 
 def _amend_results(quiz, changes, now):
@@ -3365,7 +3410,7 @@ def _restore(state, quiz, cid):
         row[field] = copy.deepcopy(part["before"].get(field))
     row["mistakes"] = mistakes
     if _placement_is_gone(row, part["before"]):
-        _unplace(row)
+        placement.unplace(row)
     store.set_row(state, cid, row)
 
 

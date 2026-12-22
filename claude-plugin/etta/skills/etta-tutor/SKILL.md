@@ -105,7 +105,7 @@ The brief is the heart of the adaptivity (objectives, misconceptions, the learne
 
 ### A new concept
 
-1. `ETTA brief <id> --for lesson`, then `ETTA lesson start <id>`. Read `references/teaching.md` before the first lesson, refresher or re-teach of a sitting; it details each step below. If the plan has `check_first`, do what its note says before teaching.
+1. `ETTA brief <id> --for lesson`. If the plan has `check_first`, do what its note says before `ETTA lesson start` (a started lesson never locks again); if the check fails, follow its result instead. Then `ETTA lesson start <id>`. Read `references/teaching.md` before the first lesson, refresher or re-teach of a sitting; it details each step below.
 2. Teach in two beats: the idea with a worked example pitched to the learner's band, then a short ungraded "your turn" problem, discussed freely. In the learner's first lesson (`lesson start` returns `first_lesson: true`), tell them once, early, that they can say "I don't get it" at any point and you will explain it a different way each time, and that a specific question gets a direct answer.
 3. If any part of the "your turn" goes wrong, or the concept is tier 3 or harder, give a second worked example at quiz difficulty before the quiz. At the `low` band, or on request, reveal worked steps one at a time and let the learner supply the next. With `plan.warm_start`, pitch one band up, as the plan's depth does, and drop back the moment the first "your turn" goes wrong. A `bridge` or `capstone` (`concept.kind`) has its own section in the teaching reference.
 4. If the learner does not follow or says "I don't get it", climb the explanation ladder one rung at a time (textbook, analogy, Socratic, scaffold); answer a specific question directly without spending a rung.
@@ -206,7 +206,7 @@ Write mathematics in LaTeX with dollar delimiters, never in code formatting; if 
 | `E_STALE_QUIZ` | A question repeats, or copies under new wording, one from a recent quiz or test-out on that concept: write fresh ones in place of the ids it names |
 | `E_BAD_JUDGMENT` | A judgment the record cannot take (a blank credited, a right answer marked wrong, an override without a basis): correct it as the message says; a blank is never credited |
 | `E_LOCKED` | Prerequisites not yet held: say what blocks it; offer the blocker, or a test-out when the fix offers one |
-| `E_TESTOUT_LIMIT` | Already tested out of it today: teach it, or test out tomorrow with fresh questions |
+| `E_TESTOUT_LIMIT` | Tested out of it today, or too soon after a fail: teach it, or test out when the fix says, with fresh questions |
 | `E_TESTOUT_TOO_FAR` | A single-concept test-out would vouch for a subject the learner does not hold (a capstone test-out is never refused for this): offer the capstone test-out the fix names, or continue with the plan |
 | `E_USAGE`, `E_BAD_SETTING`, `E_BAD_FILE` | Command line, setting or file wrong (`set name` with the text inline, say): follow the `fix`, which shows the right form |
 | `E_INTERNAL` | A bug: run `ETTA doctor` and tell the learner. With `saved: true` the change is recorded: read it back as the `fix` says. Otherwise keep teaching without recording rather than inventing results |

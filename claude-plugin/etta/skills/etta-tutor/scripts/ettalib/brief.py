@@ -227,7 +227,15 @@ def _mistakes_shown(row, lead):
         # the older ones come in a short form, to keep the brief small.
         mistakes += [_mistake(mistake, short=True)
                      for mistake in row["mistakes"][C.MISTAKES_IN_BRIEF:C.MISTAKES_KEPT]]
+    for shown, mistake in zip(mistakes, row["mistakes"]):
+        if session.mistake_settled(row, mistake):
+            shown["settled"] = True     # history: passed quizzes have followed it (see _live)
     return mistakes
+
+
+def _live(mistakes):
+    """Is any listed mistake still one to work on (not marked settled)?"""
+    return any(not mistake.get("settled") for mistake in mistakes)
 
 
 def leads_to(state, cur, cid, today):
@@ -337,7 +345,7 @@ def _learner(state, cur, cid, row, info, band, today, last, purpose, records, te
         out["testout"] = {"date": testout["date"],
                           "score": "%d of %d" % (testout["correct"], testout["total"]),
                           "passed": testout["passed"],
-                          "needed": "%d of %d" % (_needed(testout["total"]), testout["total"])}
+                          "needed": _needed_said(testout["total"])}
     if purpose == "check" and row["seeded"]:
         out["placed_by"] = _placed_by(records, cur, row)
     out["recent"] = [_dated(quiz) for quiz in (row.get("recent") or [])
@@ -420,13 +428,15 @@ def _testout(records, row):
 
 
 def _recurring_patterns(state, cur, cid):
-    """Error patterns seen at least twice across this concept and its direct prerequisites."""
+    """Error patterns seen at least twice across this concept and its direct prerequisites,
+    leaving out a mistake its own concept's later quizzes have settled."""
     counts = {}
     shown = {}
     for rid in [cid] + cur.prereqs(cid):
-        for mistake in store.row(state, rid)["mistakes"]:
+        row = store.row(state, rid)
+        for mistake in row["mistakes"]:
             pattern = " ".join(str(mistake.get("pattern") or "").split())
-            if pattern:
+            if pattern and not session.mistake_settled(row, mistake):
                 key = pattern.replace("_", " ").lower()
                 seen = mistake.get("count")
                 seen = seen if isinstance(seen, int) and not isinstance(seen, bool) and seen > 0 else 1
@@ -626,7 +636,7 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     elif purpose == "review" and situation["refresh"]:
         plan["refresh"] = True
         notes.append("The last quiz was not a pass: briefly re-teach from the listed mistakes, then quiz.")
-    elif mistakes:
+    elif _live(mistakes):
         notes.append(RETEST_NOTE)
     if stepped_down:
         notes.append(BAND_DOWN_NOTE)
@@ -736,10 +746,18 @@ def _testout_plan(state, cur, cid, row, plan, notes, situation, n_questions, mix
         plan["est_minutes"] = session.TESTOUT_MINUTES["capstone" if situation["capstone"] else "concept"]
         _say_what_opens(state, cur, cid, placed, today, plan, notes)
     testout = situation["testout"]
-    if testout is not None:
+    if testout is not None and testout["total"] < C.QUIZ_KINDS["testout"][1]:
+        notes.append("Last test-out on %s: %d of %d, too few answers to count (%s needed); write fresh "
+                     "questions." % (_day(testout["date"]) or testout["date"], testout["correct"],
+                                     testout["total"], _needed_said(testout["total"])))
+    elif testout is not None:
         notes.append("Last test-out on %s: %d of %d, %d needed; write fresh questions."
                      % (_day(testout["date"]) or testout["date"], testout["correct"], testout["total"],
                         _needed(testout["total"])))
+    opens = session.testout_reopens(state, cur, cid, today) if row["attempts"] == 0 else None
+    if opens is not None:
+        notes.append("quiz new refuses this test-out until %s (E_TESTOUT_LIMIT): the wait grows after each "
+                     "test-out that is not passed. Offer the lesson meanwhile." % opens.isoformat())
     return n_questions, mix
 
 
@@ -887,14 +905,15 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
         plan["warm_start"] = True
         depth_band = _at_most(BANDS[min(len(BANDS) - 1, BANDS.index(band) + 1)], FIRST_BAND_MAX)
     plan["depth"] = DEPTH_BY_BAND[depth_band]
-    plan["reinforce"] = True if mistakes and not (situation["relearn"] or situation["reteach"]
+    plan["reinforce"] = True if _live(mistakes) and not (situation["relearn"] or situation["reteach"]
                                                   or situation["after_check"]) else None
     if purpose == "lesson" and info["status"] != "locked":
         first = _check_first(state, cur, cid, row, situation["today"])
         if first:
             plan["check_first"] = first
-            notes.append("Check %s first (six questions, no teaching), as the plan would; if today's check is "
-                         "already used, give a quick spoken check instead." % first["title"])
+            notes.append("Check %s first, before lesson start (six questions, no teaching), as the plan "
+                         "would; if today's check is already used, give a quick spoken check instead."
+                         % first["title"])
     if situation["capstone"]:
         plan["capstone"] = True
         plan["modules"] = _module_titles(cur, cur.domain(cid))
@@ -1068,6 +1087,15 @@ def _last_quiz_passed(row):
         if isinstance(percent, (int, float)) and percent < C.PASS_FRACTION * PERCENT:
             return False
     return True
+
+
+def _needed_said(total):
+    """What a test-out of `total` counted answers needed, as the brief says it: "7 of 8", or
+    for one left with too few answers to count, "6 answers that count"."""
+    fewest = C.QUIZ_KINDS["testout"][1]
+    if total < fewest:
+        return "%d answers that count" % fewest
+    return "%d of %d" % (_needed(total), total)
 
 
 def _needed(total):

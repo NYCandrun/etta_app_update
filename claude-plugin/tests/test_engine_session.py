@@ -7,6 +7,7 @@ reviews); the curricula are small fakes built here, never the real one.
 
 import copy
 import math
+from datetime import timedelta
 import os
 import unittest
 
@@ -888,14 +889,16 @@ class Consolidate(unittest.TestCase):
     toward that load unless its mastery is EXPERT_MASTERY or more, or its last quiz
     passed with mastery THROTTLE_HELD_MASTERY or more (SPEC-2 2.3, final)."""
 
-    CUR = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", []),
+    CUR = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", []), ("alg_003", "algebra", []),
                           ("trig_001", "trigonometry", []), ("trig_002", "trigonometry", [])])
     BELOW = 0.7     # under THROTTLE_HELD_MASTERY: a pass this weak is not yet held
+    WEAK = ("alg_001", "alg_002", "alg_003")
 
-    def state(self, mastery=BELOW, failed=False, **settings):
-        # two concepts quizzed yesterday, back tomorrow: each brings a review a day
+    def state(self, mastery=BELOW, failed=False, interval=1, **settings):
+        # C091: three concepts quizzed yesterday, back tomorrow: each brings a review to every
+        # sitting (two were enough while a sitting was counted as 7 / days_per_week days of them)
         more = {"streak": 0, "recent": [{"date": days_ago(1), "kind": "review", "percent": 50}]} if failed else {}
-        rows = {cid: done(mastery=mastery, interval=1, due_in=1, **more) for cid in ("alg_001", "alg_002")}
+        rows = {cid: done(mastery=mastery, interval=interval, due_in=1, **more) for cid in self.WEAK}
         return make_state(rows, goal=30, **settings)
 
     def test_the_threshold_sits_between_the_gate_band_and_expert(self):
@@ -903,7 +906,7 @@ class Consolidate(unittest.TestCase):
         self.assertLess(C.THROTTLE_HELD_MASTERY, C.EXPERT_MASTERY)
 
     def test_a_shaky_load_stops_new_material(self):
-        # 2 concepts x REVIEW_MINUTES a day, spread over 4 sittings a week: 21 > 15
+        # C091: 3 concepts x REVIEW_MINUTES, each back at every sitting: 18 > 15
         plan = session.build(self.state(), self.CUR, TODAY)
         self.assertTrue(plan["consolidate"])
         self.assertEqual((plan["mode"], plan["queue"]), ("all_caught_up", []))
@@ -917,9 +920,43 @@ class Consolidate(unittest.TestCase):
         self.assertEqual(kinds(plan), [("trig_002", "continue")])
 
     def test_studying_every_day_spreads_the_load(self):
-        plan = session.build(self.state(days_per_week=7), self.CUR, TODAY)
+        # C091: this pinned the old count, in which concepts back daily weighed 7 / days_per_week
+        # times as much for a learner with fewer study days. What more study days spread is a
+        # concept that comes back less often than the learner sits: back every 3 days it is due
+        # at a third of a daily learner's sittings (3 x 6 / 3 = 6 minutes), and at every sitting
+        # of a learner who studies twice a week (18 > 15).
+        plan = session.build(self.state(interval=3, days_per_week=7), self.CUR, TODAY)
         self.assertNotIn("consolidate", plan)
         self.assertEqual(kinds(plan), [("trig_001", "new")])
+        self.assertTrue(session.build(self.state(interval=3, days_per_week=2), self.CUR, TODAY)["consolidate"])
+
+    def test_a_concept_back_daily_counts_once_a_sitting_whatever_the_study_days(self):
+        # C091: a concept is reviewed once a sitting however many days lie between sittings, so
+        # two plain reviews (12 minutes) and one refresh (10) stay under half of 30 on any
+        # schedule; they used to count 7 / days_per_week times over (21 and 17.5 at four days).
+        for days in range(C.DAYS_PER_WEEK_RANGE[0], C.DAYS_PER_WEEK_RANGE[1] + 1):
+            two = self.state(days_per_week=days)
+            del two["concepts"]["alg_003"]
+            one = self.state(failed=True, days_per_week=days)
+            del one["concepts"]["alg_002"], one["concepts"]["alg_003"]
+            for state in (two, one):
+                plan = session.build(state, self.CUR, TODAY)
+                self.assertNotIn("consolidate", plan, days)
+                self.assertEqual(plan["n_new"], 1, days)
+            # and three plain reviews are over half on every schedule alike
+            self.assertTrue(session.build(self.state(days_per_week=days), self.CUR, TODAY)["consolidate"], days)
+
+    def test_the_load_is_the_share_of_sittings_each_weak_concept_is_due_at(self):
+        # C091: review minutes x min(1, days between sittings / interval), summed
+        def load(interval, days):
+            state = self.state(interval=interval, days_per_week=days)
+            return session._View(state, self.CUR, TODAY).shaky_load()
+        self.assertAlmostEqual(load(1, 7), 3 * C.REVIEW_MINUTES)
+        self.assertAlmostEqual(load(1, 4), 3 * C.REVIEW_MINUTES)
+        self.assertAlmostEqual(load(1, 1), 3 * C.REVIEW_MINUTES)
+        self.assertAlmostEqual(load(6, 7), 3 * C.REVIEW_MINUTES / 6.0)
+        self.assertAlmostEqual(load(6, 4), 3 * C.REVIEW_MINUTES * (7 / 4.0) / 6.0)
+        self.assertAlmostEqual(load(6, 1), 3 * C.REVIEW_MINUTES)
 
     def test_a_pass_just_under_the_held_mastery_still_loads_it(self):
         just_under = round(C.THROTTLE_HELD_MASTERY - 10 ** -C.MASTERY_DECIMALS, C.MASTERY_DECIMALS)
@@ -940,7 +977,7 @@ class Consolidate(unittest.TestCase):
 
     def test_a_mixed_share_that_failed_still_loads_it(self):
         state = self.state(mastery=0.85)
-        for cid in ("alg_001", "alg_002"):
+        for cid in self.WEAK:
             state["concepts"][cid]["recent"] = [{"date": days_ago(1), "kind": "mixed", "percent": 67,
                                                  "passed": False}]
         self.assertTrue(session.build(state, self.CUR, TODAY)["consolidate"])
@@ -960,7 +997,7 @@ class WeeklyNewConcept(unittest.TestCase):
     Never in catch-up; the new concept still needs mastery GATE like any other."""
 
     CUR = FakeCurriculum([("alg_%03d" % n, "algebra", []) for n in range(1, 9)]
-                         + [("trig_001", "trigonometry", []), ("trig_002", "trigonometry", ["alg_003"])])
+                         + [("trig_001", "trigonometry", []), ("trig_002", "trigonometry", ["alg_004"])])
     PASSING = [{"date": days_ago(1), "kind": "review", "percent": 100},
                {"date": days_ago(2), "kind": "mixed", "percent": 67, "passed": True}]
 
@@ -969,15 +1006,17 @@ class WeeklyNewConcept(unittest.TestCase):
         return done(mastery=0.7, interval=1, due_in=due_in, lesson_done=days_ago(lesson_days),
                     recent=list(self.PASSING if recent is None else recent))
 
-    def state(self, n_weak=2, goal=30, **row_args):
+    def state(self, n_weak=3, goal=30, **row_args):
+        # C091: three weak concepts by default (two plain reviews, 12 minutes, no longer hold
+        # anything back at 30 minutes), so the next concept in order is alg_004
         rows = {"alg_%03d" % (n + 1): self.weak(**row_args) for n in range(n_weak)}
         return make_state(rows, goal=goal, last_active=days_ago(1))
 
     def test_it_fires_after_seven_days_with_nothing_new(self):
         plan = session.build(self.state(), self.CUR, TODAY)
         self.assertTrue(plan["consolidate"])
-        self.assertEqual(plan["weekly_new"], "alg_003")              # the next concept in order
-        self.assertEqual(kinds(plan), [("alg_003", "new")])
+        self.assertEqual(plan["weekly_new"], "alg_004")              # the next concept in order
+        self.assertEqual(kinds(plan), [("alg_004", "new")])
         why = plan["queue"][0]["why"]
         self.assertIn("nothing new for %d days" % C.WEEKLY_NEW_AFTER_DAYS, why)
         self.assertIn("most recent quizzes across all topics are passing", why)
@@ -1014,6 +1053,7 @@ class WeeklyNewConcept(unittest.TestCase):
                       + [{"date": days_ago(1), "kind": "review", "percent": 50}] * n_fail)
             state = self.state(n_weak=1)
             state["concepts"]["alg_002"] = self.weak(recent=[])
+            state["concepts"]["alg_003"] = self.weak(recent=[])
             state["concepts"]["alg_001"]["recent"] = recent
             return "weekly_new" in session.build(state, self.CUR, TODAY)
         self.assertGreaterEqual(2 / 3.0, C.WEEKLY_NEW_PASS_SHARE)
@@ -1024,7 +1064,9 @@ class WeeklyNewConcept(unittest.TestCase):
     def test_not_with_fewer_than_three_quizzes(self):
         old = [{"date": days_ago(1), "kind": "review", "percent": 100},
                {"date": days_ago(C.WEEKLY_NEW_AFTER_DAYS + 1), "kind": "review", "percent": 100}]
-        plan = session.build(self.state(recent=old), self.CUR, TODAY)          # two in the last week
+        state = self.state(recent=old)
+        state["concepts"]["alg_003"]["recent"] = []     # C091: the third weak concept brings no quiz
+        plan = session.build(state, self.CUR, TODAY)                           # two in the last week
         self.assertTrue(plan["consolidate"])
         self.assertNotIn("weekly_new", plan)
         # milestones, placements and test-outs measure something else and do not count
@@ -1106,25 +1148,28 @@ class WeeklyNewConceptHoldsAllDay(unittest.TestCase):
     def test_a_quiz_today_does_not_switch_the_rule_on(self):
         # Two passing quizzes in the week before today: one short of the three it needs.
         state = self.state(recent=[{"date": days_ago(1), "kind": "review", "percent": 100}])
+        state["concepts"]["alg_003"]["recent"] = []     # C091: the third weak concept brings no quiz
         self.assertTrue(session.build(state, self.CUR, TODAY)["consolidate"])
         self.assertNotIn("weekly_new", session.build(state, self.CUR, TODAY))
         self.quiz_today(state, "alg_001", 100)          # a third pass, but today
         plan = session.build(state, self.CUR, TODAY)
         self.assertTrue(plan["consolidate"])
         self.assertNotIn("weekly_new", plan, "the start of the day said nothing new")
-        self.assertEqual(session.build(state, self.CUR, days_ago(-1)).get("weekly_new"), "alg_003",
+        self.assertEqual(session.build(state, self.CUR, days_ago(-1)).get("weekly_new"), "alg_004",
                          "tomorrow today's quiz counts")
 
     def test_a_quiz_today_does_not_switch_the_rule_off(self):
         state = self.state()
-        self.assertEqual(session.build(state, self.CUR, TODAY)["weekly_new"], "alg_003")
+        self.assertEqual(session.build(state, self.CUR, TODAY)["weekly_new"], "alg_004")
         self.quiz_today(state, "alg_001", 100)
         self.quiz_today(state, "alg_002", 100)
-        self.assertEqual(session.build(state, self.CUR, TODAY)["weekly_new"], "alg_003")
+        self.assertEqual(session.build(state, self.CUR, TODAY)["weekly_new"], "alg_004")
 
     def test_a_quiz_that_pushes_an_older_one_out_of_recent_changes_nothing_today(self):
         # At the start of the day: 3 of 5 passing (60%), so nothing new.
-        state = self.state(n_weak=2)
+        state = self.state(n_weak=3)
+        state["concepts"]["alg_003"]["recent"] = []     # C091: the third weak concept brings no quiz
+        self.assertTrue(session.build(state, self.CUR, TODAY)["consolidate"])
         state["concepts"]["alg_001"]["recent"] = [
             {"date": days_ago(1), "kind": "review", "percent": 100},
             {"date": days_ago(2), "kind": "review", "percent": 40},
@@ -1250,6 +1295,42 @@ class NextUpAfterThePlan(unittest.TestCase):
         self.assertEqual((item["id"], item["kind"], item["on"]), ("alg_001", "relearn", days_ago(-1)))
         self.assertTrue(item["after_check"])
         self.assertEqual(session.build(state, CHAIN, days_ago(-1))["queue"][0]["kind"], "relearn")
+
+    def checked(self, percent, mastery, passed=None, **more):
+        """A placed concept whose check was recorded today."""
+        entry = {"date": days_ago(0), "kind": "check", "percent": percent}
+        if passed is not None:
+            entry["passed"] = passed
+        return done(mastery=mastery, due_in=1, streak=0, attempts=1, seeded=True, interval=1,
+                    last_attempt=days_ago(0), recent=[entry], **more)
+
+    def test_a_failed_check_of_a_concept_already_taught_is_not_followed_by_a_retry(self):
+        # C382: the lesson had been given before the check failed, so this is not the "never
+        # taught" case, but a check that did not hold up still has no retry.
+        row = self.checked(0, 0.0, passed=False, lesson_done=days_ago(3), window=[0] * 6)
+        state = make_state({"alg_001": row})
+        self.assertFalse(session.failed_check(row))
+        item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
+        self.assertEqual((item["id"], item["kind"], item["on"]), ("alg_001", "relearn", days_ago(-1)))
+        self.assertNotIn("after_check", item)
+
+    def test_a_check_one_answer_short_is_followed_by_the_retry_that_settles_it(self):
+        # C087: five counted answers, all right (one was set aside as a repeat): mastery is
+        # capped under the gate for want of a sixth answer. That is not a failed check.
+        row = self.checked(100, C.MIN_EVIDENCE_CAP, passed=True, window=[1] * 5)
+        state = make_state({"alg_001": row})
+        self.assertTrue(session.check_short(row))
+        self.assertFalse(session.failed_check(row))
+        item = session.next_up(state, CHAIN, TODAY, exclude="alg_001")
+        self.assertEqual((item["id"], item["kind"]), ("alg_001", "retry"))
+        tomorrow = session.build(state, CHAIN, days_ago(-1))["queue"][0]
+        self.assertEqual((tomorrow["id"], tomorrow["kind"], tomorrow["refresh"]), ("alg_001", "review", False))
+        self.assertNotIn("after_check", tomorrow)
+        # a check that was not passed, or that has its six answers, is not "short"
+        self.assertFalse(session.check_short(self.checked(67, 0.6, passed=False, window=[1, 1, 1, 1, 0, 0])))
+        self.assertFalse(session.check_short(self.checked(60, 0.6, passed=False, window=[1, 1, 1, 0, 0])))
+        self.assertTrue(session.failed_check(self.checked(60, 0.6, passed=False, window=[1, 1, 1, 0, 0])))
+        self.assertFalse(session.check_short(self.checked(83, 0.83, passed=True, window=[1] * 5 + [0])))
 
     def test_none_only_when_there_is_nothing_to_do(self):
         state = make_state({cid: done(mastery=0.9, due_in=5) for cid in CHAIN.ids()})
@@ -1463,6 +1544,40 @@ class Struggling(unittest.TestCase):
         window = [0] * 8 + [3, 2]          # 1 of 10 right
         self.assertTrue(self.flag(attempts=1, window=window, mastery=0.1, streak=0))
 
+    def test_a_plateau_is_reported_with_its_reason(self):
+        # C092: a learner who sat between 30% and 80% on one concept for dozens of quizzes got
+        # the same review every sitting and nothing in the engine's replies marked it. Advice
+        # only: the plan does not change.
+        def struggle(**row):
+            return session.struggling(make_state({"alg_001": done(mastery=0.9), "alg_002": row}),
+                                      CHAIN, "alg_002", TODAY)
+        mixed = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1]
+        stuck = dict(attempts=C.PLATEAU_MIN_QUIZZES, window=mixed, mastery=0.7, streak=1)
+        self.assertEqual((C.PLATEAU_MIN_QUIZZES, C.PLATEAU_MIN_ANSWERS), (6, 10))
+        self.assertEqual(struggle(**stuck), {"flag": True, "reason": "plateau", "quizzes": 6, "detour": []})
+        self.assertEqual(list(struggle(**stuck)), ["flag", "reason", "quizzes", "detour"])
+        # not yet: fewer quizzes, or fewer answers on record
+        self.assertEqual(struggle(**dict(stuck, attempts=5)), {"flag": False, "detour": []})
+        self.assertEqual(struggle(**dict(stuck, window=mixed[1:])), {"flag": False, "detour": []})
+        # not a plateau: at the gate, or completed once and slipped since
+        self.assertFalse(struggle(**dict(stuck, mastery=C.GATE))["flag"])
+        self.assertFalse(struggle(**dict(stuck, completed_on=days_ago(30)))["flag"])
+        # mastery under 0.3 with the last quiz missed stays the first reason, as before
+        low = struggle(**dict(stuck, mastery=0.2, streak=0))
+        self.assertEqual(low, {"flag": True, "detour": []})
+        # the detour is the same list
+        weak = session.struggling(make_state({"alg_001": done(mastery=0.5), "alg_002": stuck}),
+                                  CHAIN, "alg_002", TODAY)
+        self.assertEqual((weak["reason"], [step["id"] for step in weak["detour"]]), ("plateau", ["alg_001"]))
+
+    def test_a_plateau_changes_nothing_in_the_plan(self):
+        # C092: the same queue with and without the flag.
+        row = done(mastery=0.7, due_in=0, streak=0, attempts=C.PLATEAU_MIN_QUIZZES - 1, window=[1, 0] * 5)
+        before = session.build(make_state({"alg_001": done(mastery=0.9), "alg_002": row}), CHAIN, TODAY)
+        flagged = make_state({"alg_001": done(mastery=0.9), "alg_002": dict(row, attempts=40)})
+        self.assertEqual(session.struggling(flagged, CHAIN, "alg_002", TODAY)["reason"], "plateau")
+        self.assertEqual(session.build(flagged, CHAIN, TODAY), before)
+
     def test_detour_lists_unverified_then_weak_prerequisites(self):
         cur = FakeCurriculum([
             ("alg_001", "algebra", []), ("alg_002", "algebra", []), ("alg_003", "algebra", []),
@@ -1556,6 +1671,31 @@ class Resume(unittest.TestCase):
             "reason": "not completed yet (mastery 60%, last quiz today); "
                       "today's retry is used, so the review comes back tomorrow"})
 
+    def test_after_a_failed_check_the_step_is_its_lesson_not_a_retry(self):
+        # C382: `quiz record` says a failed check has no retry and the concept comes back as
+        # a lesson; the resume line used to offer "a short retry ... today", and the next day
+        # called it a review while the plan called it a lesson to teach.
+        checked = done(mastery=0.0, due_in=1, streak=0, attempts=1, seeded=True, interval=1, window=[0] * 6,
+                       last_attempt=days_ago(0),
+                       recent=[{"date": days_ago(0), "kind": "check", "percent": 0, "passed": False}])
+        state = make_state({"alg_003": checked})
+        self.assertEqual(session.resume(state, self.CUR, TODAY), {
+            "id": "alg_003", "title": "Title of alg_003", "step": "review",
+            "reason": "not completed yet (mastery 0%, last quiz today); placed, but its check showed it "
+                      "was never learned, so its lesson comes tomorrow"})
+        tomorrow = days_ago(-1)
+        self.assertEqual(session.resume(state, self.CUR, tomorrow)["reason"],
+                         "not completed yet (mastery 0%, last quiz yesterday); placed, but its check showed "
+                         "it was never learned, so its lesson is next")
+        plan = session.build(state, self.CUR, tomorrow)
+        self.assertEqual((plan["queue"][0]["kind"], plan["queue"][0]["after_check"]), ("relearn", True))
+        # the lesson had already been given: still no retry after a check
+        state["concepts"]["alg_003"]["lesson_done"] = days_ago(2)
+        self.assertEqual(session.resume(state, self.CUR, TODAY), {
+            "id": "alg_003", "title": "Title of alg_003", "step": "review",
+            "reason": "not completed yet (mastery 0%, last quiz today); a check has no retry, so the "
+                      "review comes back tomorrow"})
+
     def test_mastery_under_the_gate_never_shows_as_the_gate(self):
         # 0.7955 rounds to 80%, but the concept is not complete: it shows as 79%.
         state = make_state({"alg_003": done(mastery=0.7955, last_attempt=days_ago(1), due_in=0)})
@@ -1570,6 +1710,38 @@ class Resume(unittest.TestCase):
             "reason": "not completed yet (mastery 60%, last quiz on 2026-12-18); its review is due"})
         state["concepts"]["alg_003"]["due"] = days_ago(-3)
         self.assertEqual(session.resume(state, self.CUR, TODAY)["step"], "review")
+
+
+class SettledMistakes(unittest.TestCase):
+    """C352: a recorded mistake is settled once enough passed quizzes on its concept came
+    after the day it was last seen."""
+
+    def row(self, *recent):
+        return done(recent=[dict({"kind": "review", "percent": 100, "passed": True}, **entry) for entry in recent])
+
+    def test_two_later_passes_settle_it(self):
+        mistake = {"date": days_ago(10), "pattern": "sign error"}
+        self.assertEqual(C.MISTAKE_SETTLED_AFTER, 2)
+        self.assertFalse(session.mistake_settled(self.row(), mistake))
+        self.assertFalse(session.mistake_settled(self.row({"date": days_ago(3)}), mistake))
+        self.assertTrue(session.mistake_settled(self.row({"date": days_ago(3)}, {"date": days_ago(8)}), mistake))
+
+    def test_only_passed_quizzes_after_that_day_count(self):
+        mistake = {"date": days_ago(10), "pattern": "sign error"}
+        later = {"date": days_ago(3)}
+        for other in ({"date": days_ago(10)},                               # the same day
+                      {"date": days_ago(12)},                               # before it
+                      {"date": days_ago(5), "passed": False, "percent": 60},
+                      {"date": days_ago(5), "kind": "milestone"},           # a share of a milestone
+                      "junk"):
+            row = done(recent=[dict({"kind": "review", "percent": 100, "passed": True}, **later), other
+                               if not isinstance(other, dict)
+                               else dict({"kind": "review", "percent": 100, "passed": True}, **other)])
+            self.assertFalse(session.mistake_settled(row, mistake), other)
+        # a mistake with no date that can be read is never settled
+        both = self.row({"date": days_ago(3)}, {"date": days_ago(8)})
+        self.assertFalse(session.mistake_settled(both, {"pattern": "sign error"}))
+        self.assertFalse(session.mistake_settled({}, mistake))
 
 
 class Retries(unittest.TestCase):
@@ -1594,6 +1766,23 @@ class Retries(unittest.TestCase):
         self.assertTrue(session.retry_available(state, CHAIN, "alg_002", days_ago(-1)))
         self.assertFalse(session.retry_available(state, CHAIN, "alg_003", TODAY))   # completed
         self.assertFalse(session.retry_available(make_state(), CHAIN, "alg_001", TODAY))
+
+    def test_no_retry_is_offered_after_a_check_that_did_not_hold_up(self):
+        # C382: one rule for the quiz reply, the resume line and next_up.
+        failed = [{"date": days_ago(0), "kind": "check", "percent": 50, "passed": False}]
+        row = done(mastery=0.5, attempts=1, seeded=True, streak=0, window=[1, 1, 1, 0, 0, 0],
+                   last_attempt=days_ago(0), recent=failed)
+        state = make_state({"alg_001": row, "alg_002": dict(row, lesson_done=days_ago(4))})
+        self.assertFalse(session.retry_available(state, CHAIN, "alg_001", TODAY))
+        self.assertFalse(session.retry_available(state, CHAIN, "alg_002", TODAY))
+        # a quiz taken after the check is an ordinary quiz again
+        later = [{"date": days_ago(-1), "kind": "review", "percent": 60, "passed": False}] + failed
+        state = make_state({"alg_002": dict(row, lesson_done=days_ago(4), recent=later, attempts=2)})
+        self.assertTrue(session.retry_available(state, CHAIN, "alg_002", days_ago(-1)))
+        # C087: a passed check one answer short of the six it needs is settled by a retry
+        short = dict(row, mastery=C.MIN_EVIDENCE_CAP, window=[1] * 5,
+                     recent=[{"date": days_ago(0), "kind": "check", "percent": 100, "passed": True}])
+        self.assertTrue(session.retry_available(make_state({"alg_001": short}), CHAIN, "alg_001", TODAY))
 
     def test_the_retries_field_counts_even_when_recent_has_moved_on(self):
         today = TODAY.isoformat()
@@ -1778,6 +1967,42 @@ class Requests(unittest.TestCase):
         plan = session.build(self.state(("alg_004", "lesson"), rows=rows), self.CUR, TODAY)
         self.assertEqual(kinds(plan), [("alg_003", "check"), ("alg_004", "new")])
 
+    def standing(self, state, cid, kind, day=TODAY):
+        return session.request_standing(state, self.CUR, {"id": cid, "kind": kind}, day)
+
+    def test_a_lesson_waits_for_its_check_only_while_the_plan_would_ask_for_one(self):
+        # C093: on the day one placed prerequisite was checked, `status` said the requested
+        # lesson was "waiting for its check" of the other while the plan in the same reply
+        # offered the lesson. One check per new concept: one taken today is enough.
+        placed = {"mastery": C.SEED_MASTERY, "seeded": True}
+        state = self.state(("alg_cap", "lesson"), rows={"alg_001": placed, "alg_002": placed, "alg_004": placed})
+        self.assertEqual(self.standing(state, "alg_cap", "lesson"),
+                         ("waiting for its check", ["alg_001", "alg_002", "alg_004"]))
+        self.assertEqual(kinds(session.build(state, self.CUR, TODAY))[:2], [("alg_001", "check"), ("alg_cap", "new")])
+        state["concepts"]["alg_001"] = done(mastery=0.9, seeded=True, attempts=1, last_attempt=days_ago(0),
+                                            checked_on=TODAY.isoformat())
+        self.assertEqual(self.standing(state, "alg_cap", "lesson"), ("open", []))
+        self.assertEqual(kinds(session.build(state, self.CUR, TODAY)), [("alg_cap", "new")])
+        # the next day the plan asks for the next check again
+        self.assertEqual(self.standing(state, "alg_cap", "lesson", TODAY + timedelta(days=1)),
+                         ("waiting for its check", ["alg_002", "alg_004"]))
+
+    def test_the_other_standings(self):
+        state = self.state()
+        self.assertEqual(self.standing(state, "alg_003", "lesson"), ("open", []))
+        self.assertEqual(self.standing(state, "alg_004", "lesson"), ("locked", ["alg_003"]))
+        self.assertEqual(self.standing(state, "alg_003", "testout"), ("open", []))
+        # C093: a request the plan does not serve is not called open
+        begun = self.state(rows={"alg_003": {"lesson_started": days_ago(0)}})
+        self.assertEqual(self.standing(begun, "alg_003", "testout"), ("not in the plan", []))
+        self.assertEqual(self.standing(begun, "alg_003", "lesson"), ("open", []))
+        self.assertNotIn(("alg_003", "testout"), kinds(session.build(
+            self.state(("alg_003", "testout"), rows=begun["concepts"]), self.CUR, TODAY)))
+        for row in (done(mastery=0.9), done(mastery=0.5), {"mastery": C.SEED_MASTERY, "seeded": True}):
+            quizzed = self.state(("alg_003", "lesson"), rows={"alg_003": row})
+            self.assertEqual(self.standing(quizzed, "alg_003", "lesson"), ("not in the plan", []))
+            self.assertNotIn(("alg_003", "new"), kinds(session.build(quizzed, self.CUR, TODAY)))
+
     def test_a_capstone_test_out_request_is_a_testout_item(self):
         plan = session.build(self.state(("trig_cap", "testout")), self.CUR, TODAY)
         self.assertEqual(plan["queue"], [{
@@ -1804,6 +2029,44 @@ class Requests(unittest.TestCase):
         plan = session.build(self.state(("alg_002", "testout"), rows=rows), self.CUR, TODAY)
         self.assertEqual(kinds(plan), [("alg_002", "testout")])
 
+    def test_a_test_out_waits_longer_after_each_one_that_was_not_passed(self):
+        # C090: 1 day after the first, 3 after the second, 7 from the third; read from the
+        # row's own fields (its quiz ids while it has never been quizzed, and the day of the
+        # last test-out).
+        def reopens(n_failed, last, **more):
+            row = dict({"testouts": {"date": days_ago(last), "n": 1},
+                        "quiz_ids": ["q-%d" % n for n in range(n_failed)]}, **more)
+            state = self.state(("alg_002", "testout"), rows={"alg_002": row})
+            offered = ("alg_002", "testout") in kinds(session.build(state, self.CUR, TODAY))
+            opens = session.testout_reopens(state, self.CUR, "alg_002", TODAY)
+            self.assertEqual(offered, opens is None, (n_failed, last))
+            return opens
+        self.assertEqual(reopens(1, 0), TODAY + timedelta(days=1))
+        self.assertIsNone(reopens(1, 1))
+        self.assertEqual(reopens(2, 1), TODAY + timedelta(days=2))
+        self.assertEqual(reopens(2, 2), TODAY + timedelta(days=1))
+        self.assertIsNone(reopens(2, 3))
+        self.assertEqual(reopens(3, 6), TODAY + timedelta(days=1))
+        self.assertIsNone(reopens(3, 7))
+        self.assertEqual(reopens(6, 6), TODAY + timedelta(days=1), "seven days from the third on")
+        # a row from before the list of quiz ids was kept: one is known of
+        row = {"testouts": {"date": days_ago(0), "n": 1}, "last_testout": "q-old"}
+        state = self.state(rows={"alg_002": row})
+        self.assertEqual(session.testout_reopens(state, self.CUR, "alg_002", TODAY), TODAY + timedelta(days=1))
+        # never tested out of, or quizzed since: no wait
+        self.assertIsNone(session.testout_reopens(self.state(), self.CUR, "alg_002", TODAY))
+        quizzed = self.state(rows={"alg_002": done(testouts={"date": days_ago(0), "n": 1}, quiz_ids=["q-1"])})
+        self.assertIsNone(session.testout_reopens(quizzed, self.CUR, "alg_002", TODAY))
+
+    def test_a_locked_lessons_fix_says_when_the_test_out_opens(self):
+        # C090: the E_LOCKED fix offered "quiz new ... --kind testout" while quiz new refused it.
+        row = {"testouts": {"date": days_ago(1), "n": 1}, "quiz_ids": ["q-1", "q-2"]}
+        state = self.state(rows={"alg_004": row})
+        self.assertEqual(session.testout_offer(state, self.CUR, "alg_004", TODAY),
+                         "; a test-out on alg_004 opens again on 2026-12-22.")
+        self.assertEqual(session.testout_offer(self.state(), self.CUR, "alg_004", TODAY),
+                         ", or offer a test-out quiz: quiz new alg_004 --kind testout.")
+
     def test_a_locked_request_is_skipped_and_kept(self):
         state = self.state(("alg_004", "lesson"), ("alg_002", "lesson"))
         plan = session.build(state, self.CUR, TODAY)
@@ -1821,7 +2084,9 @@ class Requests(unittest.TestCase):
     def test_requests_wait_while_weak_topics_settle(self):
         weak = done(mastery=0.7, interval=1, due_in=1, streak=0,
                     recent=[{"date": days_ago(1), "kind": "review", "percent": 50}])
-        state = self.state(("alg_003", "lesson"), ("trig_cap", "testout"), rows={"alg_001": weak})
+        # C091: two refreshes, 20 minutes a sitting (one no longer holds anything back at 30)
+        state = self.state(("alg_003", "lesson"), ("trig_cap", "testout"),
+                           rows={"alg_001": weak, "alg_002": dict(weak)})
         plan = session.build(state, self.CUR, TODAY)
         self.assertTrue(plan["consolidate"])
         self.assertEqual(plan["queue"], [])
@@ -1866,18 +2131,42 @@ class HeldBack(unittest.TestCase):
     weekly_state = WeeklyNewConcept.state
 
     def test_the_settling_topic_is_named(self):
-        weak = done(mastery=0.7, interval=1, due_in=0, streak=0,
-                    recent=[{"date": days_ago(1), "kind": "review", "percent": 50}])
-        plan = session.build(make_state({"alg_001": weak}, goal=30), self.CUR, TODAY)
+        # C091: one refresh (10 minutes a sitting) holds new topics back at a 15-minute goal
+        # only. C355: the sentence used to say new topics come back "once it passes a quiz
+        # with mastery 75% or more", which is not the rule that releases them.
+        plan = session.build(make_state({"alg_001": self.one_weak()}, goal=15), self.CUR, TODAY)
         self.assertTrue(plan["consolidate"])
         self.assertEqual(kinds(plan), [("alg_001", "review")])
         self.assertTrue(plan["queue"][0]["refresh"])
         self.assertEqual(plan["held_back"]["settling"], ["Multiplying Polynomials"])
         self.assertEqual(plan["held_back"]["say"],
                          "No new topic today: Multiplying Polynomials still needs to settle. New topics "
-                         "come back once it passes a quiz with mastery %d%% or more, or after a week with "
-                         "nothing new if most of your quizzes are passing."
+                         "come back as its reviews get shorter: passing its next quiz may be enough, and "
+                         "a pass with mastery %d%% or more always is; or after a week with nothing new "
+                         "if most of your quizzes are passing."
                          % int(C.THROTTLE_HELD_MASTERY * 100 + 0.5))
+
+    def one_weak(self, **more):
+        row = done(mastery=0.7, interval=1, due_in=0, streak=0,
+                   recent=[{"date": days_ago(1), "kind": "review", "percent": 50}])
+        row.update(more)
+        return row
+
+    def test_what_the_sentence_names_does_release_new_topics(self):
+        # C355: a pass that leaves the topic under 75% shortens its review (6 minutes, not 10),
+        # which is enough here; a pass at 75% takes it out of the count on any goal.
+        passed = [{"date": days_ago(0), "kind": "review", "percent": 80}]
+        for goal in C.GOAL_CHOICES:
+            for row in (self.one_weak(streak=1, recent=passed),
+                        self.one_weak(streak=1, recent=passed, mastery=C.THROTTLE_HELD_MASTERY)):
+                plan = session.build(make_state({"alg_001": dict(row, due=days_ago(-1))}, goal=goal),
+                                     self.CUR, TODAY)
+                self.assertNotIn("consolidate", plan, (goal, row["mastery"]))
+                self.assertGreaterEqual(plan["n_new"], 1, (goal, row["mastery"]))
+        # one weak topic holds nothing back at 30 minutes or more, whatever the study days
+        for days in (1, 4, 7):
+            state = make_state({"alg_001": self.one_weak()}, goal=30, days_per_week=days)
+            self.assertNotIn("held_back", session.build(state, self.CUR, TODAY), days)
 
     def test_several_settling_topics_heaviest_first(self):
         cur = FakeCurriculum([("alg_%03d" % n, "algebra", []) for n in range(1, 7)])
@@ -1888,7 +2177,11 @@ class HeldBack(unittest.TestCase):
         self.assertEqual(held["settling"], ["Title of alg_003", "Title of alg_001", "Title of alg_002"])
         self.assertIn("Title of alg_003, Title of alg_001, Title of alg_002 and 1 more topic still need "
                       "to settle", held["say"])
-        self.assertIn("once enough of them pass a quiz", held["say"])
+        # C355: was "once enough of them pass a quiz with mastery 75% or more"
+        self.assertTrue(held["say"].endswith(
+            "New topics come back as their reviews get shorter: passing their next quizzes may be "
+            "enough, and a pass with mastery 75% or more takes a topic off this list; or after a week "
+            "with nothing new if most of your quizzes are passing."), held["say"])
 
     def test_no_hold_when_the_weekly_rule_adds_a_concept(self):
         plan = session.build(self.weekly_state(), WeeklyNewConcept.CUR, TODAY)

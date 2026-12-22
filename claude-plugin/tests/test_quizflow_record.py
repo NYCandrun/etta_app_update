@@ -766,9 +766,11 @@ class TestOut(QuizCase):
         self.assertEqual(reply["unlocked"], [])
         self.assertEqual(reply["mastery"], {"before": 0.0, "after": 0.0,
                                             "status_before": "locked", "status_after": "locked"})
+        # C090: the result now says when the next test-out opens.
         self.assertEqual(reply["say"], "5 of 8 right - not enough to test out of Solving One-Variable Linear "
                                        "Equations (80% needed). Nothing has changed: it stays where it "
-                                       "was in the course.")
+                                       "was in the course. Another test-out on it opens tomorrow, with new "
+                                       "questions.")
         # What the test-out showed is kept: the diagnosed
         # mistakes, the day's count and the quiz's id. Nothing about where it stands changes.
         self.assertEqual(set(self.state["concepts"]), {self.TARGET})
@@ -799,6 +801,93 @@ class TestOut(QuizCase):
         self.assertEqual(self.row(self.TARGET)["quiz_ids"], [reply["quiz_id"]])
         self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("U 121", 8, 2),
                                   now=later(days=1))["n"], 8)
+
+    def fail_testout(self, tag, now):
+        return self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz(tag, 8, 2),
+                        wrong=("q1", "q2", "q3"), now=now)
+
+    def test_the_wait_grows_after_each_test_out_that_is_not_passed(self):
+        # C090 (the owner's decision): 1 day after the first fail, 3 after the second, 7 from
+        # the third. Before, a test-out could be retaken every day without limit.
+        self.assertEqual(C.TESTOUT_WAIT_DAYS, (1, 3, 7))
+        first = self.fail_testout("T", START)
+        self.assertTrue(first["say"].endswith("Another test-out on it opens tomorrow, with new questions."),
+                        first["say"])
+        second = self.fail_testout("U 121", later(days=1))
+        self.assertTrue(second["say"].endswith("Another test-out on it opens on Friday, December 25, with new "
+                                               "questions."), second["say"])
+        self.assertEqual(self.row(self.TARGET)["testouts"], {"date": day(1), "n": 1})
+        # nothing new is stored for this: the fields the row already kept say it
+        self.assertEqual(set(self.state["concepts"][self.TARGET]),
+                         {"mistakes", "testouts", "last_testout", "quiz_ids"})
+        self.assertEqual(self.row(self.TARGET)["quiz_ids"], [second["quiz_id"], first["quiz_id"]])
+        for days in (3, 1, 2):
+            error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.TARGET, kind="testout",
+                                          quiz=choice_quiz("V 232", 8, 2), now=later(days=days))
+        self.assertEqual(error.message, "Solving One-Variable Linear Equations was last tested out of on "
+                                        "2026-12-22 without a pass, and its next test-out opens on Friday, "
+                                        "December 25 (the wait grows with each one: 1 day, then 3, then 7).")
+        self.assertEqual(error.fix, "Learn it with a lesson, or test out on Friday, December 25 with fresh "
+                                    "questions.")
+        self.fail_testout("V 232", later(days=4))
+        for days in (5, 10):
+            self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.TARGET, kind="testout",
+                                  quiz=choice_quiz("W 343", 8, 2), now=later(days=days))
+        self.fail_testout("W 343", later(days=11))
+        self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.TARGET, kind="testout",
+                              quiz=choice_quiz("X 454", 8, 2), now=later(days=17))
+        passed = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("X 454", 8, 2), now=later(days=18))
+        self.assertIs(passed["passed"], True)
+        self.assertNotIn("opens", passed["say"])
+
+    def short_testout(self, tag="T", now=START, aside=("q1", "q2", "q3")):
+        quiz = choice_quiz(tag, 8, 2)
+        self.new(cid=self.TARGET, kind="testout", quiz=quiz, now=now)
+        self.submit(answers_for(quiz), now=now)
+        judgments = judgments_for(quiz)
+        judgments["judgments"].update({qid: {"set_aside": "repeat"} for qid in aside})
+        return self.record(judgments, now=now)
+
+    def test_a_test_out_left_with_fewer_than_six_answers_is_not_a_pass(self):
+        # C089 (the owner's decision): three right answers set aside as repeats left "5 of 5
+        # right", a pass that placed everything the test-out vouches for on less evidence
+        # than completes one concept. It is not a pass now, and the sitting does not count
+        # against the once-a-day limit.
+        self.assertEqual(C.QUIZ_KINDS["testout"][1], 6)
+        reply = self.short_testout()
+        self.assertEqual(reply["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertIs(reply["passed"], False)
+        self.assertNotIn("seeded", reply)
+        self.assertEqual(reply["say"], "5 of 5 right, but a test-out needs 6 answers that count and this one "
+                                       "has 5 with the repeated questions set aside, so it is not a pass. "
+                                       "Nothing has changed: Solving One-Variable Linear Equations stays where "
+                                       "it was in the course. A fresh test-out on it can be taken right away, "
+                                       "with new questions.")
+        row = self.row(self.TARGET)
+        self.assertEqual((row["attempts"], row["mastery"], row["seeded"]), (0, 0.0, False))
+        self.assertEqual(set(self.state["concepts"]), {self.TARGET}, "nothing was placed")
+        self.assertIsNone(row.get("testouts"), "not counted against the day")
+        self.assertEqual(row["last_testout"], reply["quiz_id"])
+        self.assertEqual(self.events("testout_failed")[0]["payload"]["n_correct"], 5)
+        # its questions are still not asked again, and a fresh test-out can follow at once
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, cid=self.TARGET, kind="testout",
+                              quiz=choice_quiz("T", 8, 2), now=later(minutes=20))
+        again = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("U 121", 8, 2), now=later(minutes=30))
+        self.assertIs(again["passed"], True)
+
+    def test_six_counted_answers_are_enough_for_a_test_out(self):
+        # C089: the least a test-out may ask is the least that may count.
+        reply = self.short_testout(aside=("q1", "q2"))
+        self.assertEqual((reply["score"]["total"], reply["passed"]), (6, True))
+        self.assertEqual(reply["seeded"], 7)
+
+    def test_a_short_test_out_does_not_lengthen_the_wait(self):
+        # C089 with C090: after a real fail the next day's short sitting is not a second fail.
+        self.fail_testout("T", START)
+        self.short_testout("U 121", now=later(days=1))
+        self.assertEqual(self.row(self.TARGET)["testouts"], {"date": day(0), "n": 1})
+        self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("V 232", 8, 2),
+                                  now=later(days=1, minutes=30))["n"], 8)
 
     def test_a_pass_under_the_gate_still_seeds_and_comes_back_tomorrow(self):
         reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q8",))
@@ -856,6 +945,32 @@ class Placement(QuizCase):
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
         self.assertEqual(reply["removed"], ["pending/quiz.json"])
         self.assertEqual(reply["projects_unlocked"], [{"id": "alg_proj_01", "title": "Order Matters"}])
+
+    def test_a_quiz_may_not_reuse_the_placement_question_on_its_concept(self):
+        # C088: the repeat check read only the quizzes filed under the concept, and a
+        # placement check is filed under none, so the first check after a low placement
+        # could ask the very question placement had just shown the answer to.
+        quiz = self.placement_quiz()
+        placed = self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
+        self.record(None)
+        self.assertEqual(quiz[0]["concept_id"], "alg_010")
+        check = choice_quiz("C 77", 6, 1)
+        check[2] = mc("Probe alg_010")                      # the placement question, word for word
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, cid="alg_010", kind="check", quiz=check,
+                                      now=later(days=3))
+        self.assertEqual(error.message, "q3 repeats a question word for word from the Placement check of "
+                                        "2026-12-21.")
+        # put back from another device, a sitting recorded before this was refused is still carried
+        with store.replay_origin(later(days=3)):
+            self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
+        quizflow.discard(self.home, self.state, later(days=3))
+        # the placement question on another concept is not this concept's, and the whole
+        # placement sheet is not compared as one quiz
+        check[2] = mc("Probe alg_011")
+        self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
+        self.assertEqual(self.row("alg_010").get("quiz_ids"), None, "nothing new is kept on the row")
+        self.assertTrue(placed["quiz_id"].endswith("-placement"))
 
     def test_placement_questions_must_match_the_probes(self):
         quiz = self.placement_quiz()

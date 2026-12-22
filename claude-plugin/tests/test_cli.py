@@ -21,7 +21,7 @@ import tempfile
 import unittest
 
 import _paths
-from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz
+from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz, with_set
 from ettalib import clock, curriculum, session, store
 from ettalib import constants as C
 
@@ -803,6 +803,27 @@ class LearnerText(CliCase):
         done = self.etta("lesson", "done", "alg_001", "--notes-file", self.write("notes.md", text))
         self.assertTrue(self.read(done["notes_path"]).endswith(text))
 
+    def test_correcting_a_lesson_page_records_no_lesson(self):
+        # C082: the documented way to correct a saved page was `lesson done` again, which on a
+        # later day also moved the lesson date and the last study day and recorded a lesson.
+        self.placed()
+        self.fails("E_USAGE", "lesson", "notes", "alg_001", "--notes-file", self.write("notes.md", "a page"))
+        done = self.etta("lesson", "done", "alg_001", "--notes-file", self.write("notes.md", "the first page"))
+        before, history = self.state(), self.read("history/2026-12/2026-12-21.jsonl")
+        later = "2026-12-30T15:00:00Z"
+        out = self.etta("lesson", "notes", "Real", "Number", "System", "--notes-file",
+                        self.write("notes.md", "the corrected page"), now=later)
+        self.assertEqual(list(out), ["ok", "concept", "notes_path", "lesson_done", "dirty"])
+        self.assertEqual((out["notes_path"], out["lesson_done"], out["dirty"]),
+                         (done["notes_path"], "2026-12-21", [done["notes_path"]]))
+        page = self.read(out["notes_path"])
+        self.assertTrue(page.endswith("*Corrected 2026-12-30.*\n\nthe corrected page\n"), page[-60:])
+        self.assertIn("alg_001 \u00b7 2026-12-21", page)
+        self.assertEqual((self.state(), self.read("history/2026-12/2026-12-21.jsonl")), (before, history))
+        self.assertEqual(os.listdir(os.path.join(self.home, "history", "2026-12")), ["2026-12-21.jsonl"])
+        self.assertEqual(self.state()["streak"]["last_active"], "2026-12-21")
+        self.fails("E_USAGE", "lesson", "notes", "alg_001", now=later)        # the page is asked for
+
     def test_non_ascii_output_is_written_as_utf8_not_escapes(self):
         outline = self.etta("outline", "algebra", "--module", "1", home=False)
         self.assertNotIn("status", outline["modules"][0]["concepts"][0])
@@ -1422,6 +1443,71 @@ class Requests(CliCase):
         self.assertNotIn("requests", self.etta("status", now=at(10)))
         reply = self.fails("E_ALREADY_ATTEMPTED", "next", "alg_010", "--testout", now=at(11))
         self.assertIn("next alg_010", reply["fix"])
+
+    def test_a_testout_request_leaves_when_the_topic_is_quizzed_another_way(self):
+        # C093: the learner asked for a test-out, then took the lesson and its quiz instead.
+        # The request stayed on the list as "open" for good, although the plan ignored it
+        # and quiz new refused the test-out.
+        self.placed()
+        self.etta("next", FIRST, "--testout")
+        self.etta("lesson", "start", FIRST, now=at(1))
+        listed = self.etta("next", now=at(2))["requests"]
+        self.assertEqual([(item["id"], item["kind"], item["standing"]) for item in listed],
+                         [(FIRST, "testout", "not in the plan")])
+        self.assertIn("lesson has begun", listed[0]["why"])
+        self.assertNotIn("testout", [item["kind"] for item in self.etta("session", now=at(2))["queue"]])
+        self.etta("lesson", "done", FIRST, now=at(3))
+        reply = self.sit(FIRST, "standard", standard_quiz(), 5)
+        self.assertEqual(self.state()["requests"], [])
+        self.assertIn("state.json", reply["dirty"])
+        self.assertNotIn("requests", self.etta("status", now=at(20)))
+        self.fails("E_ALREADY_ATTEMPTED", "next", FIRST, "--testout", now=at(21))
+
+    def test_a_lesson_request_leaves_when_the_topic_is_passed_by_test_out(self):
+        # C093: the mirror case. A failed test-out leaves the lesson still wanted.
+        self.placed()
+        self.etta("next", "alg_010")
+        self.etta("next", "alg_012")
+        self.sit("alg_012", "testout", choice_quiz("F", 8, 2), 0, wrong=("q1", "q2", "q3"))
+        self.assertEqual([item["id"] for item in self.state()["requests"]], ["alg_010", "alg_012"])
+        self.sit("alg_010", "testout", choice_quiz("T", 8, 2), 10)
+        self.assertEqual(self.state()["requests"], [{"id": "alg_012", "kind": "lesson", "date": "2026-12-21"}])
+
+    def test_a_request_to_be_taught_a_quizzed_topic_again_is_kept_and_not_called_open(self):
+        # C093: the refusal of a test-out on a quizzed topic advises asking for its lesson.
+        # That request is not removed by a later quiz, and its standing no longer says
+        # "open" while the plan never serves it.
+        self.placed()
+        self.etta("lesson", "start", FIRST, now=at(1))
+        self.etta("lesson", "done", FIRST, now=at(2))
+        self.sit(FIRST, "standard", standard_quiz(), 5, wrong=("q1", "q2", "q3", "q4"))
+        listed = self.etta("next", FIRST, now=at(20))["requests"]
+        self.assertEqual([(item["id"], item["kind"], item["standing"]) for item in listed],
+                         [(FIRST, "lesson", "not in the plan")])
+        self.assertIn("lesson start", listed[0]["why"])
+        self.sit(FIRST, "retry", with_set(choice_quiz("R", 4, 1), 2), 30)
+        self.assertEqual([item["id"] for item in self.state()["requests"]], [FIRST])
+        self.etta("lesson", "start", FIRST, now=at(50))
+        self.assertEqual(self.state()["requests"], [])
+
+    def test_a_testout_request_on_a_quizzed_topic_no_longer_holds_a_slot(self):
+        # C093: for a record written before such a request was removed, and for a quiz put
+        # back from another device. It is not listed, not counted among the five, and
+        # leaves the stored list with the next request.
+        self.placed()
+        self.etta("lesson", "start", FIRST, now=at(1))
+        self.etta("lesson", "done", FIRST, now=at(2))
+        self.sit(FIRST, "standard", standard_quiz(), 5)
+        state = self.state()
+        state["requests"] = [{"id": FIRST, "kind": "testout", "date": "2026-12-20"}]
+        store.commit(self.home, state, "test_setup", {})
+        self.assertEqual(self.etta("next", now=at(20))["requests"], [])
+        self.assertNotIn("requests", self.etta("status", now=at(20)))
+        others = [cid for cid in CUR.ids() if cid != FIRST][:C.REQUESTS_KEPT]
+        for cid in others:
+            self.etta("next", cid, now=at(21))
+        self.assertEqual([item["id"] for item in self.state()["requests"]], others)
+        self.fails("E_USAGE", "next", CUR.ids()[C.REQUESTS_KEPT + 1], now=at(22))
 
     def test_at_most_five_wait_and_clear_empties_the_list(self):
         self.placed()

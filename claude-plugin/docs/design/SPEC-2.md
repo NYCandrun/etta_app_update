@@ -196,7 +196,13 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   date never brings the next review sooner than it already was: the interval is at least the days left
   to the old date. Not when the learner said the quiz felt hard or finished the lesson again on a day
   after the last quiz (both say the concept had faded), nor on a placed concept's first quiz (its date
-  is an estimate, not a wait a quiz earned).
+  is an estimate, not a wait a quiz earned). "After the last quiz" means before the quiz being graded:
+  a lesson finished again after the day of that quiz does not count when the quiz is graded again
+  (`quiz amend`). (final, the 1.14 audit) A quiz before the due date that is not a pass never moves
+  the review later: a near miss gives half the days held, or the days left to the old date when that
+  is fewer (20 days before the end of a 180-day interval, half the 160 days held would have been 80).
+  The halving itself stays, the owner's decision: on its due date a near miss on a concept held 180
+  days comes back after 90.
 - (final) Mixed-share pass: a concept's share of a mixed sheet passes with at most `MIXED_SHARE_SLIPS`
   (1) wrong when it has at least `MIXED_SHARE_MIN_QUESTIONS` (3) questions; a shorter share must be all
   right (`sm2.share_passed`). A share that slipped is scheduled "good", never "easy". Its `recent`
@@ -229,8 +235,7 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   again. Under the halving rule alone it stayed away for half its interval (15 days for a concept on a
   30-day interval) with those topics locked all that time. So the rule every other quiz follows applies
   here too, above the two milestone rules: while mastery is under the gate the concept comes back the
-  next day, with its interval at `INTERVAL_MIN` (`quizflow._update_concept`, after
-  `_milestone_schedule`). It holds whatever the two answers were: rarely, two right answers push two
+  next day, with its interval at `INTERVAL_MIN` (the last step of `sm2.update_milestone`). It holds whatever the two answers were: rarely, two right answers push two
   older right answers in a new setting out of the window and lower mastery. A concept that stays
   complete after a slip keeps the halved interval, as before. `say` says the concept is no longer
   complete, with its mastery ("Needs another look: X (1 of 2; no longer complete: mastery 75%, under
@@ -275,7 +280,8 @@ day, 1074 at 15 every day, 1426 at 30 minutes four days a week and 2707 at 15 fo
 same as before the weekly rule, the new review order and the milestone pricing. The 80%-right learner,
 who never forgets between sittings, completes in 300 days: 71 concepts at 15 minutes every day, 48 at
 15 four days a week, 115 at 30 every day, 67 at 30 four days a week, 149 at 45 every day, 75 at 45
-four days a week, 173 at 60 every day and 85 at 60 four days a week. onboarding.md quotes the
+four days a week, 173 at 60 every day and 85 at 60 four days a week (with the consolidation throttle's
+corrected count, below, the four-days-a-week figures of the same runs are 44, 64, 87 and 98). onboarding.md quotes the
 always-right figures and three of the 80%-right ones. Its range for real learners ("roughly 5 to 80
 concepts in the first 300 days at 30 minutes") comes from the pace study's learners who improve
 gradually or struggle and who forget between sittings; re-run on the final engine they completed 4 to
@@ -311,6 +317,13 @@ due - sized by the rules above), `finished` (everything completed, nothing due).
 
 `struggling()`: flag when the window holds `STRUGGLE_MIN_ANSWERS` or more answers, mastery <
 `STRUGGLE_MAX_MASTERY` and streak == 0 ~~(exact profile: `STRUGGLE_MIN_ANSWERS_EXACT`)~~.
+(final, the 1.14 audit; the owner's decision: advice only) A second reason, a plateau, for the learner who
+stays between the bands on one concept: `PLATEAU_MIN_QUIZZES` quizzes or more on a concept never completed
+(`completed_on` unset) and still under the gate, with `PLATEAU_MIN_ANSWERS` answers or more in the window.
+The same `struggle` object then carries `"reason": "plateau"` and `"quizzes"`; `references/teaching.md`
+says what the tutor does. The plan does not change: the gate, the review and the weekly new-concept rule
+are as they were, and whether a plateaued concept's review should ever give way is left until real
+learners have been observed.
 `resume(state, cur, today, profile) -> dict|None`: the thing to pick up, in this order: a pending quiz;
 the most recent lesson started or done with no recorded quiz; the most recently quizzed concept that is
 not completed (reason says whether a retry is still available today). `{"id","title","reason"}`.
@@ -329,7 +342,17 @@ to do: after today's plan it names an open retry, else the not-yet-held concept 
 
 (final) Consolidation throttle: `consolidate` is true, and no new concept is offered (a begun lesson
 still keeps its slot), when the expected review load of weak concepts exceeds `half`: the sum over
-quizzed concepts of their review minutes / interval, times 7 / `settings.days_per_week`. A concept
+quizzed concepts of their review minutes times min(1, (7 / `settings.days_per_week`) / interval), the
+share of the learner's sittings the concept is due at. ~~The sum of review minutes / interval, times
+7 / `settings.days_per_week`.~~ (final, the owner's decision in the 1.14 audit) That earlier count
+weighed a concept that comes back daily as if it were reviewed on every calendar day between two
+sittings, when it is reviewed once a sitting: at 30 minutes four days a week one failed quiz (a
+10-minute refresh, counted as 17.5) stopped all new material. Studying every day, the two counts are
+the same. Measured with the test's `simulate` over 300 days, six seeds each, the 80%-right learner at
+four days a week completes on average 45 concepts at 15 minutes (43 before), 66 at 30 (58), 83 at 45
+(75) and 95 at 60 (84); twice a week 17 (21), 29 (31), 40 (36) and 48 (37); once a week 7 (6), 11 (10),
+14 (13) and 18 (17); the always-right learner and every-day learners are unchanged, and all five
+properties hold in every run. `session.SIMULATED_PACE` was refreshed from the runs the tests use. A concept
 counts as weak unless its mastery is >= `EXPERT_MASTERY` or its last quiz passed (`last_quiz_passed`,
 a mixed share by its own `passed`) with mastery >= `THROTTLE_HELD_MASTERY` (0.75). A concept passed
 comfortably is consolidated; the throttle exists for genuinely weak ones. Counting every concept below
@@ -474,6 +497,17 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   module titles; `learner.recent` = the row's `recent`.
 - (final) Test-out daily limit: at most `TESTOUTS_PER_DAY` (1) test-outs per concept per local day
   (`E_TESTOUT_LIMIT`, fix: learn it with a lesson, or test out tomorrow with fresh questions).
+  (final, the 1.14 audit; the owner's decisions) Two additions. A growing wait: after a test-out on a
+  concept that is not passed, the next one opens `TESTOUT_WAIT_DAYS` later, 1 day after the first, 3
+  after the second, 7 from the third on, because a daily retake of a subject's test-out passes by
+  chance within a week or two. No field is added: while a concept has never been quizzed its `quiz_ids`
+  are exactly the test-outs that did not become a quiz and `testouts.date` is the day of the last one
+  (`session.testout_reopens`, asked by `quiz new`, by the plan for a requested test-out and by the
+  `E_LOCKED` fix). And an evidence floor: a test-out left with fewer counted answers than the fewest
+  a test-out may ask (6), because repeated questions were set aside, is not a pass however many were
+  right, at first grading, after an amendment and in a replay alike; that sitting is kept in
+  `last_testout` only, so it neither counts against the day nor toward the wait, and a fresh test-out
+  can follow at once.
 - (final) Failed test-out trace: a failed test-out changes no mastery, schedule or `recent` (the history
   keeps its `testout_failed` event), but the row keeps `"testouts": {"date","n"}`, `last_testout` (the
   quiz id, whose questions then count as stale) and, except on a capstone, its diagnosed mistakes merged
@@ -533,7 +567,14 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   lesson: when the learner begins the lesson without it, the next plan puts the check immediately before
   the `continue` item. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
   `after_check` (`session.failed_check`), priced at `RELEARN_MINUTES`: a first lesson from the check's
-  mistakes.
+  mistakes. (final, the 1.14 audit) Two cases this rule did not cover. A check passed on its counted
+  answers but left with fewer than `MIN_EVIDENCE_ROWS` of them, because a repeated question was set
+  aside, is an answer short, not failed (`session.check_short`): `failed_check` is false, the short
+  retry is offered and its `say` says so; what builds on the concept still waits until the gate is
+  met. And whether a retry is offered is one rule, `session.retry_available`, which the quiz reply,
+  `next_up` and `resume` all ask: never after a check that did not hold up, whether or not the
+  concept's lesson had been given, so `status` and the dashboard no longer offer a retry the quiz
+  reply has ruled out.
   (after the outside audit) The day of a concept's check is kept on its row as `checked_on` (a date;
   one of the quiz flow's `TRACKING_FIELDS`, so an amendment puts it back). The plan and the brief read
   it through `session.checked_on(row, day)`, which falls back to `recent` for a row written before the

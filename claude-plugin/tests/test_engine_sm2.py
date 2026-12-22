@@ -283,5 +283,29 @@ class UpdateEngine(unittest.TestCase):
             sm2.update_etta2(row(), 0, 0, None, TODAY, 0.0)
 
 
+class UpdateMilestone(unittest.TestCase):
+    """C344: the milestone rule is the schedule module's own, with the step that brings a
+    concept left under the gate back tomorrow (it used to sit in the quiz flow)."""
+
+    def test_all_right_raises_the_ease_and_leaves_the_date(self):
+        fields, quality = sm2.update_milestone(row(ease=2.5, interval=30, due="2027-01-10"), True, TODAY, 0.9)
+        self.assertEqual(quality, "held")
+        self.assertEqual(fields, {"ease": 2.5 + C.MILESTONE_EASE_UP, "last_attempt": "2026-12-20",
+                                  "last_correct": "2026-12-20"})
+
+    def test_a_slip_halves_the_interval_and_never_pushes_the_review_out(self):
+        fields, quality = sm2.update_milestone(row(ease=2.5, interval=30, due="2027-01-10"), False, TODAY, 0.85)
+        self.assertEqual(quality, "slipped")
+        self.assertEqual(fields, {"ease": 2.5 - C.MILESTONE_EASE_DOWN, "interval": 15, "due": "2027-01-04",
+                                  "last_attempt": "2026-12-20"})
+        sooner = sm2.update_milestone(row(ease=2.5, interval=30, due="2026-12-24"), False, TODAY, 0.85)[0]
+        self.assertEqual((sooner["interval"], sooner["due"]), (15, "2026-12-24"))
+
+    def test_under_the_gate_it_comes_back_tomorrow_whatever_the_answers(self):
+        for all_right, quality in ((False, "slipped"), (True, "held")):
+            fields, said = sm2.update_milestone(row(ease=2.5, interval=30, due="2027-01-10"), all_right, TODAY, 0.7)
+            self.assertEqual((said, fields["interval"], fields["due"]), (quality, C.INTERVAL_MIN, "2026-12-21"))
+
+
 if __name__ == "__main__":
     unittest.main()

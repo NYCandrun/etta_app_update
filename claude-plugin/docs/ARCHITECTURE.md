@@ -65,16 +65,16 @@ Each line says what the module owns, checked against the module itself.
 
 | Module | What it owns |
 |---|---|
-| `mastery.py` | The mastery score of one concept from its window of recent answers (`composite`), the comparison with the gate (`at_gate`), the bands, the fading of mastery once a review is overdue (`decayed`) and how mastery is shown. |
-| `sm2.py` | The review schedule of a row: ease, interval, due date, streak. `apply` is the desktop apps' SM-2 table; `update_etta2` is the one update made for each recorded quiz. Every function is a calculation. |
-| `placement.py` | Which concepts a placement quiz or a passed test-out on a subject's capstone marks as already known (`apply_result`, `skip`, `credit_subject`), and the one function that writes that mark on a row (`_mark`). It reads `data/placement.json`. |
+| `mastery.py` | The mastery score of one concept from its window of recent answers (`composite`), the comparison with the gate (`at_gate`), the bands, the faded mastery used only to order due reviews that have waited equally long (`decayed`; it never changes what is unlocked, the level a review is pitched at, or a number the learner sees) and how mastery is shown. |
+| `sm2.py` | The review schedule of a row: ease, interval, due date, streak. `apply` is the desktop apps' SM-2 table; `update_etta2` is the update made for each recorded quiz except a concept's share of a milestone sheet, whose rule is `update_milestone` (`quizflow._schedule_update` chooses between the two and has no rule of its own). The first review date of a placed concept is set by `placement.py` (`mark`). Every function is a calculation. |
+| `placement.py` | Which concepts a placement quiz or a passed test-out on a subject's capstone marks as already known (`apply_result`, `skip`, `credit_subject`), and the one function that writes that mark on a row (`mark`, with `unplace` beside it to take the mark off; the quiz flow's test-out path calls both). `seeded_by` on a row is `placement`, the quiz id of the test-out that placed it, or `testout` on a row written before the id was kept. It reads `data/placement.json`. |
 | `gamify.py` | XP (`award` is the only way in), levels, badges, the day streak and the weekly rhythm. It never takes XP or a badge back and writes no file. |
 
 ### Lessons, projects and extras
 
 | Module | What it owns |
 |---|---|
-| `lessons.py` | The record of lessons (`start`, `done`), the optional notes file of a lesson, and the tutor's notes and the learner's preferences (`add_note`). |
+| `lessons.py` | The record of lessons (`start`, `done`), the optional notes file of a lesson and its correction (`rewrite_notes`, which replaces the page and records nothing), and the tutor's notes and the learner's preferences (`add_note`). |
 | `projects.py` | Projects: which are open (`listing`, `available`), the brief file (`brief`) and the recording of a review (`record`), with its feedback and evaluation files. A project never changes mastery or a review schedule. |
 | `chart.py` | Charts: a small JSON chart spec in, a static SVG picture and a table of values out (`parse_spec`, `render_svg`, `value_table`). `make` writes a lesson chart and `figure` a quiz figure, both into `charts/`. |
 | `plotexpr.py` | A safe compiler for the expression of a function plot (`compile`): a hand-written parser that never uses `eval`. It is separate from `mathq` on purpose. |
