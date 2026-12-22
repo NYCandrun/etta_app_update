@@ -105,7 +105,7 @@ file is JSON with sorted keys. Its fields, with who sets each:
   "per_concept"           a sheet only: {concept id: {"before", "quality", "after"}},
                           the same three for each planned concept (_part picks the place).
   "seeded"                the concepts this quiz placed as known but unverified
-                          (_grade_and_save, _seed): the concepts a passed test-out
+                          (_grade_and_save, placement.mark): the concepts a passed test-out
                           vouched for. A list on every quiz that counted, empty on all
                           the others.
   "credited",             on a passed test-out that placed something (_credit): how
@@ -1535,7 +1535,10 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     counted = quiz["passed"] or kind != "testout"   # a failed test-out leaves the concept as it was
     left = _left_for_later(cur, quiz) if counted and kind == "testout" else None
     if counted:
-        _seed(state, was["seeds"], quiz_day, quiz["quiz_id"])
+        # A passed test-out vouches for the prerequisites never started: placed, by this
+        # test-out. One another test-out had already placed is not among the seeds;
+        # _stand_behind notes this test-out on it.
+        placement.mark(state, was["seeds"], quiz_day, quiz["quiz_id"])
         quiz["seeded"] = quiz.get("seeded", []) + was["seeds"]
         _update_concepts(state, cur, quiz, cids, quiz_day, left, first)
         if kind == "testout":
@@ -1740,31 +1743,13 @@ def _left_for_later(cur, quiz):
     return left if left["ids"] else None
 
 
-def _seed(state, seeds, quiz_day, quiz_id):
-    """A passed test-out vouches for the prerequisites never started: mark them as placed,
-    by this test-out (`seeded_by` is its quiz id). A concept another test-out had already
-    placed is not among `seeds`; _stand_behind notes this test-out on it."""
-    due = clock.add_days(quiz_day, C.SEED_REVIEW_DAYS).isoformat()
-    for cid in seeds:
-        row = store.row(state, cid)
-        row.update({"seeded": True, "seeded_by": quiz_id, "mastery": max(row["mastery"], C.SEED_MASTERY),
-                    "last_correct": quiz_day.isoformat(), "due": due})
-        store.set_row(state, cid, row)
-
-
 def _credit(state, cur, quiz, seeds, quiz_day):
     """What a passed test-out placed as unverified: {"n", "by_domain"}. On a subject's
     capstone, the whole subject and everything beneath it (placement.credit_subject)."""
     cid = quiz["concept"]
     if cur.kind(cid) == "capstone":
-        ids = placement.subject_credit_ids(state, cur, cid)
-        got = placement.credit_subject(state, cur, cid, quiz_day)
-        for sid in ids:
-            # Which test-out placed it, so a later check can say so.
-            row = store.row(state, sid)
-            if row.get("seeded"):
-                row["seeded_by"] = quiz["quiz_id"]
-                store.set_row(state, sid, row)
+        # Each row names the test-out that placed it, so a later check can say so.
+        got = placement.credit_subject(state, cur, cid, quiz_day, by=quiz["quiz_id"])
         quiz["subject_credit"] = cur.domain(cid)
         left = placement.subject_left_out(cur, cid)
         if left["ids"]:
@@ -1784,7 +1769,7 @@ def _credit(state, cur, quiz, seeds, quiz_day):
 
 def _stand_behind(state, cur, quiz):
     """A passed test-out vouches for a set of concepts, and places those of them never
-    started (_seed, _credit). One of them that an earlier test-out had already placed
+    started (placement.mark, _credit). One of them that an earlier test-out had already placed
     changes in nothing but this: the row's `seeded_also` gains this quiz's id, after the
     `seeded_by` that names the test-out that placed it.
 
@@ -2952,7 +2937,7 @@ def _take_back_placements(state, quiz, cids):
                 backed += 1
             else:
                 taken += 1
-                _unplace(row)
+                placement.unplace(row)
             # The test-out the placement rests on from now on, when one is left.
             row["seeded_by"] = others.pop(0) if others else None
         row["seeded_also"] = others or None     # store.set_row leaves out what is None
@@ -2972,14 +2957,6 @@ def _take_back_placements(state, quiz, cids):
     if backed:
         out["backed"] = backed
     return out
-
-
-def _unplace(row):
-    """Take a placement off a row that was never quizzed: the four fields _seed and a subject
-    credit set go back to what a new row holds, and the row names no test-out."""
-    for field in ("seeded", "mastery", "last_correct", "due"):
-        row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
-    row["seeded_by"] = row["seeded_also"] = None
 
 
 def _amend_results(quiz, changes, now):
@@ -3320,7 +3297,7 @@ def _restore(state, quiz, cid):
         row[field] = copy.deepcopy(part["before"].get(field))
     row["mistakes"] = mistakes
     if _placement_is_gone(row, part["before"]):
-        _unplace(row)
+        placement.unplace(row)
     store.set_row(state, cid, row)
 
 

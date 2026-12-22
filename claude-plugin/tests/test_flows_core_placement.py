@@ -505,6 +505,36 @@ class CreditSubjectTests(HomeCase):
         self.assertEqual(chosen, [cid for cid in self.cur.ids() if cid in self.TRIG_CREDIT - {"alg_003"}])
 
 
+class OneWriterOfTheMarkTests(HomeCase):
+    """C343: the placed mark is written by placement.mark alone (the quiz flow's test-out path
+    calls it, and credit_subject passes on which test-out placed the rows), and
+    placement.unplace takes it off again."""
+
+    def test_mark_writes_the_five_fields_and_unplace_takes_them_back(self):
+        state = self.new_state(placed=False)
+        placement.mark(state, ["alg_001", "alg_002"], TODAY, "q-20261221-150000-alg_010")
+        due = (TODAY + timedelta(days=C.SEED_REVIEW_DAYS)).isoformat()
+        for cid in ("alg_001", "alg_002"):
+            self.assertEqual(state["concepts"][cid],
+                             {"seeded": True, "seeded_by": "q-20261221-150000-alg_010",
+                              "mastery": C.SEED_MASTERY, "last_correct": TODAY.isoformat(), "due": due})
+        row = store.row(state, "alg_001")
+        row["seeded_also"] = ["q-other"]
+        placement.unplace(row)
+        store.set_row(state, "alg_001", row)
+        self.assertNotIn("alg_001", {cid for cid, kept in state["concepts"].items() if kept})
+        self.assertEqual(store.row(state, "alg_001"), store.row({}, "alg_001"))
+
+    def test_a_subject_credit_names_the_test_out_that_gave_it(self):
+        state = self.new_state(placed=False)
+        placement.credit_subject(state, self.cur, "alg_012", TODAY, by="q-20261221-150000-alg_012")
+        self.assertEqual({row["seeded_by"] for row in state["concepts"].values()}, {"q-20261221-150000-alg_012"})
+        # without it, as rows were written before the quiz id was kept
+        older = {"concepts": {}}
+        placement.credit_subject(older, self.cur, "alg_012", TODAY)
+        self.assertEqual({row["seeded_by"] for row in older["concepts"].values()}, {placement.BY_TESTOUT})
+
+
 class PlacementDataTests(HomeCase):
     def custom(self, placement_data):
         folder = tempfile.mkdtemp(prefix="etta-placement-", dir=self.tmp)

@@ -108,7 +108,7 @@ A bridge is a short concept that carries a method from one subject into another:
 
 ## Capstones
 
-A subject's capstone is a synthesis: nothing new, everything connected. It opens only when the whole subject is held, or with the subject's capstone test-out (thermodynamics' leaves its quantum-statistics topics and the capstone itself for later). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quizzes.md`. Afterward, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+A subject's capstone is a synthesis: nothing new, everything connected. It opens when the subject's final concepts are held, or with the subject's capstone test-out (thermodynamics' leaves its quantum-statistics topics and the capstone itself for later). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quizzes.md`. Afterward, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
 
 ## The subject you leave and come back to
 

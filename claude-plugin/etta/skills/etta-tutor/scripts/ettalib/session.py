@@ -13,7 +13,8 @@ uses to keep a row's history work on what is handed to them and nothing else:
 `push_recent` changes the row it is given, and `count_retry` returns a new value. Saving
 is the caller's work.
 
-Mastery only fades once a review is overdue, a prerequisite keeps its
+The faded mastery of an overdue review (mastery.decayed) is used only to order due
+reviews that have waited equally long, a prerequisite keeps its
 dependents open while its review is no more than OVERDUE_GRACE_DAYS late, and
 reviews are served before new material inside an honest time budget (see
 `build`).
