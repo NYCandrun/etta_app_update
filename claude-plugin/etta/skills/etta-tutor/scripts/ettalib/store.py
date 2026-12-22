@@ -94,7 +94,9 @@ What a reviewer should hold this module to:
   - Each event takes the next seq: `commit` adds one to the state's before it
     saves (a new home's first event, "init", is seq 0). A command that finds
     that seq already in the newest history file is refused (E_BUSY) before it
-    writes the event (`_refuse_if_logged`).
+    writes the event (`_refuse_if_logged`). So is one that finds that file there
+    but unreadable at the moment (E_WRITE_FAILED): the state it holds may have
+    been loaded without that file's changes.
   - The one case in which a `commit` appends two history lines: when `load`
     marked the state as saved with another curriculum, the
     "curriculum_upgrade" event is appended first, with a seq of its own
@@ -574,6 +576,7 @@ def load(home, finishing_import=False):
     for event in tail:
         _apply_event(state, event)
     _note_recovery(state, source, tail, last_logged_seq)
+    _warn_if_history_unreadable(home, state)
     changed = _curriculum_change(state)
     if changed:
         # Every row is kept, including ids this curriculum does not know; the
@@ -677,6 +680,21 @@ def _note_recovery(state, source, tail, last_logged_seq):
         # The log has lost events; the next commit records the whole state so
         # the history can rebuild everything again.
         state["_history_behind"] = True
+
+
+def _warn_if_history_unreadable(home, state):
+    """Add a warning to state["_warnings"] when the newest day file is in the folder and cannot
+    be read right now (_unreadable_day_file). A file that cannot be read gives no events, like
+    one that is not there, so the state just loaded may lack the newest changes; the load goes
+    on all the same, since refusing here would lock the learner out when only that file is at
+    fault. The next save is refused instead (_refuse_if_logged)."""
+    unreadable = _unreadable_day_file(home)
+    if unreadable:
+        state.setdefault("_warnings", []).append(
+            "%s is in the folder but cannot be read right now (%s), so the record shown here may lack its "
+            "newest changes, and nothing can be saved until that file reads again. Check the folder is "
+            "still connected (a synced folder may still be bringing the file in), then run status again."
+            % unreadable)
 
 
 def _first_gap(events, after):
@@ -1436,7 +1454,22 @@ def refuse_while_load_unfinished(home):
 
 
 def _refuse_if_logged(home, seq):
-    """E_BUSY when the history already holds an event numbered `seq`, the next this command would write."""
+    """E_BUSY when the history already holds an event numbered `seq`, the next this command would write.
+
+    E_WRITE_FAILED when the newest day file is in the folder and cannot be read right now: the
+    question cannot be answered then, and the state in hand may have been loaded without that
+    file's changes, so a save could write an older record over a newer one."""
+    unreadable = _unreadable_day_file(home)
+    if unreadable:
+        raise EttaError("E_WRITE_FAILED",
+                        "%s is in the learner's folder but cannot be read right now (%s), so nothing was saved: "
+                        "that file holds the record's newest changes, and a save made without reading it "
+                        "could write an older record over them." % unreadable,
+                        "Check the folder is still connected (a synced folder may still be bringing the file "
+                        "in), then run `status` and repeat the last step. Do not delete or replace the file. "
+                        "If it stays unreadable, put back a copy of it from the learner's own backup or "
+                        "another device; only when there is none, move it out of the Etta folder (the changes "
+                        "it alone holds are then lost) and run doctor.")
     if _last_logged_seq(home) >= seq:
         # Another command saved since this one loaded: writing now would lose its change.
         raise EttaError("E_BUSY", "Another Etta command changed the learner's record while this one "
@@ -1449,7 +1482,8 @@ def _save_held(home, state, event_type, payload, now):
 
     Everything that can refuse the save comes before the first write: a state that cannot be
     written as JSON (E_WRITE_FAILED), a load of the shared record that is half moved into the
-    folder (E_SYNC_LOAD_UNFINISHED), and another command having saved first (E_BUSY). Then the
+    folder (E_SYNC_LOAD_UNFINISHED), a newest history file that cannot be read right now
+    (E_WRITE_FAILED), and another command having saved first (E_BUSY). Then the
     writes, in this order: the event's line is appended to the history; the safety copies are
     kept (best effort); state.json is replaced, and read back. The appended line is the point
     of no return: from then on the change is saved, and if a later write fails the next load
@@ -1535,10 +1569,30 @@ def repeated_seqs(home):
 
 def _last_logged_seq(home):
     """The highest seq in the newest day file (-1 when there is none)."""
-    files = [path for path in _history_files(home) if _DAY_FILE.match(os.path.basename(path))]
-    if not files:
+    newest = _newest_day_file(home)
+    if newest is None:
         return -1
-    return max((event["seq"] for event in _events_in(files[-1])), default=-1)
+    return max((event["seq"] for event in _events_in(newest)), default=-1)
+
+
+def _newest_day_file(home):
+    """The path of the newest history day file, or None when the folder holds none."""
+    files = [path for path in _history_files(home) if _DAY_FILE.match(os.path.basename(path))]
+    return files[-1] if files else None
+
+
+def _unreadable_day_file(home):
+    """(the newest day file's relative path, the error) when that file is in the folder and
+    cannot be opened for reading, else None. A file that is not there at all, or a link to
+    nowhere, is not this case: nothing is being kept from the reader."""
+    newest = _newest_day_file(home)
+    if newest is None or not os.path.isfile(newest):
+        return None
+    try:
+        open(newest, "rb").close()
+    except OSError as exc:
+        return os.path.relpath(newest, home).replace(os.sep, "/"), exc
+    return None
 
 
 def _day_file(home, local_date):

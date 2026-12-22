@@ -727,5 +727,74 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.assertIn("`saved: true`", busy)
 
 
+class AFileThatCannotBeReadRightNow(HomeCase):
+    """C408: a file that is in the folder and cannot be read at the moment (a synced folder that
+    is still bringing it in, a share that dropped) reads as missing, so the load falls back to
+    an older copy. With the newest history file unreadable as well, the first save of a new day
+    wrote that older record over the newer one."""
+
+    def setUp(self):
+        HomeCase.setUp(self)
+        self.change("Ada Lovelace")                 # seq 2, the change the older copy lacks
+        self.day_file = self.path("history", "2026-12", "2026-12-20.jsonl")
+
+    def unreadable(self, *paths):
+        """Reads of these files fail, as for a file the folder cannot hand over right now;
+        writes still work."""
+        real_open, refused = open, set(os.path.realpath(path) for path in paths)
+
+        def fake_open(file, mode="r", *args, **kwargs):
+            if "r" in mode and "+" not in mode and isinstance(file, str) and os.path.realpath(file) in refused:
+                raise PermissionError(13, "Permission denied", file)
+            return real_open(file, mode, *args, **kwargs)
+        return mock.patch("builtins.open", fake_open)
+
+    def test_only_the_snapshot_unreadable_still_loads_the_whole_record_and_saves(self):
+        with self.unreadable(self.path("state.json")):
+            loaded = store.load(self.home)
+            self.assertEqual(loaded["learner"]["name"], "Ada Lovelace")
+            self.assertNotIn("_warnings", loaded)
+        loaded["learner"]["goal"] = "astronomy"
+        store.commit(self.home, loaded, "test", {}, now=at("2026-12-21T09:00:00Z"))
+        self.assertEqual(store.load(self.home)["learner"]["goal"], "astronomy")
+
+    def test_the_newest_history_file_unreadable_too_is_said_and_nothing_is_saved_over_the_record(self):
+        before = tree(self.home)
+        with self.unreadable(self.path("state.json"), self.day_file):
+            loaded = store.load(self.home)
+            self.assertEqual(loaded["learner"]["name"], "Ada", "the older copy is all that could be read")
+            (warning,) = loaded["_warnings"]
+            self.assertIn("history/2026-12/2026-12-20.jsonl", warning)
+            self.assertIn("cannot be read", warning)
+            loaded["learner"]["goal"] = "astronomy"
+            # The first save of the next day, which starts a new history file.
+            error = self.assert_code("E_WRITE_FAILED", store.commit, self.home, loaded, "test", {},
+                                     now=at("2026-12-21T09:00:00Z"))
+        self.assertIn("history/2026-12/2026-12-20.jsonl", error.message)
+        self.assertIn("nothing was saved", error.message)
+        self.assertEqual(tree(self.home), before, "not a byte of the folder changed")
+        # Once the files read again, the record is the whole one.
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Ada Lovelace")
+
+    def test_an_older_snapshot_that_reads_is_not_saved_over_a_history_that_does_not(self):
+        # The same loss without any recovery: state.json is a valid older copy (a synced folder
+        # that has not brought the newest one in), and the history file holding the newer
+        # change cannot be read.
+        shutil.copy(self.path("state.json.bak"), self.path("state.json"))
+        before = tree(self.home)
+        with self.unreadable(self.day_file):
+            loaded = store.load(self.home)
+            self.assertEqual(loaded["learner"]["name"], "Ada")
+            self.assertEqual(len(loaded["_warnings"]), 1)
+            self.assert_code("E_WRITE_FAILED", store.commit, self.home, loaded, "test", {},
+                             now=at("2026-12-21T09:00:00Z"))
+        self.assertEqual(tree(self.home), before)
+
+    def test_a_command_that_writes_a_file_of_its_own_is_stopped_before_it(self):
+        with self.unreadable(self.day_file):
+            loaded = store.load(self.home)
+            self.assert_code("E_WRITE_FAILED", store.refuse_if_stale, self.home, loaded)
+
+
 if __name__ == "__main__":
     unittest.main()
