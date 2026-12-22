@@ -319,9 +319,11 @@ class ExportContents(ExportCase):
             os.remove(rel)
         out, _ = self.export()
         missing = {item["missing"]: item["count"] for item in out["left_out"] if "missing" in item}
-        self.assertEqual(missing, {"quiz_records": 1, "history_events": 4})
+        # C063: 5, not 4. The count left out the record's first event (seq 0), which is in one
+        # of the day files removed here, so a history lacking only that event counted as whole.
+        self.assertEqual(missing, {"quiz_records": 1, "history_events": 5})
         self.assertIn("copy the learner's quizzes/ and history/ folders", out["warnings"][0])
-        self.assertIn("This folder lacks 1 quiz record and 4 history entries of your record, so they are not in it.",
+        self.assertIn("This folder lacks 1 quiz record and 5 history entries of your record, so they are not in it.",
                       out["say"])
 
     def test_an_export_can_be_written_outside_the_folder_or_beside_the_others(self):

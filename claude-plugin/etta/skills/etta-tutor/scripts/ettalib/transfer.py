@@ -81,9 +81,11 @@ What a reviewer should hold this module to:
     (_choose), hash them (_hash_file), build the zip (_zip_bytes), check it as an import
     would (_check_before_writing). Only then is the zip written (_write_export). A refused
     export writes no zip, so any earlier export is exactly as it was.
-  - An export says it is complete only when the folder holds a record file for every quiz
-    its own history says was recorded, however long ago (_own_history), and a line for
-    every change up to the state's own (_choose counts what is lacking).
+  - An export says it is complete only when the folder holds a record file that reads as
+    that quiz's record for every quiz its own history says was recorded, however long ago,
+    and a line for every change from the record's first to the state's own. record_check
+    finds what is lacking or unreadable, and `doctor` reports from the same function, so
+    the two never answer differently for one folder.
   - An export and an import agree on what a good export is because they run the same check:
     _check, reached from check_zip for a file and from _check_before_writing for the bytes
     just built. There is no second validator.
@@ -210,6 +212,9 @@ REASON_MISSING_QUIZZES = ("this folder lacks quiz records the learner's record r
                           "copy made without them does")
 REASON_MISSING_HISTORY = ("this folder's history lacks changes the learner's record holds, as a working "
                           "copy made without them does")
+# The reason of the same entry when some of the records it counts are in the folder and cannot be read.
+REASON_UNREADABLE_QUIZZES = ("this folder holds quiz records that cannot be read (each damaged file is carried "
+                             "as it is), or lacks quiz records the learner's record refers to")
 MISSING_QUIZ_RECORDS = "quiz_records"
 MISSING_HISTORY_EVENTS = "history_events"
 
@@ -261,6 +266,9 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
                 "project_files", "record_files", "views", "archive_files", "other_files"),
      "complete": true when nothing of the learner's record stayed behind,
      "left_out": [{"path", "reason"}, {"key", "what", "reason"}, {"missing", "count", "reason"}],
+     "quiz_records_unreadable": only when the folder holds quiz records that cannot be read:
+                       their paths. The export carries each as it is and is not complete, and
+                       the "quiz_records" entry of left_out counts them with the missing ones,
      "say": one paragraph to relay to the learner,
      "recovered_from": only when the export carries a recovered state as state.json: where
                        the state came from, as `status` names it,
@@ -271,7 +279,7 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
     if state is None:
         state = store.load(home)
     # Choose, hash and build the whole zip in memory, then check it. No zip is written yet.
-    paths, left_out = _choose(home, state)
+    paths, left_out, unreadable = _choose(home, state)
     files = [entry for entry in (_hash_file(home, rel) for rel in paths) if entry is not None]
     recovered_from = None if verbatim else _carry_recovered_state(files, state, now)
     counts = _counts(files)
@@ -286,12 +294,14 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
     shown, dirty, inside = _write_export(home, out_path, data)
     reply = {"path": shown, "dirty": dirty, "bytes": len(data), "files": len(files), "carried": counts,
              "complete": complete, "left_out": left_out}
+    if unreadable:
+        reply["quiz_records_unreadable"] = unreadable
     if recovered_from:
         reply["recovered_from"] = recovered_from
-    warnings = _export_warnings(len(data), left_out)
+    warnings = _export_warnings(len(data), left_out, unreadable)
     if warnings:
         reply["warnings"] = warnings
-    reply["say"] = _export_say(shown, inside, len(data), complete, left_out)
+    reply["say"] = _export_say(shown, inside, len(data), complete, left_out, len(unreadable))
     if kept_complete:
         reply["kept_complete"] = kept_complete
         reply["say"] += (" The complete export made earlier today, %s, is still there and was not changed."
@@ -330,30 +340,48 @@ def _manifest(state, now, files, counts, complete, left_out):
     }
 
 
-def _export_warnings(size, left_out):
+def _export_warnings(size, left_out, unreadable=()):
     """The warnings an export's reply carries for the tutor: that the zip (`size` bytes) may be
-    too large to attach to a chat, and that the folder lacks records the state refers to."""
+    too large to attach to a chat, that the folder lacks records the state refers to, and that
+    it holds quiz records that cannot be read (`unreadable`, their paths), with the way to
+    repair one."""
     warnings = []
     if size > C.EXPORT_WARN_BYTES:
         warnings.append("This export is %s, close to or over the %s a chat accepts as an attachment, so in "
                         "trial mode do not rely on attaching it to a chat; keep it on a computer or a "
                         "cloud drive." % (_size_words(size), _size_words(C.CHAT_ATTACHMENT_MAX_BYTES)))
-    missing = {item["missing"]: item["count"] for item in left_out if "missing" in item}
-    if missing:
+    missing = _lacking(left_out, len(unreadable))
+    if any(missing.values()):
         warnings.append("This folder lacks %d quiz record(s) and %d history event(s) the record refers "
                         "to, so the export is incomplete. If this is a working copy, copy the learner's "
                         "quizzes/ and history/ folders into it and export again, or export where the "
                         "learner's whole folder is reachable."
                         % (missing.get(MISSING_QUIZ_RECORDS, 0), missing.get(MISSING_HISTORY_EVENTS, 0)))
+    if unreadable:
+        warnings.append("This folder holds %d quiz record(s) that cannot be read (%s), so the export is "
+                        "incomplete; it carries each damaged file as it is. To repair one, put its copy "
+                        "from an earlier complete export (unzip the export and copy that one file) or "
+                        "from another device in its place, then run doctor and export again. The "
+                        "learner's progress and schedule are not affected: what cannot be shown is that "
+                        "quiz's questions and answers." % (len(unreadable), ", ".join(unreadable)))
     return warnings
 
 
+def _lacking(left_out, unreadable):
+    """{kind: count} of what left_out says the folder lacks, with the quiz records that are
+    there and cannot be read (`unreadable` of them) taken off the quiz records' count: those
+    are counted in that entry too, and are spoken of in their own words."""
+    missing = {item["missing"]: item["count"] for item in left_out if "missing" in item}
+    if unreadable and MISSING_QUIZ_RECORDS in missing:
+        missing[MISSING_QUIZ_RECORDS] = max(0, missing[MISSING_QUIZ_RECORDS] - unreadable)
+    return missing
+
+
 def _choose(home, state):
-    """(relative paths to carry, in path order, [left_out entries])."""
+    """(relative paths to carry, in path order; [left_out entries]; the paths of the quiz records
+    that are carried and cannot be read)."""
     walk = partkeys.carried_files(home)
-    # A failed core is never marked: the shared record's load falls back to a kept core instead,
-    # and this folder runs on the core it holds.
-    not_held = [key for key in syncids.read_not_held(home) if key != partkeys.CORE]
+    not_held = _not_held(home)
     carried, named = [], []
     for key, items in walk["parts"].items():
         for item in items:
@@ -373,24 +401,86 @@ def _choose(home, state):
     left_out.extend({"key": key, "what": describe_key(key), "reason": REASON_NOT_HELD} for key in not_held)
 
     # What the record refers to but this folder does not hold (a working copy made without its
-    # quizzes/ and history/, or a quiz record that has gone from the folder): named, so the
-    # export never claims to be whole. The concept rows name the newest quizzes on each concept,
-    # which finds them where the history is not here; the folder's own history names every
-    # quiz it recorded, however old.
+    # quizzes/ and history/, or a quiz record that has gone from the folder), and what it holds
+    # but cannot read: named, so the export never claims to be whole (record_check).
     present = set(item["path"] for items in walk["parts"].values() for item in items)
     present.update(item["path"] for item in walk["left_out"])
-    events, recorded_quizzes = _own_history(home, state)
-    lacking = 0
-    for quiz_id in _quizzes_referred_to(state) | recorded_quizzes:
-        rel = "%s/%s-%s/%s.json" % (store.QUIZZES_DIR, quiz_id[2:6], quiz_id[6:8], quiz_id)
-        if rel not in present and partkeys.part_key(rel) not in not_held:
-            lacking += 1
+    check = record_check(home, state, present)
+    unreadable = [_quiz_record_rel(quiz_id) for quiz_id in check["quiz_records_unreadable"]]
+    lacking = len(check["quiz_records_missing"]) + len(unreadable)
     if lacking:
-        left_out.append({"missing": MISSING_QUIZ_RECORDS, "count": lacking, "reason": REASON_MISSING_QUIZZES})
+        left_out.append({"missing": MISSING_QUIZ_RECORDS, "count": lacking,
+                         "reason": REASON_UNREADABLE_QUIZZES if unreadable else REASON_MISSING_QUIZZES})
     # A history week that is not held already explains missing changes; they are not counted twice.
-    if events and not any(key.startswith(partkeys.LOG + "-") for key in not_held):
-        left_out.append({"missing": MISSING_HISTORY_EVENTS, "count": events, "reason": REASON_MISSING_HISTORY})
-    return paths, left_out
+    if check["history"]["missing"] and not check["history_not_held"]:
+        left_out.append({"missing": MISSING_HISTORY_EVENTS, "count": check["history"]["missing"],
+                         "reason": REASON_MISSING_HISTORY})
+    return paths, left_out, unreadable
+
+
+def record_check(home, state, present=None):
+    """What this folder lacks of the record `state` describes, and what it holds of that record
+    but cannot read. It reads the history and the quiz records, and changes nothing.
+
+    This is the one rule behind the export's "complete" (_choose) and behind what `doctor`
+    reports of the history and the quiz records (etta.cmd_doctor), so the two cannot disagree
+    about the same folder. `rebuild` keeps a rule of its own, which answers another question
+    (store.check_history says which).
+
+    {"history": store.check_history's counts for the state's last change: "events",
+                "unreadable_lines", "missing" and "holes",
+     "history_not_held": true when the folder's link marks a week of the history as not held
+                (a part of the shared record that failed its check when it was loaded): that
+                already explains changes missing from the history,
+     "quiz_records_missing": the ids of the quizzes the record refers to that have no record
+                file here, in order. The concept rows name the newest quizzes on each concept,
+                which finds them where the history is not here; the folder's own history names
+                every quiz it recorded, however old (_recorded_quizzes),
+     "quiz_records_unreadable": the ids of the quiz records that are here and cannot be read
+                (store.quiz_record_problem), in order, whether or not anything refers to them}
+
+    A quiz record in a part that is not held is not asked for. `present` is for the export: the
+    paths it found to carry. A record file that is not among them (a link, say) is missing from
+    the export, whatever the folder holds.
+
+    A missing record or a history that starts late or stops early is what a working copy looks
+    like, so it makes an export incomplete and is no damage. An unreadable record, and a hole
+    in the history, are damage."""
+    state = state if isinstance(state, dict) else {}
+    not_held = _not_held(home)
+    wanted = _quizzes_referred_to(state) | _recorded_quizzes(home)
+    missing, unreadable = [], []
+    for quiz_id in sorted(wanted | set(store.quiz_ids_held(home))):
+        rel = _quiz_record_rel(quiz_id)
+        if partkeys.part_key(rel) in not_held:
+            continue
+        gone = present is not None and rel not in present
+        problem = "missing" if gone else store.quiz_record_problem(home, quiz_id)
+        if problem == "unreadable":
+            unreadable.append(quiz_id)
+        elif problem and quiz_id in wanted:
+            missing.append(quiz_id)
+    return {"history": store.check_history(home, _last_seq(state)),
+            "history_not_held": any(key.startswith(partkeys.LOG + "-") for key in not_held),
+            "quiz_records_missing": missing, "quiz_records_unreadable": unreadable}
+
+
+def _not_held(home):
+    """The part keys this folder's link marks as not held. A failed core is never marked: the
+    shared record's load falls back to a kept core instead, and this folder runs on the core
+    it holds."""
+    return [key for key in syncids.read_not_held(home) if key != partkeys.CORE]
+
+
+def _quiz_record_rel(quiz_id):
+    """Where the record of a quiz is kept, relative to the home (store.quiz_record_path's rule,
+    for an id already known to be one)."""
+    return "%s/%s-%s/%s.json" % (store.QUIZZES_DIR, quiz_id[2:6], quiz_id[6:8], quiz_id)
+
+
+def _last_seq(state):
+    """The number of the record's last change (0 for a state that does not say)."""
+    return int(state.get("seq") or 0)
 
 
 def _within_import_limits(carried, named):
@@ -415,7 +505,7 @@ def _quizzes_referred_to(state):
     """The ids of the recorded quizzes the concept rows name: each row's last quiz, its last
     test-out and its newest quizzes (quiz_ids). Rows keep only the newest few quizzes on a
     concept, so this is a sample of the quiz records the folder should hold, not all of them:
-    the folder's own history names the rest (_own_history)."""
+    the folder's own history names the rest (_recorded_quizzes)."""
     ids = set()
     for row in _as_dict(state.get("concepts")).values():
         if not isinstance(row, dict):
@@ -433,13 +523,23 @@ def _against_complete(item):
 
 
 def _missing_own_events(home, state):
-    """How many of this home's own changes (seq 1 to the state's seq) have no line in its history."""
+    """How many of this home's changes (seq 0 to the state's seq) have no line in its history."""
     return _own_history(home, state)[0]
 
 
 def _own_history(home, state):
-    """(how many of this home's own changes, seq 1 to the state's seq, have no line in its
-    history; the ids of the quizzes its history shows were recorded).
+    """(how many of this home's changes, seq 0 to the state's seq, have no line in its
+    history: store.check_history's "missing"; the ids of the quizzes its history shows were
+    recorded: _recorded_quizzes).
+
+    The count starts at the record's first event. It is not the rebuild's count, which leaves
+    out everything before the last whole-state event: an export that lacks early history is
+    not the whole record, however well what is left can rebuild the state."""
+    return store.check_history(home, _last_seq(state))["missing"], _recorded_quizzes(home)
+
+
+def _recorded_quizzes(home):
+    """The ids of the quizzes this home's history shows were recorded.
 
     Every event that records a quiz names it, and its record file is written before the event
     is (store.RECORDING_EVENTS). So each quiz named by such an event in this folder's own
@@ -451,12 +551,9 @@ def _own_history(home, state):
     No concept row names a placement quiz, and its "placement" event does not either: that
     event records the quiz whose answers were handed in last before it. A quiz that was
     started and then discarded or replaced has no record to carry, and is not counted."""
-    last = int(state.get("seq") or 0)
-    held, steps, recorded = set(), [], set()
+    steps, recorded = [], set()
     for path in store.history_paths(home):
         for event in store.events_in(path):
-            if 1 <= event["seq"] <= last:
-                held.add(event["seq"])
             quiz_id = _as_dict(event.get("payload")).get("quiz_id")
             if event.get("type") in ("quiz_submit", "placement"):
                 steps.append((event["seq"], event["type"], quiz_id))
@@ -469,7 +566,7 @@ def _own_history(home, state):
             handed_in = quiz_id
         elif isinstance(handed_in, str) and _PLACEMENT_QUIZ_ID.match(handed_in):
             recorded.add(handed_in)
-    return last - len(held), recorded
+    return recorded
 
 
 def _carry_recovered_state(files, state, now):
@@ -593,17 +690,18 @@ def _write_export(home, out_path, data):
     return rel, [rel], True
 
 
-def _export_say(shown, inside, size, complete, left_out):
+def _export_say(shown, inside, size, complete, left_out, unreadable=0):
     """What the tutor tells the learner about the export, in plain words: where it was saved,
-    then one sentence for each kind of thing that is not in it, then a note when it is too large
-    to attach to a chat. The sentences always come in that order."""
+    then one sentence for each kind of thing that is not in it, one for the quiz records that
+    cannot be read (`unreadable` of them), then a note when it is too large to attach to a
+    chat. The sentences always come in that order."""
     where = _say_where(shown, inside, size)
     if complete:
         text = ["Your whole Etta record is saved in %s." % where]
     else:
         text = ["Your Etta record is saved in %s, but not all of it." % where]
-    for sentence in (_say_stays_here(left_out), _say_not_held(left_out), _say_lacking(left_out),
-                     _say_too_large_to_attach(size)):
+    for sentence in (_say_stays_here(left_out), _say_not_held(left_out), _say_lacking(left_out, unreadable),
+                     _say_unreadable(unreadable), _say_too_large_to_attach(size)):
         if sentence:
             text.append(sentence)
     return " ".join(text)
@@ -673,10 +771,23 @@ def _say_not_held(left_out):
                                                                 "it is" if len(held) == 1 else "they are")
 
 
-def _say_lacking(left_out):
+def _say_unreadable(unreadable):
+    """The sentence for the quiz records that are in the folder and cannot be read, or None."""
+    if not unreadable:
+        return None
+    if unreadable == 1:
+        return ("1 quiz record in this folder is damaged and cannot be read, so the export holds that file as "
+                "it is. An earlier complete export, or another device, may hold a good copy of it.")
+    return ("%d quiz records in this folder are damaged and cannot be read, so the export holds those files "
+            "as they are. An earlier complete export, or another device, may hold good copies of them."
+            % unreadable)
+
+
+def _say_lacking(left_out, unreadable=0):
     """The sentence counting the quiz records and history entries the record refers to but this
-    folder lacks, or None."""
-    missing = {item["missing"]: item["count"] for item in left_out if "missing" in item}
+    folder lacks, or None. The quiz records that are here and cannot be read (`unreadable` of
+    them) have a sentence of their own (_say_unreadable)."""
+    missing = _lacking(left_out, unreadable)
     lacking = []
     if missing.get(MISSING_QUIZ_RECORDS):
         lacking.append(_count(missing[MISSING_QUIZ_RECORDS], "quiz record", "quiz records"))

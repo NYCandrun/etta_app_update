@@ -1312,8 +1312,14 @@ def sync_checks(home):
 # --- health checks -------------------------------------------------------------------------
 
 def cmd_doctor(call):
-    """Is the environment able to run Etta, and is this learner's folder healthy?"""
-    from ettalib import quizflow
+    """Is the environment able to run Etta, and is this learner's folder healthy?
+
+    The folder is healthy only when every check ran and found nothing wrong: it can be written
+    to, the state loaded as it was saved, the quiz in progress (if any) can be read, no two
+    events share a number, the history has no hole, every quiz record in the folder can be
+    read, and no quiz's files are behind its record. What the folder merely does not hold (a
+    working copy) is reported and is not a fault."""
+    from ettalib import quizflow, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
     shipped["problems"] = cur.validate()
@@ -1328,14 +1334,19 @@ def cmd_doctor(call):
     if not call.has_home:
         return out
     home = call.home
-    report = dict({"path": home}, **store.probe(home))
-    _report_state(call, report)
-    report["history_events"] = _history_events(home)
-    repeated = store.repeated_seqs(home)
+    # Each check runs on its own: one that fails is a finding (checks_failed), and the checks
+    # after it still report.
+    failed = []
+    report = dict({"path": home}, **(_doctor_check(failed, "writable", lambda: store.probe(home)) or {}))
+    state = _report_state(call, report)
+    check = _doctor_check(failed, "record_files", lambda: transfer.record_check(home, state)) or {}
+    _report_history(report, check, state is not None)
+    repeated = _doctor_check(failed, "duplicate_seqs", lambda: store.repeated_seqs(home))
     if repeated:
         # Two commands saved at once: the second may have lost the first one's change.
         report["duplicate_seqs"] = repeated[:ROWS_SHOWN]
-    behind = quizflow.records_behind(home)
+    _report_quiz_records(report, check)
+    behind = _doctor_check(failed, "quiz_files_behind", lambda: quizflow.records_behind(home))
     if behind:
         # A correction or relabel was saved, and the quiz's record file could not be written
         # then: the record file and the learner's report still show the earlier result.
@@ -1344,10 +1355,76 @@ def cmd_doctor(call):
             "note": "Each of these changes is in the learner's record, but the quiz's own record file and "
                     "report could not be written when it was saved. Send the same quiz amend again, on "
                     "its own and exactly as before: it writes the two files and saves nothing twice."}
+    if failed:
+        report["checks_failed"] = failed
     out["home"] = report
+    pending = report.get("pending_quiz")
     out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
-                          and not report.get("duplicate_seqs") and not report.get("quiz_files_behind"))
+                          and not report.get("duplicate_seqs") and not report.get("quiz_files_behind")
+                          and not report.get("history_holes") and not report.get("quiz_records_unreadable")
+                          and not (isinstance(pending, dict) and pending.get("damaged")) and not failed)
     return out
+
+
+def _doctor_check(failed, name, check):
+    """What one of doctor's checks returns. A check that fails, with an error of any kind, is
+    added to `failed` as {"check": name, "error"} and gives None: doctor is the command run
+    when something is wrong, so it reports what it could not check and carries on."""
+    try:
+        return check()
+    except Exception as exc:   # any failure is a finding, not the end of the report
+        failed.append({"check": name, "error": _error_words(exc)})
+        return None
+
+
+def _error_words(exc):
+    """An error in one line: an engine error's code and message, or the kind of error and what it said."""
+    if isinstance(exc, EttaError):
+        return "%s: %s" % (exc.code, exc.message)
+    return "%s: %s" % (type(exc).__name__, exc)
+
+
+def _report_history(report, check, state_known):
+    """Add to doctor's `report` what transfer.record_check (`check`) found of the history:
+    "history_events", the lines that read as events, and, each only when there is something
+    to say, "history_unreadable_lines", "history_missing" and "history_holes". Only holes make
+    the folder unhealthy: an unreadable line is what a save that was cut off leaves behind,
+    and a history that starts late or stops early is what a working copy holds. A week of
+    history that the folder's link marks as not held explains a hole, so none is reported.
+    `state_known` False (no state could be loaded): what is missing cannot be counted."""
+    history = check.get("history")
+    if not history:
+        return
+    report["history_events"] = history["events"]
+    if history["unreadable_lines"]:
+        report["history_unreadable_lines"] = history["unreadable_lines"]
+    if history["missing"] and state_known:
+        report["history_missing"] = history["missing"]
+    if history["holes"] and not check.get("history_not_held"):
+        report["history_holes"] = {
+            "count": history["holes"],
+            "note": "The history log skips this many changes between entries it does hold: a line was lost "
+                    "or damaged. The learner's record itself (state.json) is not affected; the history is "
+                    "its last fallback. If a fuller copy of history/ exists (another device, a cloud "
+                    "drive's copy, an earlier complete export), put the missing day file back and run "
+                    "doctor again. Otherwise carry on: nothing more is lost."}
+
+
+def _report_quiz_records(report, check):
+    """Add to doctor's `report` what transfer.record_check (`check`) found of the quiz records:
+    "quiz_records_missing", a count for information (a working copy holds only the records it
+    needs), and "quiz_records_unreadable", which makes the folder unhealthy."""
+    if check.get("quiz_records_missing"):
+        report["quiz_records_missing"] = len(check["quiz_records_missing"])
+    unreadable = check.get("quiz_records_unreadable")
+    if unreadable:
+        report["quiz_records_unreadable"] = {
+            "count": len(unreadable), "quizzes": unreadable[:ROWS_SHOWN],
+            "note": "Each of these quiz records is in the folder but cannot be read (a file cut short or "
+                    "damaged), so quiz review and quiz amend cannot use it, and an export is not complete. "
+                    "The learner's progress and schedule are not affected. To repair one, put its copy "
+                    "from an earlier complete export (unzip the export and copy that one file) or from "
+                    "another device in its place, then run doctor again."}
 
 
 def _report_state(call, report):
@@ -1356,10 +1433,13 @@ def _report_state(call, report):
     this curriculum does not know, and the quiz in progress.
 
     A state that cannot be loaded, or a quiz in progress that cannot be read, puts the error's
-    code and message under "state"; what was added before the error stays in the report.
+    code and message under "state"; so does an error nobody expected, as E_INTERNAL. What was
+    added before the error stays in the report. Returns the state, or None when it could not
+    be loaded.
     """
     from ettalib import quizflow
     cur, home = call.cur, call.home
+    state = None
     try:
         state = call.state
         recovered = state.get("_recovered_from")
@@ -1382,19 +1462,10 @@ def _report_state(call, report):
         pending.pop("questions", None)
         report["pending_quiz"] = pending
     except EttaError as exc:
-        report["state"] = "%s: %s" % (exc.code, exc.message)
-
-
-def _history_events(home):
-    """How many events the history log holds: the lines that are not blank in every .jsonl
-    file under the home's history folder."""
-    lines = 0
-    for folder, _, names in os.walk(os.path.join(home, store.HISTORY_DIR)):
-        for name in names:
-            if name.endswith(".jsonl"):
-                with open(os.path.join(folder, name), "rb") as handle:
-                    lines += sum(1 for line in handle if line.strip())
-    return lines
+        report["state"] = _error_words(exc)
+    except Exception as exc:   # doctor reports a fault it meets; it does not stop at it
+        report["state"] = "E_INTERNAL: " + _error_words(exc)
+    return state
 
 
 def can_import(name):

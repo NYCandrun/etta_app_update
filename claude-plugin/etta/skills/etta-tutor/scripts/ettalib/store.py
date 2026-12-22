@@ -1,7 +1,7 @@
 """The learner's data folder: the only code that writes state and history, and the code
-every command reads them through. (Three places read history lines as bytes without it and
-never write them: etta._history_events for a count, and syncsave.tip_of and replayaside, which
-must hash and copy the lines exactly as they are.)
+every command reads them through. (Two places read history lines as bytes without it and
+never write them: syncsave.tip_of and replayaside, which must hash and copy the lines exactly
+as they are.)
 
 Layout of an Etta home:
   etta.json            marker that says "this folder is an Etta home"
@@ -72,6 +72,11 @@ record with `load`, change the state it was given in memory, and save it with
 
 Everything else reads. `probe` writes two test files and removes them again,
 and a save makes the lock file and removes it when it ends.
+
+Two functions say what a folder holds without judging it: `check_history` (the
+history set against the record's last change) and `quiz_record_problem` (one
+quiz's record file). The export and `doctor` both decide through them
+(transfer.record_check), so they cannot disagree about whether a record is whole.
 
 What a reviewer should hold this module to:
 
@@ -859,18 +864,60 @@ def _read_events(path):
 
 def _events_in(path):
     """The usable events of one JSONL file, read a line at a time. A torn or damaged line is skipped."""
+    for event in _lines_in(path):
+        if event is not None:
+            yield event
+
+
+def _lines_in(path):
+    """For each line of one JSONL file that is not blank, read a line at a time: the event it
+    holds, or None for a torn or damaged line. A file that cannot be opened has no lines."""
     try:
         handle = open(path, "rb")
     except OSError:
         return
     with handle:
         for line in handle:
+            if not line.strip():
+                continue
             try:
                 event = json.loads(line.decode("utf-8"))
-            except ValueError:   # includes a line cut off part-way through a character
-                continue
-            if isinstance(event, dict) and type(event.get("seq")) is int:
-                yield event
+            except (ValueError, RecursionError):   # includes a line cut off part-way through a character
+                event = None
+            yield event if isinstance(event, dict) and type(event.get("seq")) is int else None
+
+
+def check_history(home, seq):
+    """What this folder's history log holds, set against the record's last change `seq`
+    (state["seq"]). It reads every day file and changes nothing.
+
+    {"events": the lines that read as events,
+     "unreadable_lines": the lines that do not. A save cut off while it wrote its line leaves
+                         one, and the next save uses the number again, so such a line alone
+                         does not mean that anything is missing,
+     "missing": how many of the changes 0 to `seq` have no event here: a history that starts
+                late or stops early (a working copy holds part of it), and holes,
+     "holes": how many numbers are skipped between two events that are both here, from the
+              last whole-state ("full") event on. That is damage, not a partial copy: a line
+              was lost or cut from the middle of the log.}
+
+    `rebuild` asks another question (can this history rebuild the record: _missing_events),
+    and so ignores everything before the last whole-state event; "missing" does not."""
+    events, unreadable = [], 0
+    for path in _history_files(home):
+        for event in _lines_in(path):
+            if event is None:
+                unreadable += 1
+            else:
+                events.append(event)
+    events.sort(key=lambda e: e["seq"])
+    last = seq if type(seq) is int else -1
+    held = set(event["seq"] for event in events if 0 <= event["seq"] <= last)
+    start = max([index for index, event in enumerate(events) if event.get("full")], default=0)
+    holes = sum(max(0, after["seq"] - before["seq"] - 1)
+                for before, after in zip(events[start:], events[start + 1:]))
+    return {"events": len(events), "unreadable_lines": unreadable, "missing": last + 1 - len(held),
+            "holes": holes}
 
 
 def _read_history(home):
@@ -894,7 +941,10 @@ def _read_tail(home, newer_than, snapshot_mtime):
     files = _history_files(home)
     chosen = set(files[-TAIL_SCAN_DAY_FILES:])
     for path in files:
-        if snapshot_mtime is None or _mtime(path) > snapshot_mtime:
+        mtime = _mtime(path)
+        # A file whose time cannot be read (a link to nowhere, a file that has just gone) is
+        # chosen too: reading it finds no events, where comparing no time would be an error.
+        if snapshot_mtime is None or mtime is None or mtime > snapshot_mtime:
             chosen.add(path)
     events, highest = [], -1
     for path in files:
@@ -1622,11 +1672,12 @@ def _remove(path):
 
 
 def _read_json(path):
-    """The JSON in a file, or None when the file is missing, unreadable or not JSON."""
+    """The JSON in a file, or None when the file is missing, unreadable or not JSON (which
+    includes one nested too deeply to read)."""
     try:
         with open(path, "rb") as handle:
             return json.loads(handle.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -1846,6 +1897,44 @@ def load_quiz_record(home, quiz_id):
                         "Use the quiz_id returned by `quiz record`; if you are working on a copy, copy "
                         "that quiz's record (%s) from the learner's folder first." % _quiz_record_path(quiz_id))
     return record
+
+
+def quiz_record_problem(home, quiz_id):
+    """What is wrong with this folder's record of a quiz: None when it is here and reads as
+    that quiz's record; "missing" when there is no such file (a working copy holds only the
+    records it needs, so that alone is not damage); "unreadable" when the file is here and
+    is not a JSON object whose "quiz_id" is this id (cut short, damaged, or another quiz's).
+    Something that is not a quiz id has no record: "missing"."""
+    try:
+        path = os.path.join(home, _quiz_record_path(quiz_id))
+    except EttaError:
+        return "missing"
+    if not os.path.lexists(path):
+        return "missing"
+    record = _read_json(path)
+    return None if isinstance(record, dict) and record.get("quiz_id") == quiz_id else "unreadable"
+
+
+def quiz_ids_held(home):
+    """The ids of the quizzes this folder holds a record file for, in order: every
+    quizzes/YYYY-MM/<quiz id>.json whose month is the one its id names. The files are not
+    read (quiz_record_problem reads one)."""
+    root = os.path.join(home, QUIZZES_DIR)
+    ids = []
+    try:
+        months = sorted(os.listdir(root))
+    except OSError:
+        return ids
+    for month in months:
+        try:
+            names = sorted(os.listdir(os.path.join(root, month)))
+        except OSError:
+            continue
+        for name in names:
+            match = _QUIZ_ID.match(name[:-len(".json")]) if name.endswith(".json") else None
+            if match and "%s-%s" % match.group(1, 2) == month:
+                ids.append(name[:-len(".json")])
+    return ids
 
 
 def quiz_record_path(quiz_id):

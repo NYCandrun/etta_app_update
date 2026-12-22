@@ -782,5 +782,269 @@ class RecordedDaysLater(Case):
         self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 10)), [inside])
 
 
+# --- doctor and the export ask one question of the folder, in one way (C057, C063, C016, C406) ---
+
+class DoctorAndTheExportAgree(Case):
+    """Neither says the record is healthy or whole without comparing what the folder holds
+    with what the record says it should hold. A folder that only holds part of the record
+    (a working copy) is not damaged; a file that is there and cannot be read is."""
+
+    def setUp(self):
+        super().setUp()
+        self.home, self.ids = self.studied_home(days=4)
+
+    def doctor(self, home=None, now=day(10, "13:30:00")):
+        out = self.etta(home or self.home, "doctor", now=now)
+        return out, out["home"]
+
+    def day_file(self, n, home=None):
+        return os.path.join(home or self.home, "history", "2026-05", "2026-05-%02d.jsonl" % n)
+
+    def lines(self, path):
+        with open(path, "rb") as handle:
+            return handle.read().splitlines(True)
+
+    def rewrite(self, path, lines):
+        with open(path, "wb") as handle:
+            handle.write(b"".join(lines))
+
+    FINDINGS = ("history_unreadable_lines", "history_missing", "history_holes", "quiz_records_missing",
+                "quiz_records_unreadable", "duplicate_seqs", "quiz_files_behind", "checks_failed")
+
+    def test_a_whole_folder_is_healthy_and_complete_and_carries_no_finding(self):
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], True, out)
+        self.assertEqual(report["history_events"], report["seq"] + 1)
+        self.assertEqual([key for key in self.FINDINGS if key in report], [])
+        export, _ = self.export(self.home)
+        self.assertEqual((export["complete"], self.missing(export)), (True, {}))
+        self.assertNotIn("quiz_records_unreadable", export)
+
+    def test_a_quiz_record_cut_short_is_found_by_both_and_the_whole_export_is_kept(self):
+        """As reported (C057): doctor said healthy, and the export said "Your whole Etta record
+        is saved" and replaced the good export made earlier that day."""
+        first, first_path = self.export(self.home)
+        self.assertEqual((first["complete"], first["path"]), (True, "exports/etta-export-2026-05-10.zip"))
+        whole_zip = hashes(self.home)[first["path"]]
+        damaged = self.quiz_file(self.home, self.ids[1])
+        rel = store.quiz_record_path(self.ids[1])
+        with open(damaged, "rb") as handle:
+            whole_record = handle.read()
+        with open(damaged, "wb") as handle:
+            handle.write(whole_record[:20])
+
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], False)
+        found = report["quiz_records_unreadable"]
+        self.assertEqual((found["count"], found["quizzes"]), (1, [self.ids[1]]))
+        self.assertIn("earlier complete export", found["note"])
+        self.assertNotIn("quiz_records_missing", report)
+
+        second, second_path = self.export(self.home, now=day(10, "14:00:00"))
+        self.assertIs(second["complete"], False)
+        self.assertEqual(self.missing(second), {"quiz_records": 1})
+        self.assertEqual(second["quiz_records_unreadable"], [rel])
+        self.assertEqual((second["path"], second["kept_complete"]),
+                         ("exports/etta-export-2026-05-10-incomplete.zip", first["path"]))
+        self.assertEqual(hashes(self.home)[first["path"]], whole_zip, "the whole export is untouched")
+        self.assertIn("but not all of it", second["say"])
+        self.assertIn("1 quiz record in this folder is damaged and cannot be read", second["say"])
+        self.assertNotIn("This folder lacks", second["say"])
+        (warning,) = second["warnings"]
+        self.assertIn(rel, warning)
+        self.assertIn("earlier complete export", warning)
+        self.assertNotIn("copy the learner's quizzes/", warning, "that advice is for a record that is not there")
+        with zipfile.ZipFile(second_path) as archive:
+            self.assertEqual(archive.read(rel), whole_record[:20], "the damaged file is carried as it is")
+        self.assertIs(transfer.check_zip(second_path)["complete"], False)
+
+        # The way out the note gives: the file from the earlier complete export.
+        with zipfile.ZipFile(first_path) as archive:
+            good = archive.read(rel)
+        with open(damaged, "wb") as handle:
+            handle.write(good)
+        self.assertIs(self.doctor()[0]["healthy"], True)
+        third, _ = self.export(self.home, now=day(10, "15:00:00"))
+        self.assertEqual((third["complete"], third["path"]), (True, first["path"]))
+
+    def test_a_record_that_is_missing_and_one_that_is_damaged_are_each_given_their_own_words(self):
+        os.remove(self.quiz_file(self.home, self.ids[0]))
+        with open(self.quiz_file(self.home, self.ids[2]), "w", encoding="utf-8") as handle:
+            handle.write("[]")
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], False)
+        self.assertEqual((report["quiz_records_missing"], report["quiz_records_unreadable"]["count"]), (1, 1))
+        export, _ = self.export(self.home)
+        self.assertEqual(self.missing(export), {"quiz_records": 2})
+        self.assertIn("This folder lacks 1 quiz record of your record, so it is not in it.", export["say"])
+        self.assertIn("1 quiz record in this folder is damaged and cannot be read", export["say"])
+        self.assertEqual(len(export["warnings"]), 2)
+        self.assertIn("lacks 1 quiz record(s) and 0 history event(s)", export["warnings"][0])
+
+    def test_a_quiz_record_that_no_longer_reads_and_that_nothing_names_is_still_found(self):
+        stray = "q-20260401-100000-alg_009"
+        store.write_raw(self.home, store.quiz_record_path(stray), b'{"quiz_id": "q-2026', None)
+        self.assertEqual(self.doctor()[1]["quiz_records_unreadable"]["quizzes"], [stray])
+        self.assertEqual(self.export(self.home)[0]["quiz_records_unreadable"], [store.quiz_record_path(stray)])
+
+    def test_a_history_that_lacks_its_first_event_is_not_a_whole_record(self):
+        """As reported (C063): the export counted from the second event, so it said complete."""
+        first_day = self.day_file(3)
+        lines = self.lines(first_day)
+        self.assertEqual(json.loads(lines[0])["seq"], 0)
+        self.rewrite(first_day, lines[1:])
+        export, _ = self.export(self.home)
+        self.assertEqual((export["complete"], self.missing(export)), (False, {"history_events": 1}))
+        self.assertIn("This folder lacks 1 history entry of your record", export["say"])
+        out, report = self.doctor()
+        self.assertEqual((report["history_missing"], report["history_events"]), (1, report["seq"]))
+        self.assertIs(out["healthy"], True, "a history that starts late is a partial copy, not damage")
+        self.assertNotIn("history_holes", report)
+
+    def test_a_history_line_lost_or_cut_from_the_middle_is_damage(self):
+        """As reported (C016): doctor said healthy, and counted the cut line as an event."""
+        seq = store.load(self.home)["seq"]
+        lines = self.lines(self.day_file(4))
+        self.rewrite(self.day_file(4), lines[:1] + lines[2:])                 # one line removed
+        lines = self.lines(self.day_file(5))
+        self.rewrite(self.day_file(5), [lines[0][:len(lines[0]) // 2] + b"\n"] + lines[1:])   # one cut short
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], False)
+        self.assertEqual(report["state"], "ok", "the record itself is not affected")
+        self.assertEqual((report["history_events"], report["history_unreadable_lines"], report["history_missing"]),
+                         (seq + 1 - 2, 1, 2))
+        self.assertEqual(report["history_holes"]["count"], 2)
+        self.assertIn("state.json", report["history_holes"]["note"])
+        export, _ = self.export(self.home)
+        self.assertEqual((export["complete"], self.missing(export)), (False, {"history_events": 2}))
+        self.assertEqual(self.etta(self.home, "rebuild", now=day(10, "13:40:00"))["log_incomplete"]["missing_events"], 2)
+
+    def test_a_line_left_by_a_save_that_was_cut_off_raises_no_alarm(self):
+        newest = self.day_file(6)
+        with open(newest, "ab") as handle:
+            handle.write(self.lines(newest)[-1][:40])        # half a line, and no line end
+        self.etta(self.home, "set", "days_per_week", "4", now=day(6, "18:00:00"))
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], True, out)
+        self.assertEqual((report["history_events"], report["history_unreadable_lines"]), (report["seq"] + 1, 1))
+        self.assertNotIn("history_missing", report)
+        self.assertNotIn("history_holes", report)
+        self.assertIs(self.export(self.home)[0]["complete"], True)
+
+    def test_early_days_gone_behind_a_whole_state_event_still_count_for_the_export(self):
+        """The rebuild's rule ignores everything before the last whole-state event, which is
+        right for rebuilding and would be a false "complete" here."""
+        state = store.load(self.home)
+        state["_history_behind"] = True             # as the save after a recovery records the whole state
+        state["xp"]["total"] += 1
+        store.commit(self.home, state, "test", {}, moment(day(7)))
+        os.remove(self.day_file(4))
+        gone = len(self.lines(self.day_file(5)))
+        os.remove(self.day_file(5))
+        export, _ = self.export(self.home)
+        self.assertIs(export["complete"], False)
+        self.assertGreater(self.missing(export)["history_events"], gone)
+        out, report = self.doctor()
+        self.assertEqual(report["history_missing"], self.missing(export)["history_events"])
+        self.assertNotIn("history_holes", report, "the whole-state event carries everything before it")
+        self.assertIs(out["healthy"], True)
+        self.assertNotIn("log_incomplete", self.etta(self.home, "rebuild", now=day(10, "13:40:00")))
+
+    def test_a_working_copy_is_told_what_it_lacks_and_is_not_called_damaged(self):
+        copy = os.path.join(self.tmp, "sandbox", "Etta")
+        for rel in ("etta.json", "state.json", "history/2026-05/2026-05-06.jsonl"):
+            os.makedirs(os.path.dirname(os.path.join(copy, rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(self.home, rel), os.path.join(copy, rel))
+        named_by_rows = transfer._quizzes_referred_to(store.load(copy))
+        out, report = self.doctor(copy)
+        self.assertIs(out["healthy"], True, out)
+        self.assertEqual(report["quiz_records_missing"], len(named_by_rows))
+        self.assertGreater(report["history_missing"], 0)
+        export, _ = self.export(copy)
+        self.assertEqual(self.missing(export), {"quiz_records": report["quiz_records_missing"],
+                                                "history_events": report["history_missing"]})
+
+    def test_a_week_of_history_that_is_not_held_explains_a_hole(self):
+        lines = self.lines(self.day_file(4))
+        self.rewrite(self.day_file(4), lines[:1] + lines[2:])
+        self.assertIs(self.doctor()[0]["healthy"], False)
+        week = partkeys.part_key("history/2026-05/2026-05-04.jsonl")
+        os.makedirs(os.path.join(self.home, ".etta-sync"))
+        with open(syncids.sync_path(self.home, syncids.BASE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({syncids.BASE_NOT_HELD: [week]}, handle)
+        self.assertEqual(syncids.read_not_held(self.home), [week])
+        out, report = self.doctor()
+        self.assertNotIn("history_holes", report)
+        self.assertIs(out["healthy"], True)
+
+    def test_a_damaged_quiz_in_progress_is_not_healthy(self):
+        """As reported (C406): the quiz and its answers were lost, and doctor said healthy."""
+        self.etta(self.home, "quiz", "new", "alg_001", "--kind", "review", now=day(7),
+                  data=[dict(type="fill_in_blank", prompt="Compute %d plus 1." % i, blanks=[str(i + 1)],
+                             is_transfer=(i == 1)) for i in range(1, 7)])
+        self.assertIs(self.doctor()[0]["healthy"], True)
+        with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
+            handle.write("{broken")
+        out, report = self.doctor()
+        self.assertIs(report["pending_quiz"]["damaged"], True)
+        self.assertIs(out["healthy"], False)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
+    def test_a_link_to_nowhere_in_the_history_folder_stops_no_command(self):
+        """As reported (C406): every command that opens the record failed with an internal
+        error whose advice was to run doctor, which failed the same way."""
+        for name in (".#2026-05-06.jsonl", "2026-05-02.jsonl"):
+            try:
+                os.symlink("someone@somewhere.1234", os.path.join(self.home, "history", "2026-05", name))
+            except OSError:
+                self.skipTest("this folder does not take symbolic links")
+        for command in (["status"], ["next"], ["open"], ["rebuild"]):
+            self.assertIs(self.etta(self.home, *command, now=day(10, "13:10:00"))["ok"], True, command)
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], True, out)
+        self.assertEqual(report["history_events"], report["seq"] + 1)
+        self.assertIs(self.export(self.home)[0]["ok"], True)
+
+    def test_a_state_file_nested_too_deeply_to_read_is_recovered_like_any_damaged_one(self):
+        with open(os.path.join(self.home, "state.json"), "wb") as handle:
+            handle.write(b"[" * 100000)
+        self.assertEqual(self.etta(self.home, "status", now=day(10, "13:10:00"))["recovered_from"], "state.json.bak")
+        out, report = self.doctor()
+        self.assertTrue(report["state"].startswith("recovered from state.json.bak"), report["state"])
+        self.assertIs(out["healthy"], False)
+
+    def test_a_check_that_fails_is_a_finding_and_the_other_checks_still_report(self):
+        with mock.patch.object(store, "repeated_seqs", side_effect=RuntimeError("no such luck")):
+            out, report = self.doctor()
+        self.assertIs(out["healthy"], False)
+        self.assertEqual(report["checks_failed"], [{"check": "duplicate_seqs", "error": "RuntimeError: no such luck"}])
+        self.assertEqual((report["state"], report["history_events"]), ("ok", report["seq"] + 1))
+        with mock.patch.object(store, "check_history", side_effect=OSError("cannot list")):
+            out, report = self.doctor()
+        self.assertEqual([item["check"] for item in report["checks_failed"]], ["record_files"])
+        self.assertNotIn("history_events", report)
+        self.assertEqual((out["healthy"], report["state"], report["writable"]), (False, "ok", True))
+        with mock.patch.object(store, "probe", side_effect=RuntimeError("no probe")):
+            out, report = self.doctor()
+        self.assertEqual([item["check"] for item in report["checks_failed"]], ["writable"])
+        self.assertIs(out["healthy"], False)
+
+    def test_a_state_report_that_fails_unexpectedly_is_said_and_not_raised(self):
+        from ettalib import quizflow
+        with mock.patch.object(quizflow, "status", side_effect=TypeError("not a quiz")):
+            out, report = self.doctor()
+        self.assertEqual(report["state"], "E_INTERNAL: TypeError: not a quiz")
+        self.assertIs(out["healthy"], False)
+        self.assertEqual(report["history_events"], report["seq"] + 1, "the checks after it still ran")
+
+    def test_the_tutor_is_told_what_the_new_findings_mean(self):
+        with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        for name in ("`history_unreadable_lines`", "`history_missing`", "`history_holes`", "`quiz_records_missing`",
+                     "`quiz_records_unreadable`", "`checks_failed`"):
+            self.assertIn(name, text)
+        self.assertIn("earlier complete export", text)
+
+
 if __name__ == "__main__":
     unittest.main()

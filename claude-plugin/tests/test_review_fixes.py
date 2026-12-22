@@ -228,7 +228,9 @@ class WorkingCopies(HomeCase):
             os.remove(path)
         out = transfer.export_bundle(self.home, store.load(self.home), at(day(3, 16)))
         missing = {item["missing"]: item["count"] for item in out["left_out"] if "missing" in item}
-        self.assertEqual(missing, {"history_events": 2, "quiz_records": 1})
+        # C063: 3, not 2. The count left out the record's first event (seq 0), which is in one
+        # of the day files removed here.
+        self.assertEqual(missing, {"history_events": 3, "quiz_records": 1})
         self.assertIn("copy the learner's quizzes/ and history/", out["warnings"][0])
 
     def test_an_unrecoverable_copy_is_told_to_fetch_the_history_not_to_init(self):
