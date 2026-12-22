@@ -18,7 +18,9 @@ to the Etta folder, with "/" between names):
   charts             every other .svg file directly in charts/ (the named charts)
   project-<id>       everything in projects/<id>/
   views              dashboard.html and PROGRESS.md
-  archive            everything in archive/ (history brought in by an import)
+  archive            everything in archive/ (a folder kept for the engine; nothing writes
+                     there since 1.15, which no longer imports the one-file export whose
+                     history went there, so the part is there only for a file found in it)
   other              any other file
 
 W is the week of the month: 1 for days 1 to 7, 2 for 8 to 14, 3 for 15 to 21,

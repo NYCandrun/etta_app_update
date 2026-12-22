@@ -89,7 +89,7 @@ A pure function `part_key(relative path)`, in `ettalib/partkeys.py`, names the p
 | `charts` | named charts (`charts/*.svg` not named after a quiz) | a chart drawn |
 | `project-<id>` | `projects/<id>/*`, each file up to 512 KB | a project briefed or recorded |
 | `views` | `dashboard.html`, `PROGRESS.md` | `dashboard` run |
-| `archive` | `archive/` (history brought in by an import) | an import |
+| `archive` | `archive/`, a folder kept for the engine. Until 1.15 the import of a one-file export put the history it carried there; that import is gone, nothing writes there now, and no command reads it. The key stays so that a file found there is carried as before | never, since 1.15 |
 | `other` | any other file, each up to 512 KB, 2 MB in all | rarely |
 | `loose` | reserved for the lean load (3.2): files written, and paths deleted, under keys a device did not load. The first build never writes it, but its unpacker applies it, last, if present | never, in the first build |
 

@@ -280,7 +280,7 @@ def describe_key(key):
     words = {
         partkeys.CHARTS: "the charts the learner drew",
         partkeys.VIEWS: "the dashboard and the progress page",
-        partkeys.ARCHIVE: "the history brought in by an import",
+        partkeys.ARCHIVE: "the files kept in the archive folder",
         partkeys.OTHER: "the other files kept in the Etta folder",
         partkeys.LOOSE: "changes saved from a copy that held only part of the record",
     }

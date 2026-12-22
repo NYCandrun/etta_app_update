@@ -1246,7 +1246,7 @@ class PlainWords(unittest.TestCase):
             "project-alg_proj_01": "the files of the project alg_proj_01",
             "charts": "the charts the learner drew",
             "views": "the dashboard and the progress page",
-            "archive": "the history brought in by an import",
+            "archive": "the files kept in the archive folder",      # C165: no import brings history there now
             "other": "the other files kept in the Etta folder",
             "loose": "changes saved from a copy that held only part of the record",
         }

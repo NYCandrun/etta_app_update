@@ -294,7 +294,7 @@ class ExportContents(ExportCase):
             "lessons-single_variable_calculus": "the lesson notes for single variable calculus",
             "project-alg_proj_01": "the files of project alg_proj_01",
             "charts": "the charts", "views": "the dashboard and progress page",
-            "archive": "the history brought in by an earlier import",
+            "archive": "the files kept in the archive folder",      # C165: no import brings history there now
             "other": "the other files in the Etta folder",
         }
         for key, words in cases.items():

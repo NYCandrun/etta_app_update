@@ -167,7 +167,10 @@ ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, 
 
 # The files that make up the record itself, as opposed to the learner's files: these five by
 # name (compared in lower case, as partkeys compares them), and the history's day files. Any
-# other file under pending/ or archive/ is one of the learner's own.
+# other file under pending/ or archive/ is one of the learner's own. (Nothing writes
+# archive/history.jsonl since 1.15: the import of the one-file export did. The name stays
+# here, as archive/ stays the engine's in store and partkeys, so that such a file found in a
+# folder or an export is still handled as the engine's.)
 _RECORD_FILES = (C.MARKER_FILE, store.STATE_FILE, store.BAK_FILE, store.PENDING_FILE, store.ARCHIVE_FILE)
 _BACKUP_NAME = re.compile(r"state-\d{4}-\d{2}-\d{2}\.json")
 # The order the record's files are written in on import. state.json goes first, then its
@@ -805,7 +808,7 @@ def describe_key(key):
         return "the files of project %s" % key[len(partkeys.PROJECT_PREFIX):]
     return {partkeys.CORE: "the core of the record", partkeys.CHARTS: "the charts",
             partkeys.VIEWS: "the dashboard and progress page",
-            partkeys.ARCHIVE: "the history brought in by an earlier import",
+            partkeys.ARCHIVE: "the files kept in the archive folder",
             partkeys.OTHER: "the other files in the Etta folder",
             partkeys.LOOSE: "files another device saved on their own"}.get(key, "the part %s" % key)
 

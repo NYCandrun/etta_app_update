@@ -156,6 +156,9 @@ HISTORY_DIR = "history"
 BACKUPS_DIR = "backups"
 QUIZZES_DIR = "quizzes"
 PENDING_FILE = "pending/quiz.json"
+# archive/ is kept for the engine (_ENGINE_OWNED) although nothing writes there since 1.15:
+# the import of a one-file export, which is gone, put the history it carried in ARCHIVE_FILE.
+# No command reads that file; transfer and the sync modules still carry one that is found.
 ARCHIVE_DIR = "archive"
 ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
 # Where a folder linked to the shared record keeps its sync state (the link, the base it
