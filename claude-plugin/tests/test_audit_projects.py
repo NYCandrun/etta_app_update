@@ -273,6 +273,26 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         fourth = self.etta("project", "record", self.PID, "--file", self.result, now="2026-01-05T09:30:00Z")
         self.assertEqual(fourth["attempts"], 4)
 
+    def test_a_review_saved_under_an_earlier_date_than_the_newest_history_file_keeps_its_files(self):
+        """Guards the fix (C126): the learner's date can come round again after a change of time
+        zone. The review's files then carry an earlier date than the newest history file, which
+        is where its line goes all the same (store._day_file) and where it is looked for: the
+        save is not taken for one that never reached the history, and its files stay."""
+        self.etta("project", "record", self.PID, "--file", self.write("first.json", dict(self.BODY, score=55)),
+                  now="2026-01-02T00:30:00Z")                           # January 2 where days are counted
+        self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
+        with self.refusing("_write_file", "state.json"):
+            code, refused = self.record_here(now="2026-01-02T01:00:00Z")    # January 1 again, five hours behind
+        self.assertEqual((code, refused["code"]), (2, "E_WRITE_FAILED"), refused)
+        self.assertEqual([event["payload"]["score"] for event in project_events(self.home)], [55, 85])
+        self.assertEqual(self.review_files(), ["evaluation-2026-01-01.json", "evaluation-2026-01-02.json",
+                                               "feedback-2026-01-01.md", "feedback-2026-01-02.md"])
+        self.etta("status", now="2026-01-02T01:01:00Z")                 # as the error says
+        code, again = self.record_here(now="2026-01-02T01:02:00Z")
+        self.assertEqual((code, again.get("already_recorded"), again["attempts"]), (0, True, 2), again)
+        self.assertEqual(again["feedback_path"], "projects/%s/feedback-2026-01-01.md" % self.PID)
+        self.assertEqual(len(project_events(self.home)), 2)
+
 
 @needs_gamify
 class ReviewFileNames(RecordCase):
