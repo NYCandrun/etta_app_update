@@ -1506,7 +1506,8 @@ class _Replay(object):
         return self._item("other", step, "Work from %s could not be added: %s." % (when, reason), code=code)
 
     def _open_item(self, step, now_id):
-        """The item for the quiz in progress opened again (only from the step that describes it)."""
+        """The item for the quiz in progress opened again (only from the step that describes it).
+        `now_id` is the quiz's id in this record."""
         if not step.get("describe"):
             return None
         info = self.progress["quizzes"].get(step["quiz"]) or {}
@@ -1514,9 +1515,28 @@ class _Replay(object):
             return None
         source = self._source(step["quiz"])
         words = self._words_of(step["quiz"])
+        # The words go by the quiz as this record holds it now. The sitting's own copy can say
+        # less: answers the other device put in stand, and a quiz holding them is not waiting.
+        mine = store.read_pending(self.home)
+        theirs = mine.get("answers") if isinstance(mine, dict) and mine.get("quiz_id") == now_id else None
         if source.get("answers") is not None:
             text = "The %s you were in the middle of is open again, with your answers in, ready to be graded." % words
             part = "the %s you were in the middle of (open again, with your answers in)" % words
+        elif isinstance(theirs, dict):
+            text = ("The %s you were in the middle of is open, with the answers from your other device in, ready "
+                    "to be graded." % words)
+            part = "the %s you were in the middle of (open, with the answers from your other device in" % words
+            saved = source.get("saved_answers") if isinstance(source.get("saved_answers"), dict) else {}
+            if isinstance(step.get("saved"), list) and now_id == step["quiz"]:
+                saved = {qid: saved[qid] for qid in step["saved"] if qid in saved}   # as _do_quiz_start
+            left = [qid for qid in saved if theirs.get(qid) != saved[qid]]
+            if left:
+                one = len(left) == 1
+                text += (" The %s this device saved partway %s not added."
+                         % ("answer" if one else "answers", "was" if one else "were"))
+                part += "; the %s this device saved partway %s not added" % ("answer" if one else "answers",
+                                                                            "was" if one else "were")
+            part += ")"
         else:
             text = "The %s you were in the middle of is open again, waiting for your answers." % words
             part = "the %s you were in the middle of (open again, waiting for your answers)" % words

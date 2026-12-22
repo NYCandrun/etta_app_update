@@ -1184,6 +1184,29 @@ class OpenQuizOnBothTest(ReplayCase):
         self.assertEqual(len(self.replayed()), 1)
         self.assertEqual(store.read_pending(self.mine.home)["saved_answers"], {"q1": "b", "q2": "c"})
 
+    def test_a_quiz_the_other_device_answered_is_not_said_to_wait_for_answers(self):
+        # Carried over from the review of C001: this sitting saved one answer, the other device
+        # then put its answers in. Those stand, and the words go by the record's quiz.
+        quiz = review_quiz("MP")
+        point = self.share(quiz, saved={"q1": "a"})
+        other = self.other
+        other.command(at(50), lambda state: quizflow.submit(other.home, state, CUR, answers_for(quiz), at(50)))
+        newer = store.read_pending(other.home)
+        self.save(self.mine, at(55), {"q2": "c"})
+        reply = self.replay(self.set_aside(point=point))
+        self.assertEqual(store.read_pending(self.mine.home), newer, "the answers put in on the other device stand")
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz in progress"])
+        self.assertTrue(reply["pending_quiz"]["answered"])
+        text = reply["carried"][0]["text"]
+        self.assertNotIn("waiting for your answers", reply["say"])
+        self.assertNotIn("waiting for your answers", text)
+        self.assertIn("with the answers from your other device in, ready to be graded", text)
+        self.assertIn("The answer this device saved partway was not added", text)
+        self.assertIn("with the answers from your other device in", reply["say"])
+        self.assertIn("not added", reply["say"])
+        self.assertEqual(self.replayed(), [])
+        self.assertHealthy()
+
     def test_a_quiz_this_sitting_saved_to_is_opened_again_whole_when_the_other_device_dropped_it(self):
         point = self.share(review_quiz("MP"), saved={"q1": "a"})
         other = self.other
