@@ -368,7 +368,10 @@ class CommasTest(unittest.TestCase):
     def test_a_key_that_may_be_a_pair_or_a_list_draws_a_warning(self):
         questions, warnings = sealed(blank("Give both roots, smaller first.", "2,100"),
                                      blank("Give the point as (x, y).", "(2,100)"),
-                                     blank("How many in all?", ["1,000", "12,000", "$2,050.75", "1000"]))
+                                     # C333: one value in each list (two values in one list
+                                     # now draw a warning of their own).
+                                     blank("How many in all?", ["1,000", "1000"]),
+                                     blank("How many altogether?", ["12,000", "$12,000.00"]))
         self.assertEqual(warnings, [
             'q1: blank "2,100": the checker reads this as the one number 2100; a pair or a list of values '
             "belongs in a free_response",
@@ -377,7 +380,8 @@ class CommasTest(unittest.TestCase):
         self.assertEqual(questions[0]["blanks"], ["2,100"], "the key is kept as it was written")
         self.assertEqual(verdict(questions[1], "2100"), "uncertain")
         self.assertEqual(verdict(questions[1], "(2, 100)"), "correct")
-        self.assertEqual(verdict(questions[2], "12000"), "correct")
+        self.assertEqual(verdict(questions[2], "1000"), "correct")
+        self.assertEqual(verdict(questions[3], "12000"), "correct")
 
 
 # --- 5: a key given as a bare number ------------------------------------------------------

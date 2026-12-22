@@ -515,9 +515,46 @@ class WarningTests(Base):
         ])
 
     def test_readable_blanks_do_not_warn(self):
+        # C333: each blank in a question of its own. They used to share one list, which now
+        # draws a warning of its own: one list holds the ways of writing ONE answer.
         blanks = ["1/2", "-4", "sqrt(2)/2", "2*pi", "x = 4", "$3.50", "1,000", "2^3"]
-        question = fib(blanks=blanks, common_wrong=None)
-        self.assertEqual(self.warnings([question, free("b"), free("c")]), [])
+        for blank in blanks:
+            question = fib(blanks=[blank], common_wrong=None)
+            self.assertEqual(self.warnings([question, free("b"), free("c")]), [], blank)
+
+    def test_two_different_values_in_one_list_of_blanks_draw_a_warning(self):
+        # C333: either alone earned full credit, with nobody shown the half answer.
+        both_roots = fib(prompt="Solve x^2 = 9. Give both solutions.", blanks=["3", "-3"], common_wrong=None)
+        self.assertEqual(self.warnings([both_roots, free("b"), free("c")]), [
+            'q1: blanks "3" and "-3" are different values, and either one alone earns full credit: '
+            '"blanks" lists the ways of writing one answer, so ask for two values in a free_response '
+            "or in two questions"])
+        # Ways of writing one answer, a rounded form included, are what the list is for.
+        for blanks in (["4", "4.0", "x = 4"], ["1/3", "0.33", "0.333"], ["pi", "3.14", "22/7"],
+                       ["0.5", "1/2", "$0.50$"], ["Paris", "Madrid"], ["2x+1", "3"]):
+            question = fib(blanks=blanks, common_wrong=None)
+            found = [text for text in self.warnings([question, free("b"), free("c")]) if "different values" in text]
+            self.assertEqual(found, [], blanks)
+        # With a tolerance, two values further apart than it allows are two values.
+        close = fib(blanks=["9.8", "9.81"], tolerance=0.01, common_wrong=None)
+        self.assertEqual(self.warnings([close, free("b"), free("c")]), [])
+        apart = fib(blanks=["9.8", "10"], tolerance=0.01, common_wrong=None)
+        self.assertIn('q1: blanks "9.8" and "10" are different values',
+                      self.warnings([apart, free("b"), free("c")])[0])
+
+    def test_one_answer_for_each_of_two_gaps_is_refused(self):
+        # C333: "x = ___ and y = ___" keyed ["2", "3"] credited "2" alone in full.
+        two_gaps = fib(prompt="Solve x+y=5, x-y=-1. x = ___ and y = ___", blanks=["2", "3"], common_wrong=None)
+        expected = ('q1: the prompt has 2 gaps and blanks "2" and "3" are different values: either one '
+                    'alone would earn full credit, because "blanks" lists the ways of writing one answer; '
+                    "ask for one value in each question, or use a free_response")
+        self.assertIn("- " + expected, self.problems([two_gaps, free("b"), free("c")]))
+        # A recorded quiz that a replay brings in again is only warned about.
+        self.assertEqual(quizschema.validate([two_gaps, free("b"), free("c")], "retry",
+                                             repeats_refused=False)[1], [expected])
+        # Two gaps for two ways of writing one answer are fine, and so is one gap.
+        same = fib(prompt="x = ___ (or ___ as a decimal)", blanks=["1/2", "0.5"], common_wrong=None)
+        self.assertEqual(self.warnings([same, free("b"), free("c")]), [])
 
     def test_ambiguous_options(self):
         # C326: two options with one text were only warned about, and the learner who picked

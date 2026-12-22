@@ -101,6 +101,12 @@ _PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
 # In an accepted answer, a comma with a number after it that could stand alone: "2,100" may
 # be the two values 2 and 100, where "2,000" can only be two thousand.
 _MAY_BE_A_LIST = re.compile(r",[1-9]")
+# A gap the learner is to fill, as a prompt draws one: a run of underscores.
+_GAP = re.compile(r"_{2,}")
+# Two accepted answers further apart than this, relative to the larger, are two different
+# values and not two ways of writing one ("0.33" for "1/3" is within it). A question's own
+# tolerance is used in its place when it has one.
+SAME_ANSWER_TOLERANCE = 0.02
 
 
 def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeats_refused=True):
@@ -123,8 +129,8 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeat
     sat and recorded and is being brought into the record again (the sync modules' replay),
     perhaps by an engine that did not yet make these checks, and makes each of them a
     warning: a question that repeats another question of the same quiz word for word, a
-    key that is not known, an "is_transfer" that is not true or false, and two options
-    with the same text.
+    key that is not known, an "is_transfer" that is not true or false, two options
+    with the same text, and a fill-in with two gaps keyed with two different values.
     """
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
@@ -336,6 +342,19 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
                 warnings.append('blank "%s" has no "tolerance": if this is a measured quantity, an answer '
                                 'rounded differently will be marked wrong: add "tolerance": 0.01; ignore '
                                 "this for an exact value such as a unit conversion or a count" % numbers[0])
+        apart = _answers_apart(question["blanks"], tolerance)
+        if apart:
+            gaps = len(_GAP.findall(question["prompt"]))
+            if gaps >= 2:
+                newer.append('the prompt has %d gaps and blanks "%s" and "%s" are different values: either '
+                             'one alone would earn full credit, because "blanks" lists the ways of writing '
+                             "one answer; ask for one value in each question, or use a free_response"
+                             % ((gaps,) + apart))
+            else:
+                # Only a warning: "give one solution" with both roots listed is a fair question.
+                warnings.append('blanks "%s" and "%s" are different values, and either one alone earns '
+                                'full credit: "blanks" lists the ways of writing one answer, so ask for '
+                                "two values in a free_response or in two questions" % apart)
         form = _form_warning(question["prompt"])
         if form:
             warnings.append(form)
@@ -637,6 +656,21 @@ def _repair_blanks(raw_blanks, problems, warnings):
             warnings.append('blank "%s": the checker reads this as the one number %s; a pair or a '
                             "list of values belongs in a free_response" % (blank, blank.replace(",", "")))
     return blanks
+
+
+def _answers_apart(blanks, tolerance):
+    """The first two accepted answers that are different numbers, as a pair of texts, or
+    None. Different means further apart than the question's tolerance, or than
+    SAME_ANSWER_TOLERANCE when it has none, relative to the larger of the two. Answers
+    that are not read as numbers are left alone: nothing tells two texts apart."""
+    allowed = tolerance if tolerance is not None else SAME_ANSWER_TOLERANCE
+    read = [(blank, mathq.numeric_value(blank)) for blank in blanks]
+    read = [(blank, value) for blank, value in read if value is not None]
+    for place, (first, value) in enumerate(read):
+        for other, other_value in read[place + 1:]:
+            if abs(value - other_value) > allowed * max(abs(value), abs(other_value)):
+                return first, other
+    return None
 
 
 def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
