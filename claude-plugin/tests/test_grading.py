@@ -4,6 +4,7 @@ The classes named *Rust* carry the test cases of the desktop app's
 grading/math_eq.rs, grading/mod.rs and util.rs (sanitize_error_pattern).
 """
 
+import json
 import math
 import os
 import sys
@@ -108,8 +109,10 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(mathq.evaluate(".5"), 0.5)
 
     def test_unreadable_text_is_none(self):
+        # C056: "+3" was in this list. One plus sign that opens the answer is read now
+        # (SignsLearnersType); a plus sign anywhere else still is not.
         for text in ["", "   ", "2pi", "2x+1", "x=4 or x=-4", "X=4", "PI", "pie", "2e3",
-                     "+3", "4=", "4)", "(4", "sqrt 4", "sqrt(4", ".", "1.2.3", "3 m/s",
+                     "++3", "4=", "4)", "(4", "sqrt 4", "sqrt(4", ".", "1.2.3", "3 m/s",
                      "\u0663", "\u00bd", "undefined"]:
             self.assertIsNone(mathq.evaluate(text), text)
 
@@ -126,9 +129,10 @@ class EvaluateTests(unittest.TestCase):
     def test_very_deep_nesting_is_unreadable_not_a_crash(self):
         self.assertIsNone(mathq.evaluate("(" * 5000 + "1" + ")" * 5000))
 
-    def test_commas_are_deleted_like_the_app(self):
-        # Kept for exactness; compare() does not trust this (see CompareTests).
-        self.assertEqual(mathq.evaluate("(1, 2)"), 12.0)
+    def test_a_comma_is_read_only_as_a_thousands_separator(self):
+        # C327: `evaluate` used to delete every comma, as the prototype app did, and read the
+        # point "(1, 2)" as 12; only `numeric_value` refused it. The parser has one reading now.
+        self.assertIsNone(mathq.evaluate("(1, 2)"))
         self.assertIsNone(mathq.numeric_value("(1, 2)"))
         self.assertEqual(mathq.numeric_value("1,000"), 1000.0)
         self.assertEqual(mathq.numeric_value("12,345,678.5"), 12345678.5)
@@ -220,12 +224,210 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(mathq.compare("(1, 2)", ["(2, 1)"]), "uncertain")
         self.assertEqual(mathq.compare("(1, 2)", ["(1.0, 2.0)"]), "uncertain")
         self.assertEqual(mathq.compare("(0.5, 2)", ["(1/2, 2)"]), "uncertain")
-        # The app would read both of these as 123 and call them equal.
-        self.assertTrue(mathq.equivalent("(1, 23)", ["(12, 3)"][0]))
+        # C327: the prototype app read both of these as 123 and called them equal, and
+        # `equivalent` kept doing so. Nothing reads a point as a number now.
+        self.assertFalse(mathq.equivalent("(1, 23)", ["(12, 3)"][0]))
         self.assertEqual(mathq.compare("(1, 23)", ["(12, 3)"]), "uncertain")
         # Same text still matches.
         self.assertEqual(mathq.compare("(1, 2)", ["(1,2)"]), "correct")
         self.assertEqual(mathq.compare("0,5", ["0.5"]), "uncertain")
+
+
+class SpacesCommasAndDollarSigns(unittest.TestCase):
+    """The tokenizer settles what a space, a comma and a "$" mean (C327). Before, they were
+    deleted before the text was read, and patterns around the parser caught the cases
+    where that made two different answers one."""
+
+    def test_a_dollar_sign_does_not_join_two_numbers(self):
+        # Failed before the rewrite: the "$" was deleted, "1 $2" was read as 12 and credited.
+        for text in ("1 $2", "1$2", "$1 $2", "1$ 2", "1$000", "5$5", "1 1/2$0"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        self.assertEqual(mathq.compare("1 $2", ["12"]), "uncertain")
+        self.assertEqual(mathq.compare("$1 $2", ["12"]), "uncertain")
+
+    def test_a_dollar_sign_around_a_number_is_still_dropped(self):
+        for text, value in (("$5", 5), ("5$", 5), ("$ 5 $", 5), ("$1,250.50", 1250.5), ("-$5", -5),
+                            ("$-5", -5), ("($5)", 5), ("$1/2$", 0.5), ("$2$ + $3$", 5), ("x = $4$", 4),
+                            ("1 $1/2$", 1.5), ("$2 1/3$", 7 / 3)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+
+    def test_white_space_separates_and_never_joins(self):
+        # Failed before the rewrite: every space was deleted, so "p i" was pi.
+        for text in ("p i", "sq rt(4)", "s q r t ( 4 )", "3 4", "1 000", "1 .5", "2 pi", "1 e"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        for text, value in ((" 2 + 3 ", 5), ("2 ^ 3", 8), ("- 5", -5), ("sqrt (4)", 2), ("( 2 )", 2),
+                            ("2 * pi", 2 * math.pi), ("3 -1", 2), ("1\t+\n1", 2), ("1\u00a0+ 1", 2)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+
+    def test_the_parser_reads_a_mixed_number_itself(self):
+        for text, value in (("1 1/2", 1.5), ("-2 1/4", -2.25), ("- 1 1/2", -1.5), ("x = $3 3/8$", 3.375),
+                            ("1 1 / 2", 1.5), ("0 1/2", 0.5)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.evaluate(text), value)
+                self.assertEqual(mathq.numeric_value(text), value)
+        for text in ("1 3/2", "1 1/0", "1 1/2 + 1", "2 * 1 1/2", "1.0 1/2", "1 1/2.0", "1,000 1/2",
+                     "(1 1/2)", "--1 1/2", "1 2 3/4", "1 1/" + "1" * 16):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.evaluate(text))
+
+    def test_a_whole_number_in_digits_is_exact_however_it_is_wrapped(self):
+        big, next_big = "9007199254740993", "9007199254740992"
+        for wrap in ("%s", "x = %s", "$%s$", "$ %s", " %s ", "- %s", "-$%s", "x = -%s"):
+            with self.subTest(wrap=wrap):
+                self.assertEqual(mathq.compare(wrap % big, [wrap % big]), "correct")
+                self.assertEqual(mathq.compare(wrap % big, [wrap % next_big]), "incorrect")
+        self.assertEqual(mathq.compare("9,007,199,254,740,993", [big]), "correct")
+        self.assertEqual(mathq.compare("9,007,199,254,740,993", [next_big]), "incorrect")
+
+
+class SpacesBetweenLetters(unittest.TestCase):
+    """A text answer that matches a key only when a space between two letters is ignored
+    goes to the tutor (C051): "m s" is meter seconds and "ms" is milliseconds."""
+
+    def test_a_space_between_two_letters_is_not_ignored_by_the_key(self):
+        # Failed before the fix: each of these was "correct".
+        for answer, key in (("10 m s", "10 ms"), ("10 ms", "10 m s"), ("5 m m", "5 mm"), ("x y", "xy"),
+                            ("no", "n o"), ("3 Nm", "3 N m"), ("2 kgm/s", "2 kg m/s"), ("N m", "Nm"),
+                            ("nosolution", "no solution"), ("sin x", "sinx")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "uncertain")
+        self.assertEqual(mathq.compare("10 m s", ["10 ms"], 0.01), "uncertain")
+        self.assertEqual(mathq.compare("10 m s", ["10 ms", "10 m s"]), "correct")
+
+    def test_spacing_that_cannot_change_the_meaning_is_still_ignored(self):
+        for answer, key in (("10ms", "10 ms"), ("10  ms", "10 ms"), ("2x + 1", "2x+1"), ("5MW", "5 MW"),
+                            ("no  solution", "no solution"), (" no solution ", "no solution"),
+                            ("3 N  m", "3 N m"), ("x = 4 or x = -4", "x=4 or x=-4"), ("1 1/2m", "1 1/2 m"),
+                            ("$x y$", "x y"), ("x y =", "x y"), ("5 m 2", "5m2"), ("( a , b )", "(a,b)")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+
+    def test_the_case_rule_and_the_space_rule_together(self):
+        self.assertEqual(mathq.compare("10 M S", ["10 ms"]), "uncertain")
+        self.assertEqual(mathq.compare("10 m s", ["10 s m"]), "uncertain", "no match at all: still the tutor")
+        self.assertEqual(mathq.compare("5", ["five", "5 m s"]), "uncertain")
+
+    def test_normalize_ignores_the_space_as_before(self):
+        self.assertEqual(mathq.normalize("10 m s"), "10ms")
+        self.assertEqual(mathq.normalize("No Solution"), "nosolution")
+        self.assertEqual(mathq.normalize("1 1/2 M S"), "1 1/2ms")
+        self.assertTrue(mathq.equivalent("10 m s", "10 MS"))
+
+    def test_grading_sends_it_to_the_tutor(self):
+        question = dict(fib(), blanks=["10 ms"])
+        self.assertEqual(grading.grade_objective(question, "10 m s")["verdict"], "uncertain")
+        self.assertEqual(grading.grade_objective(question, "10ms")["verdict"], "correct")
+
+
+class SignsLearnersType(unittest.TestCase):
+    """A plus sign that opens the answer, and the minus, multiplication and division signs
+    and the letter pi that are not ASCII, are read (C056). Each used to make the answer
+    unreadable, so the tutor had to judge "+5" against a key of 5."""
+
+    def test_one_plus_sign_that_opens_the_answer_is_read(self):
+        # Failed before the fix: every one of these was None.
+        for text, value in (("+5", 5), ("+0.80", 0.8), ("+ 5", 5), ("x = +5", 5), ("$+5$", 5), ("+$5", 5),
+                            ("+-5", -5), ("+(2+3)", 5), ("+1 1/2", 1.5), ("+1,000", 1000), ("+pi", math.pi),
+                            ("+2^2", 4), ("+3", 3)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+                self.assertEqual(mathq.evaluate(text), value)
+        self.assertEqual(mathq.compare("+5", ["5"]), "correct")
+        self.assertEqual(mathq.compare("+0.80", ["0.8"]), "correct")
+        self.assertEqual(mathq.compare("5", ["+5"]), "correct")
+        self.assertEqual(mathq.compare("+5", ["6"]), "incorrect")
+        self.assertEqual(mathq.compare("+9.8", ["9.81"], 0.01), "correct")
+
+    def test_a_plus_sign_anywhere_else_is_still_unreadable(self):
+        for text in ("++5", "-+5", "(+5)", "2*+3", "2^+3", "+", "+ +5", "5+", "+x", "x = ++5", "+(2,100)"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        self.assertEqual(mathq.compare("++5", ["5"]), "uncertain")
+
+    def test_signs_that_are_not_ascii_are_read(self):
+        # Failed before the fix: every one of these was None.
+        for text, value in (("\u22125", -5), ("5 \u2212 3", 2), ("2\u00d73", 6), ("2 \u00b7 3", 6),
+                            ("2\u22c53", 6), ("6\u00f72", 3), ("\u03c0", math.pi), ("2*\u03c0", 2 * math.pi),
+                            ("4.5\u00d710^(\u221210)", 4.5 * 10 ** -10), ("\u2212(2+3)", -5),
+                            ("\u22122^2", -4), ("x = \u22121 1/2", -1.5), ("$\u22125$", -5)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+        self.assertEqual(mathq.compare("\u22125", ["-5"]), "correct")
+        self.assertEqual(mathq.compare("-5", ["\u22125"]), "correct")
+        self.assertEqual(mathq.compare("\u22125", ["5"]), "incorrect")
+        self.assertEqual(mathq.compare("2 \u00d7 3", ["6"]), "correct")
+        self.assertEqual(mathq.compare("6.67\u00d710^(\u221211)", ["6.67*10^(-11)"]), "correct")
+
+    def test_other_characters_are_still_unreadable(self):
+        for text in ("2\u03c0", "\u00bd", "\u0663", "\u20135", "\uff0b5", "\u03a0", "\u221a4", "2\u00b2",
+                     "6.67e-11", "2pi", "\u00d73", "3\u00f7"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        self.assertEqual(mathq.compare("2\u03c0", ["2*pi"]), "uncertain")
+
+    def test_a_whole_number_with_one_of_these_signs_is_still_exact(self):
+        self.assertEqual(mathq.compare("+9007199254740993", ["9007199254740993"]), "correct")
+        self.assertEqual(mathq.compare("+9007199254740993", ["9007199254740992"]), "incorrect")
+        self.assertEqual(mathq.compare("\u22129007199254740993", ["-9007199254740993"]), "correct")
+        self.assertEqual(mathq.compare("\u22129007199254740993", ["-9007199254740992"]), "incorrect")
+
+    def test_a_point_written_with_the_minus_sign_is_still_a_point(self):
+        self.assertIsNone(mathq.numeric_value("(\u22122,100)"))
+        self.assertIsNone(mathq.numeric_value("(\u22122,100.5)"))
+        self.assertEqual(mathq.compare("\u22122100", ["(\u22122,100)"]), "uncertain")
+        self.assertEqual(mathq.numeric_value("(\u22122,000)"), -2000)
+
+
+class ParserRewrite(unittest.TestCase):
+    """The parser was rewritten around its tokenizer (C327), and what it reads was then
+    changed on purpose in a few places (the issues the table names).
+
+    `fixtures/parser_before.json` holds what the parser made of several thousand inputs at
+    the last commit before the rewrite: every text and key the tests fed it, the notation
+    the instructions mention, and a generated set of edge cases. Every result that is
+    different now is listed in `fixtures/parser_differences.json` with the reason it is
+    meant. So a result that changes without being listed fails here: either the change is
+    a mistake, or it is meant and the table has to say why."""
+
+    @staticmethod
+    def fixture(name):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", name)
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def results_now(self):
+        """{(function, arguments as JSON): (result before, result now)} for every row."""
+        before = self.fixture("parser_before.json")
+        calls = [("numeric_value", [text], was) for text, was in before["numeric_value"]]
+        calls += [("evaluate", [text], was) for text, was in before["evaluate"]]
+        calls += [("compare", [answer, accepted, tolerance], was)
+                  for answer, accepted, tolerance, was in before["compare"]]
+        calls += [("equivalent", [a, b], was) for a, b, was in before["equivalent"]]
+        calls += [("normalize", [text], was) for text, was in before["normalize"]]
+        self.assertGreater(len(calls), 5000)
+        return {(name, json.dumps(args)): (was, getattr(mathq, name)(*args)) for name, args, was in calls}
+
+    def test_every_difference_from_the_parser_before_is_listed_with_its_reason(self):
+        table = self.fixture("parser_differences.json")
+        listed = {}
+        for name, args, was, now, why in table["differences"]:
+            self.assertIn(why, table["reasons"], (name, args))
+            listed[(name, json.dumps(args))] = (was, now)
+        self.assertEqual(len(listed), len(table["differences"]), "a difference is listed twice")
+        found = {call: results for call, results in self.results_now().items() if results[0] != results[1]}
+        not_listed = sorted(call + found[call] for call in found if call not in listed)
+        self.assertEqual(not_listed[:20], [], "%d results changed and are not in the table" % len(not_listed))
+        not_as_listed = sorted(call + found.get(call, ("unchanged",)) for call in listed
+                               if found.get(call) != listed[call])
+        self.assertEqual(not_as_listed[:20], [], "%d rows of the table are not what happens" % len(not_as_listed))
+
+    def test_every_reason_is_used(self):
+        table = self.fixture("parser_differences.json")
+        self.assertEqual(sorted(set(row[4] for row in table["differences"])), sorted(table["reasons"]))
 
 
 # --- grading: the answer key ---------------------------------------------------

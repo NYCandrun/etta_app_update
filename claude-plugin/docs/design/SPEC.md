@@ -234,21 +234,21 @@ The engine's own rules (the profile then named "etta2"):
 
 ## 4. Grading and quiz validation (`mathq.py`, `grading.py`, `quizschema.py`)
 
-### mathq.py - port of grading/math_eq.rs, same quirks kept for "exact" equivalence, plus an explicit uncertainty signal
+### mathq.py - began as a port of grading/math_eq.rs, plus an explicit uncertainty signal
 ```python
-def evaluate(text) -> float|None          # exactly the Rust `eval` (strip leading "x=" / "x =", delete $ , and whitespace, tokens + - * / ^ ( ) numbers pi e sqrt; unary minus binds tighter than ^, so -2^2 == 4; reject leftovers / non-finite)
+def evaluate(text) -> float|None          # the parser (strip leading "x=" / "x =", then tokens + - * / ^ ( ) numbers pi e sqrt; the minus, multiplication and division signs that are not ASCII and the Greek letter pi are read as those; one + that opens the expression is dropped; a $ is dropped, white space only separates tokens, a comma is read only as a thousands separator inside a number; a power is worked out before a leading minus, so -2^2 == -4; reject leftovers / non-finite)
 def normalize(text) -> str                # Rust text normalization
 def equivalent(a, b) -> bool              # Rust `equivalent`
 def compare(answer, accepted: list[str]) -> str   # "correct" | "incorrect" | "uncertain"
 ```
 `compare`: "correct" if `equivalent(answer, any accepted)`. Otherwise "incorrect" only when the answer AND at least one accepted value both evaluate numerically (a real numeric mismatch) or when the answer is empty. Otherwise "uncertain" (the parser could not understand one side, e.g. `2pi`, `x=4 or x=-4`, `(1,2)`, `2x+1`) - the tutor adjudicates those before any verdict is shown. Carry every Rust test case.
 
-Later corrections to `compare` (the grading audit; `evaluate` and `equivalent` stay the port). Each dropped a quirk of the app that credited a wrong answer or refused a right one:
+Later corrections (the grading audits). The app was a prototype with no users, so `evaluate` and `equivalent` are no longer held to its behavior: the tokenizer decides what white space, a `$` and a comma mean, `numeric_value` is `evaluate` with every step held to the real numbers and is the one way in for `compare` and the other modules, and `equivalent` is kept only for the tests. Each correction dropped a quirk of the app that credited a wrong answer or refused a right one:
 - An empty answer is "incorrect" before anything is compared, so a blank matches no key (it used to match the key `=`).
-- The text form keeps a trailing `=` that is the whole answer or the end of a relation sign (`=`, `<=`, `>=`, `!=`), so `<` and `<=` differ; `4 =` is still `4`. It keeps one space between two numbers, so `1 1/2 m` is not `11/2 m`.
-- `numeric_value` (what `compare` reads numbers with) reads a whole number, white space and a proper fraction as a mixed number, in an answer and in a key (`1 1/2` is 1.5, `-2 1/4` is -2.25). Any other text with white space between two digits (`3 4`, `1 000`, `1 3/2`) is not a number, and neither is one whose value passes through infinity or an undefined step (`1/(1/0)`, `sqrt(-1)^0`, a number too long for a float).
-- Two different whole numbers below 2^53 are never equal within the tolerance (`1000000008` is not `1000000007`), unless their gap is no more than float rounding makes at their size (four units in the last place): `8.2*10^15` evaluates to 8199999999999999 and still matches `82*10^14`.
-- With no tolerance, a nonzero answer within MATH_TOLERANCE of a key of exactly 0 is "uncertain", not "correct": float residue (`0.1+0.2-0.3`) and a wrong small number (`1.6*10^(-19)`) look the same.
+- The text form keeps a trailing `=` that is the whole answer or the end of a relation sign (`=`, `<=`, `>=`, `!=`), so `<` and `<=` differ; `4 =` is still `4`. It keeps one space between two numbers, so `1 1/2 m` is not `11/2 m`, and one between two letters, so `10 m s` is not `10 ms`; a text match that needs a space between two letters ignored is "uncertain", like one that needs the letter case ignored.
+- `numeric_value` (what `compare` reads numbers with) reads a whole number, white space and a proper fraction as a mixed number, in an answer and in a key (`1 1/2` is 1.5, `-2 1/4` is -2.25). Any other text with white space between two digits (`3 4`, `1 000`, `1 3/2`) is not a number, and neither is one whose value passes through infinity or an undefined step (`1/(1/0)`, `sqrt(-1)^0`, a number too long for a float). Two numbers with only a `$` between them (`1 $2`) are not a number either, and white space does not join the letters of a name (`p i` is not pi).
+- Two different whole numbers below 2^53 are never equal within the tolerance (`1000000008` is not `1000000007`), unless their gap is no more than float rounding makes at their size (four units in the last place): `8.2*10^15` evaluates to 8199999999999999 and still matches `82*10^14`. With no tolerance, a match the floats give is then withdrawn when both sides work out exactly (in fractions: `+ - * /`, parentheses and whole-number powers) to whole numbers that differ: `9007199254740992.0` and `4503599627370496*2` are not 9007199254740993, and `(10^16 + 1) - 10^16` is not 0. The exact check only ever takes a credit away.
+- A nonzero answer within MATH_TOLERANCE of a key of exactly 0 is "uncertain", not "correct": float residue (`0.1+0.2-0.3`) and a wrong small number (`1.6*10^(-19)`) look the same. This holds with a tolerance too, since a relative tolerance allows nothing around 0 (with one, such an answer used to be "incorrect").
 
 ### quizschema.py - port of ai/quiz_schema.rs plus authoring lints
 ```python
