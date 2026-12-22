@@ -2854,9 +2854,13 @@ def _owed_first(quiz, owed):
 
 def _score_sent(change):
     """", score 0.75" for a saved correction that gave a written answer a score, so the
-    refusal says what to send again; nothing for any other change."""
+    refusal says what to send again; nothing for any other change. The score is named in
+    full (0.875, not 0.88): only that very number is taken for the saved correction."""
     score = change.get("score") if isinstance(change, dict) else None
-    return ", score %s" % _decimal(score) if grading.usable_score(score) else ""
+    if not grading.usable_score(score):
+        return ""
+    short = _decimal(score)
+    return ", score %s" % (short if float(short) == float(score) else repr(float(score)))
 
 
 def _take_back_placements(state, quiz, cids):

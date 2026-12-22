@@ -948,6 +948,31 @@ class AnInterruptedChange(OneDevice):
         self.assertEqual(len(self.amendments()), 1)
         self.assertHealthy()
 
+    def test_the_refusal_names_the_saved_score_in_full_so_that_it_can_be_sent_again(self):
+        # C048: the refusal rounded the saved score to two decimals (0.875 read "0.88"), and
+        # the number it named was then refused as another correction.
+        judgments = {"judgments": {"q8": {"score": 0.2}}}
+        quiz_id = self.sat(judgments=judgments, wrong=("q8",))
+        self.interrupted(at(50), quiz_id, {"q8": {"basis": "regrade", "score": 0.875}})
+        error = self.refused("E_BAD_AMEND", at(60), quiz_id, {"q8": {"basis": "regrade", "score": 0.88}})
+        self.assertIn("(q8, basis regrade, score 0.875; the result became 10 of 10, 100%)", error.message)
+        self.assertEqual(len(self.amendments()), 1)
+        reply = self.device.amend(at(70), quiz_id, {"q8": {"basis": "regrade", "score": 0.875}})
+        self.assertEqual(reply["saved_earlier"], iso(at(50)))
+        self.assertEqual(record_of(self.device, quiz_id)["results"][7]["score"], 0.875)
+        self.assertEqual(len(self.amendments()), 1)
+        self.assertHealthy()
+
+    def test_every_saved_score_is_named_as_a_number_that_reads_back_the_same(self):
+        # C048: whatever the score, the text of the refusal gives that very number again.
+        for score in (0.875, 0.625, 0.125, 0.333, 2 / 3, 0.7, 0.75, 0.8, 1, 1.0, 0.70001):
+            named = quizflow._score_sent({"basis": "regrade", "score": score})
+            self.assertTrue(named.startswith(", score "), named)
+            self.assertEqual(float(named[len(", score "):]), float(score), named)
+        self.assertEqual(quizflow._score_sent({"basis": "regrade", "score": 0.75}), ", score 0.75")
+        self.assertEqual(quizflow._score_sent({"basis": "regrade", "score": 1}), ", score 1")
+        self.assertEqual(quizflow._score_sent({"basis": "key_error", "verdict": "correct"}), "")
+
     def test_sent_again_in_other_words_the_files_get_the_words_that_were_saved(self):
         quiz_id = self.sat()
         self.interrupted(at(50), quiz_id, AMEND)
