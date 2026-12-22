@@ -893,8 +893,9 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
         first = _check_first(state, cur, cid, row, situation["today"])
         if first:
             plan["check_first"] = first
-            notes.append("Check %s first (six questions, no teaching), as the plan would; if today's check is "
-                         "already used, give a quick spoken check instead." % first["title"])
+            notes.append("Check %s first, before lesson start (six questions, no teaching), as the plan "
+                         "would; if today's check is already used, give a quick spoken check instead."
+                         % first["title"])
     if situation["capstone"]:
         plan["capstone"] = True
         plan["modules"] = _module_titles(cur, cur.domain(cid))

@@ -577,8 +577,10 @@ class PlacedLearnerTests(HomeCase):
         self.assertEqual(got["plan"], {
             "warm_start": True, "depth": "standard",
             "check_first": {"id": "alg_006", "title": "Multi-Step Equations"},
-            "notes": ["Check Multi-Step Equations first (six questions, no teaching), as the plan would; if "
-                      "today's check is already used, give a quick spoken check instead."]})
+            # C086: the note now says the check comes before `lesson start`
+            "notes": ["Check Multi-Step Equations first, before lesson start (six questions, no teaching), "
+                      "as the plan would; if today's check is already used, give a quick spoken check "
+                      "instead."]})
         self.assertEqual(self.build("alg_007", "explain")["plan"]["warm_start"], True)
 
     def test_no_warm_start_when_something_beneath_was_not_placed(self):
