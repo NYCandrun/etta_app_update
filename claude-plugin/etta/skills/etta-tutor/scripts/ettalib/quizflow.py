@@ -214,7 +214,8 @@ import re
 
 from . import chart, clock
 from . import constants as C
-from . import gamify, grading, lessons, mastery, placement, projects, quizlog, quizschema, session, sm2, store
+from . import gamify, grading, lessons, mastery, placement, projects, quizlog, quizschema, session, shape, sm2
+from . import store
 from .errors import EttaError
 
 FELT = (None, "ok", "hard")
@@ -266,15 +267,15 @@ MISTAKE_NOTE_MAX_CHARS = 200
 
 # What a quiz changes on a concept's row besides its mistakes. `amend` puts
 # these back as they stood before the quiz and grades it again.
-SCHEDULE_FIELDS = ("mastery", "window", "ease", "interval", "due", "streak",
-                   "attempts", "last_attempt", "last_correct")
+# Both lists are read from the one table of a row's fields (shape.ROW), by its marks.
+SCHEDULE_FIELDS = shape.row_fields(shape.SCHEDULE)
 # Kept by the quiz flow since part 2 ("retries" since the final release, and
 # "recent_at_day_start" since the weekly new-topic rule reads the start of the day); a
 # record made before then lacks them.
 # "quiz_ids" (the newest quizzes on the concept, for the fresh-questions check) since the
 # teaching fixes. "checked_on" (the day of the concept's check, for the one-check-a-day
 # rule) since the audit fixes.
-TRACKING_FIELDS = ("recent", "completed_on", "retries", "recent_at_day_start", "quiz_ids", "checked_on")
+TRACKING_FIELDS = shape.row_fields(shape.TRACKING)
 
 INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yourself; if the key is "
                 "wrong or the learner's answer is equivalent, override it. Score each to_judge item. "

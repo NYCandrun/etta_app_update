@@ -656,6 +656,21 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
         self.assertEqual(sorted(os.listdir(self.new_home)), held)
 
+    def test_a_state_that_holds_the_wrong_kind_of_value_is_refused(self):
+        # C346: with a matching checksum these imported, and the record then failed to open.
+        before = file_hash(os.path.join(self.new_home, "state.json"))
+        for section, key, value in (("settings", "daily_goal_minutes", "twenty"), ("xp", "total", "a lot"),
+                                    ("settings", "utc_offset_minutes", 999999)):
+            state = self.exported()["state"]
+            state[section][key] = value
+            path = self.bundle_with(state=state, state_checksum=None)
+            for apply in (False, True):
+                with self.assertRaises(EttaError) as caught:
+                    transfer.import_bundle(self.new_home, path, apply=apply)
+                self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+                self.assertIn("%s.%s" % (section, key), caught.exception.message)
+        self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
+
     def test_an_edited_or_damaged_export_is_refused(self):
         state = self.exported()["state"]
         state["xp"]["total"] = 999999

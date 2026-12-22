@@ -118,7 +118,7 @@ Etta/
   dashboard.html, PROGRESS.md
 ```
 
-(1.15) The data format is now number 2 (`constants.SCHEMA_VERSION`), in the marker and in the state, and a record of format 1, which is everything written before 1.15, is refused whole (`E_OLDER_SCHEMA`). The example below is the first version's and is kept as written.
+(1.15) The data format is now number 2 (`constants.SCHEMA_VERSION`), in the marker and in the state, and a record of format 1, which is everything written before 1.15, is refused whole (`E_OLDER_SCHEMA`). The example below is the first version's and is kept as written: it lacks the fields added since and shows a setting that is no longer stored. The listing that is kept true is the table in `ettalib/shape.py`, which names every section, setting and field with the kind of value it holds; the end-to-end tests fail when the engine stores a field the table does not name. A save refuses a wrong kind of value in a declared field (`E_WRITE_FAILED`, a bug), `doctor` reports one that a loaded record already holds, and nothing is repaired at load.
 
 ### state.json (schema_version 1)
 ```json

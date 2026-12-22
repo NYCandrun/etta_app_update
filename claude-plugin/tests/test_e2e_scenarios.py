@@ -43,7 +43,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
-from ettalib import curriculum, session, store  # noqa: E402
+from ettalib import curriculum, session, shape, store  # noqa: E402
 from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz  # noqa: E402
 
 CUR = curriculum.default()
@@ -250,7 +250,26 @@ class Scenario(unittest.TestCase):
         os.makedirs(os.environ["HOME"])
 
     def tutor(self, name, start=START):
-        return Tutor(self, os.path.join(self.tmp, name, "Etta"), start)
+        tutor = Tutor(self, os.path.join(self.tmp, name, "Etta"), start)
+        self.addCleanup(self.assertDeclared, tutor.home)
+        return tutor
+
+    def assertDeclared(self, home):
+        """C346: at the end of every scenario, the folder holds no field that the record's
+        declared shape (ettalib/shape.py) does not name, in its state or in any event, and
+        no declared field of the wrong kind. A folder the engine does not open (one in an
+        earlier data format) is not the engine's to answer for."""
+        try:
+            with open(os.path.join(home, "state.json"), encoding="utf-8") as handle:
+                state = json.load(handle)
+        except (OSError, ValueError):
+            return
+        if state.get("schema_version") != C.SCHEMA_VERSION:
+            return
+        self.assertEqual((shape.undeclared(state), shape.problems(state)), ([], []), home)
+        for event in store.iter_events(home):
+            self.assertEqual((shape.undeclared(event, shape.EVENT), shape.problems(event, shape.EVENT)), ([], []),
+                             (home, event.get("seq"), event.get("type")))
 
     def begin(self, name, target=None, place=False):
         """init; placement skipped unless `place`."""

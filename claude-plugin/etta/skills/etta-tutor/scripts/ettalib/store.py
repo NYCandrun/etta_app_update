@@ -142,7 +142,7 @@ import unicodedata
 import zlib
 from datetime import timedelta, timezone
 
-from . import clock, constants
+from . import clock, constants, shape
 from .errors import EttaError
 
 STATE_FILE = "state.json"
@@ -194,21 +194,9 @@ QUIZ_STYLE_DEFAULT = "sheet"
 MATH_STYLE_DEFAULT = "latex"
 
 # What a concept looks like before the learner has touched it. Rows equal to
-# this are not stored at all, which keeps state.json small.
-ROW_DEFAULTS = {
-    "mastery": 0.0,
-    "ease": constants.EASE_DEFAULT,
-    "interval": constants.INTERVAL_MIN,
-    "due": None,
-    "last_correct": None,
-    "last_attempt": None,
-    "attempts": 0,
-    "streak": 0,
-    "seeded": False,
-    "window": [],
-    "mistakes": [],
-    "awards": "",
-}
+# this are not stored at all, which keeps state.json small. Read from the one table of the
+# row's fields (shape.ROW, the fields marked SPARSE), in its order.
+ROW_DEFAULTS = shape.row_defaults(shape.SPARSE)
 
 # How a record of an earlier data format is brought up to this skill's: UPGRADES[n] is a
 # function that changes a state of format n, in place, into one of format n + 1. `load` runs
@@ -1365,6 +1353,7 @@ def commit(home, state, event_type, payload, now=None):
     """
     now = now or clock.now()
     dirty = []
+    _refuse_wrong_kinds(state)
     with _save_lock(home):
         if state.get("_curriculum_changed"):
             dirty.extend(_log_curriculum_upgrade(home, state, now))
@@ -1504,9 +1493,45 @@ def _take_removed(state, dirty):
     return [rel for rel in removed if rel not in dirty]
 
 
+WRONG_KINDS_NAMED = 3       # of the wrong values a refused save found, in its message
+
+
+def wrong_kinds(state, breaking=False):
+    """Plain sentences, one for each field of a state that holds the wrong kind of value by
+    the record's declared shape (shape.problems): [] when all is well. With `breaking`, only
+    those that stop commands. Working keys (those that start with "_") are not part of the
+    record and are not looked at. For a save, for `doctor` and for the import."""
+    return shape.problems(_without_transient(state), breaking=breaking)
+
+
+def _refuse_wrong_kinds(state):
+    """E_WRITE_FAILED when the state about to be saved holds the wrong kind of value in a
+    field the record's shape declares (shape.problems), and the change being saved put it
+    there. That is a bug in the engine, so the save is refused before its first write, and
+    before anything reads the value to work the save out.
+
+    A wrong value that was already in the record when it was loaded (it is in the working
+    key "_base" too) is not this change's doing: it is left as it is, `doctor` reports it,
+    and the save goes on, since the learner's next change may be the one that sets it right."""
+    found = wrong_kinds(state)
+    if not found:
+        return
+    base = state.get("_base")
+    known = set(wrong_kinds(base)) if isinstance(base, dict) else ()
+    new = [problem for problem in found if problem not in known]
+    if not new:
+        return
+    more = len(new) - WRONG_KINDS_NAMED
+    raise EttaError("E_WRITE_FAILED",
+                    "The change to be saved puts the wrong kind of value in the record: %s%s."
+                    % ("; ".join(new[:WRONG_KINDS_NAMED]), "; and %d more" % more if more > 0 else ""),
+                    "This is a bug in the skill's scripts. Nothing was written.")
+
+
 def _save(home, state, event_type, payload, now):
     """Append the event, keep the safety copies, replace state.json, check it: one save,
     with the folder's lock held from the check that nobody else has saved to the last write."""
+    _refuse_wrong_kinds(state)
     with _save_lock(home):
         return _save_held(home, state, event_type, payload, now)
 
@@ -1701,8 +1726,10 @@ def _refuse_if_logged(home, seq):
 def _save_held(home, state, event_type, payload, now):
     """_save, for a caller that holds the save lock.
 
-    Everything that can refuse the save comes before the first write: a state or an event
-    that cannot be written as JSON (E_WRITE_FAILED), a load of the shared record that is half
+    Everything that can refuse the save comes before the first write: a state in which this
+    change put the wrong kind of value (E_WRITE_FAILED, asked by `commit` and `_save` before
+    they come here: _refuse_wrong_kinds), a state or an event that cannot be written as JSON
+    (E_WRITE_FAILED), a load of the shared record that is half
     moved into the folder (E_SYNC_LOAD_UNFINISHED), a newest history file that cannot be read
     right now (E_WRITE_FAILED), and another command having saved first (E_BUSY). Then the
     writes, in this order: the event's line is appended to the history; the safety copies are

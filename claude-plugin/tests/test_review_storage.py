@@ -938,6 +938,33 @@ class DoctorAndTheExportAgree(Case):
         self.assertEqual((export["complete"], self.missing(export)), (True, {}))
         self.assertNotIn("quiz_records_unreadable", export)
 
+    def test_a_wrong_kind_of_value_in_the_state_is_reported_and_left_as_it_is(self):
+        """As reported (C346): a state holding text where a number belongs was called healthy.
+        A load repairs nothing; doctor names the field, and setting it again puts it right."""
+        path = os.path.join(self.home, "state.json")
+        with open(path, encoding="utf-8") as handle:
+            state = json.load(handle)
+        state["settings"]["new_concepts_per_session"] = "three"
+        state["concepts"]["alg_001"]["due"] = "soon"
+        state["checksum"] = store.checksum(state)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(state, handle)
+        before = hashes(self.home)
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], False, out)
+        self.assertEqual(report["state"], "ok", "the state loads: its checksum matches")
+        self.assertEqual(report["state_problems"], {
+            "count": 2,
+            "fields": ["settings.new_concepts_per_session holds 'three', where a whole number belongs",
+                       "concepts.alg_001.due holds 'soon', where a date written YYYY-MM-DD belongs"],
+            "note": "Each of these fields holds the wrong kind of value. Nothing was changed. A setting is put "
+                    "right by setting it again; for anything else, tell the learner and do not edit the file."})
+        self.assertEqual(hashes(self.home), before, "doctor changed the folder")
+        self.etta(self.home, "set", "new_concepts_per_session", "3", now=day(10, "13:31:00"))
+        out, report = self.doctor(now=day(10, "13:32:00"))
+        self.assertEqual(report["state_problems"]["count"], 1)
+        self.assertIs(out["healthy"], False)
+
     def test_a_quiz_record_cut_short_is_found_by_both_and_the_whole_export_is_kept(self):
         """As reported (C057): doctor said healthy, and the export said "Your whole Etta record
         is saved" and replaced the good export made earlier that day."""

@@ -626,7 +626,9 @@ def _check_before_writing(data):
                         "written, and any earlier export is as it was: %s" % exc.message,
                         "If the message names a file, move that file out of the Etta folder. If it says "
                         "state.json is missing or damaged, run doctor: the next change Etta saves in this "
-                        "folder writes state.json again. Then run the command again. Nothing was changed.")
+                        "folder writes state.json again. If it names a field that holds the wrong kind of "
+                        "value, run doctor, which says how one is put right. Then run the command again. "
+                        "Nothing was changed.")
 
 
 def _hash_file(home, rel):
@@ -878,6 +880,9 @@ def import_bundle(home, path, apply=False, now=None, cur=None):
 
     kept_rows, unknown = _rows_and_unknown(incoming, cur)
     malformed = sorted(cid for cid in _as_dict(incoming.get("concepts")) if cid not in kept_rows)
+    # What the import would take is held to the record's shape, as a zip's state is. (A row
+    # that is no row at all is left out and counted, as this reader always did.)
+    _refuse_wrong_kinds(path, dict(incoming, concepts=kept_rows))
     records, rejected = _bundle_records(bundle)
 
     blocked = _why_blocked(home, state) or _would_overwrite(home, _bundle_files(records))
@@ -1485,7 +1490,34 @@ def _zip_state(path, manifest, snapshots):
     listed = _as_dict(manifest.get("learner")).get("created_at")
     if isinstance(listed, str) and listed != state.get("created_at"):
         raise _damaged(path, "its learner state is not the learner its list of contents names")
+    _refuse_wrong_kinds(path, state, breaking=True)
     return state
+
+
+WRONG_KINDS_NAMED = 3       # of the wrong values an export's state holds, in the refusal
+
+
+def _refuse_wrong_kinds(path, state, breaking=False):
+    """E_BAD_IMPORT when the learner state of the export at `path` holds the wrong kind of
+    value in a field the record's shape declares (store.wrong_kinds): text where a number
+    belongs, say. Such a state passes every hash and checksum and would become a record that
+    does not open, or stop the import part-way; so it is refused with the rest, before
+    anything is written. A field the engine does not know is no reason to refuse.
+
+    A zip is held to the wrong values that stop commands only (`breaking`): it is copied
+    into the new folder file for file, an export may be the learner's only copy of the
+    record, and `doctor` reports the rest in the new folder. The JSON reader saves the state
+    it takes as a change of its own, and a save takes no wrong value at all."""
+    found = store.wrong_kinds(state, breaking=breaking)
+    if not found:
+        return
+    more = len(found) - WRONG_KINDS_NAMED
+    raise EttaError("E_BAD_IMPORT",
+                    "%s holds the wrong kind of value in its learner state: %s%s."
+                    % (path, "; ".join(found[:WRONG_KINDS_NAMED]), "; and %d more" % more if more > 0 else ""),
+                    "Nothing was changed. The file was changed or damaged after it was exported, or the folder "
+                    "it came from holds that value: run doctor in that folder, put right what it names, and "
+                    "export again; or use another export file.")
 
 
 def _snapshot(data, checked=True):

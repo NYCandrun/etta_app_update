@@ -445,10 +445,19 @@ class MissingQuizRecords(ExportCase):
                                    "q-20261215-090000-alg_001")
         state = store.load(self.home)
         store.set_row(state, "alg_002", dict(store.row(state, "alg_002"), last_quiz=newer,
-                                             quiz_ids=[newer, earlier, 7, None]))
+                                             quiz_ids=[newer, earlier]))
         store.set_row(state, "alg_001", dict(store.row(state, "alg_001"), last_testout=testout,
                                              quiz_ids=[testout]))
         store.commit(self.home, state, "test_setup", {}, EXPORTED - timedelta(hours=1))
+        # C346: the two entries that are not quiz ids were once saved with the rest. A save
+        # now refuses them, so they are written into the file by hand, as damage would be.
+        path = os.path.join(self.home, "state.json")
+        with open(path, encoding="utf-8") as handle:
+            held = json.load(handle)
+        held["concepts"]["alg_002"]["quiz_ids"] += [7, None]
+        held["checksum"] = store.checksum(held)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(held, handle)
         for quiz_id in (QUIZ_ID, newer):
             store.save_quiz_record(self.home, {"quiz_id": quiz_id, "kind": "standard"})
         out, _ = self.export()

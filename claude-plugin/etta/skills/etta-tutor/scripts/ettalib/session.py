@@ -55,7 +55,7 @@ from datetime import date, datetime
 from . import clock
 from . import constants as C
 from . import mastery as mastery_calc
-from . import store
+from . import shape, store
 from .errors import EttaError
 
 FORECAST_IDS_SHOWN = 5
@@ -89,12 +89,9 @@ REAL_LEARNER_RANGE_30 = (5, 80)  # concepts completed in the first PACE_SIMULATE
 PACE_ABOUT_YEARS = 0.1          # a year figure this close to a half year is "about" it, else just under or over
 NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven")
 
-ROW_DEFAULTS = {
-    "mastery": 0.0, "ease": C.EASE_DEFAULT, "interval": 1, "due": None,
-    "last_correct": None, "last_attempt": None, "attempts": 0, "streak": 0,
-    "seeded": False, "window": [], "lesson_started": None, "lesson_done": None,
-    "recent": [],
-}
+# What the plan reads of a row that was never written: the fields marked PLAN in the one table
+# of a row's fields (shape.ROW), in its order.
+ROW_DEFAULTS = shape.row_defaults(shape.PLAN)
 
 # What a quiz in progress with no single concept is called when it is resumed.
 SHEET_TITLES = {"placement": "Placement check", "mixed": "Mixed review", "milestone": "Milestone review"}

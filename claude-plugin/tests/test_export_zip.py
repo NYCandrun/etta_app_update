@@ -964,6 +964,44 @@ class ZipRefusals(ExportCase):
                       "the new folder is still new")
 
 
+    def test_an_export_whose_state_holds_the_wrong_kind_of_value_is_refused_in_the_dry_run(self):
+        # C346, as reproduced: each of these imported cleanly (valid hashes, a matching
+        # checksum) and the record then failed to open, or the import stopped part-way and
+        # left the folder refusing every command.
+        def with_state(change):
+            def remade(manifest, members):
+                for member in members:
+                    if member[0] in ("state.json", "state.json.bak"):
+                        state = json.loads(member[1].decode("utf-8"))
+                        change(state)
+                        state["checksum"] = store.checksum(state)
+                        member[1] = json.dumps(state).encode("utf-8")
+                        for item in manifest["files"]:
+                            if item["path"] == member[0]:
+                                item.update(size=len(member[1]), sha256=hashlib.sha256(member[1]).hexdigest())
+            return remade
+        for change, field in (
+                (lambda state: state["settings"].update(daily_goal_minutes="twenty"), "settings.daily_goal_minutes"),
+                (lambda state: state["xp"].update(total="a lot"), "xp.total"),
+                (lambda state: state["settings"].update(utc_offset_minutes=999999), "settings.utc_offset_minutes"),
+                (lambda state: next(iter(state["concepts"].values())).update(window="oops"), ".window"),
+                (lambda state: next(iter(state["concepts"].values())).update(attempts="many"), ".attempts")):
+            error = self.refused(self.remake(with_state(change)), words=field)
+            self.assertIn("wrong kind of value", error.message)
+            self.assertIn("Nothing was changed", error.fix)
+        # A field the engine does not know is no reason to turn a learner's export away, and
+        # neither is a wrong value that stops no command (a date that does not read is taken
+        # as no date): the export may be the learner's only copy. doctor reports the second.
+        for change in (lambda state: state["settings"].update(theme="dark"),
+                       lambda state: next(iter(state["concepts"].values())).update(due="soon")):
+            self.assertIs(transfer.import_bundle(self.fresh, self.remake(with_state(change)), apply=False,
+                                                 now=LATER)["can_apply"], True)
+        harmless = self.remake(with_state(lambda state: next(iter(state["concepts"].values())).update(due="soon")))
+        self.assertTrue(transfer.import_bundle(self.fresh, harmless, apply=True, now=LATER)["applied"])
+        self.assertEqual(len(store.wrong_kinds(store.load(self.fresh))), 1)
+        self.assertEqual(store.wrong_kinds(store.load(self.fresh), breaking=True), [])
+
+
 # --- the size warning --------------------------------------------------------------------------------
 
 class SizeWarning(ExportCase):

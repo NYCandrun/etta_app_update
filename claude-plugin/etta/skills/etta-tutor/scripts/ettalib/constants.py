@@ -121,6 +121,7 @@ NEW_PER_SESSION_DEFAULT = 3
 NEW_PER_SESSION_RANGE = (1, 10)
 DAYS_PER_WEEK_DEFAULT = 4
 DAYS_PER_WEEK_RANGE = (1, 7)
+UTC_OFFSET_RANGE = (-720, 840)      # settings.utc_offset_minutes, minutes east of UTC: UTC-12 to UTC+14
 # honest chat-time costs
 REVIEW_MINUTES = 6
 REFRESH_MINUTES = 10        # a review whose last quiz was not a pass: re-teach briefly first

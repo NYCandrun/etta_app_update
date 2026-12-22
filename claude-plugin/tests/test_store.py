@@ -15,7 +15,7 @@ import _paths
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
-from ettalib import constants, store  # noqa: E402
+from ettalib import constants, quizflow, session, shape, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 # Local time is UTC-5, so the learner's midnight is 05:00Z.
@@ -543,6 +543,225 @@ class TheEngineOnEveryEvent(StoreCase):
         self.assertEqual(state["skill_version"], created_by, "the state still names the engine that created it")
         self.assertNotIn("engine", state, "the event's field is the event's alone")
         self.assertEqual(store.rebuild(self.home)["xp"]["total"], 5, "the history replays as before")
+
+
+class DeclaredShape(StoreCase):
+    """C346: one table (ettalib/shape.py) says what the record holds. A save refuses a wrong
+    kind of value that the change brought in; one that was already in the record when it was
+    loaded is left as it is, and the row tables of the other modules are read from the table."""
+
+    def bad_state(self, change):
+        """state.json and its copy rewritten by hand, as a damaged file or another program might."""
+        for name in ("state.json", "state.json.bak"):
+            if not os.path.exists(self.path(name)):
+                continue
+            with open(self.path(name), encoding="utf-8") as handle:
+                state = json.load(handle)
+            change(state)
+            state["checksum"] = store.checksum(state)
+            with open(self.path(name), "w", encoding="utf-8") as handle:
+                json.dump(state, handle)
+
+    def assert_refused(self, change, *names):
+        """A save of a state that `change` gave a wrong value is refused, with nothing written."""
+        state = store.load(self.home)
+        change(state)
+        before = folder_files(self.home)
+        with self.assertRaises(EttaError) as caught:
+            store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:03:00Z"))
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        for name in names:
+            self.assertIn(name, caught.exception.message)
+        self.assertIn("bug", caught.exception.fix)
+        self.assertIn("Nothing was written", caught.exception.fix)
+        self.assertEqual(folder_files(self.home), before, "a refused save wrote something")
+
+    def test_a_new_record_and_a_default_row_fit_the_table(self):
+        state = self.init()
+        self.assertEqual(shape.problems(store._without_transient(state)), [])
+        self.assertEqual(shape.undeclared(store._without_transient(state)), [])
+        with open(self.path("state.json"), encoding="utf-8") as handle:
+            saved = json.load(handle)
+        self.assertEqual((shape.problems(saved), shape.undeclared(saved)), ([], []))
+        self.assertEqual(shape.problems({"concepts": {"alg_001": store.row(state, "alg_001")}}), [])
+        for event in read_events(self.home):
+            self.assertEqual((shape.problems(event, shape.EVENT), shape.undeclared(event, shape.EVENT)), ([], []))
+
+    def test_the_row_tables_are_read_from_the_one_table_and_hold_what_they_held(self):
+        # What each hand-kept table held, in its order, before it was read from shape.ROW.
+        sparse = [("mastery", 0.0), ("ease", constants.EASE_DEFAULT), ("interval", constants.INTERVAL_MIN),
+                  ("due", None), ("last_correct", None), ("last_attempt", None), ("attempts", 0), ("streak", 0),
+                  ("seeded", False), ("window", []), ("mistakes", []), ("awards", "")]
+        plan = [("mastery", 0.0), ("ease", constants.EASE_DEFAULT), ("interval", 1), ("due", None),
+                ("last_correct", None), ("last_attempt", None), ("attempts", 0), ("streak", 0), ("seeded", False),
+                ("window", []), ("lesson_started", None), ("lesson_done", None), ("recent", [])]
+        self.assertEqual(list(store.ROW_DEFAULTS.items()), sparse)
+        self.assertEqual(list(session.ROW_DEFAULTS.items()), plan)
+        self.assertEqual(sorted(quizflow.SCHEDULE_FIELDS),
+                         sorted(("mastery", "window", "ease", "interval", "due", "streak", "attempts",
+                                 "last_attempt", "last_correct")))
+        self.assertEqual(quizflow.TRACKING_FIELDS,
+                         ("recent", "completed_on", "retries", "recent_at_day_start", "quiz_ids", "checked_on"))
+        self.assertEqual(store.ROW_DEFAULTS, shape.row_defaults(shape.SPARSE))
+        self.assertEqual(session.ROW_DEFAULTS, shape.row_defaults(shape.PLAN))
+        self.assertEqual(quizflow.SCHEDULE_FIELDS, shape.row_fields(shape.SCHEDULE))
+        self.assertEqual(quizflow.TRACKING_FIELDS, shape.row_fields(shape.TRACKING))
+        # Every table gets lists of its own: a row filled in from one never changes another.
+        self.assertIsNot(store.ROW_DEFAULTS["window"], session.ROW_DEFAULTS["window"])
+        self.assertIsNot(shape.row_defaults(shape.SPARSE)["mistakes"], store.ROW_DEFAULTS["mistakes"])
+        # A field with a default is one of the two tables that fill defaults in, and what a
+        # default is must itself fit the field.
+        for field in shape.ROW:
+            if field.default is not None:
+                self.assertTrue(field.marks & {shape.SPARSE, shape.PLAN}, field.name)
+            self.assertEqual(shape.problems({field.name: field.default}, shape.ROW), [], field.name)
+
+    def test_a_table_names_each_field_once(self):
+        tables = [value for value in vars(shape).values()
+                  if isinstance(value, tuple) and value and all(isinstance(item, shape.Field) for item in value)]
+        self.assertGreater(len(tables), 15)
+        for table in tables:
+            names = [field.name for field in table]
+            self.assertEqual(len(names), len(set(names)), names)
+
+    def test_a_wrong_kind_of_value_is_refused_before_anything_is_written(self):
+        # As reproduced: these three were saved, checksummed and called healthy.
+        self.init()
+
+        def row(cid, **fields):
+            def change(state):
+                state["concepts"][cid] = dict(store.row(state, cid), **fields)
+            return change
+        self.assert_refused(row("alg_001", window="oops"), "concepts.alg_001.window", "'oops'", "a list")
+        self.assert_refused(row("alg_002", due="soon"), "concepts.alg_002.due", "'soon'", "a date")
+        self.assert_refused(row("alg_002", streak=[]), "concepts.alg_002.streak", "a whole number")
+        self.assert_refused(lambda state: state["settings"].update(daily_goal_minutes="twenty"),
+                            "settings.daily_goal_minutes", "'twenty'", "a whole number")
+        self.assert_refused(lambda state: state["xp"].update(total="130"), "xp.total")
+        self.assert_refused(lambda state: state["xp"].update(total=None), "xp.total", "nothing")
+        self.assert_refused(lambda state: state["settings"].update(utc_offset_minutes=999999),
+                            "settings.utc_offset_minutes", "999999", "-720 to 840")
+        self.assert_refused(lambda state: state["settings"].update(days_per_week=True), "settings.days_per_week")
+        self.assert_refused(row("alg_003", mistakes=[{"date": "2026-12-20", "q": 7}]),
+                            "concepts.alg_003.mistakes[0].q")
+        self.assert_refused(row("alg_003", mastery=float("nan")), "concepts.alg_003.mastery")
+        self.assert_refused(lambda state: state.update(concepts=[]), "concepts", "a table")
+        # The record is as it was, and the next save goes through.
+        self.assertEqual(self.commit_row("2026-12-20T15:04:00Z", attempts=1)[1]["seq"], 1)
+        self.assertEqual(shape.problems(store._without_transient(store.load(self.home))), [])
+
+    def test_the_first_save_of_a_new_record_is_checked_too(self):
+        with self.assertRaises(EttaError) as caught:
+            store.init_home(self.home, dict(SETTINGS, daily_goal_minutes="twenty"), LEARNER)
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        self.assertFalse(os.path.exists(self.path("etta.json")))
+        self.assertFalse(os.path.exists(self.path("state.json")))
+        self.assertFalse(os.path.exists(self.path("history")))
+
+    def test_a_wrong_value_is_refused_before_the_line_that_records_a_change_of_course(self):
+        self.init()
+        self.bad_state(lambda state: state.update(
+            curriculum={"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION - 1}))
+        state = store.load(self.home)
+        self.assertTrue(state["_curriculum_changed"])
+        state["xp"]["total"] = "many"
+        before = folder_files(self.home)
+        with self.assertRaises(EttaError) as caught:
+            store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:03:00Z"))
+        self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+        self.assertEqual(folder_files(self.home), before, "the history got a line of a save that was refused")
+
+    def test_a_wrong_value_already_in_the_record_is_left_as_it_is_and_does_not_stop_a_save(self):
+        self.init()
+        self.bad_state(lambda state: state["settings"].update(daily_goal_minutes="twenty"))
+        state = store.load(self.home)
+        self.assertEqual(state["settings"]["daily_goal_minutes"], "twenty", "a load repairs nothing")
+        self.assertEqual(shape.problems(store._without_transient(state)),
+                         ["settings.daily_goal_minutes holds 'twenty', where a whole number belongs"])
+        # Another change is saved, and the wrong value with it, as it was.
+        self.assertEqual(self.commit_row("2026-12-20T15:03:00Z", attempts=1)[1]["seq"], 1)
+        self.assertEqual(store.load(self.home)["settings"]["daily_goal_minutes"], "twenty")
+        # A second wrong value on top of it is a bug of this save, and is refused by name.
+        state = store.load(self.home)
+        state["xp"]["total"] = "many"
+        with self.assertRaises(EttaError) as caught:
+            store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:04:00Z"))
+        self.assertIn("xp.total", caught.exception.message)
+        self.assertNotIn("daily_goal_minutes", caught.exception.message)
+        # Setting the value again repairs it, as `set` does.
+        state = store.load(self.home)
+        state["settings"]["daily_goal_minutes"] = 30
+        store.commit(self.home, state, "setting", {}, now=at("2026-12-20T15:05:00Z"))
+        self.assertEqual(shape.problems(store._without_transient(store.load(self.home))), [])
+
+    def test_a_field_the_table_does_not_name_is_saved_and_never_a_problem(self):
+        # A newer engine's field, or one of a concept this course no longer teaches.
+        self.init()
+        state = store.load(self.home)
+        state["concepts"]["zzz_999"] = dict(store.row(state, "zzz_999"), attempts=2, shade="blue")
+        state["settings"]["theme"] = {"dark": True}
+        state["garden"] = [1, 2]
+        store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:03:00Z"))
+        saved = store._without_transient(store.load(self.home))
+        self.assertEqual((saved["concepts"]["zzz_999"]["shade"], saved["settings"]["theme"], saved["garden"]),
+                         ("blue", {"dark": True}, [1, 2]))
+        self.assertEqual(shape.problems(saved), [])
+        self.assertEqual(sorted(shape.undeclared(saved)), ["concepts.zzz_999.shade", "garden", "settings.theme"])
+
+    def test_every_declared_field_is_checked_and_an_undeclared_one_is_found_at_every_depth(self):
+        wrong = {shape.TEXT: 5, shape.WHOLE: "5", shape.NUMBER: "0.5", shape.FLAG: 1, shape.DATE: "soon",
+                 shape.TIME: "noon"}
+
+        def sample(kind, bad=False):
+            """A value of `kind`; with `bad`, one of the wrong kind."""
+            if isinstance(kind, tuple):
+                return "x" if bad else {field.name: sample(field.kind) for field in kind}
+            if isinstance(kind, shape.Many):
+                return "x" if bad else [sample(kind.kind)]
+            if isinstance(kind, shape.Keyed):
+                return "x" if bad else {"key": sample(kind.kind)}
+            if bad:
+                return wrong[kind]
+            return {shape.TEXT: "x", shape.WHOLE: 5, shape.NUMBER: 0.5, shape.FLAG: True, shape.DATE: "2026-12-20",
+                    shape.TIME: "2026-12-20T15:00:00Z", shape.ANYTHING: [None]}[kind]
+
+        def walk(kind, value, path, found):
+            """(path, field, the table holding it, the value holding it) for every declared field."""
+            if isinstance(kind, tuple):
+                for field in kind:
+                    here = path + "." + field.name if path else field.name
+                    found.append((here, field, value))
+                    walk(field.kind, value[field.name], here, found)
+            elif isinstance(kind, shape.Many):
+                walk(kind.kind, value[0], path + "[0]", found)
+            elif isinstance(kind, shape.Keyed):
+                walk(kind.kind, value["key"], path + ".key", found)
+
+        for table in (shape.STATE, shape.EVENT):
+            whole = sample(table)
+            self.assertEqual((shape.problems(whole, table), shape.undeclared(whole, table)), ([], []))
+            fields = []
+            walk(table, whole, "", fields)
+            self.assertGreater(len(fields), 7)
+            for path, field, holder in fields:
+                kept = holder[field.name]
+                if field.kind != shape.ANYTHING:
+                    holder[field.name] = sample(field.kind, bad=True)
+                    found = shape.problems(whole, table)
+                    self.assertEqual(len(found), 1, (path, found))
+                    self.assertTrue(found[0].startswith(path + " holds "), (path, found))
+                holder[field.name] = None
+                self.assertEqual(len(shape.problems(whole, table)), 1 if field.needs_value else 0, path)
+                del holder[field.name]
+                self.assertEqual(shape.problems(whole, table), [], "a missing field is not a wrong one: " + path)
+                holder[field.name] = kept
+                holder["something_new"] = 1
+                self.assertEqual(shape.undeclared(whole, table), [path.rsplit(".", 1)[0] + ".something_new"
+                                                                   if "." in path else "something_new"], path)
+                self.assertEqual(shape.problems(whole, table), [])
+                del holder["something_new"]
+        self.assertEqual(shape.problems("x"), ["the whole of it holds 'x', where a table of fields belongs"])
+        self.assertIn("'" + "y" * shape.SHOWN_CHARS + "...'", shape.problems({"seq": "y" * 500})[0])
 
 
 class Backups(StoreCase):

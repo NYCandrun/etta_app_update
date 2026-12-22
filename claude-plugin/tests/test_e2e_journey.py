@@ -51,7 +51,7 @@ if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import curriculum, session  # noqa: E402
+from ettalib import curriculum, session, shape  # noqa: E402
 
 CUR = curriculum.default()
 DAY_ZERO = date(2026, 12, 20)            # day 1 is Monday, December 21, 2026
@@ -464,6 +464,12 @@ class Journey(unittest.TestCase):
         self.assertEqual(state["checksum"], hashlib.sha256(canonical.encode("utf-8")).hexdigest(), context)
         self.assertFalse([key for key in state if key.startswith("_")], context)
         self.assertEqual(state["schema_version"], C.SCHEMA_VERSION)
+        # C346: the journey stores nothing the record's declared shape (ettalib/shape.py) does
+        # not name, and nothing of the wrong kind. A field the engine starts to store fails
+        # here until it has its line in the table.
+        self.assertEqual(shape.undeclared(state), [],
+                         "the state holds a field that ettalib/shape.py does not declare\n" + context)
+        self.assertEqual(shape.problems(state), [], context)
 
         events = self.events(home)
         self.assertEqual([event["seq"] for event in events], list(range(len(events))),
@@ -475,6 +481,8 @@ class Journey(unittest.TestCase):
             self.assertEqual(sorted(key for key in event if key != "full"),
                              ["at", "date", "engine", "patch", "payload", "seq", "type"])
             self.assertEqual(event["engine"], C.SKILL_VERSION)
+            self.assertEqual((shape.undeclared(event, shape.EVENT), shape.problems(event, shape.EVENT)), ([], []),
+                             "an event holds a field that ettalib/shape.py does not declare\n" + context)
         leftovers = [os.path.join(base, name) for base, _, names in os.walk(home)
                      for name in names if name.endswith(".tmp") or name.startswith(".etta-probe")]
         self.assertEqual(leftovers, [], context)
