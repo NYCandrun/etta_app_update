@@ -1811,6 +1811,26 @@ class EveryStateByEveryReply(SaveTest):
             change(record)
             self.assertIsNotNone(syncsave.plan_problem(record))
 
+    def test_a_plan_made_wrongly_is_a_bug_and_is_never_written(self):
+        # What makes a plan is held to the same list as what reads one: a change that gives a
+        # plan a field no line names stops the save before plan.json exists, so no write step
+        # is printed for a plan that the next command could not read.
+        self.put_back(self.kept[NO])
+        real = syncsave._planned_calls
+
+        def with_a_field_no_line_names(made, documents):
+            calls = real(made, documents)
+            calls[0]["note"] = "added without a line in the table"
+            return calls
+
+        with mock.patch.object(syncsave, "_planned_calls", with_a_field_no_line_names):
+            with self.assertRaises(ValueError) as caught:
+                syncsave.plan(self.home, now=at(31))
+        self.assertIn("calls[0].note", str(caught.exception))
+        self.assertFalse(os.path.lexists(syncstate.plan_file(self.home)))
+        self.assertIsNone(syncstate.plan_outcome(self.home), "no save is in flight")
+        self.assertEqual(syncsave.plan(self.home, now=at(32))["action"], syncsave.WRITE)
+
 
 if __name__ == "__main__":
     unittest.main()
