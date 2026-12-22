@@ -26,7 +26,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import partkeys, store, sync, syncids, syncjoin, syncload, syncpack, syncstate  # noqa: E402
+from ettalib import lessons, partkeys, store, sync, syncids, syncjoin, syncload, syncpack, syncstate  # noqa: E402
 from ettalib import synccmds, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
@@ -1127,6 +1127,61 @@ class StatusAndPage(MovesTest):
         self.assertEqual(out["last_whole_export"]["days_ago"], 40)
         with mock.patch.object(C, "WHOLE_EXPORT_OFFER_DAYS", 30, create=True):
             self.assertTrue(synccmds.status(self.home, now=self.at(0, days=40))["last_whole_export"]["offer_due"])
+
+    def test_the_offer_of_a_whole_copy_comes_once_a_month_from_the_record_itself(self):
+        # C066: a past export is known only by the zip in this folder's exports/, which is never
+        # carried, so a new chat has none. The offer is worked out from the record instead: it is
+        # due when a 30-day mark, counted from the day the record began, has passed since the
+        # last study day before today.
+        def due(days, minutes=0):
+            return synccmds.status(self.home, now=self.at(minutes, days=days))["whole_export_offer_due"]
+
+        def study(days):
+            lessons.done(self.home, store.load(self.home), D.CUR, "alg_001", self.at(0, days=days))
+
+        self.assertIsNone(synccmds.status(self.home, now=self.at(2))["last_whole_export"])
+        self.assertIs(due(0, 2), False, "the day the record began")
+        study(3)
+        self.assertIs(due(3, 10), False, "the first study day")
+        self.assertIs(due(29), False)
+        study(29)
+        self.assertIs(due(31), True, "day 30 has passed since the last study day")
+        study(31)
+        self.assertIs(due(31, 10), True, "it holds for the whole day, whatever was studied since")
+        self.assertIs(due(33), False, "and is not asked again until the next 30-day mark")
+        self.assertIs(due(59), False)
+        self.assertIs(due(60), True)
+
+    def test_a_new_chat_is_not_offered_a_whole_copy_at_every_sitting(self):
+        # C066, as it was found: a chat that loads the record has no exports/ folder, so
+        # last_whole_export is null there at every sitting, even on the day of a complete export.
+        self.note_and_save(self.computer, "Saved.", self.at(5))
+        first = self.phone("chat-1", when=self.at(0, days=4))
+        self.assertEqual(first.start(slug=self.fake.slug, root=os.path.join(self.tmp, "chat-1"))["step"], "ready")
+        D.quiz(first.home, self.at(1, days=4))
+        self.assertIs(transfer.export_zip(first.home, "exports/etta-export-2027-01-08.zip",
+                                          now=self.at(5, days=4))["complete"], True)
+        first.now = self.at(6, days=4)
+        self.assertEqual(first.save_recorded()[1]["step"], "ready")
+        second = self.phone("chat-2", when=self.at(30, days=4))
+        self.assertEqual(second.start(slug=self.fake.slug, root=os.path.join(self.tmp, "chat-2"))["step"], "ready")
+        out = synccmds.status(second.home, now=self.at(31, days=4))
+        self.assertIsNone(out["last_whole_export"], "the export stayed in the first chat")
+        self.assertIs(out["whole_export_offer_due"], False)
+        # A month on, a new chat is offered the copy once.
+        self.assertIs(synccmds.status(second.home, now=self.at(0, days=31))["whole_export_offer_due"], True)
+
+    def test_an_export_in_this_folder_decides_the_offer_as_before(self):
+        transfer.export_zip(self.home, "exports/etta-export-2027-01-04.zip", now=self.at(2))
+        self.assertIs(synccmds.status(self.home, now=self.at(0, days=29))["whole_export_offer_due"], False)
+        lessons.done(self.home, store.load(self.home), D.CUR, "alg_001", self.at(0, days=29))
+        self.assertIs(synccmds.status(self.home, now=self.at(0, days=40))["whole_export_offer_due"], True)
+        transfer.export_zip(self.home, "exports/etta-export-2027-02-13.zip", now=self.at(1, days=40))
+        self.assertIs(synccmds.status(self.home, now=self.at(2, days=40))["whole_export_offer_due"], False)
+
+    def test_a_folder_that_is_not_linked_is_given_no_offer(self):
+        ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
+        self.assertNotIn("whole_export_offer_due", synccmds.status(ben, now=self.at(3)))
 
     def test_status_reports_an_unknown_outcome(self):
         D.note(self.home, "Its reply is lost.", self.at(5))

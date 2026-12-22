@@ -293,7 +293,7 @@ As both surfaces were seen to write them: one JSON object per line with `id`, `d
 
 | Command | What it does |
 |---|---|
-| `sync status` | linked or not, the record's name and link, base generation, unsaved work, an unknown outcome, files kept on this device only, store use against 100 MB and 25,000 documents, head size, how many replays this record has needed |
+| `sync status` | linked or not, the record's name and link, base generation, unsaved work, an unknown outcome, files kept on this device only, store use against 100 MB and 25,000 documents, head size, how many replays this record has needed, the newest complete export in this folder, whether the monthly offer of a whole copy is due |
 | `sync page --name-file F` | writes `.etta-sync/out/record-page.html` and prints the title, description and capabilities to declare |
 | `sync link --slug S (--new \| --record R) [--choose combine\|keep-shared\|keep-folder]` | links this folder, or with `--home` on an empty folder creates it from the record (1.3, 1.4) |
 | `sync unlink` | saves first if it can, then removes `.etta-sync/` and keeps the folder; says what the shared record lacks if the save could not be made. A set-aside sitting is never dropped with `.etta-sync/`: it goes into a sitting file or, failing that, its folder is moved to `exports/` (`kept_aside`) |
@@ -458,7 +458,7 @@ Every export reply carries `complete`, `left_out` with reasons, and a `say` to r
 
 ### 8.3 A copy outside Claude, on every device
 
-Artifact data is not in the account's data export and is erased with the artifact. So once a month a learner with a shared record is offered "download your whole record": `export` in the working copy, which already holds the whole record, so no extra reads. On a phone this needs the chat to offer a sandbox file for download (10); on a computer with both arrangements the folder is already a copy, and the export is for keeping elsewhere.
+Artifact data is not in the account's data export and is erased with the artifact. So once a month a learner with a shared record is offered "download your whole record": `export` in the working copy, which already holds the whole record, so no extra reads. A chat that has just loaded the record holds no earlier export (`exports/` is never carried), so `sync status` works out when the offer is due from the record itself (`whole_export_offer_due`): when a 30-day mark, counted from the day the record began, has passed since the learner's last study day before today. The record does not say whether a copy was taken. On a phone this needs the chat to offer a sandbox file for download (10); on a computer with both arrangements the folder is already a copy, and the export is for keeping elsewhere.
 
 ## 9. Privacy and honesty
 

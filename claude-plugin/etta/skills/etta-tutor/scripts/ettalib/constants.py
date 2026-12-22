@@ -241,4 +241,5 @@ SYNC_SAVE_ATTEMPTS = 3              # a save planned or resumed this many times 
 ASIDE_CLOCK_ALLOWANCE_SECONDS = 600     # files changed up to this many seconds before the common point are set aside
                                         # too, in case the two devices' clocks disagree a little
 WHOLE_EXPORT_OFFER_DAYS = 30        # `sync status` offers a download of the whole record once this many days have
-                                    # passed since the last complete export
+                                    # passed since the last complete export in the folder; where the folder holds
+                                    # none, once in each period of this many days since the record began

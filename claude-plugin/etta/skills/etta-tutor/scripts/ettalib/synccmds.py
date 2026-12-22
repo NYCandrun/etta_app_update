@@ -264,7 +264,10 @@ def status(home, now=None):
               for a name that cannot be carried: {"path", "reason"}), and "kept_here_not_told":
               those the learner has not been told about yet,
       "store_use": {"documents", "bytes", "documents_limit", "bytes_limit", "measured", "counts"},
-      "head_bytes", "replays", "last_whole_export", "warnings": [sentences]}
+      "head_bytes", "replays", "last_whole_export",
+      "whole_export_offer_due": whether to offer the learner a download of the whole record at
+              this sitting (whole_export_offer_due),
+      "warnings": [sentences]}
     """
     now = now or clock.now()
     home = _etta_home(home, "sync status")
@@ -274,6 +277,7 @@ def status(home, now=None):
     if link is None:
         out.update(_left_without_a_link(home))
         return out
+    out["whole_export_offer_due"] = whole_export_offer_due(out["last_whole_export"], state, now)
     base = syncstate.read_base(home, damaged_as_missing=True)
     found = syncstate.scan(home, base=base)
     head = base["head"] if base else None
@@ -441,6 +445,37 @@ def last_whole_export(home, now=None, state=None):
     every = C.WHOLE_EXPORT_OFFER_DAYS
     return {"path": "%s/%s" % (transfer.EXPORTS_DIR, best[1]), "exported_at": clock.iso(best[0]),
             "date": day.isoformat(), "days_ago": days, "offer_due": None if every is None else days >= every}
+
+
+def whole_export_offer_due(last_export, state, now):
+    """Whether the monthly offer of a copy outside Claude (section 8.3) is due at this sitting.
+
+    `last_export` is last_whole_export's answer for this folder. A folder that holds a complete
+    export answers by its age, as "offer_due" there says. Most folders hold none: exports/ is
+    never carried, so a chat that has just loaded the record knows of no export, whenever the
+    last one was made. The answer then comes from the record itself, which every device holds:
+    the offer is due when a mark of WHOLE_EXPORT_OFFER_DAYS, counted from the day the record
+    began, has passed since the learner's last study day before today (the streak's
+    last_active, or its previous_active once today has been studied, so the answer holds for
+    the whole day). A learner who studies every few days is then asked on one day in each such
+    period, and never on the first study day. The record does not say whether a copy was taken,
+    so an offer may follow an export made on another device. None when no period is set."""
+    every = C.WHOLE_EXPORT_OFFER_DAYS
+    if every is None:
+        return None
+    if last_export is not None:
+        return bool(last_export["offer_due"])
+    settings = _settings(state)
+    began = clock.parse_iso(state.get("created_at"))
+    streak = state.get("streak") if isinstance(state.get("streak"), dict) else {}
+    today = clock.today(settings, now)
+    last = clock.parse_date(streak.get("last_active"))
+    if last is not None and last >= today:
+        last = clock.parse_date(streak.get("previous_active"))
+    if began is None or last is None:
+        return False
+    first = clock.today(settings, began)
+    return (today - first).days // every > (last - first).days // every
 
 
 def _export_manifest(path):

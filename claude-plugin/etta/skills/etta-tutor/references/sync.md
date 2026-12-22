@@ -142,13 +142,13 @@ Every message says exactly what was and was not saved. Most come from the engine
 
 The shared record is not part of Claude's own data export, and deleting the page deletes it. So about once a month, offer a download of the whole record: `ETTA export` in the working copy, which already holds all of it, then offer the zip from `exports/` and relay the export's `say`. On a computer with a linked folder the folder is already a copy; the export is for keeping somewhere else.
 
-To know when, run `ETTA sync status` once a sitting, after the load, and offer the download, at a natural pause and never during a quiz, when `last_whole_export` is null or its `offer_due` is true. The same reply lists files kept on this device only (`kept_here_not_told`: tell the learner once that those stay here, and why, from each entry's `reason`: too large, or a name that cannot be carried until it is renamed) and `warnings` to pass on.
+To know when, run `ETTA sync status` once a sitting, after the load, and offer the download, at a natural pause and never during a quiz, when `whole_export_offer_due` is true. The engine works that out from the record itself, so the offer comes about once a month in whichever chat or on whichever device the learner studies; a download made on another device is not known here, so if the learner says they already have a recent copy, leave it at that. `last_whole_export` (with its own `offer_due`) names a complete export only where one is in this folder's `exports/`, which a new chat never has. The same reply lists files kept on this device only (`kept_here_not_told`: tell the learner once that those stay here, and why, from each entry's `reason`: too large, or a name that cannot be carried until it is renamed) and `warnings` to pass on.
 
 ## Other sync commands
 
 | Command | What it is for |
 |---|---|
-| `ETTA sync status` | Linked or not, the page's link, unsaved work, a save not yet confirmed, files kept on this device only, how much of the page's store is used, `warnings`, `last_whole_export` |
+| `ETTA sync status` | Linked or not, the page's link, unsaved work, a save not yet confirmed, files kept on this device only, how much of the page's store is used, `warnings`, `last_whole_export`, `whole_export_offer_due` |
 | `ETTA sync sitting-file` | The work the shared record lacks, as `exports/etta-sitting-<date>.zip`, small enough to download. Offer it whenever work cannot reach the store before the chat may end |
 | `ETTA sync adopt --file <file>` | After the load: brings a sitting file, or an export of the same learner, onto the shared record, then the loop. It may ask, as joining does |
 | `ETTA sync verify` | Checks every part of the shared record, lists stray documents for a later save to reuse, and repairs a damaged part this folder holds intact. The loop, then give its `say` |
