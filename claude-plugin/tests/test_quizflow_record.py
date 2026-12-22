@@ -946,6 +946,32 @@ class Placement(QuizCase):
         self.assertEqual(reply["removed"], ["pending/quiz.json"])
         self.assertEqual(reply["projects_unlocked"], [{"id": "alg_proj_01", "title": "Order Matters"}])
 
+    def test_a_quiz_may_not_reuse_the_placement_question_on_its_concept(self):
+        # C088: the repeat check read only the quizzes filed under the concept, and a
+        # placement check is filed under none, so the first check after a low placement
+        # could ask the very question placement had just shown the answer to.
+        quiz = self.placement_quiz()
+        placed = self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
+        self.record(None)
+        self.assertEqual(quiz[0]["concept_id"], "alg_010")
+        check = choice_quiz("C 77", 6, 1)
+        check[2] = mc("Probe alg_010")                      # the placement question, word for word
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, cid="alg_010", kind="check", quiz=check,
+                                      now=later(days=3))
+        self.assertEqual(error.message, "q3 repeats a question word for word from the Placement check of "
+                                        "2026-12-21.")
+        # put back from another device, a sitting recorded before this was refused is still carried
+        with store.replay_origin(later(days=3)):
+            self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
+        quizflow.discard(self.home, self.state, later(days=3))
+        # the placement question on another concept is not this concept's, and the whole
+        # placement sheet is not compared as one quiz
+        check[2] = mc("Probe alg_011")
+        self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
+        self.assertEqual(self.row("alg_010").get("quiz_ids"), None, "nothing new is kept on the row")
+        self.assertTrue(placed["quiz_id"].endswith("-placement"))
+
     def test_placement_questions_must_match_the_probes(self):
         quiz = self.placement_quiz()
         replaced = quiz[5]["concept_id"]

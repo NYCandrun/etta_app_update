@@ -683,6 +683,11 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
     and mixed and milestone shares), its last test-out, and, since there is no daily limit
     on quizzes, every quiz on it recorded on the learner's local `today`. A row saved
     before `quiz_ids` was kept is read from its last quiz and last test-out, as before.
+    A quiz filed under another concept, or under none, is earlier for a concept too in
+    the questions it asked about it (their "concept_id"): the placement check's question
+    on a probed concept, and a capstone test-out's tagged question taken today
+    (_earlier_quizzes). That is not asked of a sitting being put back from another
+    device, which may have been recorded before it was refused.
 
     A question is refused when it matches an earlier one word for word
     (quizschema.question_fingerprints), or when only its wording changed: the same numbers
@@ -692,10 +697,13 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
     ids = _row_quiz_ids(state, concepts)
     if today is not None and wanted:
         ids.extend((quiz_id, False) for quiz_id in store.quiz_ids_on(home, today))
+    by_question = not store.replaying()
+    if by_question and wanted:
+        ids.extend((quiz_id, False) for quiz_id in _placement_quiz_ids(home, state))
     exact, loose = {}, {}
-    for old in _earlier_quizzes(home, ids, wanted):
+    for old in _earlier_quizzes(home, ids, wanted, by_question):
         source = _quiz_name(old)
-        if old.get("hash") == digest:
+        if old.get("hash") is not None and old.get("hash") == digest:
             raise EttaError("E_STALE_QUIZ",
                             "These are the same questions as the %s." % source,
                             "Write fresh questions: the review of that quiz showed the learner those answers.")
@@ -735,11 +743,15 @@ def _row_quiz_ids(state, concepts):
     return ids
 
 
-def _earlier_quizzes(home, ids, wanted):
+def _earlier_quizzes(home, ids, wanted, by_question=False):
     """The record of each quiz in `ids` that a new quiz is compared with, once each, read
     one at a time as the caller asks for the next. `ids` holds (quiz id, known) pairs: a
-    quiz not known to be about one of the `wanted` concepts (one of today's) is read to
-    find out, and left out when it is not.
+    quiz not known to be about one of the `wanted` concepts (one of today's, or the
+    placement check) is read to find out, and left out when it is not.
+
+    With `by_question`, a quiz about other concepts, or about none, that asked questions
+    about a wanted concept (their "concept_id") is given too, cut down to those questions
+    and without its hash: only they were this concept's, so only they are compared.
 
     Also left out: an id that is not one, and a quiz whose record is lost (there is nothing
     to compare with)."""
@@ -749,10 +761,27 @@ def _earlier_quizzes(home, ids, wanted):
             continue
         old = _recorded(home, quiz_id)
         if not known and not (wanted & ({old.get("concept")} | set(old.get("concepts") or []))):
-            continue        # another concept's quiz today
+            asked = [q for q in old.get("questions") or []
+                     if isinstance(q, dict) and q.get("concept_id") in wanted] if by_question else []
+            if not asked:
+                continue        # another concept's quiz
+            old = dict(old, questions=asked, hash=None)
         seen.add(quiz_id)
         if old:
             yield old
+
+
+def _placement_quiz_ids(home, state):
+    """The ids of the learner's placement check, when one was taken (not skipped): the
+    quizzes recorded on the placement's day whose id names a placement check. Its
+    questions are filed under no concept, so no row remembers it."""
+    placed = (state.get("onboarding") or {}).get("placement")
+    if not isinstance(placed, dict) or not placed.get("total"):
+        return []
+    day = clock.parse_date(placed.get("date"))
+    if day is None:
+        return []
+    return [quiz_id for quiz_id in store.quiz_ids_on(home, day) if "-placement" in quiz_id]
 
 
 def _quiz_name(record):
