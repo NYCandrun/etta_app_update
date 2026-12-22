@@ -628,7 +628,10 @@ class TheAutomaticCheck(unittest.TestCase):
             lines = [line.split("#")[0].rstrip() for line in handle.read().splitlines()]
         text = "\n".join(lines)
         self.assertIn("\non:\n  push:\n  pull_request:\n", text)
-        self.assertRegex(text, r'python-version: \["3\.8", "3\.x"\]')
+        # Both Pythons, and 3.8 on an image that still offers it: the first run on GitHub failed
+        # because the newest Ubuntu image has no Python 3.8.
+        self.assertRegex(text, r'- python-version: "3\.8"\n\s+os: ubuntu-22\.04')
+        self.assertRegex(text, r'- python-version: "3\.x"\n\s+os: ubuntu-latest')
         self.assertIn("ETTA_SKILL_VALIDATOR: none", text)
         runs = [line.strip() for line in lines if line.strip().startswith("run:")]
         self.assertEqual(runs, ["run: python -B claude-plugin/tools/check.py"],
