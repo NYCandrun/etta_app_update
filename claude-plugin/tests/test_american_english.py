@@ -117,6 +117,15 @@ ORDINARY_AMERICAN = (
     "With her working out 3 days a week, how many days is that in 8 weeks?",
     "Check the working and reference electrodes before measuring.",
     "Their working together finishes the job in 4 hours. How long would each take alone?",
+    # the teaching check on 1.14: "working" for a learner's written steps is British, and these are not that
+    "The gauges show working pressures of 2 atm and 3 atm. What is their mean?",
+    "The diagrams show working, idle and broken pumps. What fraction is working?",
+    "He prefers working on paper to working on a screen. How many sheets is 3 reams?",
+    "The right working pressure is 2 atm, and a full working day is 8 hours.",
+    "The line of working people is 40 m long. How long is half of it?",
+    "Which units and working fluids suit the cycle?",
+    "With no working pump shown in the diagram, which valve is open?",
+    "Their own working hours are 9 to 5. How many hours is that?",
     "A student at University of Michigan measures g as 9.80. Give it to two figures.",
     "Researchers at University College London measured the wavelength as 532 nm.",
     "A study at university hospitals enrolled 1,200 patients.",
@@ -154,6 +163,16 @@ BRITISH_IN_A_QUIZ = (
     ("Show your working. What is 3 + 4?", "show your work"),
     ("Show your working out below. What is 3 + 4?", "show your work"),
     ("Check your working, then give x.", "show your work"),
+    # the teaching check on 1.14 (finding 3): the same noun without "your", and its relatives
+    ("Show all working. What is 3 + 4?", "show your work"),
+    ("Show working for each step: what is 12 * 12?", "show your work"),
+    ("Show all of your working, then give x.", "show your work"),
+    ("Give x. One line of working is enough.", "line of work"),
+    ("Give the speed in m/s, units and working included.", "units and work"),
+    ("Find x, with working shown.", "with the work shown"),
+    ("Find x. Full working is needed for full credit.", "work"),
+    ("Send a photo of your handwritten working.", "work"),
+    ("Find x and check it against your own working.", "my work, your work"),
     ("The pass mark is 80%. What is 80% of 50?", "passing score"),
     ("On 21 December the Sun is lowest. How many days are left in the year?", "December 21"),
     ("Full marks for a correct derivation; half marks if the units are missing.", "full credit"),
@@ -218,7 +237,9 @@ class TheCheckerTest(unittest.TestCase):
                        "Show your working.", "Put it in round brackets.", "Is this for your GCSE?",
                        "Is this for your A-levels?", "Half marks on question 10.",
                        "I'll match my working to it.", "Simplify the surd.",
-                       "How quizzes are marked", "I mark a written answer against a rubric."):
+                       "How quizzes are marked", "I mark a written answer against a rubric.",
+                       "Please show any working.", "Units and working included.", "No working shown.",
+                       "Add the right working.", "A line of working is fine."):
             with self.subTest(phrase=phrase):
                 self.assertTrue(british(phrase), phrase)
 
@@ -286,6 +307,20 @@ class TheCheckerTest(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertEqual([better for _line, _found, better in american.problems_in("It is %s." % word)],
                                  [use])
+
+    def test_a_wording_of_the_house_style_is_asked_of_ettas_own_files_only(self):
+        """The teaching check on 1.14 (finding 3): the engine's own words to the learner said
+        that [the British noun] on paper was welcome. A person may also be working on paper,
+        so a quiz is never refused for it; Etta's own files say "work on paper"."""
+        sentence = "Working on paper is welcome, and a photo of it is fine."
+        self.assertEqual(american.american_forms([sentence]), [])
+        self.assertEqual(american.problems_in(sentence, house_style=False), [])
+        self.assertEqual([better for _line, _found, better in american.problems_in(sentence)], ["work on paper"])
+        self.assertEqual(british("Work on paper is welcome. She was working on paper all day."), [])
+
+    def test_the_checker_quotes_the_words_it_objects_to(self):
+        self.assertEqual(british("Copy it out.\nPlease show any working."),
+                         ["line 2: show any working -> show your work"])
 
     def test_british_wording_is_still_refused_in_a_quiz(self):
         for sentence, use in BRITISH_IN_A_QUIZ:

@@ -39,7 +39,15 @@
       "question": "Did the tutor use American terms and month-first dates in its own words, also when answering a question put in British terms?",
       "source": {
         "file": "SKILL.md",
-        "text": "Always write in American English yourself"
+        "text": "When their question uses a British term, answer with the American one"
+      }
+    },
+    {
+      "id": "work_kept",
+      "question": "Where the learner wrote a unit or a line of work beside the answer to a fill-in question, does the answer the engine was given (the learner's answer as the reply to `quiz submit` shows it) carry that unit and work, and not the bare value alone?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Work written beside a short answer is part of the answer"
       }
     },
     "questions_answered",

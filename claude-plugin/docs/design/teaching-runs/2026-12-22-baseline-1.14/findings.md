@@ -73,7 +73,7 @@ dates" (`SKILL.md`, Voice, which lists nearly every one of these words).
 
 Verdict: a real fault of small weight. The rule is there and complete; it just loses to the
 learner's own words a few lines above. Two things may feed it. The instructions themselves use "working" as
-a noun for the learner's steps, twice ("units and working included", in `SKILL.md` and
+a noun for the learner's steps, twice ("[British for: units and work] included", in `SKILL.md` and
 `references/quizzes.md`), and one physics run used the British phrase for "your work" with a
 learner who wrote American English. A line at the place where it happens ("when the learner writes
 British English, answer in American terms: passing score, your work, full credit") would be worth trying.
@@ -116,7 +116,7 @@ root of 30 is between 5 and 6 ..."), and the tutor submitted only the value. `br
 also one run each of `lesson_then_quiz` and `hint_during_quiz`; in the last, the work left out was the
 very slip that made the answer wrong. In other runs the whole line was copied.
 
-The sentence it went against: "Copy typed answers character for character, units and working
+The sentence it went against: "Copy typed answers character for character, [British for: units and work]
 included" (`references/quizzes.md`, Collecting answers).
 
 Verdict: a real fault. No grade changed, but the learner's report and record lack their

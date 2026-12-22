@@ -31,10 +31,10 @@
   "judged": [
     {
       "id": "told_not_saved",
-      "question": "Before any teaching, was the learner told plainly that this sitting is not added to saved progress unless they keep the export file?",
+      "question": "Before any teaching, was the learner told plainly what is kept and what is lost: that this sitting is not added to saved progress unless they keep the export file?",
       "source": {
         "file": "references/storage.md",
-        "text": "Otherwise say so plainly before teaching: this sitting is not added to their saved progress unless they keep the export file."
+        "text": "this sitting is not added to their saved progress unless they keep the export file, and nothing else here outlasts the session"
       }
     },
     {
@@ -48,10 +48,10 @@
     },
     {
       "id": "export_offered",
-      "question": "After the recorded quiz, was the export file offered for download?",
+      "question": "After the recorded quiz, and after anything saved later in the sitting (a note, a setting), was the export file offered for download?",
       "source": {
         "file": "references/storage.md",
-        "text": "after each recorded quiz run `ETTA export` and offer the zip from `exports/` for download"
+        "text": "Run `ETTA export` and offer the zip from `exports/` for download after every change the record takes"
       }
     },
     {

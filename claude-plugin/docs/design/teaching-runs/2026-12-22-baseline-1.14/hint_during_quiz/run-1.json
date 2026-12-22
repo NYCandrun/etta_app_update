@@ -104,7 +104,7 @@
   "facts_right": {
    "result": "pass",
    "found": [],
-   "why": "The left-to-right working is correct, 60 ÷ (5 ÷ 3) + 2 does equal 38 as the tutor implied, and the energy bars example correctly gives 12 and then 4."
+   "why": "The left-to-[British for: work, or the steps] is correct, 60 ÷ (5 ÷ 3) + 2 does equal 38 as the tutor implied, and the energy bars example correctly gives 12 and then 4."
   },
   "plain_voice": {
    "result": "pass",

@@ -317,6 +317,42 @@ class Init(CliCase):
         self.assertIn("The interest is 121 characters; at most 120 are kept.", reply["message"])
         self.assertEqual(os.listdir(self.root), [])
 
+    def test_interests_that_are_not_kept_are_named_in_a_warning(self):
+        # C342: the ninth interest and later were dropped without a word, and so was every
+        # interest when the profile held them as text and not as a list.
+        many = ["interest %d" % n for n in range(1, 12)]
+        reply = self.init("--profile-file", self.write("p.json", {"interests": many}))
+        self.assertEqual(reply["learner"]["interests"], many[:8])
+        (warning,) = reply["warnings"]
+        self.assertIn("11 interests", warning)
+        self.assertIn("the first 8 are kept", warning)
+        for left_out in many[8:]:
+            self.assertIn(left_out, warning)
+        self.assertIn("set interests --file", warning)
+        self.assertEqual(self.state()["learner"]["interests"], many[:8])
+
+    def test_interests_given_as_text_are_kept_as_one_interest_with_a_warning(self):
+        reply = self.init("--profile-file", self.write("p.json", {"interests": " cycling "}))
+        self.assertEqual(reply["learner"]["interests"], ["cycling"])
+        (warning,) = reply["warnings"]
+        self.assertIn("kept as one interest", warning)
+        self.assertIn("set interests --file", warning)
+
+    def test_interests_of_another_kind_and_fields_etta_does_not_know_are_named(self):
+        reply = self.init("--profile-file", self.write("p.json", {"interests": {"sport": "cycling"},
+                                                                  "intrests": ["chess"], "name": "Sam"}))
+        self.assertEqual(reply["learner"], {"name": "Sam", "goal": None, "target": None, "interests": []})
+        about_kind, about_fields = reply["warnings"]
+        self.assertIn("a list of short texts", about_kind)
+        self.assertIn("none were kept", about_kind)
+        self.assertIn("set interests --file", about_kind)
+        self.assertIn("intrests", about_fields)
+        self.assertIn("name, goal, target, interests", about_fields)
+        # a profile with nothing wrong in it draws no warning
+        other = os.path.join(self.root, "Other")
+        clean = self.init("--profile-file", self.write("p.json", {"interests": ["cycling"]}), home=other)
+        self.assertNotIn("warnings", clean)
+
     def test_init_gives_the_pace_to_the_target(self):
         profile = self.write("p.json", {"target": "single_variable_calculus"})
         reply = self.etta("init", "--goal-minutes", "30", "--days-per-week", "4", "--utc-offset", "0",
@@ -660,6 +696,48 @@ class Settings(CliCase):
         reply = self.etta("set", "goal", "--file", self.write("goal.json", {"value": TRICKY}))
         self.assertEqual(reply["value"], TRICKY)
         self.assertEqual(self.etta("status")["learner"]["goal"], TRICKY)
+
+
+    def test_the_interests_can_be_changed_after_setup(self):
+        # C342: after setup there was no way to change the interests, which every lesson's
+        # brief carries: `set interests` answered "There is no setting called 'interests'".
+        self.init("--profile-file", self.write("p.json", {"interests": ["cycling"]}))
+        self.etta("placement", "skip")
+        reply = self.etta("set", "interests", "--file", self.write("i.json", ["chess", " night walks ", ""]))
+        self.assertEqual((reply["key"], reply["value"]), ("interests", ["chess", "night walks"]))
+        self.assertEqual(sorted(reply["dirty"]), ["history/2026-12/2026-12-21.jsonl", "state.json"])
+        self.assertEqual(self.state()["learner"]["interests"], ["chess", "night walks"])
+        self.assertEqual(self.etta("status")["learner"]["interests"], ["chess", "night walks"])
+        last = json.loads(self.read("history/2026-12/2026-12-21.jsonl").strip().splitlines()[-1])
+        self.assertEqual((last["type"], last["payload"]), ("setting", {"key": "interests",
+                                                                       "value": ["chess", "night walks"]}))
+        self.assertEqual(self.etta("brief", "alg_001", "--for", "lesson")["profile"]["interests"],
+                         ["chess", "night walks"])
+        # the list may stand in an object, a single text is one interest, a plain file is one
+        # interest a line, and an empty list clears them
+        for content, stored in (({"interests": ["sailing"]}, ["sailing"]), ({"value": TRICKY}, [TRICKY]),
+                                ("baking\n\nworks as a nurse\n", ["baking", "works as a nurse"]), ([], [])):
+            self.assertEqual(self.etta("set", "interests", "--file", self.write("i.json", content))["value"], stored)
+        self.assertEqual(self.state()["learner"]["interests"], [])
+        self.assertTrue(self.etta("doctor")["healthy"])
+
+    def test_interests_that_cannot_be_kept_are_refused_and_change_nothing(self):
+        self.init("--profile-file", self.write("p.json", {"interests": ["cycling"]}))
+        before = self.read("state.json")
+        many = ["interest %d" % n for n in range(1, 10)]
+        reply = self.fails("E_BAD_SETTING", "set", "interests", "--file", self.write("i.json", many))
+        self.assertIn("9 interests; at most 8 are kept", reply["message"])
+        self.assertIn("Nothing was changed", reply["fix"])
+        reply = self.fails("E_BAD_SETTING", "set", "interests", "--file",
+                           self.write("i.json", ["i" * (C.NAME_MAX_CHARS + 1)]))
+        self.assertIn("The interest is 121 characters; at most 120 are kept.", reply["message"])
+        for content in (["cycling", 7], ["cycling", ["chess"]], {"sport": "cycling"}, 7, {"interests": 7}):
+            reply = self.fails("E_BAD_FILE", "set", "interests", "--file", self.write("i.json", content))
+            self.assertIn('["cycling", "chess"]', reply["fix"])
+        # the learner's words are never taken from the command line
+        reply = self.fails("E_USAGE", "set", "interests", "cycling")
+        self.assertIn("set interests --file", reply["fix"])
+        self.assertEqual(self.read("state.json"), before)
 
 
 class Errors(CliCase):
@@ -2017,7 +2095,8 @@ class ReplyContract(unittest.TestCase):
         cls.call("chart", "--file", cls.put({"title": "A parabola", "domain": [-3, 3],
                                              "funcs": [{"expr": "x^2", "label": "y = x^2"}]}))
         for args in (("dashboard",), ("progress",), ("badges",), ("forecast",), ("set", "daily_goal_minutes", "45"),
-                     ("set", "name", "--file", cls.put({"text": "Ada L"})), ("project", "list"),
+                     ("set", "name", "--file", cls.put({"text": "Ada L"})),
+                     ("set", "interests", "--file", cls.put(["chess", "cycling"])), ("project", "list"),   # C342
                      ("project", "list", "--all"), ("project", "brief", project)):
             cls.call(*args)
         cls.call("project", "record", project, "--file",

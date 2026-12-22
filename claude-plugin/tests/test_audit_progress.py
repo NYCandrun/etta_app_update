@@ -528,12 +528,12 @@ class Instructions(unittest.TestCase):
     def setUpClass(cls):
         cls.skill = read_text(_paths.SKILL_DIR, "SKILL.md")
         cls.engine = read_text(_paths.SKILL_DIR, "references", "engine.md")
-        cls.quizzes = read_text(_paths.SKILL_DIR, "references", "quizzes.md")
+        cls.quizzes = read_text(_paths.SKILL_DIR, "references", "quiz-kinds.md")    # the sheets moved there (C102)
         cls.review_command = read_text(_paths.PLUGIN_DIR, "commands", "review.md")
         cls.spec = read_text(_paths.DESIGN_DIR, "SPEC-2.md")
 
     def test_a_milestone_slip_can_cost_a_completion_and_the_documents_say_so(self):
-        for name, text in (("engine.md", self.engine), ("quizzes.md", self.quizzes), ("SPEC-2.md", self.spec)):
+        for name, text in (("engine.md", self.engine), ("quiz-kinds.md", self.quizzes), ("SPEC-2.md", self.spec)):
             self.assertIn("no longer complete", text, name)
         self.assertIn("comes back the next day", self.engine)
         self.assertNotIn("not a test they can fail: a slip just brings that concept back sooner.", self.quizzes)
@@ -559,11 +559,17 @@ class Instructions(unittest.TestCase):
         self.assertIn("`quiz_style`", step[0])
 
     def test_the_answer_checker_is_used_only_where_there_is_one(self):
+        # C391: the rule has one home, amending.md, and the skill's row points there; judging
+        # a quiz the first time has the same rule in judging.md.
         line = [each for each in self.skill.splitlines() if '"That answer was right" after a quiz' in each]
         self.assertEqual(len(line), 1)
-        self.assertIn("when there is one", line[0])
-        self.assertIn("by a different method", line[0])
-        self.assertIn("by a different method", self.quizzes)
+        self.assertIn("`references/amending.md`", line[0])
+        amending = read_text(_paths.SKILL_DIR, "references", "amending.md")
+        rule = [each for each in amending.splitlines() if "`answer-checker` agent" in each]
+        self.assertEqual(len(rule), 1)
+        self.assertIn("when there is one", rule[0])
+        self.assertIn("by a different method", rule[0])
+        self.assertIn("by a different method", read_text(_paths.SKILL_DIR, "references", "judging.md"))
 
     def test_the_dashboard_comes_before_the_closing_save_on_a_linked_record(self):
         line = [each for each in self.skill.splitlines() if "run `ETTA dashboard` once" in each]

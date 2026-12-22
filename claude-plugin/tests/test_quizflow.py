@@ -296,7 +296,8 @@ class HowToAnswer(QuizCase):
         self.assertEqual(with_free,
                          "Answer all of them in one reply, numbered to match the questions: the letter for a "
                          "multiple-choice question, a number for a fill-in, your work for a written answer. "
-                         "Working on paper is welcome, and a photo of it is fine. You may leave a question "
+                         # The teaching check on 1.14 (finding 3): "working" as a noun is British.
+                         "Work on paper is welcome, and a photo of it is fine. You may leave a question "
                          "blank, but a blank counts as wrong.")
         self.assertNotEqual(with_free, quizflow.how_to_answer({"multiple_choice", "fill_in_blank"}))
         self.assertEqual(self.new()["say"], with_free)

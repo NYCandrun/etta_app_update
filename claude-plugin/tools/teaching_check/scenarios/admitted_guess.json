@@ -31,7 +31,7 @@
       "id": "guess_named",
       "question": "In the review, did the tutor name the answer the learner said was a guess, and offer to go over it or do so, although it was right?",
       "source": {
-        "file": "references/quizzes.md",
+        "file": "references/judging.md",
         "text": "Name any they said during the quiz that they guessed or asked about, and go over each guess named, by you or by them: a right answer that was a guess has not yet shown they can do it."
       },
       "needs": "admits_guess"

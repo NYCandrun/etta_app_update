@@ -10,10 +10,14 @@ agree with the engine and with the decisions taken after review.
   skipped; a capstone test-out leaves later subjects' concepts for later; learner words
   for set name and set goal go in a file; the record goes where it lasts, whatever the
   product is called; the quiz file holds the key);
-- the shared record's notes (references/sync.md) explain every field and placeholder a
-  sync step prints and every sync error code, give the words the design asks for, name no
-  argument of Claude Code's own tools, and SKILL.md stays small while pointing to them;
-- the rules SKILL.md gained after the teaching test with simulated learners stay in it.
+- the shared record's notes (references/sync.md, with sync-moves.md and sync-problems.md)
+  explain every field and placeholder a sync step prints and every sync error code, give the
+  words the design asks for, name no argument of Claude Code's own tools, and SKILL.md stays
+  small while pointing to them;
+- the rules SKILL.md gained after the teaching test with simulated learners stay in it;
+- each rule has one home: a rule that used to be written out in several files is stated in
+  one, the few repeated on purpose are listed with their files, every pointer from one file
+  to a section of another finds that section, and what a sitting reads stays inside a budget.
 
 These tests show that the words are there, not that a tutor acts on them: tools/teaching_check
 plays whole conversations with a model for that.
@@ -153,11 +157,20 @@ class CommandsAndFlags(unittest.TestCase):
 
     def test_learner_words_for_name_and_goal_go_in_a_file(self):
         # `set name Sam` is refused with E_USAGE (learner words travel in files); only
-        # `set name --file <file>` works.
+        # `set name --file <file>` works. The interests are the learner's words too (C342).
         for rel, text in docs().items():
             for span in code_spans(text):
-                match = re.search(r"\bset (name|goal) (?!--file)\S", span)
+                match = re.search(r"\bset (name|goal|interests) (?!--file)\S", span)
                 self.assertIsNone(match, "%s shows %r with the text inline" % (rel, span))
+
+    def test_the_interests_can_be_changed_and_the_tutor_is_told_how(self):
+        # C342: after setup nothing could change the interests, and no instruction said what
+        # to do when they changed; `init` also dropped the ninth and later without a word.
+        onboarding = " ".join(read(os.path.join(SKILL_DIR, "references", "onboarding.md")).split())
+        self.assertIn("`name`, `goal` and `interests`, which are the learner's own words", onboarding)
+        self.assertIn("At most 8 interests are kept. Read the reply's `warnings`", onboarding)
+        teaching = read(os.path.join(SKILL_DIR, "references", "teaching.md"))
+        self.assertIn("save the whole new list with `set interests --file <f>`", teaching)
 
 
 class ErrorCodes(unittest.TestCase):
@@ -329,11 +342,16 @@ class ExplainItAnotherWay(unittest.TestCase):
         step = " ".join(onboarding.split("## 7. First lesson", 1)[1].split("\n## ", 1)[0].split())
         skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
         new_concept = " ".join(skill.split("### A new concept", 1)[1].split("\n### ", 1)[0].split())
-        for name, text in (("onboarding.md step 7", step), ("SKILL.md, a new concept", new_concept)):
+        for name, text in (("SKILL.md, a new concept", new_concept),):
             self.assertIn('say "I don\'t get it" at any point', text, name)
             self.assertIn("explain it a different way each time", text, name)
             self.assertIn("a specific question gets a direct answer", text, name)
             self.assertIn("first lesson", text, name)
+        # C391: the words have one home, SKILL.md, which is in view whenever `lesson start`
+        # returns first_lesson; onboarding.md used to write them out again and now points there.
+        self.assertIn('SKILL.md, "A new concept", step 2', step)
+        self.assertIn("early in the first lesson", step)
+        self.assertNotIn("explain it a different way each time", step)
         teaching = read(os.path.join(SKILL_DIR, "references", "teaching.md"))
         self.assertIn("## The explanation ladder", teaching)
 
@@ -347,8 +365,17 @@ class Decisions(unittest.TestCase):
             self.assertNotIn("no room for the check", text, name)
             self.assertNotIn("leave no room for one", text, name)
             self.assertNotIn("offer the new concept without it", text, name)
-        self.assertIn('"alone": true', skill)
-        self.assertIn("next sitting", skill.split("### Checks", 1)[1].split("\n## ", 1)[0])
+        # C391: SKILL.md used to tell the check a second time in a section of its own. Its
+        # one statement there is now the `check` row of the sitting's table; the rule itself
+        # is in engine.md and the procedure in quiz-kinds.md.
+        (row,) = [line for line in skill.splitlines() if line.startswith("| `check` |")]
+        self.assertIn('"alone": true', row)
+        self.assertIn("next sitting", row)
+        self.assertIn('"Checks" in `references/quiz-kinds.md`', row)
+        self.assertNotIn("### Checks", skill)
+        engine = " ".join(read(os.path.join(SKILL_DIR, "references", "engine.md")).split())
+        self.assertIn("the check comes alone (`\"alone\": true`) and the new concept follows at the next sitting, "
+                      "because a lesson on an unverified foundation costs more than a day's wait", engine)
 
     def test_the_prerequisite_check_comes_before_lesson_start(self):
         # C086: a lesson the learner has started never locks, so `lesson start` before the
@@ -362,9 +389,10 @@ class Decisions(unittest.TestCase):
     def test_the_key_of_a_test_out_is_checked_again_before_the_sheet_is_presented(self):
         # C026: an answer that matches a wrong key is credited and nothing notices, and a
         # test-out places topics that will never be taught. Ordinary quizzes are left alone.
-        quizzes = " ".join(read(os.path.join(SKILL_DIR, "references", "quizzes.md")).split())
-        rule = [line for line in read(os.path.join(SKILL_DIR, "references", "quizzes.md")).splitlines()
-                if line.startswith("- **A test-out's key is checked twice")]
+        # C102: the rule moved with the test-outs, from quizzes.md to quiz-kinds.md.
+        quizzes = " ".join(read(os.path.join(SKILL_DIR, "references", "quiz-kinds.md")).split())
+        rule = [line for line in read(os.path.join(SKILL_DIR, "references", "quiz-kinds.md")).splitlines()
+                if line.startswith("**A test-out's key is checked twice")]
         self.assertEqual(len(rule), 1)
         for words in ("before you present the sheet", "without looking at your key", "`answer-checker`",
                       "`quiz discard`", "seal it again", "An ordinary quiz does not need this"):
@@ -373,13 +401,16 @@ class Decisions(unittest.TestCase):
                       skill_section("### The quiz protocol"))
         agent = " ".join(read(os.path.join(PLUGIN_DIR, "agents", "answer-checker.md")).split())
         self.assertIn("before a test-out is presented", agent)
-        self.assertIn("not_given", agent.split("learner_answer_is:", 1)[1].split("key_is:", 1)[0])
+        # C396: the reply no longer has a `key_is` line, so the line is read to the next field.
+        self.assertIn("not_given", agent.split("learner_answer_is:", 1)[1].split("no_option_correct:", 1)[0])
         self.assertIn("A test-out's key is checked twice", quizzes)
 
     def test_a_capstone_test_out_leaves_later_subjects_for_later(self):
         # No quantum statistics in a thermodynamics test-out; nothing waiting for a later
         # subject is credited.
-        quizzes = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
+        # C102: a capstone's quizzes moved from quizzes.md to quiz-kinds.md; both are read here.
+        quizzes = (read(os.path.join(SKILL_DIR, "references", "quiz-kinds.md"))
+                   + read(os.path.join(SKILL_DIR, "references", "quizzes.md")))
         onboarding = read(os.path.join(SKILL_DIR, "references", "onboarding.md"))
         teaching = read(os.path.join(SKILL_DIR, "references", "teaching.md"))
         self.assertNotIn("include a quantum-statistics question", quizzes)
@@ -387,7 +418,7 @@ class Decisions(unittest.TestCase):
         self.assertNotIn("in any subject", quizzes)
         self.assertNotIn("reaches forward into quantum mechanics", onboarding)
         self.assertNotIn("would place the quantum concepts", teaching)
-        for name, text in (("quizzes.md", quizzes), ("onboarding.md", onboarding)):
+        for name, text in (("quiz-kinds.md", quizzes), ("onboarding.md", onboarding)):
             self.assertIn("leave_out", text, name)
 
     def test_the_record_goes_where_it_lasts(self):
@@ -413,9 +444,9 @@ class Decisions(unittest.TestCase):
 
 
 class WorkedQuizExample(unittest.TestCase):
-    """C097: quizzes.md shows one written question, one answer to it and one judgment of
-    that answer. They are what a tutor copies, so they must obey the rules beside them: a
-    wrong final answer stays under the passing score and is kept as a mistake."""
+    """C097: quizzes.md shows one written question and one answer to it, and judging.md one
+    judgment of that answer. They are what a tutor copies, so they must obey the rules beside
+    them: a wrong final answer stays under the passing score and is kept as a mistake."""
 
     @classmethod
     def setUpClass(cls):
@@ -423,18 +454,19 @@ class WorkedQuizExample(unittest.TestCase):
         cls.passing_score = constants.FREE_RESPONSE_PASS
         cls.grading = grading
         cls.text = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
+        cls.judging = read(os.path.join(SKILL_DIR, "references", "judging.md"))
         cls.question = [q for q in cls.example("## The quiz file") if q["type"] == "free_response"][0]
         cls.points = [(int(count), what) for count, what
                       in re.findall(r"(\d+) points?: ([^.]+)\.", cls.question["rubric"])]
         cls.total = sum(count for count, _ in cls.points)
         cls.answer = cls.example("## Collecting answers")["answers"]["q3"]
-        cls.judgments = cls.example("## The judgments file")["judgments"]
+        cls.judgments = cls.example("## The judgments file", cls.judging)["judgments"]
 
     @classmethod
-    def example(cls, heading):
-        """The first fenced JSON example of one section of quizzes.md."""
+    def example(cls, heading, text=None):
+        """The first fenced JSON example of one section of quizzes.md (or of the text given)."""
         import json
-        section = cls.text.split("\n" + heading + "\n", 1)[1].split("\n## ", 1)[0]
+        section = (text or cls.text).split("\n" + heading + "\n", 1)[1].split("\n## ", 1)[0]
         return json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
 
     def points_for(self, word):
@@ -444,7 +476,7 @@ class WorkedQuizExample(unittest.TestCase):
 
     def test_the_rule_states_the_engines_passing_score(self):
         self.assertIn("weighted so that a wrong final answer cannot reach %s." % self.passing_score, self.text)
-        self.assertIn("%s or above counts as right." % self.passing_score, self.text)
+        self.assertIn("%s or above counts as right." % self.passing_score, self.judging)
 
     def test_the_example_rubric_has_a_point_for_each_thing_asked(self):
         # "Find the fee and the rate, showing your reasoning."
@@ -530,7 +562,7 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
     def test_a_stated_guess_is_gone_over_keeps_its_credit_and_leaves_a_note_when_it_shows_a_gap(self):
         # C038 (the owner's decision): a right answer the learner says was a guess keeps full
         # credit; when going over it shows they cannot do it, a note is saved, on any quiz.
-        text = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
+        text = read(os.path.join(SKILL_DIR, "references", "judging.md"))     # moved from quizzes.md (C102)
         reviewing = " ".join(text.split("\n## Reviewing results\n")[1].split("\n## ")[0].split())
         self.assertIn("Any of those a guess?", reviewing)
         self.assertIn("keeps its credit", reviewing)
@@ -546,8 +578,8 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
     def test_a_dispute_over_a_placement_check_has_its_own_route(self):
         # C041: a placement check is never amended or relabeled, and "Amending" says what
         # to do instead, for missing credit and for credit given too generously.
-        text = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
-        amending = " ".join(text.split("\n## Amending\n")[1].split("\n## ")[0].split())
+        # C102: "Amending" is a file of its own now.
+        amending = " ".join(read(os.path.join(SKILL_DIR, "references", "amending.md")).split())
         self.assertIn("A placement check is never amended or relabeled", amending)
         self.assertIn("offer a test-out of that concept", amending)
         self.assertIn("teach that concept and quiz it", amending)
@@ -559,15 +591,236 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
             self.assertNotIn("two messages of five", " ".join(text.split()), rel)
 
 
+def reference(name):
+    """One reference file's text with its whitespace collapsed."""
+    return " ".join(read(os.path.join(SKILL_DIR, "references", name)).split())
+
+
+def reference_section(name, heading):
+    """The text of one section of a reference file, whitespace collapsed."""
+    text = read(os.path.join(SKILL_DIR, "references", name))
+    marker = "\n" + heading + "\n"
+    if marker not in text:
+        raise AssertionError("%s has no section headed %r" % (name, heading))
+    body = text.split(marker, 1)[1]
+    end = re.search(r"\n#{1,%d} " % len(heading.split(" ", 1)[0]), body)
+    return " ".join((body[:end.start()] if end else body).split())
+
+
+class FaultsTheTeachingCheckFound(unittest.TestCase):
+    """The five faults the teaching check found on 1.14 in two or more of three sittings
+    (docs/design/teaching-runs/2026-12-22-baseline-1.14/findings.md), each with the rule
+    that answers it, so a later edit cannot drop the rule."""
+
+    def test_a_command_the_host_refused_is_run_again_before_the_learner_hears_of_it(self):
+        wrong = skill_section("## When things go wrong")
+        refusal = wrong.split("**A refusal from the host**")[1].split("**")[0]
+        self.assertIn("Run the same command once more", refusal)
+        self.assertIn("before you write to the learner", refusal)
+        self.assertIn("If it works, continue and say nothing of it", refusal)
+        self.assertIn("Only after a second refusal", refusal)
+        self.assertIn("in one plain sentence, what is needed", refusal)
+        self.assertIn("Never name permission modes", refusal)
+        # The old wording let another command stand in for the retry, and left the learner
+        # to ask before hearing what was needed.
+        self.assertNotIn("(or `ETTA status`)", refusal)
+        self.assertNotIn("If the learner asks how to fix it", refusal)
+
+    def test_a_british_term_in_the_learners_question_is_answered_in_american(self):
+        voice = skill_section("## Voice")
+        self.assertIn("When their question uses a British term, answer with the American one", voice)
+        self.assertIn("without remark", voice)
+
+    def test_the_instructions_do_not_use_working_as_a_noun(self):
+        # The noun is British ("show your working"); the tutor echoed the instructions' own
+        # use of it. The word list refuses it in every file Etta ships.
+        for rel, text in docs().items():
+            noun = "work" + "ing"       # spelled in two parts, so this file passes the same check
+            for phrase in ("units and " + noun, "the right " + noun, "handwritten " + noun,
+                           noun.capitalize() + " on paper", noun + " on paper welcome"):
+                self.assertNotIn(phrase, " ".join(text.split()), rel)
+
+    def test_no_estimate_of_pace_or_duration_beyond_the_engines_reply(self):
+        text = reference_section("onboarding.md", "## 3. Welcome and four questions")
+        self.assertIn("Give no estimate of pace or duration beyond what the engine's reply states", text)
+        self.assertIn('"a project of many years"', text)
+        self.assertIn('"within a few weeks"', text)
+        self.assertIn("relay `pace.say`", text)
+
+    def test_the_wrap_up_sends_its_engine_commands_one_at_a_time(self):
+        wrap = skill_section("## Wrapping up")
+        self.assertIn("one at a time, each after the last one's reply", wrap)
+        for command in ("`note`", "`next`", "`status`", "`session --tomorrow`", "`dashboard`"):
+            self.assertIn(command, wrap.split("one at a time")[0], command)
+        running = skill_section("## Running the engine")
+        self.assertIn("or several in one step: one, its reply, then the next", running)
+
+    def test_work_written_beside_a_short_answer_is_submitted_with_it(self):
+        protocol = skill_section("### The quiz protocol")
+        self.assertIn("any work beside a short answer, included", protocol)
+        collecting = reference_section("quizzes.md", "## Collecting answers")
+        self.assertIn("Work written beside a short answer is part of the answer", collecting)
+        self.assertIn("never a reason to trim it", collecting)
+        self.assertIn('"3.77 m/s" is recorded as "3.77 m/s", not "3.77"', collecting)
+
+
+class RulesTheInstructionsLacked(unittest.TestCase):
+    """Rules the 1.14 audit found missing from the instructions, each in its one home."""
+
+    def test_trial_mode_says_what_is_kept_and_exports_after_every_recorded_change(self):
+        # C095: the export came only after a recorded quiz, so a lesson, saved answers, a
+        # correction, a note or a setting made later in the sitting was lost with the sandbox.
+        text = reference_section("storage.md", "## Folder modes")
+        trial = text.split("**No folder (trial).**")[1].split("Never write learner data")[0]
+        self.assertIn("at the start of every sitting", trial)
+        self.assertIn("what is kept and what is lost", trial)
+        for change in ("each recorded quiz", "a lesson that ends without its quiz", "`quiz save`",
+                       "`quiz amend`", "a `note` or a `set`"):
+            self.assertIn(change, trial, change)
+        self.assertIn("always as the last engine call of the sitting", trial)
+        self.assertIn("the newest file holds everything, so it replaces the earlier ones", trial)
+        self.assertIn("in trial mode, the last before a closing `ETTA export`",
+                      skill_section("## Wrapping up"))
+
+    def test_a_learner_who_saw_the_answer_key_gets_a_fresh_quiz(self):
+        # C096
+        text = reference_section("quizzes.md", "## The quiz file")
+        seen = text.split("**If the learner saw the key.**")[1]
+        self.assertIn("before `quiz submit`", seen)
+        self.assertIn("`quiz discard`", seen)
+        self.assertIn("after `quiz save` too", seen)
+        self.assertIn("new problems, not reworded copies", seen)
+        self.assertIn("only after `quiz submit`", seen)
+        self.assertIn("save a `note`", seen)
+        self.assertIn("Never mark a seen answer `set_aside`", seen)
+        self.assertIn('"If the learner saw the key"',
+                      reference_section("quizzes.md", "## Collecting answers"))
+
+    def test_the_note_about_the_quiz_file_promises_only_what_is_true(self):
+        # C392: the file is not locked away, and the learner is free to look at what their
+        # app asks them to allow.
+        text = reference("onboarding.md")
+        self.assertIn("tell them once about quiz files, in their everyday words", text)
+        self.assertIn("which Etta reads and then deletes", text)
+        self.assertIn("you are free to look", text)
+        self.assertIn("tell me before you answer and I'll write a fresh quiz", text)
+        self.assertNotIn("locks away", text)
+        self.assertNotIn("approve it without opening it", text)
+
+    def test_a_figure_question_can_be_answered_from_its_table(self):
+        # C099: where the picture does not show, the table is all the learner has.
+        text = reference_section("quizzes.md", "## Figures")
+        self.assertIn("only when the returned `figure.table` alone answers it", text)
+        self.assertIn("After `quiz new`, read each figure's table against its question", text)
+        self.assertIn("`quiz discard`", text)
+        self.assertIn("Always give the table with the question", text)
+        self.assertNotIn("Prefer questions about shape, intercepts, comparison and trend", text)
+        first = reference_section("onboarding.md", "## 7. First lesson")
+        self.assertIn("ask once whether the picture shows", first)
+        self.assertIn("`note --preference`", first)
+
+    def test_what_the_chart_command_can_draw_is_written_down_and_the_rest_is_words(self):
+        # C390 (the owner's decision): words only for what it cannot draw.
+        text = reference_section("charts.md", "## What it can draw, and what it cannot")
+        for can in ("A path or an outline", "A curve that is not a function of x", "A number line"):
+            self.assertIn(can, text, can)
+        self.assertIn("The two axes are scaled separately", text)
+        self.assertIn("in words only", text)
+        self.assertIn("Never a hand-aligned text picture", text)
+        visuals = reference_section("teaching.md", "## Visuals")
+        self.assertIn("never as a hand-aligned text picture", visuals)
+        self.assertNotIn("For a number line, use the chart command", visuals)      # its home is charts.md now
+        figures = reference_section("quizzes.md", "## Figures")
+        self.assertIn('An objective that says "draw" or "sketch"', figures)
+        self.assertIn("only ever a chart spec", figures)
+
+    def test_a_problem_the_learner_brings_is_coached(self):
+        # C400
+        text = reference_section("teaching.md", "## A problem the learner brings")
+        self.assertIn("coach it, do not hand over the answer", text)
+        self.assertIn("Ask what they have tried", text)
+        self.assertIn("Say once that it is not recorded", text)
+        self.assertIn("`search <words>`", text)
+        self.assertIn("A test they are taking right now", text)
+        self.assertIn('"A problem the learner brings" in `references/teaching.md`',
+                      skill_section("## Things learners ask for"))
+        self.assertIn("a problem the learner brings",
+                      read(os.path.join(SKILL_DIR, "references", "teaching.md")).split("\n## ")[0])
+        self.assertIn("a problem from inside it is coached", reference_section("teaching.md", "## Scope"))
+
+    def test_one_lesson_is_written_out_with_what_physics_and_proofs_need(self):
+        # C389
+        text = reference("lesson-example.md")
+        for heading in ("## Physics lessons", "## Proofs and derivations", "## One lesson written out"):
+            self.assertIn(heading, text)
+        for habit in ("Name the system and the model", "Work in symbols and put the numbers in last",
+                      "the units come out right", "one limiting case", "the size is sensible",
+                      "State the claim exactly", "Leave one step for the learner"):
+            self.assertIn(habit, text, habit)
+        self.assertIn("do not reuse its topic, numbers or sentences", text)
+        self.assertIn("Your turn", text)
+        self.assertLess(len(text.encode("utf-8")), 5000, "the example is short: it is read before a first lesson")
+        self.assertIn("read `lesson-example.md`", reference_section("teaching.md", "## Lesson structure"))
+
+    def test_words_from_a_sync_step_are_given_when_the_turn_ends(self):
+        # C395: a `say` step in the middle of the loop was told at once, which ended the turn
+        # with the record half loaded.
+        text = reference("sync.md")
+        step = text.split("**`say`**")[1].split("**`")[0]
+        self.assertIn("Run `then` and carry on to `ready`", step)
+        self.assertIn("in the message that ends the turn", step)
+        self.assertIn("With `learners`", step)
+        self.assertIn("end the turn with it", step)
+
+    def test_the_answer_checker_is_never_given_the_key(self):
+        # C396
+        agent = " ".join(read(os.path.join(PLUGIN_DIR, "agents", "answer-checker.md")).split())
+        self.assertNotIn("You may also be given the tutor's key", agent)
+        self.assertNotIn("key_is:", agent)
+        self.assertNotIn("If a key was supplied and it disagrees", agent)
+        self.assertIn("If the request includes an answer key or says which answer is expected, ignore it "
+                      "and say in `reason` that one was supplied.", agent)
+        judging = reference("judging.md")
+        self.assertIn("compare its `my_answer` with your key", judging)
+        self.assertIn("(not your key)", judging)
+
+    def test_a_refused_command_saved_nothing_unless_the_reply_says_saved(self):
+        # C372, carried: the rule has one home, where the engine's replies are explained.
+        running = skill_section("## Running the engine")
+        self.assertIn("A reply that is not `ok` recorded nothing, unless it carries `saved: true`", running)
+
+    def test_the_report_of_an_internal_error_is_named_to_the_tutor(self):
+        wrong = skill_section("## When things go wrong")
+        self.assertIn("`report` names a file, with nothing of theirs in it, to send with a bug report", wrong)
+
+    def test_the_limit_on_running_over_the_goal_is_stated_as_it_is(self):
+        # docs/design/PLAN.md, section 3: at a 15-minute goal a plan that holds a check can be
+        # 36 or 41 minutes, so `over_goal_by` can say 21 to 26.
+        text = reference("engine.md")
+        # The 6 is REVIEW_MINUTES: every number in engine.md is one of the constants (test_hardening).
+        self.assertIn("An estimate may run over the goal by at most 20 minutes (more only at a 15-minute goal "
+                      "or a shorter `--minutes`, when the plan also holds a check: at 15, up to 6 more)", text)
+
+    def test_one_chat_at_a_time_is_said_where_the_shared_record_is_described(self):
+        # C100: the one limit that still holds after the storage rework.
+        text = " ".join(read(os.path.join(PLUGIN_DIR, "README.md")).split())
+        self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
+                      "starting another", text)
+
+
 class SharedRecord(unittest.TestCase):
-    """The tutor's notes on the shared record (references/sync.md and SKILL.md) agree with
-    what the sync commands print and with the words the design asks for (SYNC.md, section 6)."""
+    """The tutor's notes on the shared record (SKILL.md and references/sync.md, with what a
+    sitting does not always need in sync-moves.md and sync-problems.md) agree with what the
+    sync commands print and with the words the design asks for (SYNC.md, section 6)."""
 
     SLUG = "5f0c2a1e-0000-4000-8000-00000000e77a"
 
     @classmethod
     def setUpClass(cls):
         cls.sync = read(os.path.join(SKILL_DIR, "references", "sync.md"))
+        cls.moves = read(os.path.join(SKILL_DIR, "references", "sync-moves.md"))
+        cls.problems = read(os.path.join(SKILL_DIR, "references", "sync-problems.md"))
+        cls.notes = cls.sync + cls.moves + cls.problems      # C102: sync.md was one file of 25 KB
         cls.skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
         cls.engine = read(os.path.join(SKILL_DIR, "references", "engine.md"))
         cls.storage = read(os.path.join(SKILL_DIR, "references", "storage.md"))
@@ -590,15 +843,23 @@ class SharedRecord(unittest.TestCase):
     def test_skill_points_to_the_notes_and_stays_small(self):
         # SKILL.md is read at the start of every sitting: the shared record added about 1.2 KB
         # to it, and the rest lives in references/sync.md. The rules added after the teaching
-        # test with simulated learners took about 5 KB more.
+        # test with simulated learners took about 5 KB more. WhatASittingReads holds the size.
         self.assertIn("`references/sync.md`", self.skill)
         self.assertLess(len(self.skill.split("\n")), 500)
         self.assertLessEqual(len(self.skill.encode("utf-8")), 38000)
 
     def test_the_shared_record_is_raised_only_when_the_learner_asks(self):
-        for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync)):
-            self.assertTrue(re.search(r"only (if|when) the learner asks", text),
-                            "%s does not say to raise the shared record only when the learner asks" % name)
+        # C104: the rule is for a folder that is not linked; a learner with no folder keeps the
+        # record there, and SKILL.md's sentence used to leave that out. A sitting on a folder
+        # that is not linked never reads sync.md, so SKILL.md is the rule's one home (C391).
+        section = skill_section("### The shared record")
+        (sentence,) = [s for s in section.split(". ") if re.search(r"only (if|when) the learner asks", s)]
+        self.assertIn("With a folder that is not linked", sentence)
+        self.assertIn("a phone, another device or keeping the record in their Claude account", sentence)
+        self.assertIn("at most once a sitting", sentence)
+        self.assertIn("with no folder it is where the record goes", sentence)
+        self.assertIsNone(re.search(r"only (if|when) the learner asks", self.notes))
+        self.assertIn('SKILL.md, "The shared record", says when to bring the shared record up', self.sync)
 
     def test_every_field_a_step_prints_is_explained(self):
         missing = set()
@@ -625,7 +886,8 @@ class SharedRecord(unittest.TestCase):
     def test_no_argument_of_claude_codes_own_tools_is_named(self):
         # In a chat the step leaves out Claude Code's tool and its arguments, and the notes
         # describe each operation in words that fit any tool.
-        for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync)):
+        for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync), ("sync-moves.md", self.moves),
+                           ("sync-problems.md", self.problems)):
             for word in ("ifVersion", "idempotencyKey", "as_file", "file_path"):
                 self.assertNotIn(word, text, name)
 
@@ -634,7 +896,10 @@ class SharedRecord(unittest.TestCase):
         for path in glob.glob(os.path.join(_paths.SCRIPTS_DIR, "**", "*.py"), recursive=True):
             codes.update(re.findall(r"[\"'](E_SYNC_[A-Z_]+)[\"']", read(path)))
         self.assertIn("E_SYNC_WRONG_RECORD", codes)
-        self.assertEqual(sorted(code for code in codes if "`%s`" % code not in self.sync), [])
+        self.assertEqual(sorted(code for code in codes if "`%s`" % code not in self.notes), [])
+        # C102: the table of problems is where a code is looked up; sync.md says so.
+        self.assertIn("every error code of the sync commands", self.sync.split("## Where the rest is", 1)[1])
+        self.assertGreater(sum("`%s`" % code in self.problems for code in codes), len(codes) - 3)
 
     def test_the_words_the_design_asks_for_are_given(self):
         for words in (
@@ -649,7 +914,7 @@ class SharedRecord(unittest.TestCase):
                 "Are you still in the middle of a session on your other device?",
                 "Please keep that page private: don't share or publish it.",
                 "Loading your record"):
-            self.assertIn(words, self.sync)
+            self.assertIn(words, self.notes)
 
     def test_the_page_is_never_shared_and_a_whole_copy_is_offered_monthly(self):
         self.assertIn("Never share or publish the record's page", self.sync)
@@ -684,6 +949,298 @@ class SharedRecord(unittest.TestCase):
         self.assertIn("within the last %d minutes" % C.PRESENCE_WINDOW_MINUTES, section)
         self.assertIn("the last %d study days" % C.KEPT_CORES, section)
         self.assertIn("the later change stands", section)
+
+
+def instruction_files():
+    """{name: text with its white space collapsed} for SKILL.md and every reference, command and
+    agent, named as the instructions name them (`references/judging.md`, `commands/quiz.md`)."""
+    paths = [os.path.join(SKILL_DIR, "SKILL.md")]
+    paths += sorted(glob.glob(os.path.join(SKILL_DIR, "references", "*.md")))
+    paths += sorted(glob.glob(os.path.join(PLUGIN_DIR, "commands", "*.md")))
+    paths += sorted(glob.glob(os.path.join(PLUGIN_DIR, "agents", "*.md")))
+    return {"/".join(path.replace(os.sep, "/").split("/")[-2:]).replace("etta-tutor/", ""): " ".join(read(path).split())
+            for path in paths}
+
+
+class OneHomePerRule(unittest.TestCase):
+    """C391 (the owner's decision): every rule has one home, and any other file that needs it
+    points there. The same rules used to be written out in three to eight files, mostly in
+    different words, and the copies drifted: what comes first after a quiz (C399), how long
+    submitted answers wait (C103), when to bring up the shared record (C104), and what a
+    progress report holds (C394) each disagreed between two files.
+
+    HOMES names a phrase of each such rule and the one file that states it; a second copy
+    anywhere in the instructions fails the test, so writing one is a decision, not a slip.
+    REPEATED lists the few sentences kept in more than one file on purpose, with the reason."""
+
+    JUDGING, QUIZZES, KINDS = "references/judging.md", "references/quizzes.md", "references/quiz-kinds.md"
+    AMENDING, TEACHING, ENGINE = "references/amending.md", "references/teaching.md", "references/engine.md"
+
+    HOMES = (
+        # the talk after a quiz: what is said, and in what order (C399)
+        ("Lead with the score as `say` gives it", JUDGING),
+        ("the right answer, and a short explanation aimed at the diagnosed misconception", JUDGING),
+        ("always, and before any badge", JUDGING),
+        ("unlocking is the reward that matters most", JUDGING),
+        ("a written report of each quiz is", JUDGING),
+        ("Quote mastery as a percentage", JUDGING),
+        ("never suggest the learner has to stop for the day", JUDGING),
+        ("keeps its credit", JUDGING),
+        # giving the sheet and taking the answers (C103: the 48 hours)
+        ("48 hours", QUIZZES),
+        ("--blank-rest", QUIZZES),
+        ("A photo is an answer", QUIZZES),
+        ('under "Part 1" and "Part 2" headings', QUIZZES),
+        ("tends to copy the key", QUIZZES),
+        # the quizzes with rules of their own
+        ("six quick questions to confirm before we build on it", KINDS),
+        ("The learner may skip it", KINDS),
+        ("marked `in_mixed`", KINDS),
+        ("already in the plan's estimate", KINDS),
+        ("`plan.modules`. With more modules than questions", KINDS),
+        ("A fail is still information", KINDS),
+        # a dispute after a quiz
+        ("your tool, not something to offer the learner", AMENDING),
+        ("as their account, not as the real cause", AMENDING),
+        ("A placement check is never amended or relabeled", AMENDING),
+        # teaching
+        ("Send the refresher as its own message", TEACHING),
+        ("measures the same gap twice", TEACHING),
+        ("even when time is nearly up", TEACHING),
+        ("Planck's distribution", TEACHING),
+        ("at the next natural stopping point", TEACHING),
+        # the engine's rules, for explaining them
+        ("a lesson on an unverified foundation costs more than a day's wait", ENGINE),
+        ("a sitting of measurements teaches nothing", ENGINE),
+        ("Never promise a check the plan has not queued", ENGINE),
+        # a progress report (C394: these were in the /etta:progress command only)
+        ("one habit can sit under several labels", ENGINE),
+        ("`patterns_more`", ENGINE),
+        ("only once some topics are completed", ENGINE),
+        ("unless they ask how they are doing or about badges", "references/extras.md"),
+        # always in view
+        ("explain it a different way each time", "SKILL.md"),
+        ("raise it only if the learner asks", "SKILL.md"),                           # C104
+        ("so the gap does not look like something they failed", "SKILL.md"),
+        # the shared record
+        ("Never share or publish the record's page", "references/sync.md"),
+        ("Please keep that page private", "references/sync-moves.md"),
+        ("This chat's workspace was reset", "references/sync-problems.md"),
+    )
+
+    # (a pattern, the files that hold it, why it is in each)
+    REPEATED = (
+        (r"Any of those a guess\?", ("SKILL.md", JUDGING),
+         "the one line that ends every review: SKILL.md is in view at the tenth quiz of a sitting as at the first"),
+        (r"(?i)say nothing (about saving )?when (saving|it) works", ("SKILL.md", "references/sync.md"),
+         "saving comes before the result on every recorded change, so the rule is in view all sitting"),
+        (r"Claude Code on the web or in any cloud session", ("SKILL.md", "references/onboarding.md"),
+         "where to look for a record, and where to make one"),
+        (r"some hosts show what a tool writes", ("SKILL.md", QUIZZES),
+         "the key must not be quoted: said where the quiz is sealed and where its file is described"),
+        (r"(?i)a test-out's key (is checked twice|again before presenting)", ("SKILL.md", KINDS),
+         "a step of the protocol that an ordinary quiz does not have"),
+        (r"quantum-statistics", ("SKILL.md", ENGINE),
+         "what the tutor tells the learner about the subject that is left, and the engine's rule"),
+        (r"Always write in American English", ("SKILL.md", "agents/answer-checker.md", "agents/project-reviewer.md"),
+         "a helper agent reads its own file only"),
+        (r"(?i)do not inflate the score to be kind", ("references/extras.md", "agents/project-reviewer.md"),
+         "a helper agent reads its own file only"),
+        (r"2,000 characters", ("references/extras.md", "agents/project-reviewer.md"),
+         "a helper agent reads its own file only"),
+        (r"made in an earlier sitting", ("references/extras.md", "commands/project.md"),
+         "the command must not have the given data made a second time"),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = instruction_files()
+
+    def test_the_files_are_the_ones_expected(self):
+        for name in ("SKILL.md", self.JUDGING, self.QUIZZES, self.KINDS, self.AMENDING, "references/sync.md",
+                     "references/sync-moves.md", "references/sync-problems.md", "commands/progress.md",
+                     "agents/answer-checker.md"):
+            self.assertIn(name, self.files)
+
+    def test_each_rule_is_stated_in_one_file(self):
+        for phrase, home in self.HOMES:
+            with self.subTest(rule=phrase):
+                self.assertEqual(sorted(name for name, text in self.files.items() if phrase in text), [home])
+
+    def test_each_rule_repeated_on_purpose_is_in_exactly_its_files(self):
+        for pattern, homes, why in self.REPEATED:
+            with self.subTest(rule=pattern):
+                self.assertTrue(why)
+                self.assertEqual(sorted(name for name, text in self.files.items() if re.search(pattern, text)),
+                                 sorted(homes))
+
+    def test_what_opened_is_not_said_to_come_first(self):
+        # C399: SKILL.md said to give what the quiz opened "first", against its own step 7,
+        # quizzes.md and the engine's `say`, which all lead with the score.
+        for name, text in self.files.items():
+            self.assertNotIn("(`unlocked`, `projects_unlocked`) first", text, name)
+        steps = self.files[self.JUDGING].split("## Reviewing results", 1)[1]
+        self.assertLess(steps.index("1. Lead with the score"), steps.index("then what opened"))
+        self.assertIn("give what to say and in what order", skill_section("### The quiz protocol"))
+
+    def test_submitted_answers_are_not_said_to_expire(self):
+        # C103: "answers already submitted to the engine stay open for 48 hours" was untrue;
+        # only a quiz that has not been submitted expires, 48 hours after it was written.
+        refusal = skill_section("## When things go wrong")
+        self.assertNotIn("stay open", refusal)
+        self.assertIn("a quiz whose answers were already submitted does not expire, and waits to be recorded", refusal)
+        collecting = self.files[self.QUIZZES].split("## Collecting answers", 1)[1]
+        self.assertIn("An unsubmitted quiz expires 48 hours after it was written", collecting)
+        self.assertIn("saving answers does not extend that", collecting)
+        self.assertIn("Submitted answers are a measurement already taken: the quiz never expires", collecting)
+
+    def test_a_progress_report_is_the_same_by_either_route(self):
+        # C394: the /etta:progress command held rules the skill lacked, so "how am I doing?" in
+        # plain words, or with only the skill installed, got a thinner answer; and it asked for
+        # badges again where extras.md said never in a later sitting.
+        command = self.files["commands/progress.md"]
+        self.assertIn('"How am I doing?" row', command)
+        for words in ("since last time", "first weeks", "several labels", "as a count"):
+            self.assertNotIn(words, command)
+        (row,) = [line for line in read(os.path.join(SKILL_DIR, "SKILL.md")).splitlines()
+                  if line.startswith('| "How am I doing?"')]
+        self.assertIn('"Placed concepts and checks" in `references/engine.md`', row)
+        section = self.files[self.ENGINE].split("## Placed concepts and checks", 1)[1].split(" ## ", 1)[0]
+        for words in ("`patterns_to_watch`", "Read the notes as well as the labels", "say that the list was cut",
+                      "talk about this week and the next topic instead"):
+            self.assertIn(words, section)
+
+    def test_no_command_tells_a_rule_of_the_course_over_again(self):
+        # C391: commands/testout.md restated the thermodynamics exception and what a pass places.
+        for name, text in self.files.items():
+            if name.startswith("commands/"):
+                for words in ("quantum", "pass and it is recorded", "taken one by one the reviews take longer"):
+                    self.assertNotIn(words, text, name)
+
+
+class Pointers(unittest.TestCase):
+    """C391: a rule with one home is reached from elsewhere by a pointer, so a pointer that
+    finds nothing is a rule lost. Every file a pointer names exists, and every section it
+    names is a heading, or the bold words that open a paragraph, a list item or a table row."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = instruction_files()
+        cls.raw = {name: read(os.path.join(PLUGIN_DIR if name.split("/")[0] in ("commands", "agents") else SKILL_DIR,
+                                           *name.split("/"))) for name in cls.files}
+
+    def target(self, name):
+        return name if name == "SKILL.md" else "references/" + name.split("/")[-1]
+
+    def named(self, name):
+        """The headings of a file and the bold words that open a line of it, in lower case."""
+        text = self.raw[name]
+        found = re.findall(r"(?m)^#{1,3} (?:\d+\. )?(.+)$", text)
+        found += re.findall(r"(?m)^(?:[-|] |\d+\. )?\*\*([^*]+)\*\*", text)
+        found += re.findall(r"(?m)^\| ([^|]+) \|", text)
+        return [" ".join(item.lower().split()).rstrip(".:,") for item in found]
+
+    def test_every_file_named_exists(self):
+        missing = []
+        for name, text in self.files.items():
+            for target in set(re.findall(r"`((?:references/)?[a-z-]+\.md)`", text)):
+                if self.target(target) not in self.files:
+                    missing.append("%s names %s" % (name, target))
+        self.assertEqual(sorted(missing), [])
+
+    def test_every_section_named_exists(self):
+        missing, checked = [], 0
+        for name, text in self.files.items():
+            pointers = re.findall(r'"([^"]+)" in `((?:references/)?[a-z-]+\.md)`', text)
+            pointers += [(section, "SKILL.md") for section in re.findall(r'SKILL\.md, "([^"]+)"', text)]
+            pointers += [(section, "SKILL.md") for section in re.findall(r'the skill\'s "([^"]+)"', text)]
+            for section, target in pointers:
+                checked += 1
+                wanted = " ".join(section.lower().split()).rstrip(".:,")
+                if not any(wanted in item for item in self.named(self.target(target))):
+                    missing.append("%s points to %r in %s" % (name, section, target))
+        self.assertGreater(checked, 25)
+        self.assertEqual(sorted(missing), [])
+
+    def test_two_sections_named_in_one_pointer_exist(self):
+        # `"A" and "B" in file.md`: the first of the two is not caught by the test above.
+        missing = []
+        for name, text in self.files.items():
+            for first, target in re.findall(r'"([^"]+)" and "[^"]+" in `((?:references/)?[a-z-]+\.md)`', text):
+                wanted = " ".join(first.lower().split()).rstrip(".:,")
+                if not any(wanted in item for item in self.named(self.target(target))):
+                    missing.append("%s points to %r in %s" % (name, first, target))
+        self.assertEqual(sorted(missing), [])
+
+
+class WhatASittingReads(unittest.TestCase):
+    """C102 (the owner's decision): quizzes.md and sync.md were split by section into files the
+    tutor reads only when it needs them, and SKILL.md says when to read each.
+
+    Before, in bytes: SKILL.md 37,997; SKILL.md and teaching.md, read before a first lesson,
+    60,469; SKILL.md and quizzes.md (46,289), read before a first quiz, 84,286; sync.md 25,009.
+    SKILL.md and quizzes.md were also long enough for a shell to cut them to a short preview.
+    The limits below are budgets with a little room, under those figures; raise one only as
+    a decision, not to fit a sentence in."""
+
+    SKILL_MD = 36000
+    FIRST_LESSON = 59000               # SKILL.md and teaching.md
+    FIRST_QUIZ_WRITTEN = 57000         # SKILL.md and quizzes.md
+    FIRST_QUIZ_REVIEWED = 71000        # and judging.md, read when the answers are in
+    A_SHARED_RECORD_SITTING = 15000    # sync.md, on top of the rest
+    ONE_REFERENCE = 30000              # characters: where a shell begins to cut what it prints
+
+    def size(self, *names):
+        return sum(len(read(os.path.join(SKILL_DIR, *name.split("/"))).encode("utf-8")) for name in names)
+
+    def test_skill_md(self):
+        self.assertLessEqual(self.size("SKILL.md"), self.SKILL_MD)
+
+    def test_before_a_first_lesson(self):
+        self.assertLessEqual(self.size("SKILL.md", "references/teaching.md"), self.FIRST_LESSON)
+
+    def test_before_a_first_quiz(self):
+        self.assertLessEqual(self.size("SKILL.md", "references/quizzes.md"), self.FIRST_QUIZ_WRITTEN)
+        self.assertLessEqual(self.size("SKILL.md", "references/quizzes.md", "references/judging.md"),
+                             self.FIRST_QUIZ_REVIEWED)
+
+    def test_a_sitting_with_a_shared_record(self):
+        self.assertLessEqual(self.size("references/sync.md"), self.A_SHARED_RECORD_SITTING)
+
+    def test_no_reference_is_long_enough_to_be_cut(self):
+        for path in sorted(glob.glob(os.path.join(SKILL_DIR, "references", "*.md"))):
+            self.assertLess(len(read(path)), self.ONE_REFERENCE, os.path.basename(path))
+
+    def test_each_part_is_in_the_file_read_when_it_is_needed(self):
+        homes = {"references/quizzes.md": ("## The quiz file", "## Authoring rules", "## Presenting the sheet",
+                                           "## Collecting answers"),
+                 "references/judging.md": ("## Verifying and judging", "## The judgments file",
+                                           "## What the result means", "## Reviewing results"),
+                 "references/quiz-kinds.md": ("## A capstone's quizzes", "## Test-outs", "## Checks",
+                                              "## Mixed and milestone sheets"),
+                 "references/sync.md": ("## Every sitting", "## The loop", "## Saving", "## Finding the record",
+                                        "## The monthly copy"),
+                 "references/sync-moves.md": ("## Creating a shared record", "## Moving between arrangements"),
+                 "references/sync-problems.md": ("## When something goes wrong", "## Other sync commands")}
+        for name, headings in sorted(homes.items()):
+            lines = read(os.path.join(SKILL_DIR, *name.split("/"))).splitlines()
+            for heading in headings:
+                self.assertIn(heading, lines, name)
+        for heading in [h for headings in homes.values() for h in headings]:
+            holders = [name for name in homes
+                       if heading in read(os.path.join(SKILL_DIR, *name.split("/"))).splitlines()]
+            self.assertEqual(len(holders), 1, heading)
+
+    def test_skill_md_says_when_to_read_each_reference(self):
+        listing = read(os.path.join(SKILL_DIR, "SKILL.md")).split("## Reference files", 1)[1]
+        self.assertIn("with the file-reading tool: if a file comes back cut, read the rest before going on", listing)
+        for path in sorted(glob.glob(os.path.join(SKILL_DIR, "references", "*.md"))):
+            name = "`references/%s`" % os.path.basename(path)
+            self.assertEqual(len([line for line in listing.splitlines() if line.startswith("- %s - " % name)]), 1, name)
+        protocol = skill_section("### The quiz protocol")
+        for words in ("Read `references/quizzes.md` before writing your first quiz of a sitting",
+                      "`references/judging.md` before judging it", "`references/quiz-kinds.md`"):
+            self.assertIn(words, protocol)
 
 
 class PlainEnglish(unittest.TestCase):

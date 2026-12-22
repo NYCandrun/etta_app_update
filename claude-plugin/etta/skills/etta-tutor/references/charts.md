@@ -12,6 +12,19 @@ ETTA chart --file <spec.json> --name <short-name>
 
 The engine draws a self-contained SVG into the learner's folder and returns `path` (`charts/<short-name>.svg`), a small `table` of sample values, and `warnings` when something was dropped, defaulted or simplified, or when the picture does not show what the spec asks for. Read the warnings: you never see the picture, and a dropped function or an empty plot means it is not what you meant. Tell the learner where the file is, or, if the host can display files, send `charts/<short-name>.svg` from their folder as it is (never read it back or copy it), and include the table in your message, since images do not display everywhere. The same name overwrites, so give each chart its own `--name`. Without one, the title names the file, or `chart-<8 hex>.svg` when there is no usable title. `E_BAD_CHART` (with a fix) only when nothing can be drawn.
 
+## What it can draw, and what it cannot
+
+The command draws functions of `x` and sets of points, joined or not, on two axes. That covers more than graphs of functions:
+
+- **A path or an outline:** a `line` series is joined in the order its points are given, so a series that returns to its first point draws a closed shape (`[[0, 0], [4, 0], [4, 3], [0, 0]]` is a triangle), and one that does not draws a trajectory.
+- **A curve that is not a function of x** (a circle, a parametric or polar curve, a level curve, a path in phase space): work out a few dozen points yourself and give them as a `line` series.
+- **A diagram of measured or tabulated values** (pressure against volume, an H-R diagram, a Hubble diagram): `scatter` or `line` data.
+- **A number line:** a `scatter` chart with one labeled series for each point at y = 0 (`{"label": "-1/2", "points": [[-0.5, 0]]}`); say each position in words as well ("-1/2 is halfway between -1 and 0").
+
+The two axes are scaled separately, so lengths and angles in a drawn shape are not true: a circle comes out as an oval and a right angle may not look like one. Say so when you show an outline, and never ask the learner to judge an angle or a length by eye.
+
+It draws no arrows, no label on a point or a line (a series has its name in the legend, no more), no angle marks and nothing in three dimensions. So a force diagram, a field of arrows, a slope field, a circuit, a ray diagram, a tree diagram and a labeled triangle or angle are given **in words only**: a short list of the parts (each force with its direction and what exerts it; each ray, where it starts and where it goes; each side and angle with its label), which the learner draws on paper and describes or photographs back. Never a hand-aligned text picture, and never a drawing file you write yourself: one character or line out of place shows the wrong figure, and nothing checks it. How such a figure is quizzed: "Figures" in `quizzes.md`.
+
 ## Two forms
 
 **Function plot** (has `funcs`): the shape or transformation of one or more functions of `x`.

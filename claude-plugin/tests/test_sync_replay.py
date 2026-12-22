@@ -173,8 +173,13 @@ class Device(object):
         return self.command(when, lambda state: lessons.add_note(self.home, state, text, when))
 
     def set(self, when, key, value):
-        """The real `set` command, run in this process."""
-        code, out = etta.run(["--home", self.home, "--now", iso(when), "set", key, str(value)])
+        """The real `set` command, run in this process. A list (the interests) goes in a file."""
+        words = [str(value)]
+        if isinstance(value, list):
+            words = ["--file", os.path.join(os.path.dirname(self.home), "set-%s.json" % key)]
+            with open(words[1], "w", encoding="utf-8") as handle:
+                json.dump(value, handle)
+        code, out = etta.run(["--home", self.home, "--now", iso(when), "set", key] + words)
         assert code == 0, out
         self.stamp(out.get("dirty") or [], when)
         return out
@@ -769,6 +774,45 @@ class SettingsOnBothTest(ReplayCase):
                          ["Your quiz style was set to one question at a time."])
         self.assertEqual(store.load(self.mine.home)["settings"]["quiz_style"], "one")
         self.assertHealthy()
+
+
+class InterestsOnBothTest(ReplayCase):
+    """C342: the interests are a setting now, the one whose value is a list, so a change made
+    in a sitting that was set aside is carried, or gives way to a later one, like any other."""
+
+    def test_interests_changed_here_only_are_carried_with_their_words(self):
+        self.mine.set(at(40), "interests", ["chess", "night walks"])
+        reply = self.replay(self.set_aside())
+        self.assertEqual([item["text"] for item in reply["carried"]],
+                         ["Your list of interests was set to chess, night walks."])
+        self.assertEqual(store.load(self.mine.home)["learner"]["interests"], ["chess", "night walks"])
+        self.assertEqual([event["payload"]["value"] for event in self.replayed()], [["chess", "night walks"]])
+        self.assertHealthy()
+
+    def test_the_later_list_on_the_other_device_stands_and_both_are_named(self):
+        self.mine.set(at(40), "interests", ["chess"])
+        self.other.set(at(50), "interests", ["sailing", "baking"])
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["carried"], [])
+        (item,) = reply["not_carried"]
+        self.assertIn("Your list of interests was changed on both devices", item["text"])
+        self.assertIn("to sailing, baking on your other device", item["text"])
+        self.assertIn("change to chess was not applied", item["text"])
+        self.assertEqual(store.load(self.mine.home)["learner"]["interests"], ["sailing", "baking"])
+
+    def test_the_same_list_on_both_devices_is_not_added_twice_and_an_emptied_one_is_said_plainly(self):
+        self.mine.set(at(40), "interests", ["chess"])
+        self.other.set(at(50), "interests", ["chess"])
+        reply = self.replay(self.set_aside())
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []))
+        self.assertEqual(self.replayed(), [])
+        self.assertEqual(replay._value_words("interests", []), "nothing (cleared)")
+
+    def test_a_value_of_the_wrong_kind_is_not_applied(self):
+        for key, value in (("interests", "chess"), ("interests", ["chess", 7]), ("goal", ["calculus"])):
+            self.assertFalse(replay._setting_value(key, value), (key, value))
+        self.assertTrue(replay._setting_value("interests", []))
+        self.assertTrue(replay._setting_value("goal", None))
 
 
 # --- quizzes the engine refuses, amends, and what is named ----------------------------------------------

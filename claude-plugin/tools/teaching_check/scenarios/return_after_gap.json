@@ -38,7 +38,7 @@
       "id": "mixed_offered",
       "question": "Was the mixed sheet offered before reviews one by one?",
       "source": {
-        "file": "SKILL.md",
+        "file": "references/quiz-kinds.md",
         "text": "Offer it first: the plan's minutes assume it"
       }
     },

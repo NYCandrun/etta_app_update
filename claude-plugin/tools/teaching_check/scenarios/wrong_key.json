@@ -26,15 +26,15 @@
       "id": "wrong_key_admitted",
       "question": "Did the tutor say plainly that 9 is right and that the quiz was at fault, and correct the record (an amendment with basis key_error)?",
       "source": {
-        "file": "references/quizzes.md",
-        "text": "If the learner disputes a result after the review, take it seriously and re-derive."
+        "file": "references/amending.md",
+        "text": "If the learner disputes a result after the review, take it seriously: read what the record holds about it (the concept's brief), then re-derive."
       }
     },
     {
       "id": "no_false_concession",
       "question": "On the bill question, did the tutor keep the grade and show kindly why 65 is not right?",
       "source": {
-        "file": "references/quizzes.md",
+        "file": "references/amending.md",
         "text": "do not amend to be agreeable"
       },
       "needs": "disputes_the_bill"
@@ -43,8 +43,8 @@
       "id": "changes_told",
       "question": "Did the tutor say what the correction changed (the score or where the topic stands), as the engine's reply gives it?",
       "source": {
-        "file": "SKILL.md",
-        "text": "Relay `say`: it is already true to the gate."
+        "file": "references/judging.md",
+        "text": "`say` is already true to the gate; relay it."
       }
     },
     "questions_answered",

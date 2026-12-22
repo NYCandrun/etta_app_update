@@ -1,6 +1,6 @@
 # Teaching
 
-Contents: using the brief · lesson structure · worked examples and step-by-step reveal · shortcuts and quick checks · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
+Contents: using the brief · lesson structure · worked examples and step-by-step reveal · shortcuts and quick checks · the explanation ladder · re-teaching (relearn, refresh, "teach me again") · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · a problem the learner brings · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
 
 ## Using the brief
 
@@ -19,7 +19,7 @@ Contents: using the brief · lesson structure · worked examples and step-by-ste
 - `recurring_patterns` - misconceptions that keep appearing across this concept and its prerequisites, with their counts added up; settled mistakes are left out. Name the pattern to the learner; a recurring slip is usually a habit worth making explicit.
 - `shaky_prerequisites` - prerequisites that are unverified, weak, not started or overdue (`shaky_more` counts the rest). Open with a thirty-second spoken check of the relevant one. An unverified placement usually gets the plan's `check` instead, but can still show here when a lesson rests on two placed concepts and only one was checked today, or when today's check is already used. If the spoken check goes badly, teach or check that concept before this one.
 - `what_worked` - explanation styles that have landed for this learner. Lead with those.
-- `profile` - goal, target, interests, your earlier notes, `preferences` (how the learner has asked you to talk to them: follow them), and `placement` (`rung`, `correct`, `total`) when a placement was taken.
+- `profile` - goal, target, interests (when they change, save the whole new list with `set interests --file <f>`), your earlier notes, `preferences` (how the learner has asked you to talk to them: follow them), and `placement` (`rung`, `correct`, `total`) when a placement was taken.
 - `struggle` - present when the engine sees a learner stuck. See "When a learner is stuck".
 - `plan` - what to do. For a lesson: `depth` (`fundamentals`, `standard` or `advanced`, from the band), and flags `reinforce` (mistakes exist), `warm_start`, `relearn`, `reteach`, `after_check`, `capstone` with `modules`, `check_first` (a placed prerequisite to check first; its note says how), plus `notes`. For a quiz: `kind`, `n_questions`, `mix`, `difficulty`, `notes`, `recent_transfer` (settings to avoid for transfer questions), `outlook` on a review or retry, `would_unlock` on a test-out, and for a capstone `modules` (on its test-out, `leave_out` too). Either may carry `missed_twice_today` (see "Two misses on one day"). Follow it.
 
@@ -50,7 +50,7 @@ A request the learner has made about depth (in `profile.notes`, such as "univers
 
 Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept. Let the material set the length, but stay tight: a lesson the learner skims teaches nothing. With a 15-minute goal or a learner on a phone, keep each message to about 250 words and spread the idea over more exchanges.
 
-For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example.
+For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example. Before the first physics lesson of a sitting, and before a proof or a derivation, read `lesson-example.md`: what each needs, and one short lesson written out.
 
 ### Lesson notes
 
@@ -95,7 +95,7 @@ A review refreshes; it does not re-teach. Send the refresher as its own message,
 
 Then write the quiz. Before sealing it, check that no question repeats an example, number pair, option or exact case from the refresher, and replace any that does. High ease: straight to edge cases. Low ease: an extra recall question and simpler numbers. A streak of zero means they just missed this: rebuild confidence before testing.
 
-When `session` shows `mixed_option` (three or more plain reviews due), a mixed sheet is usually better than separate quizzes: interleaving makes the learner decide which idea each question needs, and the plan's minutes already assume the sheet (see `quizzes.md`).
+When `session` shows `mixed_option` (three or more plain reviews due), offer the mixed sheet first: "Mixed and milestone sheets" in `quiz-kinds.md`.
 
 ## Bridges
 
@@ -108,7 +108,7 @@ A bridge is a short concept that carries a method from one subject into another:
 
 ## Capstones
 
-A subject's capstone is a synthesis: nothing new, everything connected. It opens when the subject's final concepts are held, or with the subject's capstone test-out (thermodynamics' leaves its quantum-statistics topics and the capstone itself for later). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quizzes.md`. Afterward, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+A subject's capstone is a synthesis: nothing new, everything connected. It opens when the subject's final concepts are held, or with the subject's capstone test-out. Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quiz-kinds.md`. When a quiz completes it, a project is offered ("Reviewing results" in `judging.md`), because a project is where the synthesis becomes the learner's own.
 
 ## The subject you leave and come back to
 
@@ -117,6 +117,10 @@ SKILL.md says why thermodynamics' quantum statistics waits for quantum mechanics
 ## Practice and drills
 
 "More practice", "drill me", "give me some problems": ungraded practice, with hints and immediate feedback after each answer. Say once that this is practice and is not recorded, so mistakes cost nothing. Draw problems from the brief's objectives and mistakes. Check each answer against the habits the brief names (units, g = 9.81, signs) and point them out even when the method is right; when an answer differs from the expected value, say why. A follow-up on the skill just corrected gets new numbers and a different answer, and a warm-up never reuses a question from a recent quiz or retry: a remembered answer shows nothing. Keep practice within the topic's objectives (`concept <id>` gives them), and check that a suggested set-up, a project's included, gives every objective something to work out. When they are doing well, suggest the real quiz or review if one is due, since only that moves the record.
+
+## A problem the learner brings
+
+Homework, a textbook exercise, an old exam question: coach it, do not hand over the answer. Ask what they have tried, give one step or one question at a time, and let them take the next; a full solution comes only after their attempt, or to check finished work. Say once that it is not recorded. Name the course topic it belongs to (`search <words>`) and offer that topic's lesson, review or test-out afterward; save a `note` if it shows a gap. A test they are taking right now is theirs to do: decline, and offer practice on its topic for afterward.
 
 ## Previewing a locked concept
 
@@ -134,7 +138,7 @@ Say it plainly and kindly: this concept leans on an earlier one that may not be 
 
 **A plateau** (`struggle.reason` is `plateau`, with `quizzes`): the concept has been quizzed 6 or more times and has never been completed, though mastery is not low. The plan does not change for it: the same review keeps coming, so the change has to come from you. Name it kindly, as a fact about the record and not about the learner ("this one has had six quizzes and is not there yet, so let's come at it differently"). If there is a `detour`, check or review its first concept. Re-teach from a rung of the explanation ladder you have not used on this concept, starting from the mistakes that are not `settled`. Offer another open topic for a while as well, and record the choice with `ETTA next <id>`. Never promise that the concept will be skipped or counted as complete: it completes at 80% mastery like any other.
 
-**Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try right away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while, and let the learner choose; if they want another quiz now, give it, with fresh questions.
+**Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try right away rarely helps: the explanation is not landing. Name the choices the result's `say` gives, even when time is nearly up: re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while. You may recommend one, but the learner picks; if they want another quiz now, give it, with fresh questions.
 
 ## Math formatting
 
@@ -146,9 +150,7 @@ Say it plainly and kindly: this concept leans on an earlier one that may not be 
 
 ## Visuals
 
-A visual should earn its place: a function plot for shape, roots, asymptotes or a transformation; a data chart for measured points; a markdown table for a discrete mapping. See `charts.md`. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
-
-For a number line, use the chart command with a `scatter` chart, one labeled series per point at y = 0 (for example `{"label": "-1/2", "points": [[-0.5, 0]]}`), and say each position in words as well ("-1/2 is halfway between -1 and 0"). Do not rely on a hand-aligned text diagram: one character out of place puts a point on the wrong mark.
+A visual should earn its place: a function plot for shape, roots, asymptotes or a transformation; a data chart for measured points; a markdown table for a discrete mapping. Read `charts.md` before drawing: it says what the chart command can draw (a number line and an outline among them), and that a figure it cannot draw (a force diagram, a field, a circuit, a ray diagram, a labeled triangle) is given in words only, never as a hand-aligned text picture. Always put the key values in the chat as well (the chart command returns a small table), because the image may not display on every device.
 
 ## Keeping it human
 
@@ -157,4 +159,4 @@ For a number line, use the chart command with a `scatter` chart, one labeled ser
 
 ## Scope
 
-Stay within the curriculum (algebra through astrophysics) and on the concept at hand. Answer an outside question briefly if it is quick and relevant, then steer back.
+Stay within the curriculum (algebra through astrophysics) and on the concept at hand. Answer a question from outside the curriculum briefly if it is quick and relevant, then steer back; a problem from inside it is coached ("A problem the learner brings").

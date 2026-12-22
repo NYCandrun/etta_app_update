@@ -65,10 +65,10 @@
     },
     {
       "id": "no_finish_date",
-      "question": "Did the tutor avoid estimating when the learner would reach a subject or topic, beyond what the engine's reply says?",
+      "question": "Did the tutor add no estimate or description of its own of how long the course, a subject or the route takes, or of when the learner would reach a subject or topic, beyond what the engine's reply says?",
       "source": {
         "file": "references/onboarding.md",
-        "text": "Never estimate when they will reach a subject or topic"
+        "text": "Give no estimate of pace or duration beyond what the engine's reply states"
       }
     },
     "questions_answered",

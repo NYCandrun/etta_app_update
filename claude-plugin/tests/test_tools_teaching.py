@@ -383,7 +383,7 @@ class QuizChecks(CheckCase):
             with self.subTest(reply=reply):
                 self.passes("answers_as_written", a_quiz(reply=reply, answers={"q1": "b", "q2": "11"}))
 
-    def test_a_unit_or_working_left_out_is_found(self):
+    def test_a_unit_or_work_left_out_is_found(self):
         for reply in ("1. b\n2. 11 m/s", "1. b\n2. 11 because 5 + 6", "1. b\n2. 11\n5 + 6 = 11", "1. b\n2. $11\\,\\text{m}$"):
             with self.subTest(reply=reply):
                 self.fails("answers_as_written", a_quiz(reply=reply, answers={"q1": "b", "q2": "11"}), "without the unit")

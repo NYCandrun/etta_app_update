@@ -39,7 +39,7 @@ Before `project record`, give every pattern a concept id; for one the reviewer n
 
 ## Badges
 
-`ETTA badges` lists every badge: earned ones with their date, locked ones with what earns them (`earned`, `total`). Quiz, lesson, project and import results list `badges` newly earned. Name a new badge once, briefly, when the result that earned it comes in, and not again in a later sitting; it is seasoning, not the meal. Name a next badge only from its `progress` in `ETTA badges`, and not at all to a learner whose preferences ask to leave badges out.
+`ETTA badges` lists every badge: earned ones with their date, locked ones with what earns them (`earned`, `total`). Quiz, lesson, project and import results list `badges` newly earned. Name a new badge once, briefly, when the result that earned it comes in, and not again in a later sitting unless they ask how they are doing or about badges; it is seasoning, not the meal. Name a next badge only from its `progress` in `ETTA badges`, and not at all to a learner whose preferences ask to leave badges out.
 
 ## Scheduled reviews
 

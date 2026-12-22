@@ -390,7 +390,7 @@ SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_ses
                  "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "math style",
                  "route": "route through the course", "tz": "time zone",
                  "utc_offset_minutes": "time zone offset", "name": "name", "goal": "goal",
-                 "target": "target subject"}
+                 "target": "target subject", "interests": "list of interests"}
 VALUE_WORDS = {("quiz_style", "sheet"): "all questions at once", ("quiz_style", "one"): "one question at a time",
                ("math_style", "latex"): "typeset math", ("math_style", "plain"): "plain-text math",
                ("route", "full"): "the whole course in order", ("route", "direct"): "straight toward the target"}
@@ -1576,7 +1576,7 @@ class _Replay(object):
         """Apply the setting, unless the other device changed the same setting later (by original
         time): then the later change stands, and this one is named as not applied."""
         key, value = step.get("key"), step.get("value")
-        if key not in SETTING_KEYS + LEARNER_KEYS or not _setting_value(value):
+        if key not in SETTING_KEYS + LEARNER_KEYS or not _setting_value(key, value):
             raise _NotCarried("this version of Etta does not know that setting")
         label, shown = SETTING_WORDS[key], _value_words(key, value)
         other = step.get("other")
@@ -2371,16 +2371,21 @@ def _engine_reason(exc):
     return message[:1].lower() + message[1:] if message else "Etta could not add it"
 
 
-def _setting_value(value):
-    """Whether a value is of a kind `set` stores: nothing, text or a whole number (true and
-    false are not numbers here)."""
+def _setting_value(key, value):
+    """Whether a value is of a kind `set` stores for that setting: a list of texts for the
+    interests, and for any other nothing, text or a whole number (true and false are not
+    numbers here)."""
+    if key == "interests":
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
     return value is None or isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
 
 
 def _value_words(key, value):
     """A setting's value in words for the learner."""
-    if value is None:
+    if value is None or value == []:
         return "nothing (cleared)"
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value)
     if (key, value) in VALUE_WORDS:
         return VALUE_WORDS[(key, value)]
     if key == "daily_goal_minutes":
