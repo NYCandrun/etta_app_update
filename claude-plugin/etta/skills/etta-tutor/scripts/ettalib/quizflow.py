@@ -276,6 +276,9 @@ INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yours
                 "Diagnose the misconception behind every wrong answer. Then call quiz record.")
 RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns the judging "
                "lists again; then call quiz record.")
+# What `quiz record` adds to its reply when the result is saved and the copy in progress stayed.
+LEFTOVER_WARNING = ("The quiz is recorded, but its copy in progress was not removed (%s). Nothing needs "
+                    "recording again: when the folder allows it, clear the copy with quiz discard.")
 # What `quiz status` says in its place for a copy left over from a quiz that is already recorded.
 LEFTOVER_HINT = ("This quiz is already in the learner's record: what is left here is a stray copy of it. "
                  "Do not judge it again. Run quiz discard to clear the copy (the recorded result and its "
@@ -1247,8 +1250,14 @@ def record(home, state, cur, judgments, felt, now):
             _part(quiz, cid)["before"] = store.row(state, cid)
         was = _snapshot(state, cur, quiz, today, touched)
         out = _grade_and_save(home, state, cur, quiz, was, "quiz_record", now, touched)
-    # Last, and only once the result is safely saved.
-    out["removed"] = _unique(out.get("removed", []) + store.clear_pending(home))
+    # Last, and only once the result is safely saved. A folder that will not let the copy in
+    # progress be deleted does not undo the save: the reply is still the recorded result, with
+    # a warning, and `quiz status` names what stayed as a copy of a quiz already recorded.
+    out["removed"] = _unique(out.get("removed", []))
+    try:
+        out["removed"] = _unique(out["removed"] + store.clear_pending(home))
+    except EttaError as exc:
+        out["warnings"] = list(out.get("warnings") or []) + [LEFTOVER_WARNING % exc.message]
     return out
 
 

@@ -617,3 +617,104 @@ class RecordedToday(HomeCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- an error that comes later than the save says the work was saved (C404) --------------------
+
+class AnErrorAfterTheSave(unittest.TestCase):
+    """A quiz whose answers are in, driven through etta.run in this process so that a fault can
+    be placed after the save. The record is right in every case; what is checked is what the
+    reply tells the tutor about it."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-audit-saved-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = os.path.join(self.tmp, "Etta")
+        previous = os.environ.get("ETTA_NOW")
+        self.addCleanup(HomeCase._restore_now, previous)
+        self.quiz = standard_quiz()
+        self.run_ok("init", minute=0)
+        self.run_ok("placement", "skip", minute=1)
+        self.quiz_id = self.run_ok("quiz", "new", FIRST, "--kind", "standard", "--file", self.put(self.quiz),
+                                   minute=2)["quiz_id"]
+        self.run_ok("quiz", "submit", "--file", self.put(answers_for(self.quiz)), minute=8)
+        self.judgments = self.put(judgments_for(self.quiz))
+
+    def put(self, value):
+        path = os.path.join(self.tmp, "input-%d.json" % len(os.listdir(self.tmp)))
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(value, handle)
+        return path
+
+    def command(self, *args, minute=10):
+        return etta.run(["--home", self.home, "--now", "2026-12-21T15:%02d:00Z" % minute] + list(args))
+
+    def run_ok(self, *args, minute=10):
+        code, out = self.command(*args, minute=minute)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def assert_recorded(self):
+        state = store.load(self.home)
+        self.assertEqual(state["concepts"][FIRST]["last_quiz"], self.quiz_id)
+        return state
+
+    def test_a_bug_after_the_save_says_the_work_is_saved_and_how_to_read_it_back(self):
+        with mock.patch.object(quizflow, "_reply", side_effect=RuntimeError("no reply")):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        state = self.assert_recorded()
+        self.assertIs(out["saved"], True)
+        self.assertEqual(out["saved_seq"], state["seq"])
+        self.assertEqual(list(out), ["ok", "code", "message", "where", "fix", "saved", "saved_seq"])
+        self.assertIn("was saved", out["fix"])
+        self.assertIn("status", out["fix"])
+        self.assertIn("quiz review", out["fix"])
+        self.assertIn("do not invent", out["fix"])
+        self.assertNotIn("without recording", out["fix"])
+
+    def test_a_bug_before_any_save_carries_no_such_word(self):
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=RuntimeError("too early")):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertNotIn("saved", out)
+        self.assertNotIn("saved_seq", out)
+        self.assertIn("Run doctor", out["fix"])
+        self.assertNotIn("last_quiz", store.load(self.home)["concepts"].get(FIRST, {}))
+
+    def test_a_refusal_after_the_save_says_so_and_keeps_its_own_advice(self):
+        refusal = EttaError("E_WRITE_FAILED", "Could not write the page.", "Send the same command again.")
+        with mock.patch.object(quizflow, "_reply", side_effect=refusal):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertEqual(out["fix"], "Send the same command again.", "a refusal's own advice is left alone")
+        self.assertIs(out["saved"], True)
+        self.assertEqual(out["saved_seq"], self.assert_recorded()["seq"])
+
+    def test_a_refusal_before_any_save_carries_no_such_word(self):
+        code, out = self.command("quiz", "record", "--file", self.put({"q1": {"verdict": "nonsense"}}))
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("saved", out)
+
+    def test_a_copy_in_progress_that_cannot_be_deleted_does_not_fail_the_recording(self):
+        cannot = EttaError("E_WRITE_FAILED", "Could not delete pending/quiz.json in the learner's folder: denied",
+                           "Check the folder.")
+        with mock.patch.object(store, "clear_pending", side_effect=cannot):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["ok"], out["quiz_id"]), (0, True, self.quiz_id), out)
+        self.assert_recorded()
+        self.assertNotIn("pending/quiz.json", out["removed"])
+        (warning,) = [text for text in out["warnings"] if "pending/quiz.json" in text]
+        self.assertIn("is recorded", warning)
+        self.assertIn("quiz discard", warning)
+        # The copy that stayed is named as a leftover, and can be cleared once the folder allows it.
+        status = self.run_ok("quiz", "status", minute=11)
+        self.assertIs(status["already_recorded"], True)
+        self.assertEqual(self.run_ok("quiz", "discard", minute=12)["removed"], ["pending/quiz.json"])
+
+    def test_the_tutor_is_told_what_saved_means_after_an_internal_error(self):
+        with open(os.path.join(_paths.SKILL_DIR, "SKILL.md"), encoding="utf-8") as handle:
+            (row,) = [line for line in handle if line.startswith("| `E_INTERNAL`")]
+        self.assertIn("`saved: true`", row)
+        self.assertIn("without recording", row)
+

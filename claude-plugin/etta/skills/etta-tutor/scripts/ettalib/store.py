@@ -1441,6 +1441,9 @@ def _save_held(home, state, event_type, payload, now):
 
     state["_base"] = snapshot
     state.pop("_history_behind", None)
+    # A working key, never saved: this command has saved a change, and which one. If the
+    # command fails later on, its error can then say that the work itself is in the record.
+    state["_saved_seq"] = snapshot["seq"]
     return [history_rel, STATE_FILE]
 
 

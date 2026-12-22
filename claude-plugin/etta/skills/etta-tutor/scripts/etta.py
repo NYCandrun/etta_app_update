@@ -7,6 +7,8 @@ Every call prints exactly one JSON object:
   success                        {"ok": true, ...}                              exit 0
   a failure the tutor can fix    {"ok": false, "code", "message", "fix"}        exit 2
   anything unexpected            {"ok": false, "code": "E_INTERNAL", ...}       exit 1
+A failure that comes after the command saved a change also carries "saved": true and
+"saved_seq": the learner's record holds that change.
 
 Commands that change the learner's folder list the files they wrote under
 "dirty" and the files they deleted under "removed" (paths relative to the
@@ -1669,8 +1671,22 @@ def refuse_while_load_unfinished(call):
     store.refuse_while_load_unfinished(call._home)
 
 
+# What an unexpected error (a bug) tells the tutor to do: when the command had saved nothing,
+# and when the fault came after its save.
+BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
+           "would have said.")
+BUG_AFTER_SAVE_FIX = ("This is a bug in the skill's scripts, and it came after the change was saved: the learner's "
+                      "record holds it (\"saved\": true). Do not send the command again. Read back what was saved "
+                      "with status, or with quiz review <quiz id> for a quiz, and tell the learner what was "
+                      "recorded. Then run doctor; do not invent what the engine would have said.")
+
+
 def run(argv):
-    """Run one command. Returns (exit code, the object to print)."""
+    """Run one command. Returns (exit code, the object to print).
+
+    An error that comes after the command saved a change says so: its object carries
+    "saved": true and "saved_seq" (with_saved), whether it is a refusal or a bug."""
+    call = None
     try:
         parser = build_parser()
         args = parser.parse_args(dash_values([str(item) for item in argv], parser))
@@ -1686,11 +1702,32 @@ def run(argv):
         refuse_while_load_unfinished(call)
         return 0, finish(call, dict({"ok": True}, **args.handler(call)))
     except EttaError as exc:
-        return 2, exc.to_dict()
+        return 2, with_saved(call, exc.to_dict())
     except Exception as exc:   # a bug: still one JSON object, so the tutor can report it
-        return 1, dict({"ok": False}, **internal_error(exc, "This is a bug in the skill's scripts. Run doctor and "
-                                                            "tell the learner; do not invent what the engine would "
-                                                            "have said."))
+        fix = BUG_FIX if saved_seq(call) is None else BUG_AFTER_SAVE_FIX
+        return 1, with_saved(call, dict({"ok": False}, **internal_error(exc, fix)))
+
+
+def saved_seq(call):
+    """The seq of the change this command had already saved to the learner's record when it
+    failed, or None when it had saved nothing. A save marks the state it wrote (store's
+    working key "_saved_seq"), and a command's state is loaded new for each call, so the mark
+    is this command's own. `call` is None when the failure came before there was one."""
+    state = call._state if call is not None else None
+    seq = state.get("_saved_seq") if isinstance(state, dict) else None
+    return seq if type(seq) is int else None
+
+
+def with_saved(call, error):
+    """An error object, with "saved": true and "saved_seq" added when the command had saved a
+    change before it failed: the record holds that change, whatever the error says went wrong
+    afterward. A refusal keeps its own advice, which may be to send the command again (a
+    correction whose files could not be written); only a bug's advice differs (BUG_AFTER_SAVE_FIX)."""
+    seq = saved_seq(call)
+    if seq is not None:
+        error["saved"] = True
+        error["saved_seq"] = seq
+    return error
 
 
 def internal_error(exc, fix):

@@ -160,7 +160,7 @@ cmd_quiz_record                         read_json(--file): the tutor's judgments
       _award_xp, gamify.touch_streak, gamify.check_badges
       _save_files                       1. the report (.md), then the quiz record (.json)
       store.commit -> _save_held        2. the history line, the safety copies, state.json
-    store.clear_pending                 3. the quiz in progress is deleted last
+    store.clear_pending                 3. the quiz in progress is deleted last (refused: a warning)
   lessons.drop_request, store.commit    only for a test-out the learner had asked for
   with_sync -> sync.reply_field         only on a linked folder
 ```
@@ -231,6 +231,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 | No function call may be added between a command and the answer parser. | `mathq.evaluate` catches `RecursionError`, so how deeply an answer may nest before it counts as unreadable depends on how much of the call stack is left. One more call on the path from `quizflow.new` through `quizschema.validate` and `_repair_question`, or from `submit`, `judging` and `record` through `grading.grade_objective`, moves that limit. Add helpers beside the path, not on it. The module descriptions of `mathq`, `quizschema` and `quizflow` state this; `tests/test_grading.py` checks only that very deep nesting is unreadable and not a crash, so this rule is held by review. |
 | A reply's keys are printed in the order they were added. | `main` prints with `json.dumps` and no sorting, so the order a function builds its reply in is part of what the tutor reads. `tools/behavior_lock` compares every reply byte for byte. |
 | Every command prints one JSON object and nothing else. | `run` turns an `EttaError` into exit 2 and any other error into exit 1 with `E_INTERNAL`. `tests/test_cli.py` checks it on every call it makes. |
+| An error that comes after a command's save says the work was saved. | `store._save_held` marks the state it saved (the working key `_saved_seq`), and `run` adds `"saved": true` and `"saved_seq"` to the error (`with_saved`); a bug's advice is then to read the result back, not to carry on without recording. `quiz record` turns a copy in progress that cannot be deleted after its save into a warning. `tests/test_audit_store.py`. |
 | `etta.py` holds no rule about mastery, scheduling, grading or XP. | Its description; the rules live in `ettalib`. |
 | A folder that is not linked is never touched by the sync code. | `etta.py` imports the sync modules inside functions, only for a linked folder or a `sync` command. `tests/test_cli_sync.py`. |
 | A fault while saving to the shared record never fails the command that did the work. | `sync_reply` and `sync_brief` in `etta.py` return the fault inside the `"sync"` field. |
