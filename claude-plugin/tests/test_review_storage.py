@@ -733,6 +733,27 @@ class RecordedDaysLater(Case):
                     self.assertEqual(store.quiz_ids_on(home, date(2026, 3, 31)), [])
                 self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 11)), [])
 
+    def test_a_placement_check_recorded_days_later_is_in_that_days_summary_too(self):
+        # C034: the placement event is the one recording event that does not name its quiz, so
+        # a check graded four or more days after it was answered was missing from the summary.
+        for delay, recorded_on in ((0, "2026-03-31"), (3, "2026-04-03"), (4, "2026-04-04"), (10, "2026-04-10")):
+            with self.subTest(days_later=delay):
+                home = self.new_home("Placed-%d" % delay, now="2026-03-31T15:00:00Z")
+                probes = self.etta(home, "placement", "probes", now="2026-03-31T15:01:00Z")["probes"]
+                questions = [dict(concept_id=item["id"], type="fill_in_blank", prompt="What is %d + 1?" % i,
+                                  blanks=[str(i + 1)], explanation="Add one.") for i, item in enumerate(probes)]
+                opened = self.etta(home, "quiz", "new", "--kind", "placement", now="2026-03-31T15:02:00Z",
+                                   data=questions)
+                self.etta(home, "quiz", "submit", now="2026-03-31T15:10:00Z",
+                          data={"q%d" % (i + 1): str(i + 1) for i in range(len(questions))})
+                self.etta(home, "quiz", "record", now=recorded_on + "T16:00:00Z")
+                self.assertEqual(store.quiz_ids_on(home, date.fromisoformat(recorded_on)), [opened["quiz_id"]])
+                done = self.etta(home, "status", now=recorded_on + "T16:05:00Z")["done_today"]
+                self.assertEqual([item["kind"] for item in done["quizzes"]], ["placement"])
+                if delay:
+                    self.assertEqual(store.quiz_ids_on(home, date(2026, 3, 31)), [])
+                self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 11)), [])
+
     def test_late_quizzes_come_first_in_the_order_they_were_opened(self):
         home, late = self.answered_on_march_31("Order")
         self.etta(home, "quiz", "record", now="2026-04-10T16:00:00Z")
