@@ -86,6 +86,8 @@ STEM_MAX_CHARS = 120        # a quiz figure's file name, without .svg
 W = 640
 H = 400
 MARGIN_TOP, MARGIN_RIGHT, MARGIN_BOTTOM, MARGIN_LEFT = 28, 20, 44, 56
+MARGIN_LEFT_MAX = 120       # the left margin grows with the y tick labels (_left_margin), up to this
+YLABEL_BAND = 23            # of the left margin: the room the y-axis name takes, when there is one
 PLOT_W = W - MARGIN_LEFT - MARGIN_RIGHT
 PLOT_H = H - MARGIN_TOP - MARGIN_BOTTOM
 SAMPLES = 240               # points sampled per function
@@ -94,7 +96,7 @@ TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # auto y-range ignores the extreme 2% at each
 AUTO_PAD = 0.05             # function plots: 5% air above and below
 DATA_PAD = 0.08             # data charts: 8%
 TICK_COUNT = 5
-EXPONENT_DECIMALS_MAX = 3   # most decimals of a tick label in exponent form (1.005e-5); more would not fit the margin
+EXPONENT_DECIMALS_MAX = 3   # most decimals of a tick label in exponent form (1.005e-5), to keep the margin small
 PLAIN_TICK_BELOW = 1e7      # a large tick that needs more than one decimal there is written in full below this
 BAR_GROUP_FILL = 0.7        # bars take 70% of their group's width
 BREAK_BISECTIONS = 8        # see _find_break (not in the app)
@@ -778,15 +780,16 @@ def _expand(low, high):
 class _Scale:
     """Maps data values to pixel positions inside the plot frame."""
 
-    def __init__(self, xdom, ydom, width=PLOT_W):
+    def __init__(self, xdom, ydom, width=PLOT_W, left=MARGIN_LEFT):
         self.xdom = _expand(xdom[0], xdom[1])
         self.ydom = _expand(ydom[0], ydom[1])
         self.width = width   # narrower than PLOT_W when a legend sits beside the plot
+        self.left = left     # more than MARGIN_LEFT when the y tick labels are long (_left_margin)
 
     def x(self, value):
         """The pixel x of a data value."""
         x0, x1 = self.xdom
-        return MARGIN_LEFT + (value - x0) / (x1 - x0) * self.width
+        return self.left + (value - x0) / (x1 - x0) * self.width
 
     def y(self, value):
         """The pixel y of a data value."""
@@ -996,7 +999,7 @@ def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None):
     neighboring ticks got the same label is noted in `repeated` (a list, when given) as
     ("x" or "y", that label): such an axis cannot be read, and the caller says so."""
     out = []
-    left, right = MARGIN_LEFT, MARGIN_LEFT + scale.width
+    left, right = scale.left, scale.left + scale.width
     top, bottom = MARGIN_TOP, MARGIN_TOP + PLOT_H
     if x_ticks:
         values, step = _ticks(scale.xdom[0], scale.xdom[1])
@@ -1104,18 +1107,32 @@ def _legend_labels(series, fallback):
     return labels
 
 
-def _plot_width(legend_labels):
+def _left_margin(window, ylabel):
+    """Where the plot frame starts: MARGIN_LEFT, or further right (not in the app, where the
+    margin is fixed) when the y tick labels of `window` need more room than that leaves, so
+    that a long label (1.47e+11, -0.002) is not printed over the y-axis name or cut off by the
+    left side of the picture. The labels depend on the window only, never on the plot's width."""
+    low, high = _expand(window[0], window[1])
+    values, step = _ticks(low, high)
+    widest = max((_text_width(_fmt(tick, step), 11) for tick in values), default=0)
+    needed = math.ceil(8 + widest + (YLABEL_BAND if ylabel else 4))
+    return min(MARGIN_LEFT_MAX, max(MARGIN_LEFT, needed))
+
+
+def _plot_width(legend_labels, left=MARGIN_LEFT):
     """The legend sits beside the plot, so it can never cover a curve (the app
-    draws it over the plot's top-right corner). The plot gives up that width."""
+    draws it over the plot's top-right corner). The plot gives up that width, and what a
+    left margin wider than MARGIN_LEFT takes."""
+    width = W - left - MARGIN_RIGHT
     if not legend_labels:
-        return PLOT_W
-    return PLOT_W - LEGEND_GAP - (30 + max(_text_width(label, 11) for label in legend_labels))
+        return width
+    return width - LEGEND_GAP - (30 + max(_text_width(label, 11) for label in legend_labels))
 
 
 def _legend(labels, kind, scale):
     """One row per series: a sample of its mark, then its label."""
     out = []
-    x = MARGIN_LEFT + scale.width + LEGEND_GAP
+    x = scale.left + scale.width + LEGEND_GAP
     for i, label in enumerate(labels):
         y = MARGIN_TOP + 8.0 + i * 16
         out.append(_label(x + 28, y + 4, label, anchor="start", fill=INK))
@@ -1140,11 +1157,12 @@ def _legend(labels, kind, scale):
 def _function_body(spec, window, repeated=None):
     """The plot of a function spec: the axes, the curves clipped to the frame, and the legend."""
     legend = _legend_labels(spec["funcs"], "f%d(x)")
-    scale = _Scale(spec["domain"], window, _plot_width(legend))
+    left = _left_margin(window, spec.get("ylabel"))
+    scale = _Scale(spec["domain"], window, _plot_width(legend, left), left)
     out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
     # Curves may run past the top or bottom of the window; clip them to the
     # frame so they do not draw over the title and tick labels.
-    frame = _el("rect", {"x": MARGIN_LEFT, "y": MARGIN_TOP, "width": scale.width, "height": PLOT_H})
+    frame = _el("rect", {"x": scale.left, "y": MARGIN_TOP, "width": scale.width, "height": PLOT_H})
     out.append(_wrap("defs", {}, [_wrap("clipPath", {"id": "plot-area"}, [frame])]))
     curves = []
     for i, func in enumerate(spec["funcs"]):
@@ -1163,7 +1181,9 @@ def _line_or_scatter_body(spec, repeated=None):
     ys = [y for series in spec["data"] for _, y in series["points"]]
     y_low, y_high = _expand(min(ys), max(ys))
     pad = (y_high - y_low) * DATA_PAD
-    scale = _Scale((min(xs), max(xs)), (y_low - pad, y_high + pad), _plot_width(legend))
+    window = (y_low - pad, y_high + pad)
+    left = _left_margin(window, spec.get("ylabel"))
+    scale = _Scale((min(xs), max(xs)), window, _plot_width(legend, left), left)
     out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
     for i, series in enumerate(spec["data"]):
         if spec["kind"] == "scatter":
@@ -1210,7 +1230,8 @@ def _bar_body(spec, repeated=None):
         y_high = y_low + 1
     pad = (y_high - y_low) * DATA_PAD
     window = (y_low - pad if y_low < 0 else y_low, y_high + pad if y_high > 0 else y_high)
-    scale = _Scale((0.0, 1.0), window, _plot_width(legend))
+    left = _left_margin(window, spec.get("ylabel"))
+    scale = _Scale((0.0, 1.0), window, _plot_width(legend, left), left)
     baseline = scale.y(0.0)
 
     groups = _bar_group_count(spec)
@@ -1221,7 +1242,7 @@ def _bar_body(spec, repeated=None):
     out.append(_hatch_defs(len(spec["data"])))
     for si, series in enumerate(spec["data"]):
         for gi, (_, y) in enumerate(series["points"]):
-            x = MARGIN_LEFT + gi * group_w + group_w * (1 - BAR_GROUP_FILL) / 2 + si * bar_w
+            x = scale.left + gi * group_w + group_w * (1 - BAR_GROUP_FILL) / 2 + si * bar_w
             y_top = scale.y(y)
             out.append(_el("rect", {"x": x, "y": min(y_top, baseline), "width": bar_w,
                                     "height": abs(y_top - baseline),
@@ -1229,7 +1250,7 @@ def _bar_body(spec, repeated=None):
     for gi in range(groups):
         text = _fit(_bar_group_label(spec, gi), group_w - 4)
         if text and text != "…":
-            out.append(_label(MARGIN_LEFT + gi * group_w + group_w / 2, MARGIN_TOP + PLOT_H + 16, text))
+            out.append(_label(scale.left + gi * group_w + group_w / 2, MARGIN_TOP + PLOT_H + 16, text))
     return out + _legend(legend, "bar", scale)
 
 

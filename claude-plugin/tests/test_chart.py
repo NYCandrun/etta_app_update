@@ -727,6 +727,90 @@ class TickLabelTests(unittest.TestCase):
         self.assertGreater(len(texts(root)), 4)
 
 
+def y_tick_labels(root):
+    """The y-axis tick labels of a drawn chart (the texts that end at the frame's left side)."""
+    return [el for el in tags(root, "text") if el.get("text-anchor") == "end"]
+
+
+def frame_of(root):
+    """The plot frame of a drawn chart."""
+    return [r for r in tags(root, "rect") if r.get("fill") == "none"][0]
+
+
+class LeftMarginTests(unittest.TestCase):
+    """C341: the left margin grows with the y tick labels, so they never run into the axis name."""
+
+    ORBIT = {"kind": "line", "xlabel": "day", "ylabel": "distance from the Sun (m)",
+             "data": [{"points": [[0, 1.471e11], [91, 1.496e11], [182, 1.521e11], [273, 1.496e11]]}]}
+    LONG_LABELS = (
+        ORBIT,
+        {"domain": [1, 2], "ylabel": "energy (J)", "funcs": [{"expr": "-5e-19 + 2e-19*(x-1)"}]},
+        {"domain": [0, 0.3], "ylabel": "sin θ − θ", "funcs": [{"expr": "sin(x)-x"}]},
+        {"kind": "bar", "ylabel": "population", "categories": ["A", "B"],
+         "data": [{"points": [[0, 1500000], [1, 2500000]]}]},
+        {"domain": [0, 30], "ylabel": "kinetic energy (J)", "funcs": [{"expr": "600*x^2", "label": "car"}]},
+    )
+    NAME_BAND_RIGHT = 17   # the rotated axis name is centered on x = 14 and its letters reach about here
+
+    def left_edges(self, root):
+        return [float(el.get("x")) - chart._text_width(el.text, 11) for el in y_tick_labels(root)]
+
+    def test_long_tick_labels_stay_clear_of_the_axis_name(self):
+        for raw in self.LONG_LABELS:
+            with self.subTest(raw=raw):
+                _, root = render(raw)
+                labels = y_tick_labels(root)
+                self.assertTrue(any(len(el.text) >= 6 for el in labels), [el.text for el in labels])
+                self.assertGreater(min(self.left_edges(root)), self.NAME_BAND_RIGHT + 4)
+
+    def test_long_tick_labels_stay_on_the_canvas_without_an_axis_name(self):
+        raw = dict(self.ORBIT)
+        del raw["ylabel"]
+        _, root = render(raw)
+        self.assertGreaterEqual(min(self.left_edges(root)), 2)
+
+    def test_the_whole_plot_moves_with_the_margin(self):
+        for raw in self.LONG_LABELS:
+            with self.subTest(raw=raw):
+                svg, root = render(raw)
+                frame = frame_of(root)
+                left, width = float(frame.get("x")), float(frame.get("width"))
+                self.assertGreater(left, 56)
+                self.assertLessEqual(left, chart.MARGIN_LEFT_MAX)
+                for el in y_tick_labels(root):
+                    self.assertAlmostEqual(float(el.get("x")), left - 8, places=2)
+                if "funcs" in raw:
+                    steps = path_steps(curve_paths(root)[0].get("d"))
+                    self.assertAlmostEqual(steps[0][1], left, places=1)
+                    self.assertAlmostEqual(steps[-1][1], left + width, places=1)
+                    clip = [r for r in tags(root, "rect") if r.get("fill") is None and r.get("x")][0]
+                    self.assertEqual((clip.get("x"), clip.get("width")), (frame.get("x"), frame.get("width")))
+                elif raw["kind"] == "bar":
+                    bars = [r for r in tags(root, "rect") if (r.get("fill") or "").startswith("url(#")]
+                    self.assertAlmostEqual(float(bars[0].get("x")), left + width / 2 * 0.15, places=1)
+                    self.assertAlmostEqual(float(bars[-1].get("x")) + float(bars[-1].get("width")),
+                                           left + width - width / 2 * 0.15, places=1)
+                else:
+                    steps = path_steps(curve_paths(root)[0].get("d"))
+                    self.assertAlmostEqual(steps[0][1], left, places=1)
+                # Nothing is pushed off the right side: the frame and any legend end on the canvas.
+                self.assertLessEqual(left + width, chart.W - chart.MARGIN_RIGHT + 0.01)
+                for el in tags(root, "text"):
+                    if el.get("text-anchor") == "start":
+                        self.assertLessEqual(float(el.get("x")) + chart._text_width(el.text, 11), chart.W)
+
+    def test_short_tick_labels_keep_the_usual_margin(self):
+        for raw in ({"funcs": [{"expr": "x^2"}], "ylabel": "y"},
+                    {"domain": [0, 1], "range": [-0.5, 0.5], "ylabel": "height (m)", "funcs": [{"expr": "x-0.5"}]},
+                    {"kind": "line", "ylabel": "h (m)", "data": [{"points": [[0, 0], [1, 4.9], [2, 9.8]]}]},
+                    {"kind": "bar", "ylabel": "count", "data": [{"points": [[0, 3], [1, 5]]}]},
+                    {"kind": "line", "data": [{"points": [[0, 0.002], [1, 0.015], [2, 0.03]]}]}):
+            with self.subTest(raw=raw):
+                _, root = render(raw)
+                self.assertEqual(frame_of(root).get("x"), "56")
+                self.assertEqual(float(frame_of(root).get("width")), chart.PLOT_W)
+
+
 # =============================================================================
 # value_table
 # =============================================================================
