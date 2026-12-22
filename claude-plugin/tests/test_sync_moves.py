@@ -1256,6 +1256,45 @@ class QuizInProgressElsewhere(MovesTest):
         self.assertNotIn("in progress", phone.said_text())
 
 
+# --- a record with neither a sound core nor a history to rebuild it from (C359) ---------------------------
+
+class NothingToRebuildFrom(MovesTest):
+
+    def spoil(self, key):
+        head = head_of(self.fake, self.rec)
+        slots = [slot for entry in head.get("keep", []) for slot in entry["slots"]] if key == "keep" \
+            else head["parts"][key]["slots"]
+        for slot in slots:
+            path = syncids.slot_path(self.rec, slot[0])
+            found = self.fake.document(path)
+            data = dict(found["data"])
+            data["blob"] = ("A" if data["blob"][0] != "A" else "B") + data["blob"][1:]
+            self.fake.put_document(path, data, version=found["version"])
+
+    def test_a_new_chat_is_told_where_the_repair_is_made_and_the_check_there_makes_it(self):
+        self.note_and_save(self.computer, "A note.", self.at(5))
+        head = head_of(self.fake, self.rec)
+        for key in ["core", "keep"] + sorted(key for key in head["parts"] if key.startswith(partkeys.LOG + "-")):
+            self.spoil(key)
+        phone = self.phone(when=self.at(10))
+        root = os.path.join(self.tmp, "sandbox")
+        with self.assertRaises(EttaError) as caught:
+            phone.start(slug=self.fake.slug, root=root)
+        self.assertEqual(caught.exception.code, "E_SYNC_DAMAGED")
+        self.assertIn("`sync verify`", caught.exception.fix)
+        self.assertFalse(os.path.exists(os.path.join(phone.home, "etta.json")), "no half-made record is left")
+        # Opening Etta on the computer is not enough; the check there repairs the record.
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        last = self.computer.verify()
+        self.assertNotIn("verify", last, "the first check ends with the repair's own write")
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["parts"]["failed"], [])
+        again = self.phone("phone-again", when=self.at(30))
+        self.assertEqual(again.start(slug=self.fake.slug, root=os.path.join(self.tmp, "again"))["step"], "ready")
+        self.assertEqual(notes_of(again.home), ["A note."])
+
+
 # --- a save of several calls, and a tutor that slips during it (C356) -------------------------------------
 
 class SeveralCalls(MovesTest):

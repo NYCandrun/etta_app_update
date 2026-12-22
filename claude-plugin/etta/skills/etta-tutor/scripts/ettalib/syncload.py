@@ -456,7 +456,8 @@ def take(home, saved, cursor=None, now=None):
 
     Raises E_SYNC_KEPT_CHANGING after LOAD_ROUNDS rounds with the head still moving,
     E_SYNC_WRONG_RECORD or E_SYNC_NEWER_FORMAT for a head that is not this record's or that this
-    engine cannot read, and E_SYNC_DAMAGED for a head that keeps failing its check. Each clears
+    engine cannot read, and E_SYNC_DAMAGED for a head that keeps failing its check, or for a
+    whole load whose core failed with no sound copy and no history to rebuild it from. Each clears
     .etta-sync/incoming/; nothing in the learner's own files is written by any of them."""
     load = _read_load(home)
     if load is None or load.get("phase") == PHASE_DONE:
@@ -925,6 +926,8 @@ def _finish(home, load, head, version, now):
     if partkeys.CORE in failed:
         core, core_date = _fall_back(home, load, head, base, found, records)
         del failed[partkeys.CORE]
+        if core == CORE_REBUILT and load["mode"] == MODE_WHOLE:
+            _check_history_rebuilds(home)
     backups = []
     if load["mode"] == MODE_WHOLE:
         for entry in head.get("keep", []):
@@ -1043,6 +1046,32 @@ def _fall_back(home, load, head, base, found, records):
                                "sha256": hashlib.sha256(marker).hexdigest(),
                                "mtime_ns": str(os.stat(_local_path(folder, "etta.json")).st_mtime_ns)}]
     return CORE_REBUILT, None
+
+
+def _check_history_rebuilds(home):
+    """A whole load whose core is to be rebuilt from the history: make sure the history that
+    was loaded can do it, by opening the staged copy as the engine will (nothing is written).
+
+    When it cannot (no history part passed, or the oldest is missing), applying the load would
+    leave a folder that no command can open, with the store's advice for a folder, which fits
+    no chat. The load stops instead with E_SYNC_DAMAGED and names what does repair it: the
+    check of the shared record on a computer whose folder holds the record (take then clears
+    incoming/). A history with a later week missing still rebuilds, and loads as before. Any
+    other refusal of the staged copy is left for the command that opens the record to make."""
+    try:
+        store.load(record_dir(home))
+    except EttaError as exc:
+        if exc.code != "E_STATE_UNRECOVERABLE":
+            return
+        raise EttaError(syncpack.DAMAGED,
+                        "The learner's plan and progress cannot be opened from the shared record: that part of it "
+                        "didn't pass its check, no earlier copy of it did either, and the history in the shared "
+                        "record cannot rebuild it.",
+                        "Nothing was changed in this folder. Tell the learner. If they also keep Etta in a folder "
+                        "on a computer, that folder still holds everything: open Etta there and run `sync verify`, "
+                        "which repairs the shared record from the folder's own copy (opening Etta there is not "
+                        "enough), then load the record here again with `sync next --start`. Otherwise bring "
+                        "back their newest export of the record (`init` a new folder and `import` it).")
 
 
 def _marker_bytes(head):

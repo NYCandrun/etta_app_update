@@ -760,6 +760,59 @@ class Damage(LoadCase):
         self.assertEqual(state["seq"], store.load(self.computer)["seq"])
         self.assertEqual(state["created_at"], self.created_at)
 
+    def log_keys(self):
+        return sorted(key for key in self.head()["parts"] if key.startswith("log-"))
+
+    def test_with_no_sound_core_and_no_history_the_load_stops_and_names_the_repair(self):
+        # C359: the marker of a rebuilt core rests on the history. With that gone too, the load
+        # used to be applied and the next command to fail with advice that fits no phone.
+        self.save(when=later(6))
+        self.damage(self.slot_of("core"))
+        for key in self.log_keys():
+            self.damage(self.slot_of(key))
+        phone = self.phone()
+        error = self.assert_code("E_SYNC_DAMAGED", self.drive, phone)
+        self.assertIn("cannot be opened from the shared record", error.message)
+        self.assertIn("`sync verify`", error.fix)
+        self.assertIn("on a computer", error.fix)
+        self.assertIn("Nothing was changed", error.fix)
+        self.assert_plain(error.message)
+        self.assertFalse(os.path.exists(syncstate.incoming_dir(phone)), "nothing of the load is left to apply")
+        self.assertFalse(os.path.exists(os.path.join(phone, "etta.json")), "no half-made record is left")
+        self.assertIsNone(syncload.checked(phone))
+
+    def test_with_no_sound_core_and_the_oldest_week_gone_the_load_stops_as_well(self):
+        self.save(when=later(6))
+        week = datetime.timedelta(days=7)
+        self.study(self.computer, later(0) + week, note="a week on")
+        self.save(when=later(1) + week)
+        self.study(self.computer, later(0) + 2 * week, note="two weeks on")
+        self.save(when=later(1) + 2 * week)
+        logs = self.log_keys()
+        self.assertEqual(len(logs), 3)
+        for entry in self.head().get("keep", []):
+            for slot in entry["slots"]:
+                self.damage(syncids.slot_path(self.rec, slot[0]))
+        self.damage(self.slot_of("core"))
+        self.damage(self.slot_of(logs[0]))
+        error = self.assert_code("E_SYNC_DAMAGED", self.drive, self.phone())
+        self.assertIn("`sync verify`", error.fix)
+
+    def test_with_no_sound_core_and_a_later_week_gone_the_load_still_rebuilds(self):
+        # The control for the two above: a record the history can still rebuild loads as before.
+        self.save(when=later(6))
+        week = datetime.timedelta(days=7)
+        self.study(self.computer, later(0) + week, note="a week on")
+        self.save(when=later(1) + week)
+        for entry in self.head().get("keep", []):
+            for slot in entry["slots"]:
+                self.damage(syncids.slot_path(self.rec, slot[0]))
+        self.damage(self.slot_of("core"))
+        self.damage(self.slot_of(self.log_keys()[-1]))
+        out = self.drive(self.phone())
+        self.assertEqual(out["core"], syncload.CORE_REBUILT)
+        self.assertEqual([item["key"] for item in out["failed"]], [self.log_keys()[-1]])
+
     def test_kept_cores_come_back_as_backups_in_a_fresh_copy(self):
         self.save(when=later(6))
         seq = store.load(self.computer)["seq"]
