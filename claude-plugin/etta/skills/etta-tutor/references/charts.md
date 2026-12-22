@@ -51,4 +51,4 @@ Titles, axis labels and series labels are drawn as plain text, not typeset, so w
 - Write multiplication explicitly: `2*x`, `2*sin(x)`.
 - Brackets may nest deeply (up to 32 levels); expressions up to 256 characters.
 
-Where a function is undefined (square root of a negative, a vertical asymptote) the curve simply breaks there.
+Where a function is undefined (square root of a negative, a vertical asymptote) or jumps (`floor(x)`, `abs(x)/x`) the curve simply breaks there; no line joins the two sides. The picture does not mark which end of a jump holds the value, so say that in words when it matters. A jump smaller than about a fiftieth of the plot's height is too small to show and stays joined.

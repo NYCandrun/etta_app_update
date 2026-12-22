@@ -447,6 +447,100 @@ class FunctionPlotTests(unittest.TestCase):
         visible = [s for s in steps if TOP <= s[2] <= BOTTOM]
         self.assertTrue(all(command == "L" for command, _, _ in visible[1:]))
 
+    # --- C335: a jump inside the window is a break too, not a riser ---
+
+    def jump_plot(self, expr, domain):
+        """The steps of one curve, after checking that no stroke rises or falls."""
+        _, root = render({"domain": domain, "funcs": [{"expr": expr}]})
+        steps = path_steps(curve_paths(root)[0].get("d"))
+        for (_, _, y0), (command, x1, y1) in zip(steps, steps[1:]):
+            if command == "L":
+                self.assertEqual(y0, y1, "a stroke joins the two sides of a jump near x=%s" % x1)
+        return steps
+
+    def test_step_function_is_drawn_as_separate_steps(self):
+        # floor(x) on [0, 4]: the steps at 0, 1, 2 and 3, and the single point (4, 4).
+        steps = self.jump_plot("floor(x)", [0, 4])
+        self.assertEqual([c for c, _, _ in steps].count("M"), 5)
+        heights = sorted({y for _, _, y in steps}, reverse=True)
+        self.assertEqual(len(heights), 5)
+
+    def test_each_step_is_drawn_right_up_to_the_jump(self):
+        steps = self.jump_plot("floor(x)", [0, 4])
+        sample_width = chart.PLOT_W / chart.SAMPLES
+        for before, after in zip(steps, steps[1:]):
+            if after[0] == "M":   # the end of one step and the start of the next
+                self.assertLess(abs(after[1] - before[1]), sample_width / 50)
+
+    def test_sign_function_breaks_where_no_sample_lands_on_the_jump(self):
+        # abs(x)/x has no value at 0; on [-3, 4] no sample falls there, so only
+        # the search between two samples can find the jump.
+        self.assertFalse(any(x == 0 for x in chart._sample_xs((-3.0, 4.0))))
+        steps = self.jump_plot("abs(x)/x", [-3, 4])
+        self.assertEqual([c for c, _, _ in steps].count("M"), 2)
+        self.assertEqual(len({y for _, _, y in steps}), 2)
+
+    def test_other_jumps_inside_the_window(self):
+        for expr, domain, pieces in (("round(x)", [0, 3], 4), ("ceil(x/2)", [-3, 3], 4),
+                                     ("floor(x)", [-10, 10], 21), ("2*floor(x/2)", [-3, 4], 5)):
+            with self.subTest(expr=expr):
+                steps = self.jump_plot(expr, domain)
+                self.assertEqual([c for c, _, _ in steps].count("M"), pieces)
+
+    def test_jump_on_a_sloping_curve_is_a_break(self):
+        _, root = render({"domain": [0, 4], "funcs": [{"expr": "x+3*floor(x)"}]})
+        steps = path_steps(curve_paths(root)[0].get("d"))
+        self.assertEqual([c for c, _, _ in steps].count("M"), 5)
+        tallest = max(abs(y1 - y0) for (_, _, y0), (command, _, y1) in zip(steps, steps[1:]) if command == "L")
+        self.assertLess(tallest, 1)   # pixels: one sample of the slope, never the jump of 3
+
+    def test_jump_too_small_to_show_stays_joined(self):
+        # C335: charts.md tells the tutor where the limit is, so the engine and
+        # the sentence must agree. floor(x) on [-30, 30] has risers of about
+        # 5 pixels (1.5% of the plot's height) and stays one line through every
+        # sample; on [-20, 20] they are 2.3% and each of the 41 steps is its own piece.
+        with open(os.path.join(_paths.SKILL_DIR, "references", "charts.md"), encoding="utf-8") as handle:
+            self.assertIn("A jump smaller than about a fiftieth of the plot's height", handle.read())
+        self.assertEqual(chart.BREAK_MIN_STEP, 1 / 50)
+        _, root = render({"domain": [-30, 30], "funcs": [{"expr": "floor(x)"}]})
+        steps = path_steps(curve_paths(root)[0].get("d"))
+        self.assertEqual([c for c, _, _ in steps], ["M"] + ["L"] * chart.SAMPLES)
+        steps = self.jump_plot("floor(x)", [-20, 20])
+        self.assertEqual([c for c, _, _ in steps].count("M"), 41)
+
+    def test_continuous_curves_keep_their_shape(self):
+        # Steep stretches, and root curves that leave the axis vertically, are
+        # still one unbroken line through every sample and nothing else.
+        for expr, domain in (("x^(1/3)", [0, 10]), ("x^0.2", [0, 10]), ("x^0.1", [0, 10]), ("x^0.05", [0, 10]),
+                             ("sqrt(x)", [0, 10]), ("abs(x)^0.5", [-3, 4]), ("abs(x)^0.1", [-3, 4]),
+                             ("1/ln(x)", [0, 0.01]), ("asin(x)", [-1, 1]), ("exp(x)", [-10, 10]), ("x^3", [-4, 4]),
+                             ("tanh(50*x)", [-3, 4]), ("tanh(1000*x)", [-3, 4]), ("tanh(1000*x)", [-10, 10]),
+                             ("atan(200*x)", [-3, 4]), ("sin(10*x)", [-10, 10]), ("abs(x)", [-3, 4])):
+            with self.subTest(expr=expr, domain=domain):
+                _, root = render({"domain": domain, "funcs": [{"expr": expr}]})
+                steps = path_steps(curve_paths(root)[0].get("d"))
+                self.assertEqual([c for c, _, _ in steps], ["M"] + ["L"] * chart.SAMPLES)
+
+    def test_curves_with_poles_keep_their_breaks(self):
+        # The break search must not add or lose a branch on the pole cases above.
+        for expr, domain, branches in (("tan(x)", [-10, 10], 7), ("tan(x)", [0, 2 * math.pi], 5),
+                                       ("1/x", [-5, 5], 2), ("1/(x-1.01)", [-4, 4], 2), ("1/sin(x)", [-4, 4], 4)):
+            with self.subTest(expr=expr, domain=domain):
+                _, root = render({"domain": domain, "funcs": [{"expr": expr}]})
+                steps = path_steps(curve_paths(root)[0].get("d"))
+                self.assertEqual([c for c, _, _ in steps].count("M"), branches)
+                self.assert_no_stroke_across_the_window(steps)
+
+    def test_pole_between_two_samples_less_than_a_window_apart_is_a_break(self):
+        # tan(5x) on [-10, 10] has 32 poles; at most of them the two samples on
+        # either side are less than a window height apart, and were joined.
+        _, root = render({"domain": [-10, 10], "funcs": [{"expr": "tan(5*x)"}]})
+        steps = path_steps(curve_paths(root)[0].get("d"))
+        self.assertEqual([c for c, _, _ in steps].count("M"), 33)
+        for (_, _, y0), (command, x1, y1) in zip(steps, steps[1:]):
+            if command == "L":   # tan only ever rises, so no stroke may come back down the page
+                self.assertLessEqual(y1, y0, "a stroke joins two branches near x=%s" % x1)
+
     def test_samples_outside_the_domain_are_skipped(self):
         for expr in ("sqrt(x)", "ln(x)", "x^0.5"):
             with self.subTest(expr=expr):

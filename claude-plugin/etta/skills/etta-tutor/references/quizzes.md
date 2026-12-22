@@ -51,7 +51,7 @@ A JSON array of question objects (or `{"questions": [...]}`), of three types:
 
   {"type": "free_response",
    "prompt": "A taxi charges a fixed fee plus a rate per kilometer. Two trips cost 11 for 3 km and 17 for 6 km. Find the fee and the rate, showing your reasoning.",
-   "rubric": "1 point: sets up two equations in two unknowns. 1 point: solves correctly (rate 2 per km). 1 point: finds the fee (5). 1 point: reasoning is shown and coherent.",
+   "rubric": "1 point: sets up two equations in two unknowns. 2 points: finds the rate (2 per km). 2 points: finds the fee (5). 1 point: reasoning is shown and coherent.",
    "explanation": "17 - 11 = 6 for 3 extra km, so 2 per km; 11 - 3(2) = 5 fixed fee.",
    "difficulty": 2, "is_transfer": true}
 ]
@@ -109,7 +109,7 @@ A question may show a graph: put a chart spec (the format in `charts.md`) in its
 Map the reply to ids and write the answers file:
 
 ```json
-{"answers": {"q1": "b", "q2": "4", "q3": "Rate is 2 per km because ... so the fee is 5."}}
+{"answers": {"q1": "b", "q2": "4", "q3": "Rate is 2 per km because ... so the fee is 6."}}
 ```
 
 - Multiple choice: the option letter (the report shows that option's text). If the learner also restated their choice ("c, i.e. x in (1, 7)") and it does not match the option, ask once, neutrally, which they meant. A value or words written instead of a letter are recorded exactly: an option's exact text is matched automatically, letter case included (`5 mW` is not `5 MW`), and anything else, the right option in another capitalization too, comes to you in `to_verify`, where you override with `equivalent_answer` when it equals the right option (and tell the learner once that writing the value is fine). "None of these" is recorded as written and marked wrong; `to_verify` is where you find out whether they caught a broken key.
@@ -142,7 +142,7 @@ If an `answer-checker` agent is available and you are unsure, give it the questi
 
 ```json
 {"judgments": {
-   "q3": {"score": 0.75, "feedback": "Equations and rate are right; the fee step has an arithmetic slip.", "error_pattern": null},
+   "q3": {"score": 0.67, "feedback": "Equations and rate are right; the fee step has an arithmetic slip.", "error_pattern": "arithmetic_slip_in_back_substitution", "note": "found the rate 2, then wrote 11 - 6 = 6 for the fee"},
    "q5": {"override": "correct", "basis": "equivalent_answer", "feedback": "x = 4 is the same as 4."},
    "q7": {"verdict": "incorrect", "error_pattern": "confuses_slope_with_intercept", "note": "gave the y-intercept when asked for the rate"},
    "q8": {"error_pattern": "drops_negative_when_distributing", "note": "wrote 3x + 6 for 3(x - 2)"}
@@ -150,7 +150,7 @@ If an `answer-checker` agent is available and you are unsure, give it the questi
  "felt": "hard"}
 ```
 
-A free response needs `score`; an uncertain fill-in needs `verdict`; an override needs `"override": "correct"` and a `basis`; a wrong objective answer should carry `error_pattern` and `note`. A blank is never credited, by the key, by override or by amendment (`E_BAD_JUDGMENT`). Give each question one entry: an answers, judgments or changes file that names a question twice (`q1` and `1`) is refused (`E_BAD_FILE`). `felt` is optional: `"hard"` (or `--felt hard`) if the learner said it was a struggle. It lowers the concept's ease, so its intervals grow more slowly from then on and a very solid concept loses its 30-day push; it does not bring the first review sooner. Then `quiz record --file <judgments.json>`, or `quiz record` alone when nothing needed judging.
+A free response needs `score`; an uncertain fill-in needs `verdict`; an override needs `"override": "correct"` and a `basis`; a wrong answer, objective or a free response under 0.7 (q3 above earned 4 of its 6 rubric points), should carry `error_pattern` and `note`. A blank is never credited, by the key, by override or by amendment (`E_BAD_JUDGMENT`). Give each question one entry: an answers, judgments or changes file that names a question twice (`q1` and `1`) is refused (`E_BAD_FILE`). `felt` is optional: `"hard"` (or `--felt hard`) if the learner said it was a struggle. It lowers the concept's ease, so its intervals grow more slowly from then on and a very solid concept loses its 30-day push; it does not bring the first review sooner. Then `quiz record --file <judgments.json>`, or `quiz record` alone when nothing needed judging.
 
 Two corrections can only lower the record, so they are allowed on a right answer only: `"set_aside": "repeat"` leaves a question that repeated an earlier one out of the score and mastery, and `"not_transfer": true` counts a question wrongly marked as transfer as an ordinary one. `quiz amend` takes the same two later, as basis `repeat` or `not_transfer`.
 

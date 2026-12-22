@@ -71,6 +71,16 @@ class FunctionsAndNumbersTests(unittest.TestCase):
         self.assertEqual(at("ceil(x)", 2.1), 3)
         self.assertEqual(at("round(x)", 2.5), 3)
 
+    def test_the_two_sides_of_a_jump_are_exact(self):
+        # C335: the chart finds a jump by halving the gap between two samples,
+        # so the step must keep its full height however close the two points are.
+        below, above = 1 - 2.0 ** -40, 1 + 2.0 ** -40
+        self.assertEqual((at("floor(x)", below), at("floor(x)", 1), at("floor(x)", above)), (0, 1, 1))
+        self.assertEqual((at("ceil(x)", below), at("ceil(x)", 1), at("ceil(x)", above)), (1, 1, 2))
+        self.assertEqual((at("round(x)", 0.5 - 2.0 ** -40), at("round(x)", 0.5)), (0, 1))
+        self.assertEqual((at("abs(x)/x", -2.0 ** -40), at("abs(x)/x", 2.0 ** -40)), (-1, 1))
+        self.assertFalse(math.isfinite(at("abs(x)/x", 0)))
+
     def test_every_listed_function_compiles(self):
         names = "sin cos tan asin acos atan sinh cosh tanh exp ln log log10 log2 sqrt abs floor ceil round".split()
         self.assertEqual(sorted(names), sorted(plotexpr.FUNCS))

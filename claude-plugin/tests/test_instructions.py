@@ -331,6 +331,80 @@ class Decisions(unittest.TestCase):
                 self.assertNotIn(word, text, rel)
 
 
+class WorkedQuizExample(unittest.TestCase):
+    """C097: quizzes.md shows one written question, one answer to it and one judgment of
+    that answer. They are what a tutor copies, so they must obey the rules beside them: a
+    wrong final answer stays under the passing score and is kept as a mistake."""
+
+    @classmethod
+    def setUpClass(cls):
+        from ettalib import constants, grading
+        cls.passing_score = constants.FREE_RESPONSE_PASS
+        cls.grading = grading
+        cls.text = read(os.path.join(SKILL_DIR, "references", "quizzes.md"))
+        cls.question = [q for q in cls.example("## The quiz file") if q["type"] == "free_response"][0]
+        cls.points = [(int(count), what) for count, what
+                      in re.findall(r"(\d+) points?: ([^.]+)\.", cls.question["rubric"])]
+        cls.total = sum(count for count, _ in cls.points)
+        cls.answer = cls.example("## Collecting answers")["answers"]["q3"]
+        cls.judgments = cls.example("## The judgments file")["judgments"]
+
+    @classmethod
+    def example(cls, heading):
+        """The first fenced JSON example of one section of quizzes.md."""
+        import json
+        section = cls.text.split("\n" + heading + "\n", 1)[1].split("\n## ", 1)[0]
+        return json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
+
+    def points_for(self, word):
+        found = [count for count, what in self.points if what.startswith("finds the " + word)]
+        self.assertEqual(len(found), 1, "the example rubric has no single point for the " + word)
+        return found[0]
+
+    def test_the_rule_states_the_engines_passing_score(self):
+        self.assertIn("weighted so that a wrong final answer cannot reach %s." % self.passing_score, self.text)
+        self.assertIn("%s or above counts as right." % self.passing_score, self.text)
+
+    def test_the_example_rubric_has_a_point_for_each_thing_asked(self):
+        # "Find the fee and the rate, showing your reasoning."
+        self.assertIn("Find the fee and the rate, showing your reasoning.", self.question["prompt"])
+        self.assertGreater(self.points_for("rate"), 0)
+        self.assertGreater(self.points_for("fee"), 0)
+        self.assertTrue(any("reasoning" in what for _, what in self.points))
+        # every sentence of the rubric is one enumerated point
+        self.assertEqual(len(self.points), self.question["rubric"].count(". ") + 1)
+
+    def test_the_example_rubric_keeps_a_wrong_final_answer_under_the_passing_score(self):
+        for word in ("rate", "fee"):
+            best = (self.total - self.points_for(word)) / self.total   # everything else right
+            self.assertLess(best, self.passing_score,
+                            "an answer with the wrong %s can score %.2f, which counts as right" % (word, best))
+
+    def test_the_example_judgment_grades_the_example_answer_by_the_example_rubric(self):
+        # The answer has the rate right and the fee wrong, and the judgment says so.
+        right_fee = re.search(r"finds the fee \((\d+)\)", self.question["rubric"]).group(1)
+        given_fee = re.search(r"fee is (\d+)", self.answer).group(1)
+        self.assertNotEqual(given_fee, right_fee)
+        judgment = self.judgments["q3"]
+        self.assertIn("fee", judgment["feedback"])
+        self.assertEqual(judgment["score"], round((self.total - self.points_for("fee")) / self.total, 2))
+        result = self.grading.apply_judgment(self.question, None, judgment)
+        self.assertEqual(result["verdict"], "incorrect")
+        self.assertTrue(result["pattern"])
+        self.assertTrue(result["note"])
+
+    def test_every_wrong_answer_in_the_example_judgments_is_kept_as_a_mistake(self):
+        # "Every answer that ends up wrong gets an error_pattern and a one-line note."
+        for qid, judgment in sorted(self.judgments.items()):
+            if judgment.get("override") == "correct" or judgment.get("verdict") == "correct":
+                continue
+            if "score" in judgment and judgment["score"] >= self.passing_score:
+                continue
+            with self.subTest(question=qid):
+                self.assertTrue(judgment.get("error_pattern"))
+                self.assertTrue(judgment.get("note"))
+
+
 def skill_section(heading):
     """The text of one SKILL.md section, up to the next heading of the same or a higher
     level, with its whitespace collapsed so a rewrapped line still matches."""
