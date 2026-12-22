@@ -33,8 +33,8 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
         SKILL.md  references/*.md
         scripts/etta.py  scripts/ettalib/*.py
         data/curriculum/{index.json,<domain>.json}  data/placement.json
-    tests/test_*.py                        python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests
-    tools/build_curriculum.py  tools/curriculum_src/*.json  tools/additions/*.json  tools/package.py
+    tests/test_*.py                        run them all from claude-plugin/: python3 -B tools/check.py
+    tools/build_curriculum.py  tools/curriculum_src/*.json  tools/package.py
     docs/design/...                        specs, research, audits
 ```
 That is where everything ends up. **While part 2 is being built the files stay where part 1 put
@@ -65,12 +65,16 @@ verbatim copy of the older app's. Its source of truth is now
                                              optional per-concept "kind" and a per-domain "prerequisites" list)
 
 seeded from the older app's 421 hand-authored concepts and 38 projects plus the newer app's missing
-topics (`TOOLS/additions`, written by the curriculum-union workflow), and then revised by the
+topics (these were staged in `TOOLS/additions` by the curriculum-union workflow; once they were merged
+into `TOOLS/curriculum_src` that folder had no reader and it was removed, so a concept is now added or
+changed only in `TOOLS/curriculum_src`), and then revised by the
 curriculum-v2 workflow: missing topics added, prerequisite links corrected, wrong error patterns and
 objectives fixed, overloaded concepts split, projects repaired and extended. One thing is guaranteed:
-every one of the older app's 421 concept ids and 38 project ids still exists and still means the same
-topic ~~, so imports from either desktop app keep working~~ (a test asserts that every id listed in
-`TESTS/fixtures/legacy_ids.json` is present, in the same subject). **The content is being revised while
+every concept id and project id ever published (the older app's 421 concept ids and 38 project ids
+among them) still exists and still means the same topic ~~, so imports from either desktop app keep
+working~~ (a test asserts that every id listed in `TESTS/fixtures/legacy_ids.json` is present, in the
+same subject, and that the list holds every id the curriculum has, so a new id is added to the list in
+the change that adds it and no line of the list is ever removed or edited). **The content is being revised while
 part 2 is built: `TOOLS/curriculum_src` holds a frozen snapshot until the revised files replace it, so
 code and tests must not hard-code counts, ids of new concepts, or anything else about the content
 beyond what this section states. Read counts from `index.json`.**

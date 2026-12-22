@@ -561,6 +561,12 @@ class ShippedData(TempDirCase):
         for pid, subject in legacy["projects"].items():
             self.assertIn(pid, projects, "project %s was shipped before and is missing" % pid)
             self.assertEqual(projects[pid]["d"], subject, pid)
+        # C310: the list must hold every id of the curriculum, or an id added after the list
+        # was made could be renamed or removed with no test failing.
+        advice = ("a new id: add it to tests/fixtures/legacy_ids.json in the same change; "
+                  "never remove or edit a line that is already there")
+        self.assertEqual(sorted(set(self.cur.ids()) - set(legacy["concepts"])), [], advice)
+        self.assertEqual(sorted(set(projects) - set(legacy["projects"])), [], advice)
 
     def test_every_subject_lists_the_subjects_its_concepts_build_on(self):
         self.assertEqual(TOOL.subject_problems(self.index), [])

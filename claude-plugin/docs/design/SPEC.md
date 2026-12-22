@@ -45,7 +45,7 @@ Priority order: 1 pedagogical quality, 2 correctness/durability of learner data,
     data/curriculum/index.json    script-only graph index
     data/curriculum/<domain>.json 12 files, authored text, minified
     data/placement.json
-  tests/test_*.py                 standard library unittest; run: python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests -v
+  tests/test_*.py                 standard library unittest; run them all from claude-plugin/: python3 -B tools/check.py
   tools/build_curriculum.py       converts the older app's curriculum into data/
 ```
 

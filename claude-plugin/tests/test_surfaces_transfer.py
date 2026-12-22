@@ -33,10 +33,15 @@ OLD_QUIZ_ID = "q-20261201-090000-alg_001"
 
 
 # --- the version 3 export writer -----------------------------------------------------------------
-# Until December 2026 Etta wrote its export as one JSON file (export version 3); the lossless zip
-# replaced it, and the engine no longer has this writer. It is kept here, unchanged apart from
-# where it finds the helpers transfer.py still has, so that these tests import genuine version 3
-# files: learners may still hold them, and they must import exactly as before.
+# While Etta was being developed it wrote its export as one JSON file (export version 3). The
+# lossless zip replaced it before the first version was published, so no published version
+# ever wrote such a file; the engine still imports one, and no longer has this writer. It is
+# kept here, unchanged apart from where it finds the helpers transfer.py still has, so that
+# these tests have version 3 files to import. C385: the files are made at test time with the
+# present engine's own helpers (transfer._compact and _digest, store.checksum), so writer and
+# reader move together and these tests would not notice a change to how such a file is
+# checked. tools/behavior_lock/lockkit/oldexport.py builds the same files without the engine,
+# and tests/test_stored_records.py opens a folder and an export a published version wrote.
 
 V3_LIMITS = {"bundle_max_bytes": 16 * 1024 * 1024,   # the export stayed under this size
              "history_events_max": 10000}              # history summary events it carried

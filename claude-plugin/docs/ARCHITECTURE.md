@@ -218,7 +218,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 
 | Rule | Where it is kept, and how it is checked |
 |---|---|
-| Every write of a file's contents in a home goes through `store`. | No other module opens a home file for writing. The sync modules create folders and remove or move their own files inside `.etta-sync/` and `exports/`, and `etta.py` removes the scratch quiz file (which holds the answer key) outside the home. `store.write_text` and `store.remove_file` refuse a path that leaves the home and the files the engine owns (`_ENGINE_OWNED`); `tests/test_store.py` and `tests/test_sync_engine.py` check that. That no other module writes is held by review. |
+| Every write of a file's contents in a home goes through `store`. | No other module opens a home file for writing. The sync modules create folders and remove or move their own files inside `.etta-sync/` and `exports/`, and `etta.py` removes the scratch quiz file (which holds the answer key) outside the home. `store.write_text` and `store.remove_file` refuse a path that leaves the home and the files the engine owns (`_ENGINE_OWNED`); `tests/test_store.py` and `tests/test_sync_engine.py` check that. `tests/test_hardening.py` (class `ArchitectureRules`) reads the source and checks that only `store.py` opens a file for writing, and that only `store.py` and the modules just named create, move or remove one. |
 | One save is one event, written in a fixed order: the history line, the safety copies, `state.json`, a read-back. | `store._save_held`. The history line is the point of no return: if a later write fails, the next `load` replays that line onto the older snapshot. Everything that can refuse the save is checked before the first write. |
 | A new home's marker is written last. | `store.init_home`; the import does the same (`transfer._replace_record`). A folder counts as a home only once its data is in place. |
 | The history is add-only. | `store._append_line` is the only code that appends, and no tutor command rewrites a day file. Only the whole-file copies of section 4 replace history files. |
@@ -236,6 +236,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 | The skill's own folder is never written to. | `sys.dont_write_bytecode` and `-B`; `tests/test_hardening.py` and `tests/test_e2e_journey.py` run the engine from a read-only copy. |
 | The learner's words never travel on the command line. | They arrive in files (`read_json`, `read_words`). `tests/test_hardening.py`. |
 | Python 3.8 syntax, the standard library only, nothing that talks to a network. | `tests/test_hardening.py` (class `SourceRules`). |
+| No engine module imports another in a circle, and a module uses another module's private names (a leading underscore) only where listed. | `tests/test_hardening.py` (class `ArchitectureRules`) builds the import graph from the source, counting imports inside functions. The list of private names used across modules is in that file; it holds three, all `synccmds` using `syncsave`, and may only get shorter. |
 | All text Etta writes is American English. | `ettalib/american.py` defines it; `quizschema._check_wording` refuses a British quiz; `tools/american_english.py` and `tests/test_american_english.py` check every file, this one included. |
 | The numbers in `references/engine.md` are the values in `constants.py`, and the instructions name only commands that exist. | `tests/test_hardening.py`, `tests/test_instructions.py`. |
 | The shipped curriculum data is exactly what the build tool makes. | `tests/test_curriculum_build.py` compares the shipped data with a fresh build. |
@@ -253,7 +254,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 9. `partkeys.py`, then `transfer.py`.
 10. The shared record, with `docs/design/SYNC.md` open: `syncids.py`, `syncstate.py`, `syncsteps.py`, `syncpack.py`, `syncsave.py`, `syncload.py`, `sync.py`, `synccmds.py`, `syncjoin.py`, `replayaside.py`, `replay.py`.
 
-The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. Which files cover which area:
+The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. From `claude-plugin/`, `python3 -B tools/check.py` runs every file, each in a process of its own and a few at a time, prints a line for each and exits 1 if any failed; it takes a few minutes. `python3 -B tools/check.py --fast` leaves out the slow files (the `SLOW` list in that tool) and takes about a minute. `.github/workflows/plugin.yml` at the top of the repository runs the whole check on every push and pull request, on Python 3.8 and on a current Python. Which files cover which area:
 
 | Area | Test files |
 |---|---|
@@ -265,13 +266,14 @@ The tests are in `tests/` and use `unittest`; run one file from that folder with
 | Mastery, the schedule, placement and rewards | `test_engine_mastery.py`, `test_engine_sm2.py`, `test_review_schedule.py`, `test_flows_core_placement.py`, `test_flows_core_gamify.py` |
 | Lessons, projects and extras | `test_flows_core_lessons.py`, `test_surfaces_projects.py`, `test_audit_projects.py`, `test_chart.py`, `test_chart_plotexpr.py`, `test_surfaces_dashboard.py` |
 | Export and import | `test_export_zip.py`, `test_surfaces_transfer.py`, `test_audit_transfer.py`, `test_sync_partkeys.py` |
+| Records a published version wrote | `test_stored_records.py` (a folder and an export written by 1.14.0, kept in `fixtures/`; add a pair whenever a release changes what the engine writes), `test_review_corrections.py` (a folder from before quiz records kept a log) |
 | The shared record | `test_sync_state.py`, `test_sync_steps.py`, `test_sync_pack.py`, `test_sync_save.py`, `test_sync_load.py`, `test_sync_join.py`, `test_sync_aside.py`, `test_sync_replay.py`, `test_sync_flow.py`, `test_sync_moves.py`, `test_cli_sync.py`, `test_audit_sync.py`, `test_review_syncsave.py`, `test_review_unlink.py`, `test_sync_fake_store.py` |
 | Whole learners, start to finish | `test_e2e_journey.py`, `test_e2e_scenarios.py`, `test_audit_integration.py` |
-| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`) |
+| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`), `test_tools.py` (`tools/check.py` and `tools/release.py`), `test_behavior_lock.py` (`tools/behavior_lock`, on two short scenarios) |
 
 Files that hold no tests of their own: `_paths.py` (where the skill is found), the `*_support.py` files (shared fixtures), and `sync_fake_store.py` with `sync_driver.py` (a stand-in for the page's database, and a tutor that plays the steps `sync next` prints against it).
 
-For a change that should alter nothing a tutor or a learner can observe, `tools/behavior_lock` plays a fixed set of scenarios through the command line and records every reply and every file after every command; record the engine before and after the change and compare the two recordings (`tools/behavior_lock/README.md`).
+For a change that should alter nothing a tutor or a learner can observe, `tools/behavior_lock` plays a fixed set of scenarios through the command line and records every reply and every file after every command; record the engine before and after the change and compare the two recordings (`tools/behavior_lock/README.md`). "Before" is recorded when it is needed, from the engine as it was before the change (for a change since the last release, the engine of the last published version); no recording is kept in the repository, since one is about 75 MB. The tool is not part of the automatic check, which only tries it on its two shortest scenarios (`tests/test_behavior_lock.py`).
 
 ## 7. Known limits a reviewer will otherwise rediscover
 

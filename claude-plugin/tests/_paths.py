@@ -36,4 +36,6 @@ DESIGN_DIR = _setting("DESIGN_DIR", os.path.join(_BASE, "docs", "design"))   # d
 FIXTURES_DIR = os.path.join(_HERE, "fixtures")
 # {"concepts": {id: subject}, "projects": {id: subject}}: every id the curriculum has ever
 # shipped. Learner records are keyed by these ids, so none may disappear or change subject.
+# A new id is added to the file in the change that adds it (test_curriculum_build.py fails
+# until it is); a line already there is never removed or edited.
 LEGACY_IDS = os.path.join(FIXTURES_DIR, "legacy_ids.json")

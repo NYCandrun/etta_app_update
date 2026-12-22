@@ -88,6 +88,21 @@ class RecordRefusals(QuizCase):
         self.assertEqual(self.state["concepts"], {})
         self.assertEqual(self.events("quiz_record"), [])
 
+    def test_a_quiz_with_every_question_set_aside_is_refused(self):
+        # C386: nothing would be left to score (the percent would divide by zero), so the
+        # record is refused and the quiz stays in progress, to be recorded properly.
+        self.submit(answers_for(self.quiz))
+        judgments = judgments_for(self.quiz)
+        for number in range(1, len(self.quiz) + 1):
+            judgments["judgments"].setdefault("q%d" % number, {})["set_aside"] = "repeat"
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertIn("Every question was set aside", error.message)
+        self.assertEqual(self.state["concepts"], {})
+        self.assertEqual(self.events("quiz_record"), [])
+        self.assertIs(quizflow.status(self.home, self.state, START)["pending"], True)
+        reply = self.record(judgments_for(self.quiz))
+        self.assertEqual(reply["score"], {"correct": 10, "total": 10, "percent": 100})
+
     def test_a_leftover_pending_copy_cannot_be_recorded_twice(self):
         self.submit(answers_for(self.quiz))
         leftover = self.read("pending/quiz.json")
@@ -862,6 +877,26 @@ class Placement(QuizCase):
         self.assertEqual(reply["rung"], 1)
         self.assertIs(self.state["onboarding"]["placement"]["late"], True)
         self.assertIn("alg_010", [cid for cid, row in self.state["concepts"].items() if row.get("seeded")])
+
+    def test_a_placement_check_takes_no_marks(self):
+        # C386: a placement check has no earlier quiz to repeat and no new setting to judge,
+        # so "set_aside" and "not_transfer" are refused on it. Without the refusal the reply
+        # would give two different scores.
+        quiz = self.placement_quiz()
+        quiz[0]["is_transfer"] = True
+        self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
+        for marks, named in (({"q2": {"set_aside": "repeat"}}, "q2"),
+                             ({"q1": {"not_transfer": True}}, "q1"),
+                             ({"q1": {"not_transfer": True}, "q2": {"set_aside": "repeat"}}, "q1 and q2")):
+            error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, {"judgments": marks})
+            self.assertIn("%s: a placement check takes no" % named, error.message)
+            self.assertEqual(self.state["concepts"], {})
+            self.assertEqual(self.events("placement"), [])
+            self.assertIs(quizflow.status(self.home, self.state, START)["pending"], True)
+        reply = self.record(None)
+        self.assertEqual(reply["score"], {"correct": 2, "total": 6, "percent": 33})
+        self.assertEqual((reply["correct"], reply["total"], reply["rung"]), (2, 6, 2))
 
     def test_placement_cannot_be_recorded_once_a_real_placement_is_in(self):
         quiz = self.placement_quiz()

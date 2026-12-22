@@ -8,8 +8,9 @@ first session against a throwaway learner folder, leaving the unpacked plugin
 exactly as it was (compared file by file, since read-only bits do not stop root).
 Also checks that every slash command is for the learner to type, never run by the model.
 
-skill-creator's quick_validate.py is used when it is installed at the path
-package.py expects (or $ETTA_SKILL_VALIDATOR); otherwise the built-in check alone.
+The built-in skill check is what these tests rely on. skill-creator's
+quick_validate.py is run as well only when $ETTA_SKILL_VALIDATOR names it, so the
+result does not depend on what is installed outside the project.
 """
 
 import hashlib
@@ -36,23 +37,37 @@ EXCLUDED_NAMES = ("__pycache__", ".DS_Store")
 PLUGIN_TOP = {".claude-plugin", "README.md", "commands", "agents", "skills"}
 
 
-def validator():
+def load_tool():
     spec = importlib.util.spec_from_file_location("etta_package_tool", PACKAGE)
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
-    path = os.environ.get("ETTA_SKILL_VALIDATOR") or tool.DEFAULT_VALIDATOR
-    return path if os.path.isfile(path) else "none"
+    return tool
+
+
+def validator():
+    # C321: the outside validator is used only when the environment names it. It was
+    # once looked for at a fixed path in one account's folder, so the same tests ran
+    # different checks on different machines.
+    return os.environ.get("ETTA_SKILL_VALIDATOR") or "none"
 
 
 VALIDATOR = validator()
 
 
-def run_package(out, plugin_dir=None):
-    command = [sys.executable, "-B", PACKAGE, "--out", out, "--validator", VALIDATOR]
+def run_package(out, plugin_dir=None, validator=VALIDATOR, env=None):
+    command = [sys.executable, "-B", PACKAGE, "--out", out]
+    if validator is not None:
+        command += ["--validator", validator]
     if plugin_dir:
         command += ["--plugin-dir", plugin_dir]
-    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300,
+                          env=env)
     return done.returncode, done.stdout.decode("utf-8"), done.stderr.decode("utf-8")
+
+
+def without_validator_setting():
+    """The environment with no ETTA_SKILL_VALIDATOR in it."""
+    return {k: v for k, v in os.environ.items() if k != "ETTA_SKILL_VALIDATOR"}
 
 
 def shipped_files(plugin_dir):
@@ -348,6 +363,66 @@ class Refusals(unittest.TestCase):
             handle.write(text.replace("---\n", "---\nversion: 1\n", 1))
         self.refused("SKILL.md fails")
 
+    def test_a_second_skill_md_inside_the_skill(self):
+        # C321: an upload is refused for a skill that holds more than one SKILL.md. The
+        # outside validator has this rule; the built-in check must have it too, because
+        # the built-in check is what runs when no validator is named.
+        self.write("skills/etta-tutor/references/extra/SKILL.md", "---\nname: extra\n---\n")
+        code, stdout, stderr = run_package(self.out, self.plugin, validator="none")
+        self.assertEqual(code, 1, stdout + stderr)
+        self.assertIn("Refusing to build", stderr)
+        self.assertIn("SKILL.md fails", stderr)
+        self.assertIn("references/extra/SKILL.md", stderr)
+        self.assertFalse(os.path.exists(self.out), "nothing is written when the build is refused")
+
+    def test_a_skill_md_that_is_not_packaged_does_not_count(self):
+        # C321: the folders left out of the skill package (evals/ at the skill's root,
+        # __pycache__ and node_modules anywhere) may hold a SKILL.md without harm.
+        self.write("skills/etta-tutor/evals/SKILL.md", "x\n")
+        self.write("skills/etta-tutor/references/__pycache__/SKILL.md", "x\n")
+        self.write("skills/etta-tutor/references/node_modules/pkg/SKILL.md", "x\n")
+        code, stdout, stderr = run_package(self.out, self.plugin, validator="none")
+        self.assertEqual(code, 0, stderr)
+        with zipfile.ZipFile(os.path.join(self.out, "etta-tutor.skill")) as archive:
+            names = archive.namelist()
+        self.assertEqual([n for n in names if n.endswith("SKILL.md")], ["etta-tutor/SKILL.md"])
+
+    def test_a_validator_that_is_named_but_missing(self):
+        # C321: naming a validator is asking for it, so a path that is not there refuses.
+        missing = os.path.join(self.tmp, "nowhere", "quick_validate.py")
+        code, stdout, stderr = run_package(self.out, self.plugin, validator=missing)
+        self.assertEqual(code, 1, stdout + stderr)
+        self.assertIn("was not found", stderr)
+        self.assertIn("--validator none", stderr)
+        self.assertFalse(os.path.exists(self.out))
+        env = dict(without_validator_setting(), ETTA_SKILL_VALIDATOR=missing)
+        code, stdout, stderr = run_package(self.out, self.plugin, validator=None, env=env)
+        self.assertEqual(code, 1, stdout + stderr)
+        self.assertIn("was not found", stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_named_validator_is_run_and_can_refuse(self):
+        # C321: an outside validator still runs when it is named, by option or by the
+        # environment, and its refusal stops the build.
+        for verdict, code_wanted in (("print('Skill is valid!')", 0),
+                                     ("import sys; print('Found 2 SKILL.md files'); sys.exit(1)", 1)):
+            script = os.path.join(self.tmp, "validator_%d.py" % code_wanted)
+            with open(script, "w") as handle:
+                handle.write(verdict + "\n")
+            out = os.path.join(self.tmp, "dist_%d" % code_wanted)
+            for by_option in (True, False):
+                env = without_validator_setting()
+                if not by_option:
+                    env["ETTA_SKILL_VALIDATOR"] = script
+                code, stdout, stderr = run_package(out, self.plugin, env=env,
+                                                   validator=script if by_option else None)
+                self.assertEqual(code, code_wanted, stdout + stderr)
+                if code_wanted:
+                    self.assertIn("SKILL.md fails validator_1.py: Found 2 SKILL.md files", stderr)
+                    self.assertFalse(os.path.exists(out))
+                else:
+                    self.assertIn("validator: validator_0.py: Skill is valid!", stdout)
+
     def test_front_matter_a_strict_yaml_parser_refuses(self):
         # An unquoted ": " inside a value is a YAML error ("mapping values are not
         # allowed here"); Claude Code tolerates it, a stricter host may drop the command.
@@ -395,6 +470,53 @@ class Refusals(unittest.TestCase):
     def test_curriculum_data_missing(self):
         shutil.rmtree(os.path.join(self.skill, "data"))
         self.refused("missing")
+
+
+class TheDefaultValidator(unittest.TestCase):
+    """C321: with no validator named, the build runs its own check alone and says so. The
+    tool once fell back to a path inside one account's private folder."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-package-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.out = os.path.join(self.tmp, "dist")
+
+    def test_no_validator_named_runs_the_built_in_check_alone_and_says_so(self):
+        code, stdout, stderr = run_package(self.out, validator=None, env=without_validator_setting())
+        self.assertEqual(code, 0, stderr)
+        lines = [line for line in stdout.splitlines() if line.startswith("validator: ")]
+        self.assertEqual(len(lines), 1, stdout)
+        self.assertIn("built-in check only", lines[0])
+        self.assertIn("no outside validator was named", lines[0])
+        self.assertNotIn("--validator none", lines[0], "that option was not given")
+        named = os.path.join(self.tmp, "named")
+        code, said, stderr = run_package(named, validator="none", env=without_validator_setting())
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("built-in check only (--validator none)", said)
+        # Set in the environment instead (as the automatic check does), the line names the
+        # setting, not an option that was not given.
+        by_setting = os.path.join(self.tmp, "by-setting")
+        env = dict(without_validator_setting(), ETTA_SKILL_VALIDATOR="none")
+        code, said, stderr = run_package(by_setting, validator=None, env=env)
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("built-in check only (ETTA_SKILL_VALIDATOR is none)", said)
+        self.assertNotIn("--validator none", said)
+        for name in ("etta.plugin", "etta-plugin.zip", "etta-tutor.skill"):
+            with open(os.path.join(self.out, name), "rb") as one, \
+                    open(os.path.join(named, name), "rb") as two:
+                self.assertEqual(one.read(), two.read(), name)
+
+    def test_the_tool_names_no_path_on_one_machine(self):
+        tool = load_tool()
+        self.assertFalse(hasattr(tool, "DEFAULT_VALIDATOR"))
+        with open(PACKAGE, encoding="utf-8") as handle:
+            source = handle.read()
+        for words in ("/root/", "/home/", "/Users/", ".claude/skills"):
+            self.assertNotIn(words, source)
+        done = subprocess.run([sys.executable, "-B", PACKAGE, "--help"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=60, env=without_validator_setting())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ETTA_SKILL_VALIDATOR", done.stdout.decode("utf-8"))
 
 
 class CommandsAreOnlyForTheLearnerToType(unittest.TestCase):

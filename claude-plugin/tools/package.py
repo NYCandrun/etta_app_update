@@ -20,9 +20,10 @@ skill root, as package_skill.py does). Only files under the plugin folder go in.
 Nothing is written unless every check passes; the build then exits 1 and says why:
   - the plugin has a top-level bin/ (Cowork refuses such a plugin);
   - .claude-plugin/plugin.json is missing, is not JSON or has no "name";
-  - SKILL.md fails the skill validator (a built-in check of the same rules, then
-    skill-creator's quick_validate.py: --validator, $ETTA_SKILL_VALIDATOR or the default
-    path below; --validator none runs the built-in check alone and says so);
+  - SKILL.md fails the skill validator: a built-in check always runs, and skill-creator's
+    quick_validate.py runs after it when --validator or $ETTA_SKILL_VALIDATOR names its
+    path. With neither, or with --validator none, the built-in check runs alone and the
+    build says so;
   - the front matter of SKILL.md, a command or an agent is not plain YAML a strict parser
     reads (an unquoted value holding ": " or " #", or starting with a YAML indicator):
     Claude Code tolerates it, but a stricter host may drop the description or the file;
@@ -56,8 +57,6 @@ DEFAULT_PLUGIN_DIR = os.path.join(BASE_DIR, "etta")
 DEFAULT_OUT = os.path.join(BASE_DIR, "dist")
 BUILD_TOOL = os.path.join(TOOLS_DIR, "build_curriculum.py")
 CURRICULUM_SRC = os.path.join(TOOLS_DIR, "curriculum_src")
-DEFAULT_VALIDATOR = ("/root/.claude/skills/synced/653e05e1-ffc7-4fc1-a65c-a77a06eebaa2_"
-                     "337f7b62-2daf-4e13-b00f-642bbd0b1146/skill-creator/scripts/quick_validate.py")
 
 SKILL_NAME = "etta-tutor"
 SKILL_REL = "skills/" + SKILL_NAME                   # inside the plugin
@@ -84,7 +83,8 @@ REQUIRED = (".claude-plugin/plugin.json", "README.md", SKILL_REL + "/SKILL.md",
             SKILL_REL + "/data/curriculum/index.json")
 REQUIRED_DIRS = ("commands", "agents", SKILL_REL + "/references", SKILL_REL + "/scripts/ettalib")
 
-# The rules skill-creator's quick_validate.py applies, plus two from the platform notes
+# The rules skill-creator's quick_validate.py applies (one SKILL.md in the skill, and the
+# front matter below), plus two from the platform notes
 # (docs/design/research/slice_cowork-platform.md): the name equals the folder's name and
 # contains neither "anthropic" nor "claude".
 ALLOWED_KEYS = {"name", "description", "license", "allowed-tools", "metadata", "compatibility"}
@@ -263,6 +263,20 @@ def frontmatter_problems(plugin_dir):
     return problems
 
 
+def extra_skill_files(skill_dir):
+    """Every SKILL.md the skill package would hold besides the one at its root, as sorted
+    paths relative to the skill. An upload is refused for a skill with more than one."""
+    extra = []
+    for folder, dirs, names in os.walk(skill_dir):
+        at_root = os.path.samefile(folder, skill_dir)
+        dirs[:] = sorted(d for d in dirs if d not in EXCLUDE_DIRS
+                         and not (at_root and d in SKILL_ROOT_EXCLUDE_DIRS))
+        if "SKILL.md" in names and not at_root:
+            extra.append(os.path.relpath(os.path.join(folder, "SKILL.md"), skill_dir)
+                         .replace(os.sep, "/"))
+    return sorted(extra)
+
+
 def builtin_validate(skill_dir):
     """Problems with SKILL.md under the validator's rules ([] when it passes)."""
     path = os.path.join(skill_dir, "SKILL.md")
@@ -295,16 +309,26 @@ def builtin_validate(skill_dir):
                         % DESCRIPTION_MAX)
     if len(fields.get("compatibility", "")) > COMPATIBILITY_MAX:
         problems.append("compatibility must be at most %d characters" % COMPATIBILITY_MAX)
+    extra = extra_skill_files(skill_dir)
+    if extra:
+        problems.append("a skill must hold exactly one SKILL.md, at its root, or an upload is "
+                        "refused; rename or remove %s" % ", ".join(extra))
     return problems
 
 
-def validate_skill(skill_dir, validator):
-    """Run both checks. Returns a line for the report; raises Refused on failure."""
+def validate_skill(skill_dir, validator, by_option=True):
+    """Run the built-in check, then the outside validator when one is named (`validator`
+    is its path, "none", or None when nothing was named; `by_option` is False when the
+    environment named it). Returns a line for the report; raises Refused on failure."""
     problems = builtin_validate(skill_dir)
     if problems:
         raise Refused(["SKILL.md fails validation: " + p for p in problems])
+    if validator is None:
+        return ("built-in check only; no outside validator was named (--validator PATH or "
+                "ETTA_SKILL_VALIDATOR), so quick_validate.py was not run")
     if validator == "none":
-        return "built-in check only (--validator none); quick_validate.py was not run"
+        return ("built-in check only (%s); quick_validate.py was not run"
+                % ("--validator none" if by_option else "ETTA_SKILL_VALIDATOR is none"))
     if not os.path.isfile(validator):
         raise Refused(["the skill validator %s was not found; pass --validator PATH to "
                        "skill-creator's scripts/quick_validate.py (or set ETTA_SKILL_VALIDATOR), or "
@@ -383,7 +407,8 @@ def build(plugin_dir=DEFAULT_PLUGIN_DIR, out_dir=DEFAULT_OUT, validator=None, sa
     """Check, then write the packages. Returns {file name: (size, entries, sha256)}."""
     plugin_dir = os.path.abspath(plugin_dir)
     out_dir = os.path.abspath(out_dir)
-    validator = validator or os.environ.get("ETTA_SKILL_VALIDATOR") or DEFAULT_VALIDATOR
+    by_option = bool(validator)
+    validator = validator or os.environ.get("ETTA_SKILL_VALIDATOR") or None
     problems = []                    # the layout checks all run, so one build names every problem
     try:
         manifest = check_manifest(plugin_dir)
@@ -398,7 +423,7 @@ def build(plugin_dir=DEFAULT_PLUGIN_DIR, out_dir=DEFAULT_OUT, validator=None, sa
         raise Refused(problems)
     skill_dir = os.path.join(plugin_dir, *SKILL_REL.split("/"))
     say("plugin %s %s" % (manifest["name"], manifest.get("version", "(no version)")))
-    say("validator: " + validate_skill(skill_dir, validator))
+    say("validator: " + validate_skill(skill_dir, validator, by_option))
     say("curriculum: %d data files match a fresh build of tools/curriculum_src"
         % check_curriculum(skill_dir))
 
@@ -447,8 +472,9 @@ def main(argv=None):
     parser.add_argument("--plugin-dir", default=DEFAULT_PLUGIN_DIR,
                         help="the plugin folder to package (default: %(default)s)")
     parser.add_argument("--validator", default=None,
-                        help="skill-creator's quick_validate.py, or 'none' for the built-in "
-                             "check alone (default: $ETTA_SKILL_VALIDATOR, else %s)" % DEFAULT_VALIDATOR)
+                        help="the path of skill-creator's quick_validate.py, to run it after "
+                             "the built-in check, or 'none' for the built-in check alone "
+                             "(default: $ETTA_SKILL_VALIDATOR, else the built-in check alone)")
     args = parser.parse_args(argv)
     try:
         build(args.plugin_dir, args.out, args.validator)
