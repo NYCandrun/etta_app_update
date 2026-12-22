@@ -472,8 +472,13 @@ def standing(state, cur, today):
 def with_upgrade(call, out):
     """`open` records a curriculum change it finds (SPEC-2 6); the files it wrote are reported.
     On a linked folder the reply also carries "sync": the brief of `sync_brief`, with the save
-    of the change when one was recorded."""
-    saved = store.record_curriculum_upgrade(call.home, call.state, call.now)
+    of the change when one was recorded. While a load of the shared record is unfinished
+    (RUN_WHILE_LOAD_UNFINISHED lets `open` run then) it records nothing."""
+    # Not while a load of the shared record is half moved into the folder: nothing is saved
+    # there until `sync next` has finished the move. The change stays waiting, and the next
+    # `open` or saved change after that records it.
+    saved = None if store.load_unfinished(call.home) else store.record_curriculum_upgrade(
+        call.home, call.state, call.now)
     if saved:
         out["curriculum_upgrade"] = {key: saved[key] for key in ("from", "to", "concepts_kept")}
         out["dirty"] = saved["dirty"]
@@ -1640,11 +1645,12 @@ def dash_values(argv, parser):
 
 
 # A load of the shared record that stopped while its files were being moved into the folder
-# leaves this marker (the sync modules' own names again, see SYNC_LINK_FILE). Only these
-# commands may run before the move is finished: `sync` finishes it, `open` finds the folder
-# and begins every sitting, and doctor and selfcheck are the health checks.
-SYNC_APPLY_FILE = "apply.json"
-SYNC_LOAD_UNFINISHED = "E_SYNC_LOAD_UNFINISHED"
+# leaves this marker (the sync modules' own names again, see SYNC_LINK_FILE; store keeps them,
+# since every save asks the same question). Only these commands may run before the move is
+# finished: `sync` finishes it, `open` finds the folder and begins every sitting, and doctor
+# and selfcheck are the health checks. None of them saves anything to the record meanwhile.
+SYNC_APPLY_FILE = store.SYNC_APPLY_FILE
+SYNC_LOAD_UNFINISHED = store.SYNC_LOAD_UNFINISHED
 RUN_WHILE_LOAD_UNFINISHED = ("sync", "open", "doctor", "selfcheck")
 
 
@@ -1653,15 +1659,11 @@ def refuse_while_load_unfinished(call):
     .etta-sync/apply.json exists: the folder then holds some files of the record being loaded
     and some of what it had before. What a command recorded there would be written over when
     `sync next` finishes the move, with nothing said, and what it read would be a mix of the
-    two. This looks only for the file, so no sync module is imported for any folder."""
+    two. This looks only for the file (store.refuse_while_load_unfinished), so no sync module
+    is imported for any folder."""
     if not call.has_home or call.args.command in RUN_WHILE_LOAD_UNFINISHED:
         return
-    if os.path.lexists(os.path.join(call._home, store.SYNC_DIR, SYNC_APPLY_FILE)):
-        raise EttaError(SYNC_LOAD_UNFINISHED,
-                        "The shared record was being moved into this folder when a sync command was interrupted, "
-                        "so the folder holds part of that record and part of what it had before.",
-                        "Run `sync next` first: it finishes the move, and needs no call to the store for that. "
-                        "Then run this command again. Nothing was changed.")
+    store.refuse_while_load_unfinished(call._home)
 
 
 def run(argv):

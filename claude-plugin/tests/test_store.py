@@ -1025,6 +1025,35 @@ class CurriculumChange(StoreCase):
         self.assertIsNone(store.record_curriculum_upgrade(self.home, state))
         self.assertIsNone(store.record_curriculum_upgrade(self.home, store.load(self.home)))
 
+    def test_no_save_is_made_while_a_load_of_the_shared_record_is_half_moved_in(self):
+        # C015: the backstop under every save. While .etta-sync/apply.json is there the folder
+        # holds part of two records, and a history line written now is written over or stops the
+        # move from finishing. Neither the upgrade's own line nor the commit's is written.
+        os.makedirs(self.path(".etta-sync"))
+        with open(self.path(".etta-sync", "apply.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
+        self.assertEqual(os.path.join(store.SYNC_DIR, store.SYNC_APPLY_FILE), os.path.join(".etta-sync", "apply.json"))
+
+        def tree():
+            found = {}
+            for base, _, names in os.walk(self.home):
+                for name in names:
+                    with open(os.path.join(base, name), "rb") as handle:
+                        found[os.path.relpath(os.path.join(base, name), self.home)] = handle.read()
+            return found
+        before = tree()
+        for save in (lambda state: store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:05:00Z")),
+                     lambda state: store.record_curriculum_upgrade(self.home, state, now=at("2026-12-20T15:05:00Z"))):
+            with self.assertRaises(EttaError) as caught:
+                save(store.load(self.home))
+            self.assertEqual(caught.exception.code, "E_SYNC_LOAD_UNFINISHED")
+            self.assertIn("sync next", caught.exception.fix)
+            self.assertEqual(tree(), before, "nothing was written")
+        os.remove(self.path(".etta-sync", "apply.json"))
+        state = store.load(self.home)
+        self.assertIn("_curriculum_changed", state, "the change is still waiting to be recorded")
+        self.assertEqual(store.record_curriculum_upgrade(self.home, state, now=at("2026-12-20T15:06:00Z"))["seq"], 3)
+
     def test_a_state_with_no_curriculum_note_is_upgraded_too(self):
         self.make_old(None)
         state = store.load(self.home)

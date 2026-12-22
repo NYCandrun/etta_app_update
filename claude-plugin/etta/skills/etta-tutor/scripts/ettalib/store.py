@@ -141,6 +141,12 @@ ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
 # Where a folder linked to the shared record keeps its sync state (the link, the base it
 # last loaded, a save in progress). The engine alone writes there; it is never carried.
 SYNC_DIR = ".etta-sync"
+# A load of the shared record that stopped while its files were being moved into the folder
+# leaves this file in SYNC_DIR until `sync next` has finished the move. The name and the error
+# code are the sync modules' own, written out here so that this module imports none of them
+# (tests/test_review_syncsave.py checks they agree).
+SYNC_APPLY_FILE = "apply.json"
+SYNC_LOAD_UNFINISHED = "E_SYNC_LOAD_UNFINISHED"
 SLUG_MAX_CHARS = 60
 # load() replays events newer than the snapshot from the newest day files, plus
 # any day file changed after the snapshot was written.
@@ -1159,6 +1165,7 @@ def _log_curriculum_upgrade(home, state, now):
     follows. If that save fails, load() replays this line like any other. The caller
     holds the save lock.
     """
+    refuse_while_load_unfinished(home)
     _refuse_if_logged(home, int(state.get("seq") or 0) + 1)
     payload = _take_curriculum_change(state)
     state["seq"] = int(state.get("seq") or 0) + 1
@@ -1346,6 +1353,30 @@ def _wait_for_lock(home):
         time.sleep(LOCK_RETRY_SECONDS)
 
 
+def load_unfinished(home):
+    """Whether a load of the shared record is half moved into this folder: .etta-sync/apply.json
+    exists. Only the file is looked for; nothing of the sync modules is needed."""
+    return os.path.lexists(os.path.join(home, SYNC_DIR, SYNC_APPLY_FILE))
+
+
+def refuse_while_load_unfinished(home):
+    """E_SYNC_LOAD_UNFINISHED while a load of the shared record is half moved into this folder
+    (load_unfinished): the folder then holds some files of the record being loaded and some of
+    what it had before. What a command recorded there would be written over when `sync next`
+    finishes the move, with nothing said, or would stop the move from finishing at all.
+
+    The command line asks this before most commands start (etta.refuse_while_load_unfinished).
+    Every save asks it again before it writes a history line (_save_held and
+    _log_curriculum_upgrade), so that a command which may run then, such as `open`, cannot
+    save through a side door either."""
+    if load_unfinished(home):
+        raise EttaError(SYNC_LOAD_UNFINISHED,
+                        "The shared record was being moved into this folder when a sync command was interrupted, "
+                        "so the folder holds part of that record and part of what it had before.",
+                        "Run `sync next` first: it finishes the move, and needs no call to the store for that. "
+                        "Then run this command again. Nothing was changed.")
+
+
 def _refuse_if_logged(home, seq):
     """E_BUSY when the history already holds an event numbered `seq`, the next this command would write."""
     if _last_logged_seq(home) >= seq:
@@ -1359,7 +1390,8 @@ def _save_held(home, state, event_type, payload, now):
     """_save, for a caller that holds the save lock.
 
     Everything that can refuse the save comes before the first write: a state that cannot be
-    written as JSON (E_WRITE_FAILED), and another command having saved first (E_BUSY). Then the
+    written as JSON (E_WRITE_FAILED), a load of the shared record that is half moved into the
+    folder (E_SYNC_LOAD_UNFINISHED), and another command having saved first (E_BUSY). Then the
     writes, in this order: the event's line is appended to the history; the safety copies are
     kept (best effort); state.json is replaced, and read back. The appended line is the point
     of no return: from then on the change is saved, and if a later write fails the next load
@@ -1393,6 +1425,7 @@ def _save_held(home, state, event_type, payload, now):
 
     history_rel = _day_file(home, local_date)
     state_path = os.path.join(home, STATE_FILE)
+    refuse_while_load_unfinished(home)
     _warn_if_day_file_is_new(home, state, snapshot, history_rel)
     _refuse_if_logged(home, snapshot["seq"])
     # Nothing has been written so far. The history line goes first and is the point of no return.

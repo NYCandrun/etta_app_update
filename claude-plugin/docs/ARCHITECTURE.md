@@ -135,11 +135,12 @@ cmd_open
     gamify.summary, projects.available, first_quiz -> placement.placed
     done_today                    reads today's quiz records (store.quiz_ids_on, store.load_quiz_record)
   with_upgrade
-    store.record_curriculum_upgrade   only when the shipped curriculum differs from the saved one
+    store.record_curriculum_upgrade   only when the shipped curriculum differs from the saved one,
+                                      and never while .etta-sync/apply.json exists
     sync_brief -> sync.status_brief   only on a linked folder
 ```
 
-Files written: normally none. A load writes one thing only, a marker that went missing. When the skill ships another curriculum than the state was saved with, `open` records one `curriculum_upgrade` event (a history line, `state.json`, the safety copies and the note in `etta.json`). On a linked folder the tutor then runs `sync next --start`, which loads the shared record before the sitting begins.
+Files written: normally none. A load writes one thing only, a marker that went missing. When the skill ships another curriculum than the state was saved with, `open` records one `curriculum_upgrade` event (a history line, `state.json`, the safety copies and the note in `etta.json`). While a load of the shared record is half moved into the folder it records nothing: the change waits until `sync next` has finished the move. On a linked folder the tutor then runs `sync next --start`, which loads the shared record before the sitting begins.
 
 ### Recording a quiz: `quiz record`
 
@@ -220,6 +221,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 |---|---|
 | Every write of a file's contents in a home goes through `store`. | No other module opens a home file for writing. The sync modules create folders and remove or move their own files inside `.etta-sync/` and `exports/`, and `etta.py` removes the scratch quiz file (which holds the answer key) outside the home. `store.write_text` and `store.remove_file` refuse a path that leaves the home and the files the engine owns (`_ENGINE_OWNED`); `tests/test_store.py` and `tests/test_sync_engine.py` check that. That no other module writes is held by review. |
 | One save is one event, written in a fixed order: the history line, the safety copies, `state.json`, a read-back. | `store._save_held`. The history line is the point of no return: if a later write fails, the next `load` replays that line onto the older snapshot. Everything that can refuse the save is checked before the first write. |
+| Nothing is saved to the record while a load of the shared record is half moved into the folder (`.etta-sync/apply.json` exists). | `etta.refuse_while_load_unfinished` refuses most commands before they start, and `store.refuse_while_load_unfinished` is asked again before every history line (`_save_held`, `_log_curriculum_upgrade`), which stops a command that may run then, such as `open`. `tests/test_review_syncsave.py`, `tests/test_store.py`. |
 | A new home's marker is written last. | `store.init_home`; the import does the same (`transfer._replace_record`). A folder counts as a home only once its data is in place. |
 | The history is add-only. | `store._append_line` is the only code that appends, and no tutor command rewrites a day file. Only the whole-file copies of section 4 replace history files. |
 | A snapshot is trusted only when its checksum matches. | `store._read_snapshot`; a damaged `state.json` never replaces a good safety copy (`_keep_safety_copies`). |
