@@ -145,7 +145,7 @@ Etta/
 
 ### store.py API
 ```python
-def discover(roots: list[str]) -> list[dict]      # find Etta homes: root itself, root/Etta, and one level of subfolders; [{"home","learner","last_active","schema_version"}]
+def discover(roots: list[str]) -> list[dict]      # find Etta homes: root itself, root/Etta, and one level of subfolders; [{"home","learner","last_active","schema_version"}]; when none is found, the folders among them that hold the mark of an import cut short, each with "import_unfinished": true
 def probe(home) -> dict                           # create-if-missing dir, write/rename/read-back a temp file; {"writable":bool,"atomic_rename":bool,"detail":str}
 def init_home(home, settings, learner, now=None) -> dict   # creates marker + fresh state (seq 0) + "init" event; EttaError E_ALREADY_INITIALIZED if marker exists
 def load(home) -> dict                            # returns state. Order: state.json (parse + checksum ok) -> state.json.bak -> newest backups/ -> rebuild(history) ; sets state["_recovered_from"] when not from state.json (transient key, never saved). EttaError E_NO_HOME if no marker, E_NEWER_SCHEMA if schema_version > SCHEMA_VERSION (fix: update the skill), E_STATE_UNRECOVERABLE.
@@ -415,7 +415,7 @@ forecast [--days N]
 project list | project brief PID | project record PID --file R.json
 set KEY VALUE                            keys: daily_goal_minutes (15|30|45|60), new_concepts_per_session (1..10), days_per_week (1..7), quiz_style (sheet|one), math_style (latex|plain), engine_profile (etta2|exact), tz, utc_offset_minutes, name, goal, target ; event "setting"   # REMOVED (final): desktop-app import / exact profile
 export | import FILE [--apply] | import-astrolabe DB [--apply]   # REMOVED (final): desktop-app import / exact profile
-rebuild [--apply]                        rebuild state from history; reports differences against the current snapshot
+rebuild [--apply]                        rebuild state from history; reports differences against the current snapshot; with --apply, a log that skips changes between entries it holds is mended instead: the state is kept and saved as one whole-state `rebuild` event, and the reply's `history_mended` names the lost changes
 doctor                                   environment + data health: python version, zoneinfo/sqlite3/zlib availability, home writable, state checksum, curriculum validate, the history's events with its missing changes and holes, quiz records missing or unreadable (the export's own rule, transfer.record_check), pending quiz age (a damaged one is not healthy), quiz record files behind the history (SPEC-2 3.7)
 curriculum validate
 ```

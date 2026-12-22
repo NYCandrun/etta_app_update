@@ -727,5 +727,250 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.assertIn("`saved: true`", busy)
 
 
+class AFileThatCannotBeReadRightNow(HomeCase):
+    """C408: a file that is in the folder and cannot be read at the moment (a synced folder that
+    is still bringing it in, a share that dropped) reads as missing, so the load falls back to
+    an older copy. With the newest history file unreadable as well, the first save of a new day
+    wrote that older record over the newer one."""
+
+    def setUp(self):
+        HomeCase.setUp(self)
+        self.change("Ada Lovelace")                 # seq 2, the change the older copy lacks
+        self.day_file = self.path("history", "2026-12", "2026-12-20.jsonl")
+
+    def unreadable(self, *paths):
+        """Reads of these files fail, as for a file the folder cannot hand over right now;
+        writes still work."""
+        real_open, refused = open, set(os.path.realpath(path) for path in paths)
+
+        def fake_open(file, mode="r", *args, **kwargs):
+            if "r" in mode and "+" not in mode and isinstance(file, str) and os.path.realpath(file) in refused:
+                raise PermissionError(13, "Permission denied", file)
+            return real_open(file, mode, *args, **kwargs)
+        return mock.patch("builtins.open", fake_open)
+
+    def test_only_the_snapshot_unreadable_still_loads_the_whole_record_and_saves(self):
+        with self.unreadable(self.path("state.json")):
+            loaded = store.load(self.home)
+            self.assertEqual(loaded["learner"]["name"], "Ada Lovelace")
+            self.assertNotIn("_warnings", loaded)
+        loaded["learner"]["goal"] = "astronomy"
+        store.commit(self.home, loaded, "test", {}, now=at("2026-12-21T09:00:00Z"))
+        self.assertEqual(store.load(self.home)["learner"]["goal"], "astronomy")
+
+    def test_the_newest_history_file_unreadable_too_is_said_and_nothing_is_saved_over_the_record(self):
+        before = tree(self.home)
+        with self.unreadable(self.path("state.json"), self.day_file):
+            loaded = store.load(self.home)
+            self.assertEqual(loaded["learner"]["name"], "Ada", "the older copy is all that could be read")
+            (warning,) = loaded["_warnings"]
+            self.assertIn("history/2026-12/2026-12-20.jsonl", warning)
+            self.assertIn("cannot be read", warning)
+            loaded["learner"]["goal"] = "astronomy"
+            # The first save of the next day, which starts a new history file.
+            error = self.assert_code("E_WRITE_FAILED", store.commit, self.home, loaded, "test", {},
+                                     now=at("2026-12-21T09:00:00Z"))
+        self.assertIn("history/2026-12/2026-12-20.jsonl", error.message)
+        self.assertIn("nothing was saved", error.message)
+        self.assertEqual(tree(self.home), before, "not a byte of the folder changed")
+        # Once the files read again, the record is the whole one.
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Ada Lovelace")
+
+    def test_an_older_snapshot_that_reads_is_not_saved_over_a_history_that_does_not(self):
+        # The same loss without any recovery: state.json is a valid older copy (a synced folder
+        # that has not brought the newest one in), and the history file holding the newer
+        # change cannot be read.
+        shutil.copy(self.path("state.json.bak"), self.path("state.json"))
+        before = tree(self.home)
+        with self.unreadable(self.day_file):
+            loaded = store.load(self.home)
+            self.assertEqual(loaded["learner"]["name"], "Ada")
+            self.assertEqual(len(loaded["_warnings"]), 1)
+            self.assert_code("E_WRITE_FAILED", store.commit, self.home, loaded, "test", {},
+                             now=at("2026-12-21T09:00:00Z"))
+        self.assertEqual(tree(self.home), before)
+
+    def test_a_command_that_writes_a_file_of_its_own_is_stopped_before_it(self):
+        with self.unreadable(self.day_file):
+            loaded = store.load(self.home)
+            self.assert_code("E_WRITE_FAILED", store.refuse_if_stale, self.home, loaded)
+
+
+# --- a command stopped at each of its writes (C077) -----------------------------------------------
+
+class EveryStopPoint(unittest.TestCase):
+    """Each command here is run once for every low-level write it makes, with that one write
+    refused by the folder, and held to the six rules of docs/ARCHITECTURE.md section 5:
+
+      1. the command answers with one JSON object: E_WRITE_FAILED, or its result with a
+         warning when all that failed was a safety copy;
+      2. `status` opens the folder afterward;
+      3. the same command, sent again after a refusal, succeeds;
+      4. `doctor` then says the folder is healthy;
+      5. the record is what a run that was never stopped leaves;
+      6. and so are the files in the folder.
+
+    Every write of a home goes through store._write_file_at (a whole file), store._append_line
+    (a history line) or store._delete, so failing the k-th call of those three, for every k,
+    reaches every stop point. The case-by-case tests of the quiz commands, the import and the
+    shared record are in their own files; lesson notes and project reviews had none.
+
+    KNOWN holds the stop points that break rule 5 or 6 today, each with the issue that owns
+    it. One that starts to hold fails here too, so that its entry is taken out with the fix."""
+
+    PROJECT = "alg_proj_03"
+    WHEN = "2026-12-21T10:05:00Z"
+    # (command, the write that is refused): the issue that owns it.
+    KNOWN = {
+        # The review's feedback page is in the folder before its save: sent again, the review
+        # is filed under a second name, and the first page stays.
+        ("project record", "write projects/alg_proj_03/evaluation-2026-12-21.json"): "C126",
+        ("project record", "append history/2026-12/2026-12-21.jsonl"): "C126",
+        # The save is in the history when state.json fails, so the review is recorded; the
+        # refusal does not say so, and sent again it is counted as a second attempt.
+        ("project record", "write state.json"): "C126",
+    }
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-stop-points-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.homes = 0
+        self.inputs = {
+            "notes": self.put("notes.md", "Slope is rise over run.\n"),
+            "note": self.put("note.json", json.dumps({"text": "likes diagrams"})),
+            "result": self.put("result.json", json.dumps({
+                "score": 82, "summary": "A clear model.", "strengths": ["Every step is justified"],
+                "improvements": ["State the domain"], "files": []})),
+        }
+
+    def put(self, name, text):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def run_etta(self, home, *args, now=WHEN):
+        code, out = etta.run(["--home", home, "--now", now] + list(args))
+        self.assertIsInstance(out, dict)
+        return code, out
+
+    def new_home(self):
+        """A learner who has completed what the project draws on and has started a lesson."""
+        from ettalib import curriculum
+        self.homes += 1
+        home = os.path.join(self.tmp, "home-%d" % self.homes, "Etta")
+        store.init_home(home, SETTINGS, LEARNER, at(START))
+        state = store.load(home)
+        state["onboarding"] = {"complete": True, "placement": None}
+        for cid in curriculum.default().projects()[self.PROJECT]["req"]:
+            row = store.row(state, cid)
+            row.update(attempts=1, mastery=0.95, completed_on="2026-12-20", last_attempt="2026-12-20")
+            store.set_row(state, cid, row)
+        store.commit(home, state, "test_setup", {}, now=at("2026-12-20T15:01:00Z"))
+        self.assertEqual(self.run_etta(home, "lesson", "start", "alg_001", now="2026-12-21T10:00:00Z")[0], 0)
+        return home
+
+    def left(self, home):
+        """What a command leaves: the record, and the names of the folder's files apart from
+        the safety copies (a stop at one of those is allowed to leave it unwritten)."""
+        state = store.load(home)
+        files = sorted(path for path in tree(home)
+                       if not path.startswith("backups/") and path != "state.json.bak")
+        record = {key: state.get(key) for key in ("xp", "concepts", "projects", "settings", "learner",
+                                                  "badges", "streak", "milestones")}
+        return record, files
+
+    def stopped(self, home, args, stop):
+        """Run the command with its `stop`th low-level write refused. Returns (exit code, reply,
+        the writes it reached, in order, as "write <path>", "append <path>" or "delete <path>")."""
+        reached = []
+
+        def gate(kind, path):
+            reached.append("%s %s" % (kind, os.path.relpath(path, home).replace(os.sep, "/")))
+            return len(reached) == stop
+        real_write, real_append, real_delete = store._write_file_at, store._append_line, store._delete
+
+        def write(path, data, mtime_ns):
+            if gate("write", path):
+                raise OSError(28, "No space left on device")
+            return real_write(path, data, mtime_ns)
+
+        def append(path, line):
+            if gate("append", path):
+                raise OSError(28, "No space left on device")
+            return real_append(path, line)
+
+        def delete(folder, rel, state):
+            if gate("delete", os.path.join(folder, *rel.split("/"))):
+                raise EttaError("E_WRITE_FAILED", "Could not delete %s in the learner's folder." % rel,
+                                "Check the folder is still connected and writable.")
+            return real_delete(folder, rel, state)
+        with mock.patch.object(store, "_write_file_at", side_effect=write), \
+                mock.patch.object(store, "_append_line", side_effect=append), \
+                mock.patch.object(store, "_delete", side_effect=delete):
+            code, out = self.run_etta(home, *args)
+        return code, out, reached
+
+    def sweep(self, name, args, at_least):
+        control = self.new_home()
+        self.assertEqual(self.run_etta(control, *args)[0], 0)
+        want = self.left(control)
+        stop, checked = 0, 0
+        while True:
+            stop += 1
+            home = self.new_home()
+            code, first, reached = self.stopped(home, args, stop)
+            if len(reached) < stop:
+                break                       # the command makes fewer writes than this
+            checked += 1
+            where = reached[stop - 1]
+            with self.subTest(command=name, refused=where, stop=stop):
+                if code == 0:
+                    # Rule 1, second half: only a safety copy may fail and leave the command standing.
+                    self.assertIn("safety copy", " ".join(first.get("warnings") or []), first)
+                else:
+                    self.assertEqual((code, first.get("code")), (2, "E_WRITE_FAILED"), first)
+                    self.assertTrue(first.get("fix"))
+                self.assertEqual(self.run_etta(home, "status", now="2026-12-21T10:06:00Z")[0], 0, "rule 2")
+                if code != 0:
+                    again_code, again = self.run_etta(home, *args)
+                    self.assertEqual(again_code, 0, "rule 3: %s" % (again,))
+                doctor = self.run_etta(home, "doctor", now="2026-12-21T10:07:00Z")[1]
+                self.assertIs(doctor["healthy"], True, "rule 4: %s" % (doctor,))
+                self.assertEqual(temporary_files(home), [])
+                same = self.left(home) == want
+                issue = self.KNOWN.get((name, where))
+                if issue:
+                    self.assertFalse(same, "this stop point now holds: take its entry out of KNOWN (%s)" % issue)
+                else:
+                    self.assertEqual(self.left(home), want, "rules 5 and 6")
+        self.assertGreaterEqual(checked, at_least, "the command no longer goes through the writes this test fails")
+        return checked
+
+    def test_lesson_done_with_a_notes_page(self):
+        # The notes page, the history line, state.json.bak, state.json.
+        self.sweep("lesson done", ("lesson", "done", "alg_001", "--notes-file", self.inputs["notes"]), 4)
+
+    def test_a_note_about_the_learner(self):
+        self.sweep("note", ("note", "--file", self.inputs["note"]), 3)
+
+    def test_a_setting(self):
+        self.sweep("set", ("set", "daily_goal_minutes", "45"), 3)
+
+    def test_a_project_review(self):
+        # The feedback page, the evaluation, the history line, state.json.bak, state.json.
+        self.sweep("project record", ("project", "record", self.PROJECT, "--file", self.inputs["result"]), 5)
+
+    def test_an_export(self):
+        self.sweep("export", ("export",), 1)
+
+    def test_every_known_exception_is_a_stop_point_that_exists(self):
+        home = self.new_home()
+        reached = self.stopped(home, ("project", "record", self.PROJECT, "--file", self.inputs["result"]), 0)[2]
+        for name, where in self.KNOWN:
+            self.assertEqual(name, "project record")
+            self.assertIn(where, reached)
+
+
 if __name__ == "__main__":
     unittest.main()

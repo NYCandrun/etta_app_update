@@ -368,6 +368,23 @@ class ExportContents(ExportCase):
         self.assertIn("lessons/algebra/locked.md", caught.exception.message)
         self.assertFalse(os.path.exists(self.path("exports")))
 
+    def test_a_folder_too_large_for_this_machines_memory_is_said_in_plain_words(self):
+        # C064: the zip is built in memory, and running out of it was reported as a bug in the scripts.
+        self.study()
+        first, zip_path = self.export()
+        before = read_bytes(zip_path)
+        for step in ("_zip_bytes", "_check_before_writing"):
+            with self.subTest(out_of_memory_in=step):
+                with mock.patch.object(transfer, step, side_effect=MemoryError()):
+                    with self.assertRaises(EttaError) as caught:
+                        self.export()
+                self.assertEqual(caught.exception.code, "E_BAD_EXPORT")
+                self.assertIn("too large to export on this machine", caught.exception.message)
+                self.assertIn("Nothing was written", caught.exception.fix)
+                self.assertEqual(read_bytes(zip_path), before, "the earlier export is as it was")
+        code, out = etta.run(["--home", self.home, "--now", "2026-12-20T15:00:00Z", "export"])
+        self.assertEqual((code, out["path"]), (0, first["path"]))
+
     def test_a_file_that_changes_while_the_export_is_written_stops_it(self):
         self.study(1)
         store.write_text(self.home, "lessons/algebra/notes.md", "# Notes\n")
@@ -548,6 +565,44 @@ class ZipImport(ExportCase):
         with self.assertRaises(EttaError) as caught:
             transfer.import_bundle(self.fresh, changed)
         self.assertEqual(caught.exception.code, "E_BAD_IMPORT", "a dry run checks every hash too")
+
+    def test_a_dry_run_names_the_files_that_are_not_etta_s_own_kind(self):
+        # C169: an export may carry any file, a hidden settings file or a CLAUDE.md among them,
+        # and the dry run gave only their number ("other_files": 1 inside `carried`).
+        report = transfer.import_bundle(self.fresh, self.zip_path)
+        self.assertEqual(report["other_files"], {"paths": ["notes/caf\u00e9 ideas.txt"], "more": 0})
+        self.assertEqual(report["carried"]["other_files"], 1, "the count is where it was")
+        keys = list(report)
+        self.assertEqual(keys.index("other_files"), keys.index("carried") + 1)
+        applied = transfer.import_zip(self.fresh, self.zip_path, now=LATER)
+        self.assertNotIn("other_files", applied, "once applied, `dirty` names every file written")
+
+    def test_a_dry_run_warns_of_hidden_files_and_files_read_as_instructions(self):
+        self.assertNotIn("say", transfer.import_bundle(self.fresh, self.zip_path)["other_files"])
+        planted = [".claude/settings.json", "CLAUDE.md", ".mcp.json", ".git/hooks/pre-commit", "notes/Agents.md"]
+        for rel in planted:
+            write_bytes(self.path(*rel.split("/")), b"{}")
+        write_bytes(self.path(".DS_Store"), b"\x00")           # macOS writes one in every folder
+        for n in range(30):
+            write_bytes(self.path("scans", "page-%02d.png" % n), b"png")
+        write_bytes(self.path("notes", "n" * 200 + ".txt"), b"long")
+        _, zip_path = self.export()
+        report = transfer.import_bundle(self.fresh, zip_path)
+        other = report["other_files"]
+        self.assertEqual(report["carried"]["other_files"], 38)
+        self.assertEqual((len(other["paths"]), other["more"]), (transfer.OTHER_FILES_SHOWN, 38 - transfer.OTHER_FILES_SHOWN))
+        self.assertEqual(other["paths"][:5], sorted(planted), "the ones to ask about come first")
+        self.assertNotIn(".DS_Store", other["paths"][:5])
+        self.assertTrue(all(len(path) <= transfer.OTHER_FILE_NAME_SHOWN for path in other["paths"]))
+        self.assertIn("5 hidden files or files", other["say"])
+        self.assertIn("only if the learner made this export", other["say"])
+        self.assertNotIn(".claude", other["say"], "the names are data from the file, and stay in the list")
+        self.assertIs(report["can_apply"], True, "carrying every file is the design: it is said, not refused")
+
+    def test_a_dry_run_of_an_export_with_no_other_file_has_no_such_list(self):
+        os.remove(self.path("notes", "caf\u00e9 ideas.txt"))
+        _, zip_path = self.export()
+        self.assertNotIn("other_files", transfer.import_bundle(self.fresh, zip_path))
 
     def test_only_a_fresh_home_that_is_not_linked_takes_an_import(self):
         before = snapshot(self.home)

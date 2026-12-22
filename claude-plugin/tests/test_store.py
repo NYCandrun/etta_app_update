@@ -327,6 +327,74 @@ class Backups(StoreCase):
         self.assertEqual(backup["concepts"]["alg_001"], {"attempts": 8, "streak": 8})
         self.assertEqual(backup["checksum"], store.checksum(backup))
 
+    def block_backups(self):
+        """A plain file where the backups folder should be: no daily backup can be written."""
+        shutil.rmtree(self.path("backups"))
+        with open(self.path("backups"), "w") as handle:
+            handle.write("in the way\n")
+
+    def test_a_backup_that_cannot_be_written_still_leaves_the_previous_snapshot(self):
+        # C402: both copies shared one error handler, so a failed daily backup also skipped
+        # state.json.bak on every save.
+        self.init()
+        self.block_backups()
+        state, _ = self.commit_row("2026-12-21T09:00:00Z", attempts=1)
+        self.assertEqual(store.load(self.home)["concepts"]["alg_001"]["attempts"], 1, "the save itself went through")
+        with open(self.path("state.json.bak"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["seq"], 0, "the snapshot before this save")
+
+    def test_a_safety_copy_that_cannot_be_written_is_said_in_a_warning(self):
+        # C402: the save succeeded and nothing told the tutor that there was no safety copy.
+        self.init()
+        self.block_backups()
+        state, _ = self.commit_row("2026-12-21T09:00:00Z", attempts=1)
+        (warning,) = state["_warnings"]
+        self.assertIn("backups/state-2026-12-21.json", warning)
+        self.assertNotIn("state.json.bak", warning, "that copy was written")
+        self.assertIn("was saved", warning)
+        with mock.patch.object(store, "_write_file_at", side_effect=self.refuse(store._write_file_at, ".bak")):
+            state, _ = self.commit_row("2026-12-21T09:05:00Z", attempts=2)
+        (warning,) = state["_warnings"]
+        self.assertIn("backups/state-2026-12-21.json", warning)
+        self.assertIn("state.json.bak", warning)
+
+    def test_a_save_whose_safety_copies_were_written_carries_no_warning(self):
+        self.init()
+        state, _ = self.commit_row("2026-12-21T09:00:00Z", attempts=1)
+        self.assertNotIn("_warnings", state)
+
+    @staticmethod
+    def refuse(real, ending):
+        def write(path, data, mtime_ns):
+            if path.endswith(ending):
+                raise OSError(28, "No space left on device", path)
+            return real(path, data, mtime_ns)
+        return write
+
+    def test_safety_copies_says_what_the_folder_holds_of_them(self):
+        self.init()
+        self.assertEqual(store.safety_copies(self.home),
+                         {"previous_snapshot": "missing", "backups": 1, "newest_backup": "2026-12-20",
+                          "newest_backup_ok": True, "usable": True})
+        self.commit_row("2026-12-21T09:00:00Z", attempts=1)
+        self.assertEqual(store.safety_copies(self.home),
+                         {"previous_snapshot": "ok", "backups": 2, "newest_backup": "2026-12-21",
+                          "newest_backup_ok": True, "usable": True})
+        for name in ("state.json.bak", "backups/state-2026-12-21.json"):
+            with open(self.path(*name.split("/")), "w") as handle:
+                handle.write("{ cut sho")
+        self.assertEqual(store.safety_copies(self.home),
+                         {"previous_snapshot": "damaged", "backups": 2, "newest_backup": "2026-12-21",
+                          "newest_backup_ok": False, "usable": True})
+        with open(self.path("backups", "state-2026-12-20.json"), "w") as handle:
+            handle.write("{ cut sho")
+        self.assertIs(store.safety_copies(self.home)["usable"], False)
+        shutil.rmtree(self.path("backups"))
+        os.remove(self.path("state.json.bak"))
+        self.assertEqual(store.safety_copies(self.home),
+                         {"previous_snapshot": "missing", "backups": 0, "newest_backup": None,
+                          "newest_backup_ok": None, "usable": False})
+
 
 class Recovery(StoreCase):
     def setUp(self):
@@ -731,6 +799,32 @@ class PendingAndQuizRecords(StoreCase):
         self.assertEqual(store.unseal(sealed), self.KEY)
         for plain in ("the-answer-is-four", "blanks", "Divide"):
             self.assertNotIn(plain, sealed)
+
+    def test_unseal_stops_at_a_size_no_quiz_reaches(self):
+        # C167: nothing limited what a sealed text unpacks to, so a small crafted one in an
+        # imported pending/quiz.json could fill the memory.
+        import base64
+        import zlib
+        bomb = base64.b64encode(zlib.compress(b'"' + b"a" * (store.SEALED_MAX_BYTES + 10) + b'"')).decode("ascii")
+        self.assertLess(len(bomb), 100000)
+        with mock.patch.object(zlib, "decompress", side_effect=AssertionError("unpacked without a limit")):
+            with self.assertRaises(EttaError) as caught:
+                store.unseal(bomb)
+        self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
+        with mock.patch.object(store, "SEALED_MAX_BYTES", 20):
+            with self.assertRaises(EttaError) as caught:
+                store.unseal(store.seal(self.KEY))
+        self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
+
+    def test_unseal_rejects_a_sealed_text_that_stops_early(self):
+        # The limit reads the stream in a way that does not complain by itself when it ends early.
+        import base64
+        import zlib
+        whole = zlib.compress(json.dumps(self.KEY).encode("utf-8"))
+        for cut in (1, 4, len(whole) // 2):
+            with self.assertRaises(EttaError) as caught:
+                store.unseal(base64.b64encode(whole[:-cut]).decode("ascii"))
+            self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
 
     def test_unseal_rejects_garbage(self):
         for bad in ("not sealed at all", "", None, store.seal(self.KEY)[:-9]):

@@ -293,7 +293,7 @@ As both surfaces were seen to write them: one JSON object per line with `id`, `d
 
 | Command | What it does |
 |---|---|
-| `sync status` | linked or not, the record's name and link, base generation, unsaved work, an unknown outcome, files kept on this device only, store use against 100 MB and 25,000 documents, head size, how many replays this record has needed |
+| `sync status` | linked or not, the record's name and link, base generation, unsaved work, an unknown outcome, files kept on this device only, store use against 100 MB and 25,000 documents, head size, how many replays this record has needed, the newest complete export in this folder, whether the monthly offer of a whole copy is due |
 | `sync page --name-file F` | writes `.etta-sync/out/record-page.html` and prints the title, description and capabilities to declare |
 | `sync link --slug S (--new \| --record R) [--choose combine\|keep-shared\|keep-folder]` | links this folder, or with `--home` on an empty folder creates it from the record (1.3, 1.4) |
 | `sync unlink` | saves first if it can, then removes `.etta-sync/` and keeps the folder; says what the shared record lacks if the save could not be made. A set-aside sitting is never dropped with `.etta-sync/`: it goes into a sitting file or, failing that, its folder is moved to `exports/` (`kept_aside`) |
@@ -448,6 +448,7 @@ Import:
 - Recognized by its first bytes. JSON exports (versions 2 and 3) import exactly as today.
 - A zip is checked before anything is written: every member path against the carried patterns (no absolute paths, no `..`, nothing into `.etta-sync/`), size limits (64 MB a file, 2 GB in all), every SHA-256.
 - Only into a fresh home, as today. The fresh home's own files from `init` (its state, marker and the `init` day file) are removed first; the exported files are written verbatim with their recorded times through `store.write_raw`; an `import` event is appended after the exported history's last sequence number. The history is whole, so `rebuild` works. The reply's `imported` counts the record as it loads after the files are written, so changes the exported history holds beyond the exported `state.json` are counted.
+- The dry run names the files of no kind Etta keeps (`other_files`: up to 20 paths and how many more), and says so when any is hidden or is a file a program reads as its settings or instructions (`.claude/settings.json`, `CLAUDE.md`). They are carried all the same: the list is there so that an export made by someone else is not applied unseen.
 - A file of the learner's own is never overwritten: where the fresh home holds a file that differs from the export's file at the same path, the import is refused (`E_HOME_NOT_EMPTY`, naming the file) before anything is written. The fresh home's own record and its two views are the only files replaced. A quiz in progress there is part of that record: the dry run reports it (`would_discard_quiz`) so the learner is told first, and the applied reply names it (`discarded_quiz`). The JSON import of versions 2 and 3 refuses a differing file in the same way.
 
 Every export reply carries `complete`, `left_out` with reasons, and a `say` to relay.
@@ -458,7 +459,7 @@ Every export reply carries `complete`, `left_out` with reasons, and a `say` to r
 
 ### 8.3 A copy outside Claude, on every device
 
-Artifact data is not in the account's data export and is erased with the artifact. So once a month a learner with a shared record is offered "download your whole record": `export` in the working copy, which already holds the whole record, so no extra reads. On a phone this needs the chat to offer a sandbox file for download (10); on a computer with both arrangements the folder is already a copy, and the export is for keeping elsewhere.
+Artifact data is not in the account's data export and is erased with the artifact. So once a month a learner with a shared record is offered "download your whole record": `export` in the working copy, which already holds the whole record, so no extra reads. A chat that has just loaded the record holds no earlier export (`exports/` is never carried), so `sync status` works out when the offer is due from the record itself (`whole_export_offer_due`): when a 30-day mark, counted from the day the record began, has passed since the learner's last study day before today. The record does not say whether a copy was taken. On a phone this needs the chat to offer a sandbox file for download (10); on a computer with both arrangements the folder is already a copy, and the export is for keeping elsewhere.
 
 ## 9. Privacy and honesty
 
