@@ -12,8 +12,9 @@ when every file passed and 1 when any did not.
 
 --fast leaves out the files listed in SLOW below. What is left takes about a minute and
 covers most of the engine's rules; it is a quick check while working, not a replacement
-for the whole run before a change is handed over. The whole run names any file outside
-SLOW that took longer than SLOW_NOTE_SECONDS, so the list is kept up to date.
+for the whole run before a change is handed over. So that the list is kept up to date,
+the whole run names any file outside SLOW that took longer than the middle one of the
+SLOW files did in the same run (a comparison that holds on a slow machine too).
 
 --jobs is how many files run at once (default: one per processor). Do not raise it above
 the number of processors: a few tests give a command a time limit on the clock.
@@ -29,6 +30,7 @@ import concurrent.futures
 import glob
 import os
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -57,7 +59,7 @@ SLOW = (
     "test_sync_save",
     "test_tools",
 )
-SLOW_NOTE_SECONDS = 20          # a file outside SLOW that takes longer is named after a run
+SLOW_NOTE_NEEDS = 3             # how many SLOW files must have run before others are compared
 FILE_TIMEOUT_SECONDS = 1800     # one file still running after this long is stopped and failed
 NO_TESTS_SUFFIX = "_support"    # test_*_support.py: shared fixtures, no tests
 
@@ -129,10 +131,14 @@ def report(results, wall_seconds, slow=SLOW, say=print):
         say("-" * 20 + " " + result["name"] + " " + "-" * 20)
         say(result["output"].rstrip("\n"))
     say("")
-    for result in results:
-        if result["seconds"] > SLOW_NOTE_SECONDS and result["name"] not in slow:
-            say("Note: %s took %.0f seconds and is not in SLOW (tools/check.py); add it there "
-                "so that --fast stays fast." % (result["name"], result["seconds"]))
+    slow_times = [r["seconds"] for r in results if r["name"] in slow and r["verdict"] == OK]
+    if len(slow_times) >= SLOW_NOTE_NEEDS:
+        middle = statistics.median(slow_times)
+        for result in results:
+            if result["seconds"] > middle and result["name"] not in slow:
+                say("Note: %s took %.0f seconds, longer than half of the files in SLOW "
+                    "(tools/check.py); add it there so that --fast stays fast."
+                    % (result["name"], result["seconds"]))
     skipped = sum(r["skipped"] for r in results)
     empty = sum(1 for r in results if r["verdict"] == NO_TESTS)
     say("%d files: %d passed, %d failed, %d with no tests of their own. %d tests%s. "

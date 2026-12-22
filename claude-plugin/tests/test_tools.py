@@ -167,12 +167,19 @@ class CheckOnMadeUpFolders(unittest.TestCase):
         self.assertIn("No test files to run", said)
 
     def test_a_slow_file_outside_the_list_is_named(self):
-        self.write(test_a=PASSES, test_b=PASSES)
-        self.check.SLOW_NOTE_SECONDS = 0
+        # Slow is judged against the SLOW files of the same run, so a slow machine does
+        # not make every file look slow; a run without them (--fast) says nothing.
+        slow = {name: "import time\ntime.sleep(1.5)\n" + PASSES for name in self.check.SLOW[:3]}
+        self.write(test_a=PASSES, test_long="import time\ntime.sleep(4)\n" + PASSES, **slow)
         code, said = self.main()
         self.assertEqual(code, 0, said)
-        self.assertIn("Note: test_a took", said)
-        self.assertIn("is not in SLOW", said)
+        notes = [line for line in self.said if line.startswith("Note: ")]
+        self.assertEqual(len(notes), 1, said)
+        self.assertIn("Note: test_long took", notes[0])
+        self.assertIn("add it there", notes[0])
+        code, said = self.main("--fast")
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("Note:", said)
 
     def test_a_file_still_running_at_the_time_limit_fails(self):
         self.write(test_a=PASSES, test_hangs="import time\ntime.sleep(60)\n")
