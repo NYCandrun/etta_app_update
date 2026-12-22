@@ -270,7 +270,7 @@ def answers_and_judgments_refused(t):
             ("E_BAD_JUDGMENT", {"q3": {"set_aside": "repeat"}}),
             ("E_BAD_JUDGMENT", {"q5": {"set_aside": "repeat"}}),
             ("E_BAD_JUDGMENT", {"q9": {"not_transfer": "yes"}}),
-            ("E_BAD_JUDGMENT", {"q7": {"not_transfer": True}}),
+            ("E_BAD_JUDGMENT", {"q7": {"set_aside": "invalid"}}),
             ("E_UNKNOWN_QUESTION", {"q12": {"score": 1}}),
             ("E_BAD_FILE", {"Q8": {"score": 1}}),
     ):

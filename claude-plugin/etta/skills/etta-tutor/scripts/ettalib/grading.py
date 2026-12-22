@@ -9,11 +9,13 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 2. `apply_judgment` merges in the tutor's judgment: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
    favor) an override when the key was wrong or the answer was equivalent.
-   Two marks change what an answer counts for: "set_aside": "repeat" leaves
-   out a right answer to a question that repeated an earlier one (the learner
-   had seen its answer), and "not_transfer": true counts a transfer question
-   that did not really use the idea in a new setting as an ordinary question,
-   whatever the answer was.
+   Two marks change what an answer counts for. "set_aside" leaves a right
+   answer out of the count, for one of the reasons in SET_ASIDE: "repeat", the
+   question repeated an earlier one (the learner had seen its answer), or
+   "invalid", the question or its answer key was wrong, so the credit the key
+   gave is not counted, for the learner or against. "not_transfer": true counts
+   a transfer question that did not really use the idea in a new setting as an
+   ordinary question, whatever the answer was.
 
 Correctness always comes from the canonical question, never from the caller.
 
@@ -22,7 +24,8 @@ the two results built from it (the key's, and the final one with the judgment in
 It never reads or writes a file and knows nothing about scores, mastery or the
 learner's record: quizflow puts the results of a whole quiz together.
 
-What it must never do: let a judgment lower a keyed "correct" to "incorrect", credit
+What it must never do: let a judgment lower a keyed "correct" to "incorrect" (a right
+answer under a wrong key is set aside, never marked wrong), credit
 a blank, guess a verdict the checker could not reach (that is "uncertain", for the
 tutor), or hold a free response's score to the range 0 to 1 instead of refusing it.
 
@@ -55,8 +58,11 @@ _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"
 # A typed answer that names an option and then gives its text: "b) 12", "(b) 12", "B. 12", "b: 12".
 _ID_THEN_TEXT = re.compile(r"(.+?)[).:]\s+(\S.*)\Z", re.DOTALL)
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
-# "set_aside" reasons a judgment may give, and what the report says about each.
-SET_ASIDE = {"repeat": "left out: repeated an earlier question"}
+# "set_aside" reasons a judgment may give, and what the report says about each. "invalid" is
+# not the basis "key_error": that one credits an answer the key wrongly marked wrong, this
+# one leaves out an answer the key wrongly marked right (or a question that had no answer).
+SET_ASIDE = {"repeat": "left out: repeated an earlier question",
+             "invalid": "left out: the answer key was wrong"}
 NOT_TRANSFER_NOTE = "counted as an ordinary question"
 
 
@@ -267,8 +273,8 @@ def judgment_problem(question, objective, judgment):
 
 def apply_judgment(question, objective, judgment):
     """Final result for one question: {"verdict", "score", "feedback",
-    "pattern", "note", "overridden"}, plus "set_aside": "repeat" (a right answer
-    only) or "not_transfer": True when the judgment asks for them.
+    "pattern", "note", "overridden"}, plus "set_aside": a reason in SET_ASIDE (a
+    right answer only) or "not_transfer": True when the judgment asks for them.
 
     `objective` is what `grade_objective` returned (None for a free response).
     """
@@ -308,7 +314,8 @@ def apply_judgment(question, objective, judgment):
 
 
 def lowering_marks(question, verdict, judgment):
-    """{"set_aside": "repeat"} and/or {"not_transfer": True} from a judgment, checked.
+    """{"set_aside": a reason in SET_ASIDE} and/or {"not_transfer": True} from a judgment,
+    checked.
 
     "set_aside" leaves a right answer out of the count, so it is taken on a right answer
     alone and refused on a wrong or blank one (E_BAD_JUDGMENT). "not_transfer" corrects
@@ -326,8 +333,9 @@ def lowering_marks(question, verdict, judgment):
                             '%s: "set_aside" takes only %s, not %r.' % (qid, " or ".join(
                                 '"%s"' % key for key in SET_ASIDE), reason),
                             'Write "set_aside": "repeat" for a question that repeated an earlier one, '
-                            "or leave it out.")
-        _refuse_unless_right(qid, verdict)
+                            '"set_aside": "invalid" for a question whose answer key (or the question '
+                            "itself) was wrong, or leave it out.")
+        _refuse_unless_right(qid, verdict, reason)
         out["set_aside"] = reason
     flag = judgment.get("not_transfer")
     if flag is not None and flag is not False:
@@ -339,13 +347,17 @@ def lowering_marks(question, verdict, judgment):
     return out
 
 
-def _refuse_unless_right(qid, verdict):
+def _refuse_unless_right(qid, verdict, reason):
     """Raise E_BAD_JUDGMENT when "set_aside" is put on an answer that is not right."""
     if verdict != "correct":
+        fix = 'Remove "set_aside" from this judgment and call quiz record again.'
+        if reason == "invalid":
+            fix = ('If the key was wrong and the learner\'s answer was right, credit it instead with '
+                   '{"override": "correct", "basis": "key_error"}. Otherwise remove "set_aside" from this '
+                   "judgment and call quiz record again.")
         raise EttaError("E_BAD_JUDGMENT",
                         '%s was not answered right, so "set_aside" cannot apply: it leaves a right '
-                        "answer out of the count." % qid,
-                        'Remove "set_aside" from this judgment and call quiz record again.')
+                        "answer out of the count." % qid, fix)
 
 
 def usable_score(value):
@@ -373,7 +385,9 @@ def _override_to_correct(question, objective, judgment):
     """True when the tutor validly overrides a keyed "incorrect" to "correct".
 
     Overrides only ever help the learner: an answer the key marked correct
-    stays correct, so a wrong key can never cost the learner a mark.
+    stays correct, so a wrong key can never cost the learner a mark. Credit a
+    wrong key gave is taken out of the count with "set_aside": "invalid"
+    (lowering_marks), which leaves the verdict as it is.
     """
     qid = question.get("id", "?")
     override = judgment.get("override")
@@ -384,7 +398,9 @@ def _override_to_correct(question, objective, judgment):
             raise EttaError(
                 "E_BAD_JUDGMENT",
                 "%s matched the answer key; a correct answer cannot be overridden to incorrect." % qid,
-                "Remove the override for this question and call quiz record again.")
+                "Remove the override for this question and call quiz record again. If the key was wrong, "
+                'so that this answer should not have been credited, write "set_aside": "invalid" instead: '
+                "the question then counts neither for nor against the learner.")
         return False
     if override is None:
         if judgment.get("verdict") == "correct":

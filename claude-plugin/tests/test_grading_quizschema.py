@@ -1025,6 +1025,32 @@ class LoweringMarksTests(unittest.TestCase):
                              {"not_transfer": True})
             self.assertEqual(grading.lowering_marks(self.ORDINARY, verdict, {"not_transfer": True}), {})
 
+    def test_a_question_whose_key_was_wrong_is_a_second_reason_to_set_aside(self):
+        # C037: the owner's decision. A right answer that matched a wrong key is left out,
+        # counting neither way; the reason has a name of its own, because "key_error" already
+        # means the key was wrong and the learner was right.
+        self.assertEqual(grading.SET_ASIDE["invalid"], "left out: the answer key was wrong")
+        self.assertEqual(list(grading.SET_ASIDE), ["repeat", "invalid"])
+        self.assertEqual(grading.lowering_marks(self.ORDINARY, "correct", {"set_aside": "invalid"}),
+                         {"set_aside": "invalid"})
+        self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", {"set_aside": "invalid"}),
+                         {"set_aside": "invalid"})
+        with self.assertRaises(EttaError) as caught:
+            grading.lowering_marks(self.ORDINARY, "incorrect", {"set_aside": "invalid"})
+        self.assertEqual(caught.exception.code, "E_BAD_JUDGMENT")
+        self.assertIn("q2 was not answered right", caught.exception.message)
+        self.assertIn('"basis": "key_error"', caught.exception.fix,
+                      "a wrong key that cost the learner a mark is put right by crediting the answer")
+        self.refused(self.ORDINARY, "blank", {"set_aside": "invalid"})
+
+    def test_the_two_names_for_a_wrong_key_are_not_mixed_up(self):
+        # C037: "key_error" raises an answer and is no reason to set one aside.
+        with self.assertRaises(EttaError) as caught:
+            grading.lowering_marks(self.ORDINARY, "correct", {"set_aside": "key_error"})
+        self.assertEqual(caught.exception.message,
+                         'q2: "set_aside" takes only "repeat" or "invalid", not \'key_error\'.')
+        self.assertIn('"set_aside": "invalid"', caught.exception.fix)
+
     def test_refused_when_written_wrongly(self):
         self.assertIn('"set_aside" takes only "repeat"',
                       self.refused(self.ORDINARY, "correct", {"set_aside": "too easy"}))

@@ -877,6 +877,21 @@ class ApplyJudgmentTests(unittest.TestCase):
         objective = grading.grade_objective(fib(), "0.5")
         self.assert_error("E_BAD_JUDGMENT", fib(), objective, {"override": "incorrect"})
 
+    def test_a_keyed_correct_answer_under_a_wrong_key_is_set_aside_not_marked_wrong(self):
+        # C037: the refusal above stands, and its advice names the honest way out: the
+        # question is left out, with its verdict and score as the key gave them.
+        objective = grading.grade_objective(mc(), "b")
+        with self.assertRaises(EttaError) as caught:
+            grading.apply_judgment(mc(), objective, {"override": "incorrect", "basis": "key_error"})
+        self.assertIn('"set_aside": "invalid"', caught.exception.fix)
+        final = grading.apply_judgment(mc(), objective, {"set_aside": "invalid", "feedback": "The answer is 11."})
+        self.assertEqual((final["verdict"], final["score"], final["set_aside"], final["overridden"]),
+                         ("correct", 1.0, "invalid", False))
+        self.assertEqual(final["feedback"], "The answer is 11.")
+        written = {"id": "q8", "type": "free_response", "is_transfer": False}
+        final = grading.apply_judgment(written, None, {"score": 0.9, "set_aside": "invalid"})
+        self.assertEqual((final["verdict"], final["score"], final["set_aside"]), ("correct", 0.9, "invalid"))
+
     def test_harmless_judgments_on_keyed_items(self):
         right = grading.grade_objective(mc(), "b")
         final = grading.apply_judgment(mc(), right, {"override": "correct", "basis": "key_error",

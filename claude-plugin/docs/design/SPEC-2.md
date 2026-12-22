@@ -538,7 +538,7 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
 - (after the outside audit) Unstarted means the same everywhere: no attempts, not placed and no lesson begun
   (`placement.untouched`), for a single concept's test-out and its brief as for a subject credit. A
   prerequisite whose lesson has begun stays in progress.
-- (after the outside audit) A pass taken back. When `quiz amend` (basis `repeat`) brings a passed test-out under the
+- (after the outside audit) A pass taken back. When `quiz amend` (basis `repeat`, or since 1.15 basis `invalid`) brings a passed test-out under the
   passing score, `quizflow._take_back_placements` undoes what the pass did beyond its own row: every row
   with `seeded_by` equal to the quiz id and no attempts goes back to not placed (one quizzed since keeps
   its own result); the quiz record drops `seeded`, `credited`, `subject_credit`, `left_for_later` and

@@ -451,6 +451,89 @@ class AmendLowering(AmendCase):
         self.assertIn("q1 was not answered right", error.message)
         self.assertEqual(self.saved(), before)
 
+    def test_a_wrong_key_that_credited_a_wrong_answer_is_left_out_afterward(self):
+        # C037: the false credit could not be taken back after the quiz either. Basis
+        # "invalid" leaves the question out, counting neither way, and says why truly.
+        first = self.sit(wrong=("q1", "q10"))                              # 0.725
+        before_xp = self.xp()
+        reply = self.amend(first["quiz_id"], {"q3": {"basis": "invalid",
+                                                     "feedback": "My key was wrong: the answer is 11."}})
+        self.assertEqual(reply["amended"], ["q3"])
+        self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
+        self.assertIs(reply["passed"], False)
+        row = self.row()
+        self.assertEqual(row["window"], [0] + [1] * 6 + [3, 2])
+        self.assertLess(row["mastery"], 0.725)
+        self.assertEqual(row["attempts"], 1)
+        self.assertEqual(self.xp(), before_xp, "XP already given is never taken back")
+        record = store.load_quiz_record(self.home, first["quiz_id"])
+        result = [item for item in record["results"] if item["id"] == "q3"][0]
+        self.assertEqual((result["verdict"], result["score"], result["set_aside"]), ("correct", 1.0, "invalid"))
+        self.assertEqual(record["amended"]["q3"]["basis"], "invalid")
+        self.assertEqual(record["amended"]["q3"]["was"], {"verdict": "correct", "score": 1.0})
+        entry = [item for item in reply["review"] if item["id"] == "q3"][0]
+        self.assertEqual(entry["counted"], "left out: the answer key was wrong")
+        section = self.read("quizzes/2026-12/%s.md" % first["quiz_id"]).split("## Question 3 - ")[1]
+        section = section.split("## Question")[0]
+        self.assertTrue(section.startswith("Not counted (left out: the answer key was wrong)\n"), section)
+        self.assertNotIn("**Explanation:**", section)
+        self.assertNotIn("repeated", section)
+        self.assertTrue(section.rstrip().endswith(
+            "**Answer key:** this question or its answer key was wrong, so its explanation is left out; the "
+            "question counts neither for nor against you.\n\n"
+            "**Feedback:** My key was wrong: the answer is 11.\n\n"
+            "**Amended:** after a second look, the question or its answer key was wrong, so it is left "
+            "out."), section)
+        event = self.events("quiz_amend")[0]["payload"]
+        self.assertEqual(event["amended"], {"q3": {"basis": "invalid", "was": {"verdict": "correct", "score": 1.0}}})
+        self.assertEqual(event["questions"][2], {"id": "q3", "verdict": "correct", "set_aside": "invalid"})
+        self.assertRaisesCode("E_ALREADY_AMENDED", self.amend, first["quiz_id"], {"q3": {"basis": "repeat"}})
+
+    def test_invalid_is_refused_on_a_wrong_answer_and_never_lowers_a_verdict(self):
+        # C037 (the owner's decision): a neutral removal only. A keyed-correct answer is
+        # never turned into a wrong one, and a wrong answer is not hidden.
+        first = self.sit(wrong=("q1", "q10"))
+        before = self.saved()
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q1": {"basis": "invalid"}})
+        self.assertIn("q1 was not answered right", error.message)
+        self.assertIn("key_error", error.message)
+        for change in ({"verdict": "incorrect", "basis": "key_error"}, {"verdict": "incorrect", "basis": "regrade"},
+                       {"verdict": "incorrect", "basis": "guessed"}):
+            error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q3": change})
+            if change["basis"] != "guessed":
+                self.assertIn('basis "invalid" leaves it out, counting neither way', error.message)
+        self.assertEqual(self.saved(), before)
+        reply = self.amend(first["quiz_id"], {"q3": {"basis": "invalid"}})
+        record = store.load_quiz_record(self.home, first["quiz_id"])
+        result = [item for item in record["results"] if item["id"] == "q3"][0]
+        self.assertEqual((result["verdict"], result["score"]), ("correct", 1.0), "left out, not marked wrong")
+        self.assertEqual(reply["score"]["total"], 9)
+
+    def test_a_question_already_left_out_is_not_left_out_twice(self):
+        # C037: one reason per question, whichever it was.
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz))
+        judgments = judgments_for(quiz)
+        judgments["judgments"].update({"q2": {"set_aside": "repeat"}, "q3": {"set_aside": "invalid"}})
+        first = self.record(judgments)
+        for qid, basis in (("q2", "invalid"), ("q3", "repeat"), ("q3", "invalid")):
+            error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {qid: {"basis": basis}})
+            self.assertEqual(error.message, "%s is already left out." % qid)
+
+    def test_a_written_answer_scored_too_high_is_left_out_not_scored_down(self):
+        # C039 (the owner's decision): a written-answer score is never lowered; when the
+        # question itself was at fault the answer is left out.
+        first = self.sit(wrong=("q1",))
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"],
+                                      {"q8": {"basis": "regrade", "score": 0.5}})
+        self.assertIn("can only raise a result", error.message)
+        reply = self.amend(first["quiz_id"], {"q8": {"basis": "invalid"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 9, "percent": 89})
+        result = [item for item in store.load_quiz_record(self.home, first["quiz_id"])["results"]
+                  if item["id"] == "q8"][0]
+        self.assertEqual((result["score"], result["set_aside"]), (1.0, "invalid"))
+
     def test_marking_every_question_a_repeat_is_refused(self):
         # C386: a correction that would leave the quiz with nothing to score is refused
         # whole, and the record stays as it was.
@@ -651,6 +734,46 @@ class AmendATestOut(QuizCase):
         self.assertEqual(self.row("alg_010")["attempts"], 0)
 
 
+    def test_a_pass_that_rested_on_a_wrongly_keyed_answer_is_taken_back_with_its_placements(self):
+        # C037: eight of ten passed the test-out and placed seven concepts, but one of the
+        # eight was credited by a wrong key. Left out, it is 7 of 9: no longer a pass, and
+        # what the pass placed goes back.
+        quiz = choice_quiz("T", 10, 2)
+        reply = self.sit(cid="alg_010", kind="testout", quiz=quiz, wrong=("q1", "q2"))
+        self.assertEqual((reply["score"]["percent"], reply["passed"], reply["seeded"]), (80, True, 7))
+        amended = quizflow.amend(self.home, self.state, CUR, reply["quiz_id"],
+                                 {"q3": {"basis": "invalid"}}, later(minutes=30))
+        self.assertEqual(amended["score"], {"correct": 7, "total": 9, "percent": 78})
+        self.assertIs(amended["passed"], False)
+        self.assertEqual(amended["taken_back"]["n"], 7)
+        self.assertTrue(amended["say"].startswith(
+            "7 of 9 right - not enough to test out of Solving One-Variable Linear Equations (80% needed), so "
+            "with the correction it is no longer a pass. Solving One-Variable Linear Equations goes back to "
+            "where it was before the test-out, and the 7 concepts it had marked as placed are no longer "
+            "placed."), amended["say"])
+        self.assertEqual([cid for cid, row in self.state["concepts"].items() if row.get("seeded")], [])
+        self.assertEqual(self.row("alg_010")["attempts"], 0)
+        saved = store.load(self.home)["concepts"]
+        self.assertEqual([cid for cid, row in saved.items() if row.get("seeded")], [])
+
+    def test_wrong_keys_that_leave_fewer_than_six_answers_take_the_pass_back_too(self):
+        # C037 with C089: the pass needs six answers that count, whatever left the others
+        # out, and the sentence gives the true reason.
+        quiz = choice_quiz("T", 8, 2)
+        reply = self.sit(cid="alg_010", kind="testout", quiz=quiz)
+        self.assertEqual((reply["passed"], reply["seeded"]), (True, 7))
+        amended = quizflow.amend(self.home, self.state, CUR, reply["quiz_id"],
+                                 {qid: {"basis": "invalid"} for qid in ("q1", "q2", "q3")}, later(minutes=30))
+        self.assertEqual(amended["score"], {"correct": 5, "total": 5, "percent": 100})
+        self.assertIs(amended["passed"], False)
+        self.assertTrue(amended["say"].startswith(
+            "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with the questions "
+            "whose answer key was wrong set aside, so with the correction it is no longer a pass. Solving "
+            "One-Variable Linear Equations goes back to where it was before the test-out, and the 7 concepts "
+            "it had marked as placed are no longer placed."), amended["say"])
+        self.assertEqual([cid for cid, row in self.state["concepts"].items() if row.get("seeded")], [])
+
+
 class AmendAReview(AmendCase):
 
     def test_the_review_is_regraded_on_top_of_the_first_quiz(self):
@@ -757,6 +880,15 @@ class AmendPlacement(AmendCase):
         reply = self.record(None)
         error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], {"q2": KEY_ERROR})
         self.assertIn("testout", error.fix)
+
+    def test_a_placement_check_takes_no_question_left_out_for_a_wrong_key_either(self):
+        # C037: its credit is provisional; the refusal's advice is the way to put it right.
+        quiz = [dict(mc("Probe %s" % probe["id"]), concept_id=probe["id"]) for probe in placement.probes(CUR)]
+        self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q2",)))
+        reply = self.record(None)
+        error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], {"q1": {"basis": "invalid"}})
+        self.assertIn("teach that concept and quiz it", error.fix)
 
     def test_the_refusal_covers_credit_given_too_generously_and_a_relabel(self):
         # C041: the refusal named only what to do about missing credit, and the

@@ -707,6 +707,55 @@ class AReplaySendsWhatWasSent(ReplayCase):
         # C042
         self.ordinary_miss_replayed(JUDGMENTS, {"q10": {"basis": "not_transfer"}})
 
+    def left_out_replayed(self, judgments, change, log=True):
+        """q1, a right answer the key should not have credited, is left out (by the judgments
+        or by a correction), and the sitting is replayed. Returns the quiz id."""
+        quiz_id = self.sat(judgments)
+        if change:
+            self.mine.amend(at(50), quiz_id, copy.deepcopy(change))
+        if not log:
+            as_the_earlier_engine_wrote(self.mine, quiz_id)
+        record, report = record_of(self.mine, quiz_id), report_of(self.mine, quiz_id)
+        self.assertEqual(record["score"], {"correct": 6, "total": 9, "percent": 67,
+                                           "partial_credit": [{"question": 8, "score": 0.9, "counted": "right"}]})
+        self.assertEqual(record["results"][0]["set_aside"], "invalid")
+        self.assertIn("## Question 1 - Not counted (left out: the answer key was wrong)", report)
+        self.carried()
+        replayed = record_of(self.mine, quiz_id)
+        if not log:
+            replayed.pop("log")
+        self.assertEqual(replayed, record)
+        self.assertEqual(report_of(self.mine, quiz_id), report)
+        self.assertHealthy()
+        return quiz_id
+
+    def test_a_question_left_out_for_a_wrong_key_at_first_grading_is_replayed_as_left_out(self):
+        # C037: the new reason travels with the first grading, as "repeat" does.
+        marked = copy.deepcopy(JUDGMENTS)
+        marked["judgments"]["q1"] = {"set_aside": "invalid", "feedback": "The answer is 11."}
+        self.left_out_replayed(marked, None)
+        first = self.replayed()[2]["payload"]
+        self.assertEqual((first["total"], first["questions"][0]["set_aside"]), (9, "invalid"))
+
+    def test_a_question_left_out_for_a_wrong_key_by_a_correction_is_replayed_as_left_out(self):
+        # C037: the first grading is replayed with the question counted, and the
+        # correction, sent again, leaves it out.
+        change = {"q1": {"basis": "invalid", "feedback": "The answer is 11."}}
+        self.left_out_replayed(JUDGMENTS, change)
+        replayed = self.replayed()
+        self.assertEqual([event["type"] for event in replayed], ["quiz_new", "quiz_submit", "quiz_record", "quiz_amend"])
+        self.assertEqual(replayed[2]["payload"]["total"], 10)
+        self.assertNotIn("set_aside", replayed[2]["payload"]["questions"][0])
+        self.assertEqual((replayed[3]["payload"]["total"], replayed[3]["payload"]["changes"]), (9, change))
+
+    def test_the_same_holds_for_a_record_without_a_log(self):
+        # C037: which basis added the mark is read from the reason (quizlog._first_marks),
+        # so the replay does not put the mark into the first grading.
+        self.left_out_replayed(JUDGMENTS, {"q1": {"basis": "invalid"}}, log=False)
+        replayed = self.replayed()
+        self.assertEqual(replayed[2]["payload"]["total"], 10)
+        self.assertEqual(replayed[3]["payload"]["amended"]["q1"]["basis"], "invalid")
+
     def test_a_replay_run_again_finds_the_correction_and_the_relabel_already_there(self):
         quiz_id = self.sat()
         self.mine.amend(at(50), quiz_id, copy.deepcopy(AMEND))
@@ -1168,6 +1217,25 @@ class AnInterruptedChange(OneDevice):
         record = record_of(self.device, quiz_id)
         self.assertEqual(record["results"][9]["feedback"], "The key was wrong.")
         self.assertEqual(record["log"][1]["changes"], self.amendments()[-1]["payload"]["changes"])
+
+    def test_an_interrupted_question_left_out_for_a_wrong_key_is_finished_with_its_words(self):
+        # C037: the new basis is one that only adds a mark (quizlog._decides), so the same
+        # command finishes it whatever words go with it, another basis is another change,
+        # and the files get the feedback that was saved.
+        quiz_id = self.sat()
+        change = {"q1": {"basis": "invalid", "feedback": "The answer is 11."}}
+        self.interrupted(at(50), quiz_id, change)
+        self.assertEqual(quizlog.owed(self.device.home, record_of(self.device, quiz_id))["changes"], change)
+        self.refused("E_BAD_AMEND", at(60), quiz_id, {"q1": {"basis": "repeat"}})
+        reply = self.device.amend(at(70), quiz_id, {"q1": {"basis": "invalid", "feedback": "Other words."}})
+        self.assertEqual(reply["saved_earlier"], iso(at(50)))
+        record = record_of(self.device, quiz_id)
+        self.assertEqual((record["results"][0]["set_aside"], record["results"][0]["feedback"]),
+                         ("invalid", "The answer is 11."))
+        self.assertEqual(record["score"]["total"], 9)
+        self.assertEqual(len(self.amendments()), 1)
+        self.assertIn("**Feedback:** The answer is 11.", report_of(self.device, quiz_id))
+        self.assertHealthy()
 
     def test_an_interrupted_relabel_sent_again_with_another_label_is_refused(self):
         quiz_id = self.sat()

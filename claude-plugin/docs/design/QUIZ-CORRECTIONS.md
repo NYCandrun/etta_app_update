@@ -4,7 +4,7 @@ Written December 22, 2026, against commit 93e6966. It describes `ettalib/quizflo
 
 ## 1. The problem
 
-A recorded quiz can be changed later in two ways, both through the command `quiz amend` (`quizflow.amend`). A **correction** changes what an answer counts for: it raises a result that the key or the first judging got wrong (bases `key_error`, `equivalent_answer`, `regrade`), or it changes what an answer counts for without touching its verdict (`repeat` leaves a right answer out of the count; `not_transfer` counts a question as an ordinary one, not one in a new setting, whatever its answer was, so it can move mastery either way). A **relabel** (basis `relabel`, `quizflow._relabel`) changes only the error pattern noted on a wrong answer.
+A recorded quiz can be changed later in two ways, both through the command `quiz amend` (`quizflow.amend`). A **correction** changes what an answer counts for: it raises a result that the key or the first judging got wrong (bases `key_error`, `equivalent_answer`, `regrade`), or it changes what an answer counts for without touching its verdict (`repeat` leaves a right answer out of the count, and so does `invalid`, added with version 1.15: section 10; `not_transfer` counts a question as an ordinary one, not one in a new setting, whatever its answer was, so it can move mastery either way). A **relabel** (basis `relabel`, `quizflow._relabel`) changes only the error pattern noted on a wrong answer.
 
 After such a change, what happened to the quiz is held in several places at once: the quiz record file, the history events, the concept's row in `state.json`, the learner's report, and, for a learner with two devices, the plan that `replay.py` makes to play the quiz and its corrections again on the other device. Each place is written and read by different code.
 
@@ -212,3 +212,27 @@ Added with version 1.15. That version starts clean: it reads no record an earlie
 - Rule 5 of section 5 is still written twice (`store._mistake_key` and `quizflow._mistake_key`), and rules 7 and 8 are as they were.
 - An entry keeps the text of one answer, its example. When that answer leaves the entry (its quiz is corrected, or it is relabeled) and the entry still counts an answer of another quiz, the earlier answer is shown again only where the row or the correcting quiz's `before` still holds its text; otherwise the entry keeps its pattern, date and count and shows no example.
 - A mistake of an earlier quiz that is relabeled while newer mistakes have it pushed off the list moves nothing on the row. If the quiz that pushed it off is corrected afterward, it comes back from that quiz's `before` under its old label.
+
+## 10. Since version 1.15: a question whose answer key was wrong is left out
+
+Added with version 1.15. Sections 1 to 9 are left as they were written, apart from the sentence in section 1 that lists the bases.
+
+**The decision (the owner's).** Credit that a wrong answer key gave can be taken out of the count, and only in a neutral way. The tutor marks the question as one whose answer key (or the question itself) was wrong, and it then counts neither for nor against the learner. There is still no downgrade: a correction never turns an answer the key credited into a wrong one, and the score of a written answer is never lowered.
+
+**Why it was needed.** A learner's wrong answer that matched a wrong key was credited, and no command could take the credit back: every lowering route was refused by rule ("a wrong key can never cost the learner a mark"). The one tool that worked was basis `repeat`, which wrote an untrue reason into the report. On a borderline test-out one such answer decided a pass that placed many concepts.
+
+**What was built.** The mechanism was there: a right answer set aside is left out of the score, the pass, the window, the schedule and the mistakes (`quizflow._pairs`), and a passed test-out that a correction turns into a fail gives back what it placed (`_take_back_placements`). It gained a second reason.
+
+- `grading.SET_ASIDE` holds two reasons: `repeat` and `invalid`. A judgment gives one as `"set_aside": "invalid"`; `quiz amend` takes it as basis `invalid`. A basis that sets a question aside carries the name of its reason, so `quizflow.LOWERING_BASES` is built from `SET_ASIDE`, `_lower_result` stores the basis as the reason, and `quizlog._first_marks` and `quizlog._decides` read `SET_ASIDE` and name no reason themselves (rule 2 of section 5 is now written once).
+- The name is `invalid`, not `key_error`, because basis `key_error` already means the opposite case: the key was wrong and the learner was right, so the answer is raised to correct. One word does not get two meanings. The engine's refusals point from each to the other.
+- Like `repeat`, it is taken on a right answer only. A wrong answer under a wrong key is either right in truth (basis `key_error` credits it) or wrong in truth (it stays wrong), and a question with no right answer that the learner answered reasonably is credited with `key_error`, as before. A placement check takes neither reason, at grading or later: its credit is provisional, and teaching and quizzing the concept puts it right.
+- The stored result keeps the key's verdict and score (`"correct"`, 1.0) with `"set_aside": "invalid"`. The review says `left out: the answer key was wrong` in `counted`. The report gives the question the verdict word "Not counted" with the same words, and puts a line in place of the explanation, which was written with the wrong key (`quizflow.INVALID_LINE`).
+- `feedback` sent with a correction of a basis in `LOWERING_BASES` is now stored on the result (it was dropped before), so the report of a question left out can give the right answer.
+- A test-out that such a removal brings under the passing score, or leaves with fewer than six counted answers, is not a pass, at grading or by a correction, and a pass already given is taken back with its placements. The sentences that name the questions set aside name the true reason (`quizflow._set_aside_said`).
+
+**In the same step: `not_transfer` on any answer.** The mark was refused on a wrong or blank answer, on the ground that such an answer "already counts for nothing". It does count: a miss in a new setting enters the quarter of mastery that is about new settings. A question wrongly flagged as transfer is now corrected whatever its answer was, at `quiz record` and by `quiz amend`, and mastery can move either way.
+
+**What is still open.**
+
+- A blank or a wrong answer to a question that had no right answer cannot be left out; `key_error` is the only remedy, and it is refused on a blank.
+- A written answer scored too high by the tutor's own slip can only be left out whole (basis `invalid`), which is honest only when the question was at fault.

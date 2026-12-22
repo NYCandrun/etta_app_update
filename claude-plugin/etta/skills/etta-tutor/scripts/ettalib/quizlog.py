@@ -411,12 +411,13 @@ def _gives_again(again, first, override_needed):
 
 def _first_marks(result, change):
     """(set_aside, not_transfer): the marks that change what an answer counts for, as the
-    quiz's first record held them. A mark a later amendment added (basis "repeat" or
-    "not_transfer") is left out here: the replayed amendment puts it back."""
+    quiz's first record held them. A mark a later amendment added (a basis that names a
+    reason of grading.SET_ASIDE, or "not_transfer") is left out here: the replayed
+    amendment puts it back."""
     set_aside = result.get("set_aside") or None
     not_transfer = bool(result.get("not_transfer"))
     basis = change.get("basis") if isinstance(change, dict) else None
-    if basis == "repeat":
+    if basis in grading.SET_ASIDE:
         set_aside = None
     elif basis == "not_transfer":
         not_transfer = False
@@ -563,13 +564,13 @@ def _as_sent(change):
 def _decides(record, qid, change):
     """(basis, outcome) of one change to one question of `record`: what it decides, whatever
     words went with it. The outcome is the new label for a relabel, nothing for a basis that
-    only adds a mark ("repeat", "not_transfer"), and otherwise the score the question is
+    only adds a mark (a reason of grading.SET_ASIDE, or "not_transfer"), and otherwise the score the question is
     raised to: the score sent for a free response, 1 for any other question."""
     change = _dict(change)
     basis = change.get("basis")
     if basis == RELABEL:
         return basis, grading.sanitize_pattern(change.get("error_pattern"))
-    if basis in ("repeat", "not_transfer"):
+    if basis in grading.SET_ASIDE or basis == "not_transfer":
         return basis, None
     kinds = {question.get("id"): question.get("type") for question in record.get("questions") or []
              if isinstance(question, dict)}
