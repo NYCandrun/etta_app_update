@@ -1,15 +1,17 @@
-"""transfer.py: the export zip, and restoring JSON export files (versions 2 and 3) into a fresh home.
+"""transfer.py: the export zip, and the `import` command's way into a fresh home.
 
 The export zip itself is tested in depth in test_export_zip.py. Here: the export file the
-`export` command writes, and the import of the JSON exports Etta wrote before the zip, which
-must still import exactly as before.
+`export` command writes, what `import` does with it in a new folder, and the refusal of any
+file that is not a zip. C165: until 1.15 this file tested the import of the one-file JSON
+exports (versions 2 and 3) that Etta wrote while it was being developed. No published
+version ever wrote one, the owner starts clean, and the reader is gone; each of those tests
+now holds the zip import to the same thing, or shows that such a file is refused whole.
 """
 
-import collections
 import hashlib
 import json
 import os
-import re
+import shutil
 import sys
 import unittest
 import zipfile
@@ -24,305 +26,12 @@ if _paths.SCRIPTS_DIR not in sys.path:
 from test_surfaces_support import HomeCase, NOW, TODAY, day  # noqa: E402
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import clock, partkeys, quizflow, session, store, transfer  # noqa: E402
+from ettalib import partkeys, quizflow, session, store, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 LATER = datetime(2026, 12, 20, 18, 30, 0, tzinfo=timezone.utc)
 QUIZ_ID = "q-20261219-101500-alg_001"
 OLD_QUIZ_ID = "q-20261201-090000-alg_001"
-
-
-# --- the version 3 export writer -----------------------------------------------------------------
-# While Etta was being developed it wrote its export as one JSON file (export version 3). The
-# lossless zip replaced it before the first version was published, so no published version
-# ever wrote such a file; the engine still imports one, and no longer has this writer. It is
-# kept here, unchanged apart from where it finds the helpers transfer.py still has, so that
-# these tests have version 3 files to import. C385: the files are made at test time with the
-# present engine's own helpers (transfer._compact and _digest, store.checksum), so writer and
-# reader move together and these tests would not notice a change to how such a file is
-# checked. tools/behavior_lock/lockkit/oldexport.py builds the same files without the engine,
-# and tests/test_stored_records.py opens a folder and an export a published version wrote.
-
-V3_LIMITS = {"bundle_max_bytes": 16 * 1024 * 1024,   # the export stayed under this size
-             "history_events_max": 10000}              # history summary events it carried
-V3_CHART_REF = re.compile(r"charts/[A-Za-z0-9_.-]+\.svg")
-
-
-def write_json_export(home, state, now):
-    """Write exports/etta-export-<local date>.json. Returns what went in and what stayed behind.
-
-    {"path", "dirty", "bytes", "carried": {...counts}, "left_out": {...counts}, "not_carried": text,
-     "pending_quiz": quiz id (only when a quiz in progress was left out)}
-    The state always goes in. The records follow in order of need, while they fit in
-    V3_LIMITS["bundle_max_bytes"]: the record of each concept's latest quiz (amend and briefs read it),
-    lesson notes, the history summary, project feedback, the reports of those quizzes,
-    older quiz records with their reports (newest first), then the charts they show.
-    """
-    body = _state_body(state)
-    room = [V3_LIMITS["bundle_max_bytes"] - len(transfer._compact(body))
-            - len(transfer._compact(store.checksum(body))) - 512]
-    left = collections.Counter()
-    quizzes, files = [], {}
-
-    def fits(size, kind):
-        if size > room[0]:
-            left[kind] += 1
-            return False
-        room[0] -= size
-        return True
-
-    def add_file(rel, kind):
-        text = _carried_text(home, rel)
-        if text is None:
-            left[kind] += 1
-        elif rel not in files and fits(len(transfer._compact(rel)) + len(transfer._compact(text)) + 2, kind):
-            files[rel] = text
-
-    def add_quiz(quiz_id):
-        record = _read_quiz_record(home, recorded[quiz_id])
-        if record is None:
-            left["quizzes"] += 1
-            return False
-        size = len(transfer._compact(record))
-        if size > transfer.BUNDLE_FILE_MAX_BYTES:
-            left["quizzes"] += 1
-            return False
-        if fits(size + 1, "quizzes"):
-            quizzes.append(record)
-            return True
-        return False
-
-    recorded = _recorded_quizzes(home)                       # {quiz_id: relpath}, newest first
-    latest = set(row.get("last_quiz") for row in transfer._as_dict(state.get("concepts")).values()
-                 if isinstance(row, dict))
-    first = [qid for qid in recorded if qid in latest]
-    # What the state names but this folder does not hold (a working copy made without
-    # quizzes/ and history/): counted, so the export never claims to be whole.
-    left["missing_quiz_records"] += sum(1 for qid in latest if isinstance(qid, str)
-                                        and transfer._QUIZ_ID.match(qid) and qid not in recorded)
-    left["missing_history_events"] += transfer._missing_own_events(home, state)
-    carried_ids = [qid for qid in first if add_quiz(qid)]
-    for rel in _files_under(home, "lessons", ".md"):
-        add_file(rel, "lesson_notes")
-    history, dropped = _history_summary(home, room)
-    left["history_events"] += dropped
-    for rel in _project_feedback(home):
-        add_file(rel, "project_feedback")
-    for qid in carried_ids:
-        add_file(_report_path(recorded[qid]), "reports")
-    for qid in recorded:
-        if qid not in latest and add_quiz(qid):
-            carried_ids.append(qid)
-            add_file(_report_path(recorded[qid]), "reports")
-    for rel in _chart_refs(quizzes, files):
-        add_file(rel, "charts")
-
-    records = {"quizzes": quizzes, "files": files, "history": history}
-    bundle = {"app": "Etta", "kind": transfer.EXPORT_KIND, "export_version": transfer.JSON_EXPORT_VERSION,
-              "exported_at": clock.iso(now), "state": body, "state_checksum": store.checksum(body),
-              "records": records, "records_checksum": transfer._digest(records),
-              "left_out": {key: value for key, value in sorted(left.items()) if value}}
-    date = clock.today(state.get("settings"), now).isoformat()
-    text = json.dumps(bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
-    path = store.write_text(home, "%s/etta-export-%s.json" % (transfer.EXPORTS_DIR, date), text)
-    out = {"path": path, "dirty": [path], "bytes": len(text.encode("utf-8")),
-           "carried": transfer._record_counts(records), "left_out": bundle["left_out"],
-           "not_carried": "Files the learner added to project folders, and any quiz still in progress, "
-                          "stay here; copy a project folder by hand if it is needed elsewhere."}
-    pending = store.read_pending(home)
-    if pending and pending.get("quiz_id"):
-        out["pending_quiz"] = pending["quiz_id"]
-    if left["missing_quiz_records"] or left["missing_history_events"]:
-        out["warnings"] = ["This folder lacks %d quiz record(s) and %d history event(s) the record refers "
-                           "to, so the export is incomplete. If this is a working copy, copy the learner's "
-                           "quizzes/ and history/ folders into it and export again, or export where the "
-                           "learner's whole folder is reachable." % (left["missing_quiz_records"],
-                                                                      left["missing_history_events"])]
-    return out
-
-
-def _state_body(state):
-    body = {key: value for key, value in state.items() if not key.startswith("_")}
-    body.pop("checksum", None)
-    return body
-
-
-def _recorded_quizzes(home):
-    """{quiz_id: relative path of its record}, newest first (ids start with their date and time)."""
-    found = {}
-    root = os.path.join(home, store.QUIZZES_DIR)
-    try:
-        months = os.listdir(root)
-    except OSError:
-        return found
-    for month in months:
-        try:
-            names = os.listdir(os.path.join(root, month))
-        except OSError:
-            continue
-        for name in names:
-            stem = name[:-len(".json")]
-            if name.endswith(".json") and transfer._QUIZ_ID.match(stem):
-                found[stem] = "%s/%s/%s" % (store.QUIZZES_DIR, month, name)
-    return collections.OrderedDict(sorted(found.items(), key=lambda item: item[0][2:], reverse=True))
-
-
-def _read_quiz_record(home, rel):
-    path = os.path.join(home, *rel.split("/"))
-    try:
-        if os.path.getsize(path) > transfer.BUNDLE_FILE_MAX_BYTES * 4:
-            return None
-        with open(path, "rb") as handle:
-            record = json.loads(handle.read().decode("utf-8"))
-    except (OSError, ValueError):
-        return None
-    return record if isinstance(record, dict) and transfer._QUIZ_ID.match(str(record.get("quiz_id"))) else None
-
-
-def _report_path(record_rel):
-    return record_rel[:-len(".json")] + ".md"
-
-
-def _carried_text(home, rel):
-    """A learner-facing text file's content, or None when it is missing, too large or not UTF-8."""
-    path = os.path.join(home, *rel.split("/"))
-    try:
-        if os.path.getsize(path) > transfer.BUNDLE_FILE_MAX_BYTES:
-            return None
-        with open(path, "rb") as handle:
-            return handle.read().decode("utf-8")
-    except (OSError, ValueError):
-        return None
-
-
-def _files_under(home, top, suffix):
-    """Relative paths of the files under `top` with this suffix that an import would accept, sorted."""
-    found = []
-    for folder, dirs, names in os.walk(os.path.join(home, top)):
-        dirs.sort()
-        rel_folder = os.path.relpath(folder, home).replace(os.sep, "/")
-        for name in sorted(names):
-            rel = "%s/%s" % (rel_folder, name)
-            if name.endswith(suffix) and transfer._is_carried_file(rel):
-                found.append(rel)
-    return found
-
-
-def _project_feedback(home):
-    """Project feedback files, newest first within each project (at most SUBMISSIONS_KEPT each)."""
-    found = []
-    root = os.path.join(home, "projects")
-    try:
-        projects = sorted(os.listdir(root))
-    except OSError:
-        return found
-    for pid in projects:
-        try:
-            names = os.listdir(os.path.join(root, pid))
-        except OSError:
-            continue
-        feedback = sorted((n for n in names if n.startswith("feedback-") and n.endswith(".md")),
-                          key=_feedback_order, reverse=True)
-        for name in feedback[:C.SUBMISSIONS_KEPT]:
-            rel = "projects/%s/%s" % (pid, name)
-            if transfer._is_carried_file(rel):
-                found.append(rel)
-    return found
-
-
-def _feedback_order(name):
-    """feedback-<date>.md, then feedback-<date>-<n>.md for later reviews the same day."""
-    stem = name[len("feedback-"):-len(".md")]
-    attempt = stem[11:]
-    return (stem[:10], int(attempt) if attempt.isdigit() else 0)
-
-
-def _chart_refs(quizzes, files):
-    """Chart files named in the carried quiz records and notes, in order of first mention."""
-    seen = []
-    texts = [transfer._compact(record).decode("utf-8") for record in quizzes] + [
-        text for rel, text in sorted(files.items()) if rel.endswith(".md")]
-    for text in texts:
-        for match in V3_CHART_REF.findall(text):
-            if match not in seen:
-                seen.append(match)
-    return seen
-
-
-def _history_summary(home, room):
-    """The history as a short series for progress over time: (events oldest first, events left out).
-
-    Only events that changed a concept's summary fields (COMPACT_ROW_FIELDS) are kept, each
-    with just those fields, and numbered 1, 2, ... in order. When there are more than
-    V3_LIMITS["history_events_max"], or they do not fit in the room left, the oldest are folded into one
-    leading "history_summary" event marked full: the concept rows as they stood at that point.
-    """
-    running = {}
-    kept = collections.deque()
-    cut, last_cut, dropped = {}, None, 0
-
-    def drop_front():
-        event = kept.popleft()
-        _apply_compact(cut, event["patch"]["concepts"])
-        return event
-
-    for event in store.iter_events(home):
-        changes = _compact_changes(running, event)
-        if not changes:
-            continue
-        kept.append({"at": event.get("at"), "date": event.get("date"), "type": event.get("type"),
-                     "patch": {"concepts": changes}, "compact": True})
-        if len(kept) > V3_LIMITS["history_events_max"]:
-            last_cut = drop_front()
-            dropped += 1
-
-    sizes = collections.deque(len(transfer._compact(event)) + 1 for event in kept)
-    summary_bound = len(transfer._compact(running)) + 200      # the folded rows can be no larger than this
-    total = sum(sizes)
-    while kept and total + (summary_bound if (dropped or total > room[0]) else 0) > room[0]:
-        last_cut = drop_front()
-        total -= sizes.popleft()
-        dropped += 1
-    events = list(kept)
-    if dropped and last_cut is not None:
-        head = {"at": last_cut.get("at"), "date": last_cut.get("date"), "type": "history_summary",
-                "patch": {"concepts": cut}, "compact": True, "full": True}
-        if len(transfer._compact(head)) + total <= room[0]:
-            events.insert(0, head)
-    for number, event in enumerate(events, 1):
-        event["seq"] = number
-    room[0] -= sum(len(transfer._compact(event)) + 1 for event in events)
-    return events, dropped
-
-
-def _compact_changes(running, event):
-    """The summary rows this event changes ({cid: row or None}); also applies them to `running`."""
-    rows = transfer._as_dict(transfer._as_dict(event.get("patch")).get("concepts"))
-    changes = {}
-    if event.get("full"):
-        after = {}
-        for cid, row in rows.items():
-            summary = transfer._compact_row(row)
-            if summary:
-                after[cid] = summary
-        for cid in set(running) | set(after):
-            if running.get(cid) != after.get(cid):
-                changes[cid] = after.get(cid)
-    else:
-        for cid, row in rows.items():
-            summary = transfer._compact_row(row)
-            if running.get(cid) != summary:
-                changes[cid] = summary
-    _apply_compact(running, changes)
-    return changes
-
-
-def _apply_compact(rows, changes):
-    for cid, row in changes.items():
-        if row is None:
-            rows.pop(cid, None)
-        else:
-            rows[cid] = row
 
 
 # --- the tests -------------------------------------------------------------------------------
@@ -344,18 +53,57 @@ def quiz_record(quiz_id, date, chart=None):
             "review": review}
 
 
-def fold_compact(events):
-    """The concept summaries a reader of compact history ends up with."""
-    rows = {}
-    for event in events:
-        if event.get("full"):
-            rows = {}
-        for cid, row in event["patch"]["concepts"].items():
-            if row is None:
-                rows.pop(cid, None)
-            else:
-                rows[cid] = row
-    return rows
+def json_export(state, version=3, **records):
+    """The text of a one-file JSON export as Etta wrote them while it was being developed
+    (export versions 2 and 3): the state with its checksum, and from version 3 the records.
+    This version reads no such file; the tests need one to show that it is refused."""
+    body = {key: value for key, value in state.items() if not key.startswith("_") and key != "checksum"}
+    bundle = {"app": "Etta", "kind": "skill-export", "export_version": version,
+              "exported_at": "2026-12-20T15:00:00Z", "state": body, "state_checksum": store.checksum(body)}
+    if version >= 3:
+        bundle["records"] = {"quizzes": [], "files": {}, "history": []}
+        bundle["records"].update(records)
+    return json.dumps(bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+
+
+def tree(folder):
+    """{relative path: SHA-256} of every file under `folder`."""
+    found = {}
+    for where, _, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(where, name)
+            found[os.path.relpath(path, folder).replace(os.sep, "/")] = file_hash(path)
+    return found
+
+
+def rewritten(zip_path, out_path, change):
+    """A copy of an export zip after change(members), members being {name: bytes} of every
+    file but the list of contents, which is then brought in line: sizes and hashes match."""
+    with zipfile.ZipFile(zip_path) as archive:
+        names = archive.namelist()
+        manifest = json.loads(archive.read(names[0]).decode("utf-8"))
+        members = {name: archive.read(name) for name in names[1:]}
+    change(members)
+    for item in manifest["files"]:
+        data = members[item["path"]]
+        item["size"], item["sha256"] = len(data), hashlib.sha256(data).hexdigest()
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("etta-export.json", json.dumps(manifest))
+        for name in names[1:]:
+            archive.writestr(name, members[name])
+    return out_path
+
+
+def with_state(change):
+    """What `rewritten` takes to alter the exported state, in state.json and its copy, with
+    the checksum put right: only the value is changed."""
+    def changed(members):
+        for name in ("state.json", "state.json.bak"):
+            state = json.loads(members[name].decode("utf-8"))
+            change(state)
+            state["checksum"] = store.checksum(state)
+            members[name] = json.dumps(state).encode("utf-8")
+    return changed
 
 
 class ExportTest(HomeCase):
@@ -430,44 +178,36 @@ class ImportBundleTest(HomeCase):
         self.state["activity"]["seconds"] = {day(-1): 1500, day(0): 600}
         self.state["projects"] = {"alg_proj_01": {"status": "passed", "score": 82, "date": day(-1), "attempts": 1}}
         self.save()
-        self.export_path = self.path(*write_json_export(self.home, self.state, NOW)["path"].split("/"))
+        self.export_path = self.path(*transfer.export_bundle(self.home, self.state, NOW)["path"].split("/"))
         self.new_home = os.path.join(self.tmp, "NewEtta")
         store.init_home(self.new_home, {"daily_goal_minutes": 15}, {"name": "Someone"}, NOW)
 
-    def exported(self):
-        with open(self.export_path, encoding="utf-8") as handle:
-            return json.load(handle)
-
-    def bundle_with(self, **changes):
-        """A copy of the export with some top-level keys changed (None removes a key)."""
-        bundle = self.exported()
-        for key, value in changes.items():
-            if value is None:
-                bundle.pop(key, None)
-            else:
-                bundle[key] = value
+    def changed(self, change):
+        """A copy of the export after change(members) (see `rewritten`)."""
         self.changed_files = getattr(self, "changed_files", 0) + 1
-        path = os.path.join(self.tmp, "changed-%d.json" % self.changed_files)
+        return rewritten(self.export_path, os.path.join(self.tmp, "changed-%d.zip" % self.changed_files), change)
+
+    def old_json(self, name="etta-export-2026-12-20.json", **options):
+        """The path of a one-file JSON export of this learner, as no version reads any more."""
+        path = os.path.join(self.tmp, name)
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump(bundle, handle)
+            handle.write(json_export(self.saved_state(), **options))
         return path
 
     def test_round_trip_into_a_fresh_home(self):
         original = self.saved_state()
         out = transfer.import_bundle(self.new_home, self.export_path, apply=True, now=LATER)
         self.assertTrue(out["applied"])
-        self.assertEqual(out["seq"], 1)
+        self.assertEqual(out["seq"], original["seq"] + 1)
         self.assertEqual(out["imported"]["concepts"], 3)
         self.assertIn("state.json", out["dirty"])
-        self.assertIn("archive/history.jsonl", out["dirty"])
-        self.assertEqual(out["removed"], [])
+        self.assertIn("history/2026-12/%s.jsonl" % day(0), out["dirty"])
 
         restored = self.saved_state(self.new_home)
         for section in ("settings", "learner", "onboarding", "concepts", "xp", "streak", "projects"):
             self.assertEqual(restored[section], original[section], section)
         self.assertEqual(restored["activity"]["seconds"], original["activity"]["seconds"])
         self.assertEqual(restored["created_at"], original["created_at"])
-        self.assertEqual(restored["seq"], 1)
         self.assertEqual(restored["schema_version"], C.SCHEMA_VERSION)
         self.assertEqual(restored["imports"], [{"source": "skill-export", "date": day(0),
                                                 "file": os.path.basename(self.export_path),
@@ -489,15 +229,17 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(event["payload"]["file"], os.path.basename(self.export_path))
 
     def test_the_carried_history_reads_before_the_new_homes_own(self):
+        # C165: the history arrives whole, line for line, and the import's own event follows
+        # it. (A JSON export brought a summary instead, kept apart in archive/history.jsonl.)
+        carried = list(store.iter_events(self.home))
         transfer.import_bundle(self.new_home, self.export_path, apply=True, now=LATER)
         events = list(store.iter_events(self.new_home))
-        self.assertEqual([(e["type"], bool(e.get("compact"))) for e in events],
-                         [("test_setup", True), ("import", False)])
-        self.assertEqual(fold_compact(events[:1]),
-                         {cid: transfer._compact_row(row) for cid, row in self.state["concepts"].items()})
+        self.assertEqual([event["type"] for event in events], ["init", "test_setup", "import"])
+        self.assertEqual(events[:-1], carried)
+        self.assertFalse(os.path.exists(os.path.join(self.new_home, "archive")))
 
     def test_dry_run_reports_and_writes_nothing(self):
-        before = file_hash(os.path.join(self.new_home, "state.json"))
+        before = tree(self.new_home)
         out = transfer.import_bundle(self.new_home, self.export_path)
         self.assertEqual(out["applied"], False)
         self.assertEqual(out["can_apply"], True)
@@ -505,13 +247,11 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(out["would_import"], {
             "learner": "Ada", "concepts": 3, "attempted": 2, "placed": 1, "xp": 190,
             "streak_days": 3, "projects": 1, "study_days": 2, "onboarding_complete": True})
-        self.assertEqual(out["records"]["history_events"], 1)
+        self.assertEqual(out["carried"]["history_days"], 2)
         self.assertEqual((out["unknown_ids"], out["unknown_count"]), ([], 0))
-        self.assertNotIn("damaged_entries", out)
         self.assertNotIn("dirty", out)
-        self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
+        self.assertEqual(tree(self.new_home), before)
         self.assertEqual(len(self.events(self.new_home)), 1)
-        self.assertFalse(os.path.exists(os.path.join(self.new_home, "archive")))
 
     def test_a_home_with_progress_is_never_overwritten(self):
         before = self.saved_state()
@@ -529,7 +269,7 @@ class ImportBundleTest(HomeCase):
         used["learner"]["name"] = "Renamed"
         store.commit(self.new_home, used, "setting", {}, NOW)          # seq 1, nothing learned
         out = transfer.import_bundle(self.new_home, self.export_path, apply=True, now=LATER)
-        self.assertEqual(out["seq"], 2)
+        self.assertEqual(out["seq"], self.saved_state()["seq"] + 1)
         self.assertEqual(self.saved_state(self.new_home)["learner"]["name"], "Ada")
 
     def test_any_learning_makes_a_home_not_fresh(self):
@@ -568,119 +308,145 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(self.saved_state(self.new_home)["updated_at"], "2026-12-20T15:00:00Z")
 
     def test_rows_for_concepts_this_curriculum_lacks_are_kept_and_reported(self):
-        state = self.exported()["state"]
-        state["concepts"]["gone_001"] = {"attempts": 2, "mastery": 0.9}
-        state["concepts"]["alg_004"] = "not a row"
-        path = self.bundle_with(state=state, state_checksum=None)
+        def add_unknown(state):
+            state["concepts"]["gone_001"] = {"attempts": 2, "mastery": 0.75}
+        path = self.changed(with_state(add_unknown))
+        dry = transfer.import_bundle(self.new_home, path)
+        self.assertEqual((dry["unknown_ids"], dry["unknown_count"]), (["gone_001"], 1))
+        self.assertTrue(dry["unknown_note"])
         out = transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
         self.assertEqual((out["unknown_ids"], out["unknown_count"]), (["gone_001"], 1))
         self.assertTrue(out["unknown_note"])
-        self.assertEqual(out["damaged_entries"], 1)
         concepts = self.saved_state(self.new_home)["concepts"]
         self.assertEqual(sorted(concepts), ["alg_001", "alg_002", "alg_003", "gone_001"])
-        self.assertEqual(concepts["gone_001"], {"attempts": 2, "mastery": 0.9})
+        self.assertEqual(concepts["gone_001"], {"attempts": 2, "mastery": 0.75})
 
-    def test_settings_added_since_the_export_keep_their_defaults(self):
-        state = self.exported()["state"]
-        del state["settings"]["math_style"]
-        del state["xp"]["projects"]
-        out = transfer.import_bundle(self.new_home, self.bundle_with(state=state, state_checksum=None),
-                                     apply=True, now=LATER)
-        self.assertTrue(out["applied"])
-        restored = self.saved_state(self.new_home)
-        self.assertEqual(restored["settings"]["math_style"], "latex")
-        self.assertEqual(restored["settings"]["daily_goal_minutes"], 45)
-        self.assertEqual(restored["xp"]["projects"], [])
+    def test_a_json_export_is_refused_and_nothing_is_written(self):
+        # C165: this file imported until 1.15. Now nothing but a zip is read: the refusal comes
+        # before the home is looked at, in a dry run and when applying, and says what an
+        # export is.
+        path = self.old_json()
+        before = tree(self.new_home)
+        for apply in (False, True):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_bundle(self.new_home, path, apply=apply, now=LATER)
+            self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+            self.assertEqual(caught.exception.message, "%s is not an Etta export: an export is the zip file "
+                             "that Etta's `export` command writes." % path)
+            self.assertIn("Nothing was changed", caught.exception.fix)
+        self.assertEqual(tree(self.new_home), before)
+        self.assertEqual(store.load(self.new_home)["seq"], 0)
 
-    def test_a_bundle_from_before_records_were_carried_still_imports(self):
-        path = self.bundle_with(export_version=2, records=None, records_checksum=None, left_out=None)
-        out = transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
-        self.assertEqual(out["imported"]["concepts"], 3)
-        self.assertEqual(out["records"], {"quizzes": 0, "reports": 0, "lesson_notes": 0, "project_feedback": 0,
-                                          "charts": 0, "history_events": 0})
+    def test_a_json_export_of_the_state_alone_is_refused_too(self):
+        # C165: export version 2 carried the state and no records. It is no more read than
+        # version 3, whatever the home it is offered to: one that already holds progress gets
+        # the same answer, not E_HOME_NOT_EMPTY.
+        path = self.old_json("version-2.json", version=2)
+        for home in (self.new_home, self.home):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_bundle(home, path, apply=True, now=LATER)
+            self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
         self.assertFalse(os.path.exists(os.path.join(self.new_home, "archive")))
-        self.assertEqual([e["type"] for e in store.iter_events(self.new_home)], ["init", "import"])
+        self.assertEqual([e["type"] for e in store.iter_events(self.new_home)], ["init"])
 
     def test_files_that_are_not_an_etta_skill_export(self):
-        not_json = os.path.join(self.tmp, "broken.json")
-        with open(not_json, "w", encoding="utf-8") as handle:
-            handle.write('{"app": "Etta", "state": {')
-        desktop_export = self.bundle_with(kind=None, exportVersion=1, concepts=[])
+        def put(name, data):
+            path = os.path.join(self.tmp, name)
+            with open(path, "wb") as handle:
+                handle.write(data)
+            return path
+
+        newer = json.loads(json_export(self.saved_state()))
+        newer["export_version"] = 9
         cases = [
-            (os.path.join(self.tmp, "missing.json"), "E_BAD_IMPORT"),
-            (not_json, "E_BAD_IMPORT"),
-            (self.bundle_with(app="Other"), "E_BAD_IMPORT"),
-            (desktop_export, "E_BAD_IMPORT"),
-            (self.bundle_with(state=[1, 2]), "E_BAD_IMPORT"),
-            (self.bundle_with(state={"settings": {}}, state_checksum=None), "E_BAD_IMPORT"),
-            (self.bundle_with(records=[1], records_checksum=None), "E_BAD_IMPORT"),
-            (self.bundle_with(export_version=transfer.JSON_EXPORT_VERSION + 1), "E_NEWER_SCHEMA"),
+            os.path.join(self.tmp, "missing.json"),
+            os.path.join(self.tmp, "missing.zip"),
+            self.tmp,                                                  # a folder
+            put("empty.zip", b""),
+            put("one-byte.zip", b"P"),
+            put("broken.json", b'{"app": "Etta", "state": {'),
+            put("words.txt", b"this is my export\n"),
+            put("newer.json", json.dumps(newer).encode("utf-8")),      # C165: no longer E_NEWER_SCHEMA
+            put("start-only.zip", b"PK\x03\x04 and then nothing a zip holds"),
         ]
-        before = file_hash(os.path.join(self.new_home, "state.json"))
-        for path, code in cases:
+        before = tree(self.new_home)
+        for path in cases:
             for apply in (False, True):
                 with self.assertRaises(EttaError, msg=path) as caught:
                     transfer.import_bundle(self.new_home, path, apply=apply)
-                self.assertEqual(caught.exception.code, code, path)
+                self.assertEqual(caught.exception.code, "E_BAD_IMPORT", path)
                 self.assertTrue(caught.exception.fix)
-        self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
+        self.assertEqual(tree(self.new_home), before)
 
     def test_any_other_file_is_pointed_at_the_export_command(self):
         with self.assertRaises(EttaError) as caught:
-            transfer.import_bundle(self.new_home, self.bundle_with(kind=None, exportVersion=1))
+            transfer.import_bundle(self.new_home, self.old_json())
         self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
         self.assertIn("not an Etta export", caught.exception.message)
         self.assertIn("`export`", caught.exception.fix)
+        self.assertNotIn(".json", caught.exception.fix)
 
     def test_a_newer_data_format_is_refused(self):
-        state = self.exported()["state"]
-        state["schema_version"] = C.SCHEMA_VERSION + 1
+        def newer(state):
+            state["schema_version"] = C.SCHEMA_VERSION + 1
         with self.assertRaises(EttaError) as caught:
-            transfer.import_bundle(self.new_home, self.bundle_with(state=state, state_checksum=None), apply=True)
+            transfer.import_bundle(self.new_home, self.changed(with_state(newer)), apply=True)
         self.assertEqual(caught.exception.code, "E_NEWER_SCHEMA")
 
     def test_an_older_data_format_is_refused_whole(self):
-        # C375: every JSON export was written by a version whose data format this engine no
-        # longer reads. It is refused in the dry run and when applied, and nothing is changed.
-        state = self.exported()["state"]
-        state["schema_version"] = C.SCHEMA_OLDEST_READ - 1
-        path = self.bundle_with(state=state, state_checksum=None)
-        before = file_hash(os.path.join(self.new_home, "state.json"))
-        held = sorted(os.listdir(self.new_home))
+        # C375: an export in a data format this engine no longer reads is refused in the dry
+        # run and when applied, and nothing is changed. (C165: shown on a zip; a JSON export
+        # is not read far enough to learn its data format.)
+        def older(state):
+            state["schema_version"] = C.SCHEMA_OLDEST_READ - 1
+        path = self.changed(with_state(older))
+        before = tree(self.new_home)
         for apply in (False, True):
             with self.assertRaises(EttaError) as caught:
                 transfer.import_bundle(self.new_home, path, apply=apply)
             self.assertEqual(caught.exception.code, "E_OLDER_SCHEMA")
             self.assertIn("earlier version of Etta", caught.exception.message)
             self.assertIn("This export file", caught.exception.say)
-        self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
-        self.assertEqual(sorted(os.listdir(self.new_home)), held)
+        self.assertEqual(tree(self.new_home), before)
 
     def test_a_state_that_holds_the_wrong_kind_of_value_is_refused(self):
         # C346: with a matching checksum these imported, and the record then failed to open.
-        before = file_hash(os.path.join(self.new_home, "state.json"))
+        before = tree(self.new_home)
         for section, key, value in (("settings", "daily_goal_minutes", "twenty"), ("xp", "total", "a lot"),
                                     ("settings", "utc_offset_minutes", 999999)):
-            state = self.exported()["state"]
-            state[section][key] = value
-            path = self.bundle_with(state=state, state_checksum=None)
+            path = self.changed(with_state(lambda state: state[section].update({key: value})))
             for apply in (False, True):
                 with self.assertRaises(EttaError) as caught:
                     transfer.import_bundle(self.new_home, path, apply=apply)
                 self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
                 self.assertIn("%s.%s" % (section, key), caught.exception.message)
-        self.assertEqual(file_hash(os.path.join(self.new_home, "state.json")), before)
+        self.assertEqual(tree(self.new_home), before)
 
     def test_an_edited_or_damaged_export_is_refused(self):
-        state = self.exported()["state"]
-        state["xp"]["total"] = 999999
-        records = self.exported()["records"]
-        records["history"][0]["patch"]["concepts"]["alg_001"]["mastery"] = 1.0
-        for path in (self.bundle_with(state=state), self.bundle_with(records=records)):
+        def edit_state(members):
+            members["state.json"] = members["state.json"].replace(b'"total": 190', b'"total": 999')
+
+        def edit_history(members):
+            name = "history/2026-12/%s.jsonl" % day(0)
+            members[name] = members[name].replace(b"0.9", b"1.0")
+
+        for change in (edit_state, edit_history):
+            # The file is changed and its list of contents is not: the hash gives it away.
+            changed = os.path.join(self.tmp, "edited.zip")
+            with zipfile.ZipFile(self.export_path) as archive:
+                names = archive.namelist()
+                members = {name: archive.read(name) for name in names}
+            edited = dict(members)
+            change(edited)
+            self.assertNotEqual(edited, members)
+            with zipfile.ZipFile(changed, "w", zipfile.ZIP_DEFLATED) as archive:
+                for name in names:
+                    archive.writestr(name, edited[name])
             with self.assertRaises(EttaError) as caught:
-                transfer.import_bundle(self.new_home, path, apply=True)
+                transfer.import_bundle(self.new_home, changed, apply=True)
             self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
-            self.assertIn("checksum", caught.exception.message)
+            self.assertIn("changed or damaged", caught.exception.message)
+        self.assertEqual(store.load(self.new_home)["seq"], 0)
 
     def test_importing_needs_an_etta_home(self):
         with self.assertRaises(EttaError) as caught:
@@ -689,7 +455,7 @@ class ImportBundleTest(HomeCase):
 
 
 class BundleRecordsTest(HomeCase):
-    """The records a version 3 JSON export carried, beside the state, arrive where the engine reads them."""
+    """The files an export carries beside the state arrive where the engine reads them."""
 
     def setUp(self):
         super().setUp()
@@ -703,10 +469,11 @@ class BundleRecordsTest(HomeCase):
             "projects/alg_proj_01/feedback-2026-12-19.md": "# Feedback\n\nCloser.\n",
             "projects/alg_proj_01/feedback-2026-12-19-2.md": "# Feedback\n\nPassed.\n",
             chart: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+            # C165: a JSON export left these three behind; the zip carries every file.
+            "projects/alg_proj_01/BRIEF.md": "# Brief\n", "charts/unused.svg": "<svg/>",
+            "projects/alg_proj_01/work.py": "print(1)\n",
         }
-        self.left_here = {"projects/alg_proj_01/BRIEF.md": "# Brief\n", "charts/unused.svg": "<svg/>",
-                          "projects/alg_proj_01/work.py": "print(1)\n"}
-        for rel, text in list(self.files.items()) + list(self.left_here.items()):
+        for rel, text in self.files.items():
             store.write_text(self.home, rel, text)
         store.save_quiz_record(self.home, quiz_record(QUIZ_ID, day(-1), chart=chart))
         store.save_quiz_record(self.home, quiz_record(OLD_QUIZ_ID, day(-19)))
@@ -717,122 +484,116 @@ class BundleRecordsTest(HomeCase):
         store.init_home(self.new_home, {"daily_goal_minutes": 15}, {"name": "Ada"}, NOW)
 
     def export(self):
-        out = write_json_export(self.home, self.state, NOW)
+        out = transfer.export_bundle(self.home, store.load(self.home), NOW)
         return out, self.path(*out["path"].split("/"))
 
     def test_the_import_says_what_the_file_carries(self):
         _, path = self.export()
         report = transfer.import_bundle(self.new_home, path)
-        self.assertEqual(report["records"], {"quizzes": 2, "reports": 2, "lesson_notes": 1, "project_feedback": 3,
-                                             "charts": 1, "history_events": 1})
+        carried = report["carried"]
+        self.assertEqual((carried["quiz_records"], carried["quiz_reports"], carried["quiz_figures"],
+                          carried["lesson_files"], carried["project_files"], carried["charts"],
+                          carried["history_days"]), (2, 2, 1, 1, 5, 1, 1))
+        self.assertIs(report["complete_at_export"], True)
         self.assertNotIn("left_out_at_export", report)
 
     def test_records_arrive_where_the_engine_looks_for_them(self):
         _, path = self.export()
         out = transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
-        self.assertEqual(out["records"]["quizzes"], 2)
+        self.assertEqual(out["carried"]["quiz_records"], 2)
         for rel, text in self.files.items():
             with open(os.path.join(self.new_home, *rel.split("/")), encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), text, rel)
             self.assertIn(rel, out["dirty"])
-        for rel in self.left_here:
-            self.assertFalse(os.path.exists(os.path.join(self.new_home, *rel.split("/"))), rel)
         # Review and amend read the record of the concept's latest quiz.
         self.assertEqual(quizflow.review(self.new_home, QUIZ_ID), quizflow.review(self.home, QUIZ_ID))
         self.assertEqual(store.load_quiz_record(self.new_home, OLD_QUIZ_ID),
                          store.load_quiz_record(self.home, OLD_QUIZ_ID))
         self.assertEqual(store.row(store.load(self.new_home), "alg_001")["last_quiz"], QUIZ_ID)
-        compact = [e for e in store.iter_events(self.new_home) if e.get("compact")]
-        self.assertEqual(fold_compact(compact),
-                         {cid: transfer._compact_row(row) for cid, row in self.state["concepts"].items()})
+        self.assertEqual(list(store.iter_events(self.new_home))[:-1], list(store.iter_events(self.home)))
 
     def test_a_failed_write_leaves_the_home_fresh_so_the_import_can_be_repeated(self):
         _, path = self.export()
-        real = store.write_text
+        real = store.write_raw
         calls = []
 
-        def fail_third(home, rel, text):
+        def fail_third(home, rel, data, mtime_ns=None):
             calls.append(rel)
             if len(calls) == 3:
                 raise EttaError("E_WRITE_FAILED", "disk full", "free some space")
-            return real(home, rel, text)
+            return real(home, rel, data, mtime_ns)
 
-        with mock.patch.object(store, "write_text", side_effect=fail_third):
-            with self.assertRaises(EttaError):
+        with mock.patch.object(store, "write_raw", side_effect=fail_third):
+            with self.assertRaises(EttaError) as caught:
                 transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
+        self.assertIn("run the import again", caught.exception.fix)
         self.assertEqual(store.load(self.new_home)["seq"], 0)
         out = transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
         self.assertTrue(out["applied"])
 
-    def test_a_file_that_reached_the_old_size_limit_says_so_on_import(self):
-        _, full_path = self.export()
-        full = os.path.getsize(full_path)
-        latest = len(transfer._compact(store.load_quiz_record(self.home, QUIZ_ID)))
-        body = _state_body(self.state)
-        limit = (len(transfer._compact(body)) + len(transfer._compact(store.checksum(body))) + 512
-                 + latest + 40)
-        self.assertLess(limit, full)
-        with mock.patch.dict(V3_LIMITS, bundle_max_bytes=limit):
-            out, path = self.export()
-        self.assertLessEqual(out["bytes"], limit)
-        self.assertEqual(out["carried"]["quizzes"], 1, "the latest quiz on a concept goes first")
-        self.assertGreater(sum(out["left_out"].values()), 0)
-        with open(path, encoding="utf-8") as handle:
-            bundle = json.load(handle)
-        self.assertEqual(bundle["records"]["quizzes"][0]["quiz_id"], QUIZ_ID)
-        self.assertEqual(bundle["left_out"], out["left_out"])
+    def test_an_export_that_was_not_whole_says_so_on_import(self):
+        # C165: the JSON export said how many records its size limit had left out. A zip has
+        # no such limit; what it can lack is a file its own folder lacked, and it says so.
+        os.remove(self.path("quizzes", "2026-12", "%s.json" % QUIZ_ID))
+        out, path = self.export()
+        self.assertIs(out["complete"], False)
         report = transfer.import_bundle(self.new_home, path)
+        self.assertIs(report["complete_at_export"], False)
         self.assertEqual(report["left_out_at_export"], out["left_out"])
+        self.assertIn({"missing": transfer.MISSING_QUIZ_RECORDS, "count": 1,
+                       "reason": transfer.REASON_MISSING_QUIZZES}, report["left_out_at_export"])
 
-    def test_a_file_holding_the_state_alone_imports(self):
-        with mock.patch.dict(V3_LIMITS, bundle_max_bytes=10):
-            out, path = self.export()
-        self.assertEqual(out["carried"], {"quizzes": 0, "reports": 0, "lesson_notes": 0, "project_feedback": 0,
-                                          "charts": 0, "history_events": 0})
-        self.assertEqual(out["left_out"], {"quizzes": 2, "lesson_notes": 1, "project_feedback": 3,
-                                           "history_events": 1})
-        report = transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
-        self.assertEqual(report["imported"]["concepts"], 2)
+    def test_the_kind_of_file_is_told_by_its_first_bytes_not_its_name(self):
+        # C165: a zip under any name is read; a JSON export named .zip is still not a zip.
+        _, path = self.export()
+        zip_named_json = shutil.copyfile(path, os.path.join(self.tmp, "etta-export.json"))
+        self.assertIs(transfer.import_bundle(self.new_home, zip_named_json)["can_apply"], True)
+        json_named_zip = os.path.join(self.tmp, "etta-export.zip")
+        with open(json_named_zip, "w", encoding="utf-8") as handle:
+            handle.write(json_export(self.state))
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_bundle(self.new_home, json_named_zip, apply=True, now=LATER)
+        self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+        self.assertIn("not an Etta export", caught.exception.message)
+        self.assertTrue(transfer.import_bundle(self.new_home, zip_named_json, apply=True, now=LATER)["applied"])
 
-    def test_a_history_folded_into_a_summary_at_the_front_imports_whole(self):
-        for n in range(4):
-            self.update_row("alg_003", attempts=n + 1, mastery=0.5 + n / 10.0)
-            self.save()
-        with mock.patch.dict(V3_LIMITS, history_events_max=2):
-            _, path = self.export()
-        with open(path, encoding="utf-8") as handle:
-            history = json.load(handle)["records"]["history"]
-        self.assertEqual([(e["seq"], e["type"], bool(e.get("full"))) for e in history],
-                         [(1, "history_summary", True), (2, "test_setup", False), (3, "test_setup", False)])
-        transfer.import_bundle(self.new_home, path, apply=True, now=LATER)
-        compact = [e for e in store.iter_events(self.new_home) if e.get("compact")]
-        self.assertEqual([(e["seq"], e["type"], bool(e.get("full"))) for e in compact],
-                         [(1, "history_summary", True), (2, "test_setup", False), (3, "test_setup", False)])
-        self.assertEqual(fold_compact(compact),
-                         {cid: transfer._compact_row(row) for cid, row in self.state["concepts"].items()})
+    def test_a_zip_behind_other_bytes_is_not_opened(self):
+        # C165: with the JSON reader gone, every file that is not refused goes to the zip
+        # reader, and Python's would find a zip that starts further into a file. The first
+        # bytes decide, as they always did: a good export behind a line of text is refused.
+        _, path = self.export()
+        with open(path, "rb") as handle:
+            whole = handle.read()
+        prefixed = os.path.join(self.tmp, "prefixed.zip")
+        with open(prefixed, "wb") as handle:
+            handle.write(b'{"app": "Etta"}\n' + whole)
+        self.assertTrue(zipfile.is_zipfile(prefixed), "the zip reader alone would have opened it")
+        before = tree(self.new_home)
+        for apply in (False, True):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_bundle(self.new_home, prefixed, apply=apply, now=LATER)
+            self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+        self.assertEqual(tree(self.new_home), before)
 
     def test_entries_that_could_write_outside_their_place_are_refused(self):
-        _, path = self.export()
-        with open(path, encoding="utf-8") as handle:
-            bundle = json.load(handle)
-        bundle["records"] = {
-            "quizzes": [{"quiz_id": "../../escape"}, "not a record"],
-            "files": {"../outside.md": "x", "state.json": "{}", "lessons/../../x.md": "x",
-                      "lessons/a.md": 5, "lessons/ok.md": "fine", "projects/p/BRIEF.md": "x"},
-            "history": [{"seq": "1"}, {"seq": 1, "date": "2026-12-01", "patch": {"concepts": {}}}],
-        }
-        bundle.pop("records_checksum")
+        # C165: the JSON reader left such entries out and wrote the rest. Now none of the
+        # file is read, so nothing it names is written, inside the folder or outside it.
+        text = json_export(self.state, quizzes=[{"quiz_id": "../../escape"}, "not a record"],
+                           files={"../outside.md": "x", "state.json": "{}", "lessons/../../x.md": "x",
+                                  "lessons/a.md": 5, "lessons/ok.md": "fine", "projects/p/BRIEF.md": "x"},
+                           history=[{"seq": "1"}, {"seq": 1, "date": "2026-12-01", "patch": {"concepts": {}}}])
         changed = os.path.join(self.tmp, "changed.json")
         with open(changed, "w", encoding="utf-8") as handle:
-            json.dump(bundle, handle)
-        out = transfer.import_bundle(self.new_home, changed, apply=True, now=LATER)
-        self.assertEqual(out["damaged_entries"], 8)
-        self.assertEqual(out["records"]["lesson_notes"], 1)
-        with open(os.path.join(self.new_home, "lessons", "ok.md"), encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "fine")
+            handle.write(text)
+        before = tree(self.new_home)
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_bundle(self.new_home, changed, apply=True, now=LATER)
+        self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
+        self.assertEqual(tree(self.new_home), before)
+        self.assertFalse(os.path.exists(os.path.join(self.new_home, "lessons", "ok.md")))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "outside.md")))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "x.md")))
-        self.assertEqual(store.load(self.new_home)["seq"], 1)
+        self.assertEqual(store.load(self.new_home)["seq"], 0)
 
 
 if __name__ == "__main__":

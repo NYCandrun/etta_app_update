@@ -292,7 +292,7 @@ PROJECT_FILE_MAX_BYTES = 512000     # a project file larger than this (512 KB) s
                                     # shared record nor the export carries it
 OTHER_FILE_MAX_BYTES = 512000       # the same for any other file, one that is not Etta's own (512 KB) ...
 OTHER_TOTAL_MAX_BYTES = 2000000     # ... and such files are carried, in path order, up to this much in all (2 MB)
-EXPORT_VERSION = 4                  # version of the export zip; JSON exports of versions 2 and 3 still import
+EXPORT_VERSION = 4                  # version of the export zip (2 and 3 were one-file JSON exports, no longer read)
 EXPORT_WARN_BYTES = 25000000        # an export larger than this (25 MB) is too large to attach to a chat, and the
                                     # reply says so
 CHAT_ATTACHMENT_MAX_BYTES = 30000000    # the largest file a chat accepts as an attachment (30 MB), named in that warning

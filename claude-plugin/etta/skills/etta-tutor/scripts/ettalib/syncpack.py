@@ -97,14 +97,14 @@ Mistakes in the calling code raise ValueError, as other engine modules do.
 
 This module never calls the artifact's database: it only makes and checks the documents the
 sync commands send and read. It reads the learner's folder only in read_folder_files and
-pack_folder_part, and writes only in unpack_into, through the engine's raw writer.
+pack_folder_part, and writes nothing: syncload writes what unpack_part gives it.
 
 For the reviewer
 ----------------
 What this module owns: the pack format (streams, slot documents, the head) and the working
 out of one save (which slots, which expected versions, which calls, which head).
 
-What it must never do: call the store; write anywhere but in unpack_into; change a head, a
+What it must never do: call the store; write a file; change a head, a
 stream or a document it was given (plan_save and make_head copy every entry they carry over).
 
 Hold it to these:
@@ -280,7 +280,7 @@ def describe_key(key):
     words = {
         partkeys.CHARTS: "the charts the learner drew",
         partkeys.VIEWS: "the dashboard and the progress page",
-        partkeys.ARCHIVE: "the history brought in by an import",
+        partkeys.ARCHIVE: "the files kept in the archive folder",
         partkeys.OTHER: "the other files kept in the Etta folder",
         partkeys.LOOSE: "changes saved from a copy that held only part of the record",
     }
@@ -942,75 +942,6 @@ def _deleted_paths(key, gone, seen, pid):
             raise Damaged(key, "it both holds and deletes %s" % path, pid)
         deleted.append(path)
     return sorted(set(deleted))
-
-
-def record_keys(head, keys=None):
-    """The keys to unpack, in the order they are applied: sorted, with "loose" last."""
-    chosen = sorted(head["parts"]) if keys is None else sorted(set(keys))
-    missing = [key for key in chosen if key not in head["parts"]]
-    if missing:
-        raise ValueError("the head has no part %s" % ", ".join(missing))
-    return [key for key in chosen if key != partkeys.LOOSE] + [key for key in chosen if key == partkeys.LOOSE]
-
-
-def iter_record(head, docs, keys=None):
-    """Unpack the parts of a checked head one at a time, "loose" last: yields (key, part, None)
-    for a part that passed every check, and (key, None, the Damaged error) for one that did
-    not. A newer format or a missing lzma module is raised, not yielded: no part can be read."""
-    for key in record_keys(head, keys):
-        try:
-            yield key, unpack_part(head["rec"], key, head["parts"][key], docs), None
-        except Damaged as exc:
-            yield key, None, exc
-
-
-def unpack_record(head, docs, keys=None):
-    """Every file of the record (or of the given keys), in memory, with the "loose" part and the
-    deleted-path lists applied last.
-
-    Returns {"files": {path: {"path", "size", "sha256", "mtime_ns", "data", "key"}},
-    "deleted": [paths the deleted lists name], "failed": {key: Damaged}, "loaded": [keys]}.
-    """
-    files, deleted, failed, loaded = {}, set(), {}, []
-    for key, part, error in iter_record(head, docs, keys):
-        if error is not None:
-            failed[key] = error
-            continue
-        loaded.append(key)
-        for item in part["files"]:
-            files[item["path"]] = dict(item, key=key)
-        deleted.update(part["deleted"])
-    for path in deleted:
-        files.pop(path, None)
-    return {"files": {path: files[path] for path in sorted(files)}, "deleted": sorted(deleted),
-            "failed": failed, "loaded": loaded}
-
-
-def unpack_into(dest, head, docs, keys=None, write=None, remove=None):
-    """Write the record's files (or the given keys') into the folder `dest`, one checked part
-    at a time, "loose" last; then delete the paths the deleted lists name. Nothing of a part
-    that fails its check is written.
-
-    `write(dest, path, data, mtime_ns)` and `remove(dest, path)` default to the engine's raw
-    writer (store.write_raw and store.remove_raw), which keep exact modification times.
-    Returns {"written": {key: [paths]}, "deleted": [paths removed], "failed": {key: Damaged}}.
-    """
-    write = write or store.write_raw
-    remove = remove or store.remove_raw
-    written, deleted, failed = {}, set(), {}
-    for key, part, error in iter_record(head, docs, keys):
-        if error is not None:
-            failed[key] = error
-            continue
-        for item in part["files"]:
-            write(dest, item["path"], item["data"], item["mtime_ns"])
-        written[key] = [item["path"] for item in part["files"]]
-        deleted.update(part["deleted"])
-    removed = []
-    for path in sorted(deleted):
-        if remove(dest, path):
-            removed.append(path)
-    return {"written": written, "deleted": removed, "failed": failed}
 
 
 def iter_kept_cores(head, docs):

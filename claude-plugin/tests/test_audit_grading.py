@@ -810,22 +810,27 @@ class StillAccepted(SheetCase):
 
 # --- replay grades stored records again -------------------------------------------------------
 
-def record_of(question, answer, verdict, overridden=False, pattern=None):
-    """The part of a stored quiz record that replay grades again: one question, its answer and
-    the result the record holds."""
-    return {"questions": [canonical(question)], "answers": {"q1": answer},
-            "results": [{"id": "q1", "verdict": verdict, "score": 1.0 if verdict == "correct" else 0.0,
-                         "pattern": pattern, "note": None, "feedback": None, "overridden": overridden}]}
+def record_of(question, answer, verdict, overridden=False, pattern=None, sent=None):
+    """The part of a stored quiz record that replay grades again: one question, its answer,
+    the result the record holds, and the log's first entry with the judgment the tutor sent
+    for it (`sent`; none when the checker of the day settled the question by itself)."""
+    result = {"id": "q1", "verdict": verdict, "score": 1.0 if verdict == "correct" else 0.0,
+              "pattern": pattern, "note": None, "feedback": None, "overridden": overridden}
+    return {"questions": [canonical(question)], "answers": {"q1": answer}, "results": [result],
+            "log": [{"n": 1, "command": "record", "at": "2026-03-02T10:00:00Z", "felt": None,
+                     "judgments": {} if sent is None else {"q1": sent},
+                     "results": {"q1": {name: value for name, value in result.items() if name != "id"}}}]}
 
 
 class Replay(SheetCase):
-    """quizlog.first_judgments makes, for the replay, the judgments that give a stored record's
-    results again under the current checker, or None when it cannot (the quiz is then named
-    as not carried). A record without a log, as an earlier engine wrote it, has them worked
-    out from its results; a record with one has the judgments the tutor sent."""
+    """quizlog.first_judgments gives, for the replay, the judgments the tutor sent when a quiz
+    was recorded, from the record's log, after checking that they give the record's first
+    results again under the current checker; None when they do not (the quiz is then named
+    as not carried). Nothing is worked out for a judgment that was never sent, nor for a
+    record without a log (C165: the rules that did were removed)."""
 
-    def assertRebuilt(self, record, expected):
-        rebuilt = quizlog.first_judgments(record, {})
+    def assertCarried(self, record, expected):
+        rebuilt = quizlog.first_judgments(record)
         self.assertEqual(rebuilt, {"judgments": expected})
         for question in record["questions"]:
             qid = question["id"]
@@ -834,43 +839,57 @@ class Replay(SheetCase):
                                            rebuilt["judgments"].get(qid))
             self.assertEqual((again["verdict"], again["score"]), (stored["verdict"], stored["score"]), qid)
 
-    def test_a_result_the_old_checker_credited_by_itself_is_carried_with_the_same_verdict(self):
-        key_error = {"q1": {"override": "correct", "basis": "key_error"}}
-        judged = {"q1": {"verdict": "correct"}}
-        self.assertRebuilt(record_of(choice("Which?", MEGAWATTS, "5 MW"), "5 mW", "correct"), key_error)
-        self.assertRebuilt(record_of(fill("11 divided by 2?", "5.5"), "1 1/2", "correct"), key_error)
-        self.assertRebuilt(record_of(fill("10^9 + 7?", "1000000007"), "1000000008", "correct"), key_error)
-        self.assertRebuilt(record_of(fill("x is at most 3", "<="), "<", "correct"), judged)
-        self.assertRebuilt(record_of(fill("30 plus 4?", "34"), "3 4", "correct"), judged)
-        self.assertRebuilt(record_of(fill("3 minus 3?", "0"), "1/(1/0)", "correct"), judged)
-        self.assertRebuilt(record_of(fill("Net force in N?", "0"), "1.6*10^(-19)", "correct"), judged)
+    def assertNotCarried(self, record):
+        self.assertIsNone(quizlog.first_judgments(record))
+
+    def test_a_result_the_old_checker_credited_by_itself_is_not_given_a_judgment_nobody_sent(self):
+        # C165: these were carried by a judgment worked out from the result (a wrong key, or
+        # the tutor's verdict). The tutor sent none, so none is sent now: the checker no
+        # longer gives the first result by itself, and the quiz is named as not carried.
+        self.assertNotCarried(record_of(choice("Which?", MEGAWATTS, "5 MW"), "5 mW", "correct"))
+        self.assertNotCarried(record_of(fill("11 divided by 2?", "5.5"), "1 1/2", "correct"))
+        self.assertNotCarried(record_of(fill("10^9 + 7?", "1000000007"), "1000000008", "correct"))
+        self.assertNotCarried(record_of(fill("x is at most 3", "<="), "<", "correct"))
+        self.assertNotCarried(record_of(fill("30 plus 4?", "34"), "3 4", "correct"))
+        self.assertNotCarried(record_of(fill("3 minus 3?", "0"), "1/(1/0)", "correct"))
+        self.assertNotCarried(record_of(fill("Net force in N?", "0"), "1.6*10^(-19)", "correct"))
+        # What the checker still credits by itself is carried with nothing to send.
+        self.assertCarried(record_of(fill("11 divided by 2?", "5.5"), "5 1/2", "correct"), {})
 
     def test_a_wrong_result_the_checker_now_leaves_to_the_tutor_is_carried_as_wrong(self):
-        wrong = {"q1": {"verdict": "incorrect", "error_pattern": "adds_the_digits"}}
-        self.assertRebuilt(record_of(fill("3 plus 4?", "7"), "3 4", "incorrect", pattern="adds_the_digits"), wrong)
-        self.assertRebuilt(record_of(fill("3 plus 2?", "5"), "1/(1/0)", "incorrect", pattern="adds_the_digits"),
-                           wrong)
+        # The tutor's judgment said the answer was wrong and why; the checker now leaves the
+        # verdict to the tutor, and the verdict that was sent settles it.
+        wrong = {"verdict": "incorrect", "error_pattern": "adds_the_digits"}
+        self.assertCarried(record_of(fill("3 plus 4?", "7"), "3 4", "incorrect", pattern="adds_the_digits",
+                                     sent=wrong), {"q1": wrong})
+        self.assertCarried(record_of(fill("3 plus 2?", "5"), "1/(1/0)", "incorrect", pattern="adds_the_digits",
+                                     sent=wrong), {"q1": wrong})
+        # C165: a judgment that named the mistake and no verdict is sent as it was, and no
+        # verdict is added to it.
+        self.assertNotCarried(record_of(fill("3 plus 4?", "7"), "3 4", "incorrect", pattern="adds_the_digits",
+                                        sent={"error_pattern": "adds_the_digits"}))
 
     def test_an_answer_the_tutor_had_to_override_and_the_key_now_reads_is_carried(self):
         # Recorded as incorrect by the old key and overridden by the tutor; the key now agrees.
-        self.assertRebuilt(record_of(fill("3 divided by 2?", ["1.5", "3/2"]), "1 1/2", "correct", overridden=True), {})
-        self.assertRebuilt(record_of(fill("Write 11/2 as a mixed number.", "5 1/2"), "5.5", "correct",
-                                     overridden=True), {})
-        self.assertRebuilt(record_of(choice("Which?", ["5 mW", "5 MW", "500 W", "5 kW"], "5 MW"), "5 MW", "correct",
-                                     overridden=True), {})
+        # The override is sent as it was (C165: it was once left out as no longer needed).
+        override = {"override": "correct", "basis": "key_error"}
+        self.assertCarried(record_of(fill("3 divided by 2?", ["1.5", "3/2"]), "1 1/2", "correct", overridden=True,
+                                     sent=override), {"q1": override})
+        self.assertCarried(record_of(fill("Write 11/2 as a mixed number.", "5 1/2"), "5.5", "correct",
+                                     overridden=True, sent=override), {"q1": override})
+        self.assertCarried(record_of(choice("Which?", ["5 mW", "5 MW", "500 W", "5 kW"], "5 MW"), "5 MW", "correct",
+                                     overridden=True, sent=override), {"q1": override})
         # ... or leaves it to the tutor's verdict.
-        self.assertRebuilt(record_of(fill("1000?", "1000"), "1 000", "correct", overridden=True),
-                           {"q1": {"verdict": "correct"}})
+        self.assertCarried(record_of(fill("1000?", "1000"), "1 000", "correct", overridden=True, sent=override),
+                           {"q1": override})
         # An override the key still needs is still an override.
-        self.assertRebuilt(record_of(fill("3 divided by 2?", "1.5"), "one and a half", "correct", overridden=True),
-                           {"q1": {"verdict": "correct"}})
-        self.assertRebuilt(record_of(fill("3 divided by 2?", "1.5"), "3", "correct", overridden=True),
-                           {"q1": {"override": "correct", "basis": "key_error"}})
+        self.assertCarried(record_of(fill("3 divided by 2?", "1.5"), "3", "correct", overridden=True, sent=override),
+                           {"q1": override})
 
     def test_a_credited_blank_cannot_be_made_again(self):
         # The old checker matched a blank to the key "=". Nothing can credit a blank now, so
         # the quiz is named as not carried, never replayed with a different result.
-        self.assertIsNone(quizlog.first_judgments(record_of(fill("Enter <, = or >.", "="), "", "correct"), {}))
+        self.assertNotCarried(record_of(fill("Enter <, = or >.", "="), "", "correct"))
 
     def test_a_record_written_after_the_fixes_is_rebuilt_exactly(self):
         self.open_quiz(AUDIT_SHEET)
@@ -881,20 +900,15 @@ class Replay(SheetCase):
         result = self.record(judgments)
         self.assertEqual(result["score"], {"correct": 4, "total": 6, "percent": 67})
         record = self.stored(result["quiz_id"])
-        patterns = {entry["id"]: entry.get("pattern") for entry in record["results"]}
         # The record keeps what the tutor sent, so that is what is given back: the override
         # with the basis it had.
-        self.assertEqual(quizlog.first_judgments(record, patterns), {"judgments": judgments})
-        self.assertRebuilt(record, judgments)
-        # The same record as an earlier engine would have written it, without the log: the
-        # judgments are worked out from the results, and an override's basis, which was
-        # never stored, is taken to be a wrong key.
+        self.assertEqual(quizlog.first_judgments(record), {"judgments": judgments})
+        self.assertCarried(record, judgments)
+        # C165: without its log the record gives no judgments at all. They were once worked
+        # out from the results, with an override's basis taken to be a wrong key.
         del record["log"]
-        self.assertEqual(quizlog.first_judgments(record, patterns), {"judgments": {
-            "q1": {"override": "correct", "basis": "key_error"},
-            "q4": {"verdict": "incorrect", "error_pattern": "divides_by_zero"},
-            "q5": {"verdict": "correct"}}})
-        self.assertRebuilt(record, quizlog.first_judgments(record, patterns)["judgments"])
+        self.assertFalse(quizlog.has_log(record))
+        self.assertNotCarried(record)
 
 
 if __name__ == "__main__":

@@ -214,7 +214,7 @@ that the engine did not write:
 | `lockkit/quizkit.py` | quiz files, answers and judgments |
 | `lockkit/syncplay.py` | the driver that carries out the engine's shared-record steps |
 | `lockkit/sim_store.py` | the simulated store (a copy of the tests' store) |
-| `lockkit/oldexport.py`, `lockkit/zipkit.py` | older export files and faulty zip files, for the import scenarios |
+| `lockkit/oldexport.py`, `lockkit/zipkit.py` | one-file JSON exports (which the engine refuses) and faulty zip files, for the import scenarios |
 | `lockkit/recording.py`, `lockkit/textdelta.py` | writing, reading and comparing recordings |
 | `lockkit/coverage.py` | the coverage table |
 | `scenarios/*.py` | the scenarios |
