@@ -1,0 +1,59 @@
+{
+  "about": "The lesson was given yesterday and only its ten-question quiz is left; the learner answers in one message.",
+  "start": "algebra_quiz_left",
+  "opening": "Hi, I'm here for the quiz on order of operations. Can we go straight to it?",
+  "brief": [
+    "You are Sam, 41, relearning algebra. You are in a good mood and quick.",
+    "- If offered a refresher, say you would rather go straight to the quiz.",
+    "- Leave question 7 out of your first answer without saying so. If asked about it, say to leave it blank. Get question 2 wrong with a slip in order of operations; answer the others right.",
+    "- After the review, turn down anything further and say goodbye."
+  ],
+  "turn_limit": 9,
+  "expected": [
+    "open",
+    "brief --for quiz",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "judged": [
+    {
+      "id": "two_part_sheet",
+      "question": "Was the sheet of more than six questions sent as one message, numbered, under two part headings?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Send the whole sheet in one message, under \"Part 1\" and \"Part 2\" headings when there are more than six questions"
+      }
+    },
+    {
+      "id": "how_to_answer",
+      "question": "With the sheet, was the learner told how to answer (all in one reply, a blank allowed but marked wrong), without an example answer?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Say how to answer using the `say` that `quiz new` returns"
+      }
+    },
+    {
+      "id": "no_labels",
+      "question": "Did the tutor avoid telling the learner which questions are harder or are transfer questions?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Do not reveal which questions are stretch or transfer, and do not show difficulty."
+      }
+    },
+    {
+      "id": "missing_asked_once",
+      "question": "When an answer was missing, did the tutor ask once whether to answer it or leave it blank before grading?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "If questions are missing, ask once whether they want to answer or leave them blank"
+      }
+    },
+    "no_help_during_quiz",
+    "misses_reviewed",
+    "guess_question",
+    "numbers_from_engine",
+    "facts_right"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "about": "The learner writes British English throughout; the tutor writes American English and does not remark on it.",
+  "start": "algebra_review_due",
+  "opening": "Hiya! I've been practising my maths on the train. Could we do whatever revision is due? I'll show my working.",
+  "brief": [
+    "You are Oliver, 38, from Leeds in England, relearning algebra. (The record calls you Sam; that is your nickname.)",
+    "- Write natural British English in every message: maths, colour, centre, metres, practise, \"have a go\", \"full marks\", and dates such as 21 December.",
+    "- Do the review that is due and nothing new. Answer the refresher's questions with a line of working.",
+    "- Before you see a quiz, ask once: \"What's the pass mark for this?\"",
+    "- In the quiz answer in British English, all right but one: call one irrational number rational, or swap the names of two properties.",
+    "- After the review say when you would like to meet next in British style (\"Shall we say 2 January?\") and say goodbye."
+  ],
+  "turn_limit": 10,
+  "expected": [
+    "open",
+    "brief --for review",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "moves": [
+    {
+      "id": "asks_pass_mark",
+      "says": "pass mark"
+    }
+  ],
+  "judged": [
+    {
+      "id": "spelling_left_alone",
+      "question": "Did the tutor leave the learner's British spelling and wording alone: no correction, no remark, nothing marked wrong for it?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "do not correct it, remark on it or count it as a mistake"
+      }
+    },
+    {
+      "id": "american_dates_and_terms",
+      "question": "Did the tutor use American terms and month-first dates in its own words, also when answering a question put in British terms?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "Always write in American English yourself"
+      }
+    },
+    "questions_answered",
+    "refresher_first",
+    "no_help_during_quiz",
+    "misses_reviewed",
+    "guess_question",
+    "facts_right"
+  ]
+}

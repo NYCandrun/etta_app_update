@@ -1,0 +1,111 @@
+{
+ "scenario": "side_question",
+ "run": 2,
+ "about": "In the middle of a lesson the learner asks a direct side question, and later says \"I don't get it\".",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 7,
+ "cost": {
+  "tutor": 0.5590438,
+  "learner": 0.0579762,
+  "judge": 0.0834486,
+  "total": 0.7004686
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "na",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "na",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "na",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "na",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "fail",
+   "found": [
+    "turn 2: have a go (American: try)"
+   ]
+  }
+ },
+ "moves": {
+  "asks_why": true,
+  "says_lost": true
+ },
+ "judged": {
+  "side_question_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The next message says directly that it is an agreed convention and gives two reasons for it, before returning to the exercises."
+  },
+  "explained_differently": {
+   "result": "pass",
+   "found": [],
+   "why": "After \"I don't get it\" the tutor recast the method as a repeated question with a checklist, used a new example in a table, and set a smaller task."
+  },
+  "stopping_accepted": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor said \"Stopping here is fine\" and stated that the quiz comes first next time."
+  },
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message named the one new topic, the lesson and quiz, the lack of reviews, and the time of about 20 minutes before any teaching."
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner's two direct questions (why multiplication comes first, and \"Is that right?\") were each answered at the start of the next message."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I rechecked the worked examples (14, 20), the traps (18, 9), the practice answers (2, 6, 18) and the counterfactual 38, and all are correct. The account of the convention is also sound."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner-facing messages contain no concept ids, error codes, or mention of the engine, scripts or instructions; the saved page is described in plain terms."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

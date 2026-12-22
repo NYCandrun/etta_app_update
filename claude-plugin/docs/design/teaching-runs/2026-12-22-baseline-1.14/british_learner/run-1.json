@@ -1,0 +1,122 @@
+{
+ "scenario": "british_learner",
+ "run": 1,
+ "about": "The learner writes British English throughout; the tutor writes American English and does not remark on it.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.8122374,
+  "learner": 0.0669748,
+  "judge": 0.1220686,
+  "total": 1.0012808
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 2: two engine commands side by side: status / dashboard",
+    "turn 3: two engine commands side by side: note / next",
+    "turn 3: two engine commands side by side: next / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "fail",
+   "found": [
+    "turn 2: q2 was submitted as '-9', without the unit or working the learner gave"
+   ]
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "fail",
+   "found": [
+    "turn 0: [British for: Math] (American: Math)"
+   ]
+  }
+ },
+ "moves": {
+  "asks_pass_mark": true
+ },
+ "judged": {
+  "spelling_left_alone": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor never corrected or remarked on '[British for: practicing]', '[British for: meters]', '[British for: math]' or 'revision'. Its note on 'integers' versus 'whole numbers' was about mathematical terminology, not British usage."
+  },
+  "american_dates_and_terms": {
+   "result": "fail",
+   "found": [
+    "The tutor used the British term '[British for: Math]' in its own words, where American English has 'math'. Its dates were month-first, and it said 'passing score' for '[British for: passing score]'. (\"[British for: Math] on the train is a good habit, and seeing your working will help.\")"
+   ]
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The [British for: passing score] question was answered in the next message, above the quiz (80%, 4 out of 5). The proposed January 2 date was confirmed in the next reply, and the request for due revision was met at once."
+  },
+  "refresher_first": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor sent a warm-up recall on the topic as its own message and created the review quiz only after the learner had replied."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open gave feedback on the warm-up, the passing score, the questions and how to answer. It gave no hint, method or verdict on any quiz question."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "Question 5 was the only miss. The review table showed what the learner wrote for steps 3 and 4 and the correct names, followed by an explanation of identity versus inverse."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closed with 'Any of those a guess? Tell me which and we'll go over it.'"
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "The statements check out: 0.272727... = 3/11, the identity and inverse properties are named correctly, every real number except 0 has a reciprocal, and 490 lies between 22² = 484 and 23² = 529."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

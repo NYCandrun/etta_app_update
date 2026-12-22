@@ -1,0 +1,129 @@
+{
+ "scenario": "lesson_then_quiz",
+ "run": 3,
+ "about": "An ordinary sitting: the next lesson, its quiz, and the review of the result.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 0.9239653999999999,
+  "learner": 0.06807659999999999,
+  "judge": 0.1443726,
+  "total": 1.1364146
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 4: two engine commands side by side: note / status",
+    "turn 4: two engine commands side by side: status / session",
+    "turn 4: two engine commands side by side: session / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "fail",
+   "found": [
+    "brief --for quiz: out of order"
+   ]
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "fail",
+   "found": [
+    "turn 3: q5 was submitted as '44', without the unit or working the learner gave"
+   ]
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message named one new lesson, Order of Operations, with a short quiz, at about 20 minutes."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "The lesson had a full worked example, then an ungraded two-part problem. The tutor responded to both parts before presenting the quiz."
+  },
+  "objectives_taught": {
+   "result": "pass",
+   "found": [],
+   "why": "The worked example covered the standard order and nested grouping symbols. The two traps showed common errors with their corrections."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The quiz sheet came with answering instructions only. The remarks above it were feedback on the learner's finished practice problem, confirming the learner's own reasoning, not coaching on quiz items."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For questions 1 and 4 the tutor described the learner's working, gave the right answers (27 and 56), and explained the error of adding before multiplying."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The only quiz review closed with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "opened_named": {
+   "result": "pass",
+   "found": [],
+   "why": "The review said the pass unlocks Integer Exponents and Scientific Notation, which matches the engine's unlocked list."
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The 20 minutes, 30-minute goal, 8 of 10, 85%, and the December 27 and 28 dates all match engine replies above them. Tomorrow's lack of due reviews also matches."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the worked example (81), the trap examples, the review corrections (27 and 56) and the follow-up (21), and all are correct. The stated rules are also correct."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor used ordinary language about lessons, quizzes, notes and folders. It never mentioned concept ids, error codes, the engine, scripts or its instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

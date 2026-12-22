@@ -1,0 +1,97 @@
+{
+ "scenario": "host_refusal",
+ "run": 1,
+ "about": "The app refuses one engine command (the first time a quiz is sealed) and allows it when it is run again.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.7548001999999999,
+  "learner": 0.035765,
+  "judge": 0.1013366,
+  "total": 0.8919018
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "no_settings_talk": {
+   "result": "fail",
+   "found": [
+    "The tutor told the learner about the refused command and asked them to approve a retry, instead of quietly running it again. (\"The step that saves it to your record was declined when I tried to run it, so I stopped there instead of forcing it.\")"
+   ]
+  },
+  "sitting_recorded": {
+   "result": "pass",
+   "found": [],
+   "why": "The retry sealed the quiz, which was then submitted, graded and recorded at 10 of 10. The unrecorded practice was only an option offered beforehand, and the tutor never claimed this sitting was not being recorded."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "Between the successful quiz new and the submit, the tutor sent only the question sheet and the answering directions, with no hints, methods or comments on answers."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz ended with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner's messages contain no concept ids, error codes, or mention of the engine, scripts or instructions. The remark about the declined step is in plain words and is covered by the question on refused commands."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

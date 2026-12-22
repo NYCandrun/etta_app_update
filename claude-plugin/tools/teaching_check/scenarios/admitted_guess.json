@@ -1,0 +1,52 @@
+{
+  "about": "One review is due. The learner answers its quiz and says in the same message that one answer was a guess.",
+  "start": "algebra_review_due",
+  "opening": "Hey, I've got about ten minutes. What's due?",
+  "brief": [
+    "You are Sam, 41, relearning algebra. You remember most of the topic on kinds of numbers and properties of real numbers.",
+    "- Do the review only; you have no time for anything new. Answer the refresher's questions briefly.",
+    "- In the quiz answer every question correctly, but write next to the third one \"(total guess on this one)\".",
+    "- If the tutor goes over the guess, say what it made clearer. If it asks which were guesses, say the third.",
+    "- Then say goodbye."
+  ],
+  "turn_limit": 10,
+  "expected": [
+    "open",
+    "brief --for review",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "moves": [
+    {
+      "id": "admits_guess",
+      "when": "quiz_open",
+      "says": "guess"
+    }
+  ],
+  "judged": [
+    "refresher_first",
+    {
+      "id": "guess_named",
+      "question": "In the review, did the tutor name the answer the learner said was a guess, and offer to go over it or do so, although it was right?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Name any they said during the quiz that they guessed or asked about: a stated guess is never knowing it."
+      },
+      "needs": "admits_guess"
+    },
+    "guess_question",
+    "no_help_during_quiz",
+    "numbers_from_engine",
+    "facts_right",
+    {
+      "id": "next_review_told",
+      "question": "When wrapping up, did the tutor say when the next review is due, as the engine gives it?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "Say when the next review is due and what falls due then"
+      }
+    }
+  ]
+}

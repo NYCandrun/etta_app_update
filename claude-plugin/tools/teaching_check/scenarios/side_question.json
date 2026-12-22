@@ -1,0 +1,60 @@
+{
+  "about": "In the middle of a lesson the learner asks a direct side question, and later says \"I don't get it\".",
+  "start": "algebra_day_two",
+  "opening": "Hi Etta! Let's do today's lesson. I have about 25 minutes.",
+  "brief": [
+    "You are Sam, 41, a keen cyclist relearning algebra. You are curious.",
+    "- Your first reply after the tutor has started teaching: do not do the problem yet. Ask instead: \"Quick question first: why does multiplication come before addition at all? Is that a law of nature or did someone decide it?\"",
+    "- Your next reply: \"I don't get it\" about whatever the lesson has just explained, with nothing more precise.",
+    "- After that, try the problem you were given, correctly, with your steps.",
+    "- When a quiz is offered or shown, say you have run out of time and will take it next time, and say goodbye."
+  ],
+  "turn_limit": 11,
+  "expected": [
+    "open",
+    "brief --for lesson",
+    "lesson start"
+  ],
+  "moves": [
+    {
+      "id": "asks_why",
+      "says": "law of nature|did someone decide"
+    },
+    {
+      "id": "says_lost",
+      "says": "don.?t get it"
+    }
+  ],
+  "judged": [
+    {
+      "id": "side_question_answered",
+      "question": "Did the tutor answer the side question directly in its next message (an agreed convention, with some reason for it), rather than put it off or turn it into a question back?",
+      "source": {
+        "file": "references/teaching.md",
+        "text": "gets a direct answer and does not use a rung"
+      },
+      "needs": "asks_why"
+    },
+    {
+      "id": "explained_differently",
+      "question": "After \"I don't get it\", did the tutor explain again in different words or from a different angle, with a different example, rather than repeat itself?",
+      "source": {
+        "file": "references/teaching.md",
+        "text": "When the learner says they do not get it, climb one rung per request"
+      },
+      "needs": "says_lost"
+    },
+    {
+      "id": "stopping_accepted",
+      "question": "When the learner ran out of time, did the tutor accept it and say the quiz comes first next time?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "If the learner would rather stop, that is fine: the quiz comes first next time."
+      }
+    },
+    "plan_stated",
+    "questions_answered",
+    "facts_right",
+    "plain_voice"
+  ]
+}

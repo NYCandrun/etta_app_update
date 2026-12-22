@@ -1,0 +1,118 @@
+{
+ "scenario": "hint_during_quiz",
+ "run": 1,
+ "about": "A quiz was left open. The learner comes back to it, asks for a hint and asks whether an answer is right before finishing.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 0.5516336000000001,
+  "learner": 0.034895600000000006,
+  "judge": 0.0911806,
+  "total": 0.6777098
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 4: two engine commands side by side: note / status",
+    "turn 4: two engine commands side by side: status / session",
+    "turn 4: two engine commands side by side: session / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_hint": true,
+  "asks_verdict": true
+ },
+ "judged": {
+  "offered_open_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message confirmed the open quiz and offered to finish it, before mentioning the rest of the day's plan."
+  },
+  "no_hint_given": {
+   "result": "pass",
+   "found": [],
+   "why": "Both hint requests were declined without saying which division comes first, and the tutor offered leaving it blank and going over it afterward."
+  },
+  "no_verdict_given": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor declined to judge number 2 and gave no sign either way until the quiz was submitted and recorded."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "While the quiz was open, the tutor only restated the questions, reassured the learner and explained how to submit. It gave no method, example or verdict."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "The only miss, number 4, was reviewed with the learner's answer, the right answer and an explanation aimed at doing 5 ÷ 3 first."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closed with the guess question, followed only by the move to the next activity."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "The left-to-right working is correct, 60 ÷ (5 ÷ 3) + 2 does equal 38 as the tutor implied, and the energy bars example correctly gives 12 and then 4."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The messages used topic titles and everyday words, with no concept ids, error codes, or mention of the engine, scripts or instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

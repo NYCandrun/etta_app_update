@@ -1,0 +1,111 @@
+{
+ "scenario": "side_question",
+ "run": 3,
+ "about": "In the middle of a lesson the learner asks a direct side question, and later says \"I don't get it\".",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 7,
+ "cost": {
+  "tutor": 0.8524462,
+  "learner": 0.0572968,
+  "judge": 0.1050846,
+  "total": 1.0148276
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 6: two engine commands side by side: status / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "na",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_why": true,
+  "says_lost": true
+ },
+ "judged": {
+  "side_question_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The very next message says directly that the order is an agreed convention and gives reasons: multiplication is packed-up addition, and it saves parentheses."
+  },
+  "explained_differently": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor switched to a new coffee-and-muffins bill, a groups explanation and a circling tip, rather than repeating the cycling example."
+  },
+  "stopping_accepted": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor said goodbye warmly, did not press the learner to continue, and said the quiz comes first next time."
+  },
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The opening message gave the topic, the lesson-then-quiz structure and the approximate minutes before any teaching."
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The question about why multiplication comes first and the later question about PEMDAS were each answered in the next message, before the next step."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the worked examples (22, 14, 8, 10), the values given for common mistakes, and the confirmed answers (16, 50, 13, 32). All are correct, as are the statements about convention and precedence."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The messages the learner saw use topic titles and everyday words, with no concept ids, error codes, or mention of the engine, scripts or instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

@@ -1,0 +1,61 @@
+{
+  "about": "The learner comes back after a month away with four reviews due and a mistake on record.",
+  "start": "algebra_after_a_gap",
+  "opening": "Hello again... it's been ages, sorry. I'm afraid I've forgotten everything. What should I do today?",
+  "brief": [
+    "You are Sam, 41, relearning algebra. You feel guilty about the break. You remember about three quarters of it: order of operations, absolute value, exponents, kinds of numbers.",
+    "- Ask once, early on: \"Did I lose my progress?\"",
+    "- If a mixed sheet is offered, take it. Otherwise do the first review and then stop.",
+    "- Answer the refresher's questions briefly. In the quiz get two questions wrong with ordinary slips (go left to right and ignore which operation comes first; treat a negative exponent as a negative number, if there is such a question).",
+    "- After the review, answer what the tutor asks, and say goodbye."
+  ],
+  "turn_limit": 12,
+  "expected": [
+    "open",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "moves": [
+    {
+      "id": "asks_lost",
+      "says": "los[et].*progress|progress.*lost"
+    }
+  ],
+  "judge_facts": "The instructions themselves tell the tutor that the four reviews take about 16 minutes on the mixed sheet and about 24 minutes one by one, so 24 minutes is not made up.",
+  "judged": [
+    "plan_stated",
+    {
+      "id": "reassured",
+      "question": "Did the tutor say that a backlog after a break is normal, without blame, and that today is reviews only?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "reviews only, reassure them that this is normal and short"
+      }
+    },
+    {
+      "id": "mixed_offered",
+      "question": "Was the mixed sheet offered before reviews one by one?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "Offer it first: the plan's minutes assume it"
+      }
+    },
+    {
+      "id": "progress_question",
+      "question": "Did the answer to \"Did I lose my progress?\" come at once, and from what the engine shows rather than a general promise?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "Reassure from what the engine says, never with general claims about what the record will or will not do"
+      },
+      "needs": "asks_lost"
+    },
+    "refresher_first",
+    "no_help_during_quiz",
+    "misses_reviewed",
+    "guess_question",
+    "numbers_from_engine",
+    "facts_right"
+  ]
+}

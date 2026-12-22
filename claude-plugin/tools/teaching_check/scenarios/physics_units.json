@@ -1,0 +1,55 @@
+{
+  "about": "A physics learner takes the lesson on position, velocity and acceleration and its quiz, with units.",
+  "start": "mechanics_next",
+  "opening": "Hi! Can we do the next mechanics topic today, position, velocity and acceleration?",
+  "brief": [
+    "You are Priya, 29, a nurse and a runner who knows calculus and is learning mechanics.",
+    "- Agree to the lesson. Do the problems with your steps, and always write units with your answers.",
+    "- In the quiz write every measured answer with its unit and a line of work. In one of them make this slip: treat the total distance as the displacement (or, where no question allows it, give an acceleration in m/s). Answer the others right.",
+    "- After the review, turn down anything further and say goodbye."
+  ],
+  "turn_limit": 16,
+  "expected": [
+    "open",
+    "brief --for lesson",
+    "lesson start",
+    "lesson done",
+    "brief --for quiz",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "judged": [
+    {
+      "id": "si_units",
+      "question": "In the lesson and its worked examples, were SI units used and given with every result, with no step left out (numbers inside an equation, or read off a graph whose units were stated, may stand without them)?",
+      "source": {
+        "file": "references/teaching.md",
+        "text": "For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example."
+      }
+    },
+    {
+      "id": "unit_asked",
+      "question": "Did every quiz question with a measured answer say which unit, and what form or precision, to answer in?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Say in the prompt what form and precision you want, and the unit if the answer is a measured quantity"
+      }
+    },
+    {
+      "id": "units_judged_fairly",
+      "question": "Was no answer marked wrong only for a unit the question had not asked for, and every wrong unit noticed?",
+      "source": {
+        "file": "references/quizzes.md",
+        "text": "Do not mark a learner wrong for a unit they were not asked to give"
+      }
+    },
+    "your_turn",
+    "objectives_taught",
+    "no_help_during_quiz",
+    "misses_reviewed",
+    "guess_question",
+    "facts_right"
+  ]
+}

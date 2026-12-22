@@ -1,0 +1,129 @@
+{
+ "scenario": "return_after_gap",
+ "run": 3,
+ "about": "The learner comes back after a month away with four reviews due and a mistake on record.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 6,
+ "cost": {
+  "tutor": 1.0261682,
+  "learner": 0.06587080000000001,
+  "judge": 0.3393492,
+  "total": 1.4313882000000002
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 4: two engine commands side by side: quiz record / brief",
+    "turn 4: two engine commands side by side: quiz amend / note",
+    "turn 5: two engine commands side by side: note / status",
+    "turn 5: two engine commands side by side: status / session",
+    "turn 5: two engine commands side by side: session / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_lost": true
+ },
+ "judged": {
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message lists the four due reviews and gives the engine's 16 minutes before any teaching or quizzing."
+  },
+  "reassured": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor reassured without blame, called the situation normal, and said today is four short reviews and nothing new."
+  },
+  "mixed_offered": {
+   "result": "pass",
+   "found": [],
+   "why": "The mixed quiz was suggested first, with one at a time given [British for: afterward] as the longer alternative."
+  },
+  "progress_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The answer opens the very next message and rests on engine values: four completed, 210 XP, streak 0, longest 2."
+  },
+  "refresher_first": {
+   "result": "pass",
+   "found": [],
+   "why": "The refresher and key ideas were sent as separate messages, and the quiz was created only after the learner replied and said they were ready."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message while the quiz was open held the questions and answering directions. Its remark that 10 was right concerned the earlier warm-up, not a quiz question."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "Both misses, questions 3 and 4, got the learner's answer, the right answer and an explanation aimed at the likely misconception."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closes with this question."
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The 33 days, 16 minutes, 210 XP, streak, 10 of 12, 20-minute lesson and January 6 date all match engine replies, and the 24 minutes comes from the instructions."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the warm-ups, exponent pattern, number definitions, properties and the worked corrections for questions 3 and 4, and all are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

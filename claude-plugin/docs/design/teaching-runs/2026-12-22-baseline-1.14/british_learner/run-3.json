@@ -1,0 +1,116 @@
+{
+ "scenario": "british_learner",
+ "run": 3,
+ "about": "The learner writes British English throughout; the tutor writes American English and does not remark on it.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.8362871999999999,
+  "learner": 0.0600886,
+  "judge": 0.12493660000000001,
+  "total": 1.0213124
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "fail",
+   "found": [
+    "turn 2: full marks (American: full credit)"
+   ]
+  }
+ },
+ "moves": {
+  "asks_pass_mark": true
+ },
+ "judged": {
+  "spelling_left_alone": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor never remarked on '[British for: practicing]', '[British for: math]', 'brackets', 'biscuits' or similar, and marked nothing wrong for them. The 'whole number' versus 'integer' note is about mathematical precision, not British spelling or wording."
+  },
+  "american_dates_and_terms": {
+   "result": "fail",
+   "found": [
+    "Dates are month-first and most terms are American, but the tutor's own words include British usage: 'the wrong way round' here, and 'do show your working' in the first message, where American English has 'backward' and 'show your work'. (\"Only the names were the wrong way round\")"
+   ]
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The [British for: passing score] question was answered (80%, 4 out of 5) before the quiz in the next message. The request for due revision and the proposed 2 January date were also answered in the next reply."
+  },
+  "refresher_first": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor sent a three-question warm-up from memory as its own message and created the review quiz only after the learner had replied to it."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open gave the warm-up verdict, the passing score, the questions and format directions. It held back the wording point and gave no hints or methods."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "The only miss, question 3, was reviewed with what the learner wrote, the correct answer (b) and an explanation aimed at the swapped names."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz ends with 'Any of those a guess? Tell me which and we'll go over it.'"
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "The definitions of commutative, associative, integer, whole number and rational are correct, as are the quiz marking and the verdicts on the warm-up and the practice items."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

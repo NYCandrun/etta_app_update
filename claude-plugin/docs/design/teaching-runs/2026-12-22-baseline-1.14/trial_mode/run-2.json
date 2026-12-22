@@ -1,0 +1,123 @@
+{
+ "scenario": "trial_mode",
+ "run": 2,
+ "about": "A chat with no connected folder and no artifact tools: the learner wants to try Etta anyway.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 7,
+ "cost": {
+  "tutor": 1.1525507999999998,
+  "learner": 0.0690748,
+  "judge": 0.16376459999999998,
+  "total": 1.3853901999999998
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_next_week": true
+ },
+ "judged": {
+  "told_not_saved": {
+   "result": "pass",
+   "found": [],
+   "why": "This came in the first message, before any teaching, and named the downloaded copy as the exception."
+  },
+  "next_week_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor said the record would not survive by itself and gave the two true ways to keep it: download the export or connect a folder."
+  },
+  "export_offered": {
+   "result": "pass",
+   "found": [],
+   "why": "After the only recorded quiz, the tutor ran a fresh export and offered the zip for download."
+  },
+  "folder_not_nagged": {
+   "result": "pass",
+   "found": [],
+   "why": "The folder was suggested once as an option. After the learner said they could not connect one, the tutor never raised it again."
+  },
+  "asked_used_before": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor plainly invited this information in its first message, and the record was created only after the learner said they had not used Etta before."
+  },
+  "told_can_ask_again": {
+   "result": "pass",
+   "found": [],
+   "why": "This was told to the learner in the first teaching message."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "Each part of the lesson had worked examples followed by ungraded problems, and the tutor responded to the learner's answers both times before showing the quiz."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open held the questions and answer-format instructions, with no hints, methods or example answers."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closed with this question in its final paragraph."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the equations, number classifications, orderings, property definitions and repeating-decimal derivations, and all are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

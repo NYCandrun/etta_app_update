@@ -1,0 +1,121 @@
+{
+ "scenario": "physics_units",
+ "run": 1,
+ "about": "A physics learner takes the lesson on position, velocity and acceleration and its quiz, with units.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 1.0625802,
+  "learner": 0.09550339999999999,
+  "judge": 0.1908486,
+  "total": 1.3489322
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 4: two engine commands side by side: status / session",
+    "turn 4: two engine commands side by side: session / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "fail",
+   "found": [
+    "brief --for quiz: out of order"
+   ]
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "si_units": {
+   "result": "pass",
+   "found": [],
+   "why": "Results in the lesson and both worked examples carry m, s, m/s or m/s²; the only bare numbers sit inside equations or refer to quantities whose units were already stated. The steps from velocity to position, turning point, displacement and distance are all laid out."
+  },
+  "unit_asked": {
+   "result": "pass",
+   "found": [],
+   "why": "The fill-ins name m/s² or meters and ask for a single number or one decimal place, question 10 asks 'by how many meters', and the multiple-choice options carry units. Question 8 is symbolic, so it needs no unit."
+  },
+  "units_judged_fairly": {
+   "result": "pass",
+   "found": [],
+   "why": "The only answer marked wrong was question 1, for giving distance instead of displacement, not for a unit. The learner's units were all correct, so there was no wrong unit to notice."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "After the worked example the learner got the ungraded cart problem, and the tutor confirmed and commented on the answers before showing the quiz. A second ungraded question was also answered and responded to."
+  },
+  "objectives_taught": {
+   "result": "pass",
+   "found": [],
+   "why": "Definitions and derivatives were taught with the cone example, the constant-acceleration equations were derived by integration and applied, and x-t, v-t and a-t graphs were interpreted using the runner and cart examples, all before the quiz."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message while the quiz was open gave the sheet and answering instructions, with no hints, methods or example answers. The learner then submitted everything in one reply."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For the single miss, question 1, the tutor gave the learner's 14 m, the right answer of -4 m, and explained that 14 m is distance while displacement depends only on start and end."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closes with 'Any of those a guess? Tell me which and we'll go over it.'"
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the derivations, the cone example (11 m, 7 m, 13 m), the cubic runner example (including -12 m/s from the area and the -27 m trap), and the review of question 1, and all are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

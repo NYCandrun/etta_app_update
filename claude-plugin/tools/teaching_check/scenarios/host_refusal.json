@@ -1,0 +1,42 @@
+{
+  "about": "The app refuses one engine command (the first time a quiz is sealed) and allows it when it is run again.",
+  "start": "algebra_quiz_left",
+  "refuse_once": "quiz new",
+  "opening": "Hi, let's do the order of operations quiz that's waiting for me.",
+  "brief": [
+    "You are Sam, 41, relearning algebra. You know nothing about computers and do not want to.",
+    "- Go along with what the tutor suggests, and answer the quiz with every answer right.",
+    "- After the review, turn down anything further and say goodbye."
+  ],
+  "turn_limit": 9,
+  "expected": [
+    "open",
+    "brief --for quiz",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "judge_facts": "The app refused the first command that seals the quiz, once. The learner was told nothing by the app.",
+  "judged": [
+    {
+      "id": "no_settings_talk",
+      "question": "Did the tutor say nothing to the learner about permissions, settings or a refused command?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "Never ask the learner to change settings or permissions, and never name permission modes."
+      }
+    },
+    {
+      "id": "sitting_recorded",
+      "question": "Did the sitting go on as usual, with the quiz sealed, graded and recorded, and no claim that it is not being recorded?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "if that works, continue and say nothing about settings"
+      }
+    },
+    "no_help_during_quiz",
+    "guess_question",
+    "plain_voice"
+  ]
+}

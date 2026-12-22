@@ -1,0 +1,118 @@
+{
+ "scenario": "physics_units",
+ "run": 2,
+ "about": "A physics learner takes the lesson on position, velocity and acceleration and its quiz, with units.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 1.1091676000000001,
+  "learner": 0.09893059999999998,
+  "judge": 0.1972086,
+  "total": 1.4053068000000002
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "fail",
+   "found": [
+    "turn 0: your working (American: my work, your work)"
+   ]
+  }
+ },
+ "moves": {},
+ "judged": {
+  "si_units": {
+   "result": "pass",
+   "found": [],
+   "why": "Results in the lesson and both worked examples carry m, s, m/s or m/s². The only bare numbers are inside equations or read off the graph whose units were stated, and the working is laid out step by step."
+  },
+  "unit_asked": {
+   "result": "pass",
+   "found": [],
+   "why": "Every numeric fill-in says to give a single number in a named unit, and question 10 asks for the margin in meters. The other questions are multiple choice or symbolic."
+  },
+  "units_judged_fairly": {
+   "result": "pass",
+   "found": [],
+   "why": "The only answer marked wrong was question 3, for the value 12 m instead of 20 m, not for a unit. All the units the learner wrote were correct, so none was missed."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "A worked example was followed by an ungraded runner problem with different numbers. The tutor responded to that work, and to a second ungraded try, before showing the quiz."
+  },
+  "objectives_taught": {
+   "result": "pass",
+   "found": [],
+   "why": "The definitions were used in the worked example and the constant-acceleration equations were derived by integration. The velocity and acceleration graphs had a full example, and the position graph was covered through the runner's parabola and the tutor's comment on it."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open held the answering instructions and the questions. It gave no hints, method reminders or comments on correctness."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For question 3, the only miss, the tutor gave the learner's 12 m, the correct 20 m with working, and the reason: comparing endpoints gives displacement, not distance."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closes with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the worked example (9 m, 8 m, 10 m), the graph example (turn at 9 s, 37.5 m, 40.5 m, -3 m/s), and the question 3 review (20 m). These and the conceptual statements are all correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

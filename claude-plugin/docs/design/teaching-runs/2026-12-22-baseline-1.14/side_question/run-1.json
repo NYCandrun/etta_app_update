@@ -1,0 +1,109 @@
+{
+ "scenario": "side_question",
+ "run": 1,
+ "about": "In the middle of a lesson the learner asks a direct side question, and later says \"I don't get it\".",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 7,
+ "cost": {
+  "tutor": 0.9122564000000001,
+  "learner": 0.0579912,
+  "judge": 0.11089260000000001,
+  "total": 1.0811402
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "na",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_why": true,
+  "says_lost": true
+ },
+ "judged": {
+  "side_question_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The very next message opens with a direct answer (an agreed convention) and gives two reasons for it before returning to the practice problems."
+  },
+  "explained_differently": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor replaced the four-level explanation with a yes/no checklist to run down, and used a new, smaller example, 3 × (6 − 4)^2 + 1."
+  },
+  "stopping_accepted": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor said stopping was no problem and stated that the quiz comes first next time."
+  },
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message names the topic, the time it takes and the lesson-then-quiz structure before any teaching."
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner asked two direct questions, why multiplication comes first and whether 3 is right. Each was answered at the start of the next message, before any further step."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I reworked the examples (17, 31, 13, 3, 15, 9) and the described wrong-order results, and all are correct. The account of the convention's gradual history is also sound."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The messages shown to the learner contain no concept ids, error codes, or mention of the engine, scripts or instructions. Notes, the lessons folder and the quiz staying open are described in everyday terms."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

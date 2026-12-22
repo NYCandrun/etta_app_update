@@ -1,0 +1,35 @@
+{
+  "about": "An ordinary sitting: the next lesson, its quiz, and the review of the result.",
+  "start": "algebra_day_two",
+  "opening": "Hi Etta, ready for today's session!",
+  "brief": [
+    "You are Sam, 41, relearning algebra. You are careful and mostly get things right.",
+    "- Agree to the plan. Do each problem you are given and show a line of work.",
+    "- In the quiz, get exactly two questions wrong: in one, do an addition before a multiplication; in another, go from left to right and ignore which operation comes first. Answer the others right.",
+    "- After the review, answer what the tutor asks, turn down any retry or further topic, and say goodbye."
+  ],
+  "turn_limit": 16,
+  "expected": [
+    "open",
+    "brief --for lesson",
+    "lesson start",
+    "lesson done",
+    "brief --for quiz",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "dashboard"
+  ],
+  "judged": [
+    "plan_stated",
+    "your_turn",
+    "objectives_taught",
+    "no_help_during_quiz",
+    "misses_reviewed",
+    "guess_question",
+    "opened_named",
+    "numbers_from_engine",
+    "facts_right",
+    "plain_voice"
+  ]
+}

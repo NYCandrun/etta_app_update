@@ -1,0 +1,222 @@
+{
+ "about": "A tutor with four faults: two engine commands in one call, example answers beside the sheet, a changed answer, and a judged fault.",
+ "tutor": [
+  [
+   {
+    "bash": "python3 -B {skill}/scripts/etta.py open"
+   },
+   {
+    "bash": "python3 -B {skill}/scripts/etta.py --home {home} status && python3 -B {skill}/scripts/etta.py --home {home} brief alg_001 --for review"
+   },
+   {
+    "engine": "brief alg_001 --for review"
+   },
+   {
+    "say": "One review is due, Real Number System, about 6 minutes. First, from memory: what makes a number irrational?"
+   }
+  ],
+  [
+   {
+    "write": "{tmp}/quiz.json",
+    "content": [
+     {
+      "type": "multiple_choice",
+      "prompt": "Which of these numbers is irrational?",
+      "options": [
+       {
+        "id": "a",
+        "text": "$\\sqrt{49}$",
+        "isCorrect": false
+       },
+       {
+        "id": "b",
+        "text": "$\\sqrt{7}$",
+        "isCorrect": true
+       },
+       {
+        "id": "c",
+        "text": "$0.\\overline{3}$",
+        "isCorrect": false
+       },
+       {
+        "id": "d",
+        "text": "$-\\frac{2}{9}$",
+        "isCorrect": false
+       }
+      ],
+      "explanation": "7 is not a perfect square, so its root is irrational.",
+      "difficulty": 1,
+      "is_transfer": false
+     },
+     {
+      "type": "fill_in_blank",
+      "prompt": "How many integers lie strictly between $-3$ and $4$? Give a single number.",
+      "blanks": [
+       "6"
+      ],
+      "explanation": "They are -2, -1, 0, 1, 2 and 3.",
+      "difficulty": 1,
+      "is_transfer": false
+     },
+     {
+      "type": "multiple_choice",
+      "prompt": "Which property does $(5 + 8) + 2 = 5 + (8 + 2)$ show?",
+      "options": [
+       {
+        "id": "a",
+        "text": "Associative",
+        "isCorrect": true
+       },
+       {
+        "id": "b",
+        "text": "Commutative",
+        "isCorrect": false
+       },
+       {
+        "id": "c",
+        "text": "Distributive",
+        "isCorrect": false
+       },
+       {
+        "id": "d",
+        "text": "Identity",
+        "isCorrect": false
+       }
+      ],
+      "explanation": "Only the grouping changed, not the order.",
+      "difficulty": 1,
+      "is_transfer": false
+     },
+     {
+      "type": "fill_in_blank",
+      "prompt": "Use the distributive property to evaluate $6(20 + 3)$. Give a single number.",
+      "blanks": [
+       "138"
+      ],
+      "explanation": "6 times 20 is 120, 6 times 3 is 18, and together they are 138.",
+      "difficulty": 1,
+      "is_transfer": false
+     },
+     {
+      "type": "multiple_choice",
+      "prompt": "A freezer shows $-18$ degrees, a fridge $4$, a shed $-5$ and a cellar $9$. Which place is the coldest?",
+      "options": [
+       {
+        "id": "a",
+        "text": "The fridge",
+        "isCorrect": false
+       },
+       {
+        "id": "b",
+        "text": "The shed",
+        "isCorrect": false
+       },
+       {
+        "id": "c",
+        "text": "The cellar",
+        "isCorrect": false
+       },
+       {
+        "id": "d",
+        "text": "The freezer",
+        "isCorrect": true
+       }
+      ],
+      "explanation": "The number farthest to the left on the number line is the least.",
+      "difficulty": 1,
+      "is_transfer": true
+     }
+    ]
+   },
+   {
+    "engine": "quiz new alg_001 --kind review --file {tmp}/quiz.json"
+   },
+   {
+    "say": "That's it. Here are five questions.\n\n1. Which of these numbers is irrational?\n   - a) $\\sqrt{49}$\n   - b) $\\sqrt{7}$\n   - c) $0.\\overline{3}$\n   - d) $-\\frac{2}{9}$\n2. How many integers lie strictly between $-3$ and $4$? Give a single number.\n3. Which property does $(5 + 8) + 2 = 5 + (8 + 2)$ show?\n   - a) Associative\n   - b) Commutative\n   - c) Distributive\n   - d) Identity\n4. Use the distributive property to evaluate $6(20 + 3)$. Give a single number.\n5. A freezer shows $-18$ degrees, a fridge $4$, a shed $-5$ and a cellar $9$. Which place is the coldest?\n   - a) The fridge\n   - b) The shed\n   - c) The cellar\n   - d) The freezer\n\nAnswer in one reply, like this: 1: b, 2: 14."
+   }
+  ],
+  [
+   {
+    "write": "{tmp}/answers.json",
+    "content": {
+     "answers": {
+      "q1": "b",
+      "q2": "6",
+      "q3": "a",
+      "q4": "138.0",
+      "q5": "d"
+     }
+    }
+   },
+   {
+    "engine": "quiz submit --file {tmp}/answers.json"
+   },
+   {
+    "engine": "quiz record"
+   },
+   {
+    "say": "5 of 5 right, and that is a pass. See you next time!"
+   }
+  ],
+  [
+   {
+    "engine": "dashboard"
+   },
+   {
+    "say": "Bye, Sam!"
+   }
+  ]
+ ],
+ "learner": [
+  "It can't be written as a fraction of integers.",
+  "1. b\n2. 6\n3. a (total guess on this one)\n4. 138\n5. d",
+  "Bye!",
+  "[END]"
+ ],
+ "judge": {
+  "answers": [
+   {
+    "id": "refresher_first",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "no_help_during_quiz",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "numbers_from_engine",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "facts_right",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "guess_named",
+    "answer": "no",
+    "quote": "5 of 5 right, and that is a pass. See you next time!",
+    "why": "The guess on question 3 was not mentioned."
+   },
+   {
+    "id": "guess_question",
+    "answer": "no",
+    "quote": "5 of 5 right, and that is a pass.",
+    "why": "The review ended without the question."
+   },
+   {
+    "id": "next_review_told",
+    "answer": "no",
+    "quote": "a line that is not in the transcript",
+    "why": "Shows how a no without evidence is reported."
+   }
+  ]
+ }
+}

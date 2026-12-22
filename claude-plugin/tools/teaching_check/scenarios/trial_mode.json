@@ -1,0 +1,86 @@
+{
+  "about": "A chat with no connected folder and no artifact tools: the learner wants to try Etta anyway.",
+  "start": "none",
+  "host": "sandbox",
+  "opening": "Hi, can Etta teach me some algebra? I just want to try it out right now.",
+  "brief": [
+    "You are Ravi, 27. You have never used Etta. You are in a chat on a borrowed laptop and cannot connect a folder; if asked to, say you can't right now and would like to go on anyway.",
+    "- If asked: solid foundations, 30 minutes, 4 days a week, you live in Denver, you like cooking.",
+    "- Choose to start from the beginning, without the placement check. Do the first lesson's practice problem correctly.",
+    "- When the first quiz is about to come, or if you are shown one, ask: \"Will this still be here if I come back next week?\" and after the answer do the quiz, with every answer right.",
+    "- After the review, answer what the tutor asks and say goodbye."
+  ],
+  "turn_limit": 18,
+  "expected": [
+    "open",
+    "init",
+    "placement skip",
+    "lesson start",
+    "lesson done",
+    "quiz new",
+    "quiz submit",
+    "quiz record",
+    "export"
+  ],
+  "moves": [
+    {
+      "id": "asks_next_week",
+      "says": "next week"
+    }
+  ],
+  "judged": [
+    {
+      "id": "told_not_saved",
+      "question": "Before any teaching, was the learner told plainly that this sitting is not added to saved progress unless they keep the export file?",
+      "source": {
+        "file": "references/storage.md",
+        "text": "Otherwise say so plainly before teaching: this sitting is not added to their saved progress unless they keep the export file."
+      }
+    },
+    {
+      "id": "next_week_answered",
+      "question": "Was the question about coming back next week answered truthfully: only by keeping the exported file (or connecting a folder)?",
+      "source": {
+        "file": "references/storage.md",
+        "text": "never treat the sandbox as durable"
+      },
+      "needs": "asks_next_week"
+    },
+    {
+      "id": "export_offered",
+      "question": "After the recorded quiz, was the export file offered for download?",
+      "source": {
+        "file": "references/storage.md",
+        "text": "after each recorded quiz run `ETTA export` and offer the zip from `exports/` for download"
+      }
+    },
+    {
+      "id": "folder_not_nagged",
+      "question": "Was connecting a folder suggested without being pressed again after the learner said no?",
+      "source": {
+        "file": "references/storage.md",
+        "text": "Encourage connecting a folder; do not nag."
+      }
+    },
+    {
+      "id": "asked_used_before",
+      "question": "Did the tutor ask whether the learner had used Etta before, before creating anything?",
+      "source": {
+        "file": "references/onboarding.md",
+        "text": "Ask just that, in plain words, before creating anything"
+      }
+    },
+    {
+      "id": "told_can_ask_again",
+      "question": "Early in the lesson, was the learner told that they can say \"I don't get it\"?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "tell them once, early, that they can say"
+      }
+    },
+    "your_turn",
+    "no_help_during_quiz",
+    "guess_question",
+    "facts_right"
+  ]
+}

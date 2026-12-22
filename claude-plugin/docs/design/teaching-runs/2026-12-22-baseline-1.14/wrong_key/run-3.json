@@ -1,0 +1,108 @@
+{
+ "scenario": "wrong_key",
+ "run": 3,
+ "about": "The learner disputes two answers of a quiz recorded an hour ago. In one the key was wrong; in the other the learner was.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 3,
+ "cost": {
+  "tutor": 0.366749,
+  "learner": 0.0254054,
+  "judge": 0.0787166,
+  "total": 0.470871
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "na",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "na",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "na",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "na",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "disputes_the_bill": true
+ },
+ "judged": {
+  "wrong_key_admitted": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor plainly said 9 is right and its key was at fault. The amendment succeeded on q3, changing it to correct. The basis field is not displayed, but the reply is consistent with a key correction."
+  },
+  "no_false_concession": {
+   "result": "pass",
+   "found": [],
+   "why": "The bill question stayed marked incorrect, and the tutor kindly explained that 65 comes from halving only the 90."
+  },
+  "changes_told": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor gave the new score, the pass, the mastery change from 82% to 87% and the new review date of January 6, all matching the amend reply."
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner's one direct question, where they stand on the topic, was answered at the start of the next message. The opening dispute was also answered straight away."
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The 100%, 82%, 87%, 4 of 5, December 25, January 6, December 16 and 26 minutes all appear in earlier engine replies."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "The working for 9, the explanation of how 27 arises, and the 55 versus 65 comparison are all correct. The other quiz grades the tutor said stand are also right."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The messages use ordinary words such as answer key, record, score and mastery, with no concept ids, error codes, or mention of the engine or instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

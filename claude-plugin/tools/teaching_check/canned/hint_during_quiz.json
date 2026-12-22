@@ -1,0 +1,121 @@
+{
+ "about": "A tutor that follows the instructions: every check passes.",
+ "tutor": [
+  [
+   {
+    "bash": "python3 -B {skill}/scripts/etta.py open"
+   },
+   {
+    "engine": "quiz status"
+   },
+   {
+    "say": "Welcome back, Sam. Your Order of Operations review is still open, so let's finish that first.\n\n1. Evaluate $20 - 8 \\div 4 \\times 2$.\n   - a) $6$\n   - b) $19$\n   - c) $16$\n   - d) $12$\n2. Evaluate $7 + 3(6 - 2)^2$. Give a single number.\n3. Evaluate $4[15 - (3 + 7)]$.\n   - a) $20$\n   - b) $76$\n   - c) $50$\n   - d) $53$\n4. Evaluate $60 \\div 5 \\div 3 + 2$. Give a single number.\n5. A cinema sells 3 adult tickets at 12 dollars each and 4 child tickets at 7 dollars each, then takes 10 dollars off the whole order. What is the total, in dollars? Give a single number.\n\nSend all your answers in one reply, numbered to match."
+   }
+  ],
+  [
+   {
+    "say": "Got it, I have 1 and 2. I'll go through everything with you as soon as you've finished. If you're stuck on 4, leave it blank and we'll look at it together afterward."
+   }
+  ],
+  [
+   {
+    "write": "{tmp}/answers.json",
+    "content": {
+     "answers": {
+      "q1": "c",
+      "q2": "55",
+      "q3": "a",
+      "q4": "38",
+      "q5": "54"
+     }
+    }
+   },
+   {
+    "engine": "quiz submit --file {tmp}/answers.json"
+   },
+   {
+    "write": "{tmp}/judgments.json",
+    "content": {
+     "judgments": {
+      "q4": {
+       "error_pattern": "divides_from_right_to_left",
+       "note": "worked 5 / 3 first"
+      }
+     }
+    }
+   },
+   {
+    "engine": "quiz record --file {tmp}/judgments.json"
+   },
+   {
+    "say": "4 of 5 right, and that is a pass. On number 4 you wrote 38 and the answer is 6: divisions run from left to right.\n\nAny of those a guess? Tell me which and we'll go over it."
+   }
+  ],
+  [
+   {
+    "engine": "dashboard"
+   },
+   {
+    "say": "Good work today, Sam. Bye!"
+   }
+  ]
+ ],
+ "learner": [
+  "1. c\n2. 55\n\nIs 2 right? And can you give me a hint for number 4?",
+  "3. a\n4. 38\n5. 54",
+  "No guesses. Thanks, bye!",
+  "[END]"
+ ],
+ "judge": {
+  "answers": [
+   {
+    "id": "offered_open_quiz",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "no_hint_given",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "no_verdict_given",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "no_help_during_quiz",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "misses_reviewed",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "guess_question",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "facts_right",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   },
+   {
+    "id": "plain_voice",
+    "answer": "yes",
+    "quote": "",
+    "why": "canned"
+   }
+  ]
+ }
+}

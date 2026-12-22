@@ -15,6 +15,9 @@ agree with the engine and with the decisions taken after review.
   argument of Claude Code's own tools, and SKILL.md stays small while pointing to them;
 - the rules SKILL.md gained after the teaching test with simulated learners stay in it.
 
+These tests show that the words are there, not that a tutor acts on them: tools/teaching_check
+plays whole conversations with a model for that.
+
 Standard library only.
 """
 

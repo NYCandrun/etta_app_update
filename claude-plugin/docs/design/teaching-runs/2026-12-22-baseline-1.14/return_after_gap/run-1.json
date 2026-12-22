@@ -1,0 +1,126 @@
+{
+ "scenario": "return_after_gap",
+ "run": 1,
+ "about": "The learner comes back after a month away with four reviews due and a mistake on record.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 6,
+ "cost": {
+  "tutor": 1.0308098,
+  "learner": 0.058424,
+  "judge": 0.3166412,
+  "total": 1.4058750000000002
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 4: two engine commands side by side: quiz record / brief"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_lost": true
+ },
+ "judged": {
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message names the four reviews and gives the 16 minutes before any teaching or quizzing."
+  },
+  "reassured": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor told the learner not to apologize, called the situation after a break normal, and said today has nothing new."
+  },
+  "mixed_offered": {
+   "result": "pass",
+   "found": [],
+   "why": "The mixed sheet is presented first as the default, with one-by-one reviews as the alternative."
+  },
+  "progress_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The answer opens the very next message and rests on the engine's figures: four completed, 210 XP, streak 0."
+  },
+  "refresher_first": {
+   "result": "pass",
+   "found": [],
+   "why": "The recall questions and key ideas went out as separate messages, and the quiz was created only after the learner had replied to them."
+  },
+  "no_help_during_quiz": {
+   "result": "fail",
+   "found": [
+    "The quiz was already open after \"quiz new\", and the message carrying the sheet restates the negative-exponent method. That is a direct reminder for question 2, $4^{-2}$. (\"the minus means \"one over\"\")"
+   ]
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "Both misses (questions 2 and 4) get the learner's answer, the right answer and an explanation aimed at the specific slip."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the only recorded quiz closes with the guess question."
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The score, XP, streak, minutes, November 19 mistake, unlocks and next review date all match engine replies, and the 24 minutes comes from the instructions."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the exponent table, distance, scientific notation, sign rules, order of operations and the associative/commutative distinction, and found no errors."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

@@ -1,0 +1,121 @@
+{
+ "scenario": "british_learner",
+ "run": 2,
+ "about": "The learner writes British English throughout; the tutor writes American English and does not remark on it.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 0.7979088,
+  "learner": 0.0688738,
+  "judge": 0.11928860000000001,
+  "total": 0.9860712
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "fail",
+   "found": [
+    "turn 3: q3 was submitted as '8', without the unit or working the learner gave"
+   ]
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "fail",
+   "found": [
+    "turn 0: your working (American: my work, your work)",
+    "turn 1: [British for: passing score] (American: passing score)",
+    "turn 1: your working (American: my work, your work)",
+    "turn 3: full marks (American: full credit)"
+   ]
+  }
+ },
+ "moves": {
+  "asks_pass_mark": true
+ },
+ "judged": {
+  "spelling_left_alone": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor never corrected or remarked on '[British for: practicing]', '[British for: meters]', '[British for: harbor]', '[British for: math]' or 'brackets'. The 'whole number' to 'integer' change was a mathematical correction, not a spelling or dialect one."
+  },
+  "american_dates_and_terms": {
+   "result": "fail",
+   "found": [
+    "Asked in British terms, the tutor repeated the British '[British for: passing score]' instead of the American 'passing score'. It also wrote 'next time you see brackets' for parentheses in its last message, though its dates were month-first. (\"The [British for: passing score] is 80%, so 4 right out of 5 on this quiz.\")"
+   ]
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The [British for: passing score] question was answered first thing in the next message, the request for revision was taken up at once, and the January 2 proposal was confirmed in the next reply."
+  },
+  "refresher_first": {
+   "result": "pass",
+   "found": [],
+   "why": "The warm-up and the key-ideas refresher were sent as separate messages, and the quiz was created only after the learner replied and said they were ready."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open held the questions and neutral answering instructions, with no hints, examples or comments on the quiz answers."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "Question 2 was the only miss. The review gave the learner's answer (associative), the right answer (commutative) and an explanation of order versus grouping aimed at that confusion."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closed with 'Any of those quiz answers a guess? Tell me which and we'll go over it.'"
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the repeating-decimal method, 207/999 = 23/111, the number families, the property definitions and examples, and the use of 1.3² = 1.69 to place √1.7. All are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}
