@@ -1905,6 +1905,43 @@ def refuse_while_load_unfinished(call):
     store.refuse_while_load_unfinished(call._home)
 
 
+# The commands that write in the learner's folder. `run` holds the folder's lock for the whole
+# of each (store.writer): from before the record is read to the command's last write, so two of
+# them never overlap and one that is refused (E_BUSY) has read and written nothing. Some write
+# only when asked to (import and rebuild without --apply, next with no concept); they hold the
+# lock all the same. Two commands that write are not listed: `init` makes its folder, and `open`
+# finds its folder and saves at most a curriculum upgrade, under the lock of that one save.
+# Every other command only reads, and takes no lock. tests/test_audit_store.py lists every
+# command with its kind.
+WRITERS = (
+    cmd_lesson_start, cmd_lesson_done, cmd_lesson_notes, cmd_note, cmd_next, cmd_placement_skip,
+    cmd_quiz_plan, cmd_quiz_new, cmd_quiz_save, cmd_quiz_submit, cmd_quiz_record, cmd_quiz_discard, cmd_quiz_amend,
+    cmd_chart, cmd_dashboard, cmd_project_brief, cmd_project_record,
+    cmd_set, cmd_export, cmd_import, cmd_rebuild,
+    cmd_sync_next, cmd_sync_page, cmd_sync_link, cmd_sync_unlink, cmd_sync_sitting_file, cmd_sync_adopt,
+    cmd_sync_verify,
+)
+
+
+def folder_to_lock(call):
+    """The folder whose lock `run` holds for the whole of this command, or None: the command
+    only reads (it is not one of WRITERS), or it was given no folder.
+
+    A `sync` command holds the lock only in a folder that holds .etta-sync/ (it is linked, or a
+    record is being loaded into it) and, for `sync link`, in one that holds a record to link: a
+    folder that is not linked is never touched by the sync commands, by a lock file either.
+    `sync link` takes its --home exactly as given (cmd_sync_link)."""
+    handler = call.args.handler
+    if handler not in WRITERS or not call.has_home:
+        return None
+    if call.args.command != "sync":
+        return call._home
+    home = os.path.abspath(call.args.home) if handler is cmd_sync_link else call._home
+    if os.path.lexists(os.path.join(home, store.SYNC_DIR)) or (handler is cmd_sync_link and store.is_home(home)):
+        return home
+    return None
+
+
 # What an unexpected error (a bug) tells the tutor to do: when the command had saved nothing,
 # and when the fault came after its save.
 BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
@@ -1933,8 +1970,11 @@ def run(argv):
             if year is None or not NOW_YEARS[0] <= year <= NOW_YEARS[1]:   # date arithmetic needs room
                 raise usage_error("--now must be an ISO date-time such as 2026-12-20T15:00:00Z")
         call = Call(args)
-        refuse_while_load_unfinished(call)
-        return 0, finish(call, dict({"ok": True}, **args.handler(call)))
+        # A command that writes holds the folder's lock from here to its end: its state is
+        # loaded with the lock held (call.state loads on first use, inside the handler).
+        with store.writer(folder_to_lock(call)):
+            refuse_while_load_unfinished(call)
+            return 0, finish(call, dict({"ok": True}, **args.handler(call)))
     except EttaError as exc:
         return 2, with_saved(call, exc.to_dict())
     except Exception as exc:   # a bug: still one JSON object, so the tutor can report it

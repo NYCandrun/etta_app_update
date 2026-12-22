@@ -23,6 +23,7 @@ file a command writes is given the command's time, so the files' times agree wit
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -736,6 +737,36 @@ class JoinTest(JoinCase):
         self.assertEqual(dict((path, value) for path, value in after.items() if path != store.STATE_FILE),
                          dict((path, value) for path, value in before.items() if path != store.STATE_FILE))
         self.assertIsNone(syncstate.apply_pending(self.computer.home), "nothing was begun")
+
+    def test_a_command_sent_while_the_join_moves_files_is_refused_and_writes_nothing(self):
+        """C014: a command that saved after the join's last check and before its files moved
+        was written over, with nothing said and no copy kept. The join now holds the folder's
+        lock, so a real command sent at that moment waits and is refused."""
+        self.study_on_record()
+        self.stage()
+        real = syncstate.begin_apply
+        seen = {}
+
+        def a_command_arrives(home, details, now=None):
+            if not seen:
+                before = snapshot(self.computer.home)
+                done = subprocess.run(
+                    [sys.executable, "-B", os.path.join(_paths.SCRIPTS_DIR, "etta.py"), "--home", self.computer.home,
+                     "--now", "2026-12-21T17:00:00Z", "set", "daily_goal_minutes", "45"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+                    env=dict((key, value) for key, value in os.environ.items() if key != "ETTA_NOW"))
+                seen["reply"] = json.loads(done.stdout.decode("utf-8"))
+                seen["untouched"] = snapshot(self.computer.home) == before
+            return real(home, details, now)
+
+        with mock.patch.object(syncstate, "begin_apply", side_effect=a_command_arrives):
+            out = self.join()
+        self.assertEqual((seen["reply"]["ok"], seen["reply"].get("code")), (False, "E_BUSY"), seen["reply"])
+        self.assertIn("nothing was saved", seen["reply"]["message"])
+        self.assertTrue(seen["untouched"], "the refused command changed no file")
+        self.assertEqual(out["mode"], syncjoin.MODE_UPDATE)
+        self.assertEqual(carried(self.computer.home), carried(self.record.home), "the folder is the record, whole")
+        self.assertNotIn(store.LOCK_FILE, os.listdir(self.computer.home))
 
     def test_a_file_the_copy_cannot_hold_is_kept_and_named(self):
         self.study_on_computer()

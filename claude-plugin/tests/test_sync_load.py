@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -400,6 +401,36 @@ class ChangedLoad(JoinedCase):
         found = syncstate.scan(self.home)
         self.assertTrue(found["trusted"])
         self.assertFalse(found["unsaved"])
+
+    def test_a_command_sent_while_the_load_moves_files_is_refused_and_writes_nothing(self):
+        """C014: the load that begins a sitting had the same gap as the join, between its last
+        look at the folder and the first file it moved. It now holds the folder's lock."""
+        self.edit("charts/slope.svg", "<svg>steeper</svg>\n", later(20))
+        self.save(when=later(21))
+        self.drive(self.home)
+        real = syncstate.begin_apply
+        seen = {}
+
+        def a_command_arrives(home, details, now=None):
+            if not seen:
+                before = everything(self.home)
+                done = subprocess.run(
+                    [sys.executable, "-B", os.path.join(_paths.SCRIPTS_DIR, "etta.py"), "--home", self.home,
+                     "--now", clock.iso(later(22)), "set", "daily_goal_minutes", "45"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+                    env=dict((key, value) for key, value in os.environ.items() if key != "ETTA_NOW"))
+                seen["reply"] = json.loads(done.stdout.decode("utf-8"))
+                seen["untouched"] = everything(self.home) == before
+            return real(home, details, now)
+
+        with mock.patch.object(syncstate, "begin_apply", side_effect=a_command_arrives):
+            applied = syncload.apply(self.home)
+        self.assertEqual((seen["reply"]["ok"], seen["reply"].get("code")), (False, "E_BUSY"), seen["reply"])
+        self.assertIn("nothing was saved", seen["reply"]["message"])
+        self.assertTrue(seen["untouched"], "the refused command changed no file")
+        self.assertEqual(applied["written"], 1)
+        self.assertEqual(carried(self.home), carried(self.computer))
+        self.assertNotIn(store.LOCK_FILE, os.listdir(self.home))
 
     def test_queries_go_in_groups_of_at_most_thirty_part_ids(self):
         for number in range(1, 36):

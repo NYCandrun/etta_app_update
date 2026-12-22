@@ -362,6 +362,7 @@ def summary_of_work(events, words=None):
 
 # --- joining -------------------------------------------------------------------------------
 
+@store.as_writer
 def join(home, choice=None, incoming=None, head=None, source=SOURCE_SHARED, now=None, details=None,
          keep_marker=False):
     """Join the folder `home` to the whole record held in `incoming` (by default its
@@ -477,6 +478,7 @@ def _set_own_work_aside(home, incoming, job, marker_details, now):
         raise
 
 
+@store.as_writer
 def finish(home, now=None):
     """Finish a join that was interrupted while it changed the folder: the half-applied marker
     names it. Returns join's reply (with "finished": True, and "written" and "removed" holding

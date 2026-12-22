@@ -292,6 +292,124 @@ class OneSaveAtATime(HomeCase):
         self.assertEqual(store.repeated_seqs(self.home), [])
 
 
+class OneLockForAWholeCommand(HomeCase):
+    """C067: a command that writes holds the folder's lock from before it reads the record to
+    its last write (store.writer), and its own saves and early checks go through that lock."""
+
+    def lock_time(self):
+        return os.path.getmtime(self.path(store.LOCK_FILE))
+
+    def test_the_lock_is_held_from_before_the_load_to_after_the_last_save(self):
+        with store.writer(self.home):
+            self.assertIn(store.LOCK_FILE, tree(self.home), "held before the record is read")
+            first = self.change("Bea", "2026-12-20T15:05:00Z")
+            self.assertIn(store.LOCK_FILE, tree(self.home), "a save inside the command leaves the lock held")
+            second = self.change("Cy", "2026-12-20T15:05:10Z")
+            self.assertIn(store.LOCK_FILE, tree(self.home))
+        self.assertEqual([first["seq"], second["seq"]], [2, 3])
+        self.assertNotIn(store.LOCK_FILE, tree(self.home), "the lock goes when the command ends")
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Cy")
+
+    def test_a_commands_own_saves_and_early_checks_do_not_wait_for_its_lock(self):
+        started = time.monotonic()
+        with store.writer(self.home):
+            state = store.load(self.home)
+            store.refuse_if_stale(self.home, state)
+            state["learner"]["name"] = "Bea"
+            store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:05:00Z"))
+            store.refuse_if_stale(self.home, state)
+            with store.writer(self.home):               # a function that takes the lock, called by one that holds it
+                self.change("Cy", "2026-12-20T15:05:10Z")
+            self.assertIn(store.LOCK_FILE, tree(self.home), "the inner block did not release the outer one's lock")
+        self.assertLess(time.monotonic() - started, store.LOCK_WAIT_SECONDS / 2)
+
+    def test_a_command_that_finds_the_lock_held_is_refused_before_it_reads_or_writes(self):
+        lock = write_lock(self.home)
+        before = tree(self.home)
+        reached = []
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.2):
+            with self.assertRaises(EttaError) as caught:
+                with store.writer(self.home):
+                    reached.append("the command's own work")
+        self.assertEqual(caught.exception.code, "E_BUSY")
+        self.assertIn("nothing was saved", caught.exception.message)
+        self.assertEqual(reached, [])
+        self.assertEqual(tree(self.home), before, "nothing written, and the other command's lock is not removed")
+        os.remove(lock)
+
+    def test_the_lock_is_gone_after_a_command_that_fails(self):
+        """Guards the fix: a lock left behind would make the next commands wait and be refused."""
+        with self.assertRaises(RuntimeError):
+            with store.writer(self.home):
+                raise RuntimeError("a bug in the command")
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+        self.assertEqual(self.change("Bea")["seq"], 2)
+
+    def test_each_save_brings_the_locks_time_up_to_date(self):
+        """A long replay saves many times: its lock must not come to look abandoned meanwhile."""
+        with store.writer(self.home):
+            old = time.time() - (store.LOCK_ABANDONED_SECONDS - 10)
+            os.utime(self.path(store.LOCK_FILE), (old, old))
+            self.change("Bea")
+            self.assertLess(abs(time.time() - self.lock_time()), 5)
+
+    def test_a_save_made_outside_a_command_is_still_one_save_at_a_time(self):
+        """Guards the fix: only the command that holds the lock goes through it. Another
+        command's lock, though this process holds one elsewhere, is waited for and refused."""
+        other = os.path.join(self.tmp, "Other")
+        store.init_home(other, SETTINGS, LEARNER)
+        with store.writer(other):
+            write_lock(self.home)
+            state = store.load(self.home)
+            with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
+                self.assert_code("E_BUSY", store.commit, self.home, state, "test", {},
+                                 now=at("2026-12-20T15:05:00Z"))
+                self.assert_code("E_BUSY", store.refuse_if_stale, self.home, state)
+
+    def test_a_command_whose_lock_was_taken_for_abandoned_saves_as_any_save_does(self):
+        """Guards the fix: a command that ran for over a minute without a save may find its lock
+        replaced by another command's. Its next save then waits and is refused like any other,
+        and the other command's lock is left alone when it ends."""
+        with store.writer(self.home):
+            state = store.load(self.home)
+            os.remove(self.path(store.LOCK_FILE))
+            lock = write_lock(self.home)
+            with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
+                self.assert_code("E_BUSY", store.commit, self.home, state, "test", {},
+                                 now=at("2026-12-20T15:05:00Z"))
+            os.remove(lock)
+            # With no lock in the folder, the save takes one of its own, for that save.
+            state = store.load(self.home)
+            state["learner"]["name"] = "Bea"
+            store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:06:00Z"))
+            self.assertNotIn(store.LOCK_FILE, tree(self.home))
+            other = write_lock(self.home)
+        with open(other, "rb") as handle:
+            self.assertEqual(handle.read(), b"4242 another-command\n", "only the command's own lock is removed")
+
+    def test_a_folder_that_refuses_the_lock_file_is_written_to_without_one(self):
+        """Guards the fix: where exclusive create is refused, a command runs as it did before."""
+        real_open = os.open
+
+        def refuse_lock(path, flags, *args, **kwargs):
+            if os.path.basename(path) == store.LOCK_FILE:
+                raise PermissionError("this folder allows no such file")
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(store.os, "open", side_effect=refuse_lock):
+            with store.writer(self.home):
+                saved = self.change("Bea")
+        self.assertEqual((saved["seq"], store.load(self.home)["learner"]["name"]), (2, "Bea"))
+
+    def test_no_folder_is_made_and_no_lock_taken_where_there_is_no_folder(self):
+        missing = os.path.join(self.tmp, "Nowhere")
+        with store.writer(missing):
+            self.assertFalse(os.path.exists(missing))
+        with store.writer(None):
+            pass
+        self.assertFalse(os.path.exists(missing))
+
+
 class OneSaveAtATimeOnTheCommandLine(CliCase):
 
     def test_a_command_that_finds_the_lock_held_is_refused_and_changes_nothing(self):
@@ -335,6 +453,183 @@ class OneSaveAtATimeOnTheCommandLine(CliCase):
         self.assertIs(self.etta("doctor")["healthy"], True)
         leftovers = [path for path in tree(self.home) if path.endswith(".tmp") or path == store.LOCK_FILE]
         self.assertEqual(leftovers, [])
+
+
+# Every command, as the parser names it, with whether it holds the folder's lock for its whole
+# length (C067). A new command has to be listed here: one that writes in the learner's folder
+# goes in etta.WRITERS too.
+WRITES, READS = "holds the lock for the whole command", "takes no lock"
+# `open` and `init` write, but not under a lock held for the command: `open` finds its folder
+# and saves at most a curriculum upgrade under the lock of that save; `init` makes its folder.
+OWN_WAY = "writes, in its own way"
+LOCKING = {
+    "open": OWN_WAY, "init": OWN_WAY,
+    "status": READS, "session": READS, "brief": READS, "concept": READS, "outline": READS, "search": READS,
+    "lesson start": WRITES, "lesson done": WRITES, "lesson notes": WRITES, "note": WRITES, "next": WRITES,
+    "mistakes": READS,
+    "placement probes": READS, "placement skip": WRITES,
+    "quiz plan": WRITES,                # it keeps the plan in pending/quiz.json
+    "quiz new": WRITES, "quiz status": READS, "quiz save": WRITES, "quiz submit": WRITES, "quiz record": WRITES,
+    "quiz discard": WRITES, "quiz review": READS, "quiz amend": WRITES,
+    "chart": WRITES, "progress": READS, "badges": READS, "dashboard": WRITES, "forecast": READS,
+    "project list": READS, "project brief": WRITES, "project record": WRITES,
+    "set": WRITES, "export": WRITES, "import": WRITES, "rebuild": WRITES,
+    "doctor": READS, "selfcheck": READS, "curriculum validate": READS,
+    "sync next": WRITES, "sync status": READS, "sync page": WRITES, "sync link": WRITES, "sync unlink": WRITES,
+    "sync sitting-file": WRITES, "sync adopt": WRITES, "sync verify": WRITES,
+}
+
+
+def commands_of(parser, words=()):
+    """Every command the parser takes, as ("quiz new", its handler)."""
+    import argparse
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            found = []
+            for name, sub in action.choices.items():
+                found.extend(commands_of(sub, words + (name,)))
+            return found
+    return [(" ".join(words), parser.get_default("handler"))]
+
+
+class AWritingCommandHoldsTheLock(CliCase):
+    """C067: `run` takes the folder's lock before a command that writes reads the record, and
+    holds it to the command's end. These commands run in this process, so that the test can
+    look at the folder while one is running."""
+
+    def setUp(self):
+        super().setUp()
+        previous = os.environ.get("ETTA_NOW")
+        self.addCleanup(HomeCase._restore_now, previous)
+
+    def run_here(self, *args, now="2026-12-21T15:30:00Z", home=None):
+        code, out = etta.run(["--home", home or self.home, "--now", now] + [str(arg) for arg in args])
+        return code, out
+
+    def lock_at_each_load(self, *args, **kwargs):
+        """Run a command here. Returns (exit code, reply, [whether the lock was held at each load])."""
+        held, real_load = [], store.load
+
+        def load(home, *more, **named):
+            held.append(os.path.exists(os.path.join(home, store.LOCK_FILE)))
+            return real_load(home, *more, **named)
+        with mock.patch.object(store, "load", side_effect=load):
+            code, out = self.run_here(*args, **kwargs)
+        return code, out, held
+
+    def test_every_command_is_listed_as_writing_or_reading(self):
+        commands = commands_of(etta.build_parser())
+        self.assertGreater(len(commands), 40)
+        for name, handler in commands:
+            with self.subTest(command=name):
+                self.assertIn(name, LOCKING, "`%s` is a new command: list it in LOCKING here, and in etta.WRITERS "
+                                             "if it writes in the learner's folder" % name)
+                self.assertEqual(handler in etta.WRITERS, LOCKING[name] == WRITES, name)
+        self.assertEqual(sorted(set(LOCKING) - set(name for name, _ in commands)), [], "commands that are gone")
+        self.assertEqual(len(set(etta.WRITERS)), len(etta.WRITERS))
+
+    def test_the_record_is_read_with_the_lock_held_and_the_lock_goes_with_the_command(self):
+        self.placed()
+        for args in (("set", "days_per_week", "4"), ("lesson", "start", FIRST),
+                     ("note", "--file", self.write("note.json", {"text": "Likes diagrams."})),
+                     ("dashboard",), ("export",), ("rebuild",)):
+            with self.subTest(command=args[0]):
+                code, out, held = self.lock_at_each_load(*args)
+                self.assertEqual(code, 0, out)
+                self.assertTrue(held and all(held), "the record was read before the lock was taken")
+                self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
+    def test_a_command_that_is_refused_for_its_own_reasons_leaves_no_lock(self):
+        self.placed()
+        code, out, held = self.lock_at_each_load("lesson", "done", "no_such_concept")
+        self.assertEqual((code, out["ok"]), (2, False), out)
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+        code, out = self.run_here("quiz", "record")
+        self.assertEqual(out.get("code"), "E_NO_PENDING_QUIZ", out)
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
+    def test_commands_that_only_read_take_no_lock_and_run_while_another_command_holds_it(self):
+        self.placed()
+        lock = write_lock(self.home)
+        before = tree(self.home)
+        started = time.monotonic()
+        for args in (("status",), ("session",), ("brief", FIRST, "--for", "lesson"), ("progress",), ("badges",),
+                     ("forecast",), ("mistakes",), ("quiz", "status"), ("project", "list"),
+                     ("outline", "algebra"), ("doctor",), ("open",)):
+            with self.subTest(command=args[0]):
+                code, out, held = self.lock_at_each_load(*args)
+                self.assertEqual(code, 0, out)
+                with open(lock, "rb") as handle:
+                    self.assertEqual(handle.read(), b"4242 another-command\n")
+        self.assertLess(time.monotonic() - started, store.LOCK_WAIT_SECONDS, "no reading command waited for the lock")
+        self.assertEqual(tree(self.home), before)
+
+    def test_a_writing_command_that_finds_the_lock_held_has_not_read_the_record(self):
+        self.placed()
+        write_lock(self.home)
+        before = tree(self.home)
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
+            for args in (("set", "days_per_week", "4"), ("lesson", "start", FIRST), ("quiz", "plan", "--kind", "mixed"),
+                         ("dashboard",), ("export",), ("rebuild",), ("next", FIRST)):
+                with self.subTest(command=args[0]):
+                    code, out, held = self.lock_at_each_load(*args)
+                    self.assertEqual((code, out.get("code")), (2, "E_BUSY"), out)
+                    self.assertIn("nothing was saved", out["message"])
+                    self.assertEqual(held, [], "refused before the record was read")
+        self.assertEqual(tree(self.home), before)
+
+    def test_no_lock_is_made_in_a_folder_that_holds_no_record(self):
+        """Guards the fix: a command sent to the wrong folder leaves that folder as it was."""
+        made, real_take = [], store._take_lock
+
+        def take(home):
+            made.append(home)
+            return real_take(home)
+        missing = os.path.join(self.tmp, "Nowhere")
+        with mock.patch.object(store, "_take_lock", side_effect=take):
+            code, out = self.run_here("set", "days_per_week", "4", home=missing)
+        self.assertEqual((code, out.get("code")), (2, "E_NO_HOME"), out)
+        self.assertEqual(made, [])
+        self.assertFalse(os.path.exists(missing))
+
+    def test_a_sync_command_makes_no_lock_in_a_folder_that_is_not_linked(self):
+        """Guards the fix: a folder that is not linked is never touched by the sync commands."""
+        self.placed()
+        made, real_take = [], store._take_lock
+
+        def take(home):
+            made.append(home)
+            return real_take(home)
+        with mock.patch.object(store, "_take_lock", side_effect=take):
+            for args in (("sync", "next"), ("sync", "sitting-file"), ("sync", "verify"), ("sync", "unlink"),
+                         ("sync", "link", "--slug", "S", "--record", "abcdefghij"),):
+                self.run_here(*args, home=self.root)        # the folder that holds the Etta folder
+            self.assertEqual(made, [])
+            for args in (("sync", "next"), ("sync", "sitting-file"), ("sync", "verify"), ("sync", "unlink")):
+                code, out = self.run_here(*args)
+                self.assertIn(out.get("code"), (None, "E_SYNC_NOT_LINKED"), out)
+            self.assertEqual(made, [])
+
+    def test_the_commands_own_lock_does_not_make_an_empty_folder_look_used(self):
+        """Guards the fix: a folder that holds only .etta-sync/ may take a whole copy of the shared
+        record. The lock the command itself holds there is not a file of the learner's."""
+        for args in (("sync", "next", "--start", "--slug", "abc"),
+                     ("sync", "link", "--slug", "abc", "--record", "abcdefghij")):
+            with self.subTest(command=" ".join(args[:2])):
+                folder = os.path.join(self.tmp, "Copy-%s" % args[1])
+                os.makedirs(os.path.join(folder, store.SYNC_DIR))
+                held, real_listdir = [], os.listdir
+
+                def listdir(path="."):
+                    names = real_listdir(path)
+                    if path == folder:
+                        held.append(store.LOCK_FILE in names)
+                    return names
+                with mock.patch.object(os, "listdir", side_effect=listdir):
+                    code, out = self.run_here(*args, home=folder)
+                self.assertEqual((code, out.get("step")), (0, "read"), out)
+                self.assertTrue(held and all(held), "the command held the folder's lock while it looked")
+                self.assertNotIn(store.LOCK_FILE, tree(folder))
 
 
 class AStaleQuizCommandTouchesNothing(QuizCase):

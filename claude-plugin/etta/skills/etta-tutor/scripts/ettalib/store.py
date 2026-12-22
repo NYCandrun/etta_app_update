@@ -23,13 +23,15 @@ order: state.json, state.json.bak, the newest backup, the history. Whatever it
 starts from, `load` then replays any history events newer than the snapshot,
 which heals a crash that happened between the two writes.
 
-One save at a time: for the length of a save, `commit` holds the lock file
-.etta-lock in the folder (made with exclusive create, removed when the save ends),
-so two commands cannot both find that nobody else has saved and then both write.
-A command that finds the lock held waits a moment and is then refused (E_BUSY)
-with nothing written. A lock left behind by a command that died is removed once
-it is a minute old, and a folder where the lock file cannot be made at all is
-saved to without one, so a learner is never locked out.
+One command that writes at a time: a command that writes in the folder holds the
+lock file .etta-lock there for its whole length (`writer`: made with exclusive
+create before the command reads the record, removed after its last write), so two
+commands cannot both read the record and then both write. A command that finds
+the lock held waits a moment and is then refused (E_BUSY) with nothing read or
+written. A save made outside such a command holds the lock for the length of the
+save (`commit`). A lock left behind by a command that died is removed once it is
+a minute old, and a folder where the lock file cannot be made at all is saved to
+without one, so a learner is never locked out.
 
 When the skill ships a different curriculum than the one the state was last
 saved with, `load` keeps every concept row (ids it does not know included) and
@@ -71,7 +73,7 @@ record with `load`, change the state it was given in memory, and save it with
   an import in progress  begin_import, end_import (the import only)
 
 Everything else reads. `probe` writes two test files and removes them again,
-and a save makes the lock file and removes it when it ends.
+and `writer` (or, outside it, a save) makes the lock file and removes it when it ends.
 
 Two functions say what a folder holds without judging it: `check_history` (the
 history set against the record's last change) and `quiz_record_problem` (one
@@ -116,8 +118,8 @@ What a reviewer should hold this module to:
 Best read in this order: the layout above and `new_state`; then `commit`,
 `_save_held`, `_keep_safety_copies` and `_write_file_at` (how a change is
 saved); then `load` and the four steps it calls, with `_read_tail`,
-`_replayable` and `rebuild` (how a record is recovered); then `_save_lock` and
-`_take_lock` (one save at a time). The rest (finding a home, concept rows, the
+`_replayable` and `rebuild` (how a record is recovered); then `writer`, `_save_lock`
+and `_take_lock` (one command that writes at a time). The rest (finding a home, concept rows, the
 quiz in progress, the learner's files, the raw writer, the mark of an import in
 progress) can be read on its own.
 """
@@ -125,6 +127,7 @@ progress) can be read on its own.
 import base64
 import contextlib
 import copy
+import functools
 import hashlib
 import json
 import os
@@ -158,10 +161,11 @@ SLUG_MAX_CHARS = 60
 # load() replays events newer than the snapshot from the newest day files, plus
 # any day file changed after the snapshot was written.
 TAIL_SCAN_DAY_FILES = 3
-# The file a save holds while it checks that no other command has saved and then writes
-# (see _save_lock). A name starting with ".etta-" is never carried or exported (partkeys).
+# The file a command that writes holds from before it reads the record to its last write
+# (see writer; a save outside such a command holds it for the save, see _save_lock). A name
+# starting with ".etta-" is never carried or exported (partkeys).
 LOCK_FILE = ".etta-lock"
-LOCK_WAIT_SECONDS = 2.0          # how long a save waits for another command's save to finish
+LOCK_WAIT_SECONDS = 2.0          # how long a command waits for another command to finish
 LOCK_RETRY_SECONDS = 0.02        # how often it looks again while it waits
 LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command that died
 # The file an import keeps in the folder from just before it removes the folder's own record
@@ -1370,6 +1374,70 @@ def _save(home, state, event_type, payload, now):
         return _save_held(home, state, event_type, payload, now)
 
 
+# What this process wrote in the lock file of each folder it holds for a whole command (writer).
+_HELD_LOCKS = set()
+
+
+@contextlib.contextmanager
+def writer(home):
+    """Hold the folder's lock file (LOCK_FILE) for the whole of a command that writes: taken
+    before the command reads the record, released after its last write.
+
+    A command that only took the lock for its save could read the record, write a file of its
+    own (the quiz in progress, a quiz record, a lesson page, a review) and then be refused the
+    save, because another command had saved meanwhile: "nothing was saved" was then untrue of
+    that file. With the lock held from the start, a second command waits LOCK_WAIT_SECONDS
+    and is refused (E_BUSY) before it has read or written anything, or runs after the first
+    has ended and reads what it left.
+
+    Inside the block the command's own saves and early checks go through (_save_lock,
+    _wait_for_lock), and each save brings the lock's time up to date, so a command that saves
+    many times (a replay) is not taken for one that died. A block inside another for the same
+    folder takes nothing and releases nothing.
+
+    No lock is taken where there is no folder yet (nothing is made for a command that will
+    find no record there), and none where the folder will not take the lock file: the command
+    then runs as every command did before there was a lock (see _save_lock).
+    """
+    if not isinstance(home, str) or not os.path.isdir(home) or _holds_lock(home):
+        yield
+        return
+    token = _take_lock(home)
+    if token is not None:
+        _HELD_LOCKS.add(token)
+    try:
+        yield
+    finally:
+        _HELD_LOCKS.discard(token)
+        _release_lock(home, token)
+
+
+def as_writer(function):
+    """For a function whose first argument is the learner's folder: the same function, run with
+    that folder's lock held for its whole length (writer). The join and the load of the shared
+    record are marked with it (@store.as_writer): each checks the folder's files and then moves
+    other files over them, and a save another command made in between would be written over
+    with nothing said. Under a command that already holds the lock it changes nothing."""
+    @functools.wraps(function)
+    def held(home, *args, **kwargs):
+        with writer(home):
+            return function(home, *args, **kwargs)
+    return held
+
+
+def _holds_lock(home):
+    """Whether the folder's lock file is one this process holds for a whole command (writer):
+    the file holds what that command wrote in it. A lock that was taken for abandoned and
+    replaced by another command's is not this process's any more."""
+    if not _HELD_LOCKS:
+        return False
+    try:
+        with open(os.path.join(home, LOCK_FILE), "rb") as handle:
+            return handle.read() in _HELD_LOCKS
+    except OSError:
+        return False
+
+
 @contextlib.contextmanager
 def _save_lock(home):
     """Hold the folder's lock file (LOCK_FILE) for the length of one save.
@@ -1380,6 +1448,9 @@ def _save_lock(home):
     that finds it held looks again for LOCK_WAIT_SECONDS and is then refused (E_BUSY) before
     it has written anything.
 
+    A save made by a command that holds the lock for its whole length (writer) takes no
+    second lock: it sets the lock's time to now and leaves the lock for the command to release.
+
     A learner is never locked out. A lock older than LOCK_ABANDONED_SECONDS was left by a
     command that died, and is removed. Where the lock file cannot be made, or an abandoned
     one cannot be removed (a folder that refuses it), the save goes ahead without a lock, as
@@ -1388,6 +1459,13 @@ def _save_lock(home):
     let it remove dates that lock as abandoned (_date_as_abandoned), so the next save does not
     wait for it.
     """
+    if _holds_lock(home):
+        try:
+            os.utime(os.path.join(home, LOCK_FILE), None)
+        except OSError:
+            pass
+        yield
+        return
     token = _take_lock(home)
     try:
         yield
@@ -1435,11 +1513,12 @@ def _take_lock(home):
 
 
 def _busy_saving():
-    """The E_BUSY error for a save refused because another command holds the folder's lock."""
+    """The E_BUSY error for a command or a save refused because another command holds the
+    folder's lock. A command that was killed leaves its lock behind, for LOCK_ABANDONED_SECONDS."""
     return EttaError("E_BUSY", "Another Etta command is saving to the learner's record right now, "
                      "so nothing was saved.",
                      "Run one Etta command at a time; run status, then repeat the last step. If no "
-                     "other command is running, an earlier one was cut short while saving: wait a "
+                     "other command is running, an earlier one was cut short: wait a "
                      "minute and repeat the step (the engine then clears that command's lock itself).")
 
 
@@ -1486,6 +1565,10 @@ def refuse_if_stale(home, state):
     that file is touched, so "nothing was saved" is true of the whole command. It is the check
     commit itself makes, made early; commit makes it again with the folder's lock held.
 
+    A command run from the command line holds the folder's lock from before it read the record
+    (writer), so there this check cannot fail. It still stands for a caller that holds no lock
+    (a state read before another command saved), and in a folder that takes no lock file.
+
     A save another command is in the middle of is waited for first, as commit waits for it,
     and refused in the same words when the folder's lock is still held after that: the lock's
     E_BUSY, too, then comes before the command's own file is written.
@@ -1497,7 +1580,10 @@ def refuse_if_stale(home, state):
 def _wait_for_lock(home):
     """Wait as _take_lock does while another command holds the folder's lock, and refuse (E_BUSY)
     as it does when the lock is still held after LOCK_WAIT_SECONDS. No lock is taken or removed:
-    no lock, or one left by a command that died, lets the caller go on."""
+    no lock, one left by a command that died, or the lock this command itself holds (writer)
+    lets the caller go on."""
+    if _holds_lock(home):
+        return
     path = os.path.join(home, LOCK_FILE)
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:
