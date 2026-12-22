@@ -625,6 +625,10 @@ class ThroughTheCommandLine(cli_support.CliCase):
         self.assertIs(status["pending_quiz"]["already_recorded"], True)
         self.assertIn("quiz discard", status["pending_quiz"]["next_step"])
         self.assertNotEqual((status["resume"] or {}).get("quiz_id"), first["quiz_id"])
+        # Nor do the learner's own pages say that the quiz still needs grading.
+        self.etta("dashboard", now=cli_support.at(9))
+        for page in ("dashboard.html", "PROGRESS.md"):
+            self.assertNotIn("still needs grading", self.read(page), page)
         self.etta("quiz", "discard", now=cli_support.at(10))
         self.assertEqual(self.state()["concepts"]["alg_010"]["testouts"], {"date": "2026-12-21", "n": 1})
 
