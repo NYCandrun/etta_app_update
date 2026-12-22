@@ -70,10 +70,11 @@ WHAT IT MUST NEVER DO
 READING ORDER
 
 begin, add and event_fields (what is written); entries with the earlier-format rules
-under it; first_judgments and its helpers (the first grading); event_ref, changes_of and
-held_changes (a change, for the replay), with same_as_event and event_holds (is an event
-of the newer record this change, whole or in part); then logged_changes, owed and the
-comparisons that decide whether a command sent again is the one that was saved.
+under it; first_judgments and its helpers, then override_basis (the first grading);
+event_ref, changes_of and held_changes (a change, for the replay), with same_as_event and
+event_holds (is an event of the newer record this change, whole or in part); then
+logged_changes, owed and the comparisons that decide whether a command sent again is the
+one that was saved.
 """
 
 import collections
@@ -292,6 +293,18 @@ def first_judgments(record, first_patterns):
     except (EttaError, KeyError, TypeError, ValueError, AttributeError):
         return None
     return {"judgments": out}
+
+
+def override_basis(record, qid):
+    """The basis the tutor gave when it overrode the answer key for one question at first
+    grading ("key_error" or "equivalent_answer"), from entry 1 of the log. None when the key
+    was not overridden then, and for a record without a log, which never stored the basis."""
+    log = _log_of(record)
+    if log is None:
+        return None
+    if not _dict(_dict(log[0].get("results")).get(qid)).get("overridden"):
+        return None
+    return _dict(_dict(log[0].get("judgments")).get(qid)).get("basis")
 
 
 def patterns_in(payload):

@@ -10,7 +10,7 @@ options and answer, so without it the fresh-questions check would see a reworded
 import unittest
 
 from test_quizflow_support import (
-    CUR, FIRST, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
+    CUR, FIRST, KEY_EXPLANATION, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
     day, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
@@ -309,6 +309,82 @@ class AmendFeedback(AmendCase):
     def test_the_advice_of_a_refused_correction_names_feedback(self):
         error = self.assertRaisesCode("E_BAD_AMEND", self.amend, self.quiz_id, {"q1": {"verdict": "correct"}})
         self.assertIn('"feedback"', error.fix)
+
+
+class ReportOfAWrongKey(AmendCase):
+    """C036: a question's explanation was written with its key. When the answer is credited
+    because that key was wrong, at first grading or by a correction, the report does not
+    print the explanation beside "Correct"; a line says the key was wrong or unclear."""
+
+    KEY_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation is left "
+                "out; your answer was counted as right.")
+
+    def sat(self, judgments):
+        """A quiz with q6 and q7 (fill-ins) answered against the key. Returns its id."""
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q6", "q7")))
+        return self.record(dict({"q8": {"score": 1.0}}, **judgments))["quiz_id"]
+
+    def section(self, quiz_id, number):
+        report = self.read("quizzes/2026-12/%s.md" % quiz_id)
+        return report.split("## Question %d - " % number)[1].split("## Question")[0]
+
+    def test_an_override_at_first_grading_for_a_wrong_key_leaves_the_explanation_out(self):
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"},
+                            "q7": {"override": "correct", "basis": "key_error",
+                                   "feedback": "The answer is 5; my key was wrong."}})
+        for number in (6, 7):
+            section = self.section(quiz_id, number)
+            self.assertTrue(section.startswith("Correct"), section)
+            self.assertNotIn("**Explanation:**", section)
+            self.assertNotIn(KEY_EXPLANATION, section)
+            self.assertIn(self.KEY_LINE, section)
+        self.assertNotIn("**Feedback:**", self.section(quiz_id, 6))
+        self.assertTrue(self.section(quiz_id, 7).rstrip().endswith(
+            self.KEY_LINE + "\n\n**Feedback:** The answer is 5; my key was wrong."))
+        self.assertIn("**Explanation:** %s for A choose 1" % KEY_EXPLANATION, self.section(quiz_id, 1),
+                      "every other question keeps its explanation")
+
+    def test_a_correction_for_a_wrong_key_leaves_the_explanation_out(self):
+        quiz_id = self.sat({})
+        self.assertIn("**Explanation:** %s for A fill 7" % KEY_EXPLANATION, self.section(quiz_id, 7))
+        self.amend(quiz_id, {"q7": dict(KEY_ERROR, feedback="The midpoint is -4, as you wrote.")})
+        section = self.section(quiz_id, 7)
+        self.assertNotIn("**Explanation:**", section)
+        self.assertTrue(section.rstrip().endswith(
+            self.KEY_LINE + "\n\n**Feedback:** The midpoint is -4, as you wrote.\n\n"
+            "**Amended:** result raised after a second look (the answer key was wrong)."), section)
+        self.assertIn("**Explanation:** %s for A fill 6" % KEY_EXPLANATION, self.section(quiz_id, 6),
+                      "the question still wrong keeps its explanation")
+
+    def test_an_equivalent_answer_keeps_the_explanation(self):
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "equivalent_answer"}})
+        self.amend(quiz_id, {"q7": {"verdict": "correct", "basis": "equivalent_answer"}})
+        for number in (6, 7):
+            section = self.section(quiz_id, number)
+            self.assertTrue(section.startswith("Correct"), section)
+            self.assertIn("**Explanation:** %s for A fill %d" % (KEY_EXPLANATION, number), section)
+            self.assertNotIn("**Answer key:**", section)
+
+    def test_a_record_without_a_log_keeps_the_explanation_of_an_override(self):
+        # An earlier engine did not store the basis of an override, and it is not made up.
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"},
+                            "q7": {"error_pattern": "sign_slip"}})
+        record = store.load_quiz_record(self.home, quiz_id)
+        del record["log"]
+        store.save_quiz_record(self.home, record)
+        self.amend(quiz_id, {"q7": {"basis": "relabel", "error_pattern": "order_of_operations",
+                                    "reason": "the work shows the order"}})
+        section = self.section(quiz_id, 6)
+        self.assertIn("**Explanation:** %s for A fill 6" % KEY_EXPLANATION, section)
+        self.assertNotIn("**Answer key:**", section)
+
+    def test_the_review_never_held_the_explanation_of_a_credited_answer(self):
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"}})
+        reply = self.amend(quiz_id, {"q7": KEY_ERROR})
+        for review in (reply["review"], quizflow.review(self.home, quiz_id)["review"]):
+            self.assertNoKey([review[5], review[6]])
 
 
 class AmendWrittenAnswers(AmendCase):

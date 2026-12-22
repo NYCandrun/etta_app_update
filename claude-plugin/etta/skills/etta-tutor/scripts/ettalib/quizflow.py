@@ -232,6 +232,9 @@ AMEND_BASES = {"key_error": "the answer key was wrong",
 # apply to them), and the basis that changes a mistake's label and nothing else.
 LOWERING_BASES = ("repeat", "not_transfer")
 RELABEL = "relabel"
+# The report's line in place of the explanation of a question credited for a wrong key.
+KEY_WAS_WRONG_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation "
+                      "is left out; your answer was counted as right.")
 SEE_RUBRIC = "(see rubric)"
 ELLIPSIS = "\u2026"
 QUIZ_IDS_KEPT = 6            # per concept: the newest recorded quizzes on it, for the fresh-questions check
@@ -2536,7 +2539,8 @@ def _report_question(quiz, number, q, result, to_home):
     """The report's paragraphs for one question, in order: heading with the verdict, prompt,
     figure, options, the learner's answer, then whatever applies of the right answer, the
     explanation, the tutor's feedback, the pattern to watch, and how the result was counted,
-    amended or relabeled."""
+    amended or relabeled. The explanation was written with the answer key, so for an answer
+    credited because that key was wrong (_key_was_wrong) a line saying so stands in its place."""
     parts = []
     correct = result["verdict"] == "correct"
     heading = "## Question %d - %s" % (number, "Correct" if correct else "Incorrect")
@@ -2554,7 +2558,9 @@ def _report_question(quiz, number, q, result, to_home):
     parts.append("**Your answer:** " + result["learner_answer"])
     if not correct and result["correct_answer"]:
         parts.append("**Correct answer:** " + result["correct_answer"])
-    if q["explanation"]:
+    if correct and _key_was_wrong(quiz, q["id"]):
+        parts.append(KEY_WAS_WRONG_LINE)
+    elif q["explanation"]:
         parts.append("**Explanation:** " + q["explanation"])
     if result["feedback"]:
         parts.append("**Feedback:** " + result["feedback"])
@@ -2575,6 +2581,18 @@ def _report_question(quiz, number, q, result, to_home):
         parts.append("**Relabeled:** the mistake was first labeled %s; %s." % (
             (relabel["was"].get("pattern") or "without a pattern").replace("_", " "), relabel["reason"]))
     return parts
+
+
+def _key_was_wrong(quiz, qid):
+    """Whether the tutor credited this question's answer with the basis "key_error": by a
+    correction ("amended"), or by an override at first grading, whose basis only the
+    record's log keeps (quizlog.override_basis). The tutor gives that basis for a wrong key
+    and for an ambiguous question alike. An override in a record without a log does not
+    count: its basis was never stored."""
+    change = (quiz.get("amended") or {}).get(qid)
+    if change and change["basis"] == "key_error":
+        return True
+    return quizlog.override_basis(quiz, qid) == "key_error"
 
 
 def _counted_note(result):

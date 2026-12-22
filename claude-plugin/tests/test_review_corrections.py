@@ -9,7 +9,8 @@ commands again. What is checked here:
 The promises of the design note
 - a record an earlier engine wrote (stored in fixtures/quiz_before_log.json, made by the engine
   as it stood before the log) is never given a log, and a correction, a relabel, an interrupted
-  correction and the replay of its sitting leave every file as that engine left it;
+  correction and the replay of its sitting leave every file as that engine left it (but for one
+  paragraph of the report, which no longer explains a key that was wrong: AStoredRecord);
 - a record written now is the earlier record with "log" added, and its two change events are
   the earlier events with "log_n" and "changes" added: an engine that does not know those
   fields reads everything it read before;
@@ -297,7 +298,16 @@ class AStoredRecord(OneDevice):
     """fixtures/quiz_before_log.json holds a folder as the earlier engine wrote it: before a
     quiz on alg_008, after quiz record (q3, q7 and q10 wrong), after a correction of q10, after
     a relabel of q7, and the correction's sitting replayed onto the record it started from. The
-    same commands run here with the engine as it is now."""
+    same commands run here with the engine as it is now. One paragraph of the report is
+    written differently now (see STALE_EXPLANATION)."""
+
+    # C036: q10 was credited because its key was wrong. The earlier engine's report still
+    # printed the explanation written with that key; the report now says the key was wrong
+    # instead. That one paragraph is the only place where a file written now differs from the
+    # stored one, so the stored reports are compared with it exchanged, and with nothing else
+    # changed.
+    STALE_EXPLANATION = "**Explanation:** KEY-EXPLANATION for OLD apply 10\n\n**Feedback:** The key was wrong."
+    KEY_WAS_WRONG = quizflow.KEY_WAS_WRONG_LINE + "\n\n**Feedback:** The key was wrong."
 
     def setUp(self):
         OneDevice.setUp(self)
@@ -306,6 +316,13 @@ class AStoredRecord(OneDevice):
         self.quiz_id = self.stored["quiz_id"]
         self.record_path = store.quiz_record_path(self.quiz_id)
         self.history_path = "history/2026-12/2026-12-21.jsonl"
+        report_path = self.record_path[:-len(".json")] + ".md"
+        self.assertNotIn(self.STALE_EXPLANATION, self.stages["recorded"][report_path],
+                         "before the correction q10 was wrong, and its explanation stands")
+        for stage in ("amended", "relabeled", "replayed"):
+            report = self.stages[stage][report_path]
+            self.assertEqual(report.count(self.STALE_EXPLANATION), 1, stage)
+            self.stages[stage][report_path] = report.replace(self.STALE_EXPLANATION, self.KEY_WAS_WRONG)
 
     def at_stage(self, name, stage):
         """A device whose folder is the stored one at `stage`."""
