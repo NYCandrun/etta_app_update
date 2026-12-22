@@ -238,12 +238,14 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
     def test_quiz_new_save_and_submit(self):
         self.placed()
         quiz = standard_quiz("A")
-        self.refused_with_the_lock_held("quiz", "new", "alg_001", "--kind", "standard",
+        # C325: the warning this quiz draws is accepted.
+        self.refused_with_the_lock_held("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                                         "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
         self.assertIs(self.etta("quiz", "status", now="2026-12-21T15:11:00Z")["pending"], False)
         # Repeating the step, as the error says to, works: no quiz was left in progress.
-        self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz),
-                  now="2026-12-21T15:12:00Z")
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
+                  "--file", self.write("quiz.json", quiz), now="2026-12-21T15:12:00Z")
         self.refused_with_the_lock_held("quiz", "save", "--file", self.write("some.json", {"q1": "a"}),
                                         now="2026-12-21T15:13:00Z")
         answers = self.write("answers.json", answers_for(quiz, ("q2",)))
@@ -644,7 +646,9 @@ class WholeNumbersAtTheEdgeOfAFloat(CliCase):
         quiz = standard_quiz("WN")
         quiz[5] = fill("WN: how many meters is 8.2 petameters?", "82*10^14")
         quiz[6] = fill("WN: how many meters is 8.7 petameters?", "8700000000000000")
-        self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
         answers["answers"].update(q6="8.2*10^15", q7="8.7*10^15")
         submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", answers))
@@ -811,7 +815,9 @@ class RepeatedTickLabels(CliCase):
         quiz = standard_quiz("TL")
         quiz[0] = dict(quiz[0], prompt="TL: which trial of the figure gave the largest reading?",
                        chart=line_chart([[1, 100000.0], [2, 100000.5], [3, 100001.2], [4, 100002.0]]))
-        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        reply = self.etta("quiz", "new", "--accept-warnings",
+                          "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         self.assertEqual(reply["n"], 10)
         self.assertTrue([text for text in reply["warnings"] if "q1" in text and "the same tick label" in text],
                         reply["warnings"])
@@ -874,7 +880,9 @@ class ARelabelFromTheEarlierEngine(CliCase):
         """A standard quiz with the questions in `labels` answered wrongly. Returns its id."""
         self.placed()
         quiz = choice_quiz("UT", 10, transfers=2)
-        self.etta("quiz", "new", self.CONCEPT, "--kind", "standard", "--file", self.write("quiz.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  self.CONCEPT, "--kind", "standard", "--file", self.write("quiz.json", quiz),
                   now=minute_at(0))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong=tuple(labels))),
                   now=minute_at(5))
@@ -973,7 +981,9 @@ class ARelabelFromTheEarlierEngine(CliCase):
         chosen = [item["id"] for item in self.etta("quiz", "plan", "--kind", "mixed")["concepts"]]
         each = constants.MIXED_QUESTIONS_PER_CONCEPT
         quiz = sheet("UT", chosen, each)
-        self.etta("quiz", "new", "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=minute_at(1))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=minute_at(1))
         first, second = chosen[0], chosen[1]
         wrong = {"q1": "same_error", "q2": "same_error", "q%d" % (each + 1): "same_error"}
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong=tuple(wrong))),
@@ -1003,8 +1013,9 @@ class AnImportOverAQuizInProgressThroughTheCommandLine(CliCase):
         self.assertNotIn("would_discard_quiz", self.etta("import", bundle, home=fresh, now=minute_at(21)))
         probes = self.etta("placement", "probes", home=fresh, now=minute_at(22))["probes"]
         quiz = [dict(test_cli.mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        started = self.etta("quiz", "new", "--kind", "placement", "--file", self.write("placement.json", quiz),
-                            home=fresh, now=minute_at(23))
+        # C325: the warning this quiz draws is accepted.
+        started = self.etta("quiz", "new", "--accept-warnings", "--kind", "placement",
+                            "--file", self.write("placement.json", quiz), home=fresh, now=minute_at(23))
         self.etta("quiz", "save", "--file", self.write("part.json", {"answers": {"q1": "b"}}), home=fresh,
                   now=minute_at(24))
         before = tree(fresh)

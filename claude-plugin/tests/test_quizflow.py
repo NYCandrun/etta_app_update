@@ -15,12 +15,44 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC, SECOND, START,
-    QuizCase, answers_for, choice_quiz, fib, free, judgments_for, later, mc, standard_quiz)
+    QuizCase, answers_for, apart_from_same_place, choice_quiz, completed_row, day, fib, free, judgments_for,
+    later, mc, same_place, standard_quiz, varied)
 from ettalib import constants as C
 from ettalib import quizflow, store
 
 
 class NewQuiz(QuizCase):
+
+    def test_a_quiz_that_draws_a_warning_is_held_back_when_asked(self):
+        # C325: the command line asks for this, so that a warning is read while the quiz file
+        # can still be corrected. Nothing is sealed and nothing is written.
+        before = (self.history_text(), self.saved())
+        error = self.assertRaisesCode("E_QUIZ_WARNINGS", quizflow.new, self.home, self.state, CUR, FIRST,
+                                      "standard", standard_quiz(), START, accept_warnings=False)
+        self.assertEqual(error.message, "The quiz was not sealed. It draws 1 warning(s):\n- " + same_place(7))
+        self.assertIn("--accept-warnings", error.fix)
+        self.assertIn("quiz new again", error.fix)
+        self.assertEqual((self.history_text(), self.saved()), before)
+        self.assertFalse(self.exists("pending/quiz.json"))
+        self.assertFalse(quizflow.status(self.home, self.state, START)["pending"])
+        # The same file with the warning accepted is sealed, and the reply still carries it.
+        self.assertEqual(self.new()["warnings"], [same_place(7)])
+
+    def test_a_quiz_without_a_warning_is_sealed_at_once(self):
+        # C325
+        reply = quizflow.new(self.home, self.state, CUR, FIRST, "standard", varied(standard_quiz()), START,
+                             accept_warnings=False)
+        self.assertEqual(reply["warnings"], [])
+        self.assertTrue(self.exists("pending/quiz.json"))
+
+    def test_a_problem_or_a_repeat_is_reported_before_a_warning(self):
+        # C325: a refusal that needs the file rewritten anyway comes first.
+        self.sit()
+        self.assertRaisesCode("E_STALE_QUIZ", quizflow.new, self.home, self.state, CUR, FIRST, "retry",
+                              standard_quiz()[:4] + [mc("A apply 9", transfer=True)], later(hours=1),
+                              accept_warnings=False)
+        self.assertRaisesCode("E_BAD_QUIZ", quizflow.new, self.home, self.state, CUR, FIRST, "retry",
+                              standard_quiz("B")[:2], later(hours=1), accept_warnings=False)
 
     def test_reply_is_the_learner_view_only(self):
         reply = self.new()
@@ -28,7 +60,8 @@ class NewQuiz(QuizCase):
         self.assertEqual(reply["kind"], "standard")
         self.assertEqual(reply["concept"], {"id": FIRST, "title": FIRST_TITLE})
         self.assertEqual(reply["n"], 10)
-        self.assertEqual(reply["warnings"], [])
+        # C398: the fixture's right option is always "b", which now draws a warning of its own.
+        self.assertEqual(reply["warnings"], [same_place(7)])
         self.assertEqual([q["id"] for q in reply["questions"]], ["q%d" % n for n in range(1, 11)])
         self.assertEqual(reply["questions"][0],
                          {"id": "q1", "type": "multiple_choice", "prompt": "A choose 1",
@@ -97,8 +130,9 @@ class NewQuiz(QuizCase):
 
     def test_authoring_warnings_are_passed_on(self):
         reply = self.new(quiz=choice_quiz("A", 10, transfers=2))
-        self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn("multiple_choice", reply["warnings"][0])
+        warnings = apart_from_same_place(reply["warnings"], 10)     # C398: the fixture's own
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("multiple_choice", warnings[0])
 
     def test_a_locked_concept_is_refused_with_what_blocks_it(self):
         for kind in ("standard", "review", "retry"):
@@ -179,9 +213,13 @@ class FreshQuestions(QuizCase):
         reworded[5] = plate("A metal sheet is cut as a rectangle whose diagonal measures 13 cm and whose "
                             "perimeter is 34 cm. Find its area in square centimeters.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reworded, now=later(days=6))
-        self.assertEqual(error.message, "q6 copies a question from the Real Number System quiz of 2026-12-21 "
-                                        "under new wording (same numbers or options, same answer): write a "
-                                        "new problem, not new wording.")
+        # C331: the message says what matched, not what the author did (a different problem
+        # with the same numbers and answer is matched too), and what will clear it.
+        self.assertEqual(error.message, "q6 has the same numbers or options and the same answer as a question "
+                                        "from the Real Number System quiz of 2026-12-21: change the numbers; "
+                                        "a new setting alone is not enough.")
+        self.assertIn("with new numbers", error.fix)
+        self.assertNotIn("or a new setting", error.fix)
 
     def test_the_same_options_and_answer_under_a_new_prompt_are_refused(self):
         first = standard_quiz("A")
@@ -190,8 +228,32 @@ class FreshQuestions(QuizCase):
         again = standard_quiz("B 102")
         again[0] = prime_choice("Pick the number that has exactly two factors.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=again, now=later(days=6))
-        self.assertTrue(error.message.startswith("q1 copies a question from the Real Number System quiz"),
-                        error.message)
+        # C331: reworded as above.
+        self.assertTrue(error.message.startswith("q1 has the same numbers or options and the same answer as a "
+                                                 "question from the Real Number System quiz"), error.message)
+
+    def test_an_earlier_record_that_cannot_be_read_is_said(self):
+        # C033: on a working copy that holds only some quiz records the check compared with
+        # fewer quizzes than it names, and said nothing. Now the quiz is held back (C325)
+        # until the records are copied in, or sealed with the warning when it is accepted.
+        first = self.sit(quiz=standard_quiz("A"))
+        second = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
+        for reply in (first, second):
+            os.remove(os.path.join(self.home, "quizzes", "2026-12", reply["quiz_id"] + ".json"))
+        fresh = varied(standard_quiz("B 102"))
+        warning = ("the fresh-questions check could not read 2 earlier quiz records (quizzes/2026-12/%s.json, "
+                   "quizzes/2026-12/%s.json), so these questions were not compared with them: on a working "
+                   "copy, copy those files in from the learner's folder and call quiz new again"
+                   % (second["quiz_id"], first["quiz_id"]))
+        error = self.assertRaisesCode("E_QUIZ_WARNINGS", quizflow.new, self.home, self.state, CUR, FIRST,
+                                      "standard", fresh, later(days=3), accept_warnings=False)
+        self.assertIn(warning, error.message)
+        self.assertEqual(self.new(quiz=fresh, now=later(days=3))["warnings"], [warning])
+
+    def test_with_every_earlier_record_there_nothing_is_said(self):
+        # C033
+        self.sit(quiz=standard_quiz("A"))
+        self.assertEqual(self.new(quiz=varied(standard_quiz("B 102")), now=later(days=3))["warnings"], [])
 
     def test_the_same_word_options_over_a_new_number_are_a_new_question(self):
         first = standard_quiz("A")
@@ -338,6 +400,37 @@ class PendingQuiz(QuizCase):
         self.assertEqual(self.state["concepts"], {}, "an expired quiz carries no penalty")
         self.assertEqual(quizflow.status(self.home, self.state, expired)["quiz_id"], second["quiz_id"])
 
+    def test_an_expired_quiz_with_saved_answers_is_said_not_dropped_in_silence(self):
+        # C380: the 48 hours stand, and saving does not extend them. What was missing is the
+        # notice: status names the answers that were never graded, and so does the quiz or
+        # the plan that replaces the expired one.
+        first = self.new()
+        quizflow.save(self.home, self.state, {"answers": {"q1": "b", "q2": "a", "q6": "12"}}, later(hours=1))
+        expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
+        self.assertEqual(quizflow.status(self.home, self.state, expired),
+                         {"pending": False, "expired": first["quiz_id"], "title": FIRST_TITLE,
+                          "started": "2026-12-21", "saved": 3, "next_step": quizflow.EXPIRED_HINT})
+        notice = ("the quiz started on 2026-12-21 (%s) expired with 3 saved answers, which were never "
+                  "graded: tell the learner before presenting this one" % FIRST_TITLE)
+        second = self.new(quiz=varied(standard_quiz("B")), now=expired)
+        self.assertEqual(second["warnings"], [notice])
+
+    def test_a_plan_that_replaces_an_expired_quiz_with_saved_answers_says_so(self):
+        # C380
+        self.new()
+        quizflow.save(self.home, self.state, {"answers": {"q1": "b"}}, later(hours=1))
+        self.set_rows({cid: completed_row(due=day(2)) for cid in (FIRST, SECOND, "alg_003")})
+        reply = quizflow.plan(self.home, self.state, CUR, "mixed", later(hours=C.PENDING_QUIZ_TTL_HOURS))
+        self.assertEqual(reply["warnings"],
+                         ["the quiz started on 2026-12-21 (%s) expired with 1 saved answer, which was never "
+                          "graded: tell the learner before presenting this one" % FIRST_TITLE])
+
+    def test_an_expired_quiz_without_saved_answers_draws_no_notice(self):
+        # C380: nothing of the learner's was lost.
+        self.new()
+        expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
+        self.assertEqual(self.new(quiz=varied(standard_quiz("B")), now=expired)["warnings"], [])
+
     def test_submitting_restarts_the_clock(self):
         quiz = standard_quiz()
         self.new(quiz=quiz)
@@ -409,6 +502,54 @@ class Submit(QuizCase):
         self.assertEqual(reply["instructions"], quizflow.INSTRUCTIONS)
         self.assertTrue(reply["instructions"].startswith("Do not reveal anything yet."))
         self.assertDirtyExists(reply)
+
+    def test_a_choice_that_names_no_option_comes_with_the_options_to_decide_it(self):
+        # C330: "I think b" is marked wrong by the key and listed for the tutor, who once saw
+        # only the typed answer and the right option's text, not which letter was which.
+        answers = answers_for(self.quiz)
+        answers["answers"].update({"q1": "I think b", "q2": "a", "q3": "b?"})
+        reply = self.submit(answers)
+        named_none, named_a, also_none = reply["to_verify"]
+        self.assertEqual(named_none, {
+            "id": "q1", "type": "multiple_choice", "prompt": "A choose 1", "learner_answer": "I think b",
+            "key": "second choice", "explanation": "KEY-EXPLANATION for A choose 1",
+            "options": [{"id": "a", "text": "first choice"}, {"id": "b", "text": "second choice"},
+                        {"id": "c", "text": "third choice"}, {"id": "d", "text": "fourth choice"}],
+            "key_id": "b", "note": quizflow.NO_OPTION_NOTE})
+        self.assertIn("override", quizflow.NO_OPTION_NOTE)
+        self.assertEqual((also_none["id"], also_none["key_id"]), ("q3", "b"))
+        # An answer that named an option is listed as before.
+        self.assertEqual(named_a["id"], "q2")
+        for key in ("options", "key_id", "note"):
+            self.assertNotIn(key, named_a)
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"override": "correct", "basis": "equivalent_answer"}
+        judgments["judgments"]["q3"] = {"override": "correct", "basis": "equivalent_answer"}
+        self.assertEqual(self.record(judgments)["score"]["correct"], 9)
+
+    def test_the_prompts_own_expression_written_back_comes_to_the_tutor_with_a_note(self):
+        # C324: "3*4+2^3" for "Compute 3*4+2^3" equals the key and shows no work. It is not
+        # credited by the checker; the tutor judges it, and may mark it wrong.
+        quizflow.discard(self.home, self.state, START)
+        quiz = standard_quiz("N")
+        quiz[5] = dict(fib("N: compute 3*4+2^3."), blanks=["20"])
+        quiz[6] = dict(fib("N: compute 5*4+2^3."), blanks=["28"])
+        self.new(quiz=quiz)
+        answers = answers_for(quiz)
+        answers["answers"].update({"q6": "3 * 4 + 2^3", "q7": "20+8"})
+        reply = self.submit(answers)
+        self.assertEqual(reply["auto_correct"], ["q1", "q2", "q3", "q4", "q5", "q7", "q9", "q10"])
+        self.assertEqual(reply["to_judge"][0],
+                         {"id": "q6", "type": "fill_in_blank", "prompt": "N: compute 3*4+2^3.",
+                          "learner_answer": "3 * 4 + 2^3", "accepted": ["20"],
+                          "explanation": "KEY-EXPLANATION for N: compute 3*4+2^3.", "note": quizflow.RESTATES_NOTE})
+        self.assertNotIn("note", reply["to_judge"][1])
+        self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, {"q8": {"score": 1}})
+        judgments = {"q6": {"verdict": "incorrect", "error_pattern": "restates_the_question"}, "q8": {"score": 1}}
+        result = self.record(judgments)
+        self.assertEqual(result["score"]["correct"], 9)
+        self.assertEqual([entry["verdict"] for entry in result["review"] if entry["id"] in ("q6", "q7")],
+                         ["incorrect", "correct"])
 
     def test_what_is_stored_stays_sealed_and_out_of_the_history(self):
         answers = answers_for(self.quiz, wrong=("q1", "q6", "q7"))   # so no answer happens to spell the key
@@ -537,7 +678,7 @@ class AQuizFileOfTheWrongShape(QuizCase):
     def test_a_new_quiz_replaces_it_and_says_so(self):
         for number, changes in enumerate(self.SHAPES):
             self.spoil(changes)
-            reply = self.new(quiz=standard_quiz("N %d" % (200 + number)), now=later(minutes=5))
+            reply = self.new(quiz=varied(standard_quiz("N %d" % (200 + number))), now=later(minutes=5))
             self.assertEqual(reply["warnings"], [quizflow.DAMAGED_WARNING], changes)
             self.assertEqual(quizflow.status(self.home, self.state, later(minutes=6))["quiz_id"], reply["quiz_id"])
 

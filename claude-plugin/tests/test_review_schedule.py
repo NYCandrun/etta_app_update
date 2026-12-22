@@ -208,7 +208,9 @@ class CommandLineCase(unittest.TestCase):
     def sit(self, day, concept, kind, sheet, felt=None):
         """One quiz on `day`, every answer right: quiz new, quiz submit, quiz record."""
         now = day + "T10:05:00Z"
-        self.etta(now, "quiz", "new", concept, "--kind", kind, "--file", self.write("quiz.json", sheet))
+        # C325: the warning this quiz draws is accepted.
+        self.etta(now, "quiz", "new", "--accept-warnings",
+                  concept, "--kind", kind, "--file", self.write("quiz.json", sheet))
         answers = {"q%d" % n: question["blanks"][0] for n, question in enumerate(sheet, 1)}
         self.etta(now, "quiz", "submit", "--file", self.write("answers.json", answers))
         return self.etta(now, "quiz", "record", *(["--felt", felt] if felt else []))

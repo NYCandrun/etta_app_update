@@ -2031,8 +2031,8 @@ def quiz_ids_on(home, day):
 
     Answers that were handed in never expire, so a quiz may be recorded any number of days
     after it was opened. One opened before the days read above is found through the history:
-    the day's own recording events name it (_recorded_in_history), and its record's "date"
-    decides in the same way.
+    the day's own recording events name it (_recorded_in_history; a placement check is found
+    by its id, since its event names no quiz), and its record's "date" decides in the same way.
     """
     wanted = day.isoformat()
     first_read = (day - timedelta(days=QUIZ_LOOKBACK_DAYS)).strftime("q-%Y%m%d-")
@@ -2066,18 +2066,46 @@ def _recorded_in_history(home, wanted):
     """The ids of the quizzes that this home's own recording events (RECORDING_EVENTS) dated
     `wanted` ("YYYY-MM-DD") name. An event is in the day file of its own date, or in a later
     one when the learner's date moved back (_day_file), so the day files before that date are
-    not read: for today that is one small file."""
-    ids = set()
+    not read: for today that is one small file.
+
+    A "placement" event records a placement check and is the one recording event that does
+    not name its quiz. When the day holds one, every placement check on record is returned:
+    `quiz_ids_on` keeps the one whose record is dated that day."""
+    ids, placed = set(), False
     for path in _history_files(home):
         name = os.path.basename(path)
         if _DAY_FILE.match(name) and name[:len(wanted)] < wanted:
             continue
         for event in _events_in(path):
+            if event.get("date") != wanted:
+                continue
+            placed = placed or event.get("type") == "placement"
             quiz_id = _as_dict(event.get("payload")).get("quiz_id")
-            if (event.get("date") == wanted and event.get("type") in RECORDING_EVENTS
-                    and isinstance(quiz_id, str) and _QUIZ_ID.match(quiz_id)):
+            if event.get("type") in RECORDING_EVENTS and isinstance(quiz_id, str) and _QUIZ_ID.match(quiz_id):
+                ids.add(quiz_id)
+    if placed:
+        ids.update(_placement_record_ids(home))
+    return ids
+
+
+def _placement_record_ids(home):
+    """The ids of the placement checks this folder holds a record of
+    (q-<date>-<time>-placement, or -placement-2 for a second one in the same second)."""
+    ids = set()
+    root = os.path.join(home, QUIZZES_DIR)
+    for month in _names_in(root):
+        for name in _names_in(os.path.join(root, month)):
+            quiz_id = name[:-len(".json")]
+            if name.endswith(".json") and _QUIZ_ID.match(quiz_id) and quiz_id.split("-", 3)[3].startswith("placement"):
                 ids.add(quiz_id)
     return ids
+
+
+def _names_in(folder):
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return []
 
 
 def load_quiz_record(home, quiz_id):

@@ -60,10 +60,10 @@ What a reviewer should hold it to:
   has its own, simpler rule in `_text_form`.)
 - `compare` returns "correct", "incorrect" or "uncertain" and nothing else, and
   "incorrect" only when both sides were read as numbers.
-- How deep an expression may nest before it is unreadable depends on how much of the
-  interpreter's call stack is left when `evaluate` is called (the RecursionError it
-  catches). So a change that puts one more function call between a command and
-  `evaluate` moves that limit by one level: add helpers beside this path, not on it.
+- An expression nests at most DEPTH_MAX deep (brackets, signs in a row and powers of
+  powers each count), wherever `evaluate` is called from: `_Parser.factor` counts the
+  levels, and every way the parser calls itself passes through it. A deeper one is
+  unreadable.
 
 Reading order: `evaluate` with `_tokenize`, `_mixed_number` and `_Parser` (the parser),
 then `normalize`, `_text_form`, `_close` and `equivalent` (the text form and how close
@@ -122,6 +122,10 @@ _EXACT_WHOLE_LIMIT = 2.0 ** 53
 # Two whole numbers this close, relative to their size, may be one number that float rounding
 # split (four units in the last place); a wider gap is two different whole numbers.
 _ROUNDING_GAP = 4 * 2.0 ** -52
+# How deep an expression may nest and still be read: a bracket, a leading minus and an
+# exponent each open one level, so ((1)) is 2 deep, --1 is 2 and 2^3^2 is 2. The same number
+# as the chart grammar's (plotexpr.DEPTH_MAX), and far more than anyone types.
+DEPTH_MAX = 32
 
 
 # --- the parser ----------------------------------------------------------------
@@ -146,7 +150,7 @@ def evaluate(text, finite_steps=False):
     parser = _Parser(tokens)
     try:
         value = parser.expr()
-    except RecursionError:  # absurdly deep nesting: treat as unreadable
+    except RecursionError:  # a backstop only: DEPTH_MAX stops the parser long before this
         return None
     if value is None or parser.pos != len(tokens):
         return None  # unreadable, or junk left over after the expression
@@ -286,12 +290,16 @@ class _Parser:
     factor := '-' factor | power           a leading minus applies after the power: -2^2 is -4
     power  := atom ('^' factor)?           right-associative; the exponent may be negative: 2^-2
     atom   := number | '(' expr ')' | 'sqrt' '(' expr ')'
+
+    Every way the grammar calls itself (a bracket, a leading minus, an exponent) passes
+    through `factor`, which counts the levels open and reads nothing past DEPTH_MAX.
     """
 
     def __init__(self, tokens):
         """Start at the first of `tokens` (the list `_tokenize` made)."""
         self.tokens = tokens
         self.pos = 0
+        self.depth = 0  # levels of nesting open at this point (see DEPTH_MAX)
         # A number or a step was infinite or undefined, or a step was too small to hold.
         self.left_the_reals = False
 
@@ -338,12 +346,20 @@ class _Parser:
         return total
 
     def factor(self):
-        """A power, or the negative of a factor (so -2^2 is -4, and --2 is 2)."""
+        """A power, or the negative of a factor (so -2^2 is -4, and --2 is 2). None when
+        the expression nests more than DEPTH_MAX deep: every caller passes a None on, so the
+        whole text is then unreadable."""
+        if self.depth > DEPTH_MAX:
+            return None
+        self.depth += 1
         if self.peek() == "-":
             self.take()
             value = self.factor()
-            return None if value is None else -value
-        return self.power()
+            value = None if value is None else -value
+        else:
+            value = self.power()
+        self.depth -= 1
+        return value
 
     def power(self):
         """An atom, raised to a factor when a "^" follows (2^3^2 is 2^(3^2))."""
@@ -585,7 +601,6 @@ def compare(answer, accepted, tolerance=None):
     answer = "" if answer is None else str(answer)
     if not answer.strip():
         return "incorrect"
-    # Read here and not in a helper: see the module docstring on the call stack.
     value = numeric_value(answer)
     accepted_values = [numeric_value(item) for item in accepted]
     relative = usable_tolerance(tolerance)

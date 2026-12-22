@@ -557,7 +557,8 @@ class RecordedTodayOnTheCommandLine(CliCase):
     def test_a_quiz_opened_before_midnight_and_recorded_after_it_is_in_the_days_summary(self):
         self.placed()
         quiz = standard_quiz("Late")
-        self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", self.write("quiz.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file", self.write("quiz.json", quiz),
                   now="2026-12-21T23:55:00Z")
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q3",))),
                   now="2026-12-22T00:01:00Z")
@@ -631,7 +632,9 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.quiz = standard_quiz()
         self.run_ok("init", minute=0)
         self.run_ok("placement", "skip", minute=1)
-        self.quiz_id = self.run_ok("quiz", "new", FIRST, "--kind", "standard", "--file", self.put(self.quiz),
+        # C325: the warning this quiz draws is accepted.
+        self.quiz_id = self.run_ok("quiz", "new", "--accept-warnings",
+                                   FIRST, "--kind", "standard", "--file", self.put(self.quiz),
                                    minute=2)["quiz_id"]
         self.run_ok("quiz", "submit", "--file", self.put(answers_for(self.quiz)), minute=8)
         self.judgments = self.put(judgments_for(self.quiz))

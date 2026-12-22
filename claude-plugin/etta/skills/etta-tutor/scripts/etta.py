@@ -183,11 +183,35 @@ def read_text(path):
                         "Write the file (UTF-8) with a file-writing tool and pass its path.")
 
 
+class _RepeatedKey(Exception):
+    """A JSON object in a file gives one key twice."""
+
+
+def _no_repeated_keys(pairs):
+    """The object a JSON file gives, as json.loads would build it, unless a key comes twice:
+    json.loads would keep the last value and drop the first without a word, so an answer or
+    a judgment could be replaced unseen."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _RepeatedKey(key)
+        out[key] = value
+    return out
+
+
+def _repeated_key_error(path, exc):
+    return EttaError("E_BAD_FILE", "%s gives the key %s more than once." % (path, json.dumps(str(exc))),
+                     "Give each key one entry and run the command again. Nothing was changed.")
+
+
 def read_json(path):
-    """The JSON a file holds, made saveable; E_BAD_FILE when it cannot be read or is not valid JSON."""
+    """The JSON a file holds, made saveable; E_BAD_FILE when it cannot be read, is not valid
+    JSON, or gives one key of an object twice."""
     text = read_text(path)
     try:
-        return saveable(json.loads(text))
+        return saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+    except _RepeatedKey as exc:
+        raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError) as exc:
         raise EttaError("E_BAD_FILE", "%s is not valid JSON: %s." % (path, exc),
                         "Rewrite the file with a file-writing tool (not echo through the shell) "
@@ -214,7 +238,9 @@ def read_words(path):
     "value", or simply the file's text."""
     text = read_text(path)
     try:
-        data = saveable(json.loads(text))
+        data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+    except _RepeatedKey as exc:
+        raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError):
         return text.strip()
     if isinstance(data, dict):
@@ -262,6 +288,10 @@ def status_payload(call):
         "projects_available": [{"id": item["id"], "title": item["title"]}
                                for item in projects.available(state, cur, today)],
     }
+    if pending.get("saved"):
+        # An expired quiz is not one to pick up, but the answers saved for it are lost: said.
+        out["expired_quiz"] = {key: value for key, value in pending.items() if key not in ("pending", "expired")}
+        out["expired_quiz"]["quiz_id"] = pending["expired"]
     out.update(_learner_notes(learner))
     if not first_run:
         out["standing"] = standing(state, cur, today)
@@ -1036,12 +1066,14 @@ def cmd_placement_skip(call):
 def cmd_quiz_new(call):
     """Seal a quiz, then remove the file it came from: that file holds the answer key, and
     some hosts show the learner what a tool wrote. Only a scratch file is removed; one in the
-    learner's folder or the skill's folder is refused before anything is sealed."""
+    learner's folder or the skill's folder is refused before anything is sealed. A quiz that
+    draws a warning is refused, and its file kept, unless --accept-warnings is given."""
     from ettalib import quizflow
     args = call.args
     removable = input_to_remove(call, args.file)
     cid = call.concept(args.concept) if args.concept and args.kind != "placement" else None
-    out = quizflow.new(call.home, call.state, call.cur, cid, args.kind, read_json(args.file), call.now)
+    out = quizflow.new(call.home, call.state, call.cur, cid, args.kind, read_json(args.file), call.now,
+                       accept_warnings=args.accept_warnings)
     out["input_removed"] = False
     if removable:
         try:
@@ -1098,9 +1130,10 @@ def cmd_quiz_save(call):
 
 
 def cmd_quiz_record(call):
-    """`quiz record`: grade and save the submitted quiz. A request the quiz has met (`next`;
-    see _requests_met) leaves the list here, in a commit of its own whose files are added
-    to the reply's."""
+    """`quiz record`: grade and save the submitted quiz. A test-out the learner had asked for
+    (`next --testout`) leaves the list of requests in the quiz's own save (quizflow). A
+    request the quiz has met another way (see _requests_met) leaves the list here, in a
+    commit of its own whose files are added to the reply's."""
     from ettalib import lessons, quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
@@ -1732,6 +1765,7 @@ def build_parser():
     sub.add_argument("concept", nargs="*")
     sub.add_argument("--kind", required=True, choices=sorted(C.QUIZ_KINDS))
     sub.add_argument("--file", required=True)
+    sub.add_argument("--accept-warnings", action="store_true")
     add(quiz, "status", cmd_quiz_status, "the quiz in progress")
     sub = add(quiz, "save", cmd_quiz_save, "keep the answers given so far")
     sub.add_argument("--file", required=True)

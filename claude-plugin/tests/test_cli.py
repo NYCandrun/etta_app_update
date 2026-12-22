@@ -21,7 +21,8 @@ import tempfile
 import unittest
 
 import _paths
-from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz, with_set
+from test_quizflow_support import (
+    answers_for, choice_quiz, judgments_for, mc, same_place, sheet, standard_quiz, varied, with_set)
 from ettalib import clock, curriculum, session, store
 from ettalib import constants as C
 
@@ -143,7 +144,8 @@ class CliCase(unittest.TestCase):
     def sit(self, concept, kind, quiz, minute, wrong=()):
         """A whole quiz through the command line. Returns the record reply."""
         quiz_file = self.write("quiz.json", quiz)
-        self.etta("quiz", "new", concept, "--kind", kind, "--file", quiz_file, now=at(minute))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", concept, "--kind", kind, "--file", quiz_file, now=at(minute))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong)),
                   now=at(minute + 5))
         return self.etta("quiz", "record", "--file", self.write("judgments.json", judgments_for(quiz, wrong)),
@@ -383,7 +385,9 @@ class FirstDay(CliCase):
 
         # --- placement: one question per probe, the first two right ---------------------
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        sheet = self.etta("quiz", "new", "--kind", "placement", "--file", self.write("placement.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        sheet = self.etta("quiz", "new", "--accept-warnings",
+                          "--kind", "placement", "--file", self.write("placement.json", quiz),
                           now=at(1))
         self.assertEqual(sheet["n"], 6)
         self.assertNotIn("isCorrect", json.dumps(sheet))
@@ -456,7 +460,9 @@ class FirstDay(CliCase):
         self.assertEqual(brief["profile"]["notes"], ["Cycling examples land well."])
         self.assertSmall(brief)
         quiz = standard_quiz("Day one")
-        sheet = self.etta("quiz", "new", start, "--kind", "standard", "--file", self.write("quiz.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        sheet = self.etta("quiz", "new", "--accept-warnings",
+                          start, "--kind", "standard", "--file", self.write("quiz.json", quiz),
                           now=at(33))
         self.assertEqual(sheet["concept"], {"id": start, "title": title})
         self.assertEqual(len(sheet["questions"]), 10)
@@ -557,7 +563,8 @@ class FirstDay(CliCase):
         self.etta("lesson", "start", nxt, now=at(10))
         quiz = [mc("A long question about this concept, number %d: " % n + "words " * 60,
                    transfer=n > 8) for n in range(1, 11)]
-        self.etta("quiz", "new", nxt, "--kind", "standard", "--file", self.write("long.json", quiz),
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", nxt, "--kind", "standard", "--file", self.write("long.json", quiz),
                   now=at(20))
         status = self.etta("status", now=at(21))
         self.assertEqual(status["pending_quiz"]["concept"]["id"], nxt)
@@ -565,6 +572,29 @@ class FirstDay(CliCase):
         self.assertSmall(status)
         self.assertGreater(len(json.dumps(self.etta("quiz", "status", now=at(21)))), SIZE_LIMIT / 2)
         self.assertSmall(self.etta("session", "--minutes", "60", now=at(22)))
+
+    def test_status_names_an_expired_quiz_that_held_saved_answers(self):
+        # C380: the learner comes back after the 48 hours; the answers they saved are gone,
+        # and the opening status says so instead of saying nothing.
+        self.placed()
+        path = self.write("quiz.json", varied(standard_quiz()))
+        quiz_id = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", path)["quiz_id"]
+        plain = self.etta("status", now="2026-12-23T15:00:00Z")
+        self.assertIsNone(plain["pending_quiz"])
+        self.assertNotIn("expired_quiz", plain, "nothing of the learner's was lost")
+        self.etta("quiz", "save", "--file", self.write("some.json", {"q1": "b", "q6": "12"}), now=at(30))
+        status = self.etta("status", now="2026-12-23T15:00:00Z")
+        self.assertIsNone(status["pending_quiz"])
+        self.assertEqual(status["expired_quiz"]["quiz_id"], quiz_id)
+        self.assertEqual((status["expired_quiz"]["title"], status["expired_quiz"]["started"],
+                          status["expired_quiz"]["saved"]), (title(FIRST), "2026-12-21", 2))
+        self.assertIn("never graded", status["expired_quiz"]["next_step"])
+        self.assertEqual(sorted(status["expired_quiz"]), ["next_step", "quiz_id", "saved", "started", "title"])
+        made = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file",
+                         self.write("quiz.json", varied(standard_quiz("B"))), now="2026-12-23T15:01:00Z")
+        self.assertEqual(len(made["warnings"]), 1)
+        self.assertIn("expired with 2 saved answers", made["warnings"][0])
+        self.assertNotIn("expired_quiz", self.etta("status", now="2026-12-23T15:02:00Z"))
 
 
 class Settings(CliCase):
@@ -679,7 +709,9 @@ class Errors(CliCase):
         self.assertIn("q4", reply["message"])
         self.assertIn("quiz new", reply["fix"])
         good = self.write("quiz.json", standard_quiz())
-        self.assertIs(self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", good)["input_removed"], True)
+        # C325: the warning this quiz draws is accepted.
+        self.assertIs(self.etta("quiz", "new", "--accept-warnings",
+                                "alg_001", "--kind", "standard", "--file", good)["input_removed"], True)
         self.assertFalse(os.path.exists(good), "the sealed quiz file (it holds the key) is removed")
         good = self.write("quiz.json", standard_quiz())
         reply = self.fails("E_QUIZ_PENDING", "quiz", "new", "alg_001", "--kind", "standard", "--file", good)
@@ -699,7 +731,8 @@ class Errors(CliCase):
         review = fresh(standard_quiz("Next")[:5], 2)
         review[4]["is_transfer"] = True
         good = self.write("quiz.json", review)
-        self.etta("quiz", "new", "alg_001", "--kind", "review", "--file", good, now=at(20))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "review", "--file", good, now=at(20))
         dropped = self.etta("quiz", "discard", now=at(21))
         self.assertEqual(dropped["discarded"], "q-20261221-152000-alg_001")
         self.assertEqual(dropped["removed"], ["pending/quiz.json"])
@@ -745,7 +778,9 @@ class LearnerText(CliCase):
     def test_quiz_answers_round_trip(self):
         self.placed()
         quiz = standard_quiz()
-        self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
         answers["answers"]["q6"] = TRICKY               # a fill-in the checker cannot read
         answers["answers"]["q8"] = TRICKY + "\nsecond line"
@@ -783,7 +818,9 @@ class LearnerText(CliCase):
         self.assertEqual(name["value"], "Zo?")
 
         quiz = standard_quiz()
-        self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
         answers["answers"]["q8"] = "HALF"
         text = json.dumps(answers).replace("HALF", "half \\ud800 of a pair")
@@ -1074,7 +1111,9 @@ class OtherCommands(CliCase):
 
     def test_doctor_reports_a_recovered_state_and_a_pending_quiz(self):
         self.placed()
-        self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("q.json", standard_quiz()))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "alg_001", "--kind", "standard", "--file", self.write("q.json", standard_quiz()))
         with open(os.path.join(self.home, "state.json"), "w", encoding="utf-8") as handle:
             handle.write("{ not json")
         doctor = self.etta("doctor", now=at(90))
@@ -1135,7 +1174,9 @@ class OtherCommands(CliCase):
         self.fails("E_NOT_ATTEMPTED", "quiz", "new", ancestors[-1], "--kind", "review",
                    "--file", self.write("r.json", fresh(choice_quiz("R", 5), 2)), now=at(10))
         review_file = self.write("r.json", fresh(choice_quiz("R", 5), 2))
-        self.etta("quiz", "new", "alg_010", "--kind", "review", "--file", review_file, now="2026-12-27T15:00:00Z")
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "alg_010", "--kind", "review", "--file", review_file, now="2026-12-27T15:00:00Z")
         self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(choice_quiz("R", 5))),
                   now="2026-12-27T15:05:00Z")
         reviewed = self.etta("quiz", "record", "--felt", "hard", now="2026-12-27T15:06:00Z")
@@ -1229,7 +1270,9 @@ class Part2Commands(CliCase):
         self.assertTrue(all(item["objectives"] and item["title"] for item in planned["concepts"]))
         quiz = sheet("M", chosen, C.MIXED_QUESTIONS_PER_CONCEPT, transfer_first=True)
         self.fails("E_USAGE", "quiz", "new", chosen[0], "--kind", "mixed", "--file", self.write("mixed.json", quiz))
-        made = self.etta("quiz", "new", "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=at(1))
+        # C325: the warning this quiz draws is accepted.
+        made = self.etta("quiz", "new", "--accept-warnings",
+                         "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=at(1))
         self.assertEqual(made["n"], len(quiz))
         status = self.etta("status", now=at(2))
         self.assertEqual((status["resume"]["step"], status["resume"]["title"]), ("finish_quiz", "Mixed review"))
@@ -1254,7 +1297,9 @@ class Part2Commands(CliCase):
         chosen = [item["id"] for item in planned["concepts"]]
         self.assertLessEqual(len(chosen), C.MILESTONE_MAX_CONCEPTS)
         quiz = sheet("Mile", chosen, C.MILESTONE_QUESTIONS_PER_CONCEPT)
-        self.etta("quiz", "new", "--kind", "milestone", "--file", self.write("m.json", quiz), now=at(1))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "--kind", "milestone", "--file", self.write("m.json", quiz), now=at(1))
         self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz)), now=at(20))
         result = self.etta("quiz", "record", now=at(21))
         self.assertIn("Everything held up", result["say"])
@@ -1282,7 +1327,9 @@ class Part2Commands(CliCase):
         self.fails("E_NOT_PLACED", "quiz", "new", AFTER_FIRST[0], "--kind", "check",
                    "--file", self.write("c.json", choice_quiz("C", 6)))
         quiz = choice_quiz("Check", 6)
-        self.etta("quiz", "new", FIRST, "--kind", "check", "--file", self.write("c.json", quiz), now=at(1))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  FIRST, "--kind", "check", "--file", self.write("c.json", quiz), now=at(1))
         self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz, ("q1", "q2", "q3"))),
                   now=at(8))
         result = self.etta("quiz", "record", now=at(9))
@@ -1401,7 +1448,9 @@ class StatusPayload(CliCase):
             self.etta("note", "--file", self.write("n.json", {"text": text}))
         for cid in (AFTER_FIRST[0], AFTER_FIRST[1], CUR.ids()[-1]):
             self.etta("next", cid)
-        self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", self.write("q.json", standard_quiz("W")),
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  FIRST, "--kind", "standard", "--file", self.write("q.json", standard_quiz("W")),
                   now=at(1))
         status = self.etta("status", now=at(2))
         self.assertEqual(len(status["preferences"]), C.PREFERENCES_KEPT)
@@ -1612,7 +1661,8 @@ class QuizSave(CliCase):
     def test_answers_given_so_far_are_kept_for_submit(self):
         self.placed()
         quiz = standard_quiz()
-        self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", self.write("q.json", quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file", self.write("q.json", quiz))
         saved = self.etta("quiz", "save", "--file", self.write("a.json", {"answers": {"q1": "b", "q2": "b"}}),
                           now=at(5))
         self.assertEqual(saved["saved"], ["q1", "q2"])
@@ -1632,7 +1682,8 @@ class QuizFileIsRemoved(CliCase):
     def test_a_sealed_quiz_file_is_removed(self):
         self.placed()
         path = self.write("quiz.json", standard_quiz())
-        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        # C325: the warning this quiz draws is accepted.
+        reply = self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard", "--file", path)
         self.assertIs(reply["input_removed"], True)
         self.assertFalse(os.path.exists(path))
         self.assertEqual(len(reply["questions"]), len(standard_quiz()))
@@ -1645,9 +1696,35 @@ class QuizFileIsRemoved(CliCase):
         self.fails("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "standard", "--file", path)
         self.assertTrue(os.path.exists(path))
 
+    def test_a_quiz_that_draws_a_warning_is_not_sealed_until_it_is_accepted(self):
+        # C325: the tutor reads the warning while the file is still there to correct.
+        self.placed()
+        path = self.write("quiz.json", standard_quiz())
+        day_file = "history/2026-12/2026-12-21.jsonl"
+        history = self.read(day_file)
+        reply = self.fails("E_QUIZ_WARNINGS", "quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertEqual(reply["message"], "The quiz was not sealed. It draws 1 warning(s):\n- " + same_place(7))
+        self.assertIn("--accept-warnings", reply["fix"])
+        self.assertTrue(os.path.exists(path), "the quiz file is kept to be corrected")
+        self.assertFalse(self.pending())
+        self.assertEqual(self.read(day_file), history)
+        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", path, "--accept-warnings")
+        self.assertEqual(reply["warnings"], [same_place(7)])
+        self.assertIs(reply["input_removed"], True)
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_quiz_without_a_warning_is_sealed_in_one_call(self):
+        # C325
+        self.placed()
+        path = self.write("quiz.json", varied(standard_quiz()))
+        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertEqual(reply["warnings"], [])
+        self.assertIs(reply["input_removed"], True)
+
     def test_standard_input_has_nothing_to_remove(self):
         self.placed()
-        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", "-",
+        # C325: the warning this quiz draws is accepted.
+        reply = self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard", "--file", "-",
                           stdin=json.dumps(standard_quiz()).encode("utf-8"))
         self.assertIs(reply["input_removed"], False)
 
@@ -1708,7 +1785,9 @@ class QuizFileIsRemoved(CliCase):
         self.assertTrue(os.path.exists(path))
         # from a scratch file the same engine seals and removes it
         scratch = self.write("quiz.json", standard_quiz())
-        self.assertIs(run("quiz", "new", "alg_001", "--kind", "standard", "--file", scratch)["input_removed"], True)
+        # C325: the warning this quiz draws is accepted.
+        self.assertIs(run("quiz", "new", "--accept-warnings",
+                          "alg_001", "--kind", "standard", "--file", scratch)["input_removed"], True)
         self.assertFalse(os.path.exists(scratch))
 
     def test_a_sheet_with_no_concept_is_removed_too(self):
@@ -1716,7 +1795,9 @@ class QuizFileIsRemoved(CliCase):
         probes = self.etta("placement", "probes")["probes"]
         path = self.write("placement.json", [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"])
                                              for probe in probes])
-        self.assertIs(self.etta("quiz", "new", "--kind", "placement", "--file", path)["input_removed"], True)
+        # C325: the warning this quiz draws is accepted.
+        self.assertIs(self.etta("quiz", "new", "--accept-warnings",
+                                "--kind", "placement", "--file", path)["input_removed"], True)
         self.assertFalse(os.path.exists(path))
 
 

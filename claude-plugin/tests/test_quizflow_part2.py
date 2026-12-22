@@ -9,8 +9,8 @@ import unittest
 
 from test_quizflow_support import (
     CAPSTONE, CUR, FIRST, FIRST_TITLE, KEY_NUMBER, PHYSICS, SECOND, START, TODAY,
-    QuizCase, answers_for, choice_quiz, completed_row, day, fib, judgments_for, later, mc,
-    sheet, standard_quiz)
+    QuizCase, answers_for, apart_from_same_place, choice_quiz, completed_row, day, fib, judgments_for,
+    later, mc, same_place, sheet, standard_quiz, varied)
 from ettalib import constants as C
 from ettalib import gamify, mastery, placement, quizflow, quizschema, session, sm2, store
 
@@ -255,7 +255,7 @@ class Figures(QuizCase):
         self.assertEqual(figure["path"], path)
         self.assertIn("| x | f |", figure["table"])
         self.assertIn("| 3 | 7 |", figure["table"])
-        self.assertEqual(reply["warnings"], [])
+        self.assertEqual(reply["warnings"], [same_place(7)])    # C398: the fixture's own, and no other
         self.assertNotIn("2*x", json.dumps(reply["questions"]), "the formula is not given away")
         self.assertNotIn("chart", reply["questions"][0])
         self.assertNotIn("figure", reply["questions"][1])
@@ -306,7 +306,7 @@ class Figures(QuizCase):
         """C334: 440 waves in one plot come out as 40 smooth ones; the tutor is told."""
         quiz = self.quiz()
         quiz[0]["chart"] = {"funcs": [{"expr": "sin(2*pi*440*x)"}], "domain": [0, 1]}
-        reply = self.new(quiz=quiz)
+        reply = self.new(quiz=varied(quiz))
         self.assertEqual(len(reply["warnings"]), 1)
         self.assertIn("q1: chart: function 1 changes too fast to be drawn", reply["warnings"][0])
         self.assertIn("charts/%s-q1.svg" % reply["quiz_id"], reply["dirty"])
@@ -373,14 +373,15 @@ class Tolerance(QuizCase):
                        for cid in CUR.ancestors(PHYSICS) if CUR.domain(cid) == "algebra"})
         quiz = choice_quiz("P", 7, 2) + [fib("v = ____ m/s")]
         reply = self.new(cid=PHYSICS, kind="testout", quiz=quiz)
-        self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn('q8: blank "%s" has no "tolerance": if this is a measured quantity' % KEY_NUMBER, reply["warnings"][0])
+        warnings = apart_from_same_place(reply["warnings"], 7)      # C398: the fixture's own
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('q8: blank "%s" has no "tolerance": if this is a measured quantity' % KEY_NUMBER, warnings[0])
         quizflow.discard(self.home, self.state, START)
         quiz[-1]["tolerance"] = 0.02
-        self.assertEqual(self.new(cid=PHYSICS, kind="testout", quiz=quiz)["warnings"], [])
+        self.assertEqual(self.new(cid=PHYSICS, kind="testout", quiz=quiz)["warnings"], [same_place(7)])
         quizflow.discard(self.home, self.state, START)
         self.assertEqual(self.new(cid="alg_010", kind="testout", quiz=choice_quiz("Q", 7, 2) + [fib("x = ____")])
-                         ["warnings"], [], "algebra answers are exact")
+                         ["warnings"], [same_place(7)], "algebra answers are exact")
 
 
 # --- the check ------------------------------------------------------------------------------
@@ -626,10 +627,11 @@ class CapstoneTestOut(QuizCase):
                     for index, question in enumerate(choice_quiz("T", n, 2))]
 
         reply = self.new(cid=CAPSTONE, kind="testout", quiz=tagged(8))
-        self.assertEqual(len(reply["warnings"]), 1)
-        self.assertIn("places the whole subject", reply["warnings"][0])
+        warnings = apart_from_same_place(reply["warnings"], 8)      # C398: the fixture's own
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("places the whole subject", warnings[0])
         quizflow.discard(self.home, self.state, START)
-        self.assertEqual(self.new(cid=CAPSTONE, kind="testout", quiz=tagged(10))["warnings"], [])
+        self.assertEqual(self.new(cid=CAPSTONE, kind="testout", quiz=tagged(10))["warnings"], [same_place(10)])
 
     def test_an_ordinary_test_out_reports_what_it_credited(self):
         reply = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2))
@@ -759,6 +761,18 @@ class Mixed(SheetCase):
 
     def planned(self):
         return [item["id"] for item in self.plan("mixed")["concepts"]]
+
+    def test_the_report_of_a_mixed_review_names_no_pass_for_the_sheet(self):
+        # C027: a mixed review is judged topic by topic. The report once said "Pass" or "Not
+        # a pass yet" by the whole sheet's 80%, which could contradict what the learner was told.
+        concepts = self.planned()
+        _, _, reply = self.sit_sheet("mixed", concepts, 3, wrong=("q1", "q2", "q4"))
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Score: 9 of 12 right (75%)**\n\nA mixed review has no pass of its own: each topic "
+                      "is judged on its own questions.\n", report)
+        self.assertNotIn("Pass", report)
+        self.assertNotIn("Not a pass", report)
+        self.assertIn("Needs another look", reply["say"])
 
     def test_the_plan_is_todays_plain_reviews(self):
         built = session.build(self.state, CUR, START.date())
@@ -974,6 +988,15 @@ class Milestone(SheetCase):
         self.set_rows({cid: completed_row(last_attempt=day(offset), last_correct=day(offset), due=day(30),
                                           interval=30, recent=recent_pass(offset))
                        for cid, offset in self.DONE.items()})
+
+    def test_the_report_of_a_milestone_names_no_pass(self):
+        # C027: a milestone review has no passing score.
+        chosen = [item["id"] for item in self.plan("milestone")["concepts"]]
+        _, quiz, reply = self.sit_sheet("milestone", chosen, 2)
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Score: %d of %d right (100%%)**\n\nA milestone review has no passing score.\n"
+                      % (len(quiz), len(quiz)), report)
+        self.assertNotIn("Pass", report)
 
     def test_the_plan_picks_the_longest_unseen_of_each_subject_then_overall(self):
         out = self.plan("milestone")

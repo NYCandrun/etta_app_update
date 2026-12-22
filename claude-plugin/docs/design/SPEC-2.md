@@ -168,7 +168,10 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   - every quiz needs fresh questions (`E_STALE_QUIZ`). The guard now also refuses questions from any
     quiz on the concept recorded on the learner's local today, not only from the last quiz and the last
     test-out, since a learner may take several in a day (`store.quiz_ids_on` lists the quizzes
-    recorded that day, including one opened on an earlier day and recorded after midnight). On a later day only the last quiz counts, as before;
+    recorded that day, including one opened on an earlier day and recorded after midnight). On a later day
+    the concept's last six quizzes (`QUIZ_IDS_KEPT`, the row's `quiz_ids`) and its last test-out count
+    (once only the last quiz did); after 1.14 `quiz new` warns, naming the files, when one of those
+    records is not in the folder, since the questions were then not compared with it;
   - the same-day guard: a second quiz on one day never pushes the review out, a second pass that day
     does not add to the pass streak, and a concept completed on a same-day retry still comes back the
     next day;
@@ -434,8 +437,10 @@ matched a `common_wrong` entry.
 ### 3.2 Numeric tolerance
 `fill_in_blank` questions may carry `"tolerance": t` (relative, 0 < t <= `TOLERANCE_MAX`).
 `mathq.compare(answer, accepted, tolerance=None)`: when both sides evaluate, "correct" if
-`abs(a-b) <= max(tolerance*abs(b), tolerance)` (or the part 1 exact rule when tolerance is None).
-quizschema warns when a subject in phase 3 or 4 has a numeric blank with no tolerance.
+`abs(a-b) <= tolerance*abs(b)` (`mathq.within_tolerance`: no absolute floor, which would accept 0
+for a small constant), or by the part 1 exact rule when tolerance is None.
+quizschema warns when a subject in phase 3 or 4 has a numeric blank with no tolerance, and, in any
+subject, when a prompt names a rounding and its key, rounded that way, would not be accepted.
 
 ### 3.3 Figures in questions
 A question may carry `"chart": {etta-chart spec}`. quizschema validates it with `chart.parse_spec`
@@ -692,6 +697,9 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   (false for standard input; a file it cannot delete gives a warning instead). A file inside the
   learner's folder or the skill's folder is refused with `E_BAD_FILE` before anything is sealed, so the
   engine never deletes anything there; a refused quiz leaves its file to be fixed. `quiz plan` takes no file.
+  After 1.14 a quiz whose questions draw a warning is refused too (`E_QUIZ_WARNINGS`, nothing sealed, the
+  file kept) unless `quiz new` is given `--accept-warnings`, so that a warning is read while the file can
+  still be corrected; a replay seals what was sealed.
 - ~~`import-astrolabe PATH`: also accepts the older app's JSON export; attempts = max(1, ceil(count/10))
   and streak capped at `EASY_STREAK - 1` (the app counted answers, the plugin counts quizzes); carries
   XP (times `LEVEL_STEP // 100`, which preserves the level) and the day streak; says what it carried.~~

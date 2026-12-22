@@ -137,7 +137,8 @@ class Case(unittest.TestCase):
         """Open, answer and record one six-question quiz on May n. Returns its id."""
         questions = [dict(type="fill_in_blank", prompt="Compute %d plus 1." % (n * 10 + i),
                           blanks=[str(n * 10 + i + 1)], is_transfer=(i == 1)) for i in range(1, 7)]
-        opened = self.etta(home, "quiz", "new", concept, "--kind", kind, now=day(n), data=questions)
+        # C325: the warning this quiz draws is accepted.
+        opened = self.etta(home, "quiz", "new", "--accept-warnings", concept, "--kind", kind, now=day(n), data=questions)
         answers = {"q%d" % i: str(n * 10 + i + 1) if right else "no idea" for i in range(1, 7)}
         self.etta(home, "quiz", "submit", now=day(n, "12:06:00"), data=answers)
         self.etta(home, "quiz", "record", now=day(n, "12:07:00"))
@@ -799,7 +800,9 @@ class RecordedDaysLater(Case):
     def answered_on_march_31(self, name):
         home = self.new_home(name, now="2026-03-31T15:00:00Z")
         self.etta(home, "placement", "skip", now="2026-03-31T15:00:00Z")
-        opened = self.etta(home, "quiz", "new", "alg_001", "--kind", "testout", now="2026-03-31T15:00:00Z",
+        # C325: the warning this quiz draws is accepted.
+        opened = self.etta(home, "quiz", "new", "--accept-warnings",
+                           "alg_001", "--kind", "testout", now="2026-03-31T15:00:00Z",
                            data=self.QUESTIONS)
         self.etta(home, "quiz", "submit", now="2026-03-31T15:10:00Z", data=self.ANSWERS)
         return home, opened["quiz_id"]
@@ -820,6 +823,27 @@ class RecordedDaysLater(Case):
                 self.assertEqual(store.quiz_ids_on(home, date.fromisoformat(recorded_on)), [quiz_id])
                 # And on no other day: not the day it was opened (unless that is the same day),
                 # nor the day after it was recorded.
+                if delay:
+                    self.assertEqual(store.quiz_ids_on(home, date(2026, 3, 31)), [])
+                self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 11)), [])
+
+    def test_a_placement_check_recorded_days_later_is_in_that_days_summary_too(self):
+        # C034: the placement event is the one recording event that does not name its quiz, so
+        # a check graded four or more days after it was answered was missing from the summary.
+        for delay, recorded_on in ((0, "2026-03-31"), (3, "2026-04-03"), (4, "2026-04-04"), (10, "2026-04-10")):
+            with self.subTest(days_later=delay):
+                home = self.new_home("Placed-%d" % delay, now="2026-03-31T15:00:00Z")
+                probes = self.etta(home, "placement", "probes", now="2026-03-31T15:01:00Z")["probes"]
+                questions = [dict(concept_id=item["id"], type="fill_in_blank", prompt="What is %d + 1?" % i,
+                                  blanks=[str(i + 1)], explanation="Add one.") for i, item in enumerate(probes)]
+                opened = self.etta(home, "quiz", "new", "--kind", "placement", now="2026-03-31T15:02:00Z",
+                                   data=questions)
+                self.etta(home, "quiz", "submit", now="2026-03-31T15:10:00Z",
+                          data={"q%d" % (i + 1): str(i + 1) for i in range(len(questions))})
+                self.etta(home, "quiz", "record", now=recorded_on + "T16:00:00Z")
+                self.assertEqual(store.quiz_ids_on(home, date.fromisoformat(recorded_on)), [opened["quiz_id"]])
+                done = self.etta(home, "status", now=recorded_on + "T16:05:00Z")["done_today"]
+                self.assertEqual([item["kind"] for item in done["quizzes"]], ["placement"])
                 if delay:
                     self.assertEqual(store.quiz_ids_on(home, date(2026, 3, 31)), [])
                 self.assertEqual(store.quiz_ids_on(home, date(2026, 4, 11)), [])

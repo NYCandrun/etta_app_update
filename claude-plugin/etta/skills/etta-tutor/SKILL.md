@@ -105,7 +105,7 @@ The brief is the heart of the adaptivity (objectives, misconceptions, the learne
 
 ### A new concept
 
-1. `ETTA brief <id> --for lesson`. If the plan has `check_first`, do what its note says before `ETTA lesson start` (a started lesson never locks again); if the check fails, follow its result instead. Then `ETTA lesson start <id>`. Read `references/teaching.md` before the first lesson, refresher or re-teach of a sitting; it details each step below.
+1. `ETTA brief <id> --for lesson`. If the plan has `check_first`, do what its note says before `ETTA lesson start`; if the check fails, follow its result instead. Then `ETTA lesson start <id>`. Read `references/teaching.md` before the first lesson, refresher or re-teach of a sitting; it details each step below.
 2. Teach in two beats: the idea with a worked example pitched to the learner's band, then a short ungraded "your turn" problem, discussed freely. In the learner's first lesson (`lesson start` returns `first_lesson: true`), tell them once, early, that they can say "I don't get it" at any point and you will explain it a different way each time, and that a specific question gets a direct answer.
 3. If any part of the "your turn" goes wrong, or the concept is tier 3 or harder, give a second worked example at quiz difficulty before the quiz. At the `low` band, or on request, reveal worked steps one at a time and let the learner supply the next. With `plan.warm_start`, pitch one band up, as the plan's depth does, and drop back the moment the first "your turn" goes wrong. A `bridge` or `capstone` (`concept.kind`) has its own section in the teaching reference.
 4. If the learner does not follow or says "I don't get it", climb the explanation ladder one rung at a time (textbook, analogy, Socratic, scaffold); answer a specific question directly without spending a rung.
@@ -114,14 +114,14 @@ The brief is the heart of the adaptivity (objectives, misconceptions, the learne
 
 ### The quiz protocol
 
-Read `references/quizzes.md` before writing your first quiz of a sitting. The sequence is always:
+Read `references/quizzes.md` before writing your first quiz of a sitting. The order is always:
 
 1. **Plan:** `ETTA brief <id> --for quiz` (or `review`, `retry`, `testout`, `check`), and follow its `plan`. If the learner has just asked a question or for another explanation, answer it first and wait until they say they are ready.
-2. **Write and seal**, after any teaching: write the questions to a JSON file in the scratch folder with the file-writing tool, then `ETTA quiz new <id> --kind standard|review|retry|testout|check --file <quiz.json>`. The engine checks it (on `E_BAD_QUIZ`, fix what it lists and call it again), keeps the key, deletes the file and returns the learner-safe `questions`. The file holds the key, and some hosts show what a tool writes: never quote it.
+2. **Write and seal**, after any teaching: write the questions to a JSON file in the scratch folder with the file-writing tool, then `ETTA quiz new <id> --kind standard|review|retry|testout|check --file <quiz.json>`. The engine checks it (on `E_BAD_QUIZ` or `E_QUIZ_WARNINGS`, fix what it lists and call again; `--accept-warnings` when no warning applies), keeps the key, deletes the file and returns the learner-safe `questions`. The file holds the key, and some hosts show what a tool writes: never quote it. Check a test-out's key again before presenting.
 3. **Present** the returned questions word for word, answer-form sentences included, as one numbered sheet in one message (ten go under two part headings, still answered in one reply; with `quiz_style` `one`, one question per message: `references/quizzes.md`), with the reply's `say` on how to answer. Never add an example answer of your own: it tends to copy the key. Do not label the harder or transfer questions.
 4. **Collect and submit:** map the reply to ids, write `{"answers": {"q1": "b", ...}}`, then `ETTA quiz submit --file <answers.json>`, copying answers exactly as written, units and working included (a photo faithfully). If something is missing, ask once; then `--blank-rest` if they are done with it, or, if they have to go, `ETTA quiz save --file <answers.json>` keeps what they gave and the quiz waits 48 hours. Say which you are doing; offer `quiz discard` only when they would rather start something else. Hints are for lessons: offer to leave a question blank instead.
-5. **Verify and judge, silently.** The submit result is for your eyes only. Re-derive every `to_verify` item (keys you wrote can be wrong, and the learner must never be marked wrong by your slip), score every `to_judge` item, and name the misconception behind every answer that stays wrong.
-6. **Record:** `ETTA quiz record --file <judgments.json>` (`--felt hard` if the learner found it a struggle) updates mastery, schedule, XP and streak in one call.
+5. **Verify and judge, silently.** The submit result is for your eyes only. Re-derive every `to_verify` item (your keys can be wrong, and the learner must never be marked wrong by your slip), score every `to_judge` item, and name the misconception behind every answer that stays wrong.
+6. **Record:** `ETTA quiz record --file <judgments.json>` (`--felt hard` if the learner struggled) updates mastery, schedule, XP and streak in one call.
 7. **Review** in the reply that records the quiz, never with another sheet before it: the score as `say` gives it, then each wrong answer with what they wrote, the right answer and a short explanation aimed at the misconception; do not re-teach what they got right. Once a sitting, say in words that a written report of each quiz is in their Etta folder (no path). End every review, however quick, with one line: "Any of those a guess? Tell me which and we'll go over it.", naming any they said during the quiz that they guessed or asked about: go over a stated guess; its credit stands.
 
 ### After a quiz
@@ -194,16 +194,16 @@ Write mathematics in LaTeX with dollar delimiters, never in code formatting; if 
 | Code | Meaning, and what to do |
 |---|---|
 | `E_NO_HOME`, `E_NO_FOLDER` | No Etta home there, or not a folder: `open`, as in "Finding the record" |
-| `E_BUSY` | Another command saved while this one ran, and nothing of this one was kept: `status`, then repeat the last step, one command at a time |
+| `E_BUSY` | Another command saved while this one ran; nothing of this one was kept: `status`, then repeat the last step, one command at a time |
 | `E_NEWER_SCHEMA`, `E_SYNC_NEWER_FORMAT` | Written by a newer Etta: do not write; ask the learner to update the skill (a shared record: `references/sync.md`) |
-| `E_SYNC_WRONG_RECORD` | Another learner's shared record, and nothing was touched: stop, and offer what the fix offers |
+| `E_SYNC_WRONG_RECORD` | Another learner's shared record; nothing was touched: stop, and offer what the fix offers |
 | `E_SYNC_TOO_LARGE` | Too large for a listing, or to save: do what the fix says |
 | `E_STATE_UNRECOVERABLE` | The record, its backups and its history are all unusable here: never `init` over it; "Folder modes" (on a working copy) or "Backup and recovery" in `references/storage.md` |
 | `E_UNKNOWN_QUIZ` | No record of that quiz in this folder: use the `quiz_id` from `quiz record`; on a working copy, first copy in the record the fix names from the learner's folder |
 | `E_QUIZ_PENDING` | A quiz is already open: `quiz status`, then finish it or `quiz discard` |
-| `E_ANSWERS_IN` | The answers are in, so the quiz cannot be discarded: `quiz submit` with no file shows the lists again; judge them, then `quiz record` |
+| `E_ANSWERS_IN` | The answers are in, so it cannot be discarded: `quiz submit` with no file shows the lists again; judge them, then `quiz record` |
 | `E_PENDING_CORRUPT` | The open quiz is damaged: tell the learner it was lost, `quiz discard`, write a fresh quiz |
-| `E_STALE_QUIZ` | A question repeats, or copies under new wording, one from a recent quiz or test-out on that concept: write fresh ones in place of the ids it names |
+| `E_STALE_QUIZ` | A question repeats one from a recent quiz or test-out on that concept, even reworded: write fresh ones for the ids it names |
 | `E_BAD_JUDGMENT` | A judgment the record cannot take (a blank credited, a right answer marked wrong, an override without a basis): correct it as the message says; a blank is never credited |
 | `E_LOCKED` | Prerequisites not yet held: say what blocks it; offer the blocker, or a test-out when the fix offers one |
 | `E_TESTOUT_LIMIT` | Tested out of it today, or too soon after a fail: teach it, or test out when the fix says, with fresh questions |

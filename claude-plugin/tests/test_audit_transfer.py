@@ -78,7 +78,9 @@ class ThroughTheCommandLine(CliCase):
         """A recorded placement quiz, the first two probes right. Returns the record reply."""
         probes = self.etta("placement", "probes")["probes"]
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        self.etta("quiz", "new", "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
         answers = answers_for(quiz, wrong=("q3", "q4", "q5", "q6"))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers), now=at(5))
         return self.etta("quiz", "record", now=at(7))
@@ -140,7 +142,9 @@ class ThroughTheCommandLine(CliCase):
         self.init()
         probes = self.etta("placement", "probes")["probes"]
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        self.etta("quiz", "new", "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
+        # C325: the warning this quiz draws is accepted.
+        self.etta("quiz", "new", "--accept-warnings",
+                  "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
         self.etta("quiz", "discard", now=at(2))
         self.etta("placement", "skip", now=at(3))
         out = self.etta("export", now=at(4))

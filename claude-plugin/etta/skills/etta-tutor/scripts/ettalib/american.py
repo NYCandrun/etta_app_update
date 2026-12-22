@@ -30,15 +30,18 @@ ALLOWED = ("labelledby", "mathsf", "mathscr", "square kilometre array",
 # "dialling") and a whole word only when it stands alone.
 # Lower case only (?-i:...) where the word is also part of a name: the "New General Catalogue",
 # "Sydney Harbour", the shuttle "Endeavour", "Earl Grey", the "Rogers Centre", "Ford's Theatre",
-# the "Labour Party", the "World Food Programme", "Sulphur Springs", "The Cincinnati Enquirer".
+# the "Labour Party", the "World Food Programme", "Sulphur Springs", "The Cincinnati Enquirer",
+# the "Ministry of Defence".
 SPELLING = [
-    (r"analogue", "analog"), (r"(?-i:catalogue)", "catalog"),
+    (r"(?-i:catalogue)", "catalog"),
     # Not before "s": "analyses", "paralyses" and "catalyses" are American plurals.
     (r"analyse(?!s)", "analyze"), (r"analysing", "analyzing"), (r"paralys(?=e(?!s)|ing)", "paralyz"),
     (r"catalys(?=e(?!s)|ing)", "catalyz"),
     (r"behaviour", "behavior"), (r"neighbour", "neighbor"), (r"colour", "color"),
     (r"favour", "favor"), (r"honour", "honor"), (r"(?-i:labour)", "labor"), (r"humour", "humor"),
-    (r"vapour", "vapor"), (r"rigour", "rigor"), (r"flavour", "flavor"), (r"rumour", "rumor"),
+    # "vapourise" is British twice over: the advice is "vaporize", not "vaporise".
+    (r"vapouris(?=e|ed|es|ing|ation|ations|er|ers)", "vaporiz"), (r"vapour(?!is)", "vapor"),
+    (r"rigour", "rigor"), (r"flavour", "flavor"), (r"rumour", "rumor"),
     (r"(?-i:harbour)", "harbor"), (r"(?-i:armour)", "armor"), (r"odour", "odor"),
     (r"(?-i:endeavour)", "endeavor"),
     # "labelled", "modelling", "traveller". Without the ending these are American words and
@@ -51,7 +54,7 @@ SPELLING = [
     (r"(?<![a-z])litre(?=s?(?![a-z]))", "liter"),
     (r"centred", "centered"), (r"centring", "centering"), (r"(?-i:centre)(?!d)", "center"),
     (r"(?-i:theatre)", "theater"), (r"(?<![a-z])fibre(?=s?(?![a-z]))", "fiber"), (r"calibre", "caliber"),
-    (r"defence", "defense"), (r"offence", "offense"), (r"licence", "license"),
+    (r"(?-i:defence)", "defense"), (r"offence", "offense"), (r"licence", "license"),
     (r"enrol(?!l)", "enroll"), (r"fulfil(?!l)", "fulfill"), (r"skilful", "skillful"),
     # At the start of a word or after a shade ("darkgrey"), and not "greyhound" or the "greylag"
     # goose, which are spelled this way in American English.
@@ -67,9 +70,9 @@ SPELLING = [
      r"|visual|memor|custom|local|central|stabil|character|critic|formal|symbol|author|random"
      r"|quant|polar|linear|digit|ion|magnet|crystall|diagonal|factor|familiar|synchron|harmon"
      r"|penal|vector|discret|regular|equal|neutral|external|internal|theor|hypothes|ideal"
-     r"|material|modern|popular|subsid|vapor|energ|econom|privat|public|memor|civil|fertil"
-     r"|mobil|steril|social|commercial|legal|moral|natural|neutral|orthogonal|renormal"
-     r"|linear|global|centr|trivial|contextual|conceptual|actual|individual|italic|alphabet"
+     r"|material|modern|popular|subsid|vapor|energ|econom|privat|public|civil|fertil"
+     r"|mobil|steril|social|commercial|legal|moral|natural|orthogonal|renormal"
+     r"|global|centr|trivial|contextual|conceptual|actual|individual|italic|alphabet"
      r"|anonym|homogen|prior|secular|sensit|sympath|terror|union|urban|verbal|vocal)"
      r"is(?=e|ed|es|ing|ation|ations|er|ers|able)", r"\1iz"),
     (r"ageing", "aging"), (r"sceptic", "skeptic"), (r"artefact", "artifact"),
@@ -89,9 +92,10 @@ SPELLING = [
 ]
 
 # House style: each of these is correct American as well ("work backwards", "3 cups of spelt
-# flour", "40 tons of rubbish"), so a quiz is never refused for one, but Etta's own files keep
-# the other form. `problems_in` reports them unless told not to.
+# flour", "40 tons of rubbish", "the analogue of Coulomb's law"), so a quiz is never refused
+# for one, but Etta's own files keep the other form. `problems_in` reports them unless told not to.
 HOUSE_STYLE = [
+    (r"analogue", "analog"),
     (r"afterwards", "afterward"), (r"backwards", "backward"), (r"towards", "toward"),
     (r"upwards", "upward"), (r"downwards", "downward"), (r"onwards", "onward"),
     (r"inwards", "inward"), (r"outwards", "outward"), (r"forwards(?![a-z])", "forward"),
@@ -103,7 +107,8 @@ HOUSE_STYLE = [
 # "Sulphur burns with a blue flame"). There the British spelling still counts when a
 # lower-case word follows, which a name's next word is not ("Centre Pompidou").
 SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
-                  "Programme": "Program", "Sulphur": "Sulfur", "Catalogue": "Catalog"}
+                  "Programme": "Program", "Sulphur": "Sulfur", "Catalogue": "Catalog",
+                  "Defence": "Defense"}
 
 # (British wording, the American wording). Matched as whole words, without regard to case.
 # Left out on purpose, because each is also correct American mathematics, physics or plain usage:

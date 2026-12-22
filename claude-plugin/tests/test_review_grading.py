@@ -54,11 +54,12 @@ def blank(prompt, key, **more):
 
 def sealed(*questions):
     """(canonical questions, warnings) for a test-out made of `questions`, filled up to six
-    with plain questions, the last of them a transfer question."""
+    with plain questions, the last two of them transfer questions (C398: one alone, as this
+    helper once had it, now draws a warning, since the plan asks a test-out for two)."""
     quiz = list(questions)
     while len(quiz) < 6:
         quiz.append(blank("Filler %d: compute %d plus 1." % (len(quiz), len(quiz)), str(len(quiz) + 1)))
-    quiz[-1] = dict(quiz[-1], is_transfer=True)
+    quiz[-2:] = [dict(question, is_transfer=True) for question in quiz[-2:]]
     return quizschema.validate(quiz, "testout")
 
 
@@ -219,8 +220,10 @@ class OptionIdsAsWrittenTest(unittest.TestCase):
         _questions, warnings = sealed(choice(ids=("1", "2", "3", "4"), texts=("3", "4", "1", "2")))
         self.assertIn('q1: option text "3" is also another option\'s id; a typed "3" will be read as the id',
                       warnings)
-        _questions, warnings = sealed(choice(texts=("5", "5", "6", "7")))
-        self.assertIn("q1: two options have the same text", warnings)
+        # C326: two options with one text are no longer only warned about in a new quiz.
+        with self.assertRaises(EttaError) as caught:
+            sealed(choice(texts=("5", "5", "6", "7")))
+        self.assertIn("- q1: options a and b have the same text", caught.exception.message)
 
 
 # --- 3: what makes two questions the same question ----------------------------------------
@@ -386,7 +389,10 @@ class CommasTest(unittest.TestCase):
     def test_a_key_that_may_be_a_pair_or_a_list_draws_a_warning(self):
         questions, warnings = sealed(blank("Give both roots, smaller first.", "2,100"),
                                      blank("Give the point as (x, y).", "(2,100)"),
-                                     blank("How many in all?", ["1,000", "12,000", "$2,050.75", "1000"]))
+                                     # C333: one value in each list (two values in one list
+                                     # now draw a warning of their own).
+                                     blank("How many in all?", ["1,000", "1000"]),
+                                     blank("How many altogether?", ["12,000", "$12,000.00"]))
         self.assertEqual(warnings, [
             'q1: blank "2,100": the checker reads this as the one number 2100; a pair or a list of values '
             "belongs in a free_response",
@@ -395,7 +401,8 @@ class CommasTest(unittest.TestCase):
         self.assertEqual(questions[0]["blanks"], ["2,100"], "the key is kept as it was written")
         self.assertEqual(verdict(questions[1], "2100"), "uncertain")
         self.assertEqual(verdict(questions[1], "(2, 100)"), "correct")
-        self.assertEqual(verdict(questions[2], "12000"), "correct")
+        self.assertEqual(verdict(questions[2], "1000"), "correct")
+        self.assertEqual(verdict(questions[3], "12000"), "correct")
 
 
 # --- 5: a key given as a bare number ------------------------------------------------------
@@ -544,11 +551,12 @@ class WholeNumbersWorkedOutTest(unittest.TestCase):
         self.assertEqual(mathq.compare("2^53+1", ["2^53", "nine quadrillion"]), "incorrect")
 
     def test_the_exact_check_gives_up_on_a_value_too_long_to_carry(self):
-        # Each squaring doubles the digits of the exact value: forty of them would be a number
-        # of 10^14 digits. The check stops and the float comparison stands; it is never an
-        # error and never slow.
+        # Each squaring doubles the digits of the exact value: thirty of them would be a number
+        # of 10^11 digits. The check stops and the float comparison stands; it is never an
+        # error and never slow. (Thirty, where this test had forty: since C303 the parser reads
+        # nothing nested more than mathq.DEPTH_MAX deep, and forty brackets are past it.)
         answer = "1+1/10^300"
-        for _ in range(40):
+        for _ in range(30):
             answer = "(%s)^2" % answer
         self.assertEqual(mathq.compare(answer, ["1"]), "correct")
         self.assertEqual(mathq.compare("7^(10^15)/7^(10^15)", ["1"]), "uncertain", "infinity on the way")

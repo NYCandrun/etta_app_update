@@ -154,7 +154,8 @@ class AFolderWrittenByVersion114(StoredCase):
         self.call("lesson", "start", fresh)
         self.call("lesson", "done", fresh)
         quiz = standard_quiz("A later quiz")
-        self.call("quiz", "new", fresh, "--kind", "standard", "--file", self.write(quiz))
+        # C325: the warning this quiz draws is accepted.
+        self.call("quiz", "new", "--accept-warnings", fresh, "--kind", "standard", "--file", self.write(quiz))
         self.call("quiz", "submit", "--file", self.write(answers_for(quiz)))
         recorded = self.call("quiz", "record", "--file", self.write(judgments_for(quiz)))
         self.assertEqual(recorded["score"]["correct"], recorded["score"]["total"])

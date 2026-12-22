@@ -4,7 +4,8 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 
 1. `grade_objective` checks multiple-choice and fill-in-the-blank answers
    against the answer key. A typed answer the checker cannot read comes back
-   "uncertain" rather than wrong.
+   "uncertain" rather than wrong, and so does one that equals the key in value
+   but only writes back an expression the prompt shows (`restates_prompt`).
 2. `apply_judgment` merges in the tutor's judgment: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
    favor) an override when the key was wrong or the answer was equivalent.
@@ -44,6 +45,12 @@ from . import constants, mathq
 from .errors import EttaError
 
 BLANK = "(blank)"
+# An expression still to be worked out: an operation, a fraction bar, a power or a root. A
+# minus that only leads the answer is a sign, not an operation.
+_UNWORKED = re.compile(r"[+*/^]|sqrt|\u221a|(?<=.)-")
+_LATEX_FRACTION = re.compile(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}")
+_SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"), ("**", "^"),
+              ("\\div", "/"), ("\u00f7", "/"), ("\u2212", "-"), ("\u2013", "-"))
 # A typed answer that names an option and then gives its text: "b) 12", "(b) 12", "B. 12", "b: 12".
 _ID_THEN_TEXT = re.compile(r"(.+?)[).:]\s+(\S.*)\Z", re.DOTALL)
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
@@ -109,6 +116,12 @@ def _grade_multiple_choice(question, text):
     )
 
 
+def names_no_option(question, text):
+    """Whether a typed multiple-choice answer names none of the options ("I think b", "b?"):
+    the key marks it incorrect as typed, and the tutor decides which option was meant."""
+    return bool(text) and _chosen_option(question.get("options") or [], text) is None
+
+
 def _chosen_option(options, text):
     """The option the learner meant: its id ("b", "B", "(b)", "b)", "B.", "option b") or,
     failing that, its exact text. Ids win when both could match. An id followed by a text
@@ -156,10 +169,13 @@ def option_text(text):
 
 def _grade_fill_in_blank(question, text):
     """mathq.compare's verdict on a typed answer ("correct", "incorrect" or "uncertain"),
-    with the misconception of a known wrong answer when the answer is one."""
+    with the misconception of a known wrong answer when the answer is one. An answer equal
+    to the key that only writes back the prompt's own expression is "uncertain" too."""
     blanks = question.get("blanks") or []
     tolerance = question.get("tolerance")
     verdict = mathq.compare(text, blanks, tolerance)
+    if verdict == "correct" and restates_prompt(question, text):
+        verdict = "uncertain"
     misconception = None
     if text and verdict != "correct":
         # A known wrong answer is recognized within the same tolerance, and its
@@ -170,6 +186,29 @@ def _grade_fill_in_blank(question, text):
                 misconception = wrong.get("misconception")
                 break
     return _result(verdict, accepted_text(question), text, misconception)
+
+
+def restates_prompt(question, text):
+    """Whether a fill-in answer is an expression still to be worked out that the prompt
+    itself shows ("3*4+2^3" for "Compute 3*4+2^3", "3/8" for "Write 3/8 as a decimal").
+    Its value equals the key's, so the checker would credit a question typed back; the
+    tutor decides instead. An answer written as the key writes it is never one ("3/4" for
+    "Which is larger, 3/4 or 2/3?"), and neither is a number with only a sign."""
+    answer = _plain_signs(text)
+    if not _UNWORKED.search(answer) or answer in [_plain_signs(blank) for blank in question.get("blanks") or []]:
+        return False
+    # Not as a part of a longer number: "1/2" is not in "11/22".
+    shown = re.search(r"(?<![\d.])%s(?!\d)" % re.escape(answer), _plain_signs(question.get("prompt")))
+    return shown is not None
+
+
+def _plain_signs(text):
+    """`text` in lower case without spaces or dollar signs, a LaTeX fraction written with a
+    bar, and each sign of multiplication, division and subtraction written one way."""
+    text = _LATEX_FRACTION.sub(r"\1/\2", str(text or "").lower())
+    for other, sign in _SAME_SIGN:
+        text = text.replace(other, sign)
+    return re.sub(r"[\s$]", "", text)
 
 
 def accepted_text(question):

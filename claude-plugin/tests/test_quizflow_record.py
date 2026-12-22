@@ -68,6 +68,64 @@ class RecordRefusals(QuizCase):
         for bad in ({"q8": {"score": "high"}}, {"q8": {"feedback": "nice"}}, {"q8": 1}):
             self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, bad)
 
+    def test_a_judgment_with_a_key_that_is_not_read_is_refused_by_name(self):
+        # C031: "pattern" for "error_pattern" was dropped in silence, and the diagnosis with it.
+        self.submit(answers_for(self.quiz, wrong=("q1", "q6")))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"pattern": "sign slip", "notes": "x"}
+        judgments["judgments"]["q6"] = {"eror_pattern": "sign slip", "note": "x"}
+        judgments["judgments"]["q2"] = {"guessed": True}
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertEqual(error.message,                 # in the order the file gives them
+                         'These judgments hold keys that are not read: q1 "pattern" (write '
+                         '"error_pattern"), q1 "notes" (write "note"), q6 "eror_pattern", q2 "guessed".')
+        self.assertIn("score, verdict, override, basis, feedback, error_pattern, note, set_aside, "
+                      "not_transfer", error.fix)
+        self.assertIn("Nothing was recorded", error.fix)
+        self.assertEqual(self.state["concepts"], {})
+        self.assertEqual(self.events("quiz_record"), [])
+        judgments["judgments"]["q1"] = {"error_pattern": "sign slip", "note": "x"}
+        judgments["judgments"]["q6"] = {"error_pattern": "unit slip", "note": "x"}
+        del judgments["judgments"]["q2"]
+        reply = self.record(judgments)
+        self.assertEqual(reply["score"]["correct"], 8)
+        self.assertEqual(sorted(m["pattern"] for m in self.row()["mistakes"]), ["sign slip", "unit slip"])
+
+    def test_a_judgment_that_is_not_an_object_is_refused(self):
+        # C031: a bare string was dropped in silence. A free response still asks for its
+        # score first (test_an_unusable_score_counts_as_missing); null is no judgment.
+        self.submit(answers_for(self.quiz, wrong=("q6",)))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q6"] = "sign slip"
+        judgments["judgments"]["q7"] = None
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertEqual(error.message, 'q6: a judgment is a JSON object, not "sign slip".')
+        self.assertIn('{"error_pattern": ', error.fix)
+        self.assertEqual(self.events("quiz_record"), [])
+        del judgments["judgments"]["q6"]
+        self.assertEqual(self.record(judgments)["score"]["correct"], 9)
+
+    def test_a_wrong_answer_left_without_a_diagnosis_is_named_in_the_reply(self):
+        # C393: recorded all the same (a refusal would invite an invented label), but said, so
+        # that a skipped diagnosis does not pass unseen into later briefs.
+        self.submit(answers_for(self.quiz, wrong=("q1", "q2", "q6", "q7"), blank=("q3",)))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"].update({"q6": {"error_pattern": "sign slip"}, "q7": {"note": "cause unclear"},
+                                       "q8": {"score": 0.2}})
+        reply = self.record(judgments)
+        # q1 and q2 chose the option that names a misconception, q6 has a pattern, q7 a note, and
+        # q3 is blank (nothing to diagnose): only the written answer under the pass is left.
+        self.assertEqual(reply["undiagnosed"], {"ids": ["q8"], "next_step": quizflow.UNDIAGNOSED_HINT})
+        self.assertIn("basis relabel", quizflow.UNDIAGNOSED_HINT)
+        self.assertEqual(list(reply)[list(reply).index("review") + 1], "undiagnosed")
+
+    def test_a_reply_with_every_wrong_answer_diagnosed_has_no_such_key(self):
+        # C393
+        self.submit(answers_for(self.quiz, wrong=("q1", "q6")))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q6"] = {"error_pattern": "sign slip", "note": "dropped the minus"}
+        self.assertNotIn("undiagnosed", self.record(judgments))
+
     def test_judgment_for_an_unknown_question(self):
         self.submit(answers_for(self.quiz))
         error = self.assertRaisesCode("E_UNKNOWN_QUESTION", self.record, {"q8": {"score": 1}, "q12": {"score": 1}})
@@ -756,6 +814,23 @@ class TestOut(QuizCase):
         self.assertEqual(self.row(FIRST), earlier)
         self.assertIs(self.row(FIRST)["seeded"], False)
 
+    def test_a_test_out_the_learner_asked_for_leaves_the_requests_in_the_same_save(self):
+        # C336: the request once left in a second save of its own (a "request_met" event), made
+        # by the command line only: when that save failed the command reported a failure for a
+        # result that was safely recorded, and a replay of the test-out never cleared it.
+        for days, wrong in enumerate((("q1", "q2", "q3"), ())):   # a fail, then a pass the day after
+            with self.subTest(wrong=wrong):
+                other = {"id": FIRST, "kind": "lesson", "date": TODAY}
+                self.state["requests"] = [{"id": self.TARGET, "kind": "testout", "date": TODAY}, other]
+                store.commit(self.home, self.state, "request", {"id": self.TARGET, "kind": "testout"}, START)
+                before = len(self.events())
+                self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T%d" % (150 + 50 * days), 8, 2),
+                         wrong=wrong, now=later(days=days))
+                self.assertEqual(self.state["requests"], [other])
+                self.assertEqual(self.saved()["requests"], [other])
+                self.assertEqual([event["type"] for event in self.events()][before:],
+                                 ["quiz_new", "quiz_submit", "testout_failed" if wrong else "quiz_record"])
+
     def test_a_fail_changes_nothing_on_the_concept(self):
         reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2", "q3"))
         self.assertEqual(reply["score"], {"correct": 5, "total": 8, "percent": 63})
@@ -1217,9 +1292,10 @@ class Report(QuizCase):
         report = self.read(path)
         self.assertTrue(report.startswith("# Quiz: Real Number System\n\n2026-12-21 \u00b7 standard quiz \u00b7 "
                                           + reply["quiz_id"]))
+        # C332: the last sentence was not grammatical ("shows what earned credit but do not change").
         self.assertIn("**Score: 8 of 10 right (80%)** - Pass\n\nPartial credit: question 8 earned 0.75 of its credit "
-                      "(counted as right). A written answer counts as right from 0.7; partial credit shows what "
-                      "earned credit but do not change the count or the pass.", report)
+                      "(counted as right). A written answer counts as right from 0.7. Partial credit shows how "
+                      "much of its credit an answer earned; it does not change the count or the pass.", report)
         self.assertIn("## Question 1 - Incorrect\n\nA choose 1\n\n- a) first choice\n- b) second choice", report)
         self.assertIn("**Your answer:** first choice\n\n**Correct answer:** second choice\n\n"
                       "**Explanation:** KEY-EXPLANATION for A choose 1\n\n"

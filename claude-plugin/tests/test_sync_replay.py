@@ -736,6 +736,25 @@ class QuizCasesTest(ReplayCase):
         self.assertIsNone(store.read_pending(self.mine.home), "nothing left open")
         self.assertHealthy()
 
+    def test_a_replayed_test_out_takes_the_request_for_it_off_the_newer_record(self):
+        # C336: the request left the list in a save made by the command line alone, so a
+        # test-out replayed onto a record that still listed the request left it there.
+        other = self.other
+        entry = {"id": "alg_010", "kind": "testout", "date": "2026-12-21"}
+
+        def ask(state):
+            state["requests"] = [entry]
+            return store.commit(other.home, state, "request", dict(entry), at(40))
+        other.command(at(40), ask)
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout")
+        aside = self.set_aside()
+        self.assertEqual(store.load(self.mine.home)["requests"], [entry], "the newer record asks for it")
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertEqual(store.load(self.mine.home)["requests"], [])
+        self.assertEqual([event["type"] for event in self.replayed()], ["quiz_new", "quiz_submit", "quiz_record"])
+        self.assertHealthy()
+
     def test_a_quiz_in_progress_that_repeats_a_question_is_named(self):
         asked = review_quiz("OR")
         self.other.quiz(at(40), "alg_003", asked, kind="review")

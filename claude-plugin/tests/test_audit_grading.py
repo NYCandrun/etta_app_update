@@ -37,7 +37,7 @@ from ettalib import grading, mathq, quizlog, quizschema  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_cli import FIRST, CliCase, at  # noqa: E402
-from test_quizflow_support import answers_for, judgments_for, standard_quiz  # noqa: E402
+from test_quizflow_support import answers_for, judgments_for, one_transfer, standard_quiz  # noqa: E402
 
 
 # --- building questions --------------------------------------------------------------------
@@ -96,13 +96,17 @@ class SheetCase(CliCase):
 
     def open_quiz(self, questions, kind="testout"):
         self.init()
-        return self.etta("quiz", "new", FIRST, "--kind", kind, "--file", self.write("quiz.json", questions))
+        # C325: the warning this quiz draws is accepted.
+        return self.etta("quiz", "new", "--accept-warnings",
+                         FIRST, "--kind", kind, "--file", self.write("quiz.json", questions))
 
     def open_standard_quiz(self):
         """The ten-question quiz of the other quiz tests: q6 and q7 fill-ins, q8 a free response."""
         self.quiz = standard_quiz()
         self.placed()
-        return self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", self.write("quiz.json", self.quiz))
+        # C325: the warning this quiz draws is accepted.
+        return self.etta("quiz", "new", "--accept-warnings",
+                         FIRST, "--kind", "standard", "--file", self.write("quiz.json", self.quiz))
 
     def submit(self, answers, *flags):
         return self.etta("quiz", "submit", "--file", self.write("answers.json", {"answers": answers}), *flags)
@@ -251,8 +255,13 @@ class OptionText(SheetCase):
         self.assertEqual([text for text in warnings if "same text" in text], [])
         same = [dict(twins[0], options=[{"text": "5 MW", "isCorrect": True}, {"text": "5  MW"},
                                         {"text": "500 W"}, {"text": "5 kW"}])] + twins[1:]
-        _, warnings = quizschema.validate(same, "testout")
-        self.assertEqual([text for text in warnings if "same text" in text], ["q1: two options have the same text"])
+        # C326: once only a warning; a new quiz with two options of one text is now refused.
+        with self.assertRaises(EttaError) as caught:
+            quizschema.validate(same, "testout")
+        self.assertIn("- q1: options a and b have the same text", caught.exception.message)
+        _, warnings = quizschema.validate(same, "testout", repeats_refused=False)
+        self.assertEqual([text[:40] for text in warnings if "same text" in text],
+                         ["q1: options a and b have the same text: "])
 
     def test_through_the_command_line_in_both_orders(self):
         prompts = ["Which is 5 million watts?", "Which power is 5 000 000 W?", "Pick 5 megawatts.",
@@ -390,7 +399,9 @@ class MixedNumbers(SheetCase):
                 fill("Write 11/2 as a mixed number.", "5 1/2"), fill("Write 51/2 as a decimal.", "25.5"),
                 fill("What is 30 plus 4?", "34"), TRANSFER]
         new = self.open_quiz(quiz)
-        self.assertEqual(new.get("warnings", []), [], "a mixed number is a key the checker reads")
+        # C398: the sheet has one transfer question, which now draws a warning of its own.
+        self.assertEqual(new.get("warnings", []), [one_transfer("testout")],
+                         "a mixed number is a key the checker reads")
         submitted = self.submit({"q1": "1 1/2", "q2": "1 1/2", "q3": "5.5", "q4": "5 1/2", "q5": "3 4", "q6": "7"})
         self.assertEqual(submitted["auto_correct"], ["q1", "q3", "q6"])
         self.assertEqual(self.ids(submitted["to_verify"]), ["q2", "q4"])
@@ -592,6 +603,36 @@ class OneEntryPerQuestion(SheetCase):
                 reply = self.refused_file("E_BAD_FILE", command, "answers.json", self.twice(*pair))
                 self.assertIn("q1", reply["message"])
                 self.assertIn("more than once", reply["message"])
+
+    def test_a_key_written_twice_in_a_file_is_refused(self):
+        # C030: JSON allows it, and a reader keeps the last value and never shows the first,
+        # so an answer or a judgment could be replaced without a word.
+        rest = ", ".join('"q%d": "b"' % n for n in range(2, 11))
+        for command in ("save", "submit"):
+            reply = self.refused_file("E_BAD_FILE", command, "answers.json",
+                                      '{"answers": {"q1": "a", "q1": "b", %s}}' % rest)
+            self.assertIn('the key "q1" more than once', reply["message"])
+            self.assertIn("Nothing was changed", reply["fix"])
+        self.etta("quiz", "submit", "--file", self.write("answers.json", {"answers": self.answers}))
+        for text in ('{"judgments": {"q8": {"score": 0.2}, "q8": {"score": 1}}}',
+                     '{"judgments": {"q8": {"score": 0.2, "score": 1}}}',
+                     '{"felt": "ok", "judgments": {"q8": {"score": 1}}, "felt": "hard"}'):
+            reply = self.refused_file("E_BAD_FILE", "record", "judgments.json", text)
+            self.assertIn("more than once", reply["message"])
+        first = self.etta("quiz", "record", "--file",
+                          self.write("judgments.json", {"judgments": {"q8": {"score": 0.2}}}), now=at(7))
+        reply = self.refused_file("E_BAD_FILE", "amend", "changes.json",
+                                  '{"q8": {"basis": "regrade", "score": 0.3}, "q8": {"basis": "regrade", "score": 1}}',
+                                  first["quiz_id"])
+        self.assertIn('the key "q8" more than once', reply["message"])
+        # A quiz file, at any depth, and a file of the learner's words.
+        quiz = json.dumps(standard_quiz("B")).replace('"difficulty": 2', '"difficulty": 2, "difficulty": 5', 1)
+        reply = self.refused("E_BAD_FILE", "quiz", "new", FIRST, "--kind", "review", "--file",
+                             self.write("quiz.json", quiz), now=at(9))
+        self.assertIn('the key "difficulty" more than once', reply["message"])
+        reply = self.refused("E_BAD_FILE", "note", "--file",
+                             self.write("note.json", '{"text": "Likes graphs.", "text": "Dislikes graphs."}'), now=at(9))
+        self.assertIn('the key "text" more than once', reply["message"])
 
     def test_one_spelling_of_any_kind_is_still_taken(self):
         answers = dict(self.answers)
