@@ -600,10 +600,10 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   the quiz record's `after` copy less the times seen in its `before` copy (`_without_the_quiz`). So a
   pattern a project review or a later quiz saw again since is counted once, not twice, and a sighting
   that a relabel of an earlier quiz moved away since does not come back. A relabel moves the mistake
-  in that `after` copy as it does on the row (`_move_in_record`), so a later amendment still finds it,
-  and its log entry says so (`"in_record": true`). The engine before that moved the row only: a relabel
-  logged without the mark is moved in the copy just before the quiz's next correction
-  (`_catch_up_relabels`), unless a correction saved since the relabel already wrote the copy again.
+  in that `after` copy as it does on the row (`_move_in_record`), so a later amendment still finds it.
+  (Until 1.15 its entry in `relabeled` said so with `"in_record": true`, and a relabel that an earlier
+  engine had logged without the mark was moved in the copy just before the quiz's next correction.
+  No record of that engine is read now, so the mark is no longer written and that step is gone.)
   When the relabeled question was the example kept for its old label and that label was seen more
   than once, the label takes another of the quiz's mistakes on the concept that still carry it as its
   example, or keeps its pattern, date and count with no example (`_move_mistake`).

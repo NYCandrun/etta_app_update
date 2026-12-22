@@ -157,7 +157,7 @@ The `quiz_amend` and `quiz_relabel` events gain one payload field, `log_n`: the 
 
 ## 8. What was built
 
-Added when the fix of section 6 was built. Sections 1 to 7 are left as they were written, so where they describe the code "today" they describe it before this change.
+Added when the fix of section 6 was built. Sections 1 to 7 are left as they were written, so where they describe the code "today" they describe it before this change. Section 9 says what version 1.15 removed of what is described here.
 
 **Built as planned.** `ettalib/quizlog.py` exists and is the only code that writes or reads `log` and the events' new fields. `quizflow.record` stores entry 1; a correction and a relabel each add an entry. `replay.py` sends entry 1's judgments, then each entry's changes, and replays a relabel as a step of its own. The reading rules for a record without a log moved to `quizlog` (`first_judgments`, `entries`, `changes_of`, `owed_among`, `same_amendment`). A record without a log is never given one, and its change events carry no new field. `tests/test_review_corrections.py` holds the checks, among them a folder stored by the engine as it stood before the log (`tests/fixtures/quiz_before_log.json`): a correction, a relabel and a replay of it leave every file as that engine left them, and a record written now is that engine's record with `log` added. (One paragraph of the report has changed since: for a question credited because its key was wrong, the report no longer prints the explanation written with that key. The test exchanges that paragraph and compares everything else.)
 
@@ -190,3 +190,21 @@ Added when the fix of section 6 was built. Sections 1 to 7 are left as they were
 - Rules 5 to 8 of section 5, the `before` and `after` copies and `_catch_up_relabels` are as they were.
 - A replayed change that has to wait for another change's file is named, not retried: once the earlier change is finished, the tutor sends the one that was not added by hand.
 - When a replayed change is finished by a second call on a later day, and its sitting was from an earlier day, the sentence about the date the work is recorded under can name the day of the second call, while the event is filed under the day of the first.
+
+## 9. What version 1.15 removed
+
+Version 1.15 starts clean: it writes data format 2 and reads no folder, export or shared record of an earlier format (`docs/ARCHITECTURE.md`, section 7). Every quiz record it can open was written with a log, and every change event with `log_n` and `changes`. So everything that existed for a record or an event without them was removed, with its tests. Where sections 6 and 8 speak of "earlier engines", "the earlier-format rules" or "a record without a log", they describe code that is gone.
+
+**Removed from `quizlog.py`.** The rules that worked the commands out of a record: `_earlier_format_entries`, `_position_in`, `_amend_changes`, `_relabel_changes`, `_first_result`, `_judgment_repeating`, `_judgment_for`, `_first_marks`, `_labels_as_changes`, `patterns_in`, and the branches of `entries`, `first_judgments`, `event_ref`, `changes_of`, `add`, `event_fields` and `same_command` that used them or stood in for a missing log. Of the two rules for "is the record file behind its history", the one that compared the questions an event names (`_owed_by_questions`) is gone, and so is the second half of the other, which took the record's view as the sign that an engine without the log had finished an interrupted change. One rule is left: an event names its log entry, and the file shows the change when its log reaches that number.
+
+**Removed from `quizflow.py`.** `_catch_up_relabels` and the `in_record` mark that a relabel's entry in `relabeled` carried so that an earlier engine's entry could be told from it. An entry is now `{"at", "was", "reason"}`.
+
+**Removed from `replay.py`.** `_recorded_patterns`, which gave `quizlog` the patterns a `quiz_record` event had logged, for a record without a log.
+
+**What a record without a log meets now.** No command gives it one, as before. The difference is that nothing is worked out for it. `quizlog.has_log` says whether a record holds a log (a list of entries that starts with the recording); a record that does not was changed by hand or damaged.
+
+- `quiz amend` refuses it with `E_AMEND_TOO_LATE` before anything is saved, for a correction and for a relabel, and tells the tutor to explain the correction instead (`quizflow._no_log`).
+- A replay names its quiz as not carried ("its grading could not be repeated exactly"); the quiz record and its report are still kept as files. A correction or relabel whose event does not carry its `changes` is named as not carried too.
+- It is not counted as behind its history (`quizlog.owed` gives `None`), and `quiz review` reads it as before.
+
+**What this changes in section 8.** Items 2 and 3 of "What differs from section 6" no longer apply: `held_changes` reads the log's entries alone (a mistake that already carries the label a relabel would give it still counts as already there), and an event without `log_n` is not read. The first of the three defects the review found cannot happen in a folder of format 2, since no engine without the log opens one; its tests now show that a change finished by the same command is not waiting and that the quiz takes its next change. Two open items of section 5 can no longer arise, because no sitting or record of an earlier engine is read: an earlier-engine pass corrected to a fail (SR4, repeated under "What is still open" in section 8), and a record relabeled by the earlier engine and never corrected since. Of the open item of section 8 that ends with `_catch_up_relabels`, that function is gone; rules 5 to 8 of section 5 and the `before` and `after` copies are as they were. `tests/fixtures/quiz_before_log.json` and the tests that compared the engine's files with it are gone; `tests/test_review_corrections.py` holds the tests of a record without its log in their place.

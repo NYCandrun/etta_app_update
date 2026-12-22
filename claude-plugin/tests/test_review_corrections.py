@@ -6,20 +6,20 @@ A quiz record now keeps what the tutor sent, in order, under "log": the judgment
 only code that writes it and reads it, and a replay on another device sends those same
 commands again. What is checked here:
 
-The promises of the design note
-- a record an earlier engine wrote (stored in fixtures/quiz_before_log.json, made by the engine
-  as it stood before the log) is never given a log, and a correction, a relabel, an interrupted
-  correction and the replay of its sitting leave every file as that engine left it (but for one
-  paragraph of the report, which no longer explains a key that was wrong: AStoredRecord);
-- a record written now is the earlier record with "log" added, and its two change events are
-  the earlier events with "log_n" and "changes" added: an engine that does not know those
-  fields reads everything it read before;
-- no reply gains a field.
+A record without its log (C165)
+- the engine once worked the commands out for a record written before the log existed, and
+  these tests held it to a folder that engine had written (fixtures/quiz_before_log.json).
+  Version 1.15 reads no record of an earlier data format, so those rules, the stored folder
+  and the tests that compared against it are gone. Every record now has its log. One whose
+  log is missing or is not a log (changed by hand, or damaged) is never given one: a
+  correction or a relabel of it is refused before anything is saved, the replay of its
+  sitting names the quiz as not carried, and nothing is worked out from what it holds
+  (ARecordWithoutItsLog, ARecordChangedByHand);
+- no reply shows the log.
 
 What the log holds
 - after quiz record, a correction and a relabel; that entries are only ever added; that a
-  refused change adds none; and how a record another engine changed is read (the log misses
-  a change, or is gone).
+  refused change adds none; and that an entry taken off by hand is not filled in again.
 
 A replay between two devices
 - a correction and a relabel are sent again as the tutor sent them, so the second device ends
@@ -39,8 +39,10 @@ The four faults
   correction of one of them leaves alone what the other still vouches for.
 
 Three defects an independent review of the log found, each made to happen here
-- an interrupted change that an engine without the log finished is not counted as waiting for
-  its files for good: the next change to the quiz is accepted, and `doctor` is healthy;
+- an interrupted change that was finished is not counted as waiting for its files: the next
+  change to the quiz is accepted, and `doctor` is healthy (C165: the review's case was a
+  change that an engine without the log finished, which no engine can do to a folder of the
+  present data format; the tests now finish the change with this engine);
 - a correction carried in part is named once: when the same sitting is replayed again (from
   its sitting file, or after its progress file was lost) nothing is said to be not carried;
 - a replayed correction or relabel whose record file could not be written is not counted as
@@ -55,7 +57,6 @@ import contextlib
 import copy
 import json
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -75,12 +76,11 @@ from ettalib.errors import EttaError  # noqa: E402
 
 from test_audit_quiz_b import unwritable  # noqa: E402
 from test_quizflow_support import CUR, answers_for, choice_quiz, standard_quiz, with_set  # noqa: E402
-from test_sync_replay import PID, RESULT, Device, ReplayCase, at, iso, read_events, take_newer  # noqa: E402
+from test_sync_replay import PID, RESULT, Device, ReplayCase, at, iso, read_events  # noqa: E402
 
-FIXTURE = os.path.join(_paths.FIXTURES_DIR, "quiz_before_log.json")
 # Left out when two folders are compared file by file: the safety copies and the sync folder.
 LEFT_OUT = ("state.json.bak", "backups/", ".etta-sync/")
-# The two fields a change event gains when its quiz record has a log.
+# The two fields of a change event that name its log entry and keep its changes.
 EVENT_FIELDS = ("log_n", "changes")
 CHANGE_TYPES = ("quiz_amend", "quiz_relabel")
 # The fields of a first result that the log's first entry keeps.
@@ -101,88 +101,6 @@ REPEAT = {"basis": "repeat"}
 
 
 # --- helpers ---------------------------------------------------------------------------------
-
-def stored():
-    """The fixture: a learner's folder as the earlier engine wrote it, stage by stage."""
-    with open(FIXTURE, encoding="utf-8") as handle:
-        fixture = json.load(handle)
-    # C314: the folder was saved under curriculum version 4. When the course's version goes
-    # up, the engine writes a "the course changed" line before the first saved change, and
-    # every file would differ from the stored one for a reason these tests are not about. So
-    # the stored folder is read as one last saved with the present course: the number is
-    # set in every file that carries it, and the state's checksum is worked out again.
-    # C375: the folder was also saved in data format 1, which the engine no longer opens at
-    # all. What these tests are about is a quiz record without a log, not the format's
-    # number, so the stored folder is read as one of the present data format in the same way.
-    # C376: and its events did not name the engine that wrote them, as every event now does.
-    # Each stored event is given the field, where the present engine puts it, with the
-    # present engine's own version, so that a folder written now can be compared with it.
-    # C007: nor did its state name the folder or its events carry an origin. Both are given
-    # as the present engine would have written them: the folder from the time the record was
-    # started, and each event's origin from the folder, the event's seq and its time. An event
-    # the stored replay wrote takes the origin of the event it repeats, and names the quiz it
-    # repeats, as a replay now does.
-    for files in fixture["stages"].values():
-        for rel in files:
-            files[rel] = as_saved_now(rel, files[rel])
-    return fixture
-
-
-def as_saved_now(rel, text):
-    """A stored file with the curriculum version and the data format it was saved under
-    replaced by the present ones."""
-    text = re.sub(r'("curriculum":\s*\{\s*"id":\s*"%s",\s*"version":\s*)4\b' % C.CURRICULUM_ID,
-                  lambda found: found.group(1) + str(C.CURRICULUM_VERSION), text)
-    text = re.sub(r'("schema_version":\s*)1\b', lambda found: found.group(1) + str(C.SCHEMA_VERSION), text)
-    if rel == "state.json":
-        state = json.loads(text)
-        assert text == json.dumps(state, sort_keys=True, indent=1, ensure_ascii=False) + "\n", "not as the engine writes it"
-        state["folder"] = STORED_FOLDER
-        state["checksum"] = store.checksum(state)
-        text = json.dumps(state, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
-    if rel.startswith("history/"):
-        text, lines = re.subn(r'(?m)^(\{"seq":\d+,"at":"[^"]*","date":"[^"]*",)("type":)',
-                              lambda found: '%s"engine":%s,%s' % (found.group(1), json.dumps(C.SKILL_VERSION),
-                                                                 found.group(2)), text)
-        assert lines == text.count("\n"), "a stored event that does not start as an event does"
-        text = "".join(with_origin(line) + "\n" for line in text.splitlines())
-    return text
-
-
-# The stored folder's record was started at 15:00:00 UTC on December 21, 2026 (its created_at).
-STORED_FOLDER = "f20261221T150000Z"
-
-
-def with_origin(line):
-    """A stored history line with the origin the present engine would have given its event,
-    after "engine", and with the folder's name in the first event's whole state. An event the
-    stored replay wrote (it carries "replayed_from") repeats the stored event of the same
-    sequence number, so it takes that event's origin, and names the quiz it repeats."""
-    event = json.loads(line)
-    assert json.dumps(event, ensure_ascii=False, separators=(",", ":")) == line, "not as the engine writes it"
-    payload = event["payload"]
-    first = payload.get("replayed_from") or event["at"]
-    origin = "%s-%d-%s" % (STORED_FOLDER, event["seq"], first.replace("-", "").replace(":", ""))
-    if "replayed_from" in payload:
-        payload["replayed_quiz"] = payload["quiz_id"]
-    if event.get("full"):
-        event["patch"]["folder"] = STORED_FOLDER
-    out = {}
-    for key, value in event.items():
-        out[key] = value
-        if key == "engine":
-            out["origin"] = origin
-    return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
-
-
-def put(home, files):
-    """Write {path: text} as a learner's folder."""
-    for rel, text in files.items():
-        path = os.path.join(home, *rel.split("/"))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(text)
-
 
 def folder(home):
     """{path: text} of every file of a learner's folder, without what LEFT_OUT names."""
@@ -245,28 +163,16 @@ def rewrite_events(device, change):
 
 
 def without_event_fields(event):
-    """Take the two new fields off a change event's payload. Returns the names taken."""
+    """Take the two log fields off a change event's payload. Returns the names taken."""
     return sorted(name for name in EVENT_FIELDS if event["payload"].pop(name, None) is not None)
 
 
-def as_the_earlier_engine_wrote(device, quiz_id):
-    """Take everything the log added off a quiz: "log" off its record, and the two fields off
-    its change events (AStoredRecord shows that this gives the earlier engine's own files)."""
+def without_its_log(device, quiz_id, events_too=False):
+    """Take the log off a quiz record by hand, as no command does; with `events_too`, also
+    the two fields off the folder's change events."""
     rewrite_record(device, quiz_id, lambda record: record.pop("log"))
-    rewrite_events(device, without_event_fields)
-
-
-def replay_onto(mine, other, now=None):
-    """Set the sitting of `mine` aside, give its folder the record of `other`, and replay."""
-    aside = syncids.sync_path(mine.home, syncids.ASIDE_DIR, "2026-12-21T200000Z")
-    replay.set_aside(mine.home, replay.common_point(mine.home, other.home), aside, store_home=other.home)
-    take_newer(mine, other)
-    return replay.run(mine.home, aside, now or at(150), cur=CUR)
-
-
-def plain(reply):
-    """A reply as the command line prints it: through JSON and back."""
-    return json.loads(json.dumps(reply))
+    if events_too:
+        rewrite_events(device, without_event_fields)
 
 
 def interrupt(case, device, when, quiz_id, changes):
@@ -360,149 +266,95 @@ class OneDevice(unittest.TestCase):
         self.assertTrue(out["identical"], out)
 
 
-# --- a record from before the log --------------------------------------------------------------
+# --- a record without its log ------------------------------------------------------------------
 
-class AStoredRecord(OneDevice):
-    """fixtures/quiz_before_log.json holds a folder as the earlier engine wrote it: before a
-    quiz on alg_008, after quiz record (q3, q7 and q10 wrong), after a correction of q10, after
-    a relabel of q7, and the correction's sitting replayed onto the record it started from. The
-    same commands run here with the engine as it is now. One paragraph of the report is
-    written differently now (see STALE_EXPLANATION)."""
+NO_LOG = "does not hold the log of what was sent"
 
-    # C036: q10 was credited because its key was wrong. The earlier engine's report still
-    # printed the explanation written with that key; the report now says the key was wrong
-    # instead. That one paragraph is the only place where a file written now differs from the
-    # stored one, so the stored reports are compared with it exchanged, and with nothing else
-    # changed.
-    STALE_EXPLANATION = "**Explanation:** KEY-EXPLANATION for OLD apply 10\n\n**Feedback:** The key was wrong."
-    KEY_WAS_WRONG = quizflow.KEY_WAS_WRONG_LINE + "\n\n**Feedback:** The key was wrong."
+
+class ARecordWithoutItsLog(OneDevice):
+    """C165. Every record this engine writes holds its log. These tests take the log off by
+    hand (or put something that is no log in its place) and show that nothing is worked out
+    for such a record: it is not corrected, not relabeled, not replayed, and not given a log.
+    (They stand where the tests of a folder stored by an engine without the log stood; that
+    folder, and the rules that read it, are gone.)"""
 
     def setUp(self):
         OneDevice.setUp(self)
-        self.stored = stored()
-        self.stages = self.stored["stages"]
-        self.quiz_id = self.stored["quiz_id"]
-        self.record_path = store.quiz_record_path(self.quiz_id)
-        self.history_path = "history/2026-12/2026-12-21.jsonl"
-        report_path = self.record_path[:-len(".json")] + ".md"
-        self.assertNotIn(self.STALE_EXPLANATION, self.stages["recorded"][report_path],
-                         "before the correction q10 was wrong, and its explanation stands")
-        for stage in ("amended", "relabeled", "replayed"):
-            report = self.stages[stage][report_path]
-            self.assertEqual(report.count(self.STALE_EXPLANATION), 1, stage)
-            self.stages[stage][report_path] = report.replace(self.STALE_EXPLANATION, self.KEY_WAS_WRONG)
+        self.quiz_id = sit(self.device, at(40), STANDARD, standard_quiz("NOLOG"), WRONG, JUDGMENTS)
 
-    def at_stage(self, name, stage):
-        """A device whose folder is the stored one at `stage`."""
-        home = os.path.join(self.tmp, name, "Etta")
-        put(home, self.stages[stage])
-        return Device(home)
+    def assertRefusedWhole(self, changes, when=at(50)):
+        """The change is refused, and no file of the folder differs afterward."""
+        before = folder(self.device.home)
+        error = self.refused("E_AMEND_TOO_LATE", when, self.quiz_id, changes)
+        self.assertIn(NO_LOG, error.message)
+        self.assertIn(self.quiz_id, error.message)
+        self.assertIn("Explain the correction to the learner instead", error.fix)
+        self.assertIn("Nothing was changed.", error.fix)
+        self.assertEqual(folder(self.device.home), before)
 
-    def assertEarlierPlusTheLog(self, now, then, commands):
-        """`now` (a folder written by this engine) is `then` (the earlier engine's) with a log
-        of `commands` in the quiz record and the two new fields in each change event, and with
-        nothing else different in any file."""
-        self.assertEqual(sorted(now), sorted(then))
-        record = json.loads(now[self.record_path])
-        self.assertEqual([entry["command"] for entry in record.pop("log")], commands)
-        self.assertEqual(record, json.loads(then[self.record_path]))
-        events = [json.loads(line) for line in now[self.history_path].splitlines()]
-        for event in events:
-            added = without_event_fields(event)
-            self.assertEqual(added, ["changes", "log_n"] if event["type"] in CHANGE_TYPES else [], event["type"])
-        self.assertEqual(events, [json.loads(line) for line in then[self.history_path].splitlines()])
-        for path in now:
-            if path not in (self.record_path, self.history_path):
-                self.assertEqual(now[path], then[path], path)
+    def test_every_record_written_now_has_its_log(self):
+        record = record_of(self.device, self.quiz_id)
+        self.assertTrue(quizlog.has_log(record))
+        self.assertEqual([entry["command"] for entry in quizlog.entries(record)], ["record"])
+        self.assertEqual(quizlog.entries(record), record["log"])
+        self.assertIsNot(quizlog.entries(record), record["log"], "copies, for reading")
 
-    def test_the_fixture_is_a_record_without_a_log(self):
-        for stage in ("recorded", "amended", "relabeled", "replayed"):
-            self.assertNotIn("log", json.loads(self.stages[stage][self.record_path]), stage)
-            self.assertNotIn("log_n", self.stages[stage][self.history_path], stage)
+    def test_a_correction_of_it_is_refused_and_nothing_is_written(self):
+        without_its_log(self.device, self.quiz_id)
+        self.assertRefusedWhole(AMEND)
+        self.assertEqual(events_of(self.device, *CHANGE_TYPES), [])
+        self.assertNotIn("log", record_of(self.device, self.quiz_id), "and it is not given a log")
+        self.assertHealthy()
 
-    def test_a_correction_and_a_relabel_leave_every_file_as_the_earlier_engine_left_it(self):
-        mine = self.at_stage("stored", "recorded")
-        reply = mine.amend(at(50), self.quiz_id, copy.deepcopy(self.stored["amend"]))
-        self.assertEqual(plain(reply), self.stored["replies"]["amend"])
-        self.assertEqual(folder(mine.home), self.stages["amended"])
-        reply = mine.amend(at(55), self.quiz_id, copy.deepcopy(self.stored["relabel"]))
-        self.assertEqual(plain(reply), self.stored["replies"]["relabel"])
-        self.assertEqual(folder(mine.home), self.stages["relabeled"])
-        self.assertNotIn("log", record_of(mine, self.quiz_id), "a record without a log is never given one")
-        self.assertHealthy(mine)
+    def test_a_relabel_of_it_is_refused_as_well(self):
+        without_its_log(self.device, self.quiz_id)
+        self.assertRefusedWhole(RELABEL)
+        self.assertEqual(record_of(self.device, self.quiz_id)["results"][6]["pattern"], "sign_slip")
+        self.assertHealthy()
 
-    def test_an_interrupted_correction_of_it_is_finished_as_before(self):
-        mine = self.at_stage("stored", "recorded")
-        with unwritable(self.quiz_id + ".json"):
-            self.refused("E_WRITE_FAILED", at(50), self.quiz_id, self.stored["amend"], device=mine)
-        self.assertEqual(self.doctor(mine)["home"]["quiz_files_behind"]["count"], 1)
-        self.refused("E_BAD_AMEND", at(60), self.quiz_id, {"q3": KEY_ERROR}, device=mine)
-        reply = mine.amend(at(70), self.quiz_id, copy.deepcopy(self.stored["amend"]))
-        self.assertEqual(reply["saved_earlier"], iso(at(50)))
-        self.assertEqual(folder(mine.home), self.stages["amended"])
+    def test_what_is_no_log_counts_as_none(self):
+        # A log is a list of entries that starts with the recording.
+        first = record_of(self.device, self.quiz_id)["log"]
+        for stands_in in ([], "gone", {"n": 1}, [first[0], "an entry that is no object"],
+                          [{"n": 1, "command": "amend", "at": iso(at(50)), "changes": AMEND}]):
+            rewrite_record(self.device, self.quiz_id, lambda record: record.update(log=stands_in))
+            record = record_of(self.device, self.quiz_id)
+            self.assertFalse(quizlog.has_log(record), stands_in)
+            self.assertEqual(quizlog.entries(record), [])
+            self.assertIsNone(quizlog.first_judgments(record))
+            self.assertIsNone(quizlog.override_basis(record, "q8"))
+            self.assertRefusedWhole(AMEND)
 
-    def test_a_record_written_now_is_the_earlier_record_with_the_log_added(self):
-        mine = self.at_stage("fresh", "before")
-        quiz_id = sit(mine, at(40), self.stored["concept"], standard_quiz("OLD"), tuple(self.stored["wrong"]),
-                      self.stored["judgments"])
-        self.assertEqual(quiz_id, self.quiz_id)
-        self.assertEarlierPlusTheLog(folder(mine.home), self.stages["recorded"], ["record"])
-        self.assertEqual(plain(mine.amend(at(50), quiz_id, copy.deepcopy(self.stored["amend"]))),
-                         self.stored["replies"]["amend"], "no reply gains a field")
-        self.assertEarlierPlusTheLog(folder(mine.home), self.stages["amended"], ["record", "amend"])
-        self.assertEqual(plain(mine.amend(at(55), quiz_id, copy.deepcopy(self.stored["relabel"]))),
-                         self.stored["replies"]["relabel"])
-        self.assertEarlierPlusTheLog(folder(mine.home), self.stages["relabeled"], ["record", "amend", "relabel"])
+    def test_its_commands_are_not_worked_out_from_what_it_holds(self):
+        # The record holds a correction and a relabel in its views; without the log they
+        # say what was decided, and not what was sent.
+        self.device.amend(at(50), self.quiz_id, copy.deepcopy(AMEND))
+        self.device.amend(at(55), self.quiz_id, copy.deepcopy(RELABEL))
+        without_its_log(self.device, self.quiz_id)
+        record = record_of(self.device, self.quiz_id)
+        self.assertEqual((sorted(record["amended"]), sorted(record["relabeled"])), (["q10"], ["q7"]))
+        self.assertEqual(quizlog.entries(record), [], "no entry is made from the views")
+        self.assertIsNone(quizlog.first_judgments(record), "and no judgment from the results")
+        self.assertEqual(quizlog.held_changes(record, AMEND), {},
+                         "a change is held when an entry of the log holds it")
+        self.assertIsNone(quizlog.owed(self.device.home, record),
+                          "with no log to compare an event with, the file is not counted as behind")
+        self.assertEqual(quizflow.records_behind(self.device.home), [])
+        self.assertRefusedWhole({"q3": dict(KEY_ERROR)}, when=at(60))
 
-    def test_the_replay_of_its_sitting_gives_what_the_earlier_engine_gave(self):
-        other, mine = self.at_stage("other", "before"), self.at_stage("stored", "amended")
-        reply = replay_onto(mine, other)
-        self.assertEqual({key: plain(reply)[key] for key in self.stored["replies"]["replay"]},
-                         self.stored["replies"]["replay"])
-        # The replayed quiz is recorded by this engine, so its record has a log; all else is
-        # what the earlier engine's replay wrote.
-        self.assertEarlierPlusTheLog(folder(mine.home), self.stages["replayed"], ["record", "amend"])
-        self.assertHealthy(mine)
+    def test_it_can_still_be_read_back(self):
+        # Reading is not refused: the review of the quiz needs nothing of the log.
+        with_log = quizflow.review(self.device.home, self.quiz_id)
+        without_its_log(self.device, self.quiz_id)
+        self.assertEqual(quizflow.review(self.device.home, self.quiz_id), with_log)
 
-    def test_its_commands_are_read_back_by_the_earlier_rules(self):
-        record = json.loads(self.stages["relabeled"][self.record_path])
-        entries = quizlog.entries(record)
-        self.assertEqual([(entry["n"], entry["command"], entry["at"]) for entry in entries],
-                         [(1, "record", iso(at(42))), (None, "amend", iso(at(50))), (None, "relabel", iso(at(55)))])
-        self.assertNotIn("judgments", entries[0], "what was sent then was never stored, and is not made up")
-        self.assertEqual(entries[1]["changes"], {"q10": {"basis": "key_error", "verdict": "correct",
-                                                         "feedback": "The key was wrong."}})
-        self.assertEqual(entries[2]["changes"], self.stored["relabel"])
-        recorded = [json.loads(line) for line in self.stages["relabeled"][self.history_path].splitlines()
-                    if json.loads(line)["type"] == "quiz_record"][0]
-        first = quizlog.first_judgments(record, quizlog.patterns_in(recorded["payload"]))["judgments"]
-        self.assertEqual(first["q7"], {"error_pattern": "sign_slip", "note": "dropped the minus sign"},
-                         "a relabeled mistake is graded first under its first label and note")
-        self.assertEqual(first["q10"], {"error_pattern": "misapplies_in_context", "feedback": "The key was wrong."},
-                         "a corrected question's first note and feedback were never stored")
-        self.assertEqual(first["q8"], {"score": 0.9, "feedback": "Clear reasoning."})
-
-    def test_its_relabel_is_replayed_as_a_step_of_its_own(self):
-        other, mine = self.at_stage("other", "before"), self.at_stage("stored", "relabeled")
-        reply = replay_onto(mine, other)
-        self.assertEqual(reply["not_carried"], [], reply["say"])
-        self.assertEqual([item["part"] for item in reply["carried"]],
-                         ["the %s (7 of 10)" % STANDARD_WORDS, "the correction to the " + STANDARD_WORDS,
-                          "the new label for a mistake on the " + STANDARD_WORDS])
-        record, then = record_of(mine, self.quiz_id), json.loads(self.stages["relabeled"][self.record_path])
-        self.assertEqual([entry["command"] for entry in record.pop("log")], ["record", "amend", "relabel"])
-        self.assertEqual(record, then, "the replayed record is the first device's, the relabel included")
-        self.assertEqual(report_of(mine, self.quiz_id),
-                         self.stages["relabeled"][self.record_path[:-len(".json")] + ".md"])
-        replayed = [event for event in mine.events() if "replayed_from" in event["payload"]]
-        self.assertEqual([event["type"] for event in replayed],
-                         ["quiz_new", "quiz_submit", "quiz_record", "quiz_amend", "quiz_relabel"])
-        first = dict((entry["id"], entry.get("pattern")) for entry in replayed[2]["payload"]["questions"])
-        self.assertEqual(first["q7"], "sign_slip", "the first grading is replayed under the first label")
-        self.refused("E_ALREADY_AMENDED", at(200), self.quiz_id,
-                     {"q7": {"basis": "relabel", "error_pattern": "a_third_label", "reason": "once is enough"}},
-                     device=mine)
-        self.assertHealthy(mine)
+    def test_the_stored_folder_of_an_engine_without_the_log_is_gone(self):
+        self.assertFalse(os.path.exists(os.path.join(_paths.FIXTURES_DIR, "quiz_before_log.json")))
+        for name in ("patterns_in", "_earlier_format_entries", "_amend_changes", "_relabel_changes",
+                     "_first_result", "_judgment_repeating", "_judgment_for", "_first_marks",
+                     "_labels_as_changes", "_owed_by_questions", "_owed_by_entry"):
+            self.assertFalse(hasattr(quizlog, name), name)
+        self.assertFalse(hasattr(quizflow, "_catch_up_relabels"))
 
 
 # --- what the log holds ------------------------------------------------------------------------
@@ -586,48 +438,44 @@ class WhatTheLogHolds(OneDevice):
                 self.assertNotIn(name, text)
 
 
-class ARecordAnotherEngineChanged(OneDevice):
-    """An engine that does not know the log still reads and writes the record. Its `quiz amend`
-    loads the record, changes it and saves the whole of it, so the log is kept but misses that
-    change, and its event names no entry. Made here by hand from what this engine writes."""
+class ARecordChangedByHand(OneDevice):
+    """C165. An engine without the log once changed such records: it saved the whole record,
+    so the log was kept and missed that change, and the entry was filled in from the views.
+    No such engine opens a folder of the present data format. What is left is a record
+    changed by hand, made here from what this engine writes, and nothing is filled in for it."""
 
     def setUp(self):
         OneDevice.setUp(self)
         self.quiz_id = sit(self.device, at(40), STANDARD, standard_quiz("MIX"), WRONG, JUDGMENTS)
 
-    def test_a_change_the_log_misses_is_read_by_the_earlier_rules(self):
+    def test_an_entry_taken_off_the_log_is_not_filled_in_from_the_views(self):
         self.device.amend(at(50), self.quiz_id, copy.deepcopy(AMEND))
         rewrite_record(self.device, self.quiz_id, lambda record: record["log"].pop())
-        rewrite_events(self.device, without_event_fields)
         record = record_of(self.device, self.quiz_id)
-        self.assertEqual(len(record["log"]), 1)
-        entries = quizlog.entries(record)
-        self.assertEqual([(entry["n"], entry["command"]) for entry in entries], [(1, "record"), (None, "amend")])
-        self.assertEqual(entries[1]["changes"], {"q10": {"basis": "key_error", "verdict": "correct",
-                                                         "feedback": "The key was wrong."}})
-        self.assertIsNone(quizlog.owed(self.device.home, record), "the file is not behind its history")
-        self.assertHealthy()
-        # The next change this engine makes takes the next place in the log itself.
-        self.device.amend(at(55), self.quiz_id, copy.deepcopy(RELABEL))
-        record = record_of(self.device, self.quiz_id)
-        self.assertEqual([(entry["n"], entry["command"]) for entry in record["log"]], [(1, "record"), (2, "relabel")])
-        self.assertEqual(events_of(self.device, "quiz_relabel")[-1]["payload"]["log_n"], 2)
-        self.assertEqual([entry["command"] for entry in quizlog.entries(record)], ["record", "amend", "relabel"],
-                         "in the order they were made")
-        self.assertIsNone(quizlog.owed(self.device.home, record))
-        self.refused("E_ALREADY_AMENDED", at(60), self.quiz_id, AMEND)
+        self.assertEqual(sorted(record["amended"]), ["q10"])
+        self.assertEqual(quizlog.entries(record), record["log"])
+        self.assertEqual([(entry["n"], entry["command"]) for entry in quizlog.entries(record)], [(1, "record")])
+        # The event names entry 2, and the log stops at 1: by the one rule there is, the file
+        # is behind its history, whatever the views hold, and `doctor` says so.
+        waiting = quizlog.owed(self.device.home, record)
+        self.assertEqual((waiting["key"], waiting["ids"], waiting["changes"]), ("amended", ["q10"], AMEND))
+        self.assertEqual(self.doctor()["home"]["quiz_files_behind"]["count"], 1)
+        # Any other change waits for it, as for every change whose file is behind.
+        before = folder(self.device.home)
+        self.refused("E_BAD_AMEND", at(55), self.quiz_id, RELABEL)
+        self.assertEqual(folder(self.device.home), before)
 
-    def test_a_record_whose_log_is_gone_is_treated_as_one_that_never_had_it(self):
+    def test_a_record_whose_log_is_gone_is_not_given_one_and_takes_no_change(self):
         self.device.amend(at(50), self.quiz_id, copy.deepcopy(AMEND))
-        rewrite_record(self.device, self.quiz_id, lambda record: record.pop("log"))
+        without_its_log(self.device, self.quiz_id)
         record = record_of(self.device, self.quiz_id)
-        self.assertIsNone(quizlog.owed(self.device.home, record),
-                          "an event that names an entry is compared by its questions when there is no log")
-        self.device.amend(at(55), self.quiz_id, copy.deepcopy(RELABEL))
-        record = record_of(self.device, self.quiz_id)
-        self.assertNotIn("log", record, "and it is not given one")
-        self.assertEqual(without_event_fields(events_of(self.device, "quiz_relabel")[-1]), [])
-        self.assertEqual([entry["command"] for entry in quizlog.entries(record)], ["record", "amend", "relabel"])
+        self.assertIsNone(quizlog.owed(self.device.home, record))
+        before = folder(self.device.home)
+        error = self.refused("E_AMEND_TOO_LATE", at(55), self.quiz_id, RELABEL)
+        self.assertIn(NO_LOG, error.message)
+        self.assertEqual(folder(self.device.home), before)
+        self.assertNotIn("log", record_of(self.device, self.quiz_id), "and it is not given one")
+        self.assertEqual(events_of(self.device, "quiz_relabel"), [])
         self.assertHealthy()
 
 
@@ -748,14 +596,19 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertEqual(record_of(self.mine, quiz_id)["log"][0]["judgments"]["q6"],
                          {"override": "correct", "basis": "equivalent_answer"})
 
-    def test_without_the_log_the_same_override_is_replayed_as_a_wrong_key(self):
+    def test_without_the_log_the_quiz_is_not_replayed_under_a_basis_nobody_gave(self):
+        # C165: the override was once replayed as a wrong key, the only basis that could be
+        # worked out. The basis is in the log alone, so without it the quiz is named.
         judgments = {"judgments": {"q8": {"score": 1.0}, "q6": {"override": "correct", "basis": "equivalent_answer"}}}
         quiz_id = self.sat(judgments, wrong=("q6",))
-        as_the_earlier_engine_wrote(self.mine, quiz_id)
-        self.carried()
-        replayed = record_of(self.mine, quiz_id)
-        self.assertEqual(replayed["log"][0]["judgments"]["q6"], {"override": "correct", "basis": "key_error"})
-        self.assertEqual(replayed["score"]["correct"], 10, "the result is the same either way")
+        without_its_log(self.mine, quiz_id)
+        reply = self.replay(self.set_aside())
+        self.assertPlain(reply)
+        # Its record and report are kept as files; the quiz itself is not sat again.
+        self.assertEqual((self.kinds(reply["carried"]), self.kinds(reply["not_carried"])), (["files"], ["quiz"]))
+        self.assertIn("its grading could not be repeated exactly", reply["not_carried"][0]["text"])
+        self.assertEqual([event["type"] for event in self.replayed()], [], "nothing of it was recorded here")
+        self.assertNotIn("log", record_of(self.mine, quiz_id), "and the kept record is not given a log")
 
     def test_a_corrected_question_keeps_its_first_note_and_feedback(self):
         judgments = copy.deepcopy(JUDGMENTS)
@@ -772,31 +625,35 @@ class AReplaySendsWhatWasSent(ReplayCase):
                           "overridden": False})
         self.assertEqual(replayed["results"][9]["feedback"], "The key was wrong.")
 
-    def test_a_sitting_whose_log_is_gone_is_replayed_by_the_earlier_rules(self):
+    def test_a_sitting_whose_log_is_gone_is_named_and_not_replayed(self):
+        # C165: once replayed by the rules that worked the three commands out of the record.
         quiz_id = self.sat()
         self.mine.amend(at(50), quiz_id, copy.deepcopy(AMEND))
         self.mine.amend(at(55), quiz_id, copy.deepcopy(RELABEL))
-        as_the_earlier_engine_wrote(self.mine, quiz_id)
-        record = record_of(self.mine, quiz_id)
-        reply = self.carried()
-        self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz", "quiz"])
-        replayed = record_of(self.mine, quiz_id)
-        self.assertEqual([entry["command"] for entry in replayed.pop("log")], ["record", "amend", "relabel"])
-        self.assertEqual(replayed, record)
+        without_its_log(self.mine, quiz_id, events_too=True)
+        reply = self.replay(self.set_aside())
+        self.assertPlain(reply)
+        self.assertEqual(self.kinds(reply["carried"]), ["files"], reply["say"])
+        self.assertEqual(self.kinds(reply["not_carried"]), ["quiz"], "named once, its two changes with it")
+        self.assertIn("its grading could not be repeated exactly", reply["not_carried"][0]["text"])
+        self.assertEqual([event["type"] for event in self.replayed()], [])
         self.assertHealthy()
 
-    def test_a_correction_the_log_misses_is_still_replayed(self):
+    def test_a_correction_whose_event_lost_its_changes_is_named_and_not_worked_out(self):
+        # C165: the event's own copy of what was sent is the only thing a replay sends. With
+        # the copy gone the correction was once put together from the record; now the quiz
+        # is carried as first graded and the correction is named as not carried.
         quiz_id = self.sat()
         self.mine.amend(at(50), quiz_id, copy.deepcopy(AMEND))
-        rewrite_record(self.mine, quiz_id, lambda record: record["log"].pop())
         rewrite_events(self.mine, without_event_fields)
-        reply = self.carried()
-        self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz"])
+        reply = self.replay(self.set_aside())
+        self.assertPlain(reply)
+        self.assertEqual((self.kinds(reply["carried"]), self.kinds(reply["not_carried"])), (["quiz"], ["quiz"]))
+        self.assertIn("the corrected answers were not found in its saved copy", reply["not_carried"][0]["text"])
         replayed = record_of(self.mine, quiz_id)
-        self.assertEqual(replayed["amended"]["q10"]["basis"], "key_error")
-        self.assertEqual(replayed["score"]["correct"], 8)
-        self.assertEqual(replayed["log"][1]["changes"], {"q10": {"basis": "key_error", "verdict": "correct",
-                                                                 "feedback": "The key was wrong."}})
+        self.assertNotIn("q10", replayed.get("amended") or {})
+        self.assertEqual(replayed["score"]["correct"], 7)
+        self.assertEqual([entry["command"] for entry in replayed["log"]], ["record"])
         self.assertHealthy()
 
 
@@ -1101,15 +958,18 @@ class AnInterruptedChange(OneDevice):
         self.assertEqual(sorted(record_of(self.device, quiz_id)["amended"]), ["q10"])
         self.assertHealthy()
 
-    def test_the_same_holds_for_a_record_without_a_log(self):
+    def test_a_record_without_a_log_is_refused_before_anything_is_saved(self):
+        # C165: such a record was once corrected, and an interrupted correction of it
+        # finished, by comparing the questions its event named. It is refused now, and the
+        # refusal comes before the save: no event is left for a file that is never written.
         quiz_id = self.sat(when=at(14 * 60 + 10))
-        as_the_earlier_engine_wrote(self.device, quiz_id)
-        self.device.set(at(14 * 60 + 15), "utc_offset_minutes", -600)
-        self.interrupted(at(14 * 60 + 20), quiz_id, AMEND)
-        reply = self.device.amend(at(14 * 60 + 30), quiz_id, copy.deepcopy(AMEND))
-        self.assertEqual(reply["saved_earlier"], iso(at(14 * 60 + 20)))
-        self.assertEqual(len(self.amendments()), 1)
+        without_its_log(self.device, quiz_id)
+        with unwritable(quiz_id + ".json"):
+            error = self.refused("E_AMEND_TOO_LATE", at(14 * 60 + 20), quiz_id, AMEND)
+        self.assertIn(NO_LOG, error.message)
+        self.assertEqual(self.amendments(), [])
         self.assertNotIn("log", record_of(self.device, quiz_id))
+        self.assertNotIn("quiz_files_behind", self.doctor()["home"])
 
     def test_sent_again_with_another_score_it_is_another_correction_and_is_refused(self):
         judgments = {"judgments": {"q8": {"score": 0.2}}}
@@ -1373,34 +1233,35 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         self.assertHealthy()
 
 
-# --- an interrupted change that an engine without the log finished ---------------------------------
+# --- an interrupted change that was finished, and the next one ----------------------------------------
 
-def finished_by_an_engine_without_the_log(case, device, when, quiz_id, changes):
-    """An interrupted change as an engine that does not know the log leaves it once it has
-    finished it: the event names log entry 2, the record's views hold the change, and the
-    log, saved whole as it was loaded, still has one entry. Made by letting this engine
-    finish the change and taking the entry it added off the log again."""
+def interrupted_and_finished(case, device, when, quiz_id, changes):
+    """A change whose event was saved while the record file could not be written, finished a
+    minute later by the same command: the event names log entry 2, and the log has it."""
     interrupt(case, device, when, quiz_id, changes)
+    case.assertEqual(len(record_of(device, quiz_id)["log"]), 1)
     device.amend(when + timedelta(minutes=1), quiz_id, copy.deepcopy(changes))
-    rewrite_record(device, quiz_id, lambda record: record["log"].pop())
     record = record_of(device, quiz_id)
-    case.assertEqual(len(record["log"]), 1)
+    case.assertEqual(len(record["log"]), 2)
     event = events_of(device, *CHANGE_TYPES)[-1]
     case.assertEqual((event["payload"]["log_n"], event["payload"]["changes"]), (2, changes))
 
 
-class AnInterruptedChangeAnotherEngineFinished(OneDevice):
-    """This engine saves a change and cannot write the quiz's record file; an engine without
-    the log is sent the same command and finishes it. This engine must not go on counting
-    the file as behind: the same command sent again would be refused (the question is
-    already changed), so nothing could ever get the quiz out of that state."""
+class AnInterruptedChangeThatWasFinished(OneDevice):
+    """This engine saves a change and cannot write the quiz's record file; the same command,
+    sent again, finishes it. The file is then not behind, and the quiz takes its next change.
+
+    C165: these tests were written for a change that an engine without the log finished
+    (the views held it and the log never got the entry), which the view was then taken as
+    the sign of. No such engine opens this folder now, so that second rule is gone: a file
+    shows a change when its log reaches the entry the event names, and only then."""
 
     def setUp(self):
         OneDevice.setUp(self)
         self.quiz_id = sit(self.device, at(40), STANDARD, standard_quiz("FIN"), WRONG, JUDGMENTS)
 
-    def test_a_correction_it_finished_is_not_waiting_and_the_next_change_is_accepted(self):
-        finished_by_an_engine_without_the_log(self, self.device, at(50), self.quiz_id, AMEND)
+    def test_a_correction_that_was_finished_is_not_waiting_and_the_next_change_is_accepted(self):
+        interrupted_and_finished(self, self.device, at(50), self.quiz_id, AMEND)
         record = record_of(self.device, self.quiz_id)
         self.assertEqual(sorted(record["amended"]), ["q10"])
         self.assertIsNone(quizlog.owed(self.device.home, record))
@@ -1414,14 +1275,14 @@ class AnInterruptedChangeAnotherEngineFinished(OneDevice):
         self.assertEqual(sorted(record["amended"]), ["q10", "q3"])
         self.assertEqual(record["score"]["correct"], 9)
         self.assertEqual([entry["command"] for entry in quizlog.entries(record)], ["record", "amend", "amend"])
-        self.assertEqual([event["payload"]["log_n"] for event in events_of(self.device, "quiz_amend")], [2, 2])
+        self.assertEqual([event["payload"]["log_n"] for event in events_of(self.device, "quiz_amend")], [2, 3])
         self.assertIsNone(quizlog.owed(self.device.home, record))
         # The finished correction sent once more is refused as what it is: already made.
         self.refused("E_ALREADY_AMENDED", at(65), self.quiz_id, AMEND)
         self.assertHealthy()
 
-    def test_a_relabel_it_finished_is_not_waiting_either(self):
-        finished_by_an_engine_without_the_log(self, self.device, at(50), self.quiz_id, RELABEL)
+    def test_a_relabel_that_was_finished_is_not_waiting_either(self):
+        interrupted_and_finished(self, self.device, at(50), self.quiz_id, RELABEL)
         record = record_of(self.device, self.quiz_id)
         self.assertEqual(sorted(record["relabeled"]), ["q7"])
         self.assertIsNone(quizlog.owed(self.device.home, record))
@@ -1432,15 +1293,15 @@ class AnInterruptedChangeAnotherEngineFinished(OneDevice):
         self.assertEqual([entry["command"] for entry in quizlog.entries(record)], ["record", "relabel", "amend"])
         self.assertHealthy()
 
-    def test_a_change_interrupted_after_that_still_waits_for_its_own_file(self):
-        # Two events now name entry 2 of a log that has one entry. The first is shown by the
-        # record's view; the second is the one that waits.
-        finished_by_an_engine_without_the_log(self, self.device, at(50), self.quiz_id, AMEND)
+    def test_a_change_interrupted_after_that_waits_for_its_own_file(self):
+        # The first event names entry 2, which the log has; the second names entry 3, which
+        # it does not have yet, and is the one that waits.
+        interrupted_and_finished(self, self.device, at(50), self.quiz_id, AMEND)
         later = {"q3": dict(KEY_ERROR)}
         self.interrupted(at(60), self.quiz_id, later)
         waiting = quizlog.owed(self.device.home, record_of(self.device, self.quiz_id))
         self.assertEqual((waiting["key"], waiting["ids"], waiting["changes"]), ("amended", ["q3"], later))
-        self.assertEqual(waiting["event"]["payload"]["log_n"], 2)
+        self.assertEqual(waiting["event"]["payload"]["log_n"], 3)
         self.refused("E_BAD_AMEND", at(62), self.quiz_id, RELABEL)
         reply = self.device.amend(at(65), self.quiz_id, copy.deepcopy(later))
         self.assertEqual(reply["saved_earlier"], iso(at(60)))
@@ -1448,18 +1309,18 @@ class AnInterruptedChangeAnotherEngineFinished(OneDevice):
         self.assertHealthy()
 
     def test_a_change_nobody_finished_still_waits(self):
-        # The control: the same event and the same log, but the view does not hold the question.
+        # The control: the same event, and a log that does not reach its entry.
         self.interrupted(at(50), self.quiz_id, AMEND)
         waiting = quizlog.owed(self.device.home, record_of(self.device, self.quiz_id))
         self.assertEqual(waiting["ids"], ["q10"])
         self.assertFalse(self.doctor()["healthy"])
 
 
-class ASittingAnotherEngineHadAHandIn(ReplayCase):
+class ASittingWithAnInterruptedChangeThatWasFinished(ReplayCase):
 
     def test_it_is_replayed_whole(self):
         quiz_id = sit(self.mine, at(40), STANDARD, standard_quiz("FIN"), WRONG, JUDGMENTS)
-        finished_by_an_engine_without_the_log(self, self.mine, at(50), quiz_id, AMEND)
+        interrupted_and_finished(self, self.mine, at(50), quiz_id, AMEND)
         self.mine.amend(at(60), quiz_id, {"q3": dict(KEY_ERROR)})
         reply = self.replay(self.set_aside())
         self.assertEqual(reply["not_carried"], [], reply["say"])
@@ -1479,13 +1340,12 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
     it holds is in the record, and the learner must not be told that the correction could
     not be added."""
 
-    def shared_quiz(self, earlier_engine=False):
-        """Give both devices one quiz; with `earlier_engine`, as an engine without the log
-        recorded it."""
+    def shared_quiz(self, log=True):
+        """Give both devices one quiz; without `log`, with its log taken off the record."""
         self.quiz_id = sit(self.other, at(31), STANDARD, standard_quiz("AGAIN"), ("q1", "q2"),
                            {"judgments": {"q8": {"score": 1.0}}})
-        if earlier_engine:
-            as_the_earlier_engine_wrote(self.other, self.quiz_id)
+        if not log:
+            without_its_log(self.other, self.quiz_id)
         shutil.rmtree(self.mine.home)
         self.mine = self.other.copy_to(self.mine.home)
 
@@ -1524,15 +1384,21 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
         os.remove(os.path.join(aside, replay.REPLAY_FILE))
         self.assertNothingSaidTwice(self.replay(aside))
 
-    def test_the_same_holds_for_a_quiz_an_engine_without_the_log_recorded(self):
-        self.shared_quiz(earlier_engine=True)
-        self.both_correct()
-        self.assertNotIn("changes", self.amendments()[-1]["payload"])
-        aside = self.set_aside()
-        first = self.replay(aside)
-        self.assertIn("(except q9, which your other device had already corrected in another way", first["say"])
-        os.remove(os.path.join(aside, replay.REPLAY_FILE))
-        self.assertNothingSaidTwice(self.replay(aside))
+    def test_a_shared_quiz_without_its_log_takes_a_correction_on_neither_device(self):
+        # C165: a quiz an engine without the log had recorded was once corrected on both
+        # devices and the correction carried in part. Now neither device corrects it, so
+        # there is no correction to carry, in part or whole.
+        self.shared_quiz(log=False)
+        for device, when, changes in ((self.other, at(40), {"q9": {"basis": "not_transfer"}}),
+                                      (self.mine, at(42), {"q9": dict(REPEAT), "q2": dict(KEY_ERROR)})):
+            with self.assertRaises(EttaError) as caught:
+                device.amend(when, self.quiz_id, changes)
+            self.assertEqual(caught.exception.code, "E_AMEND_TOO_LATE", caught.exception.message)
+        self.assertEqual(self.amendments(), [])
+        self.mine.note(at(45), "a note, so that the sitting holds something")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["not_carried"], [], reply["say"])
+        self.assertNotIn("log", record_of(self.mine, self.quiz_id))
 
     def test_a_relabel_added_in_part_is_named_once_as_well(self):
         self.shared_quiz()

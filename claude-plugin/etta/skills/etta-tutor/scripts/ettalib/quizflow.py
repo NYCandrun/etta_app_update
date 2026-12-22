@@ -119,22 +119,21 @@ file is JSON with sorted keys. Its fields, with who sets each:
                           again at every write.
   "amended"               {question id: {"basis", "at", "was": {"verdict", "score"}}},
                           one entry for each corrected question (_amend_results).
-  "relabeled"             {question id: {"at", "was": {"pattern", "note"}, "reason",
-                          "in_record": True}} (_relabel; _catch_up_relabels adds
-                          "in_record" to an entry an earlier engine wrote).
+  "relabeled"             {question id: {"at", "was": {"pattern", "note"}, "reason"}}
+                          (_relabel).
   "log"                   what the tutor sent, in order: the judgments of `record`, then
                           the changes of each correction and relabel. Written and read by
-                          quizlog alone (its docstring gives the shape). A record an
-                          earlier engine wrote has none, and is never given one.
+                          quizlog alone (its docstring gives the shape). Every record
+                          has one; `amend` refuses a record whose log is gone.
 
 Who reads it:
 
   this module     _refuse_stale ("hash", "questions", "concept", "concepts", "title",
                   "kind", "date"); `review`; `amend` and _relabel (all of it);
                   _in_record, _log_dropped and _new_quiz_id (only that a record exists).
-  quizlog.py      "log"; and, for a record without one or a change the log misses,
-                  "results", "amended", "relabeled", "questions", "answers",
-                  "recorded_at" and "felt".
+  quizlog.py      "log"; and, to check that the judgments of the first grading still
+                  give its results and to compare two changes, "questions", "answers"
+                  and "results".
   store.py        quiz_ids_on: "date".
   brief.py        "title", "concept", "kind", "date", "questions", "results", "score",
                   "passed".
@@ -171,19 +170,17 @@ quiz_relabel carries the payload _relabel builds: "quiz_id", "kind", "concept" a
 "relabeled": [{"id", "was": the old pattern, "now": the new one, "reason"}], for the
 questions of this relabel only.
 
-Both events of a change also carry, for a quiz whose record has a log, the two fields
-quizlog.event_fields gives: "log_n", the number of the log entry the event committed,
-and "changes", that entry's changes as the tutor sent them.
+Both events of a change also carry the two fields quizlog.event_fields gives: "log_n",
+the number of the log entry the event committed, and "changes", that entry's changes as
+the tutor sent them.
 
 Who reads the two events of a change:
 
   quizlog.py      logged_changes and owed find a change the history holds and the
-                  record file does not show (the event's "type", "compact", "seq" and
-                  "at"; the payload's "quiz_id", "log_n" and "changes", and for an
-                  earlier engine's event the keys of "amended" and the ids in
-                  "relabeled"). same_command and same_amendment compare the command
-                  sent again with the event; event_ref and changes_of read an
-                  event's change for the replay.
+                  record file does not show (the event's "type", "seq" and "at"; the
+                  payload's "quiz_id", "log_n" and "changes"). same_command and
+                  same_amendment compare the command sent again with the event;
+                  event_ref and changes_of read an event's change for the replay.
   this module     _same_relabel compares a relabel sent again with its event;
                   _owed_first quotes the event in its refusal; _as_saved reads the
                   event's patch when the state before it cannot be rebuilt.
@@ -191,8 +188,6 @@ Who reads the two events of a change:
                   an owed quiz_amend.
   replay.py       a quiz_amend or a quiz_relabel becomes `quiz amend` on the same quiz
                   in the newer record, with the changes quizlog reads from the event.
-                  The "questions" of a quiz_record or testout_failed go to quizlog for
-                  the patterns as first recorded (_recorded_patterns).
   syncjoin.py,    name or count events by their type, and read "quiz_id" and "concept"
   synccmds.py,    from the payload of any quiz event.
   replayaside.py
@@ -2800,8 +2795,8 @@ def _key_was_wrong(quiz, qid):
     """Whether the tutor credited this question's answer with the basis "key_error": by a
     correction ("amended"), or by an override at first grading, whose basis only the
     record's log keeps (quizlog.override_basis). The tutor gives that basis for a wrong key
-    and for an ambiguous question alike. An override in a record without a log does not
-    count: its basis was never stored."""
+    and for an ambiguous question alike. An override in a record whose log is gone does
+    not count: the log alone holds its basis."""
     change = (quiz.get("amended") or {}).get(qid)
     if change and change["basis"] == "key_error":
         return True
@@ -2864,6 +2859,8 @@ def amend(home, state, cur, quiz_id, changes, now):
                         "quiz new CONCEPT --kind testout. If placement credited a concept they do not "
                         "know, teach that concept and quiz it (lesson start CONCEPT, then quiz new CONCEPT "
                         "--kind standard): that quiz's result replaces the placement. Nothing was changed.")
+    if not quizlog.has_log(quiz):
+        raise _no_log(quiz_id)
     named = _by_question(changes, quiz["questions"], "changes")
     _refuse_unsaveable(named)
     relabels = [qid for qid, change in named.items()
@@ -2878,10 +2875,9 @@ def amend(home, state, cur, quiz_id, changes, now):
     if owed is not None:
         if not quizlog.same_command(quiz, owed, "relabeled" if relabels else "amended", named):
             raise _owed_first(quiz, owed)
-        if owed["changes"]:
-            # The words that went with the change then (a feedback, a note, a reason) are
-            # the ones the history holds, so they are the ones the files are given.
-            named = copy.deepcopy(owed["changes"])
+        # The words that went with the change then (a feedback, a note, a reason) are
+        # the ones the history holds, so they are the ones the files are given.
+        named = copy.deepcopy(owed["changes"])
     if relabels:
         return _relabel(home, state, cur, quiz, named, now, owed)
     if owed is not None:
@@ -2897,7 +2893,6 @@ def amend(home, state, cur, quiz_id, changes, now):
         else:
             state = earlier
     cids, untouched = _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=owed is not None)
-    _catch_up_relabels(quiz)
     was_a_pass = quiz["kind"] == "testout" and bool(quiz.get("passed"))
     amended = _amend_results(quiz, named, now)
     _refuse_empty(quiz, "E_BAD_AMEND")
@@ -2916,6 +2911,19 @@ def amend(home, state, cur, quiz_id, changes, now):
     out = _grade_and_save(home, state, cur, quiz, was, "quiz_amend", now, cids, owed)
     out["amended"] = amended
     return out
+
+
+def _no_log(quiz_id):
+    """The refusal of a correction or a relabel of a quiz whose record does not hold its
+    log (quizlog.has_log): what the tutor sent when the quiz was recorded. Every record
+    this engine writes holds it, so the file was changed by hand or damaged. The change is
+    not worked out another way (returned, for the caller to raise)."""
+    return EttaError("E_AMEND_TOO_LATE",
+                     "The record of %s does not hold the log of what was sent when it was recorded "
+                     "(its file was changed or damaged), so the quiz cannot be corrected or "
+                     "relabeled." % quiz_id,
+                     "Explain the correction to the learner instead; the next quiz on the concept "
+                     "records where they stand. Nothing was changed.")
 
 
 def _refuse_unrecorded(home, state, quiz_id):
@@ -3282,9 +3290,8 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
         if relabel_blocked(quiz, qid, pattern) == RELABEL_SAME:
             raise _bad_amend("%s is already labeled %s." % (qid, pattern))
         note = " ".join(str(change.get("note") or "").split()) or None
-        # "in_record": the record's own copy of the mistakes is moved too (_move_in_record).
         log[qid] = {"at": clock.iso(now), "was": {"pattern": result["pattern"], "note": result["note"]},
-                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS), "in_record": True}
+                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS)}
         old = dict(result)
         result.update({"pattern": pattern, "note": _clip(note, MISTAKE_NOTE_MAX_CHARS)})
         q = by_id[qid]
@@ -3344,40 +3351,7 @@ def _same_relabel(payload, owed):
     return labels(payload) == labels(owed["event"]["payload"])
 
 
-def _catch_up_relabels(quiz):
-    """Before a correction: move, in the record's own copy of the mistakes, each relabel that
-    an earlier engine logged without moving it there (its log entry has no "in_record").
-
-    That engine moved the mistake on the concept's row only. A correction takes the quiz's
-    mistakes off the row by the record's copy (_without_the_quiz), so with the copy still
-    under the first label the new label stayed on the row and was counted a second time. A
-    correction saved since the relabel (one with a later time; on a sheet, one of the same
-    concept) wrote the copy again from the row, new label included: nothing is moved then.
-    Nor for an answer since counted as right, whose mistake is no longer kept. Marked either
-    way, so that it is looked at once."""
-    by_id = {q["id"]: q for q in quiz["questions"]}
-    results = {result["id"]: result for result in quiz["results"]}
-    amended = quiz.get("amended") if isinstance(quiz.get("amended"), dict) else {}
-    log = quiz.get("relabeled") if isinstance(quiz.get("relabeled"), dict) else {}
-    for qid, entry in log.items():
-        if not isinstance(entry, dict) or entry.get("in_record") or qid not in results or qid not in by_id:
-            continue
-        entry["in_record"] = True
-        q, result = by_id[qid], results[qid]
-        cid = q.get("concept_id") or quiz.get("concept")
-        if result["verdict"] == "correct":
-            continue
-        since = [other for other, change in amended.items() if isinstance(change, dict)
-                 and str(change.get("at") or "") >= str(entry.get("at") or "")
-                 and (quiz["kind"] not in SHEET_KINDS or (by_id.get(other) or {}).get("concept_id") == cid)]
-        if since:
-            continue
-        first = entry.get("was") if isinstance(entry.get("was"), dict) else {}
-        old = dict(result, pattern=first.get("pattern"), note=first.get("note"))
-        _move_in_record(quiz, cid, _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, result)])[0])
-
-
-def _move_in_record(quiz, cid, old, new, others=None):
+def _move_in_record(quiz, cid, old, new, others):
     """A relabel moves the mistake in the quiz record's own copy of the concept's mistakes as
     the quiz left them, as it does on the row: a later amendment takes the quiz's mistakes
     off the row by that copy (_without_the_quiz), so the copy has to name them as the row does."""
@@ -3392,15 +3366,14 @@ def _move_in_record(quiz, cid, old, new, others=None):
         tagged["after"] = _move_mistake(tagged["after"], old, new, others)
 
 
-def _move_mistake(kept, old, new, others=None):
+def _move_mistake(kept, old, new, others):
     """A row's kept mistakes with one sighting moved from `old`'s pattern to `new`'s: the old
     entry loses one count (and goes at zero), and `new` is merged in. Unchanged when the
     old one is no longer kept.
 
     `others`: the mistakes that may stand as the old entry's example when its example is
     `old` itself, the question that no longer has the label. The first of them is shown;
-    with none, the entry keeps its pattern, date and count and shows no example. None (a
-    relabel an earlier engine made: _catch_up_relabels) leaves the example as it is."""
+    with none, the entry keeps its pattern, date and count and shows no example."""
     kept = [dict(mistake) for mistake in kept]
     for index, mistake in enumerate(kept):
         if _mistake_key(mistake) == _mistake_key(old):
@@ -3408,7 +3381,7 @@ def _move_mistake(kept, old, new, others=None):
             if left < 1:
                 del kept[index]
             else:
-                if others is not None and _same_example(mistake, old):
+                if _same_example(mistake, old):
                     mistake = others[0] if others else _without_example(mistake)
                 kept[index] = _seen_times(mistake, left)
             return store.merge_mistakes([new], kept)

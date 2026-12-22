@@ -138,10 +138,10 @@ quizflow writes has to be checked against this list.
 
 One part of the reading is not done here. What the tutor sent for a quiz (the judgments of
 its first grading, the changes of each correction and relabel) is kept and read by
-quizlog.py, for records with a log and for those an earlier engine wrote without one. This
-module hands quizlog the quiz record and the event's payload whole, and names no field of
-the record's "results", "amended", "relabeled" or "log", nor of an event's "amended",
-"relabeled", "log_n" or "changes".
+quizlog.py, from the record's log and the event's copy of its changes. This module hands
+quizlog the quiz record and the event's payload whole, and names no field of the record's
+"results", "amended", "relabeled" or "log", nor of an event's "amended", "relabeled",
+"log_n" or "changes".
 
 From a history event (set aside in events.jsonl, or in this folder's history):
   "seq"                a whole number; a line without one is not an event (_lines).
@@ -170,9 +170,6 @@ From a history event (set aside in events.jsonl, or in this folder's history):
     "quiz_id"          on every quiz event. A step is planned for a quiz only when its id
                        has the form of _QUIZ_ID.
     "kind", "concept"  on quiz events. "kind": "placement" marks a placement check.
-    "questions"        on quiz_record and testout_failed: the error patterns as first
-                       recorded, read by quizlog.patterns_in for a record without a log
-                       (_recorded_patterns).
     "n_correct", "total"
                        on quiz_record and testout_failed: the score, read only to word the
                        item of a step that landed in an interrupted call.
@@ -200,8 +197,8 @@ From a quiz record (quizzes/YYYY-MM/<quiz id>.json, in the copy set aside):
   "hash"               the fingerprint of the questions.
   "felt"               how the quiz felt to the learner, passed to quiz record again.
 The whole record also goes to quizlog: first_judgments for the judgments of its first
-grading, changes_of for the changes of a correction or relabel from an earlier engine, and
-(this folder's record of the quiz) held_changes for what is already changed here.
+grading, and (this folder's record of the quiz) held_changes for what is already changed
+here.
 
 From the quiz in progress (pending-quiz.json in the copy set aside): "quiz_id", "sealed"
 (the questions, opened with store.unseal), "answers" (None until submitted),
@@ -224,8 +221,7 @@ Taken for granted about the writer. These hold only as long as quizflow keeps to
   - The judgments quizlog gives for a recorded quiz give its first results again under
     the checker as it is now. This one is not trusted: quizlog.first_judgments checks it
     for every question before the quiz is started, and a record that fails is not carried.
-    What quizlog takes for granted about a record without a log is written in its own
-    docstring.
+    Nor is a record whose log is gone: its judgments are not worked out another way.
   - quiz amend takes a correction or a relabel in the form the tutor sent it, and refuses
     a question already corrected, or a mistake already relabeled (E_ALREADY_AMENDED).
   - quiz amend refuses a whole relabel when one question it names has no mistake to
@@ -1058,7 +1054,7 @@ class _Replay(object):
             record = store.load_quiz_record(self.files_dir, quiz_id)
         except EttaError:
             record = {}
-        changes = quizlog.changes_of(step.get("change"), record)
+        changes = quizlog.changes_of(step.get("change"))
         here = self._record_here(target)
         held = quizlog.held_changes(here, changes)
         differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
@@ -1238,7 +1234,7 @@ class _Replay(object):
         try:
             source = self._source(step["quiz"])
             if source["record"] is not None:
-                self._judgments(step["quiz"], source)   # checked before anything is started
+                self._judgments(source)   # checked before anything is started
             mine = self._quiz_open(step, state, stamp, source)
             saved = self._saved_to_put(step, source, mine)
             if saved:
@@ -1332,7 +1328,7 @@ class _Replay(object):
         try:
             source = self._source(step["quiz"])
             if source["record"] is not None:
-                self._judgments(step["quiz"], source)
+                self._judgments(source)
             mine = self._quiz_open(step, state, stamp, source)
             if source["answers"] is not None and mine.get("answers") != source["answers"]:
                 self._note_replaced(step, mine, source["answers"])
@@ -1351,7 +1347,7 @@ class _Replay(object):
             return SKIPPED, None
         try:
             source = self._source(step["quiz"])
-            judgments = self._judgments(step["quiz"], source)
+            judgments = self._judgments(source)
             mine = self._quiz_open(step, state, stamp, source)
             if mine.get("answers") != source["answers"]:
                 self._note_replaced(step, mine, source["answers"])
@@ -1425,7 +1421,7 @@ class _Replay(object):
             record = store.load_quiz_record(self.files_dir, quiz_id)
         except EttaError:
             raise _NotCarried("its saved copy was not found among the work set aside")
-        changes = quizlog.changes_of(step.get("change"), record)
+        changes = quizlog.changes_of(step.get("change"))
         if not changes:
             raise _NotCarried(words["lost"])
         here = self._record_here(target)
@@ -1497,26 +1493,17 @@ class _Replay(object):
         except EttaError:
             return {}
 
-    def _judgments(self, quiz_id, source):
+    def _judgments(self, source):
         """The tutor's judgments of a recorded quiz as quizlog gives them: the ones the tutor
-        sent, or for a record from an earlier engine the ones worked out from it; either way
-        checked to give the first result again for every question. Raises _NotCarried when
-        they cannot."""
+        sent, checked to give the first result again for every question. Raises _NotCarried
+        when they do not, and when the record does not hold them (its log is gone)."""
         record = source["record"]
         if record is None:
             raise _NotCarried("it was never marked")
-        found = quizlog.first_judgments(record, self._recorded_patterns(quiz_id))
+        found = quizlog.first_judgments(record)
         if found is None:
             raise _NotCarried("its grading could not be repeated exactly")
         return found
-
-    def _recorded_patterns(self, quiz_id):
-        """{question id: pattern} as the quiz_record event set aside logged them (before any amend)."""
-        for event in replayaside.aside_events(self.aside_dir):
-            payload = _payload(event)
-            if event.get("type") in RECORD_TYPES and payload.get("quiz_id") == quiz_id:
-                return quizlog.patterns_in(payload)
-        return {}
 
     # --- lessons, notes, settings, projects --------------------------------------------------------
 
