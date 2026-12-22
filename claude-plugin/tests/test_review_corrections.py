@@ -413,6 +413,25 @@ class WhatTheLogHolds(OneDevice):
         self.assertIsNone(quizlog.owed(self.device.home, record))
         self.assertHealthy()
 
+    def test_a_replay_keeps_of_a_change_only_what_was_sent(self):
+        # C165: the reference a replay keeps of a change also held the command and the time
+        # the event was saved at. Both served the rules that found an earlier engine's
+        # change in the record by its time; nothing reads them now, so they are not kept.
+        quiz_id = self.sat()
+        self.device.amend(at(50), quiz_id, copy.deepcopy(AMEND))
+        self.device.amend(at(55), quiz_id, copy.deepcopy(RELABEL))
+        for kind, sent in (("quiz_amend", AMEND), ("quiz_relabel", RELABEL)):
+            payload = events_of(self.device, kind)[-1]["payload"]
+            ref = quizlog.event_ref(payload)
+            self.assertEqual(ref, {"changes": sent}, kind)
+            self.assertEqual(quizlog.changes_of(ref), sent, kind)
+            ref["changes"]["q10"] = "changed"
+            self.assertNotEqual(payload["changes"].get("q10"), "changed", "a copy, not the event's own")
+            bare = {name: value for name, value in payload.items() if name not in EVENT_FIELDS}
+            self.assertEqual(quizlog.event_ref(bare), {}, kind)
+        self.assertEqual(quizlog.changes_of({}), {})
+        self.assertEqual(quizlog.changes_of(None), {})
+
     def test_a_refused_change_adds_no_entry(self):
         quiz_id = self.sat()
         before = folder(self.device.home)
@@ -1399,6 +1418,36 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
         reply = self.replay(self.set_aside())
         self.assertEqual(reply["not_carried"], [], reply["say"])
         self.assertNotIn("log", record_of(self.mine, self.quiz_id))
+
+    def assertNamedAsDamaged(self, changes, what):
+        """This device changes the shared quiz; the newer record's copy of it has lost its log.
+        The replay names the change as not added, and says why in words that are true."""
+        self.shared_quiz()
+        without_its_log(self.other, self.quiz_id)
+        self.mine.amend(at(42), self.quiz_id, copy.deepcopy(changes))
+        before = record_of(self.other, self.quiz_id)
+        reply = self.replay(self.set_aside())
+        self.assertPlain(reply)
+        self.assertEqual((reply["carried"], len(reply["not_carried"])), ([], 1), reply["say"])
+        item = reply["not_carried"][0]
+        self.assertTrue(item["text"].startswith(what), item["text"])
+        self.assertNotIn("quizzed again", reply["say"])
+        self.assertIn("was changed or damaged", item["text"])
+        self.assertEqual(item["code"], "E_AMEND_TOO_LATE")
+        self.assertIn(NO_LOG, item["detail"], "the engine's own message stays for the tutor")
+        self.assertEqual(record_of(self.mine, self.quiz_id), before, "the record's copy is left as it was")
+        self.assertEqual(events_of(self.mine, *CHANGE_TYPES), [])
+
+    def test_a_correction_for_a_quiz_whose_copy_on_the_record_lost_its_log_is_named_for_what_it_is(self):
+        # C165: `quiz amend` refuses a record without its log under the code it gives a quiz
+        # that was quizzed again since. A replay words that code for the learner as "that
+        # topic has been quizzed again since", which is not what happened here: only the
+        # newer record's copy of the quiz was changed by hand. So the replay says that.
+        self.assertNamedAsDamaged({"q2": dict(KEY_ERROR)}, "The correction to the quiz")
+
+    def test_a_relabel_for_such_a_quiz_is_named_for_what_it_is_too(self):
+        relabel = {"q1": {"basis": "relabel", "error_pattern": "sign_slip", "reason": "the work shows it"}}
+        self.assertNamedAsDamaged(relabel, "The new label for a mistake on the quiz")
 
     def test_a_relabel_added_in_part_is_named_once_as_well(self):
         self.shared_quiz()

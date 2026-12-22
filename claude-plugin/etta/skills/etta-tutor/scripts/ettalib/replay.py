@@ -154,9 +154,7 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        setting and project_record. An event of any other type is named to the learner as
                        one this version does not know.
   "at"                 ISO time text: the time of the action, unless the payload holds
-                       "replayed_from", which then is (_original_text). The event's own "at"
-                       is also what a quiz record stamps on the questions a correction or a
-                       relabel changed, so it is given to quizlog with the event's change.
+                       "replayed_from", which then is (_original_text).
   "payload"            an object; anything else is read as an empty one (_payload).
     "replayed_from"    the original time of a replayed action. store.commit adds it inside
                        store.replay_origin and nothing else does. It is the time the action
@@ -355,6 +353,12 @@ CHANGE_WORDS = {
 # id, the time and what to send again; it is written for the tutor and goes in the item's
 # "detail".
 CHANGE_WAITS = "an earlier change to that quiz was not fully saved on this record, and has to be finished first"
+# Why a change to a quiz is not added when this record's copy of the quiz no longer holds its
+# log (quiz amend refuses it, under the code it also gives a quiz that was quizzed again
+# since, so the words of QUIZ_REFUSALS for that code would not be true here). The engine's own
+# message goes in the item's "detail".
+CHANGE_NO_LOG = ("the saved copy of that quiz on this record was changed or damaged, so it can no longer be "
+                 "corrected or relabeled")
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
                 "requests_cleared", "request_met")
@@ -658,9 +662,8 @@ class _Replay(object):
         if kind in QUIZ_TYPES:
             step = self._quiz_step(step, payload, quiz_id, quizzes, recorded, pending_id, last_submit)
             if step["action"] in CHANGE_TYPES:
-                # The change itself, as quizlog reads it from the event, with the event's own
-                # time: the time the quiz record stamps on the questions that command changed.
-                step["change"] = quizlog.event_ref(kind, payload, event.get("at"))
+                # The change itself, as quizlog reads it from the event.
+                step["change"] = quizlog.event_ref(payload)
             return step
         if kind in ("lesson_start", "lesson_done"):
             step.update(action=kind, concept=payload.get("concept"))
@@ -1410,7 +1413,10 @@ class _Replay(object):
         it (an earlier call was stopped between the two) is among the questions left, since
         the file is what is read here. quiz amend, sent the same change again, writes the
         file and saves nothing a second time. Any other change to that quiz is refused until
-        then, and is named with CHANGE_WAITS."""
+        then, and is named with CHANGE_WAITS.
+
+        A change for a quiz whose record here has lost its log is refused by quiz amend and
+        named with CHANGE_NO_LOG."""
         quiz_id = step["quiz"]
         info = self.progress["quizzes"].get(quiz_id) or {}
         if info.get("state") == "not carried":
@@ -1445,6 +1451,8 @@ class _Replay(object):
         except EttaError as exc:
             if exc.code == "E_BAD_AMEND" and here and quizlog.owed(self.home, here) is not None:
                 raise _NotCarried(CHANGE_WAITS, exc.code, detail=exc.message)
+            if exc.code == "E_AMEND_TOO_LATE" and here and not quizlog.has_log(here):
+                raise _NotCarried(CHANGE_NO_LOG, exc.code, detail=exc.message)
             raise
         self._note_files(out)
         return CARRIED, self._change_item(step, record, target, differ, gone)

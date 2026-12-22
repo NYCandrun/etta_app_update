@@ -85,7 +85,6 @@ _RESULT_FIELDS = ("verdict", "score", "pattern", "note", "feedback", "overridden
                   "set_aside", "not_transfer")
 # The event types that commit a change, and where the record keeps each one's questions.
 _VIEW_OF = {"quiz_amend": "amended", "quiz_relabel": "relabeled"}
-_COMMAND_OF = {"quiz_amend": AMEND, "quiz_relabel": RELABEL}
 
 
 # --- writing -----------------------------------------------------------------------------
@@ -243,16 +242,13 @@ def _gives_again(again, first, override_needed):
 
 # --- reading: one change, for the replay -----------------------------------------------------
 
-def event_ref(event_type, payload, saved_at):
+def event_ref(payload):
     """What a replay keeps of a quiz_amend or quiz_relabel event so that it can send the
-    event's change again later without going back to the event (changes_of reads it). Plain
-    JSON values only.
-
-    `saved_at` is the event's own time, the one the record stamps on the questions the
-    command changed (for an event that was itself replayed, not the time it was replayed
-    from). An event that does not carry its changes gives a ref without any."""
+    event's change again later without going back to the event (changes_of reads it): a
+    copy of the changes the event carries, {"changes": ...}. Plain JSON values only. An
+    event that does not carry its changes gives a ref without any."""
     payload = _dict(payload)
-    ref = {"command": _COMMAND_OF[event_type], "saved_at": saved_at}
+    ref = {}
     if isinstance(payload.get("changes"), dict):
         ref["changes"] = copy.deepcopy(payload["changes"])
     return ref
