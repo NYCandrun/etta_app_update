@@ -793,6 +793,19 @@ class Mixed(SheetCase):
         self.assertEqual((status["phase"], status["quiz_id"]), ("planned", None),
                          "a plan is reported, but it is not a quiz in progress")
 
+    def test_the_plan_shows_a_kept_mistake_without_the_names_of_its_quiz_answers(self):
+        # C301: a kept mistake names the quiz answers it counts ("source", "also"). Those are
+        # for a correction to find it by; the plan shows the tutor the mistake as before.
+        weak = self.DUE[0]
+        shown = {"date": day(-3), "q": "An earlier question", "a": "5", "correct": "7",
+                 "pattern": "sign_slip", "transfer": False, "count": 2}
+        kept = dict(shown, source={"quiz": "q-20261218-150000-" + weak, "q": "q1"},
+                    also=[{"quiz": "q-20261218-150000-" + weak, "q": "q2"}])
+        self.set_rows({weak: completed_row(due=day(0), recent=recent_pass(), mistakes=[kept])})
+        planned = [item for item in self.plan("mixed")["concepts"] if item["id"] == weak]
+        self.assertEqual([item["mistakes"] for item in planned], [[shown]])
+        self.assertEqual(self.row(weak)["mistakes"], [kept], "the row itself keeps the names")
+
     def test_too_few_reviews_for_a_sheet(self):
         self.set_rows({cid: {"due": day(5)} for cid in self.DUE[1:]})
         error = self.assertRaisesCode("E_NOT_ENOUGH_DUE", self.plan, "mixed")

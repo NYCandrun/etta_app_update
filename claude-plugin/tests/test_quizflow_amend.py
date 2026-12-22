@@ -551,12 +551,14 @@ class Relabel(AmendCase):
         self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
         self.assertEqual(by_pattern["misreads_the_question"]["q"], "A choose 1")
+        # C301: each kept mistake names the quiz answer it shows ("source"), and a relabel
+        # moves the answer by that name. The record's own copy of the row is no longer moved
+        # with it: the correction below finds the quiz's mistakes on the row by their source.
+        self.assertEqual(by_pattern["misreads_the_question"]["source"], {"quiz": first["quiz_id"], "q": "q1"})
         self.assertEqual(by_pattern[KEY_MISCONCEPTION],
                          {"date": TODAY, "q": "A choose 2", "a": "first choice", "correct": "second choice",
-                          "pattern": KEY_MISCONCEPTION, "note": "what q2 showed", "transfer": False})
-        record = store.load_quiz_record(self.home, first["quiz_id"])
-        self.assertEqual(record["after"]["mistakes"], self.row()["mistakes"],
-                         "the record's own copy names the same example")
+                          "pattern": KEY_MISCONCEPTION, "note": "what q2 showed", "transfer": False,
+                          "source": {"quiz": first["quiz_id"], "q": "q2"}})
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
         # A correction afterward still takes each of the quiz's mistakes off once.
         self.amend(first["quiz_id"], {"q2": KEY_ERROR}, now=later(hours=2))
@@ -565,24 +567,29 @@ class Relabel(AmendCase):
     def test_with_no_other_example_in_the_quiz_the_old_label_shows_none(self):
         # C046: the label was seen in an earlier quiz too, whose example the newer one
         # replaced. Nothing of the relabeled question is left under it.
-        self.sit(wrong=("q1",))
+        first = self.sit(wrong=("q1",))
         second = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
         kept = self.row()["mistakes"][0]
         self.assertEqual((kept["q"], kept["count"]), ("B 102 item 1", 2))
         self.amend(second["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
         self.assertEqual(by_pattern["misreads_the_question"]["q"], "B 102 item 1")
-        self.assertEqual(by_pattern[KEY_MISCONCEPTION], {"date": day(1), "pattern": KEY_MISCONCEPTION})
+        # C301: the entry still names the earlier quiz's answer, the one it counts ("also").
+        self.assertEqual(by_pattern[KEY_MISCONCEPTION],
+                         {"date": day(1), "pattern": KEY_MISCONCEPTION,
+                          "also": [{"quiz": first["quiz_id"], "q": "q1"}]})
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
 
     def test_an_example_from_another_quiz_stays_when_an_older_mistake_is_relabeled(self):
         first = self.sit(wrong=("q1",))
-        self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
+        second = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
         self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
+        # C301: the entry names the quiz answer it shows ("source").
         self.assertEqual(by_pattern[KEY_MISCONCEPTION],
                          {"date": day(1), "q": "B 102 item 1", "a": "first choice", "correct": "second choice",
-                          "pattern": KEY_MISCONCEPTION, "transfer": False})
+                          "pattern": KEY_MISCONCEPTION, "transfer": False,
+                          "source": {"quiz": second["quiz_id"], "q": "q1"}})
 
     def test_a_relabel_is_refused_on_a_right_answer(self):
         first = self.sit(wrong=("q1",))

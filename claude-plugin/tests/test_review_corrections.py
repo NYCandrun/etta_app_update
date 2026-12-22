@@ -162,6 +162,35 @@ def folder(home):
     return out
 
 
+def apart_from_the_sources(files):
+    """{path: content} of a learner's folder, for comparing a folder written now with the
+    stored one, which the earlier engine wrote.
+
+    C301: every kept mistake now names the quiz answers it counts ("source" and "also"),
+    on the concept's row and so in the state, in the history's patches and in a quiz
+    record's copies of the row. The earlier engine wrote neither field. So the JSON files
+    are compared as what they hold, with those two fields taken off every kept mistake, and
+    without the state's checksum, which covers them; every other file is compared as text."""
+    def plain(value):
+        if isinstance(value, dict):
+            return {key: ([{name: field for name, field in mistake.items() if name not in ("source", "also")}
+                           for mistake in item] if key == "mistakes" else plain(item))
+                    for key, item in value.items() if key != "checksum"}
+        if isinstance(value, list):
+            return [plain(item) for item in value]
+        return value
+
+    out = {}
+    for rel, text in files.items():
+        if rel.endswith(".jsonl"):
+            out[rel] = [plain(json.loads(line)) for line in text.splitlines()]
+        elif rel.endswith(".json"):
+            out[rel] = plain(json.loads(text))
+        else:
+            out[rel] = text
+    return out
+
+
 def sit(device, when, cid, quiz, wrong, judgments, kind="standard"):
     """A whole quiz on a device (new, submit and record, a minute apart) with the judgments
     as the tutor would send them. Returns the quiz id."""
@@ -356,6 +385,15 @@ class AStoredRecord(OneDevice):
             report = self.stages[stage][report_path]
             self.assertEqual(report.count(self.STALE_EXPLANATION), 1, stage)
             self.stages[stage][report_path] = report.replace(self.STALE_EXPLANATION, self.KEY_WAS_WRONG)
+        # C301: the earlier engine's relabel also moved the mistake in the record's own copy of
+        # the row ("after") and marked its entry "in_record", so that a later correction
+        # could subtract that copy from the row. A relabel now leaves the copy as the last
+        # grading wrote it and sets no mark, and the stored record is read that way.
+        relabeled = json.loads(self.stages["relabeled"][self.record_path])
+        self.assertIs(relabeled["relabeled"]["q7"].pop("in_record"), True)
+        self.assertEqual(relabeled["after"]["mistakes"][0]["pattern"], "order_of_operations")
+        relabeled["after"]["mistakes"] = json.loads(self.stages["amended"][self.record_path])["after"]["mistakes"]
+        self.stages["relabeled"][self.record_path] = json.dumps(relabeled)
 
     def at_stage(self, name, stage):
         """A device whose folder is the stored one at `stage`."""
@@ -366,16 +404,18 @@ class AStoredRecord(OneDevice):
     def assertEarlierPlusTheLog(self, now, then, commands):
         """`now` (a folder written by this engine) is `then` (the earlier engine's) with a log
         of `commands` in the quiz record and the two new fields in each change event, and with
-        nothing else different in any file."""
+        nothing else different in any file (C301: but for what each kept mistake now says of
+        where it comes from, apart_from_the_sources)."""
         self.assertEqual(sorted(now), sorted(then))
-        record = json.loads(now[self.record_path])
+        now, then = apart_from_the_sources(now), apart_from_the_sources(then)
+        record = now[self.record_path]
         self.assertEqual([entry["command"] for entry in record.pop("log")], commands)
-        self.assertEqual(record, json.loads(then[self.record_path]))
-        events = [json.loads(line) for line in now[self.history_path].splitlines()]
+        self.assertEqual(record, then[self.record_path])
+        events = now[self.history_path]
         for event in events:
             added = without_event_fields(event)
             self.assertEqual(added, ["changes", "log_n"] if event["type"] in CHANGE_TYPES else [], event["type"])
-        self.assertEqual(events, [json.loads(line) for line in then[self.history_path].splitlines()])
+        self.assertEqual(events, then[self.history_path])
         for path in now:
             if path not in (self.record_path, self.history_path):
                 self.assertEqual(now[path], then[path], path)
@@ -389,10 +429,11 @@ class AStoredRecord(OneDevice):
         mine = self.at_stage("stored", "recorded")
         reply = mine.amend(at(50), self.quiz_id, copy.deepcopy(self.stored["amend"]))
         self.assertEqual(plain(reply), self.stored["replies"]["amend"])
-        self.assertEqual(folder(mine.home), self.stages["amended"])
+        # C301: compared apart from the sources the mistakes kept by this correction name.
+        self.assertEqual(apart_from_the_sources(folder(mine.home)), apart_from_the_sources(self.stages["amended"]))
         reply = mine.amend(at(55), self.quiz_id, copy.deepcopy(self.stored["relabel"]))
         self.assertEqual(plain(reply), self.stored["replies"]["relabel"])
-        self.assertEqual(folder(mine.home), self.stages["relabeled"])
+        self.assertEqual(apart_from_the_sources(folder(mine.home)), apart_from_the_sources(self.stages["relabeled"]))
         self.assertNotIn("log", record_of(mine, self.quiz_id), "a record without a log is never given one")
         self.assertHealthy(mine)
 
@@ -404,7 +445,8 @@ class AStoredRecord(OneDevice):
         self.refused("E_BAD_AMEND", at(60), self.quiz_id, {"q3": KEY_ERROR}, device=mine)
         reply = mine.amend(at(70), self.quiz_id, copy.deepcopy(self.stored["amend"]))
         self.assertEqual(reply["saved_earlier"], iso(at(50)))
-        self.assertEqual(folder(mine.home), self.stages["amended"])
+        # C301: compared apart from the sources the mistakes kept by this correction name.
+        self.assertEqual(apart_from_the_sources(folder(mine.home)), apart_from_the_sources(self.stages["amended"]))
 
     def test_a_record_written_now_is_the_earlier_record_with_the_log_added(self):
         mine = self.at_stage("fresh", "before")
@@ -454,7 +496,9 @@ class AStoredRecord(OneDevice):
         self.assertEqual([item["part"] for item in reply["carried"]],
                          ["the %s (7 of 10)" % STANDARD_WORDS, "the correction to the " + STANDARD_WORDS,
                           "the new label for a mistake on the " + STANDARD_WORDS])
-        record, then = record_of(mine, self.quiz_id), json.loads(self.stages["relabeled"][self.record_path])
+        # C301: the replayed record's kept mistakes name their sources; the stored one's do not.
+        record = apart_from_the_sources({self.record_path: json.dumps(record_of(mine, self.quiz_id))})[self.record_path]
+        then = json.loads(self.stages["relabeled"][self.record_path])
         self.assertEqual([entry["command"] for entry in record.pop("log")], ["record", "amend", "relabel"])
         self.assertEqual(record, then, "the replayed record is the first device's, the relabel included")
         self.assertEqual(report_of(mine, self.quiz_id),
@@ -1293,6 +1337,32 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         for name in ("seeded", "seeded_by", "seeded_also", "attempts", "mastery", "window", "due", "last_correct"):
             self.assertEqual(ends["placed first"].get(name), ends["never placed"].get(name), name)
 
+    def test_a_test_out_on_such_a_concept_corrected_twice_gets_no_numbers_of_the_placement_back(self):
+        # C049: a passed test-out on a placed concept, then the test-out that placed it
+        # fails, then the first is corrected twice. Its first correction (still a pass) finds
+        # the placement gone and takes it off the row. Failed before the fix: the record's
+        # copy of the row from before the test-out still held the placement, so the second
+        # correction, which turns the pass into a fail, put the placement's mastery, review
+        # date and last-correct date back on a concept that is not placed and never quizzed.
+        placing = self.pass_testout(40, "alg_010", "A")
+        single = self.pass_testout(50, "alg_003", "T")
+        self.assertEqual(record_of(self.device, single)["before"]["seeded_by"], placing)
+        self.assertEqual(self.lower(60, placing)["taken_back"]["kept"], 1)
+        self.assertIs(self.device.amend(at(61), single, {"q9": KEY_ERROR})["passed"], True)
+        row = self.row("alg_003")
+        self.assertEqual((row["seeded"], row["attempts"]), (False, 1))
+        before = record_of(self.device, single)["before"]
+        self.assertEqual(before, dict(store.row({}, "alg_003"), mistakes=before["mistakes"]),
+                         "the record's copy from before the test-out is a row that is not placed")
+        # Five right answers set aside leave five that count: too few for a pass.
+        reply = self.device.amend(at(62), single, {"q%d" % n: REPEAT for n in range(1, 6)})
+        self.assertIs(reply["passed"], False)
+        row = self.row("alg_003")
+        self.assertEqual((row["seeded"], row["attempts"], row["mastery"], row["due"], row["last_correct"]),
+                         (False, 0, 0.0, None, None))
+        self.assertEqual(self.placed(), {})
+        self.assertHealthy()
+
     def test_corrected_in_the_other_order_the_placement_stands_until_its_test_out_fails(self):
         capstone, single = self.subject_then_one_concept(self.device)
         self.lower(60, single)
@@ -1318,6 +1388,49 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         reply = self.lower(62, middle)
         self.assertEqual(reply["taken_back"], {"n": 5, "kept": 0})
         self.assertEqual(self.placed(), {})
+        self.assertHealthy()
+
+    # C049: a failed test-out corrected to a pass and then to a fail again, with the
+    # placement of its concept changed by another test-out in between.
+
+    def fail_testout(self, minutes, cid, tag):
+        """Seven right of ten: not a pass. Crediting q8 makes it one (eight of ten)."""
+        quiz_id = self.device.quiz(at(minutes), cid, with_set(choice_quiz(tag, 10, 2), minutes),
+                                   kind="testout", wrong=("q8", "q9", "q10"))
+        self.assertIs(record_of(self.device, quiz_id)["passed"], False)
+        return quiz_id
+
+    def to_a_pass_and_back(self, minutes, quiz_id):
+        """Correct a failed test-out to a pass, then, in a second correction, to a fail."""
+        self.assertIs(self.device.amend(at(minutes), quiz_id, {"q8": KEY_ERROR})["passed"], True)
+        self.assertEqual(self.row("alg_003")["attempts"], 1)
+        self.assertIs(self.lower(minutes + 1, quiz_id)["passed"], False)
+
+    def test_a_test_out_corrected_twice_leaves_no_numbers_of_a_placement_taken_back_since(self):
+        # Failed before the fix: alg_003 ended not placed and never quizzed, with the mastery,
+        # the review date and the last-correct date of the placement that had been taken back.
+        placing = self.pass_testout(40, "alg_010", "A")
+        self.assertEqual(self.row("alg_003")["mastery"], C.SEED_MASTERY)
+        failed = self.fail_testout(50, "alg_003", "T")
+        self.assertEqual(self.lower(60, placing)["taken_back"], {"n": 5, "kept": 0})
+        self.to_a_pass_and_back(70, failed)
+        row = self.row("alg_003")
+        self.assertEqual((row["seeded"], row["attempts"], row["mastery"], row["due"], row["last_correct"]),
+                         (False, 0, 0.0, None, None))
+        self.assertEqual(self.placed(), {})
+        self.assertHealthy()
+
+    def test_a_test_out_corrected_twice_keeps_the_numbers_of_a_placement_given_since(self):
+        # Failed before the fix: alg_003 ended placed, with mastery 0 and no review date.
+        failed = self.fail_testout(40, "alg_003", "T")
+        placing = self.pass_testout(50, "alg_010", "A")
+        placed = self.row("alg_003")
+        self.assertEqual((placed["seeded_by"], placed["mastery"]), (placing, C.SEED_MASTERY))
+        self.to_a_pass_and_back(70, failed)
+        row = self.row("alg_003")
+        self.assertEqual((row["seeded"], row["seeded_by"], row["attempts"]), (True, placing, 0))
+        self.assertEqual((row["mastery"], row["due"], row["last_correct"]),
+                         (placed["mastery"], placed["due"], placed["last_correct"]))
         self.assertHealthy()
 
 

@@ -132,12 +132,19 @@ class RelabelThenAmend(Case):
         self.amend(self.quiz_id, {"q9": RELABEL}, now=later(minutes=40))
         self.assertEqual(seen(self.row()["mistakes"]), [("corrected_error", 1)])
 
-    def test_the_quiz_record_keeps_the_mistakes_as_the_row_holds_them(self):
-        # Failed before the fix: the record's copy kept the old label.
+    def test_a_relabel_moves_the_answer_on_the_row_and_leaves_the_records_copies_alone(self):
+        # C301: this was test_the_quiz_record_keeps_the_mistakes_as_the_row_holds_them, which
+        # pinned a relabel editing the record's "after" copy, so that a later correction could
+        # subtract it from the row. Each kept mistake now names its quiz and question, and a
+        # correction takes those off the row itself (the two tests above).
+        copies = {key: self.record_of(self.quiz_id)[key]["mistakes"] for key in ("before", "after")}
         self.amend(self.quiz_id, {"q9": RELABEL})
         record = self.record_of(self.quiz_id)
-        self.assertEqual(seen(record["after"]["mistakes"]), seen(self.row()["mistakes"]))
-        self.assertEqual(seen(record["before"]["mistakes"]), [], "the copy from before the quiz is untouched")
+        self.assertEqual({key: record[key]["mistakes"] for key in ("before", "after")}, copies)
+        self.assertEqual(sorted(record["relabeled"]["q9"]), ["at", "reason", "was"])
+        self.assertEqual([(mistake["pattern"], mistake["source"]) for mistake in self.row()["mistakes"]],
+                         [("corrected_error", {"quiz": self.quiz_id, "q": "q9"}),
+                          ("second_error", {"quiz": self.quiz_id, "q": "q10"})])
 
     def test_a_pattern_noted_again_since_the_quiz_is_not_counted_twice(self):
         # Failed before the fix: first_error came out seen three times (two is right).
@@ -178,6 +185,87 @@ class MistakesFromBeforeTheQuiz(Case):
         self.assertEqual(dict(seen(self.row()["mistakes"])), {"corrected_error": 1, "first_error": 1})
         self.assertHealthy()
 
+    def relabeled_then_a_later_quiz(self):
+        """A quiz with one mistake, a later quiz with two under other labels, then the first
+        quiz's mistake relabeled. Returns the later quiz's id."""
+        first = self.sit_labeled({"q9": "first_error"})
+        review = self.sit_labeled({"q1": "second_error", "q2": "third_error"}, kind="review",
+                                  quiz=choice_quiz("V 122", 5), now=later(days=1))
+        self.amend(first["quiz_id"], {"q9": RELABEL}, now=later(days=1, hours=1))
+        self.assertEqual(seen(self.row()["mistakes"]),
+                         [("corrected_error", 1), ("second_error", 1), ("third_error", 1)])
+        self.first_id = first["quiz_id"]
+        return review["quiz_id"]
+
+    def test_a_withdrawn_label_does_not_come_back_after_two_separate_corrections(self):
+        # C045. Failed before the fix: the second correction put first_error back, the label
+        # the relabel had withdrawn, and dropped corrected_error.
+        review = self.relabeled_then_a_later_quiz()
+        self.amend(review, {"q1": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertEqual(seen(self.row()["mistakes"]), [("third_error", 1), ("corrected_error", 1)])
+        self.assertEqual(seen(self.record_of(review)["before"]["mistakes"]), [("corrected_error", 1)],
+                         "the record's copy from before the quiz is the row without the quiz, as it stands")
+        self.amend(review, {"q2": KEY_ERROR}, now=later(days=1, hours=3))
+        self.assertEqual(seen(self.row()["mistakes"]), [("corrected_error", 1)])
+        self.assertEqual(self.record_of(self.first_id)["results"][8]["pattern"], "corrected_error",
+                         "the row and the first quiz's own record agree")
+        self.assertHealthy()
+
+    def test_both_corrections_in_one_command_give_the_same_mistakes(self):
+        review = self.relabeled_then_a_later_quiz()
+        self.amend(review, {"q1": KEY_ERROR, "q2": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertEqual(seen(self.row()["mistakes"]), [("corrected_error", 1)])
+
+    def test_a_mistake_a_project_review_noted_stays_after_two_separate_corrections(self):
+        # C045. Failed before the fix: the second correction left the row with no mistake.
+        quiz_id = self.sit_labeled({"q9": "first_error", "q10": "second_error"})["quiz_id"]
+        row = self.row()
+        noted = {"date": TODAY, "q": "Project: Order Matters", "a": "(project work)",
+                 "correct": "(see feedback)", "pattern": "project_error"}
+        row["mistakes"] = store.merge_mistakes([noted], row["mistakes"])     # as a project review does
+        store.set_row(self.state, FIRST, row)
+        store.commit(self.home, self.state, "project_record", {"project": "alg_proj_01"}, later(minutes=20))
+        self.amend(quiz_id, {"q9": KEY_ERROR}, now=later(minutes=40))
+        self.assertEqual(seen(self.row()["mistakes"]), [("second_error", 1), ("project_error", 1)])
+        self.amend(quiz_id, {"q10": KEY_ERROR}, now=later(minutes=50))
+        self.assertEqual(self.row()["mistakes"], [noted])
+        self.assertHealthy()
+
+    def test_an_earlier_answer_under_the_same_label_is_shown_again_where_it_stood(self):
+        # C301: the later quiz's answer became the label's example and moved the entry to the
+        # front. The entry names both answers, so the correction takes off the later quiz's
+        # alone, and the row is exactly what it was before that quiz.
+        first = self.sit_labeled({"q9": "first_error", "q10": "second_error"})["quiz_id"]
+        before = self.row()["mistakes"]
+        self.assertEqual(seen(before), [("first_error", 1), ("second_error", 1)])
+        review = self.sit_labeled({"q1": "second_error"}, kind="review", quiz=choice_quiz("V 122", 5),
+                                  now=later(days=1))["quiz_id"]
+        shared = self.row()["mistakes"][0]
+        self.assertEqual((shared["pattern"], shared["count"], shared["q"], shared["source"], shared["also"]),
+                         ("second_error", 2, "V 122 item 1", {"quiz": review, "q": "q1"},
+                          [{"quiz": first, "q": "q10"}]))
+        self.amend(review, {"q1": KEY_ERROR}, now=later(days=1, hours=1))
+        self.assertEqual(self.row()["mistakes"], before)
+        self.assertHealthy()
+
+    def test_an_example_that_changed_since_the_quiz_is_the_one_shown_after_a_correction(self):
+        # C301: the later quiz's copy of the row from before it shows q9 as the label's
+        # example. q9 is relabeled since, and the row shows q10. Failed before the fix: the
+        # correction of the later quiz put the entry back from its copy, found that q9 was no
+        # longer counted, and left the label with no example, though the row showed one.
+        first = self.sit_labeled({"q9": "first_error", "q10": "first_error"})["quiz_id"]
+        review = self.sit_labeled({"q1": "second_error"}, kind="review", quiz=choice_quiz("V 122", 5),
+                                  now=later(days=1))["quiz_id"]
+        self.amend(first, {"q9": RELABEL}, now=later(days=1, hours=1))
+        self.assertEqual(seen(self.row()["mistakes"]),
+                         [("corrected_error", 1), ("second_error", 1), ("first_error", 1)])
+        shown = self.row()["mistakes"][2]
+        self.assertEqual((shown["q"], shown["source"]), ("A apply 10", {"quiz": first, "q": "q10"}))
+        self.amend(review, {"q1": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertEqual(seen(self.row()["mistakes"]), [("corrected_error", 1), ("first_error", 1)])
+        self.assertEqual(self.row()["mistakes"][1], shown)
+        self.assertHealthy()
+
     def test_mistakes_the_quiz_pushed_off_the_full_list_come_back(self):
         kept = [{"date": day(-3), "q": "An earlier question %d" % n, "a": "5", "correct": "7",
                  "pattern": "earlier_error_%d" % n} for n in range(1, C.MISTAKES_KEPT + 1)]
@@ -207,8 +295,11 @@ class RelabelThenAmendOnACapstoneTestOut(Case):
     def test_the_named_concepts_mistake_is_counted_once(self):
         # Failed before the fix: corrected_error came out seen twice on alg_001.
         self.amend(self.quiz_id, {"q1": RELABEL})
-        record = self.record_of(self.quiz_id)
-        self.assertEqual(seen(record["tagged"][FIRST]["after"]), [("corrected_error", 1), ("second_error", 1)])
+        # C301: the record's copy of the named concept's mistakes is no longer moved with the
+        # relabel (two lines here pinned that). The row names the answer, under its new label.
+        self.assertEqual([(mistake["pattern"], mistake["source"]) for mistake in self.row(FIRST)["mistakes"]],
+                         [("corrected_error", {"quiz": self.quiz_id, "q": "q1"}),
+                          ("second_error", {"quiz": self.quiz_id, "q": "q2"})])
         self.amend(self.quiz_id, {"q2": KEY_ERROR}, now=later(minutes=40))
         self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("corrected_error", 1)])
         self.assertHealthy()
@@ -217,6 +308,75 @@ class RelabelThenAmendOnACapstoneTestOut(Case):
         before = self.record_of(self.quiz_id)["after"]["mistakes"]
         self.amend(self.quiz_id, {"q1": RELABEL})
         self.assertEqual(self.record_of(self.quiz_id)["after"]["mistakes"], before)
+
+
+class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
+    """A failed test-out on the Algebra capstone whose q1 names alg_001 and is wrong, so that
+    alg_001 keeps the mistake; then a quiz on alg_001 itself with two wrong answers; then
+    the test-out's q1 is credited, which takes its mistake off alg_001."""
+
+    def setUp(self):
+        super().setUp()
+        quiz = choice_quiz("CT", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id=FIRST)
+        testout = self.sit_labeled({"q1": "first_error", "q2": "capstone_error", "q3": "capstone_error",
+                                    "q4": "capstone_error"}, cid=CAPSTONE, kind="testout", quiz=quiz)
+        self.assertIs(testout["passed"], False)
+        self.quiz_id = self.sit_labeled({"q9": "second_error", "q10": "third_error"}, now=later(days=1))["quiz_id"]
+        self.assertEqual(seen(self.row(FIRST)["mistakes"]),
+                         [("second_error", 1), ("third_error", 1), ("first_error", 1)])
+        reply = self.amend(testout["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, hours=1))
+        self.assertIs(reply["passed"], False)
+        self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("second_error", 1), ("third_error", 1)])
+
+    def test_it_does_not_come_back_after_two_separate_corrections_of_the_later_quiz(self):
+        # C045, C301: the later quiz's copy of the row from before it still held first_error.
+        # Without that copy being brought up to the row at the first correction, the second
+        # one took first_error for a mistake the quiz had pushed off the list, and put it back.
+        self.amend(self.quiz_id, {"q9": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("third_error", 1)])
+        self.amend(self.quiz_id, {"q10": KEY_ERROR}, now=later(days=1, hours=3))
+        self.assertEqual(self.row(FIRST)["mistakes"], [])
+        self.assertHealthy()
+
+    def test_nor_after_one_correction_of_both_questions(self):
+        self.amend(self.quiz_id, {"q9": KEY_ERROR, "q10": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertEqual(self.row(FIRST)["mistakes"], [])
+
+
+class ACorrectionOfATestOutThatPutNoMistakeOnTheConcept(Case):
+    """A quiz on alg_001 with two wrong answers under one label; then a failed test-out on
+    the Algebra capstone whose q1 names alg_001 and is right, so that the test-out keeps a
+    copy of alg_001's mistakes and adds none; then the quiz's q9, the label's example, is
+    credited, and the row shows q10."""
+
+    def setUp(self):
+        super().setUp()
+        self.quiz_id = self.sit_labeled({"q9": "first_error", "q10": "first_error"})["quiz_id"]
+        quiz = choice_quiz("CT", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id=FIRST)
+        testout = self.sit_labeled({"q2": "capstone_error", "q3": "capstone_error", "q4": "capstone_error",
+                                    "q5": "capstone_error"}, cid=CAPSTONE, kind="testout", quiz=quiz,
+                                   now=later(days=1))
+        self.assertIs(testout["passed"], False)
+        self.testout_id = testout["quiz_id"]
+        self.amend(self.quiz_id, {"q9": KEY_ERROR}, now=later(days=1, hours=1))
+        (self.kept,) = self.row(FIRST)["mistakes"]
+        self.assertEqual((self.kept["pattern"], self.kept["q"], self.kept["source"]),
+                         ("first_error", "A apply 10", {"quiz": self.quiz_id, "q": "q10"}))
+
+    def test_it_leaves_the_concepts_mistakes_as_they_are(self):
+        # C301. Failed before the fix: the test-out's copy still showed q9 as the example,
+        # and its correction left the label with no example at all.
+        reply = self.amend(self.testout_id, {"q2": KEY_ERROR}, now=later(days=1, hours=2))
+        self.assertIs(reply["passed"], False)
+        self.assertEqual(self.row(FIRST)["mistakes"], [self.kept])
+        self.assertHealthy()
+
+    def test_nor_does_a_second_correction_of_it(self):
+        self.amend(self.testout_id, {"q2": KEY_ERROR}, now=later(days=1, hours=2))
+        self.amend(self.testout_id, {"q3": KEY_ERROR}, now=later(days=1, hours=3))
+        self.assertEqual(self.row(FIRST)["mistakes"], [self.kept])
 
 
 class RelabelThenAmendOnASheet(Case):
