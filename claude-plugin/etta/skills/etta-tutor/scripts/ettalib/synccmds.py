@@ -58,6 +58,8 @@ Invariants to hold it to:
     never infers that from this folder's own bookkeeping;
   - `sync verify` repairs a part only from a folder whose base is the head just checked, with
     nothing unsaved and nothing waiting (_repair), and never assumes a document's version;
+  - `sync verify` says every part passed only when every part was checked and passed, and adds
+    what the history lacks when its numbering stops short of the head or skips a change;
   - `sync verify` never says the record passed while the learner's directory entry is missing,
     and never takes the entry's write as made: the next check reads it.
 
@@ -268,6 +270,8 @@ def status(home, now=None):
       "load_unfinished": a load being moved into the folder was interrupted,
       "sittings_waiting": set-aside sittings not yet replayed,
       "not_held": [{"key", "what"}]: parts that failed their check when loaded,
+      "held_back": [{"key", "what"}]: those of them this device has since recorded work in. No
+              save carries that work, so it counts as unsaved and has a warning of its own,
       "kept_here": files kept on this device only (for their size: {"path", "size", "reason"};
               for a name that cannot be carried: {"path", "reason"}), and "kept_here_not_told":
               those the learner has not been told about yet,
@@ -299,14 +303,15 @@ def status(home, now=None):
         "base": None if head is None else {"generation": head["gen"], "version": base["version"],
                                            "how": base["how"], "at": base["at"], "saved_at": head["saved_at"],
                                            "seq": head["seq"]},
-        "unsaved": bool(found["unsaved"]) or head is None,
+        "unsaved": bool(found["unsaved"]) or head is None or bool(found["held_back"]),
         "unsaved_parts": [{"key": key, "what": syncpack.describe_key(key)}
-                          for key in sorted(set(found["changed"]) | set(found["gone"]))],
+                          for key in sorted(set(found["changed"]) | set(found["gone"]) | set(found["held_back"]))],
         "unknown_outcome": outcome == syncstate.OUTCOME_UNKNOWN,
         "save_in_progress": pending,
         "load_unfinished": syncstate.apply_pending(home) is not None,
         "sittings_waiting": len(syncstate.aside_dirs(home)),
         "not_held": [{"key": key, "what": syncpack.describe_key(key)} for key in found["not_held"]],
+        "held_back": [{"key": key, "what": syncpack.describe_key(key)} for key in found["held_back"]],
         "kept_here": kept_here,
         "kept_here_not_told": syncstate.left_out_to_tell(home, kept_here, mark=True),
         "store_use": store_use(home, base),
@@ -401,6 +406,10 @@ def _warnings(report):
         warnings.append("This folder does not hold %s, which failed its check when the record was loaded. A "
                         "computer folder that still holds it can repair the shared record: there, run `sync next`, "
                         "then `sync verify`." % _and([item["what"] for item in report["not_held"]]))
+    if report["held_back"]:
+        warnings.append("Work this device recorded in %s is in this folder only: that part failed its check when "
+                        "the record was loaded, and no save from here carries it."
+                        % _and([item["what"] for item in report["held_back"]]))
     if report["sittings_waiting"]:
         warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
                         "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1
@@ -1379,7 +1388,8 @@ def verify(home, saved=None, cursor=None, surface=None, now=None):
 
     Returns the next read step, a write step (the entry's, or the repair's) or a ready step; each
     carries "verify" once the checks are made: {"head", "documents", "bytes", "parts",
-    "kept_cores", "slots", "strays", "entry" ({"found", "repair"}), "repair", "cannot_repair",
+    "kept_cores", "slots", "strays", "history" ({"events", "short", "holes"}, or None when a
+    week of it could not be read), "entry" ({"found", "repair"}), "repair", "cannot_repair",
     "checked_at"} and "say", plain words for the learner."""
     now = now or clock.now()
     home, link_data = _linked_home(home, "sync verify")
@@ -1535,15 +1545,21 @@ def _check_record(home, link_data, progress, now):
     listed = dict((name, (doc["version"], doc["data"])) for name, doc in docs.items())
     slot_docs = dict((name, doc["data"]) for name, doc in docs.items())
     parts = {"checked": 0, "passed": 0, "failed": [], "unchecked": []}
+    events, history_read = [], True     # the history's events, and whether every week of it was read
     for key, entry in sorted(head["parts"].items()):
         parts["checked"] += 1
+        logged = key.startswith(partkeys.LOG + "-")
         try:
-            syncpack.unpack_part(rec, key, entry, slot_docs)
+            part = syncpack.unpack_part(rec, key, entry, slot_docs)
             parts["passed"] += 1
+            if logged:
+                events.extend(_events_of(part))
         except syncpack.Damaged as exc:
+            history_read = history_read and not logged
             parts["failed"].append({"key": key, "what": syncpack.describe_key(key), "problem": exc.problem,
                                     "part": entry.get("pid")})
         except EttaError as exc:
+            history_read = history_read and not logged
             parts["unchecked"].append({"key": key, "what": syncpack.describe_key(key), "reason": exc.message})
     kept = {"checked": 0, "passed": 0, "failed": []}
     try:
@@ -1563,9 +1579,28 @@ def _check_record(home, link_data, progress, now):
              + syncpack.document_size(head_doc["data"]) + syncpack.document_size(entry_doc),
              "head_plan": head["plan"], "head_version": version, "checked_at": clock.iso(now)}
     out.update(head=head, head_version=version, listed=listed, parts=parts, kept=kept, slots=slots, strays=strays,
-               usage=usage,
+               usage=usage, history=_history_report(events, head["seq"]) if history_read else None,
                problems=bool(parts["failed"] or kept["failed"] or slots["missing"] or slots["different"]))
     return out
+
+
+def _events_of(part):
+    """[(an event's number, whether it is a whole-state event)] of one unpacked history week."""
+    found = []
+    for item in part["files"]:
+        found.extend((event["seq"], bool(event.get("full")))
+                     for event in store.line_events(item["data"].split(b"\n")) if event is not None)
+    return found
+
+
+def _history_report(events, seq):
+    """What the record's history holds, set against the record's last change `seq` (the head's):
+    {"events", "short" (how many changes the newest event stops before the last one), "holes"
+    (numbers skipped between two events that are both there, from the last whole-state event
+    on, as store.check_history counts them)}. A history that starts late is not counted: a
+    record begun from an older export has one."""
+    counts = store.history_counts(events, seq)
+    return {"events": counts["events"], "short": max(0, seq - counts["newest"]), "holes": counts["holes"]}
 
 
 def _finish_verify(home, link_data, progress, checked, surface, now):
@@ -1577,7 +1612,7 @@ def _finish_verify(home, link_data, progress, checked, surface, now):
     removed = _remove_reads(home, link_data, progress)
     head = checked["head"]
     report = {"head": None, "documents": None, "bytes": None, "parts": None, "kept_cores": None, "slots": None,
-              "strays": None, "repair": None, "cannot_repair": [], "checked_at": clock.iso(now),
+              "strays": None, "history": None, "repair": None, "cannot_repair": [], "checked_at": clock.iso(now),
               "rounds": progress["round"]}
     entry = progress.pop("entry", None) or {}
     tried = bool(((progress.get("result") or {}).get("entry") or {}).get("repair"))
@@ -1598,7 +1633,7 @@ def _finish_verify(home, link_data, progress, checked, surface, now):
         "head": {"generation": head["gen"], "version": checked["head_version"], "saved_at": head["saved_at"]},
         "documents": checked["usage"]["documents"], "bytes": checked["usage"]["bytes"],
         "parts": checked["parts"], "kept_cores": checked["kept"], "slots": checked["slots"],
-        "strays": {"found": len(strays), "adoptable": len(adoptable)},
+        "strays": {"found": len(strays), "adoptable": len(adoptable)}, "history": checked["history"],
     })
     _write_strays(home, rec, head, checked["head_version"], strays, now)
     progress["usage"] = checked["usage"]
@@ -1759,6 +1794,23 @@ _SAY_ENTRY_MISSING = ("Your record is still missing from the page's list of lear
                       "device could not find your record: keep %s as your copy, and I'll check again later.")
 
 
+def _passed_words(history):
+    """The sentence for a record whose every part passed. Each part is checked against its own
+    checksums, which cannot show that a change was never put into the history at all (work
+    recorded into a week one device did not hold): the history's own numbering shows that, and
+    the sentence then says so (`history` is _history_report's, or None when it was not read)."""
+    gaps = []
+    if history and history["short"]:
+        gaps.append("stops %s short of your progress"
+                    % ("1 change" if history["short"] == 1 else "%d changes" % history["short"]))
+    if history and history["holes"]:
+        gaps.append("has a gap of %s" % ("1 change" if history["holes"] == 1 else "%d changes" % history["holes"]))
+    if not gaps:
+        return "Every part of your shared record passed its check."
+    return ("Every part of your shared record passed its check, but the history in it %s. Your plan and progress "
+            "are whole; the history is what Etta would rebuild them from." % " and ".join(gaps))
+
+
 def _verify_words(report, chat=False):
     """What to tell the learner about a check, in plain words. Every part is said to have passed
     only when every part was checked and passed. When a part cannot be repaired because this
@@ -1776,7 +1828,7 @@ def _verify_words(report, chat=False):
         words.append(_SAY_ENTRY_ADDED if entry["repair"]
                      else _SAY_ENTRY_MISSING % ("an export of your record" if chat else "this folder"))
     elif not failed and not kept["failed"] and not report["slots"]["missing"] and not unchecked:
-        words.append("Every part of your shared record passed its check.")
+        words.append(_passed_words(report["history"]))
     if failed:
         words.append("%s of your shared record didn't pass %s check: %s."
                      % ("One part" if len(failed) == 1 else "%d parts" % len(failed),

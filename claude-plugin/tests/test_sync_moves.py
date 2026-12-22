@@ -995,6 +995,93 @@ class Verifying(MovesTest):
         self.assertIsNone(last["verify"]["repair"])
 
 
+# --- work recorded into a part this device does not hold (C016) -------------------------------------------
+
+class HistoryNotUploaded(MovesTest):
+    """C016, the shared record's half. A history week that fails its check on load is marked not
+    held, and saves leave that part of the record as it is: what this device then records into
+    that week reaches no other device. Neither `sync status` here nor a check of the record
+    anywhere may say that nothing is missing."""
+
+    def week(self):
+        """(key, store path, document) of the newest history week of Ada's record."""
+        head = head_of(self.fake, self.rec)
+        key = sorted(key for key in head["parts"] if key.startswith(partkeys.LOG + "-"))[-1]
+        path = syncids.slot_path(self.rec, head["parts"][key]["slots"][0][0])
+        return key, path, self.fake.document(path)
+
+    def phone_without_the_week(self):
+        key, path, was = self.week()
+        self.fake.remove_document(path)
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertIn("didn't pass its check", phone.said_text())
+        return phone, key, path, was
+
+    def test_status_does_not_say_nothing_is_unsaved_while_work_sits_in_a_part_not_held(self):
+        phone, key, path, was = self.phone_without_the_week()
+        quiet = synccmds.status(phone.home, now=self.at(10))
+        self.assertEqual([item["key"] for item in quiet["not_held"]], [key])
+        self.assertEqual(quiet["held_back"], [])
+        self.assertFalse(quiet["unsaved"], "nothing was recorded here yet")
+        self.note_and_save(phone, "Written on the phone.", self.at(11))
+        status = synccmds.status(phone.home, now=self.at(12))
+        self.assertEqual([item["key"] for item in status["held_back"]], [key])
+        self.assertTrue(status["unsaved"])
+        self.assertIn(key, [item["key"] for item in status["unsaved_parts"]])
+        told = [text for text in status["warnings"] if "in this folder only" in text]
+        self.assertEqual(len(told), 1, status["warnings"])
+        self.assertIn(syncpack.describe_key(key), told[0])
+        # A save has nothing to carry all the same, and a plain `sync next` does not go round.
+        phone.now = self.at(13)
+        self.assertEqual(phone.next()["step"], "ready")
+
+    def test_a_check_says_when_the_history_stops_short_of_the_record(self):
+        phone, key, path, was = self.phone_without_the_week()
+        self.note_and_save(phone, "Written on the phone.", self.at(11))
+        # The week's document is back as it was: every part passes, and the note's line is in none.
+        self.fake.put_document(path, was["data"], version=was["version"])
+        tablet = self.phone("tablet", when=self.at(20))
+        self.assertEqual(tablet.start(slug=self.fake.slug, root=os.path.join(self.tmp, "tablet"))["step"], "ready")
+        self.assertEqual(notes_of(tablet.home), [])
+        last = tablet.verify()
+        self.assertEqual(last["verify"]["parts"]["failed"], [])
+        self.assertEqual(last["verify"]["history"], {"events": 1, "short": 1, "holes": 0})
+        self.assertIn("Every part of your shared record passed its check, but", last["say"])
+        self.assertIn("stops 1 change short", last["say"])
+        self.assertIn("Your plan and progress are whole", last["say"])
+        # The next change recorded by a device that loaded the record closes the gap.
+        self.note_and_save(tablet, "Written on the tablet.", self.at(21))
+        tablet.now = self.at(22)
+        last = tablet.verify()
+        self.assertEqual(last["verify"]["history"]["short"], 0)
+        self.assertEqual(last["verify"]["history"]["holes"], 0)
+        self.assertEqual(last["say"], "Every part of your shared record passed its check.")
+
+    def test_a_check_says_when_the_history_has_a_gap(self):
+        self.note_and_save(self.computer, "One.", self.at(2))
+        self.note_and_save(self.computer, "Two.", self.at(3))
+        self.note_and_save(self.computer, "Three.", self.at(4))
+        day = store.history_paths(self.home)[-1]
+        with open(day, "rb") as handle:
+            lines = handle.read().splitlines(True)
+        with open(day, "wb") as handle:
+            handle.writelines(lines[:2] + lines[3:])
+        os.utime(day, ns=(D.ns(self.at(5)), D.ns(self.at(5))))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["history"]["holes"], 1)
+        self.assertEqual(last["verify"]["history"]["short"], 0)
+        self.assertIn("has a gap of 1 change", last["say"])
+        self.assertNotEqual(last["say"], "Every part of your shared record passed its check.")
+
+    def test_a_sound_record_reports_its_history_whole(self):
+        self.note_and_save(self.computer, "One.", self.at(2))
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["history"], {"events": 2, "short": 0, "holes": 0})
+
+
 # --- a save of several calls, and a tutor that slips during it (C356) -------------------------------------
 
 class SeveralCalls(MovesTest):

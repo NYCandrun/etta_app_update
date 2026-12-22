@@ -877,14 +877,22 @@ def _lines_in(path):
     except OSError:
         return
     with handle:
-        for line in handle:
-            if not line.strip():
-                continue
-            try:
-                event = json.loads(line.decode("utf-8"))
-            except (ValueError, RecursionError):   # includes a line cut off part-way through a character
-                event = None
-            yield event if isinstance(event, dict) and type(event.get("seq")) is int else None
+        for event in line_events(handle):
+            yield event
+
+
+def line_events(lines):
+    """For each history line (bytes) that is not blank: the event it holds, or None for a torn
+    or damaged line. The one rule for what counts as an event, whether the lines come from a
+    day file here or from a part of the shared record."""
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):   # includes a line cut off part-way through a character
+            event = None
+        yield event if isinstance(event, dict) and type(event.get("seq")) is int else None
 
 
 def check_history(home, seq):
@@ -913,14 +921,24 @@ def check_history(home, seq):
                 unreadable += 1
             else:
                 events.append((event["seq"], bool(event.get("full"))))
-    events.sort(key=lambda event: event[0])
+    counts = history_counts(events, seq)
+    return {"events": counts["events"], "unreadable_lines": unreadable, "missing": counts["missing"],
+            "holes": counts["holes"]}
+
+
+def history_counts(events, seq):
+    """{"events", "missing", "holes", "newest"} of a history given as [(an event's number,
+    whether it is a whole-state event)], set against the record's last change `seq`, as
+    check_history describes them. "newest" is the highest number held, -1 when there is none.
+    The same counting serves a folder's day files and the history parts of the shared record."""
+    events = sorted(events, key=lambda event: event[0])
     last = seq if type(seq) is int else -1
     held = set(number for number, _ in events if 0 <= number <= last)
     start = max([index for index, (_, full) in enumerate(events) if full], default=0)
     holes = sum(max(0, after[0] - before[0] - 1)
                 for before, after in zip(events[start:], events[start + 1:]))
-    return {"events": len(events), "unreadable_lines": unreadable, "missing": last + 1 - len(held),
-            "holes": holes}
+    return {"events": len(events), "missing": last + 1 - len(held), "holes": holes,
+            "newest": events[-1][0] if events else -1}
 
 
 def _read_history(home):
