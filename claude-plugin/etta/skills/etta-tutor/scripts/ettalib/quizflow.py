@@ -2079,8 +2079,8 @@ def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
     before = mastery.percent_shown(before_row["mastery"], was_complete)
     after = mastery.percent_shown(row["mastery"], cleared)
     if quiz.get("amended"):
-        return ("With the correction, this quiz counts %d answers (%d right), so mastery %s." % (
-            added, added_right, _moved(before, after)))
+        return ("With the correction, this quiz counts %d answers (%d right), so mastery %s%s." % (
+            added, added_right, _moved(before, after), _lowering_rise(quiz, cid, new, before, after)))
     if not old:
         source = "an estimate from placement" if before_row.get("seeded") else "not yet measured"
         return ("Mastery was %s; these are your first %d answers on it (%d right), so it is now %d%%."
@@ -2096,6 +2096,23 @@ def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
                   "that is about new settings")
     return ("This quiz added %d answers (%d right). Nothing has dropped out of your last %d yet%s, "
             "so mastery %s." % (added, added_right, C.WINDOW, reason, moved))
+
+
+def _lowering_rise(quiz, cid, window, before, after):
+    """The clause that says why mastery rose after a correction that lowers what a right
+    answer counts for (left out as a repeat, or not really a new setting): the window is
+    left with fewer answers in a new setting than are scored on their own
+    (MIN_TRANSFER_ROWS), so mastery follows the plain share right. "" in every other case."""
+    lowered = any(result.get("set_aside") or result.get("not_transfer")
+                  for _q, result in _pairs(quiz, cid, every=True))
+    left = sum(1 for answer in window if answer & mastery.TRANSFER_BIT)
+    if after <= before or not lowered or left >= C.MIN_TRANSFER_ROWS:
+        return ""
+    if left == 0:
+        return "; no answer in a new setting is left, so mastery follows the plain share of answers right"
+    return ("; only %d answer%s in a new setting %s left, too few to score on %s own, so mastery follows "
+            "the plain share of answers right" % (left, "" if left == 1 else "s", "is" if left == 1 else "are",
+                                                  "its" if left == 1 else "their"))
 
 
 def _moved(before, after):

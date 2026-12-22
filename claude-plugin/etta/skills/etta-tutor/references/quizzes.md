@@ -152,7 +152,7 @@ If an `answer-checker` agent is available and you are unsure, give it the questi
 
 A free response needs `score`; an uncertain fill-in needs `verdict`; an override needs `"override": "correct"` and a `basis`; a wrong answer, objective or a free response under 0.7 (q3 above earned 4 of its 6 rubric points), should carry `error_pattern` and `note`. A blank is never credited, by the key, by override or by amendment (`E_BAD_JUDGMENT`). Give each question one entry: an answers, judgments or changes file that names a question twice (`q1` and `1`) is refused (`E_BAD_FILE`). `felt` is optional: `"hard"` (or `--felt hard`) if the learner said it was a struggle. It lowers the concept's ease, so its intervals grow more slowly from then on and a very solid concept loses its 30-day push; it does not bring the first review sooner. Then `quiz record --file <judgments.json>`, or `quiz record` alone when nothing needed judging.
 
-Two corrections can only lower the record, so they are allowed on a right answer only: `"set_aside": "repeat"` leaves a question that repeated an earlier one out of the score and mastery, and `"not_transfer": true` counts a question wrongly marked as transfer as an ordinary one. `quiz amend` takes the same two later, as basis `repeat` or `not_transfer`.
+Two corrections lower what an answer counts for, so they are allowed on a right answer only: `"set_aside": "repeat"` leaves a question that repeated an earlier one out of the score and mastery, and `"not_transfer": true` counts a question wrongly marked as transfer as an ordinary one. `quiz amend` takes the same two later, as basis `repeat` or `not_transfer`. Mastery is then worked out again, and it can come out higher: when the mark leaves a single new-setting answer in the record, that answer is no longer scored on its own, so mastery follows the plain share right, and `mastery.why` says so. Relay the result as it stands.
 
 ## What the result means
 
@@ -218,7 +218,7 @@ If the learner disputes a result after the review, take it seriously and re-deri
 {"q4": {"verdict": "correct", "basis": "key_error"}}
 ```
 
-`quiz amend <quiz_id> --file <changes.json>` with basis `key_error`, `equivalent_answer` or `regrade` (a free response: add `"score": 0.8`). A regrade is for rubric points the first grading missed, follow-through included; it is never a concession to an argument. Basis `repeat` or `not_transfer` lowers the record, so it is allowed only on a right answer, as in the judgments file.
+`quiz amend <quiz_id> --file <changes.json>` with basis `key_error`, `equivalent_answer` or `regrade` (a free response: add `"score": 0.8`). A regrade is for rubric points the first grading missed, follow-through included; it is never a concession to an argument. Basis `repeat` or `not_transfer` lowers what that answer counts for, so it is allowed only on a right answer, as in the judgments file.
 
 Basis `relabel` corrects only the stored diagnosis of a wrong answer: `{"q4": {"basis": "relabel", "error_pattern": "...", "note": "...", "reason": "..."}}`. It changes no score, mastery or schedule, works on any recorded quiz still on file, and is refused on a right or blank answer. If the stored diagnosis of a wrong answer is wrong, even when the grade stands, correct it this way. Say exactly what you did: "I've corrected the label on that answer" after a relabel, "I've added a note" after a note; a note never replaces a stored mistake.
 

@@ -294,6 +294,29 @@ class AmendLowering(AmendCase):
         reply = self.amend(first["quiz_id"], changes)
         self.assertEqual(reply["score"], {"correct": 1, "total": 1, "percent": 100})
 
+    def test_a_lowering_mark_that_raises_mastery_says_why(self):
+        # C079: 8 of 10 with one of the two new-setting answers right is 73%. Marking that
+        # right answer "not really a new setting" leaves one new-setting answer, which is
+        # too few to score on its own, so mastery follows the plain share right: 80%, and the
+        # topic completes. The formula is as documented; the result did not explain the rise.
+        first = self.sit(wrong=("q1", "q10"))
+        self.assertEqual((self.row()["mastery"], first["gate"]["cleared"]), (0.725, False))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.8, True))
+        self.assertEqual(reply["mastery"]["why"],
+                         "With the correction, this quiz counts 10 answers (8 right), so mastery rose from 73% "
+                         "to 80%; only 1 answer in a new setting is left, too few to score on its own, so "
+                         "mastery follows the plain share of answers right.")
+        self.assertEqual(self.row()["window"], [0] + [1] * 8 + [2])
+
+    def test_a_lowering_mark_that_lowers_mastery_keeps_the_plain_sentence(self):
+        # C079: the added clause is only for a rise.
+        first = self.sit(wrong=("q1",))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        self.assertEqual(reply["mastery"]["why"], "With the correction, this quiz counts 10 answers (9 right), "
+                                                  "so mastery fell from 93% to 90%.")
+
     def test_not_in_a_new_setting_is_worked_out_again_from_before_the_quiz(self):
         first = self.sit(wrong=("q1",))                                    # 0.925
         self.assertEqual(self.row()["window"], [0] + [1] * 7 + [3, 3])
