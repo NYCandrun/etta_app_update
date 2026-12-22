@@ -478,6 +478,26 @@ class ZipImport(ExportCase):
         for section in ("settings", "learner", "onboarding", "concepts", "xp", "streak", "projects", "created_at"):
             self.assertEqual(imported[section], source_state[section], section)
 
+    def test_the_imported_folder_names_itself_anew_and_its_events_are_its_own(self):
+        # C007: the source folder goes on being used, so the folder made from its export must
+        # not write events with the source's origins.
+        source = store.load(self.home)
+        transfer.import_zip(self.fresh, self.zip_path, now=LATER)
+        imported = store.load(self.fresh)
+        self.assertEqual(source["folder"], "f20261214T150000Z")
+        self.assertEqual(imported["folder"], "f20261225T160000Z", "named from the time of the import")
+        (event,) = [json.loads(line) for line in
+                    read_bytes(os.path.join(self.fresh, "history/2026-12/2026-12-25.jsonl")).splitlines()]
+        self.assertEqual(event["origin"], "f20261225T160000Z-%d-20261225T160000Z" % imported["seq"])
+        # A change saved in each folder in the same second is named from its own folder.
+        after = LATER + timedelta(hours=1)
+        origins = []
+        for home in (self.home, self.fresh):
+            store.commit(home, store.load(home), "test_setup", {}, after)
+            with open(os.path.join(home, "history/2026-12/2026-12-25.jsonl"), encoding="utf-8") as handle:
+                origins.append(json.loads(handle.read().splitlines()[-1])["origin"])
+        self.assertEqual([origin.split("-")[0] for origin in origins], ["f20261214T150000Z", "f20261225T160000Z"])
+
     def test_an_import_on_the_day_of_the_last_change_adds_one_line_to_that_day(self):
         state = store.load(self.home)
         state["xp"]["total"] += 1
@@ -721,6 +741,13 @@ class JsonExportsStillImport(ExportCase):
         self.assertIn("archive/history.jsonl", applied["dirty"])
         self.assertEqual(store.load(fresh)["concepts"], store.load(self.home)["concepts"])
         self.assertEqual(store.load(fresh)["imports"][-1]["file"], "etta-export-2026-12-20.json")
+
+    def test_a_json_import_leaves_the_fresh_folder_its_own_name(self):
+        # C007: a JSON export carries the state's sections, not the folder's name for itself.
+        fresh = self.fresh_home()
+        transfer.import_bundle(fresh, self.json_path, apply=True, now=LATER + timedelta(hours=1))
+        self.assertEqual(store.load(self.home)["folder"], "f20261214T150000Z")
+        self.assertEqual(store.load(fresh)["folder"], "f20261225T160000Z")
 
     def test_a_version_2_file_imports(self):
         with open(self.json_path, encoding="utf-8") as handle:

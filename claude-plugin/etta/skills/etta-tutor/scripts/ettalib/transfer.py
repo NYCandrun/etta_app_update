@@ -169,7 +169,8 @@ _UNKNOWN_NOTE = ("Rows for concepts this version of the curriculum does not have
 IMPORTS_KEPT = 20           # state["imports"]: one entry per applied import, newest last
 
 # Top-level parts of an exported state that belong to the home it is imported into.
-_HOME_OWN = ("schema_version", "skill_version", "curriculum", "created_at", "updated_at", "seq", "checksum")
+_HOME_OWN = ("schema_version", "skill_version", "curriculum", "created_at", "updated_at", "seq", "folder",
+             "checksum")
 
 _QUIZ_ID = partkeys.QUIZ_ID
 _PLACEMENT_QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-placement(-\d+)?$")
@@ -1195,6 +1196,9 @@ def _commit_zip_import(home, loaded, zip_path, checked, concepts, unknown_concep
     the exported history's last sequence number, and the time between the export and the
     import is not counted as study time."""
     _forget_last_event(loaded)
+    # The folder the export was made in may go on being used: this one's events get origins
+    # of their own from here on, the import's event included.
+    loaded["folder"] = store.new_folder_id(now)
     today = clock.today(loaded.get("settings"), now)
     _note_import(loaded, EXPORT_KIND, today, zip_path, concepts, 0)
     payload = {"source": EXPORT_KIND, "file": os.path.basename(str(zip_path)),

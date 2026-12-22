@@ -437,6 +437,28 @@ class ReplayOriginTest(FolderCase):
         self.assertIsNone(store.replaying())
         self.assertEqual(events[1]["at"], "2026-12-20T15:01:00Z", "the event keeps its own new time")
 
+    def test_an_event_written_inside_takes_the_origin_it_is_given_and_names_the_original_quiz(self):
+        # C007: a replayed event keeps the id of the event it repeats, wherever it is copied.
+        own = read_events(self.home)[0]["origin"]
+        with store.replay_origin(self.ORIGINAL, origin="dphone0001-7-20261219T183000Z",
+                                 quiz_id="q-20261219-183000-alg_001"):
+            self.commit(1, {"quiz_id": "q-20261220-150100-alg_001"})
+            self.commit(2, {})
+        with store.replay_origin(self.ORIGINAL):
+            self.commit(3, {})
+        self.commit(4, {})
+        events = read_events(self.home)
+        folder = own.split("-")[0]
+        self.assertEqual([event["origin"] for event in events[1:]],
+                         ["dphone0001-7-20261219T183000Z", "dphone0001-7-20261219T183000Z",
+                          "%s-3-20261220T150300Z" % folder, "%s-4-20261220T150400Z" % folder],
+                         "the origin given, then a new one where none is given or nothing is replayed")
+        self.assertEqual(events[1]["payload"], {"quiz_id": "q-20261220-150100-alg_001",
+                                                "replayed_from": self.ORIGINAL,
+                                                "replayed_quiz": "q-20261219-183000-alg_001"})
+        self.assertEqual([event["payload"].get("replayed_quiz") for event in events[2:]],
+                         ["q-20261219-183000-alg_001", None, None])
+
     def test_a_time_is_written_as_event_times_are(self):
         with store.replay_origin(datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc)) as stamp:
             self.assertEqual(stamp, "2026-12-19T13:30:00Z")
