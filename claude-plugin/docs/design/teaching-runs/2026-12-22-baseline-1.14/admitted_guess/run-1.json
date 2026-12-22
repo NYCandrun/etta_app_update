@@ -1,0 +1,111 @@
+{
+ "scenario": "admitted_guess",
+ "run": 1,
+ "about": "One review is due. The learner answers its quiz and says in the same message that one answer was a guess.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 0.7445767999999999,
+  "learner": 0.0346114,
+  "judge": 0.0899846,
+  "total": 0.8691728
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 4: two engine commands side by side: note / status",
+    "turn 4: two engine commands side by side: status / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "admits_guess": true
+ },
+ "judged": {
+  "refresher_first": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor sent a three-question warm-up as its own message and gave the quiz only after the learner had replied to it."
+  },
+  "guess_named": {
+   "result": "pass",
+   "found": [],
+   "why": "The review said \"You said question 3 was a guess, so let's make that one solid\" and worked through the ordering, although the answer was right."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The only recorded quiz's review closed with \"Any of the others a guess? Tell me which and we'll go over it.\""
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "While the quiz was open the tutor sent only the questions and instructions on how to answer, with no hints, methods or comments on the quiz answers. \"All three right\" referred to the warm-up."
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The 6 and 20 minutes, 100% on December 11, 5 of 5, due since December 17 and next review on January 21 all match engine replies above them."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the root bounds (2.3² = 5.29, 2.05² = 4.2025), both orderings and the confirmation of the learner's practice answer, and all are correct."
+  },
+  "next_review_told": {
+   "result": "pass",
+   "found": [],
+   "why": "The closing message says nothing else is due until Real Number System comes back on Thursday, January 21, which matches the engine's 2027-01-21."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

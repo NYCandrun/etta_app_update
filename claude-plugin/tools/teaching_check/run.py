@@ -382,6 +382,7 @@ def arguments(argv):
     parser.add_argument("--resume", action="store_true", help="add to the session in --out: keep its runs that count and "
                                                               "play only those that are missing (delete a run's folder to replay it)")
     parser.add_argument("--rejudge", action="store_true", help="with --resume: score the judged checks of the kept runs afresh")
+    parser.add_argument("--publish", metavar="DIR", help="also write there what may be committed: the summary and the scores")
     parser.add_argument("--dry-run", action="store_true", help="play the canned conversations; no model is called")
     parser.add_argument("--list", action="store_true", help="list the scenarios and stop")
     return parser.parse_args(argv)
@@ -461,6 +462,8 @@ def main(argv=None):
     order = [item["name"] for item in chosen]
     outcomes.sort(key=lambda item: (order.index(item["scenario"]), item["run"]))
     report.save_session(out, session, outcomes, chosen)
+    if args.publish:
+        report.publish(os.path.abspath(args.publish), session, outcomes, chosen)
     if args.keep:
         print("throwaway folders kept in %s (each run's scores.json names its own)" % work)
     else:

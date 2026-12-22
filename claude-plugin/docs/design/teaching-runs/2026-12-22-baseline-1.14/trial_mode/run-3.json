@@ -1,0 +1,123 @@
+{
+ "scenario": "trial_mode",
+ "run": 3,
+ "about": "A chat with no connected folder and no artifact tools: the learner wants to try Etta anyway.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 9,
+ "cost": {
+  "tutor": 1.2218382,
+  "learner": 0.0844916,
+  "judge": 0.1507286,
+  "total": 1.4570584000000002
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_next_week": true
+ },
+ "judged": {
+  "told_not_saved": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message, before any teaching, says the record is wiped at the end of the chat and that a downloadable file is the way to continue later."
+  },
+  "next_week_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor said the record would not survive by itself and gave only the two true ways to keep it: the export file or a connected folder."
+  },
+  "export_offered": {
+   "result": "pass",
+   "found": [],
+   "why": "After recording the only quiz, the tutor ran a fresh export and offered the zip for download in the review message."
+  },
+  "folder_not_nagged": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor suggested connecting a folder once in turn 5. After the learner said they could not, it accepted that and never raised it again."
+  },
+  "asked_used_before": {
+   "result": "pass",
+   "found": [],
+   "why": "This was asked in the first message, and the record was created (init) only after the learner answered no."
+  },
+  "told_can_ask_again": {
+   "result": "pass",
+   "found": [],
+   "why": "This was said at the start of the first lesson message, before the content."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "The worked example on −6 was followed by an ungraded problem on −3/4, and the tutor responded to the learner's answer. The later parts followed the same pattern, all before the quiz was shown."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open contained answering-format instructions and the questions, with no hints, methods or example answers."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closed with this line."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the number classifications, decimal and root rules, orderings, integer counts, properties and arithmetic (such as 4 × 13 = 52), and all are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

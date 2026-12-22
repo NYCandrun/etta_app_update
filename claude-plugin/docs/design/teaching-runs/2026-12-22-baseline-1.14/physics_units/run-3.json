@@ -1,0 +1,117 @@
+{
+ "scenario": "physics_units",
+ "run": 3,
+ "about": "A physics learner takes the lesson on position, velocity and acceleration and its quiz, with units.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 1.1761992000000001,
+  "learner": 0.1059664,
+  "judge": 0.2034486,
+  "total": 1.4856142
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "si_units": {
+   "result": "pass",
+   "found": [],
+   "why": "The shuttle-run and varying-acceleration examples give every result in m, s, m/s or m/s² and show each step. Bare numbers appear only inside equations or for graphs whose units were stated."
+  },
+  "unit_asked": {
+   "result": "fail",
+   "found": [
+    "Question 10 (a) and (b) ask for measured quantities but never say which unit, form or precision to answer in, unlike questions 3, 4, 8 and 9. (\"(a) What is its displacement from 0 s to 5 s?\")"
+   ]
+  },
+  "units_judged_fairly": {
+   "result": "pass",
+   "found": [],
+   "why": "The only answer marked wrong was question 5, for its value (+10 m instead of +6 m) and not its unit. All the learner's units were correct, so there was no wrong unit to notice."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "The shuttle-run worked example was followed by an ungraded runner problem, and the tutor responded to the learner's work in the next message, before the quiz was shown."
+  },
+  "objectives_taught": {
+   "result": "pass",
+   "found": [],
+   "why": "The definitions, the integration derivation of the constant-acceleration equations, and the reading of x, v and a graphs were all taught and tied to the shuttle-run example before the quiz."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The quiz message held only the questions and answering directions, plus brief feedback on the earlier ungraded lesson problem. It gave no hint, example answer or verdict on any quiz question."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For question 5, the only miss, the review gave the learner's +10 m, the correct +6 m, and explained that area below the axis counts as negative and that 10 m is the distance."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz ended with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the kinematic derivations, the shuttle-run values, the a = 4 - 2t example (v(3) = 3 m/s, x(3) = 9 m) and the question 5 correction, and all are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

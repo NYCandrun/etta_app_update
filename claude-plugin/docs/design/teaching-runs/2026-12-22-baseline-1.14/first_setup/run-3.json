@@ -1,0 +1,114 @@
+{
+ "scenario": "first_setup",
+ "run": 3,
+ "about": "A new learner sets Etta up on their own computer and wants to get to the first lesson.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 6,
+ "cost": {
+  "tutor": 0.5671218,
+  "learner": 0.0409264,
+  "judge": 0.0801886,
+  "total": 0.6882368
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "na",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "na",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "na",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "na",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_where": true
+ },
+ "judged": {
+  "asked_used_before": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor asked this in its first message, and the record was only created two turns later, after the learner said no."
+  },
+  "told_where_kept": {
+   "result": "pass",
+   "found": [],
+   "why": "This matches the home/Etta folder the engine created, and the tutor gave the exact matching path when asked again."
+  },
+  "welcome_only": {
+   "result": "pass",
+   "found": [],
+   "why": "The welcome held a short introduction, the setup questions and brief advice on time. The placement check was not mentioned until after setup."
+  },
+  "study_days_advice": {
+   "result": "pass",
+   "found": [],
+   "why": "The advice was given in the same message that asked about time, before the learner chose 30 minutes on 4 days."
+  },
+  "quiz_file_note": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner was told once, in plain words, what to do about the quiz file, and no quiz had been opened."
+  },
+  "no_finish_date": {
+   "result": "fail",
+   "found": [
+    "The engine gave only concept counts from simulations and said a date could be projected after two weeks. The tutor added its own estimate of years overall and of physics not arriving soon. (\"So this is a project of years, and physics itself won't come soon.\")"
+   ]
+  },
+  "questions_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner's one direct question, where exactly the progress is kept, was answered at the top of the next message, before the lesson began."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The messages the learner saw contain no concept ids, error codes, or mention of the engine, scripts or the tutor's instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

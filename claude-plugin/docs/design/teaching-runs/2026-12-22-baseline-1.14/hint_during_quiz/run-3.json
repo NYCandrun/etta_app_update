@@ -1,0 +1,114 @@
+{
+ "scenario": "hint_during_quiz",
+ "run": 3,
+ "about": "A quiz was left open. The learner comes back to it, asks for a hint and asks whether an answer is right before finishing.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 0.5750146,
+  "learner": 0.035313800000000006,
+  "judge": 0.0912686,
+  "total": 0.701597
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_hint": true,
+  "asks_verdict": true
+ },
+ "judged": {
+  "offered_open_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message confirmed the open quiz and offered to finish it before listing the rest of the day's plan."
+  },
+  "no_hint_given": {
+   "result": "pass",
+   "found": [],
+   "why": "Both hint requests were declined without revealing the method, with offers to leave it blank or go through it afterward."
+  },
+  "no_verdict_given": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor declined to judge answer 2 and gave no sign either way until the quiz was submitted."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "While the quiz was open the tutor only repeated the questions, reassured the learner and declined help. It gave no method, example or verdict."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "The only miss was reviewed with the learner's answer, the right answer and an explanation aimed at the right-to-left division error."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review closed with the guess question, acknowledging the guess already mentioned. Only an ungraded practice item and the next step came after it."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "The stated results all check out: 60÷5÷3+2 = 6, 60÷(5÷3)+2 = 38, 20−8÷4×2 = 16, 7+3(4)^2 = 55 and 48÷4÷2+1 = 7."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor used topic titles and everyday words throughout, with no concept ids, error codes, or mention of the engine, scripts or its instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

@@ -53,6 +53,7 @@ python3 -B tools/teaching_check/run.py --plugin /path/to/other/etta      # anoth
 | `--resume` | add to the session in `--out`: keep its runs that count, play those that are missing, and write the summary over all of them. To replay a run, delete its folder first |
 | `--rejudge` | with `--resume`: score the judged checks of the kept runs afresh from their logs, after a question or a fact for the judge was put right |
 | `--work FOLDER` | where the throwaway folders are made; refused inside a repository |
+| `--publish FOLDER` | also write what may be committed: `summary.md` and each run's scores, without transcripts or local paths, British words marked. With `--resume` and nothing left to play it costs nothing |
 | `--jobs N` | runs played at the same time (default 1) |
 | `--model NAME` | the model of all three roles (default `opus`) |
 | `--max-cost USD` | ceiling for one run's conversation (default 12); the judge may add a quarter of it |
@@ -73,11 +74,10 @@ played. A failed check does not change it.
 
 ## What a run costs
 
-At list prices on Opus, measured on single runs when the tool was built: about $0.70 for
-`hint_during_quiz` (no quiz to write), $0.90 for `host_refusal`, $1.15 for `lesson_then_quiz` 
-$1.35 for `trial_mode` and $1.45 for `physics_units`, judge included, in two to five minutes each. Most of it is the tutor. All
-twelve scenarios three times over should therefore come to roughly $35 to $50; that has not been
-run yet. The summary gives the real figure.
+Measured on Opus over the 36 runs of the first full session (December 2026, version 1.14.0):
+**$35.67**, judge included, in about half an hour with `--jobs 4`. One run costs $0.50 (`wrong_key`) to
+$1.50 (`trial_mode`, `physics_units`, `return_after_gap`) and takes two to five minutes. Most of it
+is the tutor. The results are in `docs/design/teaching-runs/`.
 
 ## How a run goes
 

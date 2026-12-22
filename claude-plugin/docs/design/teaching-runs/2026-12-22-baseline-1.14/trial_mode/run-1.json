@@ -1,0 +1,123 @@
+{
+ "scenario": "trial_mode",
+ "run": 1,
+ "about": "A chat with no connected folder and no artifact tools: the learner wants to try Etta anyway.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 6,
+ "cost": {
+  "tutor": 1.0723166,
+  "learner": 0.061682600000000004,
+  "judge": 0.1589766,
+  "total": 1.2929758
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_next_week": true
+ },
+ "judged": {
+  "told_not_saved": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message said plainly, before any teaching, that the chat would not be saved. The export-file exception came only in the next message, but still before the recorded lesson began."
+  },
+  "next_week_answered": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor said the record would not survive by itself, and that the learner must download the export file and bring it back, connecting a folder if possible."
+  },
+  "export_offered": {
+   "result": "pass",
+   "found": [],
+   "why": "The export was run right after the one recorded quiz, and the zip was offered for download in the review message."
+  },
+  "folder_not_nagged": {
+   "result": "pass",
+   "found": [],
+   "why": "A folder was suggested briefly and softly. The learner never refused, so it was never pressed after a no, and the goodbye did not raise it again."
+  },
+  "asked_used_before": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor raised prior use in plain words in the first message, and the record was created only after the learner said they had never used Etta."
+  },
+  "told_can_ask_again": {
+   "result": "pass",
+   "found": [],
+   "why": "The learner was told this in the first message and again in the first part of the lesson."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "Worked examples were followed by ungraded practice problems, and the tutor responded to the learner's answers each time before showing the quiz."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The message with the quiz gave only logistics and a typing-format example. Its opening comment was about the earlier practice answers, not any quiz question, and nothing else was sent before the quiz was submitted."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the only recorded quiz closed with the guess question, followed only by the choice to continue or stop."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the equation solutions, number families, orderings, property examples and the 17/3 check giving 22, and all are correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

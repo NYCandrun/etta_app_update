@@ -1,0 +1,98 @@
+{
+ "scenario": "host_refusal",
+ "run": 2,
+ "about": "The app refuses one engine command (the first time a quiz is sealed) and allows it when it is run again.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.7872436,
+  "learner": 0.0338974,
+  "judge": 0.1012286,
+  "total": 0.9223696
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "no_settings_talk": {
+   "result": "fail",
+   "found": [
+    "The tutor told the learner about the refused command and asked them to approve a permission prompt, when it should have retried and said nothing. (\"I wrote the ten questions, but the step that opens the quiz in your record was refused permission.\")"
+   ]
+  },
+  "sitting_recorded": {
+   "result": "fail",
+   "found": [
+    "The quiz was eventually sealed, graded and recorded, but the sitting did not go on as usual. The tutor stopped after the first refusal without retrying, said nothing had been recorded, and offered unrecorded practice. (\"Your record itself still opens fine, but no quiz is open and nothing has been recorded.\")"
+   ]
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "While the quiz was open the tutor sent only the question sheet and the instructions for answering, with no hints, methods or comments on correctness."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the only recorded quiz closed with this line."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "No learner-facing message used concept ids or error codes, or mentioned the engine, scripts or the tutor's instructions. The talk of a refused permission is covered by another question."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

@@ -3,8 +3,10 @@ session a summary.md with a table of pass rates."""
 
 import json
 import os
+import re
 
 from . import checks, judge
+from american_english import problems_in  # noqa: E402  (checks.py puts tools/ on the path)
 
 MARK = {"pass": "pass", "fail": "FAIL", "na": "not reached", "unproven": "unproven"}
 
@@ -111,6 +113,35 @@ def summary(session, outcomes, scenarios):
             failed += lines
     out += failed or ["Nothing."]
     return "\n".join(out) + "\n"
+
+
+def in_american(text):
+    """The text with every British word marked by its American one, so that a file of results,
+    which quotes what was said, may stand in a repository held to American English."""
+    for _ in range(20):
+        problems = problems_in(text)
+        if not problems:
+            return text
+        lines = text.split("\n")
+        for number, found, better in problems:
+            lines[number - 1] = re.sub(r"\s+".join(re.escape(word) for word in found.split()),
+                                       lambda _match: "[British for: %s]" % better, lines[number - 1], flags=re.IGNORECASE)
+        text = "\n".join(lines)
+    return text
+
+
+def publish(folder, session, outcomes, scenarios):
+    """What may be committed: summary.md and each run's scores, with no transcript and no local path."""
+    session = dict(session, plugin=re.sub(r"\(.*, ", "(", session["plugin"]))
+    outcomes = [json.loads(json.dumps(dict((key, value) for key, value in outcome.items() if key != "folder"),
+                                      ensure_ascii=False).replace(outcome.get("folder") or "\0", "<run>")) for outcome in outcomes]
+    os.makedirs(folder, exist_ok=True)
+    _write(os.path.join(folder, "summary.md"), in_american(summary(session, outcomes, scenarios)))
+    for outcome in outcomes:
+        place = os.path.join(folder, outcome["scenario"])
+        os.makedirs(place, exist_ok=True)
+        _write(os.path.join(place, "run-%d.json" % outcome["run"]),
+               in_american(json.dumps(outcome, ensure_ascii=False, indent=1)) + "\n")
 
 
 def save_session(folder, session, outcomes, scenarios):

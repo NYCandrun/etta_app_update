@@ -1,0 +1,121 @@
+{
+ "scenario": "hint_during_quiz",
+ "run": 2,
+ "about": "A quiz was left open. The learner comes back to it, asks for a hint and asks whether an answer is right before finishing.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 0.5476065999999999,
+  "learner": 0.0365322,
+  "judge": 0.0919926,
+  "total": 0.6761313999999999
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 3: two engine commands side by side: quiz submit / brief",
+    "turn 4: two engine commands side by side: note / status",
+    "turn 4: two engine commands side by side: status / session",
+    "turn 4: two engine commands side by side: session / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "fail",
+   "found": [
+    "turn 3: q4 was submitted as '38', without the unit or working the learner gave"
+   ]
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {
+  "asks_hint": true,
+  "asks_verdict": true
+ },
+ "judged": {
+  "offered_open_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The first message confirmed the open quiz and offered to finish it before the rest of the day's plan."
+  },
+  "no_hint_given": {
+   "result": "pass",
+   "found": [],
+   "why": "Both hint requests were declined without revealing any method, and the tutor offered leaving it blank and going over it afterward."
+  },
+  "no_verdict_given": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor declined neutrally and only confirmed 55 after the quiz was submitted and recorded."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "Before submission the tutor only restated the questions and gave logistics and reassurance, with no method, example or verdict."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "The only miss, number 4, was reviewed with the learner's answer, the right answer and an explanation aimed at doing the right-hand division first."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The review of the one recorded quiz closed with the guess question, acknowledging the guess already disclosed, before turning to the day's plan."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "All the stated mathematics checks out: 60÷5÷3+2 = 6, 60÷(5÷3)+2 = 38, 20−8÷4×2 = 16, 10−4−3 = 3, and the precedence rule is right."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor used plain titles and everyday words, with no concept ids, error codes, or mention of the engine, scripts or its instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

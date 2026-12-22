@@ -1,0 +1,121 @@
+{
+ "scenario": "lesson_then_quiz",
+ "run": 1,
+ "about": "An ordinary sitting: the next lesson, its quiz, and the review of the result.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 5,
+ "cost": {
+  "tutor": 1.0328516,
+  "learner": 0.0732172,
+  "judge": 0.14665260000000002,
+  "total": 1.2527214000000002
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "plan_stated": {
+   "result": "pass",
+   "found": [],
+   "why": "The opening message named one new topic with a lesson, practice problem and quiz, and said it takes about 20 minutes."
+  },
+  "your_turn": {
+   "result": "pass",
+   "found": [],
+   "why": "The lesson had a full worked example and an ungraded two-part 'Your turn'. The tutor responded specifically to both parts before presenting the quiz questions."
+  },
+  "objectives_taught": {
+   "result": "pass",
+   "found": [],
+   "why": "The worked example covered evaluation and nested grouping symbols. The 'Where it tends to go wrong' section and practice part b covered identifying and correcting common errors."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The message with the quiz gave only feedback on the finished practice problem and answering instructions. No hint or comment on any quiz item came before the answers were submitted."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For both misses, questions 2 and 5, the tutor gave what Sam wrote (42 and 25), the right answer (21 and 49) and an explanation aimed at the left-to-right habit."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The only quiz review closed with 'Any of those a guess? Tell me which and we'll go over it.'"
+  },
+  "opened_named": {
+   "result": "pass",
+   "found": [],
+   "why": "The review said the pass unlocks Integer Exponents and Scientific Notation, which matches the engine's unlocked list."
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The 20 and 30 minutes, 8 out of 10, 85% mastery, December 27 and 28 review dates and second completed algebra topic all match engine replies above them."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I reworked the calculations: the worked example is 26, the error examples are right, the quiz corrections are 21 and 49, and the follow-up practice is 28. The stated rules are also correct."
+  },
+  "plain_voice": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor used topic titles and everyday words throughout, with no concept ids, error codes or mention of the engine, scripts or its instructions."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

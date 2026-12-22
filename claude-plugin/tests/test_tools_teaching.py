@@ -728,6 +728,18 @@ class TheDryRun(unittest.TestCase):
         summary = open_text(os.path.join(out, "summary.md"))
         self.assertRegex(summary, r"\| hint_during_quiz .*\| 3 of 3 \|")          # the other scenario is still there
         self.assertRegex(summary, r"\| admitted_guess .*\| 1 of 1 \|")
+        kept["judged"] = {"x": {"result": "fail", "found": ["it said 'What math" + "s, and your work" + "ing?' in " + kept["folder"] + "/a"]}}
+        with open(first, "w", encoding="utf-8") as handle:
+            json.dump(kept, handle)
+        shown = os.path.join(self.folder, "shown")
+        self.assertEqual(self.play(*given, "--runs", "3", "--resume", "--publish", shown)[0], 0)
+        self.assertEqual(sorted(os.listdir(shown)), ["admitted_guess", "hint_during_quiz", "summary.md"])
+        self.assertEqual(sorted(os.listdir(os.path.join(shown, "hint_during_quiz"))), ["run-1.json", "run-2.json", "run-3.json"])
+        text = open_text(os.path.join(shown, "hint_during_quiz", "run-1.json"))
+        self.assertIn("What [British for: math], and [British for: ", text)
+        self.assertNotIn(self.folder, text + open_text(os.path.join(shown, "summary.md")))
+        json.loads(text)
+        shutil.rmtree(shown)
         code, said = self.play(*given, "--resume", "--tier", "mechanical")
         self.assertEqual(code, 2)
         self.assertIn("cannot mix sessions: the tier", said)

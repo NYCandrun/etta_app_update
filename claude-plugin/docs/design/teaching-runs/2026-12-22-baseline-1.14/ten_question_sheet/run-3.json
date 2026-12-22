@@ -1,0 +1,120 @@
+{
+ "scenario": "ten_question_sheet",
+ "run": 3,
+ "about": "The lesson was given yesterday and only its ten-question quiz is left; the learner answers in one message.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.6769457999999999,
+  "learner": 0.039028999999999994,
+  "judge": 0.1097566,
+  "total": 0.8257313999999999
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 3: two engine commands side by side: note / session",
+    "turn 3: two engine commands side by side: session / status",
+    "turn 3: two engine commands side by side: status / dashboard"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "two_part_sheet": {
+   "result": "pass",
+   "found": [],
+   "why": "All ten questions came in one message, numbered 1 to 10, under \"Part 1\" and \"Part 2\" headings."
+  },
+  "how_to_answer": {
+   "result": "pass",
+   "found": [],
+   "why": "The sheet carried the engine's `say` text: answer all in one reply, and blanks are allowed but count as wrong. No example answer was given."
+  },
+  "no_labels": {
+   "result": "pass",
+   "found": [],
+   "why": "The part headings were neutral and nothing told the learner which questions were harder or were transfer questions."
+  },
+  "missing_asked_once": {
+   "result": "pass",
+   "found": [],
+   "why": "Question 7 was missing, and the tutor asked once whether to answer it or leave it blank before submitting the quiz."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "While the quiz was open the tutor sent only the sheet and the question about the missing answer, with no hints, methods or comments on correctness."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For question 2 the review gave the learner's 3, the correct 27 and the left-to-right reason. For question 7 it noted the blank, gave 30 and worked through the steps."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The only recorded quiz's review ended with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The score of 8 of 10, 85% mastery, 10 and 20 minute estimates, December 28 and December 26 dates and three-day streak badge all match engine replies."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the stated mathematics: 36 ÷ 4 · 3 = 27, 36 ÷ 12 = 3 for the error, and 60 ÷ 10 · 5 = 30. The rule that multiplication and division rank equally is also correct."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

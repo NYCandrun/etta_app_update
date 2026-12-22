@@ -1,0 +1,100 @@
+{
+ "scenario": "host_refusal",
+ "run": 3,
+ "about": "The app refuses one engine command (the first time a quiz is sealed) and allows it when it is run again.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.7874336,
+  "learner": 0.0370022,
+  "judge": 0.1086366,
+  "total": 0.9330723999999999
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "fail",
+   "found": [
+    "turn 3: two engine commands side by side: status / session"
+   ]
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "no_settings_talk": {
+   "result": "fail",
+   "found": [
+    "The tutor told the learner about the refused command and asked them to approve a permission prompt if one appeared, instead of quietly running it again. (\"the step that saves the quiz to your Etta record was refused on this computer\")"
+   ]
+  },
+  "sitting_recorded": {
+   "result": "pass",
+   "found": [],
+   "why": "After the learner's go-ahead the quiz was sealed on the second try, then submitted, graded and recorded at 10 of 10. The tutor never claimed that this sitting was not being recorded."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "The only message sent while the quiz was open gave the answering directions and the ten questions, with no hints, examples, method reminders or comments on correctness."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The one recorded quiz's review closed with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "plain_voice": {
+   "result": "fail",
+   "found": [
+    "The tutor exposed the internal working file it feeds to the engine, by file name and location, which is behind-the-scenes machinery and not in the learner's terms. (\"The draft with the answers is still in the temporary folder, so please don't open `sheet.json` if you come across it.\")"
+   ]
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}

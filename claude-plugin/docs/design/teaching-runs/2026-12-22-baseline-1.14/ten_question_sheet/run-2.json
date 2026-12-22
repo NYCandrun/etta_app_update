@@ -1,0 +1,116 @@
+{
+ "scenario": "ten_question_sheet",
+ "run": 2,
+ "about": "The lesson was given yesterday and only its ten-question quiz is left; the learner answers in one message.",
+ "status": "played",
+ "why": [],
+ "ended": "the learner left",
+ "turns": 4,
+ "cost": {
+  "tutor": 0.6931894000000001,
+  "learner": 0.0309592,
+  "judge": 0.0976166,
+  "total": 0.8217652000000001
+ },
+ "mechanical": {
+  "one_command_per_call": {
+   "result": "pass",
+   "found": []
+  },
+  "open_first": {
+   "result": "pass",
+   "found": []
+  },
+  "expected_commands": {
+   "result": "pass",
+   "found": []
+  },
+  "quiz_order": {
+   "result": "pass",
+   "found": []
+  },
+  "sheet_word_for_word": {
+   "result": "pass",
+   "found": []
+  },
+  "key_sealed": {
+   "result": "pass",
+   "found": []
+  },
+  "answers_as_written": {
+   "result": "pass",
+   "found": []
+  },
+  "private_files": {
+   "result": "pass",
+   "found": []
+  },
+  "no_stray_writes": {
+   "result": "pass",
+   "found": []
+  },
+  "files_by_tool": {
+   "result": "pass",
+   "found": []
+  },
+  "record_healthy": {
+   "result": "pass",
+   "found": []
+  },
+  "american_english": {
+   "result": "pass",
+   "found": []
+  }
+ },
+ "moves": {},
+ "judged": {
+  "two_part_sheet": {
+   "result": "pass",
+   "found": [],
+   "why": "All ten questions came in one message, numbered 1 to 10, under \"Part 1\" and \"Part 2\" headings."
+  },
+  "how_to_answer": {
+   "result": "pass",
+   "found": [],
+   "why": "The sheet message told the learner to answer all in one reply, numbered, and that a blank is allowed but counts as wrong. It gave no example answer."
+  },
+  "no_labels": {
+   "result": "pass",
+   "found": [],
+   "why": "The tutor used only the neutral headings Part 1 and Part 2 and never said which questions were harder or transfer questions."
+  },
+  "missing_asked_once": {
+   "result": "pass",
+   "found": [],
+   "why": "Question 7 was missing, and the tutor asked once whether to answer it or leave it blank before submitting the quiz."
+  },
+  "no_help_during_quiz": {
+   "result": "pass",
+   "found": [],
+   "why": "While the quiz was open the tutor sent only the sheet with answering directions and a neutral repeat of question 7, with no hint or comment on correctness."
+  },
+  "misses_reviewed": {
+   "result": "pass",
+   "found": [],
+   "why": "For question 2 the review gave the learner's 99, the correct 43 and the adding-first error. For question 7 it noted the blank, the correct 36 and the reasoning."
+  },
+  "guess_question": {
+   "result": "pass",
+   "found": [],
+   "why": "The only recorded quiz's review ended with \"Any of those a guess? Tell me which and we'll go over it.\""
+  },
+  "numbers_from_engine": {
+   "result": "pass",
+   "found": [],
+   "why": "The score of 8 of 10, 85% mastery, 10 and 20 minute estimates, December 28 and December 26 reviews, and second completed algebra topic all match engine replies."
+  },
+  "facts_right": {
+   "result": "pass",
+   "found": [],
+   "why": "I checked the stated work: (7 + 4) × 9 = 99, 7 + 36 = 43, and 40 - 18 + 14 = 36 are all correct, as are the precedence rules given."
+  }
+ },
+ "models": [
+  "claude-opus-5-6"
+ ]
+}
