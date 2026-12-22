@@ -545,10 +545,119 @@ class Unlinking(MovesTest):
         self.assertEqual(notes_of(self.home), ["Saved on Monday.", "Written when the store was full."])
 
     def test_both_to_shared_only_says_the_folder_is_a_snapshot(self):
+        # C366: the sentence is given only once `sync verify` has checked the head this folder is
+        # based on, so the move is played as references/sync.md now tells it: the closing save,
+        # the check, then the unlink. (This test used to unlink with no check at all.)
         self.computer.now = self.at(10)
+        self.assertEqual(self.computer.closing()["step"], "ready")
+        self.assertEqual(self.computer.verify()["step"], "ready")
         out = self.unlink_all(self.computer, synccmds.KEEP_SHARED)
         self.assertEqual(out["say"], "Your shared record holds everything up to now. This folder is no longer "
                                      "linked; it is a snapshot as of today, which you can keep as a backup or delete.")
+        self.assertNotIn("only_here", out)
+
+    def assertKeepTheFolder(self, out):
+        """The words of an unlink that could not vouch for the shared record: keep the folder."""
+        self.assertIsNone(out["lacking"])
+        self.assertNotIn("holds everything", out["say"])
+        self.assertNotIn("or delete", out["say"])
+        self.assertNotIn("only_here", out)
+        self.assertIn("This folder is no longer linked.", out["say"])
+        self.assertIn("keep this folder", out["say"])
+
+    def test_shared_only_without_a_check_of_the_record_never_says_the_folder_may_be_deleted(self):
+        # C366: every document of the record is gone from the store, and nothing read it.
+        self.note_and_save(self.computer, "Saved twice.", self.at(5))
+        for path in list(self.fake.documents("etta/")):
+            self.fake.remove_document(path)
+        self.computer.now = self.at(10)
+        calls = len(self.fake.calls())
+        out = synccmds.unlink(self.home, keep=synccmds.KEEP_SHARED, now=self.at(10))
+        self.assertTrue(out["unlinked"])
+        self.assertEqual(len(self.fake.calls()), calls)
+        self.assertKeepTheFolder(out)
+        self.assertEqual(out["say"], synccmds._SAY_SHARED_NOT_CONFIRMED)
+
+    def test_a_check_of_an_older_save_does_not_vouch_for_the_record(self):
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.verify()["step"], "ready")
+        self.note_and_save(self.computer, "Saved after the check.", self.at(6))
+        self.computer.now = self.at(10)
+        self.assertKeepTheFolder(self.unlink_all(self.computer, synccmds.KEEP_SHARED))
+
+    def checked(self, home):
+        base = syncstate.read_base(home)
+        return synccmds._record_checked(home, base, syncstate.scan(home, base=base))
+
+    def test_a_check_that_ended_in_a_repair_does_not_vouch_until_the_record_is_checked_again(self):
+        D.chart(self.home, "kept", "a chart", self.at(3))
+        self.note_and_save(self.computer, "With a chart.", self.at(4))
+        head = head_of(self.fake, self.rec)
+        self.fake.remove_document(syncids.slot_path(self.rec, head["parts"][partkeys.CHARTS]["slots"][0][0]))
+        self.computer.now = self.at(6)
+        self.assertEqual(self.computer.verify()["step"], "ready")
+        self.assertTrue([step for step in self.computer.steps if (step.get("verify") or {}).get("repair")])
+        self.assertFalse(self.checked(self.home))
+        self.assertEqual(self.computer.verify()["say"], "Every part of your shared record passed its check.")
+        self.assertTrue(self.checked(self.home))
+
+    def test_a_check_that_found_a_part_it_could_not_repair_does_not_vouch_for_the_record(self):
+        D.chart(self.home, "kept", "a chart", self.at(3))
+        self.note_and_save(self.computer, "With a chart.", self.at(4))
+        head = head_of(self.fake, self.rec)
+        self.fake.remove_document(syncids.slot_path(self.rec, head["parts"][partkeys.CHARTS]["slots"][0][0]))
+        phone = self.phone(when=self.at(10))
+        phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))
+        last = phone.verify()
+        self.assertEqual(last["step"], "ready")
+        self.assertEqual([item["key"] for item in last["verify"]["parts"]["failed"]], [partkeys.CHARTS])
+        self.assertIsNone(last["verify"]["repair"])
+        # Even with the folder's own mark of the damaged part taken away, the check's result stands.
+        syncstate.set_not_held(phone.home, [])
+        self.assertFalse(self.checked(phone.home))
+        out = synccmds.unlink(phone.home, keep=synccmds.KEEP_SHARED, now=self.at(11))
+        if "step" in out:
+            phone.follow(out)
+            out = synccmds.unlink(phone.home, keep=synccmds.KEEP_SHARED, now=self.at(11))
+        self.assertNotIn("holds everything", out["say"])
+        self.assertNotIn("or delete", out["say"])
+
+    def test_a_part_this_folder_was_told_is_damaged_does_not_let_it_be_called_a_snapshot(self):
+        # C366, third trigger: the folder's own base.json says a part failed its check on load.
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.closing()["step"], "ready")
+        self.assertEqual(self.computer.verify()["step"], "ready")
+        key = sorted(key for key in head_of(self.fake, self.rec)["parts"] if key != partkeys.CORE)[0]
+        syncstate.set_not_held(self.home, [key])
+        self.assertKeepTheFolder(synccmds.unlink(self.home, keep=synccmds.KEEP_SHARED, now=self.at(6)))
+
+    def test_files_kept_on_this_device_only_are_named_and_the_folder_is_not_called_deletable(self):
+        # C366, with no fault anywhere: files over the size the shared record carries stay in
+        # the folder, so the folder is not a copy that may simply be deleted.
+        os.makedirs(os.path.join(self.home, "projects", "alg_p01"))
+        with open(os.path.join(self.home, "projects", "alg_p01", "my-report.pdf"), "wb") as handle:
+            handle.write(b"r" * (C.PROJECT_FILE_MAX_BYTES + 1))
+        with open(os.path.join(self.home, "big-photo.raw"), "wb") as handle:
+            handle.write(b"x" * (C.OTHER_FILE_MAX_BYTES + 1))
+        self.computer.now = self.at(10)
+        self.assertEqual(self.computer.closing()["step"], "ready")
+        self.assertEqual(self.computer.verify()["step"], "ready")
+        status = synccmds.status(self.home, now=self.at(11))
+        self.assertFalse(status["unsaved"])
+        kept_here = sorted(item["path"] for item in status["kept_here"])
+        self.assertEqual(kept_here, ["big-photo.raw", "projects/alg_p01/my-report.pdf"])
+        out = self.unlink_all(self.computer, synccmds.KEEP_SHARED)
+        self.assertIsNone(out["lacking"])
+        self.assertEqual(out["only_here"], kept_here)
+        self.assertNotIn("holds everything up to now", out["say"])
+        self.assertNotIn("or delete", out["say"])
+        for path in kept_here:
+            self.assertIn(path, out["say"])
+        self.assertIn("2 files are kept in this folder only", out["say"])
+        self.assertIn("Deleting this folder deletes them", out["say"])
+        self.assertIn("holds everything else up to now", out["say"])
+        # Keeping the folder is not an invitation to delete anything, so it says nothing new.
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "big-photo.raw")))
 
     def test_keeping_the_shared_record_when_its_save_failed_writes_the_work_to_a_sitting_file(self):
         self.note_and_save(self.computer, "Saved.", self.at(5))
@@ -959,6 +1068,8 @@ class CommandLines(MovesTest):
     def test_what_the_learner_is_told_is_plain_english(self):
         texts = [synccmds._MOVE_ONE_SAY, synccmds._NEW_IN_CHAT_SAY, synccmds._MOVE_THREE_SAY,
                  synccmds._SAY_KEEP_FOLDER, synccmds._SAY_KEEP_SHARED, synccmds._SAY_NEUTRAL,
+                 synccmds._SAY_SHARED_NOT_CONFIRMED, synccmds._SAY_SHARED_ELSE,
+                 synccmds._only_here_words(["a.pdf"]), synccmds._only_here_words(["a.pdf", "b.raw"]),
                  synccmds.page(self.home)["say"], synccmds.page(self.home)["description"]]
         for text in texts:
             for word in ("E_", "TODO", "x4", "/wk", "e.g.", "i.e.", "etc."):
