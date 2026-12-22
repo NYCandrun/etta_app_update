@@ -67,8 +67,12 @@ What each event becomes (the table of section 7.1):
                                 record still holds open and unanswered, when the other device
                                 has done nothing with it since the common point (otherwise the
                                 quiz the sitting took in its place could not be started)
-  request, requests_cleared,    not replayed, and nothing is said: what the learner asked to do
-  request_met                   next is a short list they can ask for again
+  request                       not replayed; named, so the learner can ask again: what they
+                                asked to do next is a short list. Not named when the sitting
+                                itself met or cleared the request later, or when the newer
+                                record holds the same request
+  requests_cleared,             not replayed, and nothing is said
+  request_met
   charts and other files        copied where the newer record lacks them, with their own
                                 modification times
 
@@ -114,9 +118,9 @@ the record's "results", "amended", "relabeled" or "log", nor of an event's "amen
 
 From a history event (set aside in events.jsonl, or in this folder's history):
   "seq"                a whole number; a line without one is not an event (_lines).
-  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES and NAMED_TYPES,
-                       and with lesson_start, lesson_done, note, preference, setting and
-                       project_record. An event of any other type is named to the learner as
+  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES, NAMED_TYPES and
+                       REQUEST_TYPE, and with lesson_start, lesson_done, note, preference,
+                       setting and project_record. An event of any other type is named to the learner as
                        one this version does not know.
   "at"                 ISO time text: the time of the action, unless the payload holds
                        "replayed_from", which then is (_original_text). The event's own "at"
@@ -146,6 +150,9 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        on lesson_start and lesson_done.
     "text"             on note and preference.
     "key", "value"     on setting.
+    "id", "kind"       on request and request_met: the concept asked for, and "lesson" or
+                       "testout" (_requests_to_name). This folder's state is read for its
+                       "requests", a list of entries with the same two fields.
     "saved"            on quiz_save: the ids of the questions that command saved an answer
                        to, for a quiz in progress begun before the common point (_saved_ids).
     "project", "evaluation", "score"
@@ -311,9 +318,13 @@ CHANGE_WORDS = {
 CHANGE_WAITS = "an earlier change to that quiz was not fully saved on this record, and has to be finished first"
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
-                "request", "requests_cleared", "request_met")
+                "requests_cleared", "request_met")
 # Not replayed, and named (section 7.1).
 NAMED_TYPES = ("placement", "placement_skip", "import", "rebuild")
+# What the learner asked to do next: not replayed, and named unless the sitting met or cleared it
+# later or the newer record holds it too (_requests_to_name).
+REQUEST_TYPE = "request"
+REQUEST_WORDS = {"lesson": "for the lesson on %s", "testout": "to test out of %s"}
 
 # Which event a step writes, to tell on a later call whether an interrupted step landed. A
 # quiz_discard step has no entry: run again, it finds the quiz gone and does nothing.
@@ -518,9 +529,10 @@ class _Replay(object):
         pending = self._aside_pending()
         pending_id = pending.get("quiz_id") if pending else None
 
+        asked = self._requests_to_name(events)
         steps = []
         for event in events:
-            steps.append(self._step_for(event, known, quizzes, recorded, pending_id, last_submit))
+            steps.append(self._step_for(event, known, quizzes, recorded, pending_id, last_submit, asked))
         steps.extend(self._pending_steps(pending, quizzes, steps, events, known))
         self._mark_describing(steps)
         steps.append({"action": "files", "status": "todo", "outcome": None, "at": None, "seq": None,
@@ -533,7 +545,37 @@ class _Replay(object):
                 "events": len(events), "started_at": clock.iso(self.now), "finished_at": None,
                 "done": False, "quizzes": quizzes, "steps": steps, "dirty": [], "removed": []}
 
-    def _step_for(self, event, known, quizzes, recorded, pending_id, last_submit):
+    def _requests_to_name(self, events):
+        """The sequence numbers of the sitting's requests (what the learner asked to do next)
+        that are named as not carried: those still on the sitting's list at its end, which
+        this record's own list does not hold. A request leaves the sitting's list when its
+        lesson starts, when its test-out is recorded (request_met), and when the list is
+        cleared. A request is never replayed: adding one is a rule of the `next` command."""
+        standing = {}
+        for event in events:
+            kind, payload = event.get("type"), _payload(event)
+            if kind == REQUEST_TYPE:
+                standing[(payload.get("id"), payload.get("kind"))] = event["seq"]
+            elif kind == "requests_cleared":
+                standing.clear()
+            elif kind == "request_met":
+                standing.pop((payload.get("id"), payload.get("kind")), None)
+            elif kind == "lesson_start":
+                standing.pop((payload.get("concept"), "lesson"), None)
+        if not standing:
+            return set()
+        here = store.load(self.home).get("requests")
+        held = set((item.get("id"), item.get("kind")) for item in here or [] if isinstance(item, dict))
+        return set(seq for key, seq in standing.items() if key not in held)
+
+    def _request_item(self, step, payload):
+        """The item naming a request that is not carried over."""
+        cid, kind = payload.get("id"), payload.get("kind")
+        text = ("You had asked %s next. That request was not carried over: ask again if you still want it."
+                % (REQUEST_WORDS.get(kind, REQUEST_WORDS["lesson"]) % self._title(cid)))
+        return self._item("request", step, text, concept=cid, request=kind)
+
+    def _step_for(self, event, known, quizzes, recorded, pending_id, last_submit, asked=()):
         """The step for one set-aside event.
 
         A step is settled here, with nothing left to run, when the newer record already holds the
@@ -544,7 +586,8 @@ class _Replay(object):
 
         `known` indexes the newer record's events. `quizzes` is the plan's {set-aside quiz id:
         {"now", "state", ...}} (see _quiz_info), filled in as the events go by. `recorded`,
-        `pending_id` and `last_submit` say how each quiz of the sitting ended (see _quiz_step)."""
+        `pending_id` and `last_submit` say how each quiz of the sitting ended (see _quiz_step).
+        `asked` holds the sequence numbers of the requests to name (_requests_to_name)."""
         kind = event.get("type")
         payload = _payload(event)
         step = {"seq": event["seq"], "type": kind, "at": _original_text(event), "status": "todo",
@@ -598,6 +641,10 @@ class _Replay(object):
             step.update(action="project_record", project=payload.get("project"),
                         evaluation=payload.get("evaluation"), score=payload.get("score"))
             return step
+        if kind == REQUEST_TYPE:
+            if event["seq"] in asked:
+                return _settled(step, NOT_CARRIED, self._request_item(step, payload))
+            return _settled(step, SKIPPED)
         if kind in SILENT_TYPES:
             return _settled(step, SKIPPED)
         return _settled(step, NOT_CARRIED, self._named(step, kind))

@@ -409,6 +409,7 @@ The engine cannot merge two sittings' states: spaced-repetition updates depend o
 | `setting` | `set` with the same value; a setting both devices changed is named | Yes |
 | `project_record` | `project record` with the evaluation now kept beside the feedback (`projects/<id>/evaluation-<date>.json`) | Yes |
 | `placement`, `placement_skip`, `import`, `rebuild` | Not replayed | No; named |
+| `request` (what the learner asked to do next) | Not replayed: adding a request is a rule of the `next` command | No; named, so the learner can ask again, unless the sitting itself met or cleared the request later or the newer record holds the same one. `requests_cleared` and `request_met` carry nothing and are not named |
 | Charts and other learner files | Copied where the new record lacks them | Yes |
 
 **Resumable.** Replay keeps its progress in `aside/<time>/replay.json`; if the turn or the session is interrupted, `sync next` continues from the next event. A correction or a relabel counts as replayed only when the quiz's record file shows it: `quiz amend` saves the event first and writes the file after, so when a call stops between the two, the next call sends the change again and `quiz amend` only writes the file. A change to a quiz that has another change waiting for its file in this way (one the replay did not make) is named as not carried, in words for the learner; `doctor` lists that quiz under `quiz_files_behind`.

@@ -1023,9 +1023,22 @@ class RefusalTest(ReplayCase):
 class PartwayAnswersAndPreferencesTest(ReplayCase):
     """A sitting set aside with a quiz saved partway, something the learner asked for, and a
     request for what to do next: the saved answers wait in the reopened quiz, the preference is
-    kept, and the request is left out without a word about an unknown kind of change."""
+    kept, and the request is not replayed. It is named as not carried (C011), and never as an
+    unknown kind of change."""
 
-    def test_saved_answers_and_a_preference_are_carried_and_a_request_is_left_out_quietly(self):
+    def ask(self, device, when, cid="alg_008", kind="lesson"):
+        """`next <concept>` as etta.py records it: the request on the list, and its event."""
+        entry = {"id": cid, "kind": kind, "date": "2026-12-21"}
+
+        def add(state):
+            state["requests"] = list(state.get("requests") or []) + [entry]
+            return store.commit(device.home, state, "request", dict(entry), when)
+        device.command(when, add)
+        return entry
+
+    # C011: this test pinned the request being left out without a word (and was named
+    # ..._a_request_is_left_out_quietly). The owner's choice is to name it; the rest is as it was.
+    def test_saved_answers_and_a_preference_are_carried_and_a_request_is_named(self):
         mine = self.mine
         quiz = review_quiz("MP")
         mine.quiz(at(40), "alg_003", quiz, kind="review", record=False, answer=False)
@@ -1033,21 +1046,22 @@ class PartwayAnswersAndPreferencesTest(ReplayCase):
         mine.command(at(42), lambda state: quizflow.save(mine.home, state, {"answers": given}, at(42)))
         mine.command(at(44), lambda state: lessons.add_note(mine.home, state, "No more than three questions at a time",
                                                             at(44), preference=True))
-        entry = {"id": "alg_008", "kind": "lesson", "date": "2026-12-21"}
-
-        def ask(state):
-            state["requests"] = [entry]
-            return store.commit(mine.home, state, "request", dict(entry), at(46))
-        mine.command(at(46), ask)
+        self.ask(mine, at(46))
         self.other.note(at(60), "Studied a little on the other device")
         aside = self.set_aside()
         reply = self.replay(aside)
 
         self.assertTrue(reply["done"])
-        self.assertEqual(reply["not_carried"], [])
+        self.assertEqual(self.kinds(reply["not_carried"]), ["request"])     # C011: was []
+        asked = reply["not_carried"][0]
+        self.assertEqual(asked["text"], "You had asked for the lesson on Multi-Step Equations next. That request "
+                                        "was not carried over: ask again if you still want it.")
+        self.assertEqual((asked["concept"], asked["request"]), ("alg_008", "lesson"))
+        self.assertIn(asked["text"], reply["say"])
+        self.assertEqual(store.load(mine.home).get("requests") or [], [], "a request is named, not replayed")
         self.assertEqual(sorted(self.kinds(reply["carried"])), ["note", "quiz in progress"])
         self.assertPlain(reply)
-        for item in reply["carried"]:
+        for item in reply["carried"] + reply["not_carried"]:
             self.assertNotIn("does not know", item["text"])
         pending = store.read_pending(mine.home)
         self.assertEqual(pending.get("saved_answers"), given)
@@ -1060,6 +1074,56 @@ class PartwayAnswersAndPreferencesTest(ReplayCase):
         self.assertHealthy()
         again = self.replay(aside, now=at(200))
         self.assertEqual(again["carried"], reply["carried"])
+
+    def test_a_test_out_asked_for_is_named_in_its_own_words(self):
+        self.ask(self.mine, at(46), kind="testout")
+        self.other.note(at(60), "Studied a little on the other device")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["not_carried"]), ["request"])
+        self.assertEqual(reply["not_carried"][0]["text"],
+                         "You had asked to test out of Multi-Step Equations next. That request was not carried "
+                         "over: ask again if you still want it.")
+        self.assertEqual(reply["say"], reply["not_carried"][0]["text"])
+
+    def test_a_request_the_sitting_itself_met_is_not_named(self):
+        self.ask(self.mine, at(46))
+        self.mine.lesson(at(48), "alg_008", "Two equations, one point where they meet.")
+        self.other.note(at(60), "Studied a little on the other device")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["not_carried"], [])
+        self.assertNotIn("asked", reply["say"])
+
+    def test_a_request_the_sitting_itself_cleared_is_not_named(self):
+        mine = self.mine
+        self.ask(mine, at(46))
+
+        def clear(state):
+            state["requests"] = []
+            return store.commit(mine.home, state, "requests_cleared", {"n": 1}, at(47))
+        mine.command(at(47), clear)
+        self.other.note(at(60), "Studied a little on the other device")
+        reply = self.replay(self.set_aside())
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []), reply["say"])
+
+    def test_a_request_asked_again_after_a_clearing_is_named(self):
+        mine = self.mine
+        self.ask(mine, at(45))
+
+        def clear(state):
+            state["requests"] = []
+            return store.commit(mine.home, state, "requests_cleared", {"n": 1}, at(46))
+        mine.command(at(46), clear)
+        self.ask(mine, at(47), cid="alg_009")
+        self.other.note(at(60), "Studied a little on the other device")
+        reply = self.replay(self.set_aside())
+        self.assertEqual([item["concept"] for item in reply["not_carried"]], ["alg_009"])
+
+    def test_a_request_the_newer_record_holds_too_is_not_named(self):
+        self.ask(self.mine, at(46))
+        self.ask(self.other, at(60))
+        reply = self.replay(self.set_aside())
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []), reply["say"])
+        self.assertEqual([item["id"] for item in store.load(self.mine.home)["requests"]], ["alg_008"])
 
     def test_a_quiz_left_open_here_and_finished_on_the_other_device_is_not_reported_as_a_repeat(self):
         # Both devices hold the open quiz; the other one takes it to its end and saves first.
