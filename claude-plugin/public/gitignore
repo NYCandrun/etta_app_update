@@ -1,0 +1,28 @@
+# A learner's record never belongs in this repository: it is public.
+# A record's folder can have any name and sit anywhere, so its parts are named,
+# not the folder ("/Etta/" would also hide new files under the plugin folder
+# "etta/" on macOS and Windows, where names are matched without regard to case).
+/etta-records/
+etta.json
+state.json
+state.json.bak
+.etta-sync/
+history/
+pending/
+quizzes/
+lessons/
+charts/
+backups/
+exports/
+projects/
+dashboard.html
+PROGRESS.md
+!/etta/commands/progress.md
+etta-export-*
+etta-before-link-*.zip
+etta-sitting-*.zip
+*.tmp
+/scratch/
+__pycache__/
+*.pyc
+.DS_Store
