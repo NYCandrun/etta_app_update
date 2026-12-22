@@ -902,19 +902,22 @@ def check_history(home, seq):
               was lost or cut from the middle of the log.}
 
     `rebuild` asks another question (can this history rebuild the record: _missing_events),
-    and so ignores everything before the last whole-state event; "missing" does not."""
-    events, unreadable = [], 0
+    and so ignores everything before the last whole-state event; "missing" does not.
+
+    Only each event's number, and whether it is a whole-state event, is kept while the files
+    are read: the export runs this check every time, on a history of any length."""
+    events, unreadable = [], 0     # events: (seq, whether a whole-state event)
     for path in _history_files(home):
         for event in _lines_in(path):
             if event is None:
                 unreadable += 1
             else:
-                events.append(event)
-    events.sort(key=lambda e: e["seq"])
+                events.append((event["seq"], bool(event.get("full"))))
+    events.sort(key=lambda event: event[0])
     last = seq if type(seq) is int else -1
-    held = set(event["seq"] for event in events if 0 <= event["seq"] <= last)
-    start = max([index for index, event in enumerate(events) if event.get("full")], default=0)
-    holes = sum(max(0, after["seq"] - before["seq"] - 1)
+    held = set(number for number, _ in events if 0 <= number <= last)
+    start = max([index for index, (_, full) in enumerate(events) if full], default=0)
+    holes = sum(max(0, after[0] - before[0] - 1)
                 for before, after in zip(events[start:], events[start + 1:]))
     return {"events": len(events), "unreadable_lines": unreadable, "missing": last + 1 - len(held),
             "holes": holes}

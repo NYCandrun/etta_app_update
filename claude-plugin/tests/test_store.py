@@ -1159,6 +1159,26 @@ class HistoryCheck(StoreCase):
         store.commit(self.home, state, "test", {}, now=at(START) + timedelta(days=6))
         self.assertEqual(self.check(), {"events": 6, "unreadable_lines": 0, "missing": 1, "holes": 0})
 
+    def test_a_long_history_is_counted_a_line_at_a_time_and_not_held_whole(self):
+        # The export and doctor both run this check, the export after every quiz of a trial
+        # sitting: it keeps each event's number and no more, however long the history is.
+        import tracemalloc
+        (line,) = self.lines(self.files[-1])
+        event = json.loads(line.decode("utf-8"))
+        event["payload"] = {"text": "x" * 4000}
+        with open(self.files[-1], "ab") as handle:
+            for seq in range(6, 506):
+                handle.write(json.dumps(dict(event, seq=seq), separators=(",", ":")).encode("utf-8") + b"\n")
+        on_disk = os.path.getsize(self.files[-1])
+        tracemalloc.start()
+        try:
+            found = store.check_history(self.home, 505)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(found, {"events": 506, "unreadable_lines": 0, "missing": 0, "holes": 0})
+        self.assertLess(peak, on_disk // 2, "the events themselves are not kept")
+
     def test_the_rebuild_still_counts_as_it_did(self):
         os.remove(self.files[2])
         self.assertEqual(store.rebuild(self.home)["_log_missing"], 1)
