@@ -109,8 +109,10 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(mathq.evaluate(".5"), 0.5)
 
     def test_unreadable_text_is_none(self):
+        # C056: "+3" was in this list. One plus sign that opens the answer is read now
+        # (SignsLearnersType); a plus sign anywhere else still is not.
         for text in ["", "   ", "2pi", "2x+1", "x=4 or x=-4", "X=4", "PI", "pie", "2e3",
-                     "+3", "4=", "4)", "(4", "sqrt 4", "sqrt(4", ".", "1.2.3", "3 m/s",
+                     "++3", "4=", "4)", "(4", "sqrt 4", "sqrt(4", ".", "1.2.3", "3 m/s",
                      "\u0663", "\u00bd", "undefined"]:
             self.assertIsNone(mathq.evaluate(text), text)
 
@@ -280,6 +282,65 @@ class SpacesCommasAndDollarSigns(unittest.TestCase):
                 self.assertEqual(mathq.compare(wrap % big, [wrap % next_big]), "incorrect")
         self.assertEqual(mathq.compare("9,007,199,254,740,993", [big]), "correct")
         self.assertEqual(mathq.compare("9,007,199,254,740,993", [next_big]), "incorrect")
+
+
+class SignsLearnersType(unittest.TestCase):
+    """A plus sign that opens the answer, and the minus, multiplication and division signs
+    and the letter pi that are not ASCII, are read (C056). Each used to make the answer
+    unreadable, so the tutor had to judge "+5" against a key of 5."""
+
+    def test_one_plus_sign_that_opens_the_answer_is_read(self):
+        # Failed before the fix: every one of these was None.
+        for text, value in (("+5", 5), ("+0.80", 0.8), ("+ 5", 5), ("x = +5", 5), ("$+5$", 5), ("+$5", 5),
+                            ("+-5", -5), ("+(2+3)", 5), ("+1 1/2", 1.5), ("+1,000", 1000), ("+pi", math.pi),
+                            ("+2^2", 4), ("+3", 3)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+                self.assertEqual(mathq.evaluate(text), value)
+        self.assertEqual(mathq.compare("+5", ["5"]), "correct")
+        self.assertEqual(mathq.compare("+0.80", ["0.8"]), "correct")
+        self.assertEqual(mathq.compare("5", ["+5"]), "correct")
+        self.assertEqual(mathq.compare("+5", ["6"]), "incorrect")
+        self.assertEqual(mathq.compare("+9.8", ["9.81"], 0.01), "correct")
+
+    def test_a_plus_sign_anywhere_else_is_still_unreadable(self):
+        for text in ("++5", "-+5", "(+5)", "2*+3", "2^+3", "+", "+ +5", "5+", "+x", "x = ++5", "+(2,100)"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        self.assertEqual(mathq.compare("++5", ["5"]), "uncertain")
+
+    def test_signs_that_are_not_ascii_are_read(self):
+        # Failed before the fix: every one of these was None.
+        for text, value in (("\u22125", -5), ("5 \u2212 3", 2), ("2\u00d73", 6), ("2 \u00b7 3", 6),
+                            ("2\u22c53", 6), ("6\u00f72", 3), ("\u03c0", math.pi), ("2*\u03c0", 2 * math.pi),
+                            ("4.5\u00d710^(\u221210)", 4.5 * 10 ** -10), ("\u2212(2+3)", -5),
+                            ("\u22122^2", -4), ("x = \u22121 1/2", -1.5), ("$\u22125$", -5)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+        self.assertEqual(mathq.compare("\u22125", ["-5"]), "correct")
+        self.assertEqual(mathq.compare("-5", ["\u22125"]), "correct")
+        self.assertEqual(mathq.compare("\u22125", ["5"]), "incorrect")
+        self.assertEqual(mathq.compare("2 \u00d7 3", ["6"]), "correct")
+        self.assertEqual(mathq.compare("6.67\u00d710^(\u221211)", ["6.67*10^(-11)"]), "correct")
+
+    def test_other_characters_are_still_unreadable(self):
+        for text in ("2\u03c0", "\u00bd", "\u0663", "\u20135", "\uff0b5", "\u03a0", "\u221a4", "2\u00b2",
+                     "6.67e-11", "2pi", "\u00d73", "3\u00f7"):
+            with self.subTest(text=text):
+                self.assertIsNone(mathq.numeric_value(text))
+        self.assertEqual(mathq.compare("2\u03c0", ["2*pi"]), "uncertain")
+
+    def test_a_whole_number_with_one_of_these_signs_is_still_exact(self):
+        self.assertEqual(mathq.compare("+9007199254740993", ["9007199254740993"]), "correct")
+        self.assertEqual(mathq.compare("+9007199254740993", ["9007199254740992"]), "incorrect")
+        self.assertEqual(mathq.compare("\u22129007199254740993", ["-9007199254740993"]), "correct")
+        self.assertEqual(mathq.compare("\u22129007199254740993", ["-9007199254740992"]), "incorrect")
+
+    def test_a_point_written_with_the_minus_sign_is_still_a_point(self):
+        self.assertIsNone(mathq.numeric_value("(\u22122,100)"))
+        self.assertIsNone(mathq.numeric_value("(\u22122,100.5)"))
+        self.assertEqual(mathq.compare("\u22122100", ["(\u22122,100)"]), "uncertain")
+        self.assertEqual(mathq.numeric_value("(\u22122,000)"), -2000)
 
 
 class ParserRewrite(unittest.TestCase):

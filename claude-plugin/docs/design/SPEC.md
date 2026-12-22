@@ -236,7 +236,7 @@ The engine's own rules (the profile then named "etta2"):
 
 ### mathq.py - began as a port of grading/math_eq.rs, plus an explicit uncertainty signal
 ```python
-def evaluate(text) -> float|None          # the parser (strip leading "x=" / "x =", then tokens + - * / ^ ( ) numbers pi e sqrt; a $ is dropped, white space only separates tokens, a comma is read only as a thousands separator inside a number; a power is worked out before a leading minus, so -2^2 == -4; reject leftovers / non-finite)
+def evaluate(text) -> float|None          # the parser (strip leading "x=" / "x =", then tokens + - * / ^ ( ) numbers pi e sqrt; the minus, multiplication and division signs that are not ASCII and the Greek letter pi are read as those; one + that opens the expression is dropped; a $ is dropped, white space only separates tokens, a comma is read only as a thousands separator inside a number; a power is worked out before a leading minus, so -2^2 == -4; reject leftovers / non-finite)
 def normalize(text) -> str                # Rust text normalization
 def equivalent(a, b) -> bool              # Rust `equivalent`
 def compare(answer, accepted: list[str]) -> str   # "correct" | "incorrect" | "uncertain"

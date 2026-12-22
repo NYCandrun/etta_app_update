@@ -77,6 +77,10 @@ _NUMBER_CHARS = _ASCII_DIGITS + "."      # what a written number is made of
 _ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _OPERATORS = "+-*/^()"
 _NAMES = {"pi": math.pi, "e": math.e, "sqrt": "sqrt"}
+# Signs a phone's keyboard, a word processor or a pasted formula writes in place of the ASCII
+# ones: the minus sign, the multiplication sign and the two raised dots, the division sign.
+_SIGNS = {"\u2212": "-", "\u00d7": "*", "\u00b7": "*", "\u22c5": "*", "\u00f7": "/"}
+_GREEK_PI = "\u03c0"
 _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
 
 # A number as it is written, from its first character: digits, with thousands separators
@@ -87,7 +91,7 @@ _WRITTEN_NUMBER = re.compile(r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9
 # "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell,
 # and the same goes for "(2,100.5)". "(2,000)" can only be the number: nobody writes a
 # coordinate as 000.
-_PAIR_OR_NUMBER = re.compile(r"\(\s*-?\d{1,3},[1-9]\d{2}(?:\.\d*)?\s*\)")
+_PAIR_OR_NUMBER = re.compile(r"\(\s*[-\u2212]?\d{1,3},[1-9]\d{2}(?:\.\d*)?\s*\)")
 # White space between two numbers, as a token: "1 1/2" is the tokens 1, this, 1, "/" and 2.
 _GAP = " "
 # The most digits a whole number is kept exactly for. A finite float has at most 309 digits
@@ -176,9 +180,12 @@ class _Number(float):
 def _tokenize(text):
     """The tokens of `text`, or None when it holds anything that is not part of a numeric
     expression. Numbers become `_Number`s; operators, parentheses and "sqrt" stay strings; the
-    names pi and e become their values.
+    names pi and e become their values. The signs of `_SIGNS` are read as the ASCII signs
+    they stand for, and the Greek letter as pi.
 
     Everything in an answer that is not arithmetic is settled here, and nowhere else:
+    - One plus sign that opens the expression is dropped: "+5" is 5. No other plus sign
+      without a number before it is read ("2*+3", "++5").
     - A "$" is dropped (a price, or the marks around a formula). It does not join what
       stands on its two sides: "1$2" is not 12.
     - White space only separates tokens ("p i" is not pi). Between two numbers it becomes the
@@ -191,7 +198,7 @@ def _tokenize(text):
     spaced = False  # white space since the last token
     i = 0
     while i < len(text):
-        ch = text[i]
+        ch = _SIGNS.get(text[i], text[i])
         if ch == "$":
             i += 1
             continue
@@ -222,10 +229,13 @@ def _tokenize(text):
             if name not in _NAMES:
                 return None  # an unknown word, so not a numeric expression
             tokens.append(_NAMES[name])
+        elif ch == _GREEK_PI:
+            tokens.append(math.pi)
+            i += 1
         else:
             return None
         spaced = False
-    return tokens
+    return tokens[1:] if tokens[:1] == ["+"] else tokens
 
 
 def _mixed_number(tokens):
