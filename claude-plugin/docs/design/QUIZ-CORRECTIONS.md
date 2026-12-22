@@ -1,5 +1,11 @@
 # Quiz corrections: where they are stored, what went wrong, and the fix
 
+> **Read this first.** This document records decisions in the order they were made, so a
+> rule stated here may have been changed by a later one. For what the engine does now, read
+> `references/engine.md` (mastery, the review schedule, unlocking, the daily plan, XP), the
+> description at the top of each module, and `docs/ARCHITECTURE.md`. Where this document and
+> the tests differ, the tests are right.
+
 Written December 22, 2026, against commit 93e6966. It describes `ettalib/quizflow.py`, `ettalib/replay.py` and the parts of `ettalib/store.py` they use. Code is named by module and function, never by line; a method of the class `_Replay` in `replay.py` is written `_Replay.name`. Every statement about what is stored or read comes from reading that code or from running it; section 3 shows real stored data.
 
 ## 1. The problem

@@ -1,5 +1,11 @@
 # Etta tutor skill: requirements and build spec
 
+> **Read this first.** This document records decisions in the order they were made, so a
+> rule stated here may have been changed by a later one. For what the engine does now, read
+> `references/engine.md` (mastery, the review schedule, unlocking, the daily plan, XP), the
+> description at the top of each module, and `docs/ARCHITECTURE.md`. Where this document and
+> the tests differ, the tests are right.
+
 > **Note (final integration).** The `exact` engine profile (the Rust port of the newer desktop app's
 > rules) and the desktop-app imports (`import-astrolabe`, and part 2's `import-etta`) were removed
 > because the desktop apps were prototypes with no users. The sections that described them are struck
@@ -114,7 +120,7 @@ Etta/
   charts/<name>.svg
   projects/<pid>/BRIEF.md, feedback-<date>.md   (+ whatever the learner drops in)
   backups/state-YYYY-MM-DD.json   one per day on first write of the day, newest 7 kept
-  exports/etta-export-YYYY-MM-DD.json
+  exports/etta-export-YYYY-MM-DD.zip  (a one-file .json until the export became a zip; since 1.15 only a zip is read)
   dashboard.html, PROGRESS.md
 ```
 
@@ -226,7 +232,7 @@ The engine's own rules (the profile then named "etta2"):
 - effective = mastery * exp(-overdue_days / (DECAY_TAU_DAYS*max(ease,1))) - decay starts only once a review is overdue; used for ordering and display only.
 - held(c): (seeded and attempts == 0) or (attempts > 0 and mastery >= GATE and overdue_days <= OVERDUE_GRACE_DAYS).
 - status: with attempts > 0 it is "completed" if mastery >= GATE, else "in_progress" (started concepts never lock); with attempts == 0 and seeded it is "completed" with unverified true; otherwise (attempts == 0) it is "locked" if any prerequisite is not held, else "in_progress" if lesson_started/lesson_done is set, else "available". review_due = is_due.
-- is_due: attempts > 0 and (due is null or due <= today or days since last_correct >= FORCE_REVIEW_DAYS).
+- is_due: attempts > 0 and (due is null or due <= today). (As first written this also said "or days since last_correct >= FORCE_REVIEW_DAYS"; `SPEC-2.md` section 2.2 took that out: `FORCE_REVIEW_DAYS` now counts only for a quizzed concept with no review date, `session._View.unscheduled_too_long`.)
 - build():
   - goal = minutes or settings.daily_goal_minutes. due list sorted by (not blocking, effective ascending, id) where blocking = the concept has a direct dependent with attempts == 0.
   - days_away = today - streak.last_active (0 if none). base = max(1, (goal // 2) // REVIEW_MINUTES).
@@ -374,7 +380,7 @@ chart.value_table(spec, rows=7) -> str             # small markdown table of sam
 chart.make(home, spec_obj, name=None) -> dict      # writes charts/<slug>.svg in the learner home; returns {"path","table","dirty"}; EttaError E_BAD_CHART with a fix when the spec is invalid; "warnings" names an axis whose neighboring ticks got the same label (chart.repeated_tick_labels; a quiz figure gets the same warning from quiz new)
 chart.drawn_faults(spec, figure=False) -> (problems, warnings)   # what only drawing shows (not in the app). problems: a function with no stroke inside the frame, a one-point series of a line chart, bar names that do not fit at all or are cut to the same text; a quiz figure with any is refused (quizschema, and parse_spec with strict=True), a lesson chart is drawn and they join its "warnings". warnings: a curve that changes too fast for its 241 samples, a title, axis name or legend label cut short, a legend that lists only its first 18 series, bar names cut but still different, and for a quiz figure a data chart with more rows than its table lists
 ```
-This parser is completely separate from `mathq` (opposite unary-minus rule on purpose).
+This parser is completely separate from `mathq` on purpose. (As first written this said the two had opposite unary-minus rules; they have the same one now: both read `-x^2` as `-(x^2)`.)
 
 ## 10. Dashboard, projects, import/export (`dashboard.py`, `projects.py`, `transfer.py`)
 ```python
@@ -388,7 +394,7 @@ projects.available(state, cur, today, profile=None) -> list[dict]   # projects w
 projects.listing(state, cur, today, profile=None) -> list[dict]     # every project: {"id","title","domain","status":"locked"|"available"|"submitted"|"passed","missing":[titles, max 3]}
 projects.brief(home, state, cur, pid, now) -> dict                  # writes projects/<pid>/BRIEF.md (title, description, objectives, required concepts, how to submit: put files in this folder or attach them in chat); returns project details + "folder","dirty"
 projects.record(home, state, cur, pid, result, now) -> dict         # result {"score":0-100,"summary","strengths":[...],"improvements":[...],"patterns":[{"concept_id","pattern","note"}],"files":["names only"]}; writes feedback-<date>.md; pass at PROJECT_PASS_SCORE -> PROJECT_XP once (xp.projects); patterns are appended to the named concepts' mistakes (q = "Project: <title>"); NEVER touches mastery, windows or schedules; event "project_record"
-transfer.export_bundle(home, state, now) -> dict                    # writes exports/etta-export-<date>.json = {"app":"Etta","kind":"skill-export","export_version":2,"exported_at","state": full state without transient keys}; returns {"path","dirty"}
+transfer.export_bundle(home, state, now) -> dict                    # as first built: writes exports/etta-export-<date>.json = {"app":"Etta","kind":"skill-export","export_version":2,"exported_at","state": full state without transient keys}; returns {"path","dirty"}. Now the export is a zip of the whole record (`docs/design/SYNC.md`, section 8.1), and since 1.15 the one-file form is not read at all
 transfer.import_bundle(home, path, apply=False) -> dict             # skill-export only; dry run reports what would change (counts); apply requires a fresh home (seq 0, onboarding incomplete) or raises E_HOME_NOT_EMPTY; event "import"
 transfer.import_astrolabe(home, state, cur, db_path, now, apply=False) -> dict   # older desktop app SQLite (table `concepts`: id, mastery_score, ease_factor, interval_days, next_review, last_correct, attempt_count, streak_correct - inspect OLD src-tauri/src/db/init.rs for the real schema). Open a COPY read-only (sqlite3 file: URI, mode=ro; if the sqlite3 module is missing raise E_NO_SQLITE with a fix). For each row whose id exists in the curriculum and attempt_count > 0: carry mastery (clamped), ease, interval, due, last_correct, attempts, streak; window synthesized as nothing (empty) so mastery is kept as imported until the next quiz... NOTE: because composite() recomputes mastery from the window, store imported mastery by synthesizing a window of 10 rows with round(10*mastery) correct, non-transfer. Dry run returns counts + unknown ids.   # REMOVED (final): desktop-app import / exact profile
 ```
