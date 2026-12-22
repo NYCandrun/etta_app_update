@@ -615,10 +615,6 @@ class RecordedToday(HomeCase):
         self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 22)), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # --- an error that comes later than the save says the work was saved (C404) --------------------
 
 class AnErrorAfterTheSave(unittest.TestCase):
@@ -718,3 +714,18 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.assertIn("`saved: true`", row)
         self.assertIn("without recording", row)
 
+    def test_the_tutor_is_told_what_saved_means_on_a_refusal_too(self):
+        # A refusal keeps its own advice, so the reference says what the two added keys mean, and
+        # no longer says that nothing of a command refused with E_BUSY can have been saved.
+        with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        (line,) = [line for line in text.splitlines() if line.startswith("- **An error after the save**")]
+        self.assertIn("`saved: true`", line)
+        self.assertIn("`saved_seq`", line)
+        self.assertIn("`fix`", line)
+        (busy,) = [line for line in text.splitlines() if line.startswith("- **Two commands at once**")]
+        self.assertIn("`saved: true`", busy)
+
+
+if __name__ == "__main__":
+    unittest.main()
