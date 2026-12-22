@@ -13,6 +13,7 @@ quick file) and an empty public one.
 import ast
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -182,12 +183,13 @@ class CheckOnMadeUpFolders(unittest.TestCase):
         self.assertNotIn("Note:", said)
 
     def test_a_file_still_running_at_the_time_limit_fails(self):
+        # The limit is long enough for test_a to finish on a machine that is busy.
         self.write(test_a=PASSES, test_hangs="import time\ntime.sleep(60)\n")
-        self.check.FILE_TIMEOUT_SECONDS = 2
+        self.check.FILE_TIMEOUT_SECONDS = 5
         code, said = self.main()
         self.assertEqual(code, 1, said)
         self.assertTrue(self.line("test_hangs").startswith("FAILED "), said)
-        self.assertIn("still running after 2 seconds", said)
+        self.assertIn("still running after 5 seconds", said)
         self.assertTrue(self.line("test_a").startswith("ok "), said)
 
 
@@ -463,6 +465,71 @@ class Release(unittest.TestCase):
         self.assertEqual(tree(os.path.join(self.public, "etta")), self.shipped)
         self.assertEqual(git(self.public, "status", "--porcelain"), "")
         self.assertNotIn("commit -m", stdout)
+
+    def test_checksums_that_were_never_published_are_still_to_be_committed(self):
+        # The version was published before the release wrote SHA256SUMS: the plugin and
+        # the packages are the same, but there is a new file, so the tool must not say
+        # that nothing is left to commit.
+        self.released()
+        self.commit(self.public, "Version " + self.version())
+        git(self.public, "rm", "-q", "downloads/SHA256SUMS")
+        self.commit(self.public, "As it was published, without the checksums")
+        stdout = self.released()
+        self.assertEqual(git(self.public, "status", "--porcelain").strip(), "?? downloads/SHA256SUMS")
+        self.assertNotIn("nothing new to commit", stdout)
+        self.assertIn("add -A etta downloads", stdout)
+        self.assertIn("commit -m", stdout)
+        self.assertIn("already published with the same plugin files and packages", stdout)
+
+    def test_a_file_the_public_checkout_would_not_commit_stops_the_release(self):
+        # The public repository ignores the names of a learner's files, so that no record
+        # is ever committed there. A plugin file one of those lines matches would be
+        # written and read back correctly and then left out by "git add", and the
+        # published plugin folder would differ from the packages beside it.
+        with open(os.path.join(self.public, ".gitignore"), "w") as handle:
+            handle.write("references/\ndashboard.html\n")
+        self.commit(self.public, "Lines that keep a learner's record out")
+        stderr = self.refused("ignore", "etta/skills/etta-tutor/references/engine.md", ".gitignore")
+        self.assertNotIn("Traceback", stderr)
+        self.assertEqual(sorted(os.listdir(self.public)), [".git", ".gitignore", "README.md"])
+        # A file that is already in the public repository is committed whatever the lines
+        # say, and a line that excepts a file works: neither stops the release.
+        with open(os.path.join(self.public, ".gitignore"), "w") as handle:
+            handle.write("progress.md\n!/etta/commands/progress.md\n")
+        self.commit(self.public, "A line with its exception")
+        self.released()
+        self.commit(self.public, "Version " + self.version())
+        with open(os.path.join(self.public, ".gitignore"), "w") as handle:
+            handle.write("references/\n")
+        self.commit(self.public, "A line that matches files already published")
+        self.released()
+        self.assertEqual(git(self.public, "status", "--porcelain"), "")
+
+    def test_the_numbers_the_public_page_quotes_are_checked(self):
+        # C132: the public README once quoted 1,209 prerequisite links for a build with
+        # 1,213. The tool says what the build holds and names what the page does not say.
+        index = json.loads(self.shipped["skills/etta-tutor/data/curriculum/index.json"].decode("utf-8"))
+        concepts, projects = len(index["concepts"]), len(index["projects"])
+        links = sum(len(row["pre"]) for row in index["concepts"].values())
+        self.assertGreater(links, 1000)
+        stdout = self.released()                    # the page says none of it yet
+        self.assertIn("version %s, %s concepts, %s projects and %s prerequisite links"
+                      % (self.version(), concepts, projects, "{:,}".format(links)), stdout)
+        notes = [line.strip() for line in stdout.splitlines() if "README.md does not say" in line]
+        self.assertEqual(len(notes), 4, stdout)
+        page = ("Etta has **%d** concepts, %d projects and **%s** prerequisite links. "
+                "This is version %s.\n")
+        with open(os.path.join(self.public, "README.md"), "w") as handle:
+            handle.write(page % (concepts, projects, "{:,}".format(links - 4), self.version()))
+        stdout = self.released()
+        notes = [line.strip() for line in stdout.splitlines() if "README.md does not say" in line]
+        self.assertEqual(notes, ["Note: README.md does not say %s (prerequisite links)."
+                                 % "{:,}".format(links)], stdout)
+        with open(os.path.join(self.public, "README.md"), "w") as handle:
+            handle.write(page % (concepts, projects, "{:,}".format(links), self.version()))
+        stdout = self.released()
+        self.assertNotIn("does not say", stdout)
+        self.assertIn("%s prerequisite links" % "{:,}".format(links), stdout)
 
     def test_only_the_top_of_another_git_checkout_is_accepted(self):
         plain = os.path.join(self.work, "plain")

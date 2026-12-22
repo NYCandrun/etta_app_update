@@ -64,11 +64,11 @@ A release is the plugin folder and the three built files, copied into a checkout
 python3 -B tools/release.py <path of the public checkout>
 ```
 
-Before that: raise the version, and commit everything (the tool refuses a repository with uncommitted changes, so that a release is the build of exactly one commit). The tool then builds, refuses a version number that is already published with other contents, runs the whole test suite, writes the plugin's files fresh into the checkout's `etta/` folder and the three built files with a `SHA256SUMS` file into its `downloads/` folder, and reads everything back to compare it byte for byte with the build and with this repository. It stops at the first step that fails and says why.
+Before that: raise the version, and commit everything (the tool refuses a repository with uncommitted changes, so that a release is the build of exactly one commit). The tool then builds, refuses a version number that is already published with other contents, refuses a new file that the public checkout's `.gitignore` would keep out of the commit, runs the whole test suite, writes the plugin's files fresh into the checkout's `etta/` folder and the three built files with a `SHA256SUMS` file into its `downloads/` folder, and reads everything back to compare it byte for byte with the build and with this repository. It stops at the first step that fails and says why.
 
 The tool commits, tags and pushes nothing. When it has finished:
 
-1. Bring the public repository's own pages up to date by hand: its `README.md` (the version, and the counts of concepts, prerequisite links and tests it quotes), `index.md`, `CLAUDE.md` and the marketplace file. They are kept only there.
+1. Bring the public repository's own pages up to date by hand: its `README.md` (the version, and the counts of concepts, projects, prerequisite links and tests it quotes), `index.md`, `CLAUDE.md` and the marketplace file. They are kept only there. The tool prints the version and the counts of the build and names each one that `README.md` does not say yet. `index.md` lists every file, so it must name `downloads/SHA256SUMS` and say how a download is checked (the last paragraph of this page).
 2. Run the git commands the tool printed: add `etta` and `downloads` (and the pages you edited) and commit in the public checkout, then tag `v<version>` in both repositories, the development one at the commit the build was made from.
 3. Push both repositories with their tags.
 

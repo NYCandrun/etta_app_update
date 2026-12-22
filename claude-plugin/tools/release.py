@@ -17,7 +17,9 @@ the public checkout:
   4. Refuses when this version number is already published with other contents: when
      the public checkout's last commit, or its tag v<version>, carries the same version
      and any plugin file or package differs. Raise the version instead (SKILL_VERSION
-     in ettalib/constants.py and "version" in etta/.claude-plugin/plugin.json).
+     in ettalib/constants.py and "version" in etta/.claude-plugin/plugin.json). Refuses
+     also when an ignore rule of the public checkout matches a new file of the release,
+     because "git add" would then leave that file out of the commit.
   5. Runs the whole test suite (tools/check.py) and refuses on any failure.
   6. Empties PUBLIC_CHECKOUT/etta and writes every plugin file into it fresh, copies the
      three packages into PUBLIC_CHECKOUT/downloads and writes downloads/SHA256SUMS
@@ -29,7 +31,9 @@ the public checkout:
      runs none of them: nothing is committed, tagged or pushed by this tool.
 
 The pages the public repository keeps for itself (its README.md, index.md, CLAUDE.md and
-marketplace file) are not touched; bring them up to date by hand before the commit.
+marketplace file) are not touched; bring them up to date by hand before the commit. To
+help with that, the tool prints the version and the counts of this build (concepts,
+projects, prerequisite links) and names each one the public README.md does not say.
 
 Standard library only (and git on the PATH); run as python3 -B.
 """
@@ -38,6 +42,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -62,6 +67,8 @@ PLUGIN_FOLDER = "etta"              # in the public checkout
 DOWNLOADS_FOLDER = "downloads"
 SUMS_FILE = "SHA256SUMS"
 MANIFEST = ".claude-plugin/plugin.json"
+INDEX = package.SKILL_REL + "/data/curriculum/index.json"
+PAGE = "README.md"                  # the public page whose version and counts are checked
 SHOWN = 8                           # how many differing files a refusal names
 
 
@@ -75,11 +82,13 @@ class Refused(Exception):
 
 # --- git -----------------------------------------------------------------------------------
 
-def git(repo, *args):
-    """Run git in a repository. Returns (exit status, what it printed, as bytes)."""
+def git(repo, *args, given=None):
+    """Run git in a repository, with `given` (bytes) as its input when there is any.
+    Returns (exit status, what it printed, as bytes)."""
     try:
-        done = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=120)
+        done = subprocess.run(["git", "-C", repo] + list(args), input=given,
+                              stdin=None if given is not None else subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
     except OSError as exc:
         raise Refused(["git cannot be run (%s)" % exc])
     return done.returncode, done.stdout
@@ -221,6 +230,64 @@ def check_version_is_free(public, version, build_dir):
     return any(ref == "HEAD" for ref, _words in refs)
 
 
+def check_git_will_take(public, build_dir):
+    """Refuse when an ignore rule of the public checkout matches a file of the release
+    that is not yet in that repository: the file would be written and read back, and then
+    left out by "git add", so the published folder would differ from the packages."""
+    names = [PLUGIN_FOLDER + "/" + name
+             for name in members(os.path.join(build_dir, package.PLUGIN_FILE))]
+    names += [DOWNLOADS_FOLDER + "/" + name for name in list(package.OUTPUTS) + [SUMS_FILE]]
+    code, out = git(public, "check-ignore", "-z", "--stdin",
+                    given="\0".join(sorted(names)).encode("utf-8") + b"\0")
+    if code == 1:                       # git's answer for "none of them is ignored"
+        return
+    if code != 0:
+        raise Refused(["git cannot say which files %s ignores" % public])
+    ignored = [name for name in out.decode("utf-8").split("\0") if name]
+    shown = ["    " + name for name in ignored[:SHOWN]]
+    if len(ignored) > SHOWN:
+        shown.append("    and %d more" % (len(ignored) - SHOWN))
+    raise Refused(["the public checkout's ignore rules (.gitignore) match files of this release, "
+                   "so \"git add\" would leave them out and the published plugin folder would not "
+                   "match the packages. Add an exception line for each to %s (a line that starts "
+                   "with \"!\"), commit it and run this again:\n%s"
+                   % (os.path.join(public, ".gitignore"), "\n".join(shown))])
+
+
+def to_commit(public):
+    """True when git sees anything of the release still to be committed in the public
+    checkout (a changed, removed or new file under etta/ or downloads/)."""
+    code, out = git(public, "status", "--porcelain", "--", PLUGIN_FOLDER, DOWNLOADS_FOLDER)
+    return code != 0 or bool(out.strip())
+
+
+# --- what the public pages should say ---------------------------------------------------------
+
+def page_facts(held, version):
+    """What the public README.md quotes of a build, as [(what it is, how it is written)]:
+    the version and the counts of concepts, projects and prerequisite links."""
+    index = json.loads(held[INDEX][0].decode("utf-8"))
+    concepts = index["concepts"]
+    links = sum(len(row.get("pre") or []) for row in concepts.values())
+    return [("the version", version),
+            ("concepts", "{:,}".format(len(concepts))),
+            ("projects", "{:,}".format(len(index["projects"]))),
+            ("prerequisite links", "{:,}".format(links))]
+
+
+def missing_from_page(public, facts):
+    """The facts the public README.md does not say anywhere, as the same pairs. A number
+    counts as said with or without its comma, and not when it is part of a longer one."""
+    path = os.path.join(public, PAGE)
+    text = read(path).decode("utf-8", "replace") if os.path.isfile(path) else ""
+    missing = []
+    for what, written in facts:
+        forms = {written, written.replace(",", "")}
+        if not any(re.search(r"(?<![\d.,])%s(?!,?\d)" % re.escape(form), text) for form in forms):
+            missing.append((what, written))
+    return missing
+
+
 # --- writing, and reading back ----------------------------------------------------------------
 
 def write_public(public, build_dir):
@@ -344,7 +411,9 @@ def release(public, say=print):
         version = version_of(held[MANIFEST][0])
         if not isinstance(version, str) or not version:
             raise Refused(["etta/%s gives no version" % MANIFEST])
-        unchanged = check_version_is_free(public, version, build_dir)
+        published = check_version_is_free(public, version, build_dir)
+        check_git_will_take(public, build_dir)
+        facts = page_facts(held, version)
 
         say("tests: running the whole suite (tools/check.py)")
         if run_suite() != 0:
@@ -370,19 +439,27 @@ def release(public, say=print):
     say("Nothing was committed, tagged or pushed. The commands, for you to run:")
     say("")
     there, here, tag = shlex.quote(public), shlex.quote(dev_top), "v%s" % version
-    if unchanged:
+    if published and not to_commit(public):
         say("  (Version %s is already published with the same contents, so there is nothing new "
             "to commit in the public checkout.)" % version)
     else:
+        if published:
+            say("  (Version %s is already published with the same plugin files and packages; "
+                "the commit holds only what git shows as new or changed.)" % version)
         say("  git -C %s add -A etta downloads" % there)
         say("  git -C %s commit -m %s" % (there, shlex.quote(
             "Version %s (development commit %s)" % (version, commit[:12]))))
     say("  git -C %s tag %s" % (there, tag))
     say("  git -C %s tag %s %s" % (here, tag, commit))
     say("")
-    say("Before the commit, bring the public repository's own pages up to date by hand (the "
-        "version and the counts its README.md quotes). Afterward push both repositories with "
-        "their tags.")
+    say("Before the commit, bring the public repository's own pages up to date by hand. This "
+        "build is %s, %s %s, %s %s and %s %s; the number of tests is in the totals line of the "
+        "test run above."
+        % ("version " + facts[0][1], facts[1][1], facts[1][0], facts[2][1], facts[2][0],
+           facts[3][1], facts[3][0]))
+    for what, written in missing_from_page(public, facts):
+        say("  Note: %s does not say %s (%s)." % (PAGE, written, what))
+    say("Afterward push both repositories with their tags.")
     return 0
 
 
