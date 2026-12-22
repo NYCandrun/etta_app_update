@@ -1,6 +1,6 @@
 # The Etta engine: an architecture guide for a first code review
 
-This guide is for a person who is about to review the engine's code for the first time. It says what the engine is, which module owns what, how a command travels from the command line to the files it writes, what is stored where, which rules the code must keep, and in what order to read it. Every module opens with a description of what it owns, what it must never do and the order to read it in; this guide points to those descriptions and does not replace them. The reasons behind the design are in `docs/design/` (`SPEC.md`, `SPEC-2.md`, `SYNC.md`, `QUIZ-CORRECTIONS.md`); `docs/design/NAMES.md` is a glossary of the stored names that mean different things in different files.
+This guide is for a person who is about to review the engine's code for the first time. It says what the engine is, which module owns what, how a command travels from the command line to the files it writes, what is stored where, which rules the code must keep, and in what order to read it. Every module opens with a description of what it owns, what it must never do and the order to read it in; this guide points to those descriptions and does not replace them. The reasons behind the design are in `docs/design/` (`SPEC.md`, `SPEC-2.md`, `SYNC.md`, `QUIZ-CORRECTIONS.md`); `docs/design/NAMES.md` is a glossary of the stored names that mean different things in different files, and `docs/design/PLAN.md` is the daily plan's rules as one table.
 
 All paths below are relative to `claude-plugin/`. The engine is `etta/skills/etta-tutor/scripts/etta.py` and the 35 modules in `scripts/ettalib/` beside it.
 
@@ -49,7 +49,7 @@ Each line says what the module owns, checked against the module itself.
 
 | Module | What it owns |
 |---|---|
-| `session.py` | Where each concept stands on a given day (held, due, locked, in progress, completed: class `_View`) and the day's study plan (`build`, `_plan`), which serves reviews before new material inside a time budget. Also the pace, the forecast of reviews, the milestone and what to resume. It only reads the state, and the day is always passed in. |
+| `session.py` | Where each concept stands on a given day (held, due, locked, in progress, completed: class `_View`) and the day's study plan (`build`, `_plan`), which serves reviews before new material inside a time budget. The plan's rules are one table, `PLAN_RULES`, in the order they are applied, each with its function and its time ceiling (`plan_ceilings`); `docs/design/PLAN.md` shows it. Also the pace, the forecast of reviews, the milestone and what to resume. It only reads the state, and the day is always passed in. |
 | `brief.py` | The tutoring brief (`build`): one bounded JSON object the tutor reads before teaching or quizzing a concept. It holds the objectives, the mistakes the learner really made, shaky prerequisites, the level to pitch at and a plan for the lesson or quiz. It reads quiz records and changes nothing. |
 
 ### Quizzes and answer checking

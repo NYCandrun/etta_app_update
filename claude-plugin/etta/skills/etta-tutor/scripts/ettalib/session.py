@@ -38,11 +38,13 @@ What a reviewer should hold this module to:
     CHECKS_PER_SESSION checks are planned for a day, counting those already taken;
   - requests change the order of new material only, never catch-up or consolidation;
   - a concept the learner has begun never shows as locked.
-The time rules themselves (halves, limits, what "urgent" means) are written out once,
-in the docstring of `_plan`.
+The plan's rules are written out once, as one table: PLAN_RULES below lists them in the
+order they are applied, each with the function that applies it and the time ceiling it
+answers to (`plan_ceilings`). docs/design/PLAN.md shows the same table with what the
+simulations say about it.
 
-Reading order: `_View` first (one day's standing of each concept; everything else asks
-it), then `build`, then `_plan` and the steps below it, in the order it calls them.
+Reading order: PLAN_RULES, then `_View` (one day's standing of each concept; everything
+else asks it), then `build`, then `_plan` and the steps below it, in the order it calls them.
 The public functions at the top are thin: most build a `_View` and ask it one question.
 `pace` and the helpers after it only put numbers into words.
 """
@@ -72,10 +74,10 @@ MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "
                "September", "October", "November", "December")
 
 # The pace the engine's own simulations show (tests/test_engine_simulation.py, which checks
-# every figure here against a fresh run). By daily minutes, then by "every_day" or
-# "four_days" (a week): (years the learner who gets every answer right needs for the whole
-# course, concepts the learner who gets four answers in five right completes in the first
-# PACE_SIMULATED_DAYS days).
+# every figure here, REAL_LEARNER_RANGE_30 included, against a fresh run). By daily minutes,
+# then by "every_day" or "four_days" (a week): (years the learner who gets every answer right
+# needs for the whole course, concepts the learner who gets four answers in five right
+# completes in the first PACE_SIMULATED_DAYS days). Neither of those learners forgets.
 SIMULATED_PACE = {
     15: {"every_day": (2.9, 70), "four_days": (7.4, 45)},
     30: {"every_day": (1.8, 115), "four_days": (3.9, 65)},
@@ -84,8 +86,13 @@ SIMULATED_PACE = {
 }
 PACE_SIMULATED_DAYS = 300       # the days the four-in-five learner was simulated for
 PACE_YEAR_DAYS = 365            # days in a year, for the always-right learner's years
-REAL_LEARNER_RANGE_30 = (5, 80)  # concepts completed in the first PACE_SIMULATED_DAYS days by simulated
-                                 # learners who also forget between sittings, at 30 minutes four days a week
+PACE_FOUR_DAYS = 4              # the days a week of the "four_days" figures
+# Concepts completed in the first PACE_SIMULATED_DAYS days by two simulated learners who also
+# forget between sittings, a struggling one and a strong one, at REAL_LEARNER_GOAL minutes
+# PACE_FOUR_DAYS days a week. How they forget is an assumption, stated with the learners in
+# tests/test_engine_simulation.py (ForgettingLearners), which holds each end to its runs.
+REAL_LEARNER_RANGE_30 = (5, 80)
+REAL_LEARNER_GOAL = 30
 PACE_ABOUT_YEARS = 0.1          # a year figure this close to a half year is "about" it, else just under or over
 NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven")
 
@@ -105,6 +112,97 @@ NEW_KINDS = ("continue", "new")
 # The quizzes that tell whether the learner's recent work is passing, for the weekly
 # new-concept rule (not milestones, placements or test-outs, which measure something else).
 WEEKLY_NEW_QUIZ_KINDS = ("standard", "review", "mixed", "retry", "check")
+
+
+# --- the plan's rules, as one table ----------------------------------------------------------
+
+def plan_ceilings(goal):
+    """The four time ceilings of a plan sized for `goal` minutes, by name. Every rule of
+    PLAN_RULES that claims minutes of the sitting answers to one of them, to the learner's
+    daily goal, or to none.
+
+      half      the reviews' share of the goal while new material is on offer
+      goal      the minutes the plan is sized for: the daily goal, or today's --minutes
+      stretch   the goal and one plain review more
+      limit     the goal and one new concept more: the furthest a rule may run a plan on
+                purpose (a claim that answers to no ceiling can still pass it; see PLAN_RULES)
+    """
+    return {"half": goal // 2, "goal": goal, "stretch": goal + C.REVIEW_MINUTES,
+            "limit": goal + C.NEW_MINUTES}
+
+
+# The rules of the daily plan, in the order they are applied: (the rule, the function that
+# applies it, the ceiling it answers to, what it claims). `_plan` calls the steps in this
+# order and `build` applies the last one. A ceiling is a name from plan_ceilings; "daily goal"
+# for a rule judged against the learner's setting whatever time today has; or "none" for a
+# claim made whatever it costs. Three claims are made at any cost (the begun lesson, the
+# first review and the begun lesson's check), and a check that comes alone is not counted
+# against a ceiling either, so together they can take a short plan past the limit:
+# docs/design/PLAN.md, "Where the rules contradict each other". That document shows this table
+# (tests/test_engine_session.py holds the two to each other) and what the simulations pin.
+PLAN_RULES = (
+    ("the order of the reviews", "_View.due_in_order", "none",
+     "Every due review, in the order it is served: the urgent ones first (already due at the "
+     "learner's last sitting, or AGED_REVIEW_DAYS overdue), the longest waiting first; then those "
+     "that hold back work not yet started, then the most faded, then course order."),
+    ("catch-up", "_catch_up", "daily goal",
+     "A catch-up day: something is due and the due reviews take more than the daily goal and a "
+     "half, or more than half of it after CATCHUP_AWAY_DAYS days away. Nothing new is then "
+     "offered beyond the begun lesson, which still gets its check."),
+    ("requests", "_with_requests", "none",
+     "What the learner asked for comes first among the new material, after a begun lesson. A "
+     "request changes the order only, never catch-up or consolidation."),
+    ("the begun lesson", "_new_material", "none",
+     "The first lesson begun and not yet quizzed keeps its slot in every mode. Its minutes are "
+     "set aside before any review is chosen."),
+    ("consolidation", "_new_material", "daily goal",
+     "While the weak concepts bring more than half the daily goal of review to an average "
+     "sitting, no lesson is started and no requested test-out is offered. A lesson already "
+     "begun still comes."),
+    ("the weekly new concept", "_weekly_new", "limit",
+     "During consolidation with no lesson begun, one new concept takes the begun lesson's slot "
+     "when nothing new came for WEEKLY_NEW_AFTER_DAYS days, the recent quizzes mostly pass, and "
+     "the urgent reviews, the concept and its check together stay within the ceiling."),
+    ("the first review", "_reviews_that_fit", "none",
+     "When any review is due, the first in order is served."),
+    ("urgent reviews, and every review of a catch-up day", "_reviews_that_fit", "limit",
+     "Each one after the first is served while the reviews and the begun lesson (or the weekly "
+     "new concept with its check) together stay within the ceiling."),
+    ("the other reviews, with new material on offer", "_reviews_that_fit", "half",
+     "Each one after the first is served while the reviews stay within the ceiling."),
+    ("the other reviews, with nothing new on offer", "_reviews_that_fit", "goal",
+     "Each one after the first is served while the reviews stay within the ceiling."),
+    ("one more review", "_one_more_review", "stretch",
+     "With nothing new on offer and the reviews and checks within half the goal, the next due "
+     "review comes too while the reviews and checks stay within the ceiling."),
+    ("the begun lesson's check", "_new_with_checks", "none",
+     "A begun lesson (or the weekly new concept) that builds on a placed concept never quizzed "
+     "gets that concept's check just before it, while a check is left today "
+     "(CHECKS_PER_SESSION)."),
+    ("new material", "_funded_new", "goal",
+     "After the begun lesson, each further new concept needs NEW_MINUTES of what the ceiling "
+     "leaves after the reviews, the checks and the begun lesson: new_concepts_per_session at "
+     "most, the begun lesson included."),
+    ("one new concept anyway", "_new_slots", "half",
+     "With no begun lesson and no room for a new concept, one comes anyway while the reviews "
+     "and checks stay within the ceiling."),
+    ("the check before a new concept", "_new_with_checks", "goal",
+     "A new concept that builds on a placed concept never quizzed comes with that concept's "
+     "check, counted with the reviews, when it still fits by the two rules above once the check "
+     "is paid for. When it does not, the check comes alone and the concept waits; when today's "
+     "check is used, the concept waits."),
+    ("the next candidate", "_stand_in", "stretch",
+     "When a concept waits for its check, the next candidate in order that needs no check "
+     "takes the free slot when everything chosen and it stay within the ceiling (or, with "
+     "nothing else new chosen, while everything chosen stays within half the goal)."),
+    ("reviews again", "_reviews_again", "goal",
+     "When new material was planned and none is left after the checks, outside catch-up, the "
+     "reviews go on from where they stopped while the reviews and checks stay within the "
+     "ceiling (an urgent one: within the limit); then one more review, by its rule above."),
+    ("the milestone", "_room_for_milestone", "limit",
+     "A due milestone sheet is counted in the plan's minutes when the total stays within the "
+     "ceiling. Nothing gives way for it."),
+)
 
 
 def learner_row(state, cid):
@@ -250,7 +348,7 @@ def build(state, cur, today, minutes=None, domain=None):
         # Its own name: `minutes` is the caller's time for this sitting, which "too_short"
         # below still has to read.
         mile_minutes = C.MILESTONE_MINUTES_PER_CONCEPT * min(mile["completed"], C.MILESTONE_MAX_CONCEPTS)
-        counted = _room_for_milestone(plan, mile_minutes, goal + C.NEW_MINUTES)
+        counted = _room_for_milestone(plan, mile_minutes, plan_ceilings(goal)["limit"])
         plan["milestone"] = {"due": True, "last": mile["last"], "est_minutes": mile_minutes,
                              "counted": counted}
 
@@ -905,9 +1003,10 @@ class _View:
         return max(0, since or 0)
 
     def due_in_order(self):
-        """Due reviews in the order a plan serves them (see _plan). Urgent reviews come
-        first, the one that has waited longest first, so a completed concept cannot wait
-        behind concepts that come back every day."""
+        """Due reviews in the order a plan serves them. Urgent reviews come first, the one
+        that has waited longest first, so a completed concept cannot wait behind concepts
+        that come back every day; then those that hold back work not yet started, then
+        the most faded (mastery.decayed), then course order."""
         due = [cid for cid in self.touched() if self.is_due(cid)]
 
         def order(cid):
@@ -1186,10 +1285,12 @@ class _PlanFacts:
     """
 
     def __init__(self, view, goal, new_per_session, due, sizes, catch_up, checked, asked):
+        ceilings = plan_ceilings(goal)
         self.view = view
         self.goal = goal                            # the minutes this plan is sized for
-        self.half = goal // 2                       # the reviews' share while new material is offered
-        self.limit = goal + C.NEW_MINUTES           # no plan is ever longer
+        self.half = ceilings["half"]                # the reviews' share while new material is offered
+        self.stretch = ceilings["stretch"]          # one more review, or the next candidate, may reach it
+        self.limit = ceilings["limit"]              # urgent reviews, catch-up and the weekly new concept answer to it
         self.new_per_session = new_per_session
         self.due = due                              # every due review, in serving order
         self.sizes = sizes                          # {id: (kind, minutes)} for each of them
@@ -1242,75 +1343,16 @@ _Picks = collections.namedtuple("_Picks", "planned new_ids checks alone waiting 
 def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
     """Reviews first, inside an honest time budget, then new concepts.
 
-        half = goal // 2 ; limit = goal + NEW_MINUTES (no plan is ever longer)
-        continue: the first lesson the learner has begun and not yet been
-            quizzed on always keeps its slot, in every mode: its minutes are
-            set aside first and it is priced like a review that has waited
-            (it may run the plan to the limit). Abandoning a half-taught
-            concept for a day costs the learner more than it saves.
-        due reviews in order: URGENT first (already due at the learner's last
-            sitting, or AGED_REVIEW_DAYS overdue), the longest waiting first,
-            then those holding back unstarted work, then the most faded, then
-            canonical position
-        catch_up when anything is due and (away CATCHUP_AWAY_DAYS or more with
-            more than half the daily goal of review due, or the due reviews
-            would take more than the daily goal and a half). It is judged
-            against `daily_goal`, the learner's setting, whatever time `goal`
-            gives today: a backlog is measured against the normal goal.
-            In catch-up: due reviews in order while the total stays within
-            the limit (always at least one); nothing new beyond the begun lesson
-        otherwise: in the same order, urgent reviews while the total stays
-            within the limit, the others while the reviews stay within half
-            the goal (within the whole goal when nothing new will be offered;
-            always at least one; and when nothing new is offered and the
-            reviews take no more than half, one more while the total stays
-            within goal + REVIEW_MINUTES); then new concepts in the time left
-            (new_concepts_per_session at most, the begun lesson included),
-            and one anyway while reviews take no more than half
-        requests: after the begun lesson, the learner's agreed requests (see
-            _requests) come first among the new material, in their order: a
-            lesson request is a new concept like any other (its check first),
-            a test-out request a "testout" item (TESTOUT_MINUTES). They change
-            the order only: never catch-up or consolidation
-        consolidate: while the weak concepts (see shaky_load) would bring more
-            than half the daily goal of review to an average sitting (each
-            counted once a sitting at most, however far apart the sittings), no NEW
-            concept is started (lessons already begun are still offered); the
-            plan's held_back says which topics are settling (_held_back)
-        weekly new concept: in consolidate (never in catch-up), with no lesson
-            begun, when no lesson was started or finished in the last
-            WEEKLY_NEW_AFTER_DAYS days, the recent quizzes mostly pass
-            (recent_quizzes_passing) and every urgent review fits beside it
-            (with its check, when it needs one) within the limit, the first
-            new concept takes the slot a begun lesson would have
-        check: when a new concept builds directly on a concept placed but
-            never quizzed, a "check" of that concept (REVIEW_MINUTES, counted
-            with the reviews) goes just before it; when the two do not both
-            fit, the check comes alone ("alone": true) and the new concept
-            waits for the next sitting; a new concept is never planned
-            without its check. A lesson begun before its check gets the check
-            before it continues. At most CHECKS_PER_SESSION a day, counting
-            checks already recorded today; a concept one of whose
-            prerequisites was checked today needs no second check. When today's
-            check is used on something else, the begun lesson still keeps its
-            slot: its `why` says the prerequisite is placed and not yet checked
-            and asks for a quick spoken check first
-        the next candidate: when a new concept waits (its check came alone,
-            or today's check is spent), the free slot goes to the next
-            candidate in course order that needs no check, when it fits
-            beside the reviews and the lone check within goal +
-            REVIEW_MINUTES (or by the one-anyway rule above); its why names
-            the concept that waits
-        reviews again: when new material was planned but none of it is left
-            after the check step (outside catch-up), the half of the goal kept
-            for it goes back to reviews: the due reviews continue from where
-            they stopped while reviews and checks stay within the goal, then
-            the one more review above; the checks stay as planned
+    The rules are the rows of PLAN_RULES, applied in that order; each row names the function
+    below that carries it out, and that function's description gives the rule in full. The
+    four ceilings are plan_ceilings(goal); catch-up and consolidation are judged against
+    `daily_goal`, the learner's setting, whatever time `goal` gives today: a backlog is
+    measured against the normal goal.
 
     Review minutes: relearn RELEARN_MINUTES, a review after a quiz that was not
     a pass REFRESH_MINUTES, a plain review REVIEW_MINUTES, except that once
     MIXED_MIN_DUE plain reviews are chosen the first MIXED_MAX_CONCEPTS of them
-    are sized as one mixed sheet at MIXED_MINUTES_PER_CONCEPT each.
+    are sized as one mixed sheet at MIXED_MINUTES_PER_CONCEPT each (_review_minutes).
 
     Why it is shaped this way (simulated on the whole curriculum, see
     tests/test_engine_simulation.py): a review that has already waited a
@@ -1344,7 +1386,11 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None):
 
 
 def _catch_up(due, sizes, days_away, daily):
-    """Is this a catch-up day? `daily` is the learner's daily goal, whatever time today has."""
+    """Is this a catch-up day? Yes when anything is due and the due reviews would take more than
+    the daily goal and a half, or more than half of it after CATCHUP_AWAY_DAYS or more away.
+    `daily` is the learner's daily goal, whatever time today has: a backlog is measured against
+    the normal goal. On a catch-up day the due reviews are served in order while the plan stays
+    within the limit (always at least one), and nothing new comes beyond the begun lesson."""
     due_minutes = _review_minutes(due, sizes)
     daily_half = daily // 2
     # Time away alone is no backlog: a learner keeping a weekly rhythm with one review
@@ -1358,9 +1404,14 @@ def _new_material(facts, domain, daily_half):
     """Which new material today's plan may offer, in the order it is offered (a _NewMaterial).
 
     The candidates are the open concepts not yet quizzed, requests first (_with_requests).
-    The first lesson already begun is `kept`. Catch-up drops everything but that lesson;
-    consolidation drops every lesson not yet begun, except the one the weekly new-concept
-    rule lets in, which then takes the kept lesson's place.
+    The first lesson already begun is `kept`: it keeps its slot in every mode, its minutes
+    are set aside before any review is chosen, and it is priced like a review that has
+    waited (it may run the plan to the limit), because abandoning a half-taught concept for
+    a day costs the learner more than it saves. Catch-up drops everything but that lesson.
+    Consolidation (the weak concepts would bring more than half the daily goal of review to
+    an average sitting, see shaky_load; the plan's held_back says which topics are settling,
+    _held_back) drops every lesson not yet begun and every requested test-out, except the
+    one concept the weekly new-concept rule lets in, which then takes the kept lesson's place.
     """
     view = facts.view
     candidates = _with_requests(view, _new_candidates(view, domain), facts.asked)
@@ -1396,7 +1447,8 @@ def _reviews_that_fit(facts, offer):
 
     In catch-up, and for an urgent review, the test is the whole plan against the limit
     (the kept lesson's minutes set aside first); for the others it is the reviews alone
-    against their cap.
+    against their cap: half the goal while new material is on offer, the whole goal when
+    none is. With nothing new on offer, one more review may follow (_one_more_review).
     """
     view = facts.view
     something_new = offer.others or offer.kept
@@ -1413,7 +1465,7 @@ def _reviews_that_fit(facts, offer):
                 break
         chosen.append(cid)
     if not something_new:
-        _one_more_review(chosen, facts.due, facts.sizes, facts.half, facts.goal, 0)
+        _one_more_review(facts, chosen, 0)
     return chosen
 
 
@@ -1462,8 +1514,11 @@ def _new_with_checks(facts, offer, review_total):
 
 
 def _stand_in(facts, offer, review_total, checks, new_ids, waiting):
-    """When a new concept waits for its check, the next candidate that needs no check and
-    fits takes the free slot: its id, or None."""
+    """When a new concept waits for its check (the check came alone, or today's check is
+    used), the next candidate in order that needs no check takes the free slot: its id, or
+    None. It must fit beside the reviews, the checks and the new material already chosen
+    within the stretch (goal + REVIEW_MINUTES), or come by the one-anyway rule of _new_slots.
+    Its `why` names the concept that waits (_new_entry_explained)."""
     if not waiting:
         return None
     spent = (review_total + C.REVIEW_MINUTES * len(checks)
@@ -1471,7 +1526,7 @@ def _stand_in(facts, offer, review_total, checks, new_ids, waiting):
     for cid in offer.others:
         if cid in new_ids or cid in waiting or facts.needs_check(cid) is not None:
             continue
-        if (spent + facts.entry(cid)["est_minutes"] <= facts.goal + C.REVIEW_MINUTES
+        if (spent + facts.entry(cid)["est_minutes"] <= facts.stretch
                 or (offer.kept is None and not new_ids and spent <= facts.half)):
             return cid
     return None
@@ -1494,7 +1549,7 @@ def _reviews_again(facts, chosen, check_minutes):
         elif minutes > facts.goal:
             break
         chosen.append(cid)
-    _one_more_review(chosen, facts.due, facts.sizes, facts.half, facts.goal, check_minutes)
+    _one_more_review(facts, chosen, check_minutes)
 
 
 def _queue(facts, offer, chosen, picks):
@@ -1551,13 +1606,14 @@ def _plan_result(facts, offer, chosen, queue):
     return out
 
 
-def _one_more_review(chosen, due, sizes, half, goal, check_minutes):
+def _one_more_review(facts, chosen, check_minutes):
     """Nothing new to offer and a short sitting: the next due review comes too (added to
-    `chosen` in place), when reviews and checks take no more than half the goal and it runs
-    over the goal by no more than one plain review's minutes."""
-    if len(chosen) >= len(due) or _review_minutes(chosen, sizes) + check_minutes > half:
+    `chosen` in place), when reviews and checks take no more than half the goal and with it
+    they stay within the stretch: over the goal by no more than one plain review's minutes."""
+    due, sizes = facts.due, facts.sizes
+    if len(chosen) >= len(due) or _review_minutes(chosen, sizes) + check_minutes > facts.half:
         return
-    if _review_minutes(chosen + [due[len(chosen)]], sizes) + check_minutes <= goal + C.REVIEW_MINUTES:
+    if _review_minutes(chosen + [due[len(chosen)]], sizes) + check_minutes <= facts.stretch:
         chosen.append(due[len(chosen)])
 
 
@@ -1671,7 +1727,10 @@ def _testout_open(view, cid):
 
 def _with_requests(view, candidates, asked):
     """The new-material candidates with the requests first: lessons already begun, then the
-    requests in their order (a lesson request only while it is open), then course order."""
+    requests in their order (a lesson request only while it is open), then course order. A
+    lesson request is a new concept like any other (its check first), a test-out request a
+    "testout" item (TESTOUT_MINUTES). Requests change the order only: catch-up and
+    consolidation drop them like any other new material (_new_material)."""
     begun = [cid for cid in candidates if _lesson_begun(view, cid)]
     front = []
     for cid, kind, _ in asked:
@@ -1729,7 +1788,9 @@ def _funded_new(view, kept, others, new_per_session, goal, half, review_total):
 
 
 def _new_slots(candidates, new_per_session, goal, half, review_total):
-    """How many new concepts fit after `review_total` minutes of review."""
+    """How many new concepts fit after `review_total` minutes of review and checks: one for
+    each NEW_MINUTES the goal has left, new_per_session at most, and one anyway when none fits
+    while the reviews and checks take no more than half the goal."""
     if not candidates:
         return 0
     slots = min(new_per_session, max(0, goal - review_total) // C.NEW_MINUTES)
@@ -1877,17 +1938,17 @@ def _simulated_pace_text(settings, whole_course):
     learner = "a learner who gets four answers in five right completed about %d concepts in the first %d days"
     right = "a learner who gets every answer right finished the whole course in %s"
     own = "%s a week" % _count_text(days, "day")
-    if days == DAYS_IN_WEEK or days == 4:
+    if days == DAYS_IN_WEEK or days == PACE_FOUR_DAYS:
         every = days == DAYS_IN_WEEK
         text = "In the engine's simulations at %d minutes %s, " % (
             minutes, "every day" if every else "four days a week")
         if whole_course:
             text += right % _years_text(every_years if every else four_years) + ", and "
         text += learner % (every_concepts if every else four_concepts, PACE_SIMULATED_DAYS)
-        if minutes == 30 and not every:
+        if minutes == REAL_LEARNER_GOAL and not every:
             text += (", and learners who also forget between sittings completed roughly %d to %d"
                      % REAL_LEARNER_RANGE_30)
-    elif days > 4:
+    elif days > PACE_FOUR_DAYS:
         text = "In the engine's simulations at %d minutes a day, " % minutes
         if whole_course:
             text += (right % _years_text(every_years) + " studying every day and %s four days a week, and "
