@@ -27,7 +27,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from ettalib import constants as C  # noqa: E402
 from ettalib import partkeys, replay, replayaside, shape, store, sync, synccmds, syncids, syncjoin  # noqa: E402
-from ettalib import syncload, syncpack, syncstate  # noqa: E402
+from ettalib import syncload, syncpack, syncsave, syncstate  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
@@ -1138,6 +1138,73 @@ class TheJob(FlowTest):
         self.assertEqual(syncstate.read_step(self.home)["data"]["job"], sync.JOB_NEXT)
         self.assertEqual(sync.status_brief(self.home), {"linked": True, "unsaved": False, "unknown_outcome": False})
         self.assertStoreHolds(self.home)
+
+    # Three fields are written only by a turn that no sitting above takes. The driver holds the
+    # job to the table after every call here as everywhere, so each must be a field it names.
+
+    def stages_kept(self):
+        """Every stage step.json is given from here on, in the order written (a copy of each)."""
+        kept, real = [], syncstate.write_step
+
+        def write(home, printed, **fields):
+            kept.extend(dict(stage) for stage in fields["data"]["stages"])
+            return real(home, printed, **fields)
+
+        patcher = mock.patch.object(syncstate, "write_step", write)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return kept
+
+    def test_a_save_planned_again_once_an_earlier_one_is_settled_keeps_that_in_its_stage(self):
+        D.note(self.home, "Planned twice.", self.at(5))
+        kept, real, asked = self.stages_kept(), syncsave.plan, []
+
+        def plan(home, **options):
+            asked.append(options)
+            if len(asked) == 1:     # as when an earlier save's outcome is not known yet
+                return {"action": syncsave.THEN, "step": None, "then": syncsave.THEN_CHECK,
+                        "reason": "An earlier save is not settled."}
+            return real(home, **options)
+
+        with mock.patch.object(syncsave, "plan", plan):
+            self.computer.now = self.at(6)
+            self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertIn({"name": sync.STAGE_SAVE, "then_turns": 1, "begun": True, "waits": sync.WAITS_WROTE}, kept)
+        self.assertStoreHolds(self.home)
+
+    def test_a_record_read_again_is_counted_in_the_load_stage(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.note_and_save(self.computer, "Remember the sign rule.", self.at(80))
+        kept, real, asked = self.stages_kept(), syncload.apply, []
+
+        def apply(home, **options):
+            asked.append(options)
+            if len(asked) <= 2:     # as when the folder saved or loaded since the reads
+                return {"applied": False, "status": syncload.STATUS_STALE}
+            return real(home, **options)
+
+        phone.now = self.at(200)
+        with mock.patch.object(syncload, "apply", apply):
+            self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
+        self.assertEqual(sorted(set(stage["reloads"] for stage in kept if "reloads" in stage)), [1, 2])
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_sitting_file_that_could_not_be_written_is_kept_with_the_save_that_could_not_be_made(self):
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        D.note(phone.home, "Studied on the bus.", self.at(65))
+        phone.surface.refuse("quota", times=5)
+        phone.now = self.at(66)
+        failure = EttaError("E_WRITE_FAILED", "Cannot write the sitting file.", "Free some space.")
+        with mock.patch.object(sync, "sitting_file", side_effect=failure):
+            field, last = phone.save_recorded()
+        self.assertEqual((last["step"], last.get("unsaved")), ("ready", True))
+        self.assertIn("I couldn't make a file of it to download: Cannot write the sitting file.", phone.said_text())
+        job = syncstate.read_step(phone.home)["data"]
+        self.assertEqual(job["cannot"]["sitting_file_error"]["code"], "E_WRITE_FAILED")
+        self.assertNotIn("file", job["cannot"])
+        self.assertIsNone(sync.job_problem(job))
 
 
 class NotLinked(unittest.TestCase):

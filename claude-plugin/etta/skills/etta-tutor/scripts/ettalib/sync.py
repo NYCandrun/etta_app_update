@@ -1177,9 +1177,10 @@ def _loaded(machine, stage):
 def _reload(machine, stage):
     """Drop what was read and begin the load stage again, counting the reloads."""
     syncload.cancel(machine.home)
+    reloads = stage.get("reloads", 0) + 1
     stage.clear()
     stage["name"] = STAGE_LOAD
-    stage["reloads"] = stage.get("reloads", 0) + 1
+    stage["reloads"] = reloads
     return _stage_load(machine, stage, None)
 
 
