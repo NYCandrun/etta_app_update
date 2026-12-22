@@ -86,7 +86,8 @@ engine modules. What the tutor can act on is an EttaError with a fix.
 For the reviewer
 ----------------
 What this module owns: a load from its first read to the last file moved into the folder; every
-file under .etta-sync/incoming/; .etta-sync/strays.json; the decision of what happens to each
+file under .etta-sync/incoming/; .etta-sync/strays.json (which synccmds._write_strays also
+writes, after `sync verify` has checked the record); the decision of what happens to each
 key (classify); and the plan and the making of an apply.
 
 What it must never do: call the store (it prints read steps and takes the files they saved);

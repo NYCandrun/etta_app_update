@@ -52,6 +52,9 @@ The jobs:
                                  settle, replay, save (closed, even with nothing changed),
                                  cleanup, ready
   a recorded change's save       save, cleanup, ready (begun by reply_field, section 5.2)
+  `sync link` comparing a folder with a record it is about to join
+                                 load, ready
+  the end of a join              replay, save, cleanup, ready
 
 Before anything else, every call finishes a load that was being moved into the folder when
 it was interrupted (syncload.finish_pending, or syncjoin.finish for a join).

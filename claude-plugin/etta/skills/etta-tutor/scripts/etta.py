@@ -20,9 +20,10 @@ rules themselves live in ettalib.
 The shared learner record (docs/design/SYNC.md). A folder can also be linked to
 a record kept in a private page in the learner's Claude account; it is linked
 when its .etta-sync/link.json exists. On a linked folder only:
-  - a command that records a change (quiz record, quiz amend, lesson done,
-    project record, note, set, placement skip and the placement quiz, import,
-    rebuild --apply, and open when it records a curriculum upgrade) adds
+  - a command that records a change (quiz record, quiz amend, quiz save, lesson done,
+    project record, note, set, next when it adds or clears a request, placement skip and
+    the placement quiz, import, rebuild --apply, and open when it records a curriculum
+    upgrade) adds
     "sync": {"step": the write that saves it}; a step toward a recorded change
     (quiz new, quiz submit, quiz discard, lesson start, project brief, chart,
     dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,

@@ -1,4 +1,7 @@
-"""The learner's data folder: the only code that reads or writes state and history.
+"""The learner's data folder: the only code that writes state and history, and the code
+every command reads them through. (Three places read history lines as bytes without it and
+never write them: etta._history_events for a count, and syncsave.tip_of and replayaside, which
+must hash and copy the lines exactly as they are.)
 
 Layout of an Etta home:
   etta.json            marker that says "this folder is an Etta home"
