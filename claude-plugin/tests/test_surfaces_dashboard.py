@@ -23,7 +23,8 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, day, needs_gamify  # noqa: E402
 
-from ettalib import clock, dashboard, gamify, session, store  # noqa: E402
+from ettalib import clock, dashboard, gamify, quizflow, session, store  # noqa: E402
+from ettalib.errors import EttaError  # noqa: E402
 from ettalib import mastery as mastery_calc  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 
@@ -588,6 +589,23 @@ class ResumeTest(SmallCase):
         with open(self.path("pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-1", "sealed": "x", "public": 5}')
         self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]))
+        # C124: the same for a file of the wrong shape that has not expired. Quiz status now
+        # answers "damaged" for it, so the page no longer leans on catching every exception.
+        for wrong in ({"public": 5}, {"public": ["q1"]}, {"quiz_id": 7}, {"kind": None}, {"sealed": ["x"]}):
+            self.pending(**wrong)
+            self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]), wrong)
+
+    def test_a_fault_in_quiz_status_is_not_hidden_as_no_quiz(self):
+        """C124: any exception at all used to read as "nothing is half-finished"."""
+        self.mixed_learner()
+        self.pending()
+        with mock.patch.object(quizflow, "status", side_effect=AttributeError("a programming error")):
+            with self.assertRaises(AttributeError):
+                self.generate()
+        # A refusal the engine words itself, or a file that cannot be opened, still leaves the page whole.
+        for fault in (EttaError("E_PENDING_CORRUPT", "The quiz cannot be read.", "Discard it."), OSError("busy")):
+            with mock.patch.object(quizflow, "status", side_effect=fault):
+                self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]))
 
     def test_now_decides_whether_a_quiz_has_expired(self):
         self.mixed_learner()
@@ -920,25 +938,43 @@ class BadgesAndXpTest(SmallCase):
         self.assertIn("- ★ %s (earned %s)" % (second["name"], dashboard._long_date(TODAY - timedelta(days=1))), text)
         self.assertIn("- 🔒 %s: %s" % (third["name"], third["requirement"]), text)
 
-    def test_no_badges_in_this_version_means_nothing_to_show(self):
-        self.mixed_learner()
-        with mock.patch.object(gamify, "badges", None):
-            _, page, text = self.generate()
-        self.assertNotIn("<h2>Badges</h2>", page)
-        self.assertNotIn("## Badges", text)
-        with mock.patch.object(gamify, "badges", side_effect=TypeError("needs cur")):
-            self.assertNotIn("<h2>Badges</h2>", self.generate()[1])
+    # C124: the next two tests used to pin a tolerance for a gamify with no badge list, or one
+    # with other field names ("title", "earned_on", "description"). gamify ships in the same
+    # folder, so neither can happen, and the tolerance turned any fault in the badge list into
+    # a page without its Badges section. They now pin that a fault shows and what is read.
 
-    def test_badge_entries_are_read_defensively(self):
-        entries = [{"name": "A", "earned": "2026-12-01", "requirement": "r"}, {"title": "B", "earned_on": "2026-12-02"},
-                   {"id": "c", "earned": True}, {"name": "D", "earned": None, "description": "do d"},
-                   "junk", {"name": ""}, {"earned": "2026-12-01"}]
+    def test_a_fault_in_the_badge_list_is_not_hidden_as_no_badges(self):
+        self.mixed_learner()
+        with mock.patch.object(gamify, "badges", side_effect=TypeError("a programming error")):
+            with self.assertRaises(TypeError):
+                self.generate()
+        with mock.patch.object(gamify, "badges", None):
+            with self.assertRaises(TypeError):
+                self.generate()
+        _, page, text = self.generate()
+        self.assertIn("<h2>Badges</h2>", page)
+        self.assertIn("## Badges", text)
+
+    def test_badge_entries_are_read_as_gamify_gives_them(self):
+        self.mixed_learner()
+        self.assertEqual([(b["name"], b["earned"], b["requirement"]) for b in dashboard._badges(self.state)],
+                         [(b["name"], b["earned"], b["requirement"]) for b in gamify.badges(self.state)])
+        # What the state holds for a badge may be damaged: a date that cannot be read is not shown
+        # as one, and "earned" with no date is still earned.
+        entries = [{"id": "a", "name": "A", "earned": "2026-12-01", "requirement": "r"},
+                   {"id": "b", "name": "B", "earned": None, "requirement": "do b", "progress": "1 of 3"},
+                   {"id": "c", "name": "C", "earned": True, "requirement": "do c"},
+                   {"id": "d", "name": "D", "earned": "not a date", "requirement": "do d"}]
         with mock.patch.object(gamify, "badges", return_value=entries):
             shown = dashboard._badges({})
         self.assertEqual(shown, [{"name": "A", "earned": "2026-12-01", "requirement": "r"},
-                                 {"name": "B", "earned": "2026-12-02", "requirement": ""},
-                                 {"name": "c", "earned": "", "requirement": ""},
+                                 {"name": "B", "earned": None, "requirement": "do b"},
+                                 {"name": "C", "earned": "", "requirement": "do c"},
                                  {"name": "D", "earned": None, "requirement": "do d"}])
+        # Only the names gamify uses are read.
+        with mock.patch.object(gamify, "badges", return_value=[{"title": "B", "earned_on": "2026-12-02"}]):
+            with self.assertRaises(KeyError):
+                dashboard._badges({})
 
     def test_xp_today_against_the_seven_day_average(self):
         self.mixed_learner()

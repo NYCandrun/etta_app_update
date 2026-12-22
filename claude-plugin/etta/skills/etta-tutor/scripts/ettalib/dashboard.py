@@ -47,6 +47,7 @@ from . import clock, session, store
 from . import constants as C
 from . import mastery as mastery_calc
 from . import projects as projects_mod
+from .errors import EttaError
 
 HTML_FILE = "dashboard.html"
 MARKDOWN_FILE = "PROGRESS.md"
@@ -642,11 +643,15 @@ def _resume(home, state, cur, today, now):
 
 def _pending_quiz(home, state, now):
     """The quiz in progress in the shape session.resume() reads, or None (none, expired or unreadable,
-    or a stray copy of a quiz that is already recorded: nothing of that one is left to pick up)."""
+    or a stray copy of a quiz that is already recorded: nothing of that one is left to pick up).
+
+    A damaged pending file needs no catch here: quizflow.status answers "damaged" for it, with no
+    quiz id. Only a refusal the engine words itself, or a file that cannot be opened, is taken as
+    "no quiz"; any other exception is a fault in the code and is left to show."""
     from . import quizflow   # only needed here; quizflow pulls in grading and charts
     try:
         live = quizflow.status(home, state, now)
-    except Exception:   # a damaged pending file must not stop the learner seeing their progress
+    except (EttaError, OSError):   # must not stop the learner seeing their progress
         return None
     if not isinstance(live, dict) or not live.get("pending") or not live.get("quiz_id"):
         return None
@@ -654,7 +659,7 @@ def _pending_quiz(home, state, now):
         return None
     try:
         raw = _as_dict(store.read_pending(home))
-    except Exception:   # read just above by quizflow; a race with a writer leaves only the title unknown
+    except (EttaError, OSError):   # read just above by quizflow; a race with a writer leaves only the title unknown
         raw = {}
     ref = _as_dict(live.get("concept"))
     title = (_text(ref.get("title")) or _text(live.get("title")) or _text(raw.get("title"))
@@ -664,32 +669,21 @@ def _pending_quiz(home, state, now):
 
 
 def _badges(state):
-    """gamify.badges(state) made safe to show: [{"name", "earned": date or None, "requirement"}], or None.
+    """gamify.badges(state) as the pages show it: [{"name", "earned", "requirement"}] in gamify's order.
 
-    None when this version of gamify has no badges (there is then nothing to show).
+    "earned" is the date the badge was earned, None while it is locked, or "" when the state
+    says earned without a date that can be read (the one part that comes from the learner's
+    state, so the one part read with care). A fault in gamify.badges is not caught here.
     """
     from . import gamify
-    try:
-        listed = gamify.badges(state)
-    except (KeyError, TypeError, ValueError, AttributeError):
-        return None
     out = []
-    for badge in listed if isinstance(listed, list) else []:
-        if not isinstance(badge, dict):
-            continue
-        name = _text(badge.get("name") or badge.get("title") or badge.get("id"))
-        if not name:
-            continue
-        earned = None
-        for key in ("earned", "earned_on", "date"):
-            parsed = clock.parse_date(badge.get(key)) if isinstance(badge.get(key), str) else None
-            if parsed is not None:
-                earned = parsed.isoformat()
-                break
-        if earned is None and badge.get("earned") is True:
-            earned = ""   # earned, date not known
-        out.append({"name": name, "earned": earned,
-                    "requirement": _text(badge.get("requirement") or badge.get("description"))})
+    for badge in gamify.badges(state):
+        parsed = clock.parse_date(badge["earned"]) if isinstance(badge["earned"], str) else None
+        if parsed is not None:
+            earned = parsed.isoformat()
+        else:
+            earned = "" if badge["earned"] is True else None   # "": earned, date not known
+        out.append({"name": _text(badge["name"]), "earned": earned, "requirement": _text(badge["requirement"])})
     return out
 
 
@@ -1518,10 +1512,8 @@ def _html_pattern(entry):
 
 def _html_badges(view):
     """The badges: the earned ones, newest first, then the locked ones (the first BADGES_NEXT
-    openly, the rest folded away). Nothing at all when gamify has no badges."""
+    openly, the rest folded away)."""
     badges = view["badges"]
-    if badges is None:
-        return ""
     earned = _earned_badges(badges)
     locked = [b for b in badges if b["earned"] is None]
     out = ['<section class="card">', "<h2>Badges</h2>",
@@ -1825,10 +1817,8 @@ def _md_patterns(view):
 
 
 def _md_badges(view):
-    """The newest earned badges and the next locked ones, each list capped ([] when there are no badges)."""
+    """The newest earned badges and the next locked ones, each list capped."""
     badges = view["badges"]
-    if badges is None:
-        return []
     earned = _earned_badges(badges)
     locked = [b for b in badges if b["earned"] is None]
     lines = ["## Badges", "", "%d of %d earned." % (len(earned), len(badges))]

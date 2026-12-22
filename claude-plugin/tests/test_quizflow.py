@@ -499,6 +499,62 @@ class Submit(QuizCase):
         self.assertIn("quiz new", error.fix)
 
 
+WITHOUT = "(this part is left out of the file)"
+
+
+class AQuizFileOfTheWrongShape(QuizCase):
+    """C124: a quiz-in-progress file that is valid JSON but not what the engine writes for a quiz
+    was an internal error (a TypeError) in quiz status, quiz discard, quiz new and quiz submit.
+    It is a damaged file, and gets the reply and the clean-up a damaged file gets."""
+
+    SHAPES = ({"public": 5}, {"public": ["q1"]}, {"public": [{"prompt": "a question with no id"}]},
+              {"public": None}, {"quiz_id": None}, {"quiz_id": 7}, {"kind": None}, {"kind": ["standard"]},
+              {"sealed": 5}, {"sealed": ["x"]}, {"answers": "x"}, {"answers": [5]}, {"concepts": 5},
+              {"title": WITHOUT})
+
+    def spoil(self, changes):
+        """Start a quiz, then put wrong parts into its file (WITHOUT takes a part out)."""
+        if self.exists("pending/quiz.json"):
+            os.remove(os.path.join(self.home, "pending", "quiz.json"))
+        self.new(quiz=standard_quiz("W %d" % self.SHAPES.index(changes)))
+        pending = json.loads(self.read("pending/quiz.json"))
+        pending.update(changes)
+        store.write_pending(self.home, {key: value for key, value in pending.items() if value != WITHOUT})
+
+    def test_status_says_damaged(self):
+        for changes in self.SHAPES:
+            self.spoil(changes)
+            self.assertEqual(quizflow.status(self.home, self.state, later(minutes=5)), quizflow.DAMAGED, changes)
+
+    def test_discard_clears_it(self):
+        for changes in self.SHAPES:
+            self.spoil(changes)
+            reply = quizflow.discard(self.home, self.state, later(minutes=5))
+            self.assertEqual((reply["discarded"], reply["damaged"]), (None, True), changes)
+            self.assertEqual(reply["removed"], ["pending/quiz.json"], changes)
+            self.assertEqual(quizflow.status(self.home, self.state, later(minutes=5)), {"pending": False})
+
+    def test_a_new_quiz_replaces_it_and_says_so(self):
+        for number, changes in enumerate(self.SHAPES):
+            self.spoil(changes)
+            reply = self.new(quiz=standard_quiz("N %d" % (200 + number)), now=later(minutes=5))
+            self.assertEqual(reply["warnings"], [quizflow.DAMAGED_WARNING], changes)
+            self.assertEqual(quizflow.status(self.home, self.state, later(minutes=6))["quiz_id"], reply["quiz_id"])
+
+    def test_answers_to_it_are_refused_as_a_damaged_quiz(self):
+        quiz = standard_quiz()
+        for changes in self.SHAPES:
+            self.spoil(changes)
+            error = self.assertRaisesCode("E_PENDING_CORRUPT", self.submit, answers_for(quiz), later(minutes=5))
+            self.assertIn("quiz discard", error.fix)
+
+    def test_a_whole_quiz_and_a_stored_plan_are_not_damaged(self):
+        started = self.new()
+        self.assertEqual(quizflow.status(self.home, self.state, later(minutes=5))["quiz_id"], started["quiz_id"])
+        store.write_pending(self.home, {"plan": {"kind": "mixed", "concepts": [FIRST], "date": "2026-12-21"}})
+        self.assertEqual(quizflow.status(self.home, self.state, later(minutes=5))["phase"], "planned")
+
+
 class Discard(QuizCase):
 
     def test_discard_drops_the_quiz_without_penalty(self):

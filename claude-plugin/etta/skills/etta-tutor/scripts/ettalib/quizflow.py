@@ -799,7 +799,7 @@ def _recorded(home, quiz_id):
 
 def status(home, state, now):
     """The quiz in progress, in the learner-safe form: no key, no verdicts."""
-    if store.pending_damaged(home):
+    if _damaged(home):
         return dict(DAMAGED)
     pending = _pending(home)
     if pending is None:
@@ -859,7 +859,7 @@ def discard(home, state, now):
     always be discarded. Discarding a leftover copy removes only the copy: its figures
     are the recorded quiz's, and stay (_log_dropped).
     """
-    if store.pending_damaged(home):
+    if _damaged(home):
         store.clear_pending(home, state)
         saved = store.commit(home, state, "quiz_discard", {"quiz_id": None, "damaged": True}, now)
         return {"discarded": None, "damaged": True, "dirty": saved["dirty"], "removed": saved["removed"]}
@@ -876,7 +876,7 @@ def discard(home, state, now):
     return {"discarded": pending["quiz_id"], "dirty": saved["dirty"], "removed": saved["removed"]}
 
 
-# What `quiz status` says about a pending file that cannot be read.
+# What `quiz status` says about a pending file that cannot be read (_damaged).
 DAMAGED = {"pending": True, "damaged": True, "quiz_id": None, "phase": "damaged",
            "next_step": ("The quiz in progress cannot be read: its file is damaged, so its questions and "
                          "any answers are lost. Tell the learner, then run quiz discard (quiz new also "
@@ -894,6 +894,28 @@ def _in_record(home, state, pending):
                or store.row(state, cid).get("last_testout") == pending["quiz_id"] for cid in concepts)
 
 
+def _damaged(home):
+    """True when the pending file is there and cannot be used as a quiz: it cannot be read at all
+    (store.pending_damaged), or it holds a quiz (it has a sealed key) without a part `status` and
+    the commands after it take for granted: an id and a kind in text, the key as text, the
+    questions as a list of objects that each have an id, the answers as an object once they are
+    in, a title beside a concept, the concepts of a sheet as a list. Such a file is not one this
+    engine wrote; reading on would end in an internal error. A stored plan, or a part 1 closed
+    marker, is not a quiz and not damaged."""
+    if store.pending_damaged(home):
+        return True
+    pending = store.read_pending(home)
+    if pending is None or not pending.get("sealed"):
+        return False
+    public = pending.get("public")
+    return not (isinstance(pending.get("quiz_id"), str) and isinstance(pending.get("kind"), str)
+                and isinstance(pending["sealed"], str) and isinstance(public, list)
+                and all(isinstance(q, dict) and isinstance(q.get("id"), str) for q in public)
+                and isinstance(pending.get("answers"), (dict, type(None)))
+                and isinstance(pending.get("concepts"), (list, type(None)))
+                and (not pending.get("concept") or "title" in pending))
+
+
 def _pending(home):
     """The quiz in progress, or None. A stored plan, or a part 1 closed marker, is not a quiz."""
     pending = store.read_pending(home)
@@ -905,7 +927,7 @@ def _pending(home):
 def _live_or_expired(home, now):
     """The expired quiz that a new start replaces, or None; a live one is refused.
     A pending file too damaged to read is replaced too (DAMAGED_OLD)."""
-    if store.pending_damaged(home):
+    if _damaged(home):
         return dict(DAMAGED_OLD)
     old = _pending(home)
     if old is not None and not _expired(old, now):
@@ -919,7 +941,7 @@ def _live_or_expired(home, now):
 def _open(home, now):
     """The quiz in progress, for a command that needs one. Refused: a damaged file
     (E_PENDING_CORRUPT), no quiz (E_NO_PENDING_QUIZ), one left too long (E_QUIZ_EXPIRED)."""
-    if store.pending_damaged(home):
+    if _damaged(home):
         raise EttaError("E_PENDING_CORRUPT",
                         "The quiz in progress cannot be read: its file is damaged, so its questions and "
                         "any answers are lost.",
