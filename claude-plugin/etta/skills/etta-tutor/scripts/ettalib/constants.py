@@ -5,7 +5,12 @@ matter in a chat tutor (see references/engine.md, which documents these
 values; a test checks the two agree).
 """
 
-SKILL_VERSION = "1.0.0"
+# The middle number is the number of the published revision: it goes up by one each time a
+# new build is published, so two builds that behave differently never carry the same version.
+# The plugin's manifest (.claude-plugin/plugin.json) must say the same; tools/package.py
+# refuses to build when the two differ. A record names the version of the engine that created
+# it, for a person to read: nothing compares it (SCHEMA_VERSION decides what can be opened).
+SKILL_VERSION = "1.13.0"
 SCHEMA_VERSION = 1
 CURRICULUM_ID = "etta-unified"
 CURRICULUM_VERSION = 4

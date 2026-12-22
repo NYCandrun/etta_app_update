@@ -317,6 +317,17 @@ class Refusals(unittest.TestCase):
             json.dump(manifest, handle)
         self.refused('has no "name"')
 
+    def test_manifest_version_differs_from_the_engine(self):
+        # A record names the version of the engine that wrote it, so the plugin's manifest
+        # and the engine must give the same one.
+        path = os.path.join(self.plugin, ".claude-plugin", "plugin.json")
+        with open(path) as handle:
+            manifest = json.load(handle)
+        manifest["version"] = "0.0.1"
+        with open(path, "w") as handle:
+            json.dump(manifest, handle)
+        self.refused("the engine says")
+
     def test_missing_manifest(self):
         os.remove(os.path.join(self.plugin, ".claude-plugin", "plugin.json"))
         self.refused("plugin.json")

@@ -180,7 +180,24 @@ def check_manifest(plugin_dir):
     name = manifest.get("name") if isinstance(manifest, dict) else None
     if not isinstance(name, str) or not name.strip():
         raise Refused(['%s has no "name"; the plugin cannot be installed without one' % path])
+    engine = engine_version(plugin_dir)
+    if engine is not None and manifest.get("version") != engine:
+        raise Refused(['%s says version %r but the engine says %r (SKILL_VERSION in ettalib/constants.py); '
+                       'the two must be the same, so that a record names the build that wrote it'
+                       % (path, manifest.get("version"), engine)])
     return manifest
+
+
+def engine_version(plugin_dir):
+    """The engine's own version (SKILL_VERSION in ettalib/constants.py), or None when the
+    file is not there to read (the layout check reports a missing engine itself)."""
+    path = os.path.join(plugin_dir, *(SKILL_REL + "/scripts/ettalib/constants.py").split("/"))
+    try:
+        with open(path, encoding="utf-8") as handle:
+            found = re.search(r'^SKILL_VERSION = "([^"]+)"$', handle.read(), re.MULTILINE)
+    except OSError:
+        return None
+    return found.group(1) if found else None
 
 
 # --- the skill validator -------------------------------------------------------------------
