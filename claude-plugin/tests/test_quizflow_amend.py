@@ -280,6 +280,20 @@ class AmendLowering(AmendCase):
         self.assertIn("q1 was not answered right", error.message)
         self.assertEqual(self.saved(), before)
 
+    def test_marking_every_question_a_repeat_is_refused(self):
+        # C386: a correction that would leave the quiz with nothing to score is refused
+        # whole, and the record stays as it was.
+        first = self.sit()
+        before = self.saved()
+        changes = {"q%d" % number: {"basis": "repeat"} for number in range(1, 11)}
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], changes)
+        self.assertIn("Every question was set aside", error.message)
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(self.events("quiz_amend"), [])
+        del changes["q10"]
+        reply = self.amend(first["quiz_id"], changes)
+        self.assertEqual(reply["score"], {"correct": 1, "total": 1, "percent": 100})
+
     def test_not_in_a_new_setting_is_worked_out_again_from_before_the_quiz(self):
         first = self.sit(wrong=("q1",))                                    # 0.925
         self.assertEqual(self.row()["window"], [0] + [1] * 7 + [3, 3])
