@@ -28,8 +28,8 @@ What a reviewer should hold it to:
   only when no problem at all was found.
 - A problem stops the quiz; a warning never does. The order of both lists is part of
   what `quiz new` prints.
-- The fingerprints are compared with those of quizzes recorded long ago, so what goes
-  into each hash must not change.
+- The fingerprints of earlier quizzes are made again from their recorded questions at
+  each comparison and are never stored, so both sides always use the same recipe.
 - `_repair_question` itself calls the helpers that read an accepted answer as a number
   (mathq): how deep an expression may nest depends on the call stack left at that
   point (see mathq), so the fill-in branch is not moved into a helper of its own.
@@ -85,6 +85,9 @@ _EXACT = re.compile(r"exact", re.IGNORECASE)
 # The numbers written in a prompt, for the loose fingerprint: a thousands separator is
 # part of the number, a sign is not (spacing around a minus varies with the wording).
 _PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
+# In an accepted answer, a comma with a number after it that could stand alone: "2,100" may
+# be the two values 2 and 100, where "2,000" can only be two thousand.
+_MAY_BE_A_LIST = re.compile(r",[1-9]")
 
 
 def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None, repeats_refused=True):
@@ -156,10 +159,11 @@ def content_hash(questions):
 
 
 def question_fingerprints(questions, keep_case=False):
-    """One fingerprint per question, in order: its prompt (case and spacing ignored) with
-    what it offers or accepts (option texts, blanks, chart). A prompt reused with new
-    options or a new figure is a new question; the same question in another order or
-    with its options shuffled is not.
+    """One fingerprint per question, in order, made from what the learner sees: its prompt
+    (case and spacing ignored), its figure (chart) and its option texts. A prompt reused with
+    new options or a new figure is a new question; the same question in another order or
+    with its options shuffled is not. The accepted answers are left out, because the learner
+    never sees them: one problem keyed "2" and again keyed "2.0" is one question.
 
     With `keep_case` the letter case counts (spacing still does not): the form the check
     inside one quiz uses, where "Find f(3)" and "Find F(3)" are two questions."""
@@ -170,7 +174,6 @@ def question_fingerprints(questions, keep_case=False):
         options = question.get("options") or []
         parts.append("|".join(sorted(fold(" ".join(str(o.get("text", "")).split()))
                                      for o in options if isinstance(o, dict))))
-        parts.append("|".join(sorted(fold(" ".join(str(b).split())) for b in question.get("blanks") or [])))
         out.append(hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest())
     return out
 
@@ -491,10 +494,11 @@ def _is_transfer(item):
 
 def _repair_options(raw_options, problems, warnings):
     """The options of a multiple-choice question, each {"id", "text", "isCorrect"} and, on
-    a wrong option that gives one, "misconception". An option without an id gets the letter
-    of its place. An option that cannot be read is a problem and is left out. Fewer than two
-    options, two options with one id, and anything but exactly one correct option are
-    problems too; the warnings are about options that will confuse the checker or the learner."""
+    a wrong option that gives one, "misconception". An id is kept bare ("A)" is "A"), and an
+    option without an id gets the letter of its place. An option that cannot be read is a
+    problem and is left out. Fewer than two options, two options with one id, and anything
+    but exactly one correct option are problems too; the warnings are about options that
+    will confuse the checker or the learner."""
     if not isinstance(raw_options, list):
         problems.append("multiple_choice missing options array")
         return []
@@ -508,7 +512,10 @@ def _repair_options(raw_options, problems, warnings):
             problems.append("option missing text")
             continue
         option_id = raw.get("id")
-        if not isinstance(option_id, str) or not option_id.strip():
+        if isinstance(option_id, str):
+            # "A)", "(a)", "A." and "Option A" are the id "A": the learner types the letter.
+            option_id = grading.bare_option_id(option_id)
+        if not isinstance(option_id, str) or not option_id:
             option_id = _letter(position)
         flag = raw["isCorrect"] if "isCorrect" in raw else raw.get("is_correct")
         option = {"id": option_id.strip(), "text": text.strip(), "isCorrect": flag is True}
@@ -549,14 +556,18 @@ def _answer_text(value):
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return str(value)
+        # str() writes a very small or very large number in e-notation ("6.67e-11"), which
+        # the checker does not read, so it is stored as "6.67*10^(-11)".
+        mantissa, e_notation, exponent = str(value).partition("e")
+        return "%s*10^(%d)" % (mantissa, int(exponent)) if e_notation else mantissa
     return ""
 
 
 def _repair_blanks(raw_blanks, problems, warnings):
     """The accepted answers of a fill-in question as texts, empty ones dropped. None left is
     a problem; one that holds symbols and cannot be read as a number draws a warning,
-    because it will be compared as text."""
+    because it will be compared as text, and so does one that is read as a number and may
+    have been meant as a pair or a list ("2,100")."""
     if not isinstance(raw_blanks, list):
         problems.append("fill_in_blank missing blanks array")
         return []
@@ -565,9 +576,13 @@ def _repair_blanks(raw_blanks, problems, warnings):
         problems.append("fill_in_blank has no acceptable answers")
     for blank in blanks:
         symbols = any(not (ch.isalnum() or ch == " ") for ch in blank)
-        if symbols and mathq.numeric_value(blank) is None:
+        value = mathq.numeric_value(blank)
+        if symbols and value is None:
             warnings.append('blank "%s": the checker will compare this as text; consider '
                             "free_response or add equivalent forms" % blank)
+        elif value is not None and _MAY_BE_A_LIST.search(blank):
+            warnings.append('blank "%s": the checker reads this as the one number %s; a pair or a '
+                            "list of values belongs in a free_response" % (blank, blank.replace(",", "")))
     return blanks
 
 
@@ -643,11 +658,12 @@ def _check_probes(items, probes, problems):
 
 def _check_repeats(questions, found):
     """Every question of a quiz is a different one: the same question twice (the same prompt
-    with the same options, accepted answers and figure, as question_fingerprints reads them)
-    measures one thing twice, and on a test-out it counts twice toward the pass. Only the
-    exact fingerprint is used: two questions of one quiz may well share their numbers. Letter
-    case counts here: a symbol's case can be the whole difference between two questions (f and
-    F, g and G, v and V), and "word for word" must be true of what is refused."""
+    with the same options and figure, as question_fingerprints reads them, however its
+    accepted answers are spelled) measures one thing twice, and on a test-out it counts
+    twice toward the pass. Only the exact fingerprint is used: two questions of one quiz may
+    well share their numbers. Letter case counts here: a symbol's case can be the whole
+    difference between two questions (f and F, g and G, v and V), and "word for word" must
+    be true of what is refused."""
     first = {}
     for question, mark in zip(questions, question_fingerprints(questions, keep_case=True)):
         if mark in first:

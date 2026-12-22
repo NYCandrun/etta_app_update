@@ -33,13 +33,138 @@ import american_english  # noqa: E402
 import test_cli  # noqa: E402
 from test_cli import at  # noqa: E402
 from test_quizflow_support import answers_for, mc, standard_quiz  # noqa: E402
-from ettalib import brief, dashboard, quizflow, quizschema, session, synccmds, syncjoin, syncload, transfer  # noqa: E402
+from ettalib import american, brief, dashboard, quizflow, quizschema, session, synccmds, syncjoin, syncload, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SKILL_MD = os.path.join(_paths.SKILL_DIR, "SKILL.md")
 AGENTS_DIR = os.path.join(_paths.PLUGIN_DIR, "agents")
 MARKETPLACE = os.path.join(os.path.dirname(os.path.dirname(_paths.PLUGIN_DIR)), ".claude-plugin", "marketplace.json")
+
+
+# Correct American mathematics, physics and word problems that the engine once refused in a
+# quiz (an outside review found most of them). The names below are spelled as their owners
+# spell them. tests/test_review_grading.py puts every one through the quiz check as well.
+ORDINARY_AMERICAN = (
+    # words that hold a British-looking run of letters
+    "The field points radially outward from the charge. What is its magnitude at 2 m?",
+    "The disk is radially symmetric. What is its moment of inertia coefficient?",
+    "Water flows axially through the pipe and radially through the filter.",
+    "The wire is wound spirally around a cylinder of radius 2 cm. What is one turn's length in cm?",
+    "The gas was primordially hydrogen and helium, about 75% and 25% by mass.",
+    "The two charges are equally spaced, and the collision is totally inelastic.",
+    "The cancellation of the two waves is called destructive interference.",
+    "A labellum is the lip of an orchid; this one is 2 cm long.",
+    "The polymaths of the Renaissance studied optics. How many sides has a hexagon?",
+    "The aftermaths of the two collisions differ. Which cart moves faster?",
+    "A copper cent has a mass of 3.11 g. What is the mass of 100 of them in g?",
+    "The upper cent sign is misprinted on 3 of 50 coupons. What percent is that?",
+    "A greyhound runs at 18 m/s. How far does it run in 5 s?",
+    "The greylag goose migrates 3,000 km in 20 days. How far is that per day?",
+    "The Chancellor of the Exchequer announced a 2% cut. A $50 item now costs how much?",
+    "Chequamegon Bay is 19 km long and 3 km wide. Estimate its area.",
+    "The paralyses of the two limbs were studied separately; the analyses agree.",
+    "Typeset the root with $\\surd 2$ or with $\\sqrt{2}$. Which is larger, it or 1.4?",
+    # names
+    "The Square Kilometre Array has a collecting area of one square kilometer. Give it in square meters.",
+    "The Cubic Kilometre Neutrino Telescope sits 3.5 km under the sea. Give that depth in meters.",
+    "The Giant Metrewave Radio Telescope has 30 dishes of 45 m diameter. What is one dish's area?",
+    "The Encyclopaedia Britannica has 32 volumes of 1,000 pages each. How many pages in all?",
+    "The Messier Catalogue lists 110 objects and the Henry Draper Catalogue many more.",
+    "Aubrey de Grey showed the chromatic number of the plane is at least what number?",
+    "Earl Grey tea cools from 90 to 60 degrees in 5 minutes. What is the average rate?",
+    "Lady Jane Grey reigned for nine days. Express that in seconds.",
+    "The Space Shuttle Endeavour orbited at 400 km. What was its period in minutes?",
+    "The Sydney Harbour Bridge is 1,149 m long. How long does a car at 20 m/s take to cross?",
+    "Under Armour sells a shirt for $25 after a 20% discount. What was the price before?",
+    "The International Centre for Theoretical Physics hosts 6,000 visitors a year.",
+    "The Rogers Centre seats 39,150. If 80% of the seats are sold, how many are empty?",
+    "Ford's Theatre has 665 seats; the Fox Theatre has 4,665. Find the ratio.",
+    "The Labour Party won 411 of 650 seats. What percent is that?",
+    "The World Food Programme delivered 4.2 million tons of food in 12 months. How much per month?",
+    "Sulphur Springs is 80 miles from Dallas. How long is the drive at 60 mph?",
+    "The Cincinnati Enquirer prints 50,000 copies a day. How many in a week?",
+    "Marinus of Tyre estimated the size of the inhabited world.",
+    "The Big Dipper is known in Britain as the Plough. How many stars does it have?",
+    "Goethe's Theory of Colours appeared in 1810, a century after Newton's Opticks.",
+    "Andrew Marvell wrote 400 lines in 8 days and William Jewell 300. How many per day each?",
+    "Zed has 12 marbles and gives 5 to Ana. How many are left?",
+    # marks, levels and tests that are not about grading
+    "Which part marks the boundary of the region x > 2?",
+    "A flag at the top marks the summit, 300 m above the base. What is the climb in km?",
+    "Each pass marks one complete revolution. How many degrees is 3 passes?",
+    "Half marks the midpoint of the scale; full marks the top of the gauge.",
+    "The top marks on the ruler show centimeters; the half marks are shorter.",
+    "Curve A levels off sooner than curve B. Which has the larger rate constant, 1 or 2?",
+    "Graph A levels out as x grows, and team A levels the score.",
+    "Vitamin A levels in the sample were 40 micrograms per deciliter.",
+    "An A-level answer shows every step and states the units.",
+    "Use an open circle to mark the test point x = 3. Is 3 in the solution set of x > 3?",
+    "Draw an arrow to mark the test charge's position. What is the force on it in N?",
+    "To mark a test tube at 10 mL, use the bottom of the meniscus.",
+    "Use a No. 2 pencil to mark your answers on the answer sheet.",
+    "To mark the quiz as complete, press the green button.",
+    "We mark the answer on the number line with a closed dot.",
+    "The answer is marked on the number line with a dot at 4. What is twice that?",
+    "The answers are marked A through D, and the test is marked by a flag at x = 3.",
+    "The quiz is marked with a star when every unit is right.",
+    "The points are ready to be marked on the graph.",
+    # working, universities and having a go
+    "With her working for 6 hours at $15 an hour, how much does she earn?",
+    "His working and resting heart rates are 150 and 60 beats per minute.",
+    "With her working out 3 days a week, how many days is that in 8 weeks?",
+    "Check the working and reference electrodes before measuring.",
+    "Their working together finishes the job in 4 hours. How long would each take alone?",
+    "A student at University of Michigan measures g as 9.80. Give it to two figures.",
+    "Researchers at University College London measured the wavelength as 532 nm.",
+    "A study at university hospitals enrolled 1,200 patients.",
+    "Two friends have a go-kart race around a 400 m track. How many laps make 2 km?",
+    "You have a go/no-go decision to make, and we have a go for launch.",
+    # queues
+    "Jobs queued up at the server at 3 per second. How many after 10 s?",
+    "Three jobs are queued; two more queue up every second. How many after 5 s?",
+    # a number before the name of a month that is not a date
+    "A 4th of July fireworks shell is launched at 60 m/s. How high does it rise, in m?",
+    "In week 3 April sold 12 cars and June sold 9. How many more did April sell?",
+    "After round 2 May has 5 points and June has 7. Who leads, and by how much?",
+    "Of the 12 May customers, 5 returned in June. What fraction returned?",
+    "The source at 10 Dec +41 is circumpolar from latitude 50. True or false?",
+    "On December 21 the Sun is lowest; from March 5 to April 2 is how many days?",
+)
+# Correct American too, so a quiz is never refused for them; Etta's own files keep the house
+# style ("backward", "spelled", "garbage"), so the scan of the repository still reports them.
+HOUSE_STYLE_ONLY = (
+    "A recipe uses 3 cups of spelt flour per loaf. How many cups for 4 loaves?",
+    "A baker mixes 2 kg of spelt with 3 kg of wheat. What fraction is spelt?",
+    "The city hauls 40 tons of rubbish a day. How much in a week?",
+    "Do it backwards: start from 14 and undo each step. What is x?",
+    "Upwards of 50 students took the test and 10 failed. At least how many passed?",
+    "The ball rolls towards the wall at 3 m/s, and afterwards it rolls back at 2 m/s.",
+    "The force points upwards and the acceleration points downwards.",
+    "From then onwards the speed is constant; the spiral winds inwards, then outwards.",
+    "The two forwards scored 12 and 15 points. What is their mean?",
+)
+# British wording that a quiz is still refused for, with a form the reply must offer.
+BRITISH_IN_A_QUIZ = (
+    ("What colour is the centre of the target? Give the number of rings.", "color"),
+    ("Show your working. What is 3 + 4?", "show your work"),
+    ("Show your working out below. What is 3 + 4?", "show your work"),
+    ("Check your working, then give x.", "show your work"),
+    ("The pass mark is 80%. What is 80% of 50?", "passing score"),
+    ("On 21 December the Sun is lowest. How many days are left in the year?", "December 21"),
+    ("Full marks for a correct derivation; half marks if the units are missing.", "full credit"),
+    ("Have a go at this one: what is 7 squared?", "try"),
+    ("She studied physics at university. How many years is 6 semesters?", "in college"),
+    ("She is taking A levels in physics and has three A levels already. How many in all?", "an American exam"),
+    ("Your quiz is ready to be marked. How many questions is 10 less 2?", "ready to be graded"),
+    ("Each quiz is marked out of 10. What percent is 7?", "graded"),
+    ("I'll mark the quiz now. What is 2 + 2?", "grade"),
+    ("A 5 per cent rise on $200 is how many dollars?", "percent"),
+    ("The signal travelled 3 km and was then cancelled. Give the distance in metres.", "traveled"),
+    ("The lorry's tyres are 1 metre across. Find the circumference.", "tire"),
+    ("From 3 March to 5 April is how many days?", "December 21"),
+    ("The 3rd of March is how many days after the 1st of February?", "December 21"),
+)
 
 
 def british(text):
@@ -62,6 +187,26 @@ class TheCheckerTest(unittest.TestCase):
         for name in ("E_BAD_JUDGEMENT", "judgements_for", "apply_judgement", "NormaliseTests", "bg_colour"):
             with self.subTest(name=name):
                 self.assertTrue(british("x = %s(1)" % name), name)
+
+    def test_a_british_spelling_that_starts_a_sentence_is_caught_but_a_name_is_not(self):
+        # These words count in lower case only, because capitalized they are parts of names.
+        # At the start of a sentence or a heading the capital proves nothing, so there the
+        # spelling counts when a lower-case word follows.
+        for text, american_form in (("Centre of mass: find it for the rod.", "Center"),
+                                    ("## Centre of mass", "Center"),
+                                    ("Find x. Centre the circle at the origin.", "Center"),
+                                    ("Sulphur burns with a blue flame.", "Sulfur"),
+                                    ("Labour costs rise by 4% a year.", "Labor"),
+                                    ("Programmes of study differ.", "Programs"),
+                                    ("**Theatre seats** are arranged in rows.", "Theater")):
+            with self.subTest(text=text):
+                self.assertEqual([better for _n, _found, better in american.problems_in(text, False)],
+                                 [american_form])
+        for text in ("Centre Pompidou has 7 floors.", "Labour Party polls rose 3 points.",
+                     "Sulphur Springs is 80 miles away.", "The Rogers Centre seats 49,000.",
+                     "Center of mass: find it for the rod."):
+            with self.subTest(text=text):
+                self.assertEqual(american.problems_in(text, False), [])
 
     def test_british_wording_is_caught(self):
         for phrase in ("The pass mark is 80%.", "You earned part marks on question 3.",
@@ -116,9 +261,82 @@ class TheCheckerTest(unittest.TestCase):
                 "The organist plays a note of 440 Hz.",
                 "The sixth form of the equation is the easiest to integrate.",
                 "The point is marked P on the diagram, and the work is marked W.",
-        ):
+        ) + ORDINARY_AMERICAN:
             with self.subTest(sentence=sentence):
                 self.assertEqual(british(sentence), [])
+                self.assertEqual(american.american_forms([sentence]), [])
+
+    def test_the_house_style_is_asked_of_ettas_own_files_and_not_of_a_quiz(self):
+        """"Backwards", "towards" and the like are standard American, so the engine's check of a
+        quiz leaves them alone. The scan of Etta's own files still reports them."""
+        for sentence in HOUSE_STYLE_ONLY:
+            with self.subTest(sentence=sentence):
+                self.assertEqual(american.american_forms([sentence]), [], "never refused in a quiz")
+                self.assertEqual(american.problems_in(sentence, house_style=False), [])
+                self.assertTrue(british(sentence), "still reported in Etta's own files")
+        for word, use in (("backwards", "backward"), ("Towards", "Toward"), ("afterwards", "afterward"),
+                          ("upwards", "upward"), ("downwards", "downward"), ("onwards", "onward"),
+                          ("inwards", "inward"), ("outwards", "outward"), ("forwards", "forward"),
+                          ("spelt", "spelled"), ("rubbish", "garbage or nonsense")):
+            with self.subTest(word=word):
+                self.assertEqual([better for _line, _found, better in american.problems_in("It is %s." % word)],
+                                 [use])
+
+    def test_british_wording_is_still_refused_in_a_quiz(self):
+        for sentence, use in BRITISH_IN_A_QUIZ:
+            with self.subTest(sentence=sentence):
+                self.assertIn(use, " ".join(american.american_forms([sentence], limit=9)))
+
+    def test_the_advice_is_always_a_real_american_spelling(self):
+        """The reply tells the tutor what to write by swapping the British letters inside the
+        word that was found. A swap inside a longer word that only looks British once produced
+        "radialy", "coppercent", "grayhound", "jewelery" and "checkred"."""
+        for word, use in (
+                ("colour", "color"), ("Colourful", "Colorful"), ("NEIGHBOURING", "NEIGHBORING"),
+                ("favourite", "favorite"), ("behaviour", "behavior"), ("labourer", "laborer"),
+                ("harbour", "harbor"), ("armoured", "armored"), ("endeavour", "endeavor"),
+                ("cancelled", "canceled"), ("labelling", "labeling"), ("modelled", "modeled"),
+                ("traveller", "traveler"), ("tunnelling", "tunneling"), ("spiralled", "spiraled"),
+                ("signalling", "signaling"), ("levelled", "leveled"), ("channelled", "channeled"),
+                ("totalled", "totaled"), ("refuelling", "refueling"), ("dialled", "dialed"),
+                ("dialling", "dialing"), ("counsellor", "counselor"), ("counselling", "counseling"),
+                ("marvellous", "marvelous"), ("marvelled", "marveled"), ("jewellery", "jewelry"),
+                ("jeweller", "jeweler"), ("equalled", "equaled"), ("unequalled", "unequaled"),
+                ("centimetres", "centimeters"), ("kilometre", "kilometer"), ("metres", "meters"),
+                ("litre", "liter"), ("centre", "center"), ("centres", "centers"), ("centred", "centered"),
+                ("centring", "centering"), ("theatre", "theater"), ("fibres", "fibers"),
+                ("calibre", "caliber"), ("defence", "defense"), ("licence", "license"),
+                ("enrolment", "enrollment"), ("fulfil", "fulfill"), ("skilful", "skillful"),
+                ("grey", "gray"), ("greyish", "grayish"), ("darkgrey", "darkgray"),
+                ("judgement", "judgment"), ("learnt", "learned"), ("misspelt", "misspelled"),
+                ("maths", "math"), ("practise", "practice"), ("organisation", "organization"),
+                ("optimise", "optimize"), ("normalised", "normalized"), ("factorise", "factorize"),
+                ("analyse", "analyze"), ("analysed", "analyzed"), ("paralysed", "paralyzed"),
+                ("catalysed", "catalyzed"), ("catalogue", "catalog"), ("analogue", "analog"),
+                ("ageing", "aging"), ("sceptical", "skeptical"), ("artefact", "artifact"),
+                ("aluminium", "aluminum"), ("sulphur", "sulfur"), ("programmes", "programs"),
+                ("mould", "mold"), ("anticlockwise", "counterclockwise"), ("aeroplane", "airplane"),
+                ("manoeuvre", "maneuver"), ("manoeuvred", "maneuvered"), ("manoeuvring", "maneuvering"),
+                ("tyres", "tires"), ("cheque", "check"), ("cheques", "checks"), ("chequered", "checkered"),
+                ("plough", "plow"), ("storey", "story"), ("storeys", "stories"), ("enquiry", "inquiry"),
+                ("encyclopaedia", "encyclopedia"), ("paediatric", "pediatric"),
+                ("E_BAD_JUDGEMENT", "E_BAD_JUDGMENT"), ("bg_colour", "bg_color")):
+            with self.subTest(word=word):
+                found = american.problems_in("Here is %s in a sentence." % word)
+                self.assertEqual([better for _line, _found, better in found], [use])
+
+    def test_american_words_and_names_that_hold_a_british_looking_part_pass(self):
+        for word in ("radially", "axially", "cordially", "primordially", "spirally", "equally", "totally",
+                     "signally", "levelly", "cancellation", "cancellous", "labellum", "Marvell", "Jewell",
+                     "Counsell", "Modell", "Tunnell", "LaBelle", "polymaths", "aftermaths", "greyhound",
+                     "Greyhound", "greylag", "Greylock", "Alegreya", "exchequer", "Chequamegon",
+                     "analyses", "paralyses", "catalyses", "organism", "organist", "optimist",
+                     "emphasis", "synthesis", "realist", "finalist", "specialist", "centrist",
+                     "Polaris", "premise", "otherwise", "exercise", "piecewise", "programmer",
+                     "programmed", "enrolled", "fulfilled", "paramour", "glamour", "contour",
+                     "Metrewave", "kilometer", "perimeter", "theater", "centered", "checkered"):
+            with self.subTest(word=word):
+                self.assertEqual(british("The word %s is in this sentence." % word), [])
 
     def test_names_that_only_look_british_pass(self):
         self.assertEqual(british('<svg aria-labelledby="t"> \\mathsf{x} the Ising model'), [])

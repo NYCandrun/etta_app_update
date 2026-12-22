@@ -38,10 +38,14 @@ Reading order: `grade_objective` and its two graders; `judgment_problem`, then
 `apply_judgment` with `_override_to_correct` and `lowering_marks`; the text helpers last.
 """
 
+import re
+
 from . import constants, mathq
 from .errors import EttaError
 
 BLANK = "(blank)"
+# A typed answer that names an option and then gives its text: "b) 12", "(b) 12", "B. 12", "b: 12".
+_ID_THEN_TEXT = re.compile(r"(.+?)[).:]\s+(\S.*)\Z", re.DOTALL)
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
 # "set_aside" reasons a judgment may give, and what the report says about each.
 SET_ASIDE = {"repeat": "left out: repeated an earlier question"}
@@ -106,8 +110,9 @@ def _grade_multiple_choice(question, text):
 
 
 def _chosen_option(options, text):
-    """The option the learner meant: its id ("b", "B", "(b)", "b)", "B.") or,
-    failing that, its exact text. Ids win when both could match.
+    """The option the learner meant: its id ("b", "B", "(b)", "b)", "B.", "option b") or,
+    failing that, its exact text. Ids win when both could match. An id followed by a text
+    ("b) 12") is that option only when the text is the option's own.
 
     The text must match in letter case too (`option_text`). An answer that matches no
     option that way is left as the learner typed it, marked incorrect and shown to
@@ -115,15 +120,29 @@ def _chosen_option(options, text):
     if not text:
         return None
     typed = text.lower()
-    bare = typed.lstrip("(").rstrip(").:").strip()
-    for candidate in (typed, bare):
+    for candidate in (typed, bare_option_id(typed)):
         for option in options:
             if candidate and str(option.get("id", "")).lower() == candidate:
                 return option
     for option in options:
         if option_text(option.get("text", "")) == option_text(text):
             return option
+    both = _ID_THEN_TEXT.match(text)
+    if both:
+        named, said = bare_option_id(both.group(1).lower()), option_text(both.group(2))
+        for option in options:
+            if str(option.get("id", "")).lower() == named and option_text(option.get("text", "")) == said:
+                return option
     return None
+
+
+def bare_option_id(text):
+    """An option id without what a writer or a learner puts around it: "b)", "(b)", "b.",
+    "b:" and "Option b" are all "b". The letter case is kept."""
+    bare = text.strip().lstrip("(").rstrip(").:").strip()
+    if bare.lower().startswith("option "):
+        bare = bare[len("option "):].lstrip("( ")
+    return bare
 
 
 def option_text(text):

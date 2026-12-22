@@ -21,7 +21,12 @@ credited a wrong answer or refused a right one:
   matched it) or the end of a relation sign ("<=" became "<");
 - a value reached through infinity or an undefined step (1/(1/0) came out as 0);
 - two different whole numbers called equal because they are within one part
-  in 10^9 of each other (1000000008 for 1000000007).
+  in 10^9 of each other (1000000008 for 1000000007), or because a float cannot
+  tell them apart (2^53 + 1 for 2^53, both written out in digits);
+- a comma read as a thousands separator where it is not one ("0,125" was 125, and
+  the point "(2,100)" was 2100);
+- a product, quotient or power too small for a float, which came out as 0
+  ("10^(-400)" for a key of 0).
 
 `compare` adds a third outcome, "uncertain", for answers the parser could not
 read and for texts that match only when case is ignored, so the tutor
@@ -66,8 +71,16 @@ _OPERATORS = "+-*/^()"
 _NAMES = {"pi": math.pi, "e": math.e, "sqrt": "sqrt"}
 _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
 
-# A number written with thousands separators, e.g. 1,000 or 12,345,678.
-_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])")
+# A number written with thousands separators, e.g. 1,000 or 12,345,678. It does not start
+# with 0: "0,125" is a decimal comma or two numbers, never 125.
+_THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])")
+# "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell.
+# "(2,000)" can only be the number: nobody writes a coordinate as 000.
+_PAIR_OR_NUMBER = re.compile(r"\(\s*-?\d{1,3},[1-9]\d{2}\s*\)")
+# A whole number written out in digits, once the text is cleaned the way `evaluate` cleans it.
+# A finite float has at most 309 digits before the point; the bound keeps int() from refusing
+# a longer run of digits (thousands of leading zeros).
+_WHOLE_NUMBER = re.compile(r"-?[0-9]{1,400}\Z")
 # White space with a digit (or a decimal point) on each side: two numbers side by side,
 # as in "1 1/2" or "3 4". Any white space counts, a non-breaking space included.
 _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
@@ -87,9 +100,10 @@ def evaluate(text, finite_steps=False):
     """The value of a numeric expression, or None if `text` is not one.
 
     `finite_steps` is the stricter reading grading uses: also None when a number in
-    the text or any step of the calculation was infinite or undefined. Floating point
-    carries on from such a step (1/(1/0) is 0, and sqrt(-1)^0 is 1), but that is not a
-    value the learner's arithmetic reaches."""
+    the text or any step of the calculation was infinite or undefined, or when a product,
+    quotient or power of nonzero numbers was too small to hold and came out as 0. Floating
+    point carries on from such a step (1/(1/0) is 0, sqrt(-1)^0 is 1, and 10^(-400) is 0),
+    but that is not a value the learner's arithmetic reaches."""
     cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
     cleaned = _strip_repeated_prefix(cleaned, "x =")
     cleaned = "".join(ch for ch in cleaned if ch not in "$," and not ch.isspace())
@@ -167,7 +181,8 @@ class _Parser:
         """Start at the first of `tokens` (the list `_tokenize` made)."""
         self.tokens = tokens
         self.pos = 0
-        self.left_the_reals = False  # a number or a step was infinite or undefined
+        # A number or a step was infinite or undefined, or a step was too small to hold.
+        self.left_the_reals = False
 
     def seen(self, value):
         """`value`, noting it when it is not a finite number."""
@@ -205,7 +220,10 @@ class _Parser:
             right = self.factor()
             if right is None:
                 return None
+            left = total
             total = self.seen(total * right if op == "*" else _divide(total, right))
+            if total == 0 and left != 0 and (op == "/" or right != 0):
+                self.left_the_reals = True  # too small for a float: the result is not really 0
         return total
 
     def factor(self):
@@ -223,7 +241,12 @@ class _Parser:
             return base
         self.take()
         exponent = self.factor()
-        return None if exponent is None else self.seen(_power(base, exponent))
+        if exponent is None:
+            return None
+        value = self.seen(_power(base, exponent))
+        if value == 0 and base != 0:
+            self.left_the_reals = True  # too small for a float: the result is not really 0
+        return value
 
     def atom(self):
         """A number, an expression in parentheses, or sqrt of one."""
@@ -360,17 +383,19 @@ def numeric_value(text):
     The Rust parser deletes every comma (thousands separators), so it reads the
     point "(1, 2)" as the number 12. Trusting that would mark "(1, 23)" equal
     to "(12, 3)", so a comma that is not a thousands separator makes the text
-    unreadable here and it is compared as text instead.
+    unreadable here and it is compared as text instead. So does one comma inside
+    parentheses with a number of three digits after it: "(2,100)" may be the point
+    (2, 100).
 
     It deletes every space too, so it reads the mixed number "1 1/2" as 11/2.
     Here a whole number, a space and a proper fraction is the mixed number it
     looks like (1 1/2 is 1.5, and -2 1/4 is -2.25), in an answer and in a key
     alike. Any other text with two numbers side by side ("3 4", "1 000",
     "1 3/2") is unreadable, and so is one whose value is reached through
-    infinity or an undefined step ("1/(1/0)").
+    infinity, an undefined step ("1/(1/0)") or a step too small to hold ("10^(-400)").
     """
     text = str(text)
-    if "," in _THOUSANDS.sub("", text):
+    if "," in _THOUSANDS.sub("", text) or _PAIR_OR_NUMBER.search(text):
         return None
     mixed = _mixed_number(text)
     if mixed is not None:
@@ -405,7 +430,7 @@ def compare(answer, accepted, tolerance=None):
                   it and at least one accepted answer are both numbers and they
                   differ (a real numeric mismatch)
     "uncertain" - the parser could not read one side (e.g. "2pi", "(1, 2)",
-                  "2x+1", "3 4", "1/(1/0)"), or the texts match only when case is
+                  "2x+1", "3 4", "1/(1/0)", "10^(-400)"), or the texts match only when case is
                   ignored ("5 mW" for "5 MW"), or the key is exactly 0 and the
                   answer is a tiny number that is not 0 ("1.6*10^(-19)", or the
                   float residue of "0.1+0.2-0.3"); the tutor decides before any
@@ -415,7 +440,8 @@ def compare(answer, accepted, tolerance=None):
     a number within t * |accepted| of an accepted number is correct, so a learner
     who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule
     (`_close`: equal to about one part in 10^9, so a power-of-ten slip on a
-    small value is never accepted).
+    small value is never accepted; two whole numbers both written out in digits
+    are compared exactly, however large).
     """
     answer = "" if answer is None else str(answer)
     if not answer.strip():
@@ -425,10 +451,16 @@ def compare(answer, accepted, tolerance=None):
     accepted_values = [numeric_value(item) for item in accepted]
     relative = usable_tolerance(tolerance)
     text = _text_form(answer)
+    whole = None if relative or value is None else _whole_number(answer)
     for_the_tutor = False  # a match the key cannot be trusted to decide
     for item, item_value in zip(accepted, accepted_values):
         if value is not None and item_value is not None:
-            match = _number_match(value, item_value, relative, tolerance)
+            item_whole = None if whole is None else _whole_number(item)
+            if item_whole is not None:
+                # Digits against digits: a float cannot tell 2^53 + 1 from 2^53.
+                match = "correct" if whole == item_whole else None
+            else:
+                match = _number_match(value, item_value, relative, tolerance)
         else:
             match = _text_match(answer, text, item)
         if match == "correct":
@@ -439,6 +471,18 @@ def compare(answer, accepted, tolerance=None):
     if value is not None and any(v is not None for v in accepted_values):
         return "incorrect"
     return "uncertain"
+
+
+def _whole_number(text):
+    """The whole number that `text` writes out in digits ("1,000", "x = -12", "$40$"), as an
+    int, or None for anything else (a decimal point, an operator).
+
+    Only for text `numeric_value` has read as a number: a comma in it is then a thousands
+    separator. The text is cleaned the way `evaluate` cleans it."""
+    cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
+    cleaned = _strip_repeated_prefix(cleaned, "x =")
+    cleaned = "".join(ch for ch in cleaned if ch not in "$," and not ch.isspace())
+    return int(cleaned) if _WHOLE_NUMBER.match(cleaned) else None
 
 
 def _number_match(value, accepted_value, relative, tolerance):

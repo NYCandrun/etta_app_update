@@ -563,7 +563,7 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   not healthy. A quiz whose record file is not in the folder is skipped: a working copy holds only the
   quiz records it needs.
 - `quiz new` refuses (`E_BAD_QUIZ`) a quiz in which two questions are word for word the same
-  (`quizschema.question_fingerprints` with `keep_case`: prompt, options, accepted answers, figure; spacing
+  (`quizschema.question_fingerprints` with `keep_case`: what the learner sees, that is prompt, options and figure, and not the accepted answers, so the same question with a differently spelled key is still a repeat; spacing
   and the order of the options aside, letter case counted, since `f(3)` and `F(3)` are two questions),
   naming both. Only the exact fingerprint is used; two questions of one quiz may share their numbers. Inside a replay
   (`store.replaying()`) the repeat is a warning, so a quiz an earlier engine accepted and recorded is
