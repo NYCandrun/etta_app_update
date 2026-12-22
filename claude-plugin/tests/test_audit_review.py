@@ -25,7 +25,9 @@ Two devices (replay.py, syncstate.py, synccmds.py):
 Quizzes (mathq.py, quizschema.py, quizflow.py):
 - two whole numbers too large for a float to tell apart are compared exactly;
 - two questions that differ only in the letter case of a symbol are two questions;
-- a relabel made by the earlier engine is counted once at the quiz's next correction.
+- a relabeled mistake is counted once at the quiz's next correction (C301: by the quiz and
+  question each kept mistake names; the engine no longer catches up a relabel that an earlier
+  engine made, since no record of that engine is read).
 
 And two paths that only library tests covered, through the command line: an import over a quiz
 in progress, and `sync unlink --keep folder` with set-aside work that cannot be written.
@@ -859,7 +861,7 @@ class TheMixedSheetThatIsPlanned(CliCase):
         self.assertEqual((len(offered), len(planned)), (3, 4))
         self.assertEqual(planned[:3], offered)
 
-# --- a relabel that an earlier engine made, and the next correction of that quiz ----------------
+# --- a relabel, and the next correction of that quiz ---------------------------------------------
 
 RELABEL = {"basis": "relabel", "error_pattern": "corrected_error", "reason": "looked at the work again"}
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
@@ -869,10 +871,17 @@ def seen(mistakes):
     return sorted((mistake.get("pattern"), mistake.get("count", 1)) for mistake in mistakes)
 
 
-class ARelabelFromTheEarlierEngine(CliCase):
-    """The engine before this change moved a relabeled mistake on the concept's row and left
-    the quiz record's own copy of the mistakes under the first label. The folders that exist
-    hold such records, and the next correction of the quiz works from that copy."""
+class ARelabelThenCorrections(CliCase):
+    """C301: this class pinned the repair for a relabel that the earlier engine made. That
+    engine moved a relabeled mistake on the concept's row and left the quiz record's own copy
+    of the mistakes under the first label; a correction subtracted that copy from the row, so
+    the engine marked each relabel it had moved in the copy ("in_record") and caught up the
+    others before a correction.
+
+    None of that is left. Every kept mistake names the quiz and the question it comes from,
+    and a correction takes exactly those off the row. A relabel moves the mistake on the row
+    only: the record's copy stays under the first label, as the earlier engine left it, and
+    the same scenarios must end with every mistake counted once."""
 
     CONCEPT = "alg_001"
 
@@ -901,43 +910,48 @@ class ARelabelFromTheEarlierEngine(CliCase):
         with open(os.path.join(self.home, store.quiz_record_path(quiz_id)), "w", encoding="utf-8") as handle:
             json.dump(record, handle, ensure_ascii=False, indent=1)
 
-    def relabel_as_the_earlier_engine_did(self, quiz_id, qid, minute, concept=None):
-        """Relabel, then put the record's copy of the mistakes back under the first label and
-        take the mark off the log entry: the record file as the engine at bc00ad8 wrote it."""
+    def relabel_leaving_the_records_copy(self, quiz_id, qid, minute, concept=None):
+        """Relabel, and see that the record's copy of the row is left under the first label
+        with no mark on the log entry, while the row names the answer under the new one."""
         def part(record):
             return record["per_concept"][concept] if concept else record
         before = self.record(quiz_id)
         self.amend(quiz_id, {qid: RELABEL}, minute)
         record = self.record(quiz_id)
-        self.assertIs(record["relabeled"][qid].pop("in_record"), True, "a relabel made now is marked")
         self.assertEqual(sorted(record["relabeled"][qid]), ["at", "reason", "was"])
-        self.assertNotEqual(seen(part(record)["after"]["mistakes"]), seen(part(before)["after"]["mistakes"]))
-        part(record)["after"]["mistakes"] = part(before)["after"]["mistakes"]
-        self.rewrite(quiz_id, record)
+        self.assertEqual(part(record)["after"]["mistakes"], part(before)["after"]["mistakes"])
+        self.assertIn(("corrected_error", {"quiz": quiz_id, "q": qid}), self.named(concept))
 
     def kept(self, concept=None):
         return seen(self.state()["concepts"][concept or self.CONCEPT].get("mistakes", []))
+
+    def named(self, concept=None):
+        """[(pattern, quiz answer)] for every quiz answer the concept's kept mistakes count."""
+        return [(mistake.get("pattern"), source)
+                for mistake in self.state()["concepts"][concept or self.CONCEPT].get("mistakes", [])
+                for source in store.mistake_sources(mistake)]
 
     def assertHealthy(self):
         self.assertIs(self.etta("doctor", now=minute_at(500))["healthy"], True)
 
     def test_correcting_another_question_counts_the_new_label_once(self):
         quiz_id = self.sat({"q8": "first_error", "q9": "second_error", "q10": "third_error"})
-        self.relabel_as_the_earlier_engine_did(quiz_id, "q9", 20)
+        self.relabel_leaving_the_records_copy(quiz_id, "q9", 20)
         self.assertEqual(self.kept(), [("corrected_error", 1), ("first_error", 1), ("third_error", 1)])
         self.amend(quiz_id, {"q10": KEY_ERROR}, 30)
         # Failed before the fix: corrected_error came out seen twice.
         self.assertEqual(self.kept(), [("corrected_error", 1), ("first_error", 1)])
         record = self.record(quiz_id)
-        self.assertIs(record["relabeled"]["q9"]["in_record"], True, "caught up once, and marked")
-        self.assertEqual(seen(record["after"]["mistakes"]), self.kept())
+        self.assertEqual(seen(record["after"]["mistakes"]), self.kept(), "each grading writes the copy again")
+        self.assertEqual(sorted(self.named()), [("corrected_error", {"quiz": quiz_id, "q": "q9"}),
+                                                ("first_error", {"quiz": quiz_id, "q": "q8"})])
         self.amend(quiz_id, {"q8": KEY_ERROR}, 40)
         self.assertEqual(self.kept(), [("corrected_error", 1)])
         self.assertHealthy()
 
     def test_correcting_the_relabeled_question_takes_its_mistake_away(self):
         quiz_id = self.sat({"q8": "first_error", "q9": "second_error", "q10": "third_error"})
-        self.relabel_as_the_earlier_engine_did(quiz_id, "q9", 20)
+        self.relabel_leaving_the_records_copy(quiz_id, "q9", 20)
         self.amend(quiz_id, {"q9": KEY_ERROR}, 30)
         # Failed before the fix: corrected_error stayed although q9 was now right.
         self.assertEqual(self.kept(), [("first_error", 1), ("third_error", 1)])
@@ -945,23 +959,32 @@ class ARelabelFromTheEarlierEngine(CliCase):
 
     def test_two_mistakes_under_one_label(self):
         quiz_id = self.sat({"q8": "same_error", "q9": "same_error", "q10": "same_error"})
-        self.relabel_as_the_earlier_engine_did(quiz_id, "q9", 20)
+        self.relabel_leaving_the_records_copy(quiz_id, "q9", 20)
         self.assertEqual(self.kept(), [("corrected_error", 1), ("same_error", 2)])
         self.amend(quiz_id, {"q10": KEY_ERROR}, 30)
         # Failed before the fix: corrected_error 2 and same_error 1.
         self.assertEqual(self.kept(), [("corrected_error", 1), ("same_error", 1)])
         self.assertHealthy()
 
-    def test_a_correction_saved_since_the_relabel_already_wrote_the_copy_again(self):
-        """Guards the repair: here the record's copy is right, and nothing is to be moved in it."""
+    def test_the_quizs_mistakes_are_found_on_the_row_whatever_the_records_copy_says_of_them(self):
+        """C301: this was test_a_correction_saved_since_the_relabel_already_wrote_the_copy_again,
+        which took the "in_record" mark off a relabel's entry by hand. There is no mark now.
+        Here the record's copy of the row is put back by hand to how the first grading left
+        it, with all four mistakes under one label: the two corrections still take each of
+        the quiz's own answers off the row once, because the row names them."""
         quiz_id = self.sat({"q7": "same_error", "q8": "same_error", "q9": "same_error", "q10": "same_error"})
+        first = self.record(quiz_id)["after"]["mistakes"]
+        self.assertEqual(seen(first), [("same_error", 4)])
         self.amend(quiz_id, {"q9": RELABEL}, 20)
         self.amend(quiz_id, {"q10": KEY_ERROR}, 30)
+        self.assertEqual(self.kept(), [("corrected_error", 1), ("same_error", 2)])
         record = self.record(quiz_id)
-        del record["relabeled"]["q9"]["in_record"]       # all an earlier engine's log differs by here
+        record["after"]["mistakes"] = first
         self.rewrite(quiz_id, record)
         self.amend(quiz_id, {"q8": KEY_ERROR}, 40)
         self.assertEqual(self.kept(), [("corrected_error", 1), ("same_error", 1)])
+        self.assertEqual(sorted(self.named()), [("corrected_error", {"quiz": quiz_id, "q": "q9"}),
+                                                ("same_error", {"quiz": quiz_id, "q": "q7"})])
         self.assertHealthy()
 
     def test_a_relabel_made_now_needs_no_catching_up(self):
@@ -974,7 +997,8 @@ class ARelabelFromTheEarlierEngine(CliCase):
         self.assertEqual(self.kept(), [("corrected_error", 1)])
         self.assertHealthy()
 
-    def test_on_a_mixed_sheet_the_concepts_own_part_is_caught_up(self):
+    def test_on_a_mixed_sheet_the_concepts_own_part_is_counted_once(self):
+        # C301: was test_on_a_mixed_sheet_the_concepts_own_part_is_caught_up; nothing is caught up.
         self.placed()
         roots = test_cli.Part2Commands.opening(constants.MIXED_MAX_CONCEPTS)
         test_cli.Part2Commands.completed_rows(self, roots)
@@ -991,7 +1015,7 @@ class ARelabelFromTheEarlierEngine(CliCase):
         judgments = {qid: {"error_pattern": pattern} for qid, pattern in wrong.items()}
         quiz_id = self.etta("quiz", "record", "--file", self.write("judgments.json", {"judgments": judgments}),
                             now=minute_at(11))["quiz_id"]
-        self.relabel_as_the_earlier_engine_did(quiz_id, "q1", 20, concept=first)
+        self.relabel_leaving_the_records_copy(quiz_id, "q1", 20, concept=first)
         self.amend(quiz_id, {"q2": KEY_ERROR}, 30)
         # Failed before the fix: corrected_error came out seen twice on the first concept.
         self.assertEqual(self.kept(first), [("corrected_error", 1)])

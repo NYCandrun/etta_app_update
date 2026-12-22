@@ -348,10 +348,11 @@ class Judgments(QuizCase):
             "id": "q6", "prompt": "A fill 6", "verdict": "incorrect",
             "your_answer": "about thirty thousand?", "correct_answer": KEY_NUMBER,
             "feedback": KEY_EXPLANATION + " for A fill 6", "pattern": "estimates instead"})
+        # C301: a kept mistake names the quiz and the question it comes from ("source").
         self.assertEqual(self.row()["mistakes"], [
             {"date": TODAY, "q": "A fill 6", "a": "about thirty thousand?", "correct": KEY_NUMBER,
              "pattern": "estimates instead", "note": "gave a rough size, not the value",
-             "transfer": False}])
+             "transfer": False, "source": {"quiz": reply["quiz_id"], "q": "q6"}}])
 
     def test_free_response_just_under_the_bar_fails(self):
         reply = self.record_with(answers_for(self.quiz), {"q8": {"score": 0.69, "feedback": "Nearly."}})
@@ -424,8 +425,13 @@ class Mistakes(QuizCase):
         self.assertEqual([m["q"] for m in mistakes], ["A apply 9", "A choose 2"])
         self.assertEqual(mistakes[0]["count"], 2)
         self.assertIs(mistakes[0]["transfer"], True, "q9 is a transfer question")
+        # C301: each kept mistake names the quiz answer shown as its example ("source") and
+        # the other answers it counts ("also").
+        self.assertEqual((mistakes[0]["source"], mistakes[0]["also"]),
+                         ({"quiz": reply["quiz_id"], "q": "q9"}, [{"quiz": reply["quiz_id"], "q": "q1"}]))
         self.assertEqual(mistakes[1], {"date": TODAY, "q": "A choose 2", "a": "(blank)",
-                                       "correct": "second choice", "transfer": False})
+                                       "correct": "second choice", "transfer": False,
+                                       "source": {"quiz": reply["quiz_id"], "q": "q2"}})
         self.assertEqual(reply["review"][1]["your_answer"], "(blank)")
 
         quiz = choice_quiz("B 102", 4, 0)
@@ -438,6 +444,24 @@ class Mistakes(QuizCase):
         self.assertEqual([m["q"] for m in mistakes],
                          ["B 102 item 1", "B 102 item 2", "B 102 item 3", "B 102 item 4", "A apply 9"])
         self.assertEqual(mistakes[0]["date"], day(1))
+        self.assertEqual([m["source"]["quiz"] for m in mistakes[3:]], [self.row()["last_quiz"], reply["quiz_id"]])
+
+    def test_a_pattern_seen_again_in_a_later_quiz_names_the_answers_of_both(self):
+        # C301: one entry per pattern, as before; it names every quiz answer it counts, the
+        # one shown as its example first.
+        first = self.sit(wrong=("q1",))
+        quiz = choice_quiz("B 102", 4, 0)
+        tomorrow = later(days=1)
+        self.new(kind="retry", quiz=quiz, now=tomorrow)
+        self.submit(answers_for(quiz, wrong=("q1", "q2")), now=tomorrow)
+        second = self.record(now=tomorrow)
+        (kept,) = self.row()["mistakes"]
+        self.assertEqual((kept["q"], kept["date"], kept["count"]), ("B 102 item 1", day(1), 3))
+        self.assertEqual(store.mistake_sources(kept), [{"quiz": second["quiz_id"], "q": "q1"},
+                                                       {"quiz": second["quiz_id"], "q": "q2"},
+                                                       {"quiz": first["quiz_id"], "q": "q1"}])
+        self.assertEqual(kept["source"], {"quiz": second["quiz_id"], "q": "q1"})
+        self.assertEqual(self.saved()["concepts"], self.state["concepts"])
 
     def test_long_texts_are_clipped(self):
         quiz = standard_quiz()

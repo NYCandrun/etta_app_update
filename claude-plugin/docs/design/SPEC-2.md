@@ -594,19 +594,20 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   stage had finished before this section was written), flows (brief), dashboard.
 
 ### 3.7 Quiz files, repeated questions and long answers (added after the outside audit)
-- A quiz's own mistakes are taken off a row by count, not by matching entries. When an amendment puts a
-  row back as it stood before the quiz (`quizflow._restore`, `_restore_mistakes_of`), its mistakes
-  become the row's mistakes now less, pattern by pattern, what the quiz put there: the times seen in
-  the quiz record's `after` copy less the times seen in its `before` copy (`_without_the_quiz`). So a
-  pattern a project review or a later quiz saw again since is counted once, not twice, and a sighting
-  that a relabel of an earlier quiz moved away since does not come back. A relabel moves the mistake
-  in that `after` copy as it does on the row (`_move_in_record`), so a later amendment still finds it,
-  and its log entry says so (`"in_record": true`). The engine before that moved the row only: a relabel
-  logged without the mark is moved in the copy just before the quiz's next correction
-  (`_catch_up_relabels`), unless a correction saved since the relabel already wrote the copy again.
-  When the relabeled question was the example kept for its old label and that label was seen more
-  than once, the label takes another of the quiz's mistakes on the concept that still carry it as its
-  example, or keeps its pattern, date and count with no example (`_move_mistake`).
+- A quiz's own mistakes are taken off a row by name (since 1.15; before that by count). Every mistake
+  a quiz puts on a row names the quiz and the question (`source`, and `also` for the other answers
+  an entry counts). When an amendment puts a row back as it stood before the quiz
+  (`quizflow._restore`, `_restore_mistakes_of`), the answers that name the quiz are taken off the
+  row's mistakes, under whatever label they stand now (`_without_the_quiz`). So a pattern a project
+  review or a later quiz saw again since is counted once, not twice, and a sighting that a relabel of
+  an earlier quiz moved away since does not come back. The quiz record's `before` and `after` copies
+  say what the quiz's mistakes displaced (an earlier example under the same label, and entries pushed
+  off the full list), which is put back; a correction keeps the two a pair by writing the row's
+  mistakes without the quiz to `before`. A relabel moves the one answer on the row, found by its
+  name, and writes neither copy. When the relabeled question was the example kept for its old label
+  and that label still counts other answers, the label takes another of the quiz's mistakes on the
+  concept that still carry it as its example, or keeps its pattern, date and count with no example
+  (`_move_mistake`). `docs/design/QUIZ-CORRECTIONS.md`, section 9.
 - The files of a recorded quiz: the report (`.md`) is written first and the record (`.json`) last
   (`_save_files`). The record is what says a question was amended or relabeled, so whichever write
   fails, the record on file is still the earlier one and the repeated command writes both again.

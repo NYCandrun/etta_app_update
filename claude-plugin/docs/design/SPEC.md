@@ -128,7 +128,8 @@ Etta/
  "onboarding":{"complete":true,"placement":{"date":"2026-12-20","correct":4,"total":6,"passed":["alg_010","alg_025"],"rung":2,"seeded":24,"skipped":false}},
  "concepts":{"alg_026":{"mastery":0.86,"ease":2.5,"interval":6,"due":"2026-12-26","last_correct":"2026-12-20","last_attempt":"2026-12-20",
                         "attempts":1,"streak":1,"seeded":false,"window":[1,1,3,0],
-                        "mistakes":[{"date":"2026-12-20","q":"...","a":"...","correct":"...","pattern":"...","note":"..."}],
+                        "mistakes":[{"date":"2026-12-20","q":"...","a":"...","correct":"...","pattern":"...","note":"...",
+                                     "source":{"quiz":"q-20261220-153000-alg_026","q":"q4"}}],
                         "awards":"lqm","lesson_started":"2026-12-20","lesson_done":"2026-12-20","explain":{"rungs":2,"worked":"analogy"},
                         "review_xp_date":null,"last_quiz":"q-20261220-153000-alg_026"}},
  "xp":{"total":130,"modules":[],"domains":[],"projects":[]},
@@ -139,7 +140,7 @@ Etta/
 ```
 - `concepts` is SPARSE: a concept with no row has the defaults: mastery 0.0, ease 2.5, interval 1, due null, last_correct null, last_attempt null, attempts 0, streak 0, seeded false, window [], mistakes [], awards "". `store.row(state, cid)` returns a dict with all defaults filled (a copy); `store.set_row(state, cid, row)` stores it dropping keys equal to defaults.
 - `window`: at most 20 ints, oldest first; bit 0 = correct, bit 1 = transfer question (0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer).
-- `mistakes`: newest first, at most `MISTAKES_KEPT`; `q` <= 300 chars, `a`/`correct` <= 160, `pattern` <= 120, `note` <= 200 (truncate with an ellipsis).
+- `mistakes`: newest first, at most `MISTAKES_KEPT`; `q` <= 300 chars, `a`/`correct` <= 160, `pattern` <= 120, `note` <= 200 (truncate with an ellipsis). One entry per pattern, with `count` when it was seen more than once. An entry names the quiz answers it counts: `source` (`{"quiz": quiz id, "q": question id}`) is the answer shown as its example, and `also` lists the others, newest first. Both are left out when there is nothing to name: a mistake a project review noted names no quiz. A correction or a relabel finds a quiz's mistakes on the row by these names (`docs/design/QUIZ-CORRECTIONS.md`, section 9).
 - `awards`: string of flags: `l` lesson XP given, `q` first-quiz XP given, `m` mastered XP given.
 - dates are local `YYYY-MM-DD`; `*_at` are UTC ISO with Z.
 

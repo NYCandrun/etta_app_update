@@ -554,6 +554,10 @@ def merge_mistakes(new, old):
     pattern is its own entry. The first of a pattern among `new` is the example
     kept (the caller orders `new`). At most MISTAKES_KEPT entries,
     newest first: distinct patterns are kept before repeats of one habit crowd them out.
+
+    An entry names every quiz answer it counts (mistake_sources): "source" is the answer
+    shown as its example, and "also" lists the others, newest first. Two entries that
+    become one keep all of them.
     """
     fresh = [dict(m) for m in new if isinstance(m, dict)]
     out, index = [], {}
@@ -562,10 +566,23 @@ def merge_mistakes(new, old):
         if key in index:
             kept = out[index[key]]
             kept["count"] = _seen(kept) + _seen(mistake)
+            also = list(kept.get("also") or []) + mistake_sources(mistake)
+            if also:
+                kept["also"] = also
             continue
         index[key] = len(out)
         out.append(mistake)
     return out[:constants.MISTAKES_KEPT]
+
+
+def mistake_sources(mistake):
+    """The quiz answers a stored mistake counts, each as {"quiz": quiz id, "q": question id}:
+    the one shown as its example ("source") first, then the others ("also"). The quiz flow
+    writes them, so that a correction can take off a row exactly what its quiz put there. A
+    mistake a project review noted names no quiz, so an entry can count more sightings
+    ("count") than it lists here."""
+    shown = mistake.get("source")
+    return ([shown] if shown else []) + list(mistake.get("also") or [])
 
 
 def _mistake_key(mistake):

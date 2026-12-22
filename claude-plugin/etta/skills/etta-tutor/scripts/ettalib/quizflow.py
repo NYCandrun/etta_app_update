@@ -61,7 +61,12 @@ WHAT A REVIEWER SHOULD HOLD IT TO
   (_stand_behind, _take_back_placements, _restore).
 - `record` and `amend` fold a result into the state through one function,
   _grade_and_save. An amendment first puts the rows back as they stood before the quiz
-  (from the record's "before" and "after"), so every grading starts from the same rows.
+  (from the record's "before"), so every grading starts from the same rows.
+- Every mistake a quiz puts on a concept's row names that quiz and the question
+  (_mistakes: "source"; store.merge_mistakes keeps the names when two entries become
+  one). A correction takes off the row the answers that name its quiz, and a relabel
+  moves the one answer that names its question (_without_the_quiz, _move_mistake).
+  Neither works out from copies which mistakes are the quiz's.
 - The order of the keys of a reply, and of the entries of a list in it, is part of
   what the command prints.
 
@@ -96,8 +101,13 @@ file is JSON with sorted keys. Its fields, with who sets each:
                           earned part of its credit, "partial_credit".
   "before", "after",      the concept's whole row before the quiz (`record`) and after
   "quality"               it (_grade_and_save), and the schedule's quality
-                          (_update_concept). "before" is never written again: each
-                          correction grades again from it. Not on a placement check.
+                          (_update_concept). Each correction grades again from "before".
+                          A correction writes two things in it: its "mistakes", which
+                          become the row's mistakes without the quiz as they then stand
+                          (_restore), so that "before" and "after" stay a pair; and, for
+                          a test-out that left the row untouched, the whole row as it
+                          then stands (_restore_mistakes). A relabel writes neither
+                          copy. Not on a placement check.
   "per_concept"           a sheet only: {concept id: {"before", "quality", "after"}},
                           the same three for each planned concept (_part picks the place).
   "seeded"                the concepts this quiz placed as known but unverified
@@ -112,16 +122,15 @@ file is JSON with sorted keys. Its fields, with who sets each:
                           a correction turns the pass into a fail.
   "tagged"                {concept id: {"before", "after"}}: the kept mistakes of each
                           other concept a capstone test-out's question named, before
-                          and after the quiz (_keep_tagged_mistakes).
+                          and after the quiz (_keep_tagged_mistakes, at every grading).
   "xp", "badges"          the grants and the badge ids this quiz earned; each grading
                           adds to them and none is removed.
   "review"                the learner-facing entry for each question (_review), made
                           again at every write.
   "amended"               {question id: {"basis", "at", "was": {"verdict", "score"}}},
                           one entry for each corrected question (_amend_results).
-  "relabeled"             {question id: {"at", "was": {"pattern", "note"}, "reason",
-                          "in_record": True}} (_relabel; _catch_up_relabels adds
-                          "in_record" to an entry an earlier engine wrote).
+  "relabeled"             {question id: {"at", "was": {"pattern", "note"}, "reason"}}
+                          (_relabel).
   "log"                   what the tutor sent, in order: the judgments of `record`, then
                           the changes of each correction and relabel. Written and read by
                           quizlog alone (its docstring gives the shape). A record an
@@ -420,7 +429,10 @@ def _planned_concept(state, cur, cid):
     """What the tutor needs to write a sheet's questions on one concept: its title,
     objectives and error patterns, and the first of the learner's kept mistakes on it."""
     concept = cur.concept(cid)
-    mistakes = store.row(state, cid)["mistakes"][:1]
+    # Shown without the names of the quiz answers it counts ("source", "also":
+    # store.mistake_sources). Those are for a correction to find the mistake by.
+    mistakes = [{name: value for name, value in mistake.items() if name not in ("source", "also")}
+                for mistake in store.row(state, cid)["mistakes"][:1]]
     return {"id": cid, "title": concept["title"], "objectives": concept["learning_objectives"],
             "error_patterns": concept["error_patterns"], "mistakes": mistakes}
 
@@ -1864,7 +1876,7 @@ def _take_back_tagged_mistakes(state, quiz):
     """Undo _keep_tagged_mistakes before an amended quiz is graded again; mistakes noted on
     those concepts since are kept."""
     for cid, part in (quiz.get("tagged") or {}).items():
-        _restore_mistakes_of(state, cid, part)
+        _restore_mistakes_of(state, quiz["quiz_id"], cid, part)
 
 
 def _finish_onboarding(state, quiz, credited):
@@ -2015,7 +2027,9 @@ def _schedule_update(row, quiz, right, quiz_day, new_mastery):
 
 
 def _mistakes(quiz, pairs):
-    """These wrong answers as stored mistakes, answered ones before blanks, transfer misses first."""
+    """These wrong answers as stored mistakes, answered ones before blanks, transfer misses first.
+    Each names the quiz and the question it comes from ("source"), which is how a correction
+    or a relabel finds it again on the concept's row (_without_the_quiz, _move_mistake)."""
     wrong = [(q, result) for q, result in pairs if result["verdict"] != "correct"]
     # Answered before blank; among them a transfer miss first (store.merge_mistakes keeps
     # the first example of a pattern).
@@ -2027,7 +2041,8 @@ def _mistakes(quiz, pairs):
         "correct": _clip(result["correct_answer"] or SEE_RUBRIC, MISTAKE_ANSWER_MAX_CHARS),
         "pattern": result["pattern"],
         "note": _clip(result["note"], MISTAKE_NOTE_MAX_CHARS),
-        "transfer": _as_transfer(q, result)}) for q, result in wrong]
+        "transfer": _as_transfer(q, result),
+        "source": {"quiz": quiz["quiz_id"], "q": q["id"]}}) for q, result in wrong]
 
 
 def _count_milestone(state, quiz_day):
@@ -2896,7 +2911,6 @@ def amend(home, state, cur, quiz_id, changes, now):
         else:
             state = earlier
     cids, untouched = _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=owed is not None)
-    _catch_up_relabels(quiz)
     was_a_pass = quiz["kind"] == "testout" and bool(quiz.get("passed"))
     amended = _amend_results(quiz, named, now)
     _refuse_empty(quiz, "E_BAD_AMEND")
@@ -3008,11 +3022,11 @@ def _as_saved(quiz, event):
 
     Only for an owed correction whose state before it cannot be rebuilt (see `amend`): the
     correction is then worked out from the state as it stands, which already holds it. Taking
-    the quiz off a row (_restore) subtracts the mistakes the record's "after" copy says the
-    quiz put there, so that copy has to say what the row holds now, not what the quiz first
-    left. What that pass cannot work out again, since the state already holds it, is what
-    the correction earned and placed: the record's "xp", "badges", "seeded" and "credited"
-    stay as they were before it."""
+    the quiz off a row (_restore) tells what was noted since the quiz by the record's "after"
+    copy, so that copy has to say what the saved correction left on the row, not what the
+    grading before it left. What that pass cannot work out again, since the state already
+    holds it, is what the correction earned and placed: the record's "xp", "badges",
+    "seeded" and "credited" stay as they were before it."""
     patch = event.get("patch") if isinstance(event.get("patch"), dict) else {}
     rows = patch.get("concepts") if isinstance(patch.get("concepts"), dict) else {}
     for cid in _touched(quiz):
@@ -3251,9 +3265,9 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
     "reason"}}. No verdict, score, mastery or schedule changes. Allowed on any recorded
     quiz still on file (`amend` has already refused a placement check), once per question,
     and only for an answer that was wrong (not blank). The record and report are rewritten;
-    on the concept's kept mistakes one count moves from the old pattern to the new (the old
-    entry goes at zero; nothing moves when the old one is no longer kept); the history keeps
-    the old label, the new and the reason.
+    on the concept's kept mistakes the answer moves from the old pattern to the new (the old
+    entry goes when it counts nothing else; nothing moves when the answer is no longer
+    kept); the history keeps the old label, the new and the reason.
 
     `owed`: this relabel is already in the history and on the concept's row, and only the
     quiz's files were never written (quizlog.owed): they are written, and nothing is saved.
@@ -3281,14 +3295,14 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
         if relabel_blocked(quiz, qid, pattern) == RELABEL_SAME:
             raise _bad_amend("%s is already labeled %s." % (qid, pattern))
         note = " ".join(str(change.get("note") or "").split()) or None
-        # "in_record": the record's own copy of the mistakes is moved too (_move_in_record).
         log[qid] = {"at": clock.iso(now), "was": {"pattern": result["pattern"], "note": result["note"]},
-                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS), "in_record": True}
+                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS)}
         old = dict(result)
         result.update({"pattern": pattern, "note": _clip(note, MISTAKE_NOTE_MAX_CHARS)})
         q = by_id[qid]
         moves.append((q.get("concept_id") or quiz.get("concept"), q, old, result))
-    _move_relabeled(state, cur, quiz, moves, owed)
+    if owed is None:                            # with `owed` the rows were moved, and saved, then
+        _move_relabeled(state, cur, quiz, moves)
     quiz["review"] = _review(quiz)
     quizlog.add(quiz, quizlog.RELABEL, changes, clock.iso(now))
     payload = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": quiz.get("concept"),
@@ -3310,12 +3324,10 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
     return out
 
 
-def _move_relabeled(state, cur, quiz, moves, owed):
-    """Carry each relabel into the kept mistakes: on the concept's row, and in the quiz
-    record's own copy of them (_move_in_record). `moves` holds (concept id, question, the
-    result as it was, the result as relabeled). A question whose concept the curriculum no
-    longer has moves nothing. With `owed` the row is left alone: it was moved, and saved,
-    the first time.
+def _move_relabeled(state, cur, quiz, moves):
+    """Carry each relabel into the kept mistakes of the concept's row. `moves` holds (concept
+    id, question, the result as it was, the result as relabeled). A question whose concept
+    the curriculum no longer has moves nothing.
 
     The old label may have kept the relabeled question as its example. It then takes
     another of this quiz's mistakes on the concept that still carry the label (`others`),
@@ -3327,11 +3339,9 @@ def _move_relabeled(state, cur, quiz, moves, owed):
                 pair for pair in _pairs(quiz)
                 if pair[0]["id"] != q["id"] and (pair[0].get("concept_id") or quiz.get("concept")) == cid])
                 if _mistake_key(mistake) == _mistake_key(was)]
-            if owed is None:
-                row = store.row(state, cid)
-                row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled, others)
-                store.set_row(state, cid, row)
-            _move_in_record(quiz, cid, was, now_labeled, others)
+            row = store.row(state, cid)
+            row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled, others)
+            store.set_row(state, cid, row)
 
 
 def _same_relabel(payload, owed):
@@ -3343,84 +3353,32 @@ def _same_relabel(payload, owed):
     return labels(payload) == labels(owed["event"]["payload"])
 
 
-def _catch_up_relabels(quiz):
-    """Before a correction: move, in the record's own copy of the mistakes, each relabel that
-    an earlier engine logged without moving it there (its log entry has no "in_record").
+def _move_mistake(kept, old, new, others):
+    """A row's kept mistakes with one answer moved from `old`'s pattern to `new`'s: the entry
+    that counts the answer (found by its "source", the quiz and question `old` names) loses
+    it, and goes when it counts nothing else, and `new` is merged in. Unchanged when no
+    entry counts the answer any more (newer mistakes pushed it off the list).
 
-    That engine moved the mistake on the concept's row only. A correction takes the quiz's
-    mistakes off the row by the record's copy (_without_the_quiz), so with the copy still
-    under the first label the new label stayed on the row and was counted a second time. A
-    correction saved since the relabel (one with a later time; on a sheet, one of the same
-    concept) wrote the copy again from the row, new label included: nothing is moved then.
-    Nor for an answer since counted as right, whose mistake is no longer kept. Marked either
-    way, so that it is looked at once."""
-    by_id = {q["id"]: q for q in quiz["questions"]}
-    results = {result["id"]: result for result in quiz["results"]}
-    amended = quiz.get("amended") if isinstance(quiz.get("amended"), dict) else {}
-    log = quiz.get("relabeled") if isinstance(quiz.get("relabeled"), dict) else {}
-    for qid, entry in log.items():
-        if not isinstance(entry, dict) or entry.get("in_record") or qid not in results or qid not in by_id:
-            continue
-        entry["in_record"] = True
-        q, result = by_id[qid], results[qid]
-        cid = q.get("concept_id") or quiz.get("concept")
-        if result["verdict"] == "correct":
-            continue
-        since = [other for other, change in amended.items() if isinstance(change, dict)
-                 and str(change.get("at") or "") >= str(entry.get("at") or "")
-                 and (quiz["kind"] not in SHEET_KINDS or (by_id.get(other) or {}).get("concept_id") == cid)]
-        if since:
-            continue
-        first = entry.get("was") if isinstance(entry.get("was"), dict) else {}
-        old = dict(result, pattern=first.get("pattern"), note=first.get("note"))
-        _move_in_record(quiz, cid, _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, result)])[0])
-
-
-def _move_in_record(quiz, cid, old, new, others=None):
-    """A relabel moves the mistake in the quiz record's own copy of the concept's mistakes as
-    the quiz left them, as it does on the row: a later amendment takes the quiz's mistakes
-    off the row by that copy (_without_the_quiz), so the copy has to name them as the row does."""
-    if quiz["kind"] in SHEET_KINDS or cid == quiz.get("concept"):
-        after = _part(quiz, cid).get("after")
-        if isinstance(after, dict) and isinstance(after.get("mistakes"), list):
-            after["mistakes"] = _move_mistake(after["mistakes"], old, new, others)
-        return
-    # A question of a capstone's test-out that names another concept.
-    tagged = (quiz.get("tagged") or {}).get(cid)
-    if isinstance(tagged, dict) and isinstance(tagged.get("after"), list):
-        tagged["after"] = _move_mistake(tagged["after"], old, new, others)
-
-
-def _move_mistake(kept, old, new, others=None):
-    """A row's kept mistakes with one sighting moved from `old`'s pattern to `new`'s: the old
-    entry loses one count (and goes at zero), and `new` is merged in. Unchanged when the
-    old one is no longer kept.
-
-    `others`: the mistakes that may stand as the old entry's example when its example is
-    `old` itself, the question that no longer has the label. The first of them is shown;
-    with none, the entry keeps its pattern, date and count and shows no example. None (a
-    relabel an earlier engine made: _catch_up_relabels) leaves the example as it is."""
+    `others`: the mistakes that may stand as the old entry's example when its example is the
+    answer that leaves. The first of them that the entry counts is shown; with none, the
+    entry keeps its pattern, date and count and shows no example (_counting)."""
+    moved = old["source"]
     kept = [dict(mistake) for mistake in kept]
     for index, mistake in enumerate(kept):
-        if _mistake_key(mistake) == _mistake_key(old):
-            left = _times_seen(mistake) - 1
-            if left < 1:
-                del kept[index]
-            else:
-                if others is not None and _same_example(mistake, old):
-                    mistake = others[0] if others else _without_example(mistake)
-                kept[index] = _seen_times(mistake, left)
-            return store.merge_mistakes([new], kept)
+        sources = store.mistake_sources(mistake)
+        if moved not in sources:
+            continue
+        rest = [source for source in sources if source != moved]
+        if mistake.get("source") == moved:
+            mistake = next((other for other in others if other["source"] in rest), mistake)
+        left = _counting(mistake, rest, _times_seen(kept[index]) - len(sources))
+        kept[index:index + 1] = [left] if left else []
+        return store.merge_mistakes([new], kept)
     return kept
 
 
 # What a kept mistake says of the one answer shown as its example.
 _EXAMPLE_FIELDS = ("q", "a", "correct", "note", "transfer")
-
-
-def _same_example(mistake, other):
-    """Whether two kept mistakes show the same answer: the same question, answer and day."""
-    return all(mistake.get(field) == other.get(field) for field in ("q", "a", "date"))
 
 
 def _without_example(mistake):
@@ -3435,55 +3393,95 @@ def _times_seen(mistake):
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1
 
 
-def _seen_times(mistake, times):
-    """A copy of a kept mistake seen `times` times ("count" is kept only above 1)."""
-    out = dict(mistake)
+def _unnamed(mistake):
+    """How many of a kept mistake's sightings name no quiz answer (a project review noted
+    them); 0 for None, an entry that is not there."""
+    if mistake is None:
+        return 0
+    return max(0, _times_seen(mistake) - len(store.mistake_sources(mistake)))
+
+
+def _counting(mistake, sources, unnamed):
+    """A copy of a kept mistake that counts only the quiz answers `sources` (of those it
+    names) and `unnamed` sightings that name none, or None when that leaves nothing.
+
+    It keeps its example while it still counts the sighting shown: the answer its "source"
+    names or, when it has no "source", a sighting that names none. Otherwise it keeps its
+    pattern, date and count and shows no example. (A mistake without a pattern is known by
+    its question alone, so that one is kept.)"""
+    unnamed = max(0, unnamed)
+    if not sources and not unnamed:
+        return None
+    out = copy.deepcopy(mistake)
+    shown = out.pop("source", None)
+    out.pop("also", None)
     out.pop("count", None)
-    if times > 1:
-        out["count"] = times
+    also = [source for source in sources if source != shown]
+    if shown in sources:
+        out["source"] = shown
+    elif (shown or not unnamed) and out.get("pattern"):
+        out = _without_example(out)
+    if also:
+        out["also"] = also
+    if len(sources) + unnamed > 1:
+        out["count"] = len(sources) + unnamed       # "count" is kept only above 1
     return out
 
 
-def _without_the_quiz(live, before, after):
-    """A row's mistakes with a quiz's own taken off: what the row holds now (`live`), less,
-    pattern by pattern, what the quiz put there, which is the difference between the row as
-    the quiz left it (`after`) and as it stood before the quiz (`before`).
+def _without_the_quiz(live, quiz_id, before, after):
+    """A row's mistakes with a quiz's own taken off: what was noted since the quiz, then what
+    the row held before it.
 
-    Counted per pattern, not entry by entry. A pattern seen again since the quiz (a project
-    review noted it, or a later quiz on a concept this one only named) is one entry with a
-    higher count, and the sightings since are kept, on top of those from before the quiz. A
-    pattern seen fewer times now than when the quiz was saved lost sightings since (a relabel
-    of an earlier quiz moved one away, or newer mistakes pushed it off the list): the entry
-    from before the quiz loses as many. Newest first: what was noted since, then what was
+    Which sightings are the quiz's is not worked out: every quiz answer a kept mistake
+    counts names its quiz and question (store.mistake_sources), and those of `quiz_id` go,
+    under whatever label they stand now.
+
+    `before` and `after` are the quiz record's copies of the row's mistakes without the quiz
+    and with it, as its last grading left them. They tell what was noted since from what was
+    there before, and they hold what the quiz's mistakes displaced:
+
+    - Noted since: what an entry of the row (`live`) counts that the same entry of `after`
+      did not, the quiz's own answers left out (a project review noted the pattern, a later
+      quiz on a concept this one only named saw it, or a relabel of an earlier quiz moved
+      an answer here).
+    - There before: each entry of `before`, in its place and with its example, less what
+      has gone since: an answer that `after` still counted and the row no longer counts
+      under that pattern (a relabel of its quiz moved it away, a correction took it off,
+      or newer mistakes pushed it off the list). An entry the quiz's mistakes pushed off
+      the full list is in `before` and not in `after`, so it comes back whole.
+
+    A sighting that names no quiz answer (a project review's) can only be counted, so for
+    those the same is done by number. Newest first: what was noted since, then what was
     there before."""
-    def counted(mistakes):
-        """{what makes a mistake one entry (_mistake_key): how many times it was seen}."""
-        seen = {}
-        for mistake in mistakes:
-            if isinstance(mistake, dict):
-                key = _mistake_key(mistake)
-                seen[key] = seen.get(key, 0) + _times_seen(mistake)
-        return seen
+    def by_pattern(mistakes):
+        """{what makes a mistake one entry (_mistake_key): the entry}."""
+        return {_mistake_key(mistake): mistake for mistake in mistakes if isinstance(mistake, dict)}
 
-    def seen_times(mistake, times):
-        """A copy of `mistake` as seen `times` times."""
-        return copy.deepcopy(mistake) if times == _times_seen(mistake) else _seen_times(mistake, times)
+    def answers(mistake):
+        """The quiz answers an entry counts; none for an entry that is not there."""
+        return store.mistake_sources(mistake) if mistake is not None else []
 
-    now_seen, then_seen = counted(live), counted(after)
+    now, then = by_pattern(live), by_pattern(after)
     since = []
     for mistake in live:
         if isinstance(mistake, dict):
-            extra = _times_seen(mistake) - then_seen.get(_mistake_key(mistake), 0)
-            if extra > 0:
-                since.append(seen_times(mistake, extra))
+            was = then.get(_mistake_key(mistake))
+            fresh = [source for source in answers(mistake)
+                     if source.get("quiz") != quiz_id and source not in answers(was)]
+            since.append(_counting(mistake, fresh, _unnamed(mistake) - _unnamed(was)))
     earlier = []
     for mistake in before:
         if isinstance(mistake, dict):
             key = _mistake_key(mistake)
-            left = _times_seen(mistake) - max(0, then_seen.get(key, 0) - now_seen.get(key, 0))
-            if left > 0:
-                earlier.append(seen_times(mistake, left))
-    return store.merge_mistakes(since, earlier)
+            here, there = answers(now.get(key)), answers(then.get(key))
+            # Kept: still counted on the row, or pushed off the list by the quiz's mistakes
+            # (in neither). Gone since: `after` counted it and the row does not. One that
+            # the row counts and `after` did not came back since, and is in `since` already.
+            stayed = [source for source in answers(mistake) if (source in here) == (source in there)]
+            gone = max(0, _unnamed(then.get(key)) - _unnamed(now.get(key)))
+            earlier.append(_counting(mistake, stayed, _unnamed(mistake) - gone))
+    return store.merge_mistakes([mistake for mistake in since if mistake],
+                                [mistake for mistake in earlier if mistake])
 
 
 def _mistake_key(mistake):
@@ -3511,20 +3509,27 @@ def _bad_amend(message):
 
 def _restore_mistakes(state, quiz, cid):
     """Take back the mistakes a quiz added to a row, and nothing else (a failed test-out
-    changed only those)."""
+    changed only those).
+
+    The row as it then stands is the row before the quiz, and the record's "before" takes
+    it whole: the quiz left nothing else on the row, so whatever happened to the row since
+    the quiz was recorded (a placement given by another test-out, or taken back) is where
+    this grading starts from, and where a later correction puts the row back to."""
     part = _part(quiz, cid)
     if not isinstance(part.get("after"), dict) or not isinstance(part.get("before"), dict):
         return
-    _restore_mistakes_of(state, cid, {"before": part["before"]["mistakes"],
-                                      "after": part["after"]["mistakes"]})
+    _restore_mistakes_of(state, quiz["quiz_id"], cid, {"before": part["before"]["mistakes"],
+                                                       "after": part["after"]["mistakes"]})
+    part["before"] = store.row(state, cid)
 
 
-def _restore_mistakes_of(state, cid, part):
-    """Put a row's mistakes back to part["before"], keeping those noted since part["after"]."""
+def _restore_mistakes_of(state, quiz_id, cid, part):
+    """Put a row's mistakes back to part["before"], keeping those noted since part["after"]
+    (_without_the_quiz)."""
     if not isinstance(part.get("before"), list) or not isinstance(part.get("after"), list):
         return
     row = store.row(state, cid)
-    row["mistakes"] = _without_the_quiz(row["mistakes"], part["before"], part["after"])
+    row["mistakes"] = _without_the_quiz(row["mistakes"], quiz_id, part["before"], part["after"])
     store.set_row(state, cid, row)
 
 
@@ -3534,17 +3539,24 @@ def _restore(state, quiz, cid):
     Kept as they are now, because they are not the quiz's to undo: lesson
     fields, XP award flags and dates, and mistakes noted since (by a project review).
 
+    The row's mistakes without the quiz, as they stand now, become the record's
+    "before" mistakes: the grading that follows writes "after" from the same row, so the
+    two copies stay a pair, and the next correction does not start from mistakes that have
+    been relabeled or taken off since the quiz was first recorded.
+
     One thing the row stood on before the quiz may be gone since: the placement a test-out
     gave it (_placement_is_gone). That placement is not put back.
     """
     part = _part(quiz, cid)
     row = store.row(state, cid)
-    mistakes = _without_the_quiz(row["mistakes"], part["before"]["mistakes"], part["after"]["mistakes"])
+    mistakes = _without_the_quiz(row["mistakes"], quiz["quiz_id"],
+                                 part["before"]["mistakes"], part["after"]["mistakes"])
     for field in SCHEDULE_FIELDS:
         row[field] = copy.deepcopy(part["before"][field])
     for field in TRACKING_FIELDS:
         row[field] = copy.deepcopy(part["before"].get(field))
     row["mistakes"] = mistakes
+    part["before"]["mistakes"] = copy.deepcopy(mistakes)
     if _placement_is_gone(row, part["before"]):
         placement.unplace(row)
     store.set_row(state, cid, row)
