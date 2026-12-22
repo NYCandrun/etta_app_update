@@ -175,8 +175,10 @@ _LATEST_MTIME_NS = 32503680000 * 10 ** 9   # January 1, 3000: a later recorded t
 _ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, zlib.error, RuntimeError,
                     NotImplementedError, ValueError)
 
-# The files that make up the record itself (by part key), as opposed to the learner's files.
-_RECORD_KEYS = (partkeys.CORE, partkeys.ARCHIVE)
+# The files that make up the record itself, as opposed to the learner's files: these five by
+# name (compared in lower case, as partkeys compares them), and the history's day files. Any
+# other file under pending/ or archive/ is one of the learner's own.
+_RECORD_FILES = (C.MARKER_FILE, store.STATE_FILE, store.BAK_FILE, store.PENDING_FILE, store.ARCHIVE_FILE)
 _BACKUP_NAME = re.compile(r"state-\d{4}-\d{2}-\d{2}\.json")
 # The order the record's files are written in on import. state.json goes first, then its
 # copy, and the history after them: if the writing is cut short, the folder then holds the
@@ -1380,9 +1382,10 @@ def _quiz_in_progress(home):
 
 def _is_record_file(rel):
     """Whether a carried file is part of the record itself (marker, state, pending quiz, history,
-    archive) rather than one of the learner's files."""
-    key = partkeys.part_key(rel)
-    return key in _RECORD_KEYS or (key or "").startswith(partkeys.LOG + "-")
+    archive) rather than one of the learner's files. Only the exact files the engine writes
+    count (_RECORD_FILES and the history's day files): a file of the learner's own that happens
+    to sit under pending/ or archive/ is theirs, and an import neither removes nor replaces it."""
+    return rel.lower() in _RECORD_FILES or (partkeys.part_key(rel) or "").startswith(partkeys.LOG + "-")
 
 
 def _record_order(rel):
