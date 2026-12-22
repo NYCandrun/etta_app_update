@@ -104,7 +104,7 @@ These names break the rule today (C338). Each holds a different kind of value in
 | `saved` | list, true or false | The answers `quiz save` kept; `true` in a reply that did not work (section 2). |
 | `score` | number, object, text | A project's score out of 100 (`project record`); `{correct, total, percent}` for a quiz; `"9 of 10 right"` in `status`. |
 | `standing` | object, text | Where the learner stands (`status`); a word on one request (`next`). |
-| `value` | number, text | A setting's new value (`set`), in the kind that setting has. |
+| `value` | list, number, text | A setting's new value (`set`), in the kind that setting has: the interests are a list of texts. |
 | `xp` | list, number | The grants a command made, each with its reason; a total. |
 
 ## 5. One fact under several names or in several units

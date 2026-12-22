@@ -157,11 +157,20 @@ class CommandsAndFlags(unittest.TestCase):
 
     def test_learner_words_for_name_and_goal_go_in_a_file(self):
         # `set name Sam` is refused with E_USAGE (learner words travel in files); only
-        # `set name --file <file>` works.
+        # `set name --file <file>` works. The interests are the learner's words too (C342).
         for rel, text in docs().items():
             for span in code_spans(text):
-                match = re.search(r"\bset (name|goal) (?!--file)\S", span)
+                match = re.search(r"\bset (name|goal|interests) (?!--file)\S", span)
                 self.assertIsNone(match, "%s shows %r with the text inline" % (rel, span))
+
+    def test_the_interests_can_be_changed_and_the_tutor_is_told_how(self):
+        # C342: after setup nothing could change the interests, and no instruction said what
+        # to do when they changed; `init` also dropped the ninth and later without a word.
+        onboarding = " ".join(read(os.path.join(SKILL_DIR, "references", "onboarding.md")).split())
+        self.assertIn("`name`, `goal` and `interests`, which are the learner's own words", onboarding)
+        self.assertIn("At most 8 interests are kept. Read the reply's `warnings`", onboarding)
+        teaching = read(os.path.join(SKILL_DIR, "references", "teaching.md"))
+        self.assertIn("save the whole new list with `set interests --file <f>`", teaching)
 
 
 class ErrorCodes(unittest.TestCase):

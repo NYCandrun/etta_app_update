@@ -110,7 +110,8 @@ SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--
 # Stored by earlier versions and now ignored: kept in the state, never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
 LEARNER_SETTINGS = C.LEARNER_SETTINGS                  # the learner fields init and set take
-LEARNER_KEYS = LEARNER_SETTINGS + ("interests",)       # the learner fields the status payload shows
+LEARNER_KEYS = LEARNER_SETTINGS                        # the learner fields the status payload shows
+LEARNER_WORDS = ("name", "goal", "interests")          # the learner's own words: `set` reads them from a file
 # Settings whose change alters how long the course takes: `set` returns the new pace.
 PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
 
@@ -292,6 +293,30 @@ def read_words(path):
         raise EttaError("E_BAD_FILE", "%s does not hold a single piece of text." % path,
                         'Write {"text": "..."} or just the text itself.')
     return "" if data is None else str(data).strip()
+
+
+def read_interests(path):
+    """The learner's interests from a file: a JSON list of short texts, a JSON object holding
+    that list under "interests" or "value", a single text, or a plain file with one interest
+    on each line."""
+    text = read_text(path)
+    try:
+        data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+    except _RepeatedKey as exc:
+        raise _repeated_key_error(path, exc)
+    except (ValueError, RecursionError):
+        return text.splitlines()
+    if isinstance(data, dict):
+        for key in ("interests", "value"):
+            if key in data:
+                data = data[key]
+                break
+    if isinstance(data, str):
+        return [data]
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise EttaError("E_BAD_FILE", "%s does not hold a list of interests." % path,
+                        'Write a list of short texts, for example ["cycling", "chess"].')
+    return data
 
 
 # --- opening a home, and the status payload ----------------------------------------------
@@ -655,10 +680,12 @@ def cmd_init(call):
             raise bad_zone(args.tz)
         else:
             warnings.append("The time zone %r is not known here; using --utc-offset instead." % args.tz)
-    interests = profile.get("interests") if isinstance(profile.get("interests"), list) else []
-    learner = {key: clean_setting(cur, key, profile.get(key)) for key in LEARNER_SETTINGS}
-    learner["interests"] = [within("interest", str(item).strip(), C.NAME_MAX_CHARS)
-                            for item in interests if str(item).strip()][:INTERESTS_KEPT]
+    learner = {key: clean_setting(cur, key, profile_interests(profile, warnings) if key == "interests"
+                                  else profile.get(key)) for key in LEARNER_SETTINGS}
+    unknown = sorted(str(key) for key in profile if key not in LEARNER_SETTINGS)
+    if unknown:
+        warnings.append("The profile holds fields Etta does not keep: %s. It keeps: %s."
+                        % (", ".join(unknown), ", ".join(LEARNER_SETTINGS)))
 
     probe = store.probe(home)
     if not probe["writable"]:
@@ -678,6 +705,30 @@ def cmd_init(call):
                    " as it does any file you share.")
     out["pace"] = session.pace(state, cur)
     return out
+
+
+def profile_interests(profile, warnings):
+    """The interests a profile file gives, as the list `clean_setting` takes. Setup is not
+    stopped for them: whatever is not kept as it was written is named in `warnings`, and
+    `set interests` changes the list afterward."""
+    given = profile.get("interests")
+    change = "To change the list: set interests --file <file>."
+    if given is None:
+        return []
+    if isinstance(given, str):
+        if given.strip():
+            warnings.append('The profile gave "interests" as text, not as a list: it was kept as one interest. '
+                            + change)
+        return [given]
+    if not isinstance(given, list):
+        warnings.append('The profile\'s "interests" must be a list of short texts; none were kept. '
+                        "To add them: set interests --file <file>.")
+        return []
+    items = [str(item).strip() for item in given if str(item).strip()]
+    if len(items) > INTERESTS_KEPT:
+        warnings.append("The profile holds %d interests; the first %d are kept and these are not: %s. %s"
+                        % (len(items), INTERESTS_KEPT, "; ".join(items[INTERESTS_KEPT:]), change))
+    return items[:INTERESTS_KEPT]
 
 
 def short_path(home):
@@ -711,6 +762,8 @@ def refresh_views(call, out):
 
 def clean_setting(cur, key, value):
     """The checked, stored form of one setting or learner field. EttaError E_BAD_SETTING if not allowed."""
+    if key == "interests":
+        return clean_interests(value)
     text = "" if value is None else str(value).strip()
     unset = text.lower() in NOTHING
     if key == "daily_goal_minutes":
@@ -737,6 +790,17 @@ def clean_setting(cur, key, value):
         return None if unset else within(key, text, C.NAME_MAX_CHARS if key == "name" else C.GOAL_MAX_CHARS)
     raise EttaError("E_BAD_SETTING", "There is no setting called %r." % key,
                     "Settings: %s." % ", ".join(SETTING_KEYS + LEARNER_SETTINGS))
+
+
+def clean_interests(items):
+    """The stored list of interests: each a short text, blanks left out. A list longer than
+    INTERESTS_KEPT, like an interest that is too long, is refused, never cut."""
+    kept = [within("interest", str(item).strip(), C.NAME_MAX_CHARS) for item in items or [] if str(item).strip()]
+    if len(kept) > INTERESTS_KEPT:
+        raise EttaError("E_BAD_SETTING", "%d interests; at most %d are kept." % (len(kept), INTERESTS_KEPT),
+                        "Choose the %d that matter most and run the command again. Nothing was changed."
+                        % INTERESTS_KEPT)
+    return kept
 
 
 def within(field, text, limit):
@@ -807,17 +871,21 @@ def zone_data():
 
 
 def cmd_set(call):
-    """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name or a
-    goal is taken from a file only. Setting a time zone also stores its offset as it is now;
-    setting an offset is refused while a stored time zone decides the local day."""
+    """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name, a
+    goal and the interests are taken from a file only, and the interests are replaced as a
+    whole list. Setting a time zone also stores its offset as it is now; setting an offset is
+    refused while a stored time zone decides the local day."""
     args = call.args
-    if args.key in ("name", "goal") and args.value is not None:
+    if args.key in LEARNER_WORDS and args.value is not None:
         # Learner-typed text never goes on the command line: a shell mangles math and quotes.
         raise usage_error("set %s takes its text from a file, never the command line" % args.key,
                           "Write the learner's words to a file, then: set %s --file <file>." % args.key)
     if (args.value is None) == (args.file is None):
         raise usage_error("set needs KEY and either VALUE or --file (learner-typed text goes in a file)")
-    raw = saveable(args.value) if args.file is None else read_words(args.file)
+    if args.file is None:
+        raw = saveable(args.value)
+    else:
+        raw = read_interests(args.file) if args.key == "interests" else read_words(args.file)
     value = clean_setting(call.cur, args.key, raw)
     state = call.state
     zone = (state.get("settings") or {}).get("tz")

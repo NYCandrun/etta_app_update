@@ -152,7 +152,7 @@ QUIZ_LOOKBACK_DAYS = 3
 # shape.LEARNER).
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
                 "math_style", "route", "tz", "utc_offset_minutes")
-LEARNER_SETTINGS = ("name", "goal", "target")
+LEARNER_SETTINGS = ("name", "goal", "target", "interests")
 
 # --- session -----------------------------------------------------------------
 GOAL_CHOICES = (15, 30, 45, 60)
