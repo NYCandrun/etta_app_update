@@ -51,6 +51,7 @@ python3 -B tools/teaching_check/run.py --plugin /path/to/other/etta      # anoth
 | `--tier mechanical` or `all` | `mechanical` leaves out the judge (default `all`) |
 | `--out FOLDER` | where the results go; it must be new or empty, except with `--resume` |
 | `--resume` | add to the session in `--out`: keep its runs that count, play those that are missing, and write the summary over all of them. To replay a run, delete its folder first |
+| `--rejudge` | with `--resume`: score the judged checks of the kept runs afresh from their logs, after a question or a fact for the judge was put right |
 | `--work FOLDER` | where the throwaway folders are made; refused inside a repository |
 | `--jobs N` | runs played at the same time (default 1) |
 | `--model NAME` | the model of all three roles (default `opus`) |

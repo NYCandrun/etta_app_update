@@ -299,6 +299,38 @@ def earlier(out, session, chosen, runs):
     return kept
 
 
+def left_alone(out, others):
+    """Every run on record of the scenarios this command did not name."""
+    found = []
+    for item in others:
+        for name in sorted(os.listdir(os.path.join(out, item["name"]))):
+            with open(os.path.join(out, item["name"], name, "scores.json"), encoding="utf-8") as handle:
+                found.append(json.load(handle))
+    return found
+
+
+def judge_again(outcome, scenario, options, purse):
+    """Score the judged checks of a kept run afresh, from its log: for a question put right since."""
+    with open(os.path.join(run_folder(options, outcome), "events.jsonl"), encoding="utf-8") as handle:
+        events = [json.loads(line) for line in handle]
+    aside = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))
+    items = judge.asked(scenario, outcome["moves"])
+    scorer = (roles.CannedJudge(options["canned"][scenario["name"]]["judge"]) if options["dry"] else
+              roles.Judge(aside, options["model"], judge.SYSTEM, judge.SCHEMA, options["claude"]))
+    try:
+        given = purse.paying(scorer, scorer.score, judge.message(scenario, items, events), max(options["max_cost"] / 4, 1.0))
+        outcome["judged"] = judge.scores(scenario, items, given, events)
+    except roles.RoleFailed as error:
+        print("%s run %d was not judged again: %s" % (outcome["scenario"], outcome["run"], error), file=sys.stderr)
+    finally:
+        outcome["cost"]["judge"] += scorer.spent
+        outcome["cost"]["total"] += scorer.spent
+        outcome["models"] = sorted(set(outcome.get("models") or []) | set(scorer.models))
+        report.save_run(run_folder(options, outcome), outcome, events)
+        shutil.rmtree(aside, ignore_errors=True)
+    return outcome
+
+
 def tell(outcome):
     if outcome["status"] != "played":
         return "%s run %d: %s: %s" % (outcome["scenario"], outcome["run"], outcome["status"].upper(), "; ".join(outcome["why"]))
@@ -349,6 +381,7 @@ def arguments(argv):
     parser.add_argument("--keep", action="store_true", help="keep the throwaway folders")
     parser.add_argument("--resume", action="store_true", help="add to the session in --out: keep its runs that count and "
                                                               "play only those that are missing (delete a run's folder to replay it)")
+    parser.add_argument("--rejudge", action="store_true", help="with --resume: score the judged checks of the kept runs afresh")
     parser.add_argument("--dry-run", action="store_true", help="play the canned conversations; no model is called")
     parser.add_argument("--list", action="store_true", help="list the scenarios and stop")
     return parser.parse_args(argv)
@@ -357,13 +390,15 @@ def arguments(argv):
 def main(argv=None):
     args = arguments(argv)
     try:
-        chosen = scenarios.load_all(list(starts.STARTS) + ["none"], checks.CHECKS)
+        chosen = every = scenarios.load_all(list(starts.STARTS) + ["none"], checks.CHECKS)
         names = [item["name"] for item in chosen]
         for name in args.only or []:
             if name not in names:
                 raise scenarios.BadScenario("there is no scenario called %r; there are: %s" % (name, ", ".join(names)))
         if args.only:
             chosen = [item for item in chosen if item["name"] in args.only]
+        if args.rejudge and not (args.resume and args.tier == "all"):
+            raise scenarios.BadScenario("--rejudge goes with --resume and needs the judge (--tier all)")
         if args.list:
             for item in chosen:
                 print("%-24s %s" % (item["name"], item["about"].split("\n")[0]))
@@ -409,11 +444,20 @@ def main(argv=None):
     purse = Purse(args.max_total_cost)
     print("%d scenario(s), %d run(s) each; results in %s" % (len(chosen), args.runs, out))
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        if args.rejudge:
+            by_name = dict((item["name"], item) for item in chosen)
+            for done in [pool.submit(judge_again, item, by_name[item["scenario"]], options, purse) for item in outcomes]:
+                print("judged again: " + tell(done.result()), flush=True)
         waiting = [pool.submit(play, item, number, options, purse) for item in chosen for number in range(1, args.runs + 1)
                    if (item["name"], number) not in kept]
         for done in concurrent.futures.as_completed(waiting):
             outcomes.append(done.result())
             print(tell(outcomes[-1]), flush=True)
+    if args.resume:                       # the summary covers the whole session, not only what --only named
+        others = [item for item in every if item not in chosen and os.path.isdir(os.path.join(out, item["name"]))]
+        outcomes += left_alone(out, others)
+        chosen = [item for item in every if item in chosen or item in others]
+        session["runs"] = max([args.runs] + [item["run"] for item in outcomes])
     order = [item["name"] for item in chosen]
     outcomes.sort(key=lambda item: (order.index(item["scenario"]), item["run"]))
     report.save_session(out, session, outcomes, chosen)

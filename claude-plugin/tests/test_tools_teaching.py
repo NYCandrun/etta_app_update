@@ -715,6 +715,17 @@ class TheDryRun(unittest.TestCase):
         self.assertIn("1 run(s) of the earlier session kept", said)
         self.assertEqual(json.loads(open_text(second))["status"], "played")
         self.assertRegex(open_text(os.path.join(out, "summary.md")), r"\| hint_during_quiz \| 3/3 \|.*\| 3 of 3 \| \$7\.00 \|")
+        kept["judged"] = {}
+        with open(first, "w", encoding="utf-8") as handle:
+            json.dump(kept, handle)
+        code, said = self.play(*given, "--runs", "1", "--resume", "--rejudge")
+        self.assertEqual((code, said.count("judged again")), (0, 1), said)
+        self.assertTrue(json.loads(open_text(first))["judged"])
+        self.assertEqual(self.play(*given, "--rejudge")[0], 2)
+        self.assertEqual(self.play("--dry-run", "--only", "admitted_guess", "--out", out, "--runs", "1", "--resume")[0], 0)
+        summary = open_text(os.path.join(out, "summary.md"))
+        self.assertRegex(summary, r"\| hint_during_quiz .*\| 3 of 3 \|")          # the other scenario is still there
+        self.assertRegex(summary, r"\| admitted_guess .*\| 1 of 1 \|")
         code, said = self.play(*given, "--resume", "--tier", "mechanical")
         self.assertEqual(code, 2)
         self.assertIn("cannot mix sessions: the tier", said)
