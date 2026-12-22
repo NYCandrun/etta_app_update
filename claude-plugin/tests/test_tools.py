@@ -4,10 +4,10 @@ tools/check.py: runs every test file in a process of its own and reports each on
 tried here on small made-up test folders, and on two quick real files; it is never run
 here on the whole suite, which would run this file again.
 
-tools/release.py: copies a build and the public repository's own pages into a checkout of
-the public repository and checks the copy. It is tried only on temporary git repositories
-made for the test: a small development repository (a copy of the plugin and the tools, a
-tests folder with one quick file, and short pages in public/) and an empty public one.
+tools/release.py: copies a build into a checkout of the public repository and checks the
+copy. It is tried only on temporary git repositories made for the test: a small
+development repository (a copy of the plugin and the tools, and a tests folder with one
+quick file) and an empty public one.
 """
 
 import ast
@@ -30,15 +30,6 @@ CHECK = os.path.join(_paths.TOOLS_DIR, "check.py")
 RELEASE = os.path.join(_paths.TOOLS_DIR, "release.py")
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PACKAGES = ("etta-plugin.zip", "etta-tutor.skill", "etta.plugin")
-# The public repository's own pages as the small development repository of these tests
-# holds them, {file in public/: (path in the public checkout, text)}. The first is what the
-# public checkout of these tests starts with.
-PAGES = {"README.md": ("README.md", "The public repository.\n"),
-         "CLAUDE.md": ("CLAUDE.md", "Start the tutor. The tests: about {{tests}} of them.\n"),
-         "index.md": ("index.md", "Every file. This is version {{version}}, {{version}}.\n"),
-         "gitignore": (".gitignore", "state.json\nPROGRESS.md\n!/etta/commands/progress.md\n"),
-         "marketplace.json": (".claude-plugin/marketplace.json", '{"name": "etta-plugins"}\n')}
-ADDED = " ".join(there for _here, (there, _text) in PAGES.items())
 GIT_ENV = {"GIT_AUTHOR_NAME": "Etta tests", "GIT_AUTHOR_EMAIL": "tests@example.invalid",
            "GIT_COMMITTER_NAME": "Etta tests", "GIT_COMMITTER_EMAIL": "tests@example.invalid",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
@@ -281,10 +272,6 @@ class Release(unittest.TestCase):
         os.makedirs(os.path.join(base, "tests"))
         with open(os.path.join(base, "tests", "test_quick.py"), "w") as handle:
             handle.write(PASSES)
-        os.makedirs(os.path.join(base, "public"))
-        for name, (_there, text) in PAGES.items():
-            with open(os.path.join(base, "public", name), "w") as handle:
-                handle.write(text)
         with open(os.path.join(cls.template, ".gitignore"), "w") as handle:
             handle.write("__pycache__/\n*.pyc\n")
         git(cls.template, "init", "-q")
@@ -305,7 +292,7 @@ class Release(unittest.TestCase):
         self.public = os.path.join(self.work, "public")
         os.makedirs(self.public)
         with open(os.path.join(self.public, "README.md"), "w") as handle:
-            handle.write(PAGES["README.md"][1])
+            handle.write("The public repository.\n")
         git(self.public, "init", "-q")
         git(self.public, "add", "-A")
         git(self.public, "commit", "-q", "-m", "The public pages")
@@ -377,7 +364,7 @@ class Release(unittest.TestCase):
         # The commands are printed for a person to run; the tool ran none of them.
         version = self.version()
         commit = git(self.dev, "rev-parse", "HEAD").strip()
-        self.assertIn("add -A etta downloads " + ADDED, stdout)
+        self.assertIn("add -A etta downloads", stdout)
         self.assertIn("tag v%s" % version, stdout)
         self.assertIn(commit[:12], stdout)
         self.assertIn("Nothing was committed, tagged or pushed", stdout)
@@ -386,60 +373,9 @@ class Release(unittest.TestCase):
         self.assertEqual(git(self.dev, "tag", "-l"), "")
         self.assertEqual(git(self.dev, "status", "--porcelain"), "", "the release wrote in the "
                          "development repository")
-        # C323: the release also writes the public repository's own pages. The README of
-        # this public checkout is already the one the development repository holds.
         self.assertEqual(sorted(line[3:] for line in
                                 git(self.public, "status", "--porcelain").splitlines()),
-                         [".claude-plugin/", ".gitignore", "CLAUDE.md", "downloads/", "etta/",
-                          "index.md"])
-
-    def test_the_public_pages_are_written_from_this_repository_and_filled_in(self):
-        # C323: the public README, CLAUDE.md, index, ignore file and marketplace file were
-        # edited by hand in the public repository, where no test read them. They are kept
-        # in public/ here and the release writes them, with the version and the number of
-        # tests filled in.
-        self.released()
-        version = self.version()
-        wanted = {there: text.replace("{{version}}", version).replace("{{tests}}", "2")
-                  for there, text in PAGES.values()}
-        for there, text in wanted.items():
-            with open(os.path.join(self.public, *there.split("/")), encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), text, there)
-        self.assertIn(version + ", " + version, wanted["index.md"])
-        self.commit(self.public, "Version " + version)
-        # A page changed by hand in the public checkout is put back, and a changed page
-        # here is still to be committed there under a version that is already published.
-        with open(os.path.join(self.public, "CLAUDE.md"), "a") as handle:
-            handle.write("Edited where no test reads it.\n")
-        self.released()
-        self.assertEqual(git(self.public, "status", "--porcelain"), "")
-        self.edit("public/index.md", lambda text: text + "One more line.\n")
-        self.commit(self.dev, "A page changed")
-        stdout = self.released()
-        self.assertEqual(git(self.public, "status", "--porcelain").strip(), "M index.md")
-        self.assertNotIn("nothing new to commit", stdout)
-        self.assertIn("add -A etta downloads " + ADDED, stdout)
-
-    def test_a_missing_page_or_an_unknown_blank_stops_the_release(self):
-        self.edit("public/CLAUDE.md", lambda text: text + "Built on {{date}}.\n")
-        self.commit(self.dev, "A blank the tool does not fill")
-        stderr = self.refused("{{date}}", "CLAUDE.md", "{{version}} and {{tests}}")
-        self.assertNotIn("Traceback", stderr)
-        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
-        git(self.dev, "rm", "-q", "claude-plugin/public/CLAUDE.md", "claude-plugin/public/gitignore")
-        self.commit(self.dev, "Two pages gone")
-        self.refused("CLAUDE.md is missing", "gitignore is missing", ".gitignore")
-        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
-
-    def test_the_number_of_tests_is_rounded_down_to_a_hundred(self):
-        tool = load(RELEASE, "etta_release_tool_numbers")
-        self.assertEqual([tool.tests_as_written(count) for count in (2, 99, 100, 3199, 3200, 3251)],
-                         ["2", "99", "100", "3,100", "3,200", "3,200"])
-        pages = tool.filled({"README.md": b"Version {{version}}, about {{tests}} tests."}, "9.9.9", 3251)
-        self.assertEqual(pages, {"README.md": b"Version 9.9.9, about 3,200 tests."})
-        self.assertEqual(tool.TOTALS.match("74 files: 70 passed, 0 failed, 4 with no tests of their "
-                                           "own. 3251 tests, 3 skipped. 900 seconds of testing in "
-                                           "240 seconds.").group(1), "3251")
+                         ["downloads/", "etta/"])
 
     def test_a_development_tree_with_uncommitted_changes_is_refused(self):
         self.edit("etta/README.md", lambda text: text + "\nA line not committed.\n")
@@ -580,37 +516,24 @@ class Release(unittest.TestCase):
         # is ever committed there. A plugin file one of those lines matches would be
         # written and read back correctly and then left out by "git add", and the
         # published plugin folder would differ from the packages beside it.
-        # C323: the lines are now the ones the release itself writes (public/gitignore in
-        # the development repository), so that is where this test puts them.
-        def rules(text, message):
-            self.edit("public/gitignore", lambda _old: text)
-            self.commit(self.dev, message)
-
-        rules("references/\ndashboard.html\n", "Lines that keep a learner's record out")
-        stderr = self.refused("ignore", "etta/skills/etta-tutor/references/engine.md", ".gitignore",
-                              os.path.join("public", "gitignore"))
-        self.assertNotIn("Traceback", stderr)
-        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
-        # A line that the public checkout holds today and the release does not bring is
-        # not asked: the release replaces the file.
         with open(os.path.join(self.public, ".gitignore"), "w") as handle:
-            handle.write("references/\n")
-        self.commit(self.public, "A line the release replaces")
-        # A line that excepts a file works, and a file that is already in the public
-        # repository is committed whatever the lines say: neither stops the release.
-        rules("progress.md\n!/etta/commands/progress.md\n", "A line with its exception")
+            handle.write("references/\ndashboard.html\n")
+        self.commit(self.public, "Lines that keep a learner's record out")
+        stderr = self.refused("ignore", "etta/skills/etta-tutor/references/engine.md", ".gitignore")
+        self.assertNotIn("Traceback", stderr)
+        self.assertEqual(sorted(os.listdir(self.public)), [".git", ".gitignore", "README.md"])
+        # A file that is already in the public repository is committed whatever the lines
+        # say, and a line that excepts a file works: neither stops the release.
+        with open(os.path.join(self.public, ".gitignore"), "w") as handle:
+            handle.write("progress.md\n!/etta/commands/progress.md\n")
+        self.commit(self.public, "A line with its exception")
         self.released()
         self.commit(self.public, "Version " + self.version())
-        with open(os.path.join(self.public, ".gitignore"), encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "progress.md\n!/etta/commands/progress.md\n")
-        rules("references/\n", "A line that matches files already published")
+        with open(os.path.join(self.public, ".gitignore"), "w") as handle:
+            handle.write("references/\n")
+        self.commit(self.public, "A line that matches files already published")
         self.released()
-        self.assertEqual(git(self.public, "status", "--porcelain").strip(), "M .gitignore")
-        # The ignore file itself and the other pages are files of the release too.
-        rules("*.md\n!/etta/**\n", "A line that matches a page")
-        git(self.public, "rm", "-q", "index.md")
-        self.commit(self.public, "A page the public repository does not hold yet")
-        self.refused("ignore", "    index.md")
+        self.assertEqual(git(self.public, "status", "--porcelain"), "")
 
     def test_the_numbers_the_public_page_quotes_are_checked(self):
         # C132: the public README once quoted 1,209 prerequisite links for a build with
@@ -620,26 +543,20 @@ class Release(unittest.TestCase):
         links = sum(len(row["pre"]) for row in index["concepts"].values())
         self.assertGreater(links, 1000)
         stdout = self.released()                    # the page says none of it yet
-        self.assertIn("version %s, %s concepts, %s projects and %s prerequisite links; 2 tests ran"
+        self.assertIn("version %s, %s concepts, %s projects and %s prerequisite links"
                       % (self.version(), concepts, projects, "{:,}".format(links)), stdout)
         notes = [line.strip() for line in stdout.splitlines() if "README.md does not say" in line]
         self.assertEqual(len(notes), 4, stdout)
-        # C323: the page is the one in public/ here, with its version filled in by the
-        # tool, so that is the file this test writes; the note says where to correct it.
         page = ("Etta has **%d** concepts, %d projects and **%s** prerequisite links. "
-                "This is version {{version}}.\n")
-
-        def write(stated):
-            self.edit("public/README.md", lambda _old: page % (concepts, projects, stated))
-            self.commit(self.dev, "The page states %s links" % stated)
-
-        write("{:,}".format(links - 4))
+                "This is version %s.\n")
+        with open(os.path.join(self.public, "README.md"), "w") as handle:
+            handle.write(page % (concepts, projects, "{:,}".format(links - 4), self.version()))
         stdout = self.released()
         notes = [line.strip() for line in stdout.splitlines() if "README.md does not say" in line]
-        self.assertEqual(notes, ["Note: README.md does not say %s (prerequisite links). Correct "
-                                 "public/README.md in this repository, commit and run this again."
+        self.assertEqual(notes, ["Note: README.md does not say %s (prerequisite links)."
                                  % "{:,}".format(links)], stdout)
-        write("{:,}".format(links))
+        with open(os.path.join(self.public, "README.md"), "w") as handle:
+            handle.write(page % (concepts, projects, "{:,}".format(links), self.version()))
         stdout = self.released()
         self.assertNotIn("does not say", stdout)
         self.assertIn("%s prerequisite links" % "{:,}".format(links), stdout)
