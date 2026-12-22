@@ -253,7 +253,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 9. `partkeys.py`, then `transfer.py`.
 10. The shared record, with `docs/design/SYNC.md` open: `syncids.py`, `syncstate.py`, `syncsteps.py`, `syncpack.py`, `syncsave.py`, `syncload.py`, `sync.py`, `synccmds.py`, `syncjoin.py`, `replayaside.py`, `replay.py`.
 
-The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. Which files cover which area:
+The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. From `claude-plugin/`, `python3 -B tools/check.py` runs every file, each in a process of its own and a few at a time, prints a line for each and exits 1 if any failed; it takes a few minutes. `python3 -B tools/check.py --fast` leaves out the slow files (the `SLOW` list in that tool) and takes under a minute. `.github/workflows/plugin.yml` at the top of the repository runs the whole check on every push and pull request, on Python 3.8 and on a current Python. Which files cover which area:
 
 | Area | Test files |
 |---|---|
@@ -267,7 +267,7 @@ The tests are in `tests/` and use `unittest`; run one file from that folder with
 | Export and import | `test_export_zip.py`, `test_surfaces_transfer.py`, `test_audit_transfer.py`, `test_sync_partkeys.py` |
 | The shared record | `test_sync_state.py`, `test_sync_steps.py`, `test_sync_pack.py`, `test_sync_save.py`, `test_sync_load.py`, `test_sync_join.py`, `test_sync_aside.py`, `test_sync_replay.py`, `test_sync_flow.py`, `test_sync_moves.py`, `test_cli_sync.py`, `test_audit_sync.py`, `test_review_syncsave.py`, `test_review_unlink.py`, `test_sync_fake_store.py` |
 | Whole learners, start to finish | `test_e2e_journey.py`, `test_e2e_scenarios.py`, `test_audit_integration.py` |
-| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`) |
+| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`), `test_tools.py` (`tools/check.py` and `tools/release.py`) |
 
 Files that hold no tests of their own: `_paths.py` (where the skill is found), the `*_support.py` files (shared fixtures), and `sync_fake_store.py` with `sync_driver.py` (a stand-in for the page's database, and a tutor that plays the steps `sync next` prints against it).
 

@@ -560,7 +560,7 @@ Results go into `docs/design/SYNC-LIVE.md`.
 
 ## 12. Work breakdown
 
-Each piece owns its files; no two pieces edit the same file. "Done" always includes: the whole suite passes (`python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests`), Python 3.8 syntax, standard library only, nothing written inside the skill folder at run time, plain English everywhere. Paths are under `claude-plugin/`; engine files are under `etta/skills/etta-tutor/scripts/`.
+Each piece owns its files; no two pieces edit the same file. "Done" always includes: the whole suite passes (`python3 -B tools/check.py`, run from `claude-plugin/`), Python 3.8 syntax, standard library only, nothing written inside the skill folder at run time, plain English everywhere. Paths are under `claude-plugin/`; engine files are under `etta/skills/etta-tutor/scripts/`.
 
 Interfaces fixed here so pieces can work at once (each may stub another's until it lands):
 

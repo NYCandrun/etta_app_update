@@ -1,0 +1,32 @@
+# Runs every test of the Claude plugin (claude-plugin/) on every push and pull request.
+# The plugin promises Python 3.8 and the standard library only, so the tests run on 3.8
+# and on a current Python, and nothing is installed. The older desktop app at the top of
+# this repository (src/, src-tauri/) is not built or tested here.
+name: plugin
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.x"]
+    env:
+      # Only the packaging tool's built-in skill check; no validator from outside the project.
+      ETTA_SKILL_VALIDATOR: none
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run the whole suite
+        run: python -B claude-plugin/tools/check.py

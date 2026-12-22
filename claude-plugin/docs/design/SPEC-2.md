@@ -33,7 +33,7 @@ The deliverable is a Claude plugin named `etta` that carries the `etta-tutor` sk
         SKILL.md  references/*.md
         scripts/etta.py  scripts/ettalib/*.py
         data/curriculum/{index.json,<domain>.json}  data/placement.json
-    tests/test_*.py                        python3 -B -m unittest discover -s /home/user/etta_app_update/claude-plugin/tests
+    tests/test_*.py                        run them all from claude-plugin/: python3 -B tools/check.py
     tools/build_curriculum.py  tools/curriculum_src/*.json  tools/additions/*.json  tools/package.py
     docs/design/...                        specs, research, audits
 ```
