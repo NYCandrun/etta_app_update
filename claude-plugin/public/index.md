@@ -59,10 +59,16 @@ The reference guides:
 |---|---|
 | `references/onboarding.md` | No record is found: a new learner, where the record goes, placement, settings |
 | `references/teaching.md` | Before the first lesson or refresher of a sitting |
-| `references/quizzes.md` | Before writing a quiz: kinds, the quiz file, presenting, judging, amending |
-| `references/engine.md` | A learner asks why: mastery, the review schedule, unlocking, the daily plan, XP |
+| `references/lesson-example.md` | Before a first lesson, a first physics lesson, a proof or a derivation: one lesson written out |
+| `references/quizzes.md` | Before writing the first quiz of a sitting: kinds, the quiz file, authoring rules, presenting, collecting answers |
+| `references/judging.md` | Before judging the first quiz of a sitting: verifying and judging, what a result means, reviewing it with the learner |
+| `references/quiz-kinds.md` | Before a test-out, a check, a mixed or milestone sheet, or a quiz on a capstone |
+| `references/amending.md` | A learner disputes a recorded result: amending, relabeling, a test-out taken back |
+| `references/engine.md` | A learner asks why, or how they are doing: mastery, the review schedule, unlocking, the daily plan, XP |
 | `references/storage.md` | Anything about the learner's folder: backup, recovery, export and import |
-| `references/sync.md` | The shared record: one record across devices, kept in the learner's Claude account |
+| `references/sync.md` | The shared record: one record across devices, kept in the learner's Claude account; what every sitting with one needs |
+| `references/sync-moves.md` | Creating a shared record, or moving between a folder and a shared record |
+| `references/sync-problems.md` | A step of the shared record is refused or fails; its other commands |
 | `references/extras.md` | Projects, badges, scheduled reviews, pacing over months |
 | `references/charts.md` | Before drawing a chart |
 
@@ -70,7 +76,7 @@ The engine's modules, by what they look after:
 
 | Modules | What they look after |
 |---|---|
-| `store.py`, `clock.py`, `errors.py`, `constants.py` | The learner's files, time, error messages, the engine's fixed numbers |
+| `store.py`, `shape.py`, `clock.py`, `errors.py`, `constants.py` | The learner's files, the one table of what a record holds, time, error messages, the engine's fixed numbers |
 | `curriculum.py`, `placement.py` | Reading the course, and the placement check |
 | `session.py`, `brief.py`, `lessons.py` | The daily plan, the slice of the record the tutor is given, lessons and notes |
 | `quizflow.py`, `quizlog.py`, `quizschema.py`, `grading.py`, `mathq.py` | The quiz from start to record, the log of what the tutor sent for each recorded quiz, checking a quiz file, grading objective answers, comparing mathematical answers |
@@ -107,9 +113,12 @@ The curriculum, 550 concepts and 43 projects:
 | `etta-plugin.zip` | Cowork: Plugins, Add, Upload plugin |
 | `etta.plugin` | The same file under the `.plugin` name |
 | `etta-tutor.skill` | A claude.ai chat: Customize, Skills, Upload a skill. The tutor on its own |
+| `SHA256SUMS` | The checksum of each of the three files |
 
 These are packaged from the `etta/` folder. If `etta/` is changed here, they no longer match it.
 
+Anyone can check them. In `downloads/`, `sha256sum -c SHA256SUMS` checks the three files against their checksums. And unzipping `etta.plugin` into an empty folder, then running `diff -r` between that folder and `etta/`, prints nothing when the package and the folder match.
+
 ## What is not here
 
-The tests, the packaging tool and the curriculum's source files are kept in a separate development repository. So is the earlier desktop app that Etta grew out of.
+The tests, the build and release tools and the curriculum's source files are kept in a separate development repository, and this repository is written from it at each release. So are the design documents that comments in the code cite, by name (`docs/design/...`) or, in the shared-record modules, by section number of `SYNC.md`. So is the earlier desktop app that Etta grew out of.

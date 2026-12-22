@@ -1,6 +1,6 @@
 # Etta
 
-Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics, one concept at a time, over months of short sittings.
+Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics, one concept at a time, in short sittings over months and years: at half an hour four days a week, one subject is the work of many months and the whole course is the work of years. Etta tells each learner what to expect at the pace they choose.
 
 This repository holds the finished Etta plugin for Claude, the tutor skill inside it, and the packaged files for installing them.
 
@@ -23,7 +23,7 @@ One course, in order, from the number line to the cosmic microwave background.
 | **12** subjects in **143** sections | every subject ends in a capstone |
 | **1,650** learning objectives | three per concept: what the learner must be able to do |
 | **2,221** named mistakes | the slips each concept is known for, so a wrong answer can be diagnosed |
-| **1,209** prerequisite links | what must be held before a concept unlocks |
+| **1,214** prerequisite links | what must be held before a concept unlocks |
 | **43** projects | longer, open-ended work that uses a subject as a whole |
 
 ### The path
@@ -71,6 +71,8 @@ flowchart TD
 ```
 
 Unlocking is decided concept by concept, not subject by subject: a concept opens as soon as the particular concepts it rests on are held. A learner who already knows a subject can test out of it through its capstone.
+
+One exception to the order shown: the five quantum-statistics concepts of thermodynamics, and so its capstone, rest on quantum mechanics, which comes after it. They stay locked while the course moves on into quantum mechanics and open once what they rest on there is held, and a thermodynamics test-out covers the rest of the subject but never those.
 
 ### The twelve subjects
 
@@ -476,7 +478,7 @@ Every one of the 550 concepts is written out the same way. This is "The Chain Ru
 
 | | |
 |---|---|
-| **Rests on** | Product and Quotient Rules; Combined Transformations and Decomposing Functions |
+| **Rests on** | Product and Quotient Rules; Derivatives of Trigonometric Functions; Combined Transformations and Decomposing Functions |
 | **The learner must be able to** | 1. State and apply the chain rule for composite functions<br/>2. Differentiate nested compositions requiring multiple applications of the chain rule<br/>3. Combine the chain rule with product, quotient, and trigonometric differentiation rules |
 | **Mistakes it is known for** | - forgets chain rule inner derivative<br/>- applies chain rule to non composite functions<br/>- stops after one layer in nested compositions<br/>- confuses chain rule with product rule |
 
@@ -526,11 +528,15 @@ Then say what you want ("teach me calculus", "quiz me", "what should I study tod
 
 ## Where things stand
 
-- The engine passes its full test suite, about 3,100 tests, which is kept with the build tools and the curriculum sources in a separate development repository.
-- The teaching was tested with simulated learners over many sittings, and a first round of fixes from that test is included here. Those fixes have not been tested again in full sittings.
-- Keeping one record across devices has been run once against Claude's real artifact store, with a simulated learner.
-- No real learner has used Etta yet, and it has not been tried in Cowork.
-- This is version 1.14.0. The middle number counts the published revisions of this repository, so it goes up by one with every update. If you use Etta in more than one place, update it everywhere: an older version cannot open a record saved by a newer one.
+- This is version {{version}}. The middle number counts the published revisions of this repository, so it goes up by one with every update.
+- The engine passes its full test suite, about {{tests}} tests. They run on Linux (Ubuntu), on Python 3.8 and on a current Python. Running the engine directly on Windows or macOS, which only Claude Code on such a computer does, is not yet tested.
+- The tests, the build and release tools, the curriculum's source files and the design documents are kept in a separate development repository, and this repository is written from it at each release. Comments in the engine's code cite those design documents, by name (`docs/design/...`) or, in the shared-record modules, by section number of `SYNC.md`; they are not here.
+- Version 1.15 is a round of fixes that followed an audit of version 1.14. The fixes pass the tests. They have not yet been used in a real sitting.
+- Version 1.15 starts clean: it does not read a record or an export file made by an earlier version. It says so and leaves the old record exactly as it is, and the learner starts a new record.
+- The teaching is checked by playing whole conversations between a tutor that has the plugin and a simulated learner. On version 1.14, in 36 such conversations, the core held every time: no answer was given away during a quiz, every quiz was sealed, graded and recorded, every record ended in good order, and no wrong mathematics or physics was found. The check also found six faults in what the tutor did, such as running engine commands side by side and picking up British wording from a British learner. Version 1.15 rewrites the instructions behind them; the check has not yet been run again on it.
+- Keeping one record across devices has been run once against Claude's real artifact store, with a simulated learner. The checks its design lists for a real phone have not yet been carried out and written down.
+- The owner has run Etta on a phone and in Cowork. No other learner has used it yet.
+- If you use Etta in more than one place, update it everywhere. An older version may be unable to open a record or an export file saved by a newer one, and where it can open one it knows nothing of what the newer version added. Version 1.15 and the versions before it do not read each other's records or export files at all: each refuses the other's and leaves it as it is.
 
 ## License
 

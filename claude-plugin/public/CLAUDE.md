@@ -4,7 +4,7 @@ This file is read at the start of every Claude session opened in this repository
 
 ## What this repository is
 
-Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics over months, one concept at a time. This repository holds the finished plugin and skill, ready to use, and nothing else: no tests, no build tools, no app code. `README.md` explains the project for people; `index.md` lists every folder and file.
+Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics over months and years, one concept at a time. This repository holds the finished plugin and skill, ready to use, and nothing else: no tests, no build tools, no app code. `README.md` explains the project for people; `index.md` lists every folder and file.
 
 Two parts do the work:
 
@@ -39,16 +39,18 @@ Files you write for the engine (a quiz, answers, a note) go in a scratch folder 
 
 - **"What is this?"** Explain from `README.md`, then offer to start.
 - **Installing Etta in Cowork, Claude Code or a claude.ai chat.** The steps are in `README.md`; the files to upload are in `downloads/`.
-- **Changing the plugin or the skill.** Say first that this repository holds only the finished files. The tests (about 3,100 of them), the packaging tool and the curriculum sources are kept in a separate development repository, so a change made here is untested, and the packaged files in `downloads/` will no longer match the source. Make the change only if they still want it, and do not present it as checked.
+- **Changing the plugin or the skill.** Say first that this repository holds only the finished files. The tests (about {{tests}} of them), the build and release tools, the curriculum's source files and the design documents that comments in the code cite are kept in a separate development repository, and everything here, this page included, is written from there at each release. So a change made here is untested, the packaged files in `downloads/` will no longer match `etta/`, and the next release replaces it. Make the change only if they still want it, and do not present it as checked.
 - **Committing or pushing.** Only when asked.
 
 ## What is known to work, and what is not
 
 Say these plainly if asked; do not promise more.
 
-- The engine passes its full test suite in the development repository.
-- The teaching was tested with simulated learners, and a first round of fixes from that test is included. Those fixes have not been tested again in full sittings.
-- The shared record (one record across devices) has been run once against Claude's real artifact store, with a simulated learner.
-- No real learner has used Etta yet, and it has not been tried in Cowork.
+- The engine passes its full test suite in the development repository. The tests run on Linux (Ubuntu), on Python 3.8 and on a current Python; running the engine directly on Windows or macOS is not yet tested.
+- Version 1.15 is a round of fixes that followed an audit of version 1.14. The fixes pass the tests. They have not yet been used in a real sitting.
+- Version 1.15 does not read a record or an export file made by an earlier version: the engine refuses it, changes nothing in it, and the learner starts a new record.
+- The teaching is checked by playing whole conversations with simulated learners. On version 1.14 the core held in every one (no answer given away during a quiz, every quiz sealed, graded and recorded, every record in good order), and the check found six faults in what the tutor did. Version 1.15 rewrites the instructions behind them; the check has not yet been run again on it.
+- The shared record (one record across devices) has been run once against Claude's real artifact store, with a simulated learner. The checks its design lists for a real phone have not yet been carried out and written down.
+- The owner has run Etta on a phone and in Cowork. No other learner has used it yet.
 - The version is in `etta/.claude-plugin/plugin.json`. Its middle number counts the published revisions of this repository.
 - No license has been chosen for this repository yet.

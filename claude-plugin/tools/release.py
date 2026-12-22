@@ -36,8 +36,8 @@ the public checkout:
      runs none of them: nothing is committed, tagged or pushed by this tool.
 
 The pages the public repository has of its own (its README.md, CLAUDE.md, index.md,
-.gitignore and marketplace file) are kept in public/ in this repository, where the tests
-read them, and are never edited in the public checkout: this tool writes them there. Two
+.gitignore and marketplace file) are kept in public/ in this repository, beside the tests,
+and are never edited in the public checkout: this tool writes them there. Two
 things in them are left for it to fill in: {{version}} becomes the version of the build
 and {{tests}} the number of tests the suite just ran, rounded down to a hundred. The tool
 also prints the version and the counts of this build (concepts, projects, prerequisite
@@ -142,7 +142,7 @@ def development_commit(base_dir):
 
 def check_public(public, dev_top):
     """The public checkout as a real path, after the checks that keep this tool from
-    emptying some other folder called etta."""
+    emptying some other folder called etta, or writing a page through a link."""
     real = os.path.realpath(public)
     top = top_folder(real)
     if top is None or top != real:
@@ -152,8 +152,9 @@ def check_public(public, dev_top):
         raise Refused(["%s is this development repository; give the path of a checkout of the "
                        "public repository" % public])
     problems = []
-    for name in (PLUGIN_FOLDER, DOWNLOADS_FOLDER):
-        if os.path.islink(os.path.join(real, name)):
+    pages = {name for _here, there in PAGES for name in (there, os.path.dirname(there)) if name}
+    for name in [PLUGIN_FOLDER, DOWNLOADS_FOLDER] + sorted(pages):
+        if os.path.islink(os.path.join(real, *name.split("/"))):
             problems.append("%s in the public checkout is a symbolic link" % name)
     plugin = os.path.join(real, PLUGIN_FOLDER)
     if os.path.lexists(plugin) and not os.path.isfile(os.path.join(plugin, *MANIFEST.split("/"))):
@@ -531,8 +532,11 @@ def release(public, say=print):
 
         say("tests: running the whole suite (tools/check.py)")
         code, tests = run_suite()
-        if code != 0 or tests is None:
+        if code != 0:
             raise Refused(["the tests did not all pass; nothing was written to %s" % public])
+        if tests is None:
+            raise Refused(["the test run did not print its line of totals, so the number of tests "
+                           "the pages state is not known; nothing was written to %s" % public])
         if development_commit(BASE_DIR) != (dev_top, commit):
             raise Refused(["the development repository changed while the tests ran"])
 
