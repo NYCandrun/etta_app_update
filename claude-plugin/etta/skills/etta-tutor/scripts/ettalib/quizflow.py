@@ -279,6 +279,9 @@ INSTRUCTIONS = ("Do not reveal anything yet. Re-derive each to_verify item yours
 # What a sheet's report says where another quiz's says "Pass" or "Not a pass yet".
 SHEET_HAS_NO_PASS = {"mixed": "A mixed review has no pass of its own: each topic is judged on its own questions.",
                      "milestone": "A milestone review has no passing score."}
+# On a to_verify item whose multiple-choice answer named no option (grading.names_no_option).
+NO_OPTION_NOTE = ("This answer names no option, so the key marked it wrong as typed. Decide which option the "
+                  "learner meant; if it is the right one, override with basis equivalent_answer.")
 # On a to_judge item whose answer equals the key in value but only writes back the prompt's
 # own expression (grading.restates_prompt).
 RESTATES_NOTE = ("This answer equals the key in value, but it only writes back an expression the prompt shows. "
@@ -1277,11 +1280,17 @@ def _judging_lists(pending, questions, objective):
         elif keyed["verdict"] == "correct":
             auto_correct.append(qid)
         else:
-            to_verify.append(_without_empty({
+            item = {
                 "id": qid, "type": q["type"], "concept_id": q.get("concept_id"), "prompt": q["prompt"],
                 "learner_answer": keyed["learner_answer"], "key": keyed["correct_answer"],
                 "tolerance": q.get("tolerance"),
-                "explanation": q["explanation"], "misconception": keyed["misconception"]}))
+                "explanation": q["explanation"], "misconception": keyed["misconception"]}
+            if q["type"] == "multiple_choice" and grading.names_no_option(q, answer):
+                # Marked wrong as typed: the tutor needs the options to see which one was meant.
+                item["options"] = [{"id": option["id"], "text": option["text"]} for option in q["options"]]
+                item["key_id"] = next((option["id"] for option in q["options"] if option.get("isCorrect")), None)
+                item["note"] = NO_OPTION_NOTE
+            to_verify.append(_without_empty(item))
     return {"quiz_id": pending["quiz_id"], "auto_correct": auto_correct, "blank": blank,
             "to_verify": to_verify, "to_judge": to_judge, "instructions": INSTRUCTIONS}
 

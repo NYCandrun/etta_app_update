@@ -503,6 +503,30 @@ class Submit(QuizCase):
         self.assertTrue(reply["instructions"].startswith("Do not reveal anything yet."))
         self.assertDirtyExists(reply)
 
+    def test_a_choice_that_names_no_option_comes_with_the_options_to_decide_it(self):
+        # C330: "I think b" is marked wrong by the key and listed for the tutor, who once saw
+        # only the typed answer and the right option's text, not which letter was which.
+        answers = answers_for(self.quiz)
+        answers["answers"].update({"q1": "I think b", "q2": "a", "q3": "b?"})
+        reply = self.submit(answers)
+        named_none, named_a, also_none = reply["to_verify"]
+        self.assertEqual(named_none, {
+            "id": "q1", "type": "multiple_choice", "prompt": "A choose 1", "learner_answer": "I think b",
+            "key": "second choice", "explanation": "KEY-EXPLANATION for A choose 1",
+            "options": [{"id": "a", "text": "first choice"}, {"id": "b", "text": "second choice"},
+                        {"id": "c", "text": "third choice"}, {"id": "d", "text": "fourth choice"}],
+            "key_id": "b", "note": quizflow.NO_OPTION_NOTE})
+        self.assertIn("override", quizflow.NO_OPTION_NOTE)
+        self.assertEqual((also_none["id"], also_none["key_id"]), ("q3", "b"))
+        # An answer that named an option is listed as before.
+        self.assertEqual(named_a["id"], "q2")
+        for key in ("options", "key_id", "note"):
+            self.assertNotIn(key, named_a)
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q1"] = {"override": "correct", "basis": "equivalent_answer"}
+        judgments["judgments"]["q3"] = {"override": "correct", "basis": "equivalent_answer"}
+        self.assertEqual(self.record(judgments)["score"]["correct"], 9)
+
     def test_the_prompts_own_expression_written_back_comes_to_the_tutor_with_a_note(self):
         # C324: "3*4+2^3" for "Compute 3*4+2^3" equals the key and shows no work. It is not
         # credited by the checker; the tutor judges it, and may mark it wrong.

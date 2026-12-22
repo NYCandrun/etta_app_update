@@ -116,6 +116,12 @@ def _grade_multiple_choice(question, text):
     )
 
 
+def names_no_option(question, text):
+    """Whether a typed multiple-choice answer names none of the options ("I think b", "b?"):
+    the key marks it incorrect as typed, and the tutor decides which option was meant."""
+    return bool(text) and _chosen_option(question.get("options") or [], text) is None
+
+
 def _chosen_option(options, text):
     """The option the learner meant: its id ("b", "B", "(b)", "b)", "B.", "option b") or,
     failing that, its exact text. Ids win when both could match. An id followed by a text
