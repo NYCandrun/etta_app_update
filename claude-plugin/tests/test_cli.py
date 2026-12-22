@@ -6,19 +6,24 @@ exactly one line of compact JSON on stdout, nothing on stderr, "ok" true with ex
 error object with a code and a fix with exit 2, every path under "dirty" really written and
 every path under "removed" really gone.
 
+`ReplyContract`, at the end, is the one class that runs the engine inside this process: it
+sends every command once and holds each reply to docs/design/REPLIES.md.
 
 The commands run on the shipped curriculum, whose content is revised over time: what a
 test needs to know about it (titles, prerequisites, counts) is read from the curriculum
 here, never written in. Only ids of the older app's original concepts are named.
 """
 
+import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths
 from test_quizflow_support import (
@@ -771,6 +776,12 @@ class Errors(CliCase):
         self.assertEqual(reply["code"], "E_INTERNAL")
         self.assertIn("TypeError", reply["message"])
         self.assertIn(".py:", reply["where"])
+        # C401: the calls that led there are listed, and the folder keeps the whole traceback.
+        self.assertRegex(reply["trace"][0], r"^etta\.py:\d+ in \w+$")
+        self.assertEqual(reply["trace"][-1], reply["where"])
+        self.assertEqual(reply["report"], "exports/etta-error-report.txt")
+        self.assertIn(reply["where"], self.read(reply["report"]))
+        self.assertIn("Command: status", self.read(reply["report"]))
 
     def test_a_folder_from_a_newer_skill_is_refused(self):
         self.placed()
@@ -1841,6 +1852,293 @@ class SkillFolderStaysClean(CliCase):
         after = sorted(os.path.join(folder, name) for folder, _, names in os.walk(skill) for name in names)
         self.assertEqual(after, before, "nothing may be written inside the skill folder")
         self.assertFalse([folder for folder, _, _ in os.walk(skill) if folder.endswith("__pycache__")])
+
+
+# --- the reply contract (C338): docs/design/REPLIES.md, checked on every command ---------------
+
+REPLIES = os.path.join(_paths.DESIGN_DIR, "REPLIES.md")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
+TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def contract_rows(heading):
+    """The rows of the first table under a heading of the contract, each a list of its cells."""
+    with open(REPLIES, encoding="utf-8") as handle:
+        text = handle.read()
+    rows = []
+    for line in text.split("\n" + heading, 1)[1].splitlines()[1:]:
+        if line.startswith("|"):
+            rows.append([cell.strip() for cell in line.strip("|").split("|")])
+        elif rows:
+            break
+    return rows[2:]                                     # without the heading row and the rule under it
+
+
+def names_in(cell):
+    """The names a cell of the contract gives in backquotes."""
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def kind_of(value):
+    """The kind of a reply's value, in the contract's words; None for a value that is not there."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true or false"
+    if isinstance(value, (int, float)):
+        return "number"
+    return {str: "text", list: "list", dict: "object"}[type(value)]
+
+
+def relative(path):
+    return (isinstance(path, str) and path != "" and not path.startswith("/") and "\\" not in path
+            and ".." not in path.split("/") and not re.match(r"[A-Za-z]:", path))
+
+
+FORMS = {
+    "true or false": lambda value: isinstance(value, bool),
+    "number": lambda value: kind_of(value) == "number",
+    "text": lambda value: isinstance(value, str),
+    "percent": lambda value: type(value) is int and 0 <= value <= 100,
+    "date": lambda value: isinstance(value, str) and DATE.match(value) is not None,
+    "time": lambda value: isinstance(value, str) and TIME.match(value) is not None,
+    "relative path": relative,
+    "list of text": lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value),
+    "list of relative paths": lambda value: isinstance(value, list) and all(relative(item) for item in value),
+}
+
+
+def fields_of(value, found=None):
+    """Every (name, value) a reply holds, at the top and inside its other values."""
+    found = [] if found is None else found
+    if isinstance(value, dict):
+        for name, item in value.items():
+            found.append((name, item))
+            fields_of(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            fields_of(item, found)
+    return found
+
+
+def every_command(parser, words=()):
+    """The name of every command the parser takes: "status", "quiz new"."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return [name for word, sub in action.choices.items() for name in every_command(sub, words + (word,))]
+    return [" ".join(words)]
+
+
+class ReplyContract(unittest.TestCase):
+    """C338: the same fact had different names, forms and units from one command's reply to the
+    next, and nothing said which were meant. docs/design/REPLIES.md now states what every reply
+    holds and lists each place a reply breaks it. Here every command is run once, in this
+    process, in one learner's folder, and each reply is held to that document's own tables: a
+    reply that newly breaks a rule fails, and so does an exception listed there that is gone."""
+
+    @classmethod
+    def setUpClass(cls):
+        import etta
+        cls.engine = etta
+        cls.commands = every_command(etta.build_parser())
+        cls.tmp = tempfile.mkdtemp(prefix="etta-contract-")
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
+        previous = os.environ.get("ETTA_NOW")
+        cls.addClassCleanup(lambda: os.environ.pop("ETTA_NOW", None) if previous is None
+                            else os.environ.__setitem__("ETTA_NOW", previous))
+        cls.home = os.path.join(cls.tmp, "Etta")
+        cls.count = 0
+        cls.replies = []            # (the command's name, exit code, the reply)
+        cls.file_problems = []      # a path under "dirty" that is not there, one under "removed" that is
+        cls.journey()
+
+    @classmethod
+    def put(cls, value):
+        cls.count += 1
+        path = os.path.join(cls.tmp, "input-%d.json" % cls.count)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(value if isinstance(value, str) else json.dumps(value))
+        return path
+
+    @classmethod
+    def call(cls, *args, home=None):
+        home = home or cls.home
+        argv = ["--home", home, "--now", at(len(cls.replies))] + [str(arg) for arg in args]
+        code, out = cls.engine.run(argv)
+        name = " ".join(argv[4:6]) if " ".join(argv[4:6]) in cls.commands else argv[4]
+        cls.replies.append((name, code, out))
+        for path in out.get("dirty", []) if code == 0 else []:
+            if not os.path.isfile(os.path.join(home, path)):
+                cls.file_problems.append("%s: %s is under dirty and is not there" % (name, path))
+        for path in out.get("removed", []) if code == 0 else []:
+            if os.path.lexists(os.path.join(home, path)) or path in out.get("dirty", []):
+                cls.file_problems.append("%s: %s is under removed and is still there" % (name, path))
+        return out
+
+    @classmethod
+    def journey(cls):
+        """Every command of the parser at least once, most of them to a reply that worked."""
+        quiz, project = standard_quiz("A"), sorted(CUR.projects())[0]
+        cls.call("init", "--goal-minutes", "30", "--utc-offset", "0", "--profile-file", cls.put({"name": "Ada"}))
+        for args in (("placement", "probes"), ("placement", "skip"), ("open",), ("status",), ("session",),
+                     ("session", "--tomorrow"), ("brief", FIRST, "--for", "lesson"), ("concept", FIRST),
+                     ("outline", CUR.domain(FIRST)), ("search", "linear"), ("lesson", "start", FIRST)):
+            cls.call(*args)
+        cls.call("lesson", "done", FIRST, "--rungs", "1", "--worked", "analogy", "--notes-file",
+                 cls.put("# Notes\n\nA page."))
+        cls.call("lesson", "notes", FIRST, "--notes-file", cls.put("# Notes\n\nA better page."))
+        cls.call("note", "--file", cls.put({"text": "Likes vectors."}))
+        for args in (("next", AFTER_FIRST[0]), ("next",), ("next", "--clear")):
+            cls.call(*args)
+        # C325: the warning this quiz draws is accepted.
+        cls.call("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file", cls.put(quiz))
+        cls.call("quiz", "status")
+        cls.call("quiz", "save", "--file", cls.put({"answers": {"q1": "b"}}))
+        cls.call("quiz", "submit", "--file", cls.put(answers_for(quiz, ["q2", "q10"])))
+        quiz_id = cls.call("quiz", "record", "--file", cls.put(judgments_for(quiz, ["q10"])))["quiz_id"]
+        cls.call("quiz", "review", quiz_id)
+        cls.call("quiz", "amend", quiz_id, "--file", cls.put({"q10": {"verdict": "correct", "basis": "key_error"}}))
+        cls.call("mistakes")
+        cls.call("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file",
+                 cls.put(with_set(standard_quiz("B"), 2)))
+        cls.call("quiz", "discard")
+        # Three reviews due today and the first project's concepts held, as no day of commands
+        # would leave them: a sheet can then be planned and a project reviewed.
+        state = store.load(cls.home)
+        for cid in list(CUR.projects()[project]["req"]) + AFTER_FIRST[:3]:
+            store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=1.0, streak=1,
+                                           window=[1] * 8 + [3, 3], interval=6, due=NOW[:10],
+                                           last_attempt="2026-12-15", last_correct="2026-12-15", awards="qm",
+                                           recent=[{"date": "2026-12-15", "kind": "standard", "percent": 100}]))
+        store.commit(cls.home, state, "test_setup", {})
+        for args in (("status",), ("session", "--minutes", "30"), ("quiz", "plan", "--kind", "mixed"),
+                     ("quiz", "discard")):
+            cls.call(*args)
+        cls.call("chart", "--file", cls.put({"title": "A parabola", "domain": [-3, 3],
+                                             "funcs": [{"expr": "x^2", "label": "y = x^2"}]}))
+        for args in (("dashboard",), ("progress",), ("badges",), ("forecast",), ("set", "daily_goal_minutes", "45"),
+                     ("set", "name", "--file", cls.put({"text": "Ada L"})), ("project", "list"),
+                     ("project", "list", "--all"), ("project", "brief", project)):
+            cls.call(*args)
+        cls.call("project", "record", project, "--file",
+                 cls.put({"score": 80, "summary": "Good.", "strengths": ["Clear steps"]}))
+        for args in (("rebuild",), ("rebuild", "--apply")):
+            cls.call(*args)
+        exported = os.path.join(cls.home, cls.call("export")["path"])
+        other = os.path.join(cls.tmp, "Other")
+        os.makedirs(other)
+        cls.call("import", exported)
+        cls.call("import", exported, "--apply", home=other)
+        for args in (("doctor",), ("selfcheck",), ("curriculum", "validate"), ("sync", "status"), ("sync", "page"),
+                     ("sync", "next"), ("sync", "link"), ("sync", "unlink"), ("sync", "sitting-file"),
+                     ("sync", "adopt"), ("sync", "verify"),
+                     ("status", "--no-such-flag"), ("brief", "no such concept", "--for", "lesson")):
+            cls.call(*args)
+        # A bug, before any save and after one: the two other shapes a reply that did not work has.
+        with mock.patch.object(cls.engine, "status_payload", side_effect=RuntimeError("no status")):
+            cls.call("status")
+        with mock.patch.object(cls.engine, "finish", side_effect=RuntimeError("no reply")):
+            cls.call("note", "--file", cls.put({"text": "Prefers examples first."}))
+
+    def worked(self):
+        return [(name, out) for name, code, out in self.replies if code == 0]
+
+    def failed(self):
+        return [(name, code, out) for name, code, out in self.replies if code != 0]
+
+    def test_every_command_is_run_and_most_of_them_work(self):
+        run = set(name for name, _, _ in self.replies)
+        self.assertEqual(sorted(set(self.commands) - run), [])
+        refused_only = run - set(name for name, _ in self.worked())
+        # These need a linked folder, and are refused in one kept on its own.
+        self.assertEqual(sorted(refused_only), ["sync adopt", "sync link", "sync next", "sync sitting-file",
+                                                "sync verify"])
+
+    def test_every_reply_is_one_object_that_can_be_printed_with_ok_first(self):
+        for name, code, out in self.replies:
+            with self.subTest(command=name):
+                self.assertEqual(json.loads(self.engine.as_text(out)), out)
+                self.assertNotIn("\n", self.engine.as_text(out))
+                self.assertEqual(next(iter(out)), "ok")
+                self.assertIs(out["ok"], code == 0)
+                self.assertIn(code, (0, 1, 2))
+
+    def test_a_reply_that_did_not_work_holds_the_keys_of_the_contract_in_its_order(self):
+        refusal = [names_in(row[0]) for row in contract_rows("## 2. A reply that did not work")]
+        bug = [names_in(row[0]) for row in contract_rows("An unexpected error has the code")]
+        refusal, bug = sum(refusal, []), sum(bug, [])
+        self.assertEqual(refusal, ["ok", "code", "message", "fix", "say", "saved", "saved_seq"])
+        self.assertEqual(bug, ["where", "raised_in", "trace", "report"])
+        order = refusal[:3] + bug + refusal[3:]
+        seen = set()
+        for name, code, out in self.failed():
+            with self.subTest(command=name, code=out.get("code")):
+                self.assertEqual(list(out), [key for key in order if key in out])
+                self.assertRegex(out["code"], r"^E_[A-Z_]+$")
+                self.assertEqual(code, 1 if out["code"] == "E_INTERNAL" else 2)
+                for key in ("message", "fix"):
+                    self.assertTrue(isinstance(out[key], str) and out[key].strip(), key)
+                self.assertEqual([key for key in bug if key in out and code != 1], [])
+                if code == 1:
+                    self.assertRegex(out["where"], r"^\w+\.py:\d+ in \w+$")
+                    self.assertTrue(FORMS["list of text"](out["trace"]) and out["trace"])
+                    self.assertEqual(out["report"], "exports/etta-error-report.txt")
+                if "saved" in out:
+                    self.assertIs(out["saved"], True)
+                    self.assertIs(type(out["saved_seq"]), int)
+                seen.update(out)
+        self.assertEqual(sorted(set(order) - seen - {"say"}), [], "a key of the contract no reply here shows")
+        for name, out in self.worked():
+            self.assertEqual([key for key in ("code", "fix", "where", "trace") if key in out], [], name)
+
+    def test_the_fields_that_mean_one_thing_hold_that_form_wherever_they_appear(self):
+        rows = contract_rows("## 3. Fields that mean one thing everywhere")
+        many_kinds = set(names_in(row[0])[0] for row in contract_rows("## 4. One name, one kind of value"))
+        self.assertGreater(len(rows), 15)
+        for row in rows:
+            (field,), form = names_in(row[0]), row[1]
+            with self.subTest(field=field):
+                self.assertNotIn(field, many_kinds)
+                values = [value for name, code, out in self.replies for key, value in fields_of(out)
+                          if key == field and value is not None]
+                self.assertTrue(values, "no reply here holds it")
+                wrong = [value for value in values if not FORMS[form](value)]
+                self.assertEqual(wrong[:3], [], "not %s" % form)
+
+    def test_what_is_under_dirty_is_there_and_what_is_under_removed_is_gone(self):
+        self.assertEqual(self.file_problems, [])
+        self.assertGreater(len([1 for _, out in self.worked() if out.get("removed")]), 1)
+
+    def test_a_name_holds_one_kind_of_value_except_where_the_contract_lists_it(self):
+        kinds = {}
+        for name, code, out in self.replies:
+            for field, value in fields_of(out):
+                if value is not None:
+                    kinds.setdefault(field, set()).add(kind_of(value))
+        found = {field: sorted(seen) for field, seen in kinds.items() if len(seen) > 1}
+        listed = {names_in(row[0])[0]: sorted(kind.strip() for kind in row[1].split(","))
+                  for row in contract_rows("## 4. One name, one kind of value")}
+        self.assertGreater(len(kinds), 250)
+        self.assertEqual(found, listed)
+
+    def test_the_names_the_contract_gives_for_one_fact_are_still_the_replies_names(self):
+        seen = set(field for name, code, out in self.replies for field, _ in fields_of(out))
+        rows = contract_rows("## 5. One fact under several names or in several units")
+        self.assertGreater(len(rows), 5)
+        for row in rows:
+            with self.subTest(fact=row[0]):
+                self.assertGreater(len(names_in(row[1])), 1)
+                self.assertEqual(sorted(set(names_in(row[1])) - seen), [], "no longer a name in any reply")
+
+    def test_removed_comes_only_with_dirty_and_the_contract_lists_who_leaves_it_out(self):
+        with open(REPLIES, encoding="utf-8") as handle:
+            after = handle.read().split("These commands write and never give `removed`", 1)[1]
+        listed = names_in([line for line in after.splitlines() if line.startswith("`")][0])
+        with_removed = set(name for name, out in self.worked() if "removed" in out)
+        self.assertEqual([name for name, out in self.worked() if "removed" in out and "dirty" not in out], [])
+        without = set(name for name, out in self.worked() if "dirty" in out) - with_removed
+        self.assertEqual(sorted(without), listed)
+        self.assertGreater(len(with_removed), 5)
 
 
 if __name__ == "__main__":

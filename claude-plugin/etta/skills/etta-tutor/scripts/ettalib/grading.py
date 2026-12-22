@@ -319,7 +319,7 @@ def lowering_marks(question, verdict, judgment):
     out = {}
     reason = judgment.get("set_aside")
     if reason is not None:
-        if reason not in SET_ASIDE:
+        if not isinstance(reason, str) or reason not in SET_ASIDE:
             raise EttaError("E_BAD_JUDGMENT",
                             '%s: "set_aside" takes only %s, not %r.' % (qid, " or ".join(
                                 '"%s"' % key for key in SET_ASIDE), reason),

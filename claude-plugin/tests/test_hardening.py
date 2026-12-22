@@ -9,6 +9,7 @@
   - every number references/engine.md states is a value in constants.py
   - the engine's modules do not import one another in a circle, use another module's
     private names only where listed, and leave writing files to store.py
+  - every error the tutor can act on gives a fix line, and a fix line is whole sentences
 """
 
 import argparse
@@ -90,6 +91,65 @@ def engine_files():
 def parse(path):
     with open(path, encoding="utf-8") as handle:
         return ast.parse(handle.read(), path, feature_version=(3, 8))
+
+
+def code_names():
+    """The engine's named error codes: {"DAMAGED": "E_SYNC_DAMAGED", ...}, from every
+    assignment of an E_ text to a name at the top of an engine module."""
+    names = {}
+    for path in engine_files():
+        for node in parse(path).body:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                    and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                    and re.match(r"E_[A-Z_]+$", node.value.value)):
+                names.setdefault(node.targets[0].id, set()).add(node.value.value)
+    return names
+
+
+def codes_in(node, names):
+    """The error codes an expression can stand for, as far as the source says: a text, a named
+    code (DAMAGED, syncpack.DAMAGED), either side of an `A if ... else B`, each member of a
+    tuple. Empty for anything else (a variable, an error's own .code handed on)."""
+    if isinstance(node, ast.Constant):
+        return {node.value} if isinstance(node.value, str) else set()
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return set(names.get(node.id if isinstance(node, ast.Name) else node.attr, ()))
+    if isinstance(node, ast.IfExp):
+        return codes_in(node.body, names) | codes_in(node.orelse, names)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return set().union(*[codes_in(item, names) for item in node.elts]) if node.elts else set()
+    return set()
+
+
+def error_sites():
+    """Every place the engine builds an EttaError, as (where, the codes it can carry, the
+    expression that gives its fix or None). `where` is "quizflow.py:652"."""
+    names = code_names()
+    sites = []
+    for path in engine_files():
+        for node in ast.walk(parse(path)):
+            called = getattr(node, "func", None)
+            if not isinstance(node, ast.Call) or getattr(called, "id", getattr(called, "attr", None)) != "EttaError":
+                continue
+            fix = node.args[2] if len(node.args) > 2 else None
+            for keyword in node.keywords:
+                if keyword.arg == "fix":
+                    fix = keyword.value
+            sites.append(("%s:%d" % (os.path.basename(path), node.lineno),
+                          codes_in(node.args[0], names) if node.args else set(), fix))
+    return sites
+
+
+def last_words(node):
+    """The text an expression ends with when the source writes it out: a text, a text % values,
+    or the right-hand end of texts joined with +. None when it is built somewhere else."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        return last_words(node.left)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return last_words(node.right)
+    return None
 
 
 def imported_names(tree):
@@ -396,6 +456,35 @@ class ArchitectureRules(unittest.TestCase):
                           if calls and name not in MODULES_THAT_MAY_CHANGE_FILES}, {},
                          "this module creates, moves or removes files itself; go through store")
         self.assertLessEqual(MODULES_THAT_MAY_CHANGE_FILES, set(self.modules))
+
+
+class ErrorLines(unittest.TestCase):
+    """C372: a fix line is what the tutor acts on, so every error gives one and each is whole
+    sentences (docs/design/REPLIES.md, section 6)."""
+
+    def test_there_are_errors_to_check(self):
+        sites = error_sites()
+        self.assertGreater(len(sites), 200)
+        self.assertGreater(len([fix for _, _, fix in sites if last_words(fix) is not None]), 150)
+
+    def test_every_error_gives_a_fix(self):
+        self.assertEqual([where for where, _, fix in error_sites() if fix is None], [])
+
+    def test_every_fix_written_out_in_the_source_ends_its_sentence(self):
+        # Two did not: a bare command line (E_NO_CONCEPT) and the advice of E_BAD_QUIZ.
+        open_ended = []
+        for where, _, fix in error_sites():
+            words = last_words(fix)
+            if words is not None and not re.search(r"[.?!][\"')`]?$", words.rstrip()):
+                open_ended.append("%s: ...%s" % (where, words[-50:]))
+        self.assertEqual(open_ended, [])
+
+    def test_the_engine_calls_itself_by_one_name_when_a_record_is_newer(self):
+        # "a newer version of the skill" in the folder and the export, "a newer version of
+        # Etta" in the shared record: one refusal, worded two ways.
+        two_ways = [os.path.basename(path) for path in engine_files()
+                    if re.search(r"newer\s+version\s+of\s+the\s+skill", open(path, encoding="utf-8").read())]
+        self.assertEqual(two_ways, [])
 
 
 class TestsFindTheSkillOneWay(unittest.TestCase):

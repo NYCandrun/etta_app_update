@@ -697,6 +697,12 @@ class ToleranceTests(unittest.TestCase):
         self.assertTrue(mathq.usable_tolerance(0.01))
         self.assertTrue(mathq.usable_tolerance(1))
 
+    def test_a_whole_number_too_large_for_a_float_is_no_tolerance(self):
+        # C405: this stopped as an internal error (OverflowError) when a quiz file was read.
+        for bad in (10 ** 400, -10 ** 400):
+            self.assertFalse(mathq.usable_tolerance(bad))
+            self.assertEqual(mathq.compare("9.8", ["9.81"], bad), "incorrect")
+
     def test_text_answers_are_unaffected(self):
         self.assertEqual(mathq.compare("2pi", ["2*pi"], 0.05), "uncertain")
         self.assertEqual(mathq.compare("North", ["North"], 0.05), "correct")

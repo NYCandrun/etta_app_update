@@ -648,7 +648,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
     """Raise unless this learner may sit this kind of quiz on the concept. Returns its title."""
     if not concept:
         raise EttaError("E_NO_CONCEPT", "A %s quiz needs a concept." % kind,
-                        "quiz new CONCEPT --kind %s --file QUIZ.json" % kind)
+                        "Name the concept: quiz new CONCEPT --kind %s --file QUIZ.json." % kind)
     title = cur.meta(concept)["title"]
     row = store.row(state, concept)
     attempts = row["attempts"]
