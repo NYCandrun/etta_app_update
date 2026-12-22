@@ -7,6 +7,8 @@
   - learner text never travels on the command line: every argument that takes free text
     is on a short reviewed list, and whatever the learner typed goes in a file
   - every number references/engine.md states is a value in constants.py
+  - the engine's modules do not import one another in a circle, use another module's
+    private names only where listed, and leave writing files to store.py
 """
 
 import argparse
@@ -238,6 +240,160 @@ class SourceRules(unittest.TestCase):
                             and target.value.id in ("C", "constants"):
                         self.fail("%s line %d changes constants.%s" % (os.path.basename(path), node.lineno,
                                                                        target.attr))
+
+
+# The uses of another engine module's private name (a leading underscore), as
+# (the module that uses it, the module it belongs to, the name). This list may only get
+# shorter: a new use is refused, and a use that goes away must be taken off the list.
+PRIVATE_NAMES_USED_ACROSS_MODULES = {
+    ("synccmds", "syncsave", "_advice"),
+    ("synccmds", "syncsave", "_write_documents"),
+    ("synccmds", "syncsave", "_send"),
+}
+# Calls that create, move or remove a file or a folder. Outside store.py they may appear
+# only in the modules below: the sync modules, for their own files inside .etta-sync/ and
+# exports/, and etta.py, for the scratch quiz file outside the home (docs/ARCHITECTURE.md,
+# section 5). The calls are not counted, so an edit inside one of these modules passes.
+FILE_CHANGING_CALLS = {
+    "os": {"makedirs", "mkdir", "remove", "unlink", "rmdir", "removedirs", "rename", "renames",
+           "replace", "link", "symlink", "truncate"},
+    "shutil": {"rmtree", "move", "copy", "copy2", "copyfile", "copytree"},
+}
+MODULES_THAT_MAY_CHANGE_FILES = {"store", "etta", "replayaside", "sync", "synccmds", "syncload",
+                                 "syncstate", "syncsteps"}
+
+
+def engine_modules():
+    """{module name: parsed source} for etta.py and every module of ettalib."""
+    return {os.path.basename(path)[:-3]: parse(path) for path in engine_files()}
+
+
+def engine_imports(tree, modules):
+    """What one engine module imports from the others, wherever the import stands (inside a
+    function too): ({local name: engine module}, [(engine module, name taken from it)])."""
+    bound, taken = {}, []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if parts[0] == "ettalib" and len(parts) == 2 and parts[1] in modules:
+                    bound[alias.asname or alias.name] = parts[1]
+        elif isinstance(node, ast.ImportFrom):
+            source = (node.module or "").split(".")
+            if source in (["ettalib"], [""]) and (node.level or source == ["ettalib"]):
+                for alias in node.names:              # from ettalib import store; from . import store
+                    if alias.name in modules:
+                        bound[alias.asname or alias.name] = alias.name
+            elif source[-1] in modules and (node.level or source[0] == "ettalib"):
+                taken += [(source[-1], alias.name) for alias in node.names]   # from .store import x
+    return bound, taken
+
+
+class ArchitectureRules(unittest.TestCase):
+    """C304: rules of docs/ARCHITECTURE.md section 5 that were once kept by review alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.modules = engine_modules()
+        cls.imports = {name: engine_imports(tree, cls.modules) for name, tree in cls.modules.items()}
+
+    def test_there_are_modules_and_imports_to_check(self):
+        for expected in ("etta", "store", "quizflow", "synccmds", "constants"):
+            self.assertIn(expected, self.modules)
+        self.assertEqual(self.imports["etta"][0].get("store"), "store")
+        self.assertIn("errors", set(self.imports["store"][0].values())
+                      | {module for module, _ in self.imports["store"][1]})
+
+    def test_no_engine_module_imports_in_a_circle(self):
+        graph = {name: sorted((set(bound.values()) | {module for module, _ in taken}) - {name})
+                 for name, (bound, taken) in self.imports.items()}
+        done, circles = set(), []
+
+        def visit(name, path):
+            if name in path:
+                circles.append(" -> ".join(path[path.index(name):] + [name]))
+                return
+            if name in done:
+                return
+            for other in graph[name]:
+                visit(other, path + [name])
+            done.add(name)
+
+        for name in sorted(graph):
+            visit(name, [])
+        self.assertEqual(circles, [], "engine modules import one another in a circle")
+
+    def test_another_modules_private_names_are_used_only_where_listed(self):
+        used = set()
+        for name, tree in self.modules.items():
+            bound, taken = self.imports[name]
+            used |= {(name, module, taken_name) for module, taken_name in taken
+                     if taken_name.startswith("_") and module != name}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+                        and bound.get(node.value.id, name) != name \
+                        and node.attr.startswith("_") and not node.attr.startswith("__"):
+                    used.add((name, bound[node.value.id], node.attr))
+        self.assertEqual(sorted(used - PRIVATE_NAMES_USED_ACROSS_MODULES), [],
+                         "a module uses another module's private name; make the name public or "
+                         "move the code, do not add to the list")
+        self.assertEqual(sorted(PRIVATE_NAMES_USED_ACROSS_MODULES - used), [],
+                         "no longer used: take it off PRIVATE_NAMES_USED_ACROSS_MODULES")
+
+    def file_calls(self, tree):
+        """(opens for writing, file-changing calls) in one module, as lists of 'line N: call'."""
+        aliases, direct = {}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in ("os", "shutil", "io"):
+                        aliases[alias.asname or alias.name] = alias.name
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in ("os", "shutil", "io"):
+                for alias in node.names:
+                    direct[alias.asname or alias.name] = (node.module, alias.name)
+        opens, changes = [], []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            called = None
+            if isinstance(node.func, ast.Name):
+                called = direct.get(node.func.id, ("builtins", node.func.id))
+            elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) \
+                    and node.func.value.id in aliases:
+                called = (aliases[node.func.value.id], node.func.attr)
+            if called is None:
+                continue
+            where = "line %d: %s.%s" % (node.lineno, called[0], called[1])
+            if called == ("os", "open"):
+                opens.append(where)
+            elif called in (("builtins", "open"), ("io", "open")):
+                mode = node.args[1] if len(node.args) > 1 else None
+                for keyword in node.keywords:
+                    if keyword.arg == "mode":
+                        mode = keyword.value
+                    if keyword.arg is None:
+                        mode = keyword.value            # open(path, **options): not a literal
+                text = "r" if mode is None else (
+                    mode.value if isinstance(mode, ast.Constant) and isinstance(mode.value, str) else None)
+                if text is None or set(text) & set("wax+"):     # a mode that is not a literal counts
+                    opens.append(where)
+            elif called[1] in FILE_CHANGING_CALLS.get(called[0], ()):
+                changes.append(where)
+        return opens, changes
+
+    def test_only_store_opens_a_file_for_writing(self):
+        found = {name: self.file_calls(tree)[0] for name, tree in self.modules.items()}
+        self.assertTrue(found["store"], "store.py opens files for writing; the check sees none")
+        self.assertEqual({name: calls for name, calls in found.items() if calls and name != "store"}, {},
+                         "only store.py may open a file for writing; write through store")
+
+    def test_files_are_created_moved_and_removed_only_by_the_listed_modules(self):
+        found = {name: self.file_calls(tree)[1] for name, tree in self.modules.items()}
+        self.assertTrue(found["store"] and found["syncstate"], "the check sees no file-changing call")
+        self.assertEqual({name: calls for name, calls in found.items()
+                          if calls and name not in MODULES_THAT_MAY_CHANGE_FILES}, {},
+                         "this module creates, moves or removes files itself; go through store")
+        self.assertLessEqual(MODULES_THAT_MAY_CHANGE_FILES, set(self.modules))
 
 
 class TestsFindTheSkillOneWay(unittest.TestCase):
