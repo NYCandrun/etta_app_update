@@ -1544,6 +1544,82 @@ class OpenQuizOnBothTest(ReplayCase):
         self.assertEqual(store.read_pending(mine.home)["answers"], answers_for(quiz)["answers"])
         self.assertEqual([event["type"] for event in self.replayed()], ["quiz_submit"])
 
+    # The rule when both devices acted on one open quiz after the common point (docs/design/
+    # SYNC.md, section 7.1): what this sitting did is put on top of what the record holds,
+    # whichever of the two is later, and the reply says what it replaced. The four tests below
+    # pin that rule as a decision; C007 changed none of it, only made the reply say it.
+
+    def test_an_answer_both_devices_saved_is_this_sittings_and_the_reply_says_what_it_replaced(self):
+        point = self.share(review_quiz("MP"), saved={"q1": "a"})
+        self.save(self.mine, at(45), {"q1": "c", "q2": "d"})
+        self.save(self.other, at(50), {"q1": "b"})         # the later of the two answers to q1
+        reply = self.replay(self.set_aside(point=point))
+        self.assertEqual(store.read_pending(self.mine.home)["saved_answers"], {"q1": "c", "q2": "d"},
+                         "this sitting's answer stands, though the other device's is later")
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz in progress"])
+        self.assertEqual(reply["carried"][0]["text"],
+                         "The review of Variables and Expressions you were in the middle of is open again, waiting "
+                         "for your answers. Your record had a different answer saved to q1; the one this device "
+                         "had saved replaced it.")
+        self.assertIn("the answer this device had saved to q1 replaced the one your record had", reply["say"])
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_answers_both_devices_put_in_are_this_sittings_and_the_reply_says_what_they_replaced(self):
+        quiz = review_quiz("MP")
+        point = self.share(quiz, saved={"q1": "a"})
+        mine, other = self.mine, self.other
+        mine.command(at(45), lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz), at(45)))
+        other.command(at(50), lambda state: quizflow.submit(other.home, state, CUR, answers_for(quiz, ("q1",)),
+                                                            at(50)))
+        reply = self.replay(self.set_aside(point=point))
+        self.assertEqual(store.read_pending(mine.home)["answers"], answers_for(quiz)["answers"],
+                         "this sitting's answers stand, though the other device's were put in later")
+        self.assertEqual(reply["carried"][0]["text"],
+                         "The review of Variables and Expressions you were in the middle of is open again, with "
+                         "your answers in, ready to be graded. Your record had other answers put in for it; the "
+                         "ones from this device replaced them.")
+        self.assertIn("which replaced the other answers your record had for it", reply["say"])
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_a_quiz_recorded_here_over_answers_put_in_on_the_other_device_says_whose_were_marked(self):
+        quiz = review_quiz("MP")
+        point = self.share(quiz, saved={"q1": "a"})
+        mine, other = self.mine, self.other
+        mine.command(at(45), lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz), at(45)))
+        mine.command(at(46), lambda state: quizflow.record(mine.home, state, CUR, judgments_for(quiz), None, at(46)))
+        other.command(at(50), lambda state: quizflow.submit(other.home, state, CUR, answers_for(quiz, ("q1",)),
+                                                            at(50)))
+        reply = self.replay(self.set_aside(point=point))
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertEqual(reply["carried"][0]["text"],
+                         "The review of Variables and Expressions from December 21 was added (5 of 5). Your record "
+                         "had other answers put in for it; it was marked with the ones from this device.")
+        self.assertIn("marked with this device's answers", reply["say"])
+        self.assertIsNone(store.read_pending(mine.home))
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_a_sitting_brought_back_again_puts_its_saved_answer_back_and_says_so(self):
+        mine = self.mine
+        mine.quiz(at(40), "alg_003", review_quiz("MP"), kind="review", record=False, answer=False)
+        self.save(mine, at(41), {"q1": "a"})
+        self.other.note(at(50), "Studied a little on the other device")
+        aside = self.set_aside()
+        first = self.replay(aside, now=at(100))
+        self.assertNotIn("replaced", first["say"])
+        self.assertEqual(store.read_pending(mine.home)["saved_answers"], {"q1": "a"})
+        # The learner changes that answer on the record, and the same sitting is brought in again.
+        self.save(mine, at(160), {"q1": "b"})
+        os.remove(os.path.join(aside, replay.REPLAY_FILE))
+        second = self.replay(aside, now=at(200))
+        self.assertEqual(store.read_pending(mine.home)["saved_answers"], {"q1": "a"},
+                         "the sitting's answer is put back over the later one")
+        self.assertIn("Your record had a different answer saved to q1; the one this device had saved replaced it.",
+                      second["carried"][0]["text"])
+        self.assertHealthy()
+
     def test_events_the_newer_record_holds_too_do_not_make_the_quiz_this_sittings_own(self):
         # The common point falls before the quiz (the safe side), so the quiz's start and first
         # save are set aside although the newer record holds those very lines.

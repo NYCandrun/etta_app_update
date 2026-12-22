@@ -42,6 +42,15 @@ holds the very same questions in the same order (_is_this_quiz): a quiz id is ma
 second and a topic, so two devices can give two quizzes one id. The questions' fingerprint
 ("hash") decides nothing here.
 
+Both devices acted on one open quiz. When the quiz was open on both at the common point and
+each device then saved answers to it or put its answers in, what the set-aside sitting did
+is put on top of what the record holds, whichever of the two is later: its saved answer to a
+question replaces the record's, and its submitted answers replace the answers put in there.
+The same holds when a sitting is brought back a second time after the learner changed a
+saved answer on the record. The reply says what was replaced (_note_replaced). When the
+other device recorded the quiz, this sitting's attempt is a second one, and the engine
+refuses it as a repeat: it is named, and a correction of it is not put on the other attempt.
+
 What each event becomes (the table of section 7.1):
 
   quiz_record, testout_failed   quiz new, submit and record (quiz plan first for a mixed or
@@ -1201,6 +1210,7 @@ class _Replay(object):
             saved = self._saved_to_put(step, source, mine)
             if saved:
                 # Answers the learner saved partway through wait in the reopened quiz as well.
+                self._note_replaced(step, mine, saved=saved)
                 self._note_files(quizflow.save(self.home, state, {"answers": saved}, stamp))
                 mine = store.read_pending(self.home)
         except (EttaError, _NotCarried) as exc:
@@ -1233,6 +1243,26 @@ class _Replay(object):
         mine = store.read_pending(self.home)
         return isinstance(mine, dict) and bool(self._saved_to_put(step, source, mine))
 
+    def _note_replaced(self, step, mine, saved=None):
+        """Keep, for what is said of the quiz, that this step is about to put the sitting's
+        answers over other answers the record's quiz `mine` holds: with `saved`, the
+        questions whose answer saved here differs from the sitting's; without, the answers
+        that were submitted here. The sitting's answers win either way (the rule of section
+        7.1), and the learner is told what they replaced. Kept in the progress before the
+        command runs, so that a call cut short just after it says the same."""
+        info = self.progress["quizzes"][step["quiz"]]
+        if saved is None:
+            if mine.get("answers") is None:
+                return
+            info["replaced"] = True
+        else:
+            held = mine.get("saved_answers") if isinstance(mine.get("saved_answers"), dict) else {}
+            over = sorted(qid for qid, answer in saved.items() if qid in held and held[qid] != answer)
+            if not over:
+                return
+            info["replaced_saved"] = sorted(set(info.get("replaced_saved") or []) | set(over))
+        self.save()
+
     def _do_quiz_submit(self, step, state, stamp):
         """Open the quiz again when it is not open, and put in the answers the learner submitted."""
         if self._quiz_state(step) is None:
@@ -1243,6 +1273,7 @@ class _Replay(object):
                 self._judgments(step["quiz"], source)
             mine = self._quiz_open(step, state, stamp, source)
             if source["answers"] is not None and mine.get("answers") != source["answers"]:
+                self._note_replaced(step, mine)
                 self._note_files(quizflow.submit(self.home, state, self.cur, {"answers": source["answers"]}, stamp))
                 mine = store.read_pending(self.home)
         except (EttaError, _NotCarried) as exc:
@@ -1261,6 +1292,7 @@ class _Replay(object):
             judgments = self._judgments(step["quiz"], source)
             mine = self._quiz_open(step, state, stamp, source)
             if mine.get("answers") != source["answers"]:
+                self._note_replaced(step, mine)
                 self._note_files(quizflow.submit(self.home, state, self.cur, {"answers": source["answers"]}, stamp))
             out = quizflow.record(self.home, state, self.cur, judgments, source.get("felt"), stamp)
         except (EttaError, _NotCarried) as exc:
@@ -1649,7 +1681,12 @@ class _Replay(object):
         theirs = mine.get("answers") if isinstance(mine, dict) and mine.get("quiz_id") == now_id else None
         if source.get("answers") is not None:
             text = "The %s you were in the middle of is open again, with your answers in, ready to be graded." % words
-            part = "the %s you were in the middle of (open again, with your answers in)" % words
+            part = "the %s you were in the middle of (open again, with your answers in" % words
+            if info.get("replaced"):
+                # Both devices put answers in: this sitting's stand (section 7.1), and that is said.
+                text += " Your record had other answers put in for it; the ones from this device replaced them."
+                part += ", which replaced the other answers your record had for it"
+            part += ")"
         elif isinstance(theirs, dict):
             text = ("The %s you were in the middle of is open, with the answers from your other device in, ready "
                     "to be graded." % words)
@@ -1667,7 +1704,17 @@ class _Replay(object):
             part += ")"
         else:
             text = "The %s you were in the middle of is open again, waiting for your answers." % words
-            part = "the %s you were in the middle of (open again, waiting for your answers)" % words
+            part = "the %s you were in the middle of (open again, waiting for your answers" % words
+            over = info.get("replaced_saved")
+            if over:
+                # Both saved an answer to one question: this sitting's stands, and that is said.
+                one = len(over) == 1
+                text += (" Your record had %s saved to %s; the %s this device had saved replaced %s."
+                         % ("a different answer" if one else "different answers", _join(over),
+                            "one" if one else "ones", "it" if one else "them"))
+                part += ("; the %s this device had saved to %s replaced the %s your record had"
+                         % ("answer" if one else "answers", _join(over), "one" if one else "ones"))
+            part += ")"
         return self._item("quiz in progress", step, text, part=part, quiz_id=step["quiz"], now=now_id)
 
     def _quiz_item(self, step, now_id, score):
@@ -1676,8 +1723,13 @@ class _Replay(object):
         mark = ""
         if isinstance(score.get("correct"), int) and isinstance(score.get("total"), int):
             mark = " (%d of %d)" % (score["correct"], score["total"])
-        return self._item("quiz", step, "The %s from %s was added%s." % (words, self._date_of(step), mark),
-                          part="the %s%s" % (words, mark), quiz_id=step["quiz"], now=now_id)
+        text = "The %s from %s was added%s." % (words, self._date_of(step), mark)
+        part = "the %s%s" % (words, mark)
+        if (self.progress["quizzes"].get(step["quiz"]) or {}).get("replaced"):
+            # Both devices put answers in for this quiz: this sitting's were marked, and that is said.
+            text += " Your record had other answers put in for it; it was marked with the ones from this device."
+            part += " (marked with this device's answers, which replaced the other answers your record had for it)"
+        return self._item("quiz", step, text, part=part, quiz_id=step["quiz"], now=now_id)
 
     def _lesson_item(self, step, cid, started):
         """The item of a lesson carried: one started, or one finished."""
