@@ -1290,6 +1290,10 @@ def _say(checked_load, home=None):
     elif core == CORE_REBUILT:
         sentences.append("The part of your saved record holding your plan and progress didn't pass its check, and "
                          "no earlier copy of it did either, so I rebuilt your plan and progress from your history.")
+    if core in (CORE_KEPT, CORE_REBUILT) and home is not None and _open_quiz_missing(home):
+        # The quiz in progress travels in the part that failed, and the history cannot give it back.
+        sentences.append("Your history shows a quiz that was still in progress, and this copy does not have it: "
+                         "the device it was started on may still hold it, so open Etta there to carry on with it.")
     failed = sorted(checked_load.get("failed") or {})
     if len(failed) == 1:
         sentences.append("One part of your saved record didn't pass its check: %s." % syncpack.describe_key(failed[0]))
@@ -1389,6 +1393,8 @@ def _moves(home, checked_load, actions, found, replace, keep):
 
     This is the plan of an apply and _perform is its making: nothing is changed here (the one
     look at the disk is whether a backup's name is already taken)."""
+    if not replace:
+        keep = keep | _quiz_to_keep(home, checked_load)
     files = _file_moves(checked_load, actions, found, replace, keep)
     backups = _backups_to_bring(home, checked_load)
     index, from_disk = _index_after(checked_load, actions, files, replace)
@@ -1400,6 +1406,66 @@ def _moves(home, checked_load, actions, found, replace, keep):
                   "gone": sorted(set(files.gone)), "whole_index": checked_load["mode"] == MODE_WHOLE,
                   "not_held": not_held, "replace": bool(replace), "keep": sorted(keep), "actions": actions})
     return moves
+
+
+# The events that end a quiz in progress. An import replaces the whole record, the quiz in
+# progress with it (the learner was asked: would_discard_quiz), so it counts as an end.
+_QUIZ_ENDS = ("quiz_record", "testout_failed", "quiz_discard", "quiz_expired", "import")
+
+
+def _quiz_left_open(home):
+    """The id of the quiz that the history shows in progress, as the history will stand once
+    this load is in the folder (the loaded copy of a day's file in place of the folder's): the
+    last quiz started, when no event after it ends it. None when there is none, or when the
+    start names no quiz."""
+    files = {}
+    for folder in (home, record_dir(home)):
+        for path in store.history_paths(folder):
+            files[os.path.relpath(path, folder)] = path
+    events = []
+    for rel in sorted(files):
+        events.extend(store.events_in(files[rel]))
+    open_id = None
+    for event in sorted(events, key=lambda event: event["seq"]):
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        if event.get("type") == "quiz_new":
+            open_id = payload.get("quiz_id")
+        elif event.get("type") in _QUIZ_ENDS:
+            open_id = None
+    return open_id if isinstance(open_id, str) else None
+
+
+def _quiz_to_keep(home, checked_load):
+    """The paths a merge must not remove for the sake of the folder's quiz in progress: its file
+    (store.PENDING_FILE), when the loaded record holds no quiz in progress of its own and the
+    history, as this load leaves it, still shows the folder's quiz in progress.
+
+    A record's core that was repaired by another device (a kept core, or one rebuilt from the
+    history) comes without the quiz in progress, which travels in the core and nowhere else.
+    Taking that core as it is would remove a sound quiz here without a word, and no copy of it
+    would be left anywhere (C018). A quiz that another device recorded, dropped or let expire
+    has that event in the history, and is removed as before; so is one the record replaces
+    with its own. The file kept is new to the folder's index, so the next save carries it."""
+    if any(item["path"] == store.PENDING_FILE for item in checked_load["records"].get(partkeys.CORE, [])):
+        return set()
+    mine = store.read_pending(home)
+    quiz_id = mine.get("quiz_id") if isinstance(mine, dict) else None
+    if not quiz_id or _quiz_left_open(home) != quiz_id:
+        return set()
+    return {store.PENDING_FILE}
+
+
+def _open_quiz_missing(home):
+    """Whether the history shows a quiz in progress that neither the loaded record nor this
+    folder holds (see _quiz_to_keep for how a load comes to lack it)."""
+    open_id = _quiz_left_open(home)
+    if open_id is None:
+        return False
+    for folder in (record_dir(home), home):
+        pending = store.read_pending(folder)
+        if isinstance(pending, dict) and pending.get("quiz_id") == open_id:
+            return False
+    return True
 
 
 def _file_moves(checked_load, actions, found, replace, keep):

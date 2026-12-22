@@ -1167,6 +1167,95 @@ class DamagedQuizRecord(MovesTest):
         self.assertStoreHolds(self.home)
 
 
+# --- a quiz in progress, and a record whose core was repaired without it (C018) ---------------------------
+
+class QuizInProgressElsewhere(MovesTest):
+    """C018. The computer holds a quiz in progress, saved. The record's core is then damaged, and
+    a fresh chat that loads the record repairs the core from the history, which holds no quiz
+    in progress. The computer's next load must not take its own sound quiz away for that."""
+
+    def open_quiz(self, when):
+        out = D.quizflow.new(self.home, store.load(self.home), D.CUR, "alg_001", "standard",
+                             copy.deepcopy(D.standard_quiz("open")), when)
+        D.stamp(self.home, out.get("dirty"), when)
+        self.computer.now = when + timedelta(minutes=1)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        return out["quiz_id"]
+
+    def damage_core(self):
+        head = head_of(self.fake, self.rec)
+        path = syncids.slot_path(self.rec, head["parts"][partkeys.CORE]["slots"][0][0])
+        found = self.fake.document(path)
+        data = dict(found["data"])
+        data["blob"] = ("A" if data["blob"][0] != "A" else "B") + data["blob"][1:]
+        self.fake.put_document(path, data, version=found["version"])
+
+    def test_the_device_that_holds_the_quiz_keeps_it_and_saves_it_back(self):
+        quiz_id = self.open_quiz(self.at(2))
+        self.damage_core()
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        said = phone.said_text()
+        self.assertIn("rebuilt your plan and progress from your history", said)
+        self.assertIn("a quiz that was still in progress", said)
+        self.assertIn("the device it was started on may still hold it", said)
+        self.assertIsNone(store.read_pending(phone.home))
+        self.note_and_save(phone, "Written on the phone.", self.at(11))
+        self.assertNotIn(store.PENDING_FILE, carried(self.assertStoreHolds(phone.home).home))
+        # The computer loads the repaired record: its own quiz in progress stays.
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        self.assertEqual(notes_of(self.home), ["Written on the phone."])
+        pending = store.read_pending(self.home)
+        self.assertIsNotNone(pending, "the quiz in progress was taken away")
+        self.assertEqual(pending["quiz_id"], quiz_id)
+        # Its next save puts the quiz back, and another device gets it.
+        self.computer.now = self.at(21)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        reader = self.assertStoreHolds(self.home)
+        self.assertEqual(store.read_pending(reader.home)["quiz_id"], quiz_id)
+
+    def test_a_quiz_dropped_on_another_device_is_still_removed(self):
+        self.open_quiz(self.at(2))
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertIsNotNone(store.read_pending(phone.home))
+        out = D.quizflow.discard(phone.home, store.load(phone.home), self.at(11))
+        D.stamp(phone.home, out.get("dirty"), self.at(11))
+        phone.now = self.at(12)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        self.assertIsNone(store.read_pending(self.home))
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_quiz_finished_on_another_device_is_still_removed(self):
+        self.open_quiz(self.at(2))
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        sheet = D.standard_quiz("open")
+        for when, call in ((self.at(11), lambda state: D.quizflow.submit(phone.home, state, D.CUR,
+                                                                        D.answers_for(sheet, ()), self.at(11))),
+                           (self.at(12), lambda state: D.quizflow.record(phone.home, state, D.CUR,
+                                                                        D.judgments_for(sheet, ()), None,
+                                                                        self.at(12)))):
+            D.stamp(phone.home, call(store.load(phone.home)).get("dirty"), when)
+        phone.now = self.at(13)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        self.assertIsNone(store.read_pending(self.home))
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_sound_load_says_nothing_of_a_quiz(self):
+        self.open_quiz(self.at(2))
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertNotIn("in progress", phone.said_text())
+
+
 # --- a save of several calls, and a tutor that slips during it (C356) -------------------------------------
 
 class SeveralCalls(MovesTest):
