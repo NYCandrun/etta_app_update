@@ -1,0 +1,283 @@
+# The Etta engine: an architecture guide for a first code review
+
+This guide is for a person who is about to review the engine's code for the first time. It says what the engine is, which module owns what, how a command travels from the command line to the files it writes, what is stored where, which rules the code must keep, and in what order to read it. Every module opens with a description of what it owns, what it must never do and the order to read it in; this guide points to those descriptions and does not replace them. The reasons behind the design are in `docs/design/` (`SPEC.md`, `SPEC-2.md`, `SYNC.md`, `QUIZ-CORRECTIONS.md`).
+
+All paths below are relative to `claude-plugin/`. The engine is `etta/skills/etta-tutor/scripts/etta.py` and the 34 modules in `scripts/ettalib/` beside it.
+
+## 1. What the engine is
+
+Etta is a math and physics tutor that runs inside Claude. The tutor is Claude, following `SKILL.md` and the files in `references/`. The engine is a command-line program that the tutor runs one command at a time: it keeps the learner's record in a folder, plans each day's study, checks quiz answers against the answer key, schedules reviews, awards XP and writes the progress pages. Every command prints exactly one JSON object. The engine does no teaching and writes no lesson or question; it calls no model and uses no network; it is Python 3.8 syntax with the standard library only. The tutor teaches, and the engine holds the facts the tutor must not guess. Three priorities decide every trade-off, in this order (`docs/design/SPEC.md`): first teaching quality, second an honest and durable learner record, third token efficiency (the tutor reads small JSON replies, never the learner's files).
+
+Words the code uses, which a new reader needs:
+
+- **Home**: the learner's Etta folder, known by its marker file `etta.json`.
+- **State**: the learner's current record (`state.json`), loaded as one dictionary. A **row** is one concept's entry in `state["concepts"]`.
+- **Event** and **seq**: every saved change is one line in the history, numbered by `seq`. A **commit** is one call of `store.commit`.
+- **Dirty** and **removed**: each reply lists the files the command wrote and deleted, so a tutor working on a copy of the folder knows what to copy back.
+- **Sitting**: one study session on one device. A **linked** folder is one that also keeps the record in a private page in the learner's Claude account (the **shared record**); it is linked when `.etta-sync/link.json` exists.
+- **The store**: in the sync modules and in `SYNC.md` this means the database behind that page, not `ettalib/store.py`. "Nothing here calls the store" means the module makes no call outside the machine: it prints a **step**, and the tutor makes the read or the write with a tool.
+
+## 2. A map of the code
+
+Each line says what the module owns, checked against the module itself.
+
+### The command line and shared basics
+
+| Module | What it owns |
+|---|---|
+| `etta.py` | The command line. It reads the arguments and the files the tutor wrote, loads the state and the curriculum (class `Call`), calls one function in `ettalib` and prints what it returns. It also builds the status reply (`status_payload`), changes settings (`cmd_set`), keeps the list of what the learner asked to do next (`cmd_next`) and runs the health checks (`doctor`, `selfcheck`, `rebuild`). It holds no rule about mastery, scheduling, grading or XP. |
+| `errors.py` | `EttaError`, the one error type for a failure the tutor can act on: a stable code, a message and a `fix` line. |
+| `constants.py` | Every tunable number of the engine (the gate, the answer window, intervals, XP amounts, limits), the quiz kinds, the order of the subjects, and the skill, schema and curriculum versions. |
+| `clock.py` | Time helpers. `now()` reads the real clock, or `ETTA_NOW` when `--now` set it; `today()` gives the learner's local date from their settings. |
+| `american.py` | The one definition of British spelling, British wording and day-first dates. The engine uses it (through `quizschema`) to refuse a quiz written with British wording; the tool and the tests use it to check every file. |
+
+### The record on disk
+
+| Module | What it owns |
+|---|---|
+| `store.py` | The learner's folder. It finds and creates a home, loads the state and recovers it when a file is damaged (`load`), saves a change as one event (`commit`), holds the lock that allows one save at a time, and provides every writer the other modules use: the quiz in progress (`write_pending`, `clear_pending`), quiz records (`save_quiz_record`), learner-facing files (`write_text`, `remove_file`) and whole-file copies (`write_raw`, `remove_raw`). It also owns concept rows (`row`, `set_row`), kept mistakes (`merge_mistakes`), the estimate of study time (`touch_activity`) and the sealing of an answer key (`seal`, `unseal`). |
+
+### The curriculum data
+
+| Module | What it owns |
+|---|---|
+| `curriculum.py` | Reading the course: `data/curriculum/index.json` (the whole graph of concepts, modules, subjects and prerequisites) and, only when one concept's text is asked for, that subject's file. It answers questions about order, prerequisites, kinds (concept, bridge, capstone), projects and search. `build_index` and `check` are plain functions shared with the build tool. It knows nothing about a learner and writes nothing. |
+| data files | `data/curriculum/*.json` and `data/placement.json` are built by `tools/build_curriculum.py` from `tools/curriculum_src/` and are never edited by hand. |
+
+### The session plan and the brief
+
+| Module | What it owns |
+|---|---|
+| `session.py` | Where each concept stands on a given day (held, due, locked, in progress, completed: class `_View`) and the day's study plan (`build`, `_plan`), which serves reviews before new material inside a time budget. Also the pace, the forecast of reviews, the milestone and what to resume. It only reads the state, and the day is always passed in. |
+| `brief.py` | The tutoring brief (`build`): one bounded JSON object the tutor reads before teaching or quizzing a concept. It holds the objectives, the mistakes the learner really made, shaky prerequisites, the level to pitch at and a plan for the lesson or quiz. It reads quiz records and changes nothing. |
+
+### Quizzes and answer checking
+
+| Module | What it owns |
+|---|---|
+| `quizflow.py` | The life of one quiz: `plan`, `new`, `save`, `submit`, `record`, `status`, `discard`, `review` and `amend`. It decides who may sit which quiz, what a result does to a concept's row, what is kept on disk and what the reply says. Its description also documents every field of a quiz record and of the quiz events. |
+| `quizschema.py` | Checking and repairing a quiz the tutor wrote (`validate`), the canonical form of a question, the only view a learner may see (`redact`), and the fingerprints that refuse a question the learner has already seen answered. |
+| `grading.py` | The verdict on one answer. `grade_objective` checks multiple-choice and fill-in answers against the key; `apply_judgment` merges in the tutor's judgment (a score for a free response, a decision on an uncertain answer, an override only in the learner's favor, and two marks that lower what a right answer counts for). |
+| `mathq.py` | Reading one typed answer as a number or as text and comparing it with the accepted answers (`compare`: correct, incorrect or uncertain). It never raises on any text. |
+
+### Mastery, the review schedule, placement and rewards
+
+| Module | What it owns |
+|---|---|
+| `mastery.py` | The mastery score of one concept from its window of recent answers (`composite`), the comparison with the gate (`at_gate`), the bands, the fading of mastery once a review is overdue (`decayed`) and how mastery is shown. |
+| `sm2.py` | The review schedule of a row: ease, interval, due date, streak. `apply` is the desktop apps' SM-2 table; `update_etta2` is the one update made for each recorded quiz. Every function is a calculation. |
+| `placement.py` | Which concepts a placement quiz or a passed test-out on a subject's capstone marks as already known (`apply_result`, `skip`, `credit_subject`), and the one function that writes that mark on a row (`_mark`). It reads `data/placement.json`. |
+| `gamify.py` | XP (`award` is the only way in), levels, badges, the day streak and the weekly rhythm. It never takes XP or a badge back and writes no file. |
+
+### Lessons, projects and extras
+
+| Module | What it owns |
+|---|---|
+| `lessons.py` | The record of lessons (`start`, `done`), the optional notes file of a lesson, and the tutor's notes and the learner's preferences (`add_note`). |
+| `projects.py` | Projects: which are open (`listing`, `available`), the brief file (`brief`) and the recording of a review (`record`), with its feedback and evaluation files. A project never changes mastery or a review schedule. |
+| `chart.py` | Charts: a small JSON chart spec in, a static SVG picture and a table of values out (`parse_spec`, `render_svg`, `value_table`). `make` writes a lesson chart and `figure` a quiz figure, both into `charts/`. |
+| `plotexpr.py` | A safe compiler for the expression of a function plot (`compile`): a hand-written parser that never uses `eval`. It is separate from `mathq` on purpose. |
+| `dashboard.py` | The progress pages `dashboard.html` and `PROGRESS.md` (`generate`) and the same numbers for chat (`progress_summary`). It changes no state. |
+
+### Export and import
+
+| Module | What it owns |
+|---|---|
+| `transfer.py` | The export zip (`export_bundle`, `export_zip`), the one check an export and an import share (`check_zip`), and the import into a fresh home (`import_bundle`, `import_zip`), which also still reads the older JSON exports. |
+| `partkeys.py` | Which files of a home are carried and to which part of the shared record each belongs (`part_key`, `carried_files`). The export and the shared record both choose their files here, so they always agree. It writes nothing. |
+
+### The shared record across devices
+
+| Module | What it owns |
+|---|---|
+| `sync.py` | The `sync next` state machine (`next_step`, class `_Machine`): a job is a list of stages (settle, replay, load, save, cleanup, ready), and each call prints one step. Also the `"sync"` field of other commands' replies (`reply_field`, `status_brief`). |
+| `synccmds.py` | The other sync commands: `status`, `page`, `link`, `unlink`, `sitting_file`, `adopt` and `verify`. |
+| `syncstate.py` | The files of `.etta-sync/` (`link.json`, `base.json`, `index.json`, `step.json`, `apply.json`), the places inside it, the scan that tells what this folder changed (`scan`), and the identity checks made before every save and every load. |
+| `syncids.py` | Identifiers (record id, slot id, part id, the head's tip and checksum) and the names of the store's paths and of the files in `.etta-sync/`. It writes nothing. |
+| `syncsteps.py` | The exact form of every step handed to the tutor (read, write, wait, say, ready), the retry key of each write, the split of a save into calls (`plan_calls`), the reading of files a read saved, and the meaning of a refusal (`classify_refusal`). |
+| `syncpack.py` | The pack format: the files of one part as one compressed stream, cut into slot documents; the head document that names the parts; and `plan_save`, which works out one whole save. |
+| `syncsave.py` | One save: `plan` writes the documents and `out/plan.json`, then `confirm`, `lost`, `refused` and `settle` decide what happens after each reply. |
+| `syncload.py` | One load: the reads (`start`, `take`), the checks, the decision for each part (`classify`) and `apply`, which moves the files into the folder. It owns `.etta-sync/incoming/`. |
+| `syncjoin.py` | Joining a folder that has history to a record that has history: `compare` names one of six cases and `join` applies it, after a checked copy of the folder is kept in `exports/`. |
+| `replayaside.py` | Where two histories part (`find_common_point`), setting a sitting aside as a checked copy (`set_aside`), and sitting files (`write_sitting_file`, `read_sitting_file`). |
+| `replay.py` | Replaying a set-aside sitting onto the newer record by running the engine's own commands again in their original order (`run`). It never merges two states and never invents an answer, a judgment or a time. |
+
+## 3. How a command flows
+
+Every command takes the same path through `etta.py`:
+
+```
+main(argv)
+  run(argv)
+    build_parser()                       each command names its cmd_ function as `handler`
+    Call(args)                           clock.now(), curriculum.default(), find_home(--home)
+    refuse_while_load_unfinished(call)   refuses most commands while .etta-sync/apply.json exists
+    args.handler(call)                   the command; call.state loads the record on first use
+    finish(call, out)                    adds XP labels, a restored marker, warnings
+  json.dumps(out)                        one line; exit 0, or 2 (EttaError), or 1 (E_INTERNAL)
+```
+
+The usual shape of a command that changes something is: read the record with `store.load`, change the state in memory, save it with one `store.commit`.
+
+### Opening a session: `open`
+
+```
+cmd_open
+  status_payload(call)
+    call.state -> store.load(home)
+      _restore_missing_marker     writes etta.json again, only when it went missing
+      _best_copy                  state.json, else state.json.bak, else backups/, else the history
+      _events_after_snapshot      history events newer than that copy are applied (_apply_event)
+      _note_recovery              working keys (names that start with "_"), never saved
+    quizflow.status               reads pending/quiz.json
+    session.resume, session.build, session.milestone, standing -> session.statuses
+    gamify.summary, projects.available, first_quiz -> placement.placed
+    done_today                    reads today's quiz records (store.quiz_ids_on, store.load_quiz_record)
+  with_upgrade
+    store.record_curriculum_upgrade   only when the shipped curriculum differs from the saved one
+    sync_brief -> sync.status_brief   only on a linked folder
+```
+
+Files written: normally none. A load writes one thing only, a marker that went missing. When the skill ships another curriculum than the state was saved with, `open` records one `curriculum_upgrade` event (a history line, `state.json`, the safety copies and the note in `etta.json`). On a linked folder the tutor then runs `sync next --start`, which loads the shared record before the sitting begins.
+
+### Recording a quiz: `quiz record`
+
+By this point `quiz new` has sealed the answer key in `pending/quiz.json` and `quiz submit` has stored the learner's answers there.
+
+```
+cmd_quiz_record                         read_json(--file): the tutor's judgments
+  quizflow.record
+    _submitted, store.unseal            the quiz in progress and its questions
+    _checked_now -> grading.grade_objective -> mathq.compare   the answers are checked again
+    _results -> grading.judgment_problem, grading.apply_judgment
+    _set_score
+    _grade_and_save
+      _update_concepts -> _update_concept
+        mastery.push_window, mastery.composite, sm2.update_etta2, store.merge_mistakes
+      _credit -> placement.credit_subject      a passed test-out on a subject's capstone
+      _award_xp, gamify.touch_streak, gamify.check_badges
+      _save_files                       1. the report (.md), then the quiz record (.json)
+      store.commit -> _save_held        2. the history line, the safety copies, state.json
+    store.clear_pending                 3. the quiz in progress is deleted last
+  lessons.drop_request, store.commit    only for a test-out the learner had asked for
+  with_sync -> sync.reply_field         only on a linked folder
+```
+
+Files written: `quizzes/YYYY-MM/<quiz id>.md` and `.json`, one line in `history/`, `state.json` (with `state.json.bak` and the day's backup), and `pending/quiz.json` is removed. A placement quiz takes another branch (`_record_placement`, then `placement.apply_result`, which commits).
+
+### Saving the shared record: `sync next`
+
+On a linked folder, a command that recorded a change already carries the first write step in its reply (`"sync": {"step": ...}`). The engine never makes the write itself.
+
+```
+with_sync -> sync_reply -> sync.reply_field
+  _Machine.begin(JOB_SAVE), _plan -> syncsave.plan
+    syncstate.check_before_save, syncstate.scan       which parts changed since the base
+    syncpack.pack_folder_part, syncpack.plan_save     the documents, the slots, the new head
+    _write_documents                                  .etta-sync/out/*.json, then out/plan.json last
+    _send                                             the call is marked "sent" before its step is returned
+  _Machine.print_step -> syncstate.write_step         .etta-sync/step.json
+
+      (the tutor writes the documents to the page with a tool, and reports the version)
+
+cmd_sync_next -> sync.next_step(wrote=VERSION)
+  _go_on or _begin_for -> _Machine.run -> _stage_save -> _save_event
+    syncsave.confirm                    only exactly the expected version confirms the call
+      _send                             the next call's write step, when the save has several calls
+      _record_landed                    base.json, then index.json, then out/ is cleared
+  _stage_cleanup, _stage_ready          a "ready" step ends the loop
+```
+
+`sync next --refused` and `--lost` go to `syncsave.refused` and `syncsave.lost`. Whenever the outcome is in doubt, the next step is a read of the head, and `syncsave.settle` decides from what the head says; the commit call of a record's first save is always settled that way. `sync next --closing` saves what is left and marks the sitting closed.
+
+## 4. What is stored where
+
+Everything below is inside the learner's home. "Written by" names the function that reaches the disk and who calls it; this was checked by searching every module for direct writes.
+
+| Path | What it holds | Written by |
+|---|---|---|
+| `etta.json` | The marker: this folder is an Etta home. | `store.init_home` (written last), `store._restore_marker` during a load, `store._update_marker` after a curriculum upgrade. |
+| `state.json` | The current snapshot, with a checksum. | `store._save_held`, reached only through `store.commit`, `store.init_home` and `store.record_curriculum_upgrade`. |
+| `state.json.bak`, `backups/state-YYYY-MM-DD.json` | The snapshot before the last write, and the snapshot before each day's first write (the newest `constants.BACKUPS_KEPT`). | `store._keep_safety_copies`, best effort. |
+| `history/YYYY-MM/YYYY-MM-DD.jsonl` | One event per line: `seq`, `at`, `date`, `type`, `payload`, `patch`. | `store._append_line`, from `_save_held` and `_log_curriculum_upgrade`. |
+| `pending/quiz.json` | The quiz in progress with its sealed answer key, or a planned sheet not yet written. | `store.write_pending` and `store.clear_pending`, called by `quizflow` (and by `replay` to take back a quiz it started). |
+| `quizzes/YYYY-MM/<quiz id>.json` and `.md` | A recorded quiz, and the learner's readable report. | `store.save_quiz_record` and `store.write_text`, called from `quizflow._save_files`. |
+| `charts/*.svg` | Lesson charts and quiz figures. | `store.write_text`, from `chart.make` and `chart.figure`. |
+| `lessons/<subject>/<id>-<title>.md` | The notes of a lesson. | `store.write_text`, from `lessons._write_notes`. |
+| `projects/<id>/` | `BRIEF.md`, and for each review `feedback-<date>.md` and `evaluation-<date>.json`. | `store.write_text`, from `projects.brief` and `projects.record`. The learner's work, and the tutor's `GIVEN.md` and `given-` files, are not the engine's. |
+| `dashboard.html`, `PROGRESS.md` | The progress pages. | `store.write_text`, from `dashboard.generate`. |
+| `archive/history.jsonl` | History carried over by the import of an older JSON export: a summary for reading, never replayed. | `store.write_archive`, from `transfer._write_records`. |
+| `exports/` | Export zips, the copies made before a link, sitting files. Never carried anywhere. | `store.write_raw`, from `transfer._write_export` and `replayaside.write_sitting_file`. `sync unlink` may also move a set-aside sitting there whole (`synccmds._keep_asides`). |
+| `.etta-lock` | Held for the length of one save. | `store._take_lock`. |
+| `.etta-sync/` | Only in a linked folder. `link.json`, `base.json`, `index.json`, `step.json`, `apply.json`: `syncstate`. `out/`: `syncsave`. `incoming/`: `syncload` (and `syncjoin.stage_export`). `strays.json`: `syncload` (and `synccmds` during a verify). `verify.json`: `synccmds`. `aside/<time>/`: `replayaside`, with `replay.json` written by `replay`. | All through `store.write_raw`. |
+
+Three kinds of code copy whole files into a home, engine-owned files included, always through `store.write_raw` and `store.remove_raw`: an import (`transfer._replace_record`), a load of the shared record (`syncload.apply`) and a join (`syncjoin`). No tutor command uses them.
+
+## 5. The rules to hold the code to
+
+| Rule | Where it is kept, and how it is checked |
+|---|---|
+| Every write of a file's contents in a home goes through `store`. | No other module opens a home file for writing. The sync modules create folders and remove or move their own files inside `.etta-sync/` and `exports/`, and `etta.py` removes the scratch quiz file (which holds the answer key) outside the home. `store.write_text` and `store.remove_file` refuse a path that leaves the home and the files the engine owns (`_ENGINE_OWNED`); `tests/test_store.py` and `tests/test_sync_engine.py` check that. That no other module writes is held by review. |
+| One save is one event, written in a fixed order: the history line, the safety copies, `state.json`, a read-back. | `store._save_held`. The history line is the point of no return: if a later write fails, the next `load` replays that line onto the older snapshot. Everything that can refuse the save is checked before the first write. |
+| A new home's marker is written last. | `store.init_home`; the import does the same (`transfer._replace_record`). A folder counts as a home only once its data is in place. |
+| The history is add-only. | `store._append_line` is the only code that appends, and no tutor command rewrites a day file. Only the whole-file copies of section 4 replace history files. |
+| A snapshot is trusted only when its checksum matches. | `store._read_snapshot`; a damaged `state.json` never replaces a good safety copy (`_keep_safety_copies`). |
+| The quiz commands that write the quiz in progress, and a project review, ask `store.refuse_if_stale` before they write a file of their own. | `quizflow.new`, `save` and `submit`; `projects.record`. A save that is going to be refused (`E_BUSY`) then leaves no file behind. `tests/test_audit_review.py`. Two commands write files before their commit without this check: `lessons.done` (its description says a stray notes file is harmless) and `quiz record` (a failure leaves the quiz in progress, to be recorded again). |
+| `quiz record` writes the quiz's files, then commits, then deletes the quiz in progress. `quiz amend` commits, then writes the files. | `quizflow._grade_and_save`. A failed record can be recorded again; a failed amend, sent again, only writes the files (`_owed_files`). |
+| Nothing is graded before `submit`, nothing reaches the record before `record`, and the learner never sees the answer key. | The order of the calls in `quizflow`; `quizschema.redact` is the only view shown. |
+| No function call may be added between a command and the answer parser. | `mathq.evaluate` catches `RecursionError`, so how deeply an answer may nest before it counts as unreadable depends on how much of the call stack is left. One more call on the path from `quizflow.new` through `quizschema.validate` and `_repair_question`, or from `submit`, `judging` and `record` through `grading.grade_objective`, moves that limit. Add helpers beside the path, not on it. The module descriptions of `mathq`, `quizschema` and `quizflow` state this; `tests/test_grading.py` checks only that very deep nesting is unreadable and not a crash, so this rule is held by review. |
+| A reply's keys are printed in the order they were added. | `main` prints with `json.dumps` and no sorting, so the order a function builds its reply in is part of what the tutor reads. `tools/behavior_lock` compares every reply byte for byte. |
+| Every command prints one JSON object and nothing else. | `run` turns an `EttaError` into exit 2 and any other error into exit 1 with `E_INTERNAL`. `tests/test_cli.py` checks it on every call it makes. |
+| `etta.py` holds no rule about mastery, scheduling, grading or XP. | Its description; the rules live in `ettalib`. |
+| A folder that is not linked is never touched by the sync code. | `etta.py` imports the sync modules inside functions, only for a linked folder or a `sync` command. `tests/test_cli_sync.py`. |
+| A fault while saving to the shared record never fails the command that did the work. | `sync_reply` and `sync_brief` in `etta.py` return the fault inside the `"sync"` field. |
+| XP and badges are never taken back, and no grant is given twice. | `gamify`: every grant that could repeat is guarded by a mark stored in the state before the grant. |
+| The skill's own folder is never written to. | `sys.dont_write_bytecode` and `-B`; `tests/test_hardening.py` and `tests/test_e2e_journey.py` run the engine from a read-only copy. |
+| The learner's words never travel on the command line. | They arrive in files (`read_json`, `read_words`). `tests/test_hardening.py`. |
+| Python 3.8 syntax, the standard library only, nothing that talks to a network. | `tests/test_hardening.py` (class `SourceRules`). |
+| All text Etta writes is American English. | `ettalib/american.py` defines it; `quizschema._check_wording` refuses a British quiz; `tools/american_english.py` and `tests/test_american_english.py` check every file, this one included. |
+| The numbers in `references/engine.md` are the values in `constants.py`, and the instructions name only commands that exist. | `tests/test_hardening.py`, `tests/test_instructions.py`. |
+| The shipped curriculum data is exactly what the build tool makes. | `tests/test_curriculum_build.py` compares the shipped data with a fresh build. |
+
+## 6. A reading order for a first review
+
+1. `docs/design/SPEC.md` (the owner's requirements and the priorities) and the headings of `SPEC-2.md`, which wins where the two differ. Then `SKILL.md`, "Running the engine", to see the engine from the tutor's side.
+2. `etta.py`: its description, then `Call`, `run`, `finish` and `main`, then `status_payload`. Read the commands later, as each area comes up.
+3. `errors.py`, `clock.py` and `constants.py`. They are short, and everything else uses them.
+4. `store.py`, in the order its description gives: `commit` and `_save_held`, then `load` and its four steps, then the lock. This is the module the durable record rests on.
+5. `curriculum.py`, then `mastery.py` and `sm2.py`. These are small, pure and easy to check against `SPEC-2.md` section 2.
+6. `session.py` (`_View`, `build`, `_plan`), then `brief.py`.
+7. `mathq.py`, `grading.py` and `quizschema.py`, then `quizflow.py` in the order its description gives. Read `docs/design/QUIZ-CORRECTIONS.md` before `amend`.
+8. `gamify.py`, `placement.py`, `lessons.py` and `projects.py`; then `chart.py`, `plotexpr.py` and `dashboard.py`, which stand on their own.
+9. `partkeys.py`, then `transfer.py`.
+10. The shared record, with `docs/design/SYNC.md` open: `syncids.py`, `syncstate.py`, `syncsteps.py`, `syncpack.py`, `syncsave.py`, `syncload.py`, `sync.py`, `synccmds.py`, `syncjoin.py`, `replayaside.py`, `replay.py`.
+
+The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. Which files cover which area:
+
+| Area | Test files |
+|---|---|
+| The command line, and promises about the code itself | `test_cli.py`, `test_hardening.py`, `test_instructions.py`, `test_american_english.py`, `test_review_fixes.py` |
+| The record on disk | `test_store.py`, `test_audit_store.py`, `test_audit_review.py`, `test_sync_engine.py` (the raw writer and `replay_origin`) |
+| The curriculum data | `test_curriculum.py`, `test_curriculum_build.py` |
+| The session plan and the brief | `test_engine_session.py`, `test_engine_simulation.py`, `test_flows_core_brief.py`, `test_audit_progress.py` |
+| Quizzes and answer checking | `test_quizflow.py`, `test_quizflow_record.py`, `test_quizflow_amend.py`, `test_quizflow_part2.py`, `test_grading.py`, `test_grading_quizschema.py`, `test_audit_grading.py`, `test_audit_quiz.py`, `test_audit_quiz_b.py`, `test_review_grading.py` |
+| Mastery, the schedule, placement and rewards | `test_engine_mastery.py`, `test_engine_sm2.py`, `test_review_schedule.py`, `test_flows_core_placement.py`, `test_flows_core_gamify.py` |
+| Lessons, projects and extras | `test_flows_core_lessons.py`, `test_surfaces_projects.py`, `test_audit_projects.py`, `test_chart.py`, `test_chart_plotexpr.py`, `test_surfaces_dashboard.py` |
+| Export and import | `test_export_zip.py`, `test_surfaces_transfer.py`, `test_audit_transfer.py`, `test_sync_partkeys.py` |
+| The shared record | `test_sync_state.py`, `test_sync_steps.py`, `test_sync_pack.py`, `test_sync_save.py`, `test_sync_load.py`, `test_sync_join.py`, `test_sync_aside.py`, `test_sync_replay.py`, `test_sync_flow.py`, `test_sync_moves.py`, `test_cli_sync.py`, `test_audit_sync.py`, `test_review_syncsave.py`, `test_review_unlink.py`, `test_sync_fake_store.py` |
+| Whole learners, start to finish | `test_e2e_journey.py`, `test_e2e_scenarios.py`, `test_audit_integration.py` |
+| The development tools | `test_package.py` (`tools/package.py`), `test_curriculum_build.py` (`tools/build_curriculum.py`) |
+
+Files that hold no tests of their own: `_paths.py` (where the skill is found), the `*_support.py` files (shared fixtures), and `sync_fake_store.py` with `sync_driver.py` (a stand-in for the page's database, and a tutor that plays the steps `sync next` prints against it).
+
+For a change that should alter nothing a tutor or a learner can observe, `tools/behavior_lock` plays a fixed set of scenarios through the command line and records every reply and every file after every command; record the engine before and after the change and compare the two recordings (`tools/behavior_lock/README.md`).
+
+## 7. Known limits a reviewer will otherwise rediscover
+
+- **A quiz correction is represented in several places.** After `quiz amend`, what happened to a quiz is held in the quiz record, the history events, the concept's row, the learner's report and, for two devices, the replay's plan. None of them stores what the tutor actually sent, so `replay.py` and parts of `quizflow.py` work the sequence out backward from outcomes, and several rules are written twice. `docs/design/QUIZ-CORRECTIONS.md` lists every place, the faults this caused, what is still open and the fix being built (a log of the commands, kept inside the quiz record). That fix is not in this checkout yet.
+- **The quiz record and the quiz events have no shared schema.** The writer's side is in the description of `quizflow.py` and the reader's side in the description of `replay.py` ("What the replay reads, and what it takes for granted"). A change to what `quizflow` writes has to be checked against that list by hand.
+- **Rules stated twice on purpose.** `brief.py` names four rules it repeats from `session.py` and `quizflow.py`; they must change together.
+- **Two commands at the same instant.** The lock file closes the usual overlap, and a second command is refused with `E_BUSY` before it writes. Where a folder will not let the lock file be made, the save goes ahead without one; the check in `_save_held` still catches most overlaps and `doctor` reports the rest (`store.repeated_seqs`, shown as `duplicate_seqs`). A case that needs two processes at exactly the same instant is an accepted limit, not a fault to fix.
+- **A file edited by hand.** A `state.json` whose checksum no longer matches is not trusted and the record is recovered from the other copies. Beyond that, the engine does not check its files against one another: `doctor` compares a quiz record with the history only through `quizflow.records_behind`. A case that needs a hand-edited file is an accepted limit as well.
+- **Reading the history outside `store`.** A few modules read history lines as bytes without going through `store`: `etta._history_events` (a count for `doctor`), `syncsave.tip_of` and `replayaside` (the lines must be hashed and copied exactly as they are). They never write them.
+- **A second device's replay rewrites part of the first grading.** Scores are not affected, but the history on the second device is not what happened, and a relabel is only half carried (`QUIZ-CORRECTIONS.md`, section 5).
