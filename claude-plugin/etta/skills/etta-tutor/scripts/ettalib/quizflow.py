@@ -220,7 +220,7 @@ import re
 
 from . import chart, clock
 from . import constants as C
-from . import gamify, grading, lessons, mastery, placement, projects, quizlog, quizschema, session, shape, sm2
+from . import gamify, grading, mastery, placement, projects, quizlog, quizschema, requestlist, session, shape, sm2
 from . import store
 from .errors import EttaError
 
@@ -1700,6 +1700,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     first = event_type == "quiz_record"
 
     earned, credited = [], None
+    asked = requestlist.unquizzed(state, cur) if first else []    # before any row changes
     counted = quiz["passed"] or kind != "testout"   # a failed test-out leaves the concept as it was
     left = _left_for_later(cur, quiz) if counted and kind == "testout" else None
     if counted:
@@ -1731,10 +1732,11 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     badges = gamify.check_badges(state, cur, today, event=event)
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
-    if first and kind == "testout":
-        # A test-out the learner had asked for has been taken, pass or fail: the request leaves
-        # the list in this same save, whoever records the quiz (the command, or a replay).
-        lessons.drop_request(state, quiz.get("concept"), "testout")
+    if first:
+        # What the learner had asked to do next (`next`) and this quiz has met leaves the list
+        # in this same save, whoever records the quiz (the command, or a replay): a test-out
+        # that was taken, pass or fail, and a request on a concept this quiz was the first on.
+        requestlist.drop_met(state, cur, asked, taken=quiz.get("concept") if kind == "testout" else None)
 
     # For a record the files go first: if the commit below fails, the pending quiz is
     # still there to be recorded again, and until it is, `amend` leaves the stray quiz
