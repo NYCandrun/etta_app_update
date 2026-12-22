@@ -288,6 +288,9 @@ RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns
 # What `quiz record` adds to its reply when the result is saved and the copy in progress stayed.
 LEFTOVER_WARNING = ("The quiz is recorded, but its copy in progress was not removed (%s). Nothing needs "
                     "recording again: when the folder allows it, clear the copy with quiz discard.")
+# What `quiz status` says of a quiz that expired with saved answers.
+EXPIRED_HINT = ("This quiz was left too long and has expired: the answers saved for it were never graded and "
+                "do not count. Tell the learner; a fresh quiz (quiz new) replaces it.")
 # What `quiz status` says in its place for a copy left over from a quiz that is already recorded.
 LEFTOVER_HINT = ("This quiz is already in the learner's record: what is left here is a stray copy of it. "
                  "Do not judge it again. Run quiz discard to clear the copy (the recorded result and its "
@@ -327,6 +330,8 @@ def plan(home, state, cur, kind, now):
            "dirty": _unique(dirty), "removed": removed}
     if earlier is not None and earlier != stored["plan"]:
         out["plan_replaced"] = _plan_summary(earlier)
+    if old is not None and _expired_notice(old):
+        out["warnings"] = [_expired_notice(old)]
     if old is not None and old.get("damaged"):
         out["warnings"] = [DAMAGED_WARNING]
     return out
@@ -504,6 +509,8 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
         removed += saved["removed"]
         if old.get("damaged"):
             warnings.append(DAMAGED_WARNING)
+        if _expired_notice(old):
+            warnings.append(_expired_notice(old))
     public = quizschema.redact(questions)
     pending = {
         "quiz_id": quiz_id, "kind": kind, "concept": concept, "title": title,
@@ -837,7 +844,14 @@ def status(home, state, now):
             out["next_step"] = "This plan was for another day: run quiz plan --kind %s again." % kept["kind"]
         return out
     if _expired(pending, now):
-        return {"pending": False, "expired": pending["quiz_id"]}
+        out = {"pending": False, "expired": pending["quiz_id"]}
+        kept = _saved_answers(pending)
+        if kept:
+            # Answers the learner gave, which will never be graded: said, so that the tutor
+            # can tell them.
+            out.update({"title": pending.get("title"), "started": pending.get("date"), "saved": len(kept),
+                        "next_step": EXPIRED_HINT})
+        return out
     answers = pending.get("answers")
     saved = _saved_answers(pending) if answers is None else {}
     out = {"pending": True, "quiz_id": pending["quiz_id"], "kind": pending["kind"],
@@ -968,6 +982,17 @@ def _no_pending():
     (returned, for the caller to raise)."""
     return EttaError("E_NO_PENDING_QUIZ", "There is no quiz in progress.",
                      "Start one with quiz new.")
+
+
+def _expired_notice(old):
+    """What a new quiz or plan says about the expired quiz it replaces when that quiz held
+    saved answers (they are dropped ungraded, and the learner should hear it), else None."""
+    count = len(_saved_answers(old))
+    if not count:
+        return None
+    return ("the quiz started on %s (%s) expired with %d saved answer%s, which %s never graded: tell the "
+            "learner before presenting this one"
+            % (old.get("date"), old.get("title"), count, "" if count == 1 else "s", "was" if count == 1 else "were"))
 
 
 DAMAGED_WARNING = ("the quiz in progress could not be read (its file was damaged) and was replaced; "

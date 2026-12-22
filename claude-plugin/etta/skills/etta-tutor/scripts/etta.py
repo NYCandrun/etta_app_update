@@ -262,6 +262,10 @@ def status_payload(call):
         "projects_available": [{"id": item["id"], "title": item["title"]}
                                for item in projects.available(state, cur, today)],
     }
+    if pending.get("saved"):
+        # An expired quiz is not one to pick up, but the answers saved for it are lost: said.
+        out["expired_quiz"] = {key: value for key, value in pending.items() if key not in ("pending", "expired")}
+        out["expired_quiz"]["quiz_id"] = pending["expired"]
     out.update(_learner_notes(learner))
     if not first_run:
         out["standing"] = standing(state, cur, today)

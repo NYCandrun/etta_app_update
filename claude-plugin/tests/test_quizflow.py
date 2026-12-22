@@ -15,8 +15,8 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC, SECOND, START,
-    QuizCase, answers_for, apart_from_same_place, choice_quiz, fib, free, judgments_for, later, mc,
-    same_place, standard_quiz, varied)
+    QuizCase, answers_for, apart_from_same_place, choice_quiz, completed_row, day, fib, free, judgments_for,
+    later, mc, same_place, standard_quiz, varied)
 from ettalib import constants as C
 from ettalib import quizflow, store
 
@@ -371,6 +371,37 @@ class PendingQuiz(QuizCase):
         self.assertEqual(self.events("quiz_expired")[0]["payload"]["quiz_id"], first["quiz_id"])
         self.assertEqual(self.state["concepts"], {}, "an expired quiz carries no penalty")
         self.assertEqual(quizflow.status(self.home, self.state, expired)["quiz_id"], second["quiz_id"])
+
+    def test_an_expired_quiz_with_saved_answers_is_said_not_dropped_in_silence(self):
+        # C380: the 48 hours stand, and saving does not extend them. What was missing is the
+        # notice: status names the answers that were never graded, and so does the quiz or
+        # the plan that replaces the expired one.
+        first = self.new()
+        quizflow.save(self.home, self.state, {"answers": {"q1": "b", "q2": "a", "q6": "12"}}, later(hours=1))
+        expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
+        self.assertEqual(quizflow.status(self.home, self.state, expired),
+                         {"pending": False, "expired": first["quiz_id"], "title": FIRST_TITLE,
+                          "started": "2026-12-21", "saved": 3, "next_step": quizflow.EXPIRED_HINT})
+        notice = ("the quiz started on 2026-12-21 (%s) expired with 3 saved answers, which were never "
+                  "graded: tell the learner before presenting this one" % FIRST_TITLE)
+        second = self.new(quiz=varied(standard_quiz("B")), now=expired)
+        self.assertEqual(second["warnings"], [notice])
+
+    def test_a_plan_that_replaces_an_expired_quiz_with_saved_answers_says_so(self):
+        # C380
+        self.new()
+        quizflow.save(self.home, self.state, {"answers": {"q1": "b"}}, later(hours=1))
+        self.set_rows({cid: completed_row(due=day(2)) for cid in (FIRST, SECOND, "alg_003")})
+        reply = quizflow.plan(self.home, self.state, CUR, "mixed", later(hours=C.PENDING_QUIZ_TTL_HOURS))
+        self.assertEqual(reply["warnings"],
+                         ["the quiz started on 2026-12-21 (%s) expired with 1 saved answer, which was never "
+                          "graded: tell the learner before presenting this one" % FIRST_TITLE])
+
+    def test_an_expired_quiz_without_saved_answers_draws_no_notice(self):
+        # C380: nothing of the learner's was lost.
+        self.new()
+        expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
+        self.assertEqual(self.new(quiz=varied(standard_quiz("B")), now=expired)["warnings"], [])
 
     def test_submitting_restarts_the_clock(self):
         quiz = standard_quiz()

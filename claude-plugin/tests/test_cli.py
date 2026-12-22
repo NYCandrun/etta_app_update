@@ -573,6 +573,29 @@ class FirstDay(CliCase):
         self.assertGreater(len(json.dumps(self.etta("quiz", "status", now=at(21)))), SIZE_LIMIT / 2)
         self.assertSmall(self.etta("session", "--minutes", "60", now=at(22)))
 
+    def test_status_names_an_expired_quiz_that_held_saved_answers(self):
+        # C380: the learner comes back after the 48 hours; the answers they saved are gone,
+        # and the opening status says so instead of saying nothing.
+        self.placed()
+        path = self.write("quiz.json", varied(standard_quiz()))
+        quiz_id = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", path)["quiz_id"]
+        plain = self.etta("status", now="2026-12-23T15:00:00Z")
+        self.assertIsNone(plain["pending_quiz"])
+        self.assertNotIn("expired_quiz", plain, "nothing of the learner's was lost")
+        self.etta("quiz", "save", "--file", self.write("some.json", {"q1": "b", "q6": "12"}), now=at(30))
+        status = self.etta("status", now="2026-12-23T15:00:00Z")
+        self.assertIsNone(status["pending_quiz"])
+        self.assertEqual(status["expired_quiz"]["quiz_id"], quiz_id)
+        self.assertEqual((status["expired_quiz"]["title"], status["expired_quiz"]["started"],
+                          status["expired_quiz"]["saved"]), (title(FIRST), "2026-12-21", 2))
+        self.assertIn("never graded", status["expired_quiz"]["next_step"])
+        self.assertEqual(sorted(status["expired_quiz"]), ["next_step", "quiz_id", "saved", "started", "title"])
+        made = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file",
+                         self.write("quiz.json", varied(standard_quiz("B"))), now="2026-12-23T15:01:00Z")
+        self.assertEqual(len(made["warnings"]), 1)
+        self.assertIn("expired with 2 saved answers", made["warnings"][0])
+        self.assertNotIn("expired_quiz", self.etta("status", now="2026-12-23T15:02:00Z"))
+
 
 class Settings(CliCase):
 
