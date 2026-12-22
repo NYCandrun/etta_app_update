@@ -128,18 +128,22 @@ def content_hash(questions):
     return hashlib.sha256("\n".join(prompts).encode("utf-8")).hexdigest()
 
 
-def question_fingerprints(questions):
+def question_fingerprints(questions, keep_case=False):
     """One fingerprint per question, in order: its prompt (case and spacing ignored) with
     what it offers or accepts (option texts, blanks, chart). A prompt reused with new
     options or a new figure is a new question; the same question in another order or
-    with its options shuffled is not."""
+    with its options shuffled is not.
+
+    With `keep_case` the letter case counts (spacing still does not): the form the check
+    inside one quiz uses, where "Find f(3)" and "Find F(3)" are two questions."""
+    fold = (lambda text: text) if keep_case else (lambda text: text.lower())
     out = []
     for question in questions:
-        parts = [_hashed_text(question)]
+        parts = [_hashed_text(question, keep_case)]
         options = question.get("options") or []
-        parts.append("|".join(sorted(" ".join(str(o.get("text", "")).split()).lower()
+        parts.append("|".join(sorted(fold(" ".join(str(o.get("text", "")).split()))
                                      for o in options if isinstance(o, dict))))
-        parts.append("|".join(sorted(" ".join(str(b).split()).lower() for b in question.get("blanks") or [])))
+        parts.append("|".join(sorted(fold(" ".join(str(b).split())) for b in question.get("blanks") or [])))
         out.append(hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest())
     return out
 
@@ -193,8 +197,10 @@ def _folded(text):
     return " ".join(str(text).split()).lower()
 
 
-def _hashed_text(question):
-    text = " ".join(str(question.get("prompt", "")).split()).lower()
+def _hashed_text(question, keep_case=False):
+    text = " ".join(str(question.get("prompt", "")).split())
+    if not keep_case:
+        text = text.lower()
     if question.get("chart") is not None:
         text += " " + json.dumps(question["chart"], sort_keys=True, separators=(",", ":"))
     return text
@@ -390,7 +396,7 @@ def _repair_chart(raw, problems, warnings):
     if spec is None or found:
         problems.append("chart: " + ("; ".join(found) if found else "it cannot be drawn"))
         return None
-    warnings.extend("chart: " + text for text in noticed)
+    warnings.extend("chart: " + text for text in noticed + chart.repeated_tick_labels(spec))
     return copy.deepcopy(raw)
 
 
@@ -544,9 +550,11 @@ def _check_repeats(questions, found):
     """Every question of a quiz is a different one: the same question twice (the same prompt
     with the same options, accepted answers and figure, as question_fingerprints reads them)
     measures one thing twice, and on a test-out it counts twice toward the pass. Only the
-    exact fingerprint is used: two questions of one quiz may well share their numbers."""
+    exact fingerprint is used: two questions of one quiz may well share their numbers. Letter
+    case counts here: a symbol's case can be the whole difference between two questions (f and
+    F, g and G, v and V), and "word for word" must be true of what is refused."""
     first = {}
-    for question, mark in zip(questions, question_fingerprints(questions)):
+    for question, mark in zip(questions, question_fingerprints(questions, keep_case=True)):
         if mark in first:
             found.append("%s repeats %s word for word: every question of a quiz must be a different "
                          "question" % (question["id"], first[mark]))

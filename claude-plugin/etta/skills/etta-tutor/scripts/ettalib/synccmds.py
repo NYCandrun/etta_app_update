@@ -213,8 +213,9 @@ def status(home, now=None):
       "load_unfinished": a load being moved into the folder was interrupted,
       "sittings_waiting": set-aside sittings not yet replayed,
       "not_held": [{"key", "what"}]: parts that failed their check when loaded,
-      "kept_here": files kept on this device only, and "kept_here_not_told": those the learner
-              has not been told about yet,
+      "kept_here": files kept on this device only (for their size: {"path", "size", "reason"};
+              for a name that cannot be carried: {"path", "reason"}), and "kept_here_not_told":
+              those the learner has not been told about yet,
       "store_use": {"documents", "bytes", "documents_limit", "bytes_limit", "measured", "counts"},
       "head_bytes", "replays", "last_whole_export", "warnings": [sentences]}
     """
@@ -230,6 +231,9 @@ def status(home, now=None):
     head = base["head"] if base else None
     outcome = syncstate.plan_outcome(home, base=base)
     pending = syncsave.pending(home) if outcome not in (None, syncstate.OUTCOME_CONFIRMED) else None
+    # Kept back for its size, or left because its name cannot be carried: either way the file
+    # stays on this device only, and the learner is told once.
+    kept_here = found["left_out"] + found["name_left"]
     out.update({
         "linked": True,
         "page": {"title": PAGE_TITLE, "slug": link["slug"], "link": link.get(PAGE_LINK_FIELD)},
@@ -247,8 +251,8 @@ def status(home, now=None):
         "load_unfinished": syncstate.apply_pending(home) is not None,
         "sittings_waiting": len(syncstate.aside_dirs(home)),
         "not_held": [{"key": key, "what": syncpack.describe_key(key)} for key in found["not_held"]],
-        "kept_here": found["left_out"],
-        "kept_here_not_told": syncstate.left_out_to_tell(home, found["left_out"], mark=True),
+        "kept_here": kept_here,
+        "kept_here_not_told": syncstate.left_out_to_tell(home, kept_here, mark=True),
         "store_use": store_use(home, base),
         "head_bytes": syncpack.document_size(head) if head is not None else None,
         "replays": link.get(sync.REPLAYS_FIELD) or 0,

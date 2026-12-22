@@ -551,7 +551,7 @@ TOLD_LEFT_OUT = "told_left_out"     # link.json: the files kept on this device o
 
 
 def left_out_to_tell(home, left_out, mark=True):
-    """The files kept on this device only (scan's "left_out") that the learner has not yet been told
+    """The files kept on this device only (scan's "left_out", with its "name_left") that the learner has not yet been told
     about: section 2.2 says the tutor tells them once. With `mark`, link.json remembers them as
     told, and forgets files no longer kept back, so a file kept back again later is told again.
     Returns the entries to tell, in the order given."""
@@ -809,6 +809,9 @@ def scan(home, base=_UNSET, index=_UNSET):
       "not_held": keys base.json marks as not held; never in "changed" or "gone", so a save
                   leaves their entries untouched (section 6.5);
       "left_out": files kept on this device only (partkeys.carried_files' "left_out");
+      "name_left": [{"path", "reason"}]: files and folders left on this device because their
+                  name cannot be carried (a backslash, or not valid UTF-8 text), which
+                  `sync status` lists beside "left_out" so the learner is told of them too;
       "unsaved":  whether there is anything to save ("changed" or "gone" is not empty);
       "hashed", "hashed_bytes": how many files, and bytes, were hashed.
     }
@@ -867,6 +870,8 @@ def scan(home, base=_UNSET, index=_UNSET):
     gone = sorted(key for key in head_parts if key not in parts and key not in not_held)
     return {"parts": parts, "changed": changed, "gone": gone, "files": status, "trusted": trusted,
             "why_not": why_not, "not_held": sorted(not_held), "left_out": walk["left_out"],
+            "name_left": [item for item in walk["not_carried"]
+                          if item["reason"] == partkeys.REASON_NAME_NOT_CARRIED],
             "unsaved": bool(changed or gone), "hashed": hashed, "hashed_bytes": hashed_bytes}
 
 

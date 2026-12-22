@@ -721,6 +721,12 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     payload = {"source": EXPORT_KIND, "file": os.path.basename(str(zip_path)),
                "exported_at": checked["exported_at"], "export_version": checked["export_version"],
                "files": len(checked["files"]), "concepts": len(kept_rows), "unknown_concepts": len(unknown)}
+    if not checked["complete"]:
+        # The exported history may not rebuild the exported state (an export made from a record
+        # recovered across a hole in its history carries the recovered state, and this folder
+        # then sees no hole): the import's own event records the whole state, so that this
+        # folder's history can rebuild its record from here on.
+        loaded["_history_behind"] = True
     saved = store.commit(home, loaded, "import", payload, now)
     dirty = written + [rel for rel in saved["dirty"] if rel not in written]
     # Only what is really gone: the import's own save writes the day's backup again, for one.

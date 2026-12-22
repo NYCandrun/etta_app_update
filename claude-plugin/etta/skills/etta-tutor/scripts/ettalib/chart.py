@@ -917,22 +917,28 @@ def _label(x, y, text, size=11, anchor="middle", fill=INK_MUTED, **extra):
     return _el("text", attrs, text)
 
 
-def _axes(scale, xlabel, ylabel, x_ticks=True):
-    """Gridlines, tick labels, zero lines, frame and axis titles."""
+def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None):
+    """Gridlines, tick labels, zero lines, frame and axis titles. An axis on which two
+    neighboring ticks got the same label is noted in `repeated` (a list, when given) as
+    ("x" or "y", that label): such an axis cannot be read, and the caller says so."""
     out = []
     left, right = MARGIN_LEFT, MARGIN_LEFT + scale.width
     top, bottom = MARGIN_TOP, MARGIN_TOP + PLOT_H
     if x_ticks:
         values, step = _ticks(scale.xdom[0], scale.xdom[1])
-        for tick in values:
+        labels = [_fmt(tick, step) for tick in values]
+        _note_repeated("x", labels, repeated)
+        for tick, text in zip(values, labels):
             px = scale.x(tick)
             out.append(_el("line", {"x1": px, "y1": float(top), "x2": px, "y2": float(bottom), "stroke": GRID}))
-            out.append(_label(px, bottom + 16, _fmt(tick, step)))
+            out.append(_label(px, bottom + 16, text))
     values, step = _ticks(scale.ydom[0], scale.ydom[1])
-    for tick in values:
+    labels = [_fmt(tick, step) for tick in values]
+    _note_repeated("y", labels, repeated)
+    for tick, text in zip(values, labels):
         py = scale.y(tick)
         out.append(_el("line", {"x1": float(left), "y1": py, "x2": float(right), "y2": py, "stroke": GRID}))
-        out.append(_label(left - 8, py + 4, _fmt(tick, step), anchor="end"))
+        out.append(_label(left - 8, py + 4, text, anchor="end"))
     # The x- and y-axis themselves, when zero is inside the window (not in the
     # app; a math plot is hard to read without them).
     if x_ticks and scale.xdom[0] < 0 < scale.xdom[1]:
@@ -949,6 +955,27 @@ def _axes(scale, xlabel, ylabel, x_ticks=True):
         middle = top + PLOT_H / 2
         out.append(_label(14, middle, _fit(ylabel, PLOT_H, 12), size=12, transform="rotate(-90 14 %g)" % middle))
     return out
+
+
+def _note_repeated(axis, labels, repeated):
+    if repeated is not None:
+        same = [text for text, following in zip(labels, labels[1:]) if text == following]
+        if same:
+            repeated.append((axis, same[0]))
+
+
+def repeated_tick_labels(spec):
+    """Warnings, in plain words, for each axis of a parsed spec on which neighboring ticks
+    would be drawn with the same label, or []. A label holds at most four significant digits
+    below 0.0001 and from 100,000 up (whole-number ticks under PLAIN_TICK_BELOW are written
+    in full) and at most six decimals in between (_fmt), so raw values that differ only
+    beyond that cannot be told apart on the axis. Found by drawing: exact, whatever _fmt does."""
+    repeated = []
+    render_svg(spec, repeated)
+    return ['the %s axis shows the same tick label more than once ("%s"), because its values differ only '
+            "beyond the digits a label holds: choose another unit, or plot the difference from a base value "
+            "(and name that value in the axis label), then draw it again" % (axis, text)
+            for axis, text in repeated]
 
 
 def _marker(shape, cx, cy, r, color):
@@ -1033,10 +1060,10 @@ def _legend(labels, kind, scale):
 # 5. The three chart bodies
 # =============================================================================
 
-def _function_body(spec, window):
+def _function_body(spec, window, repeated=None):
     legend = _legend_labels(spec["funcs"], "f%d(x)")
     scale = _Scale(spec["domain"], window, _plot_width(legend))
-    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"))
+    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
     # Curves may run past the top or bottom of the window; clip them to the
     # frame so they do not draw over the title and tick labels.
     frame = _el("rect", {"x": MARGIN_LEFT, "y": MARGIN_TOP, "width": scale.width, "height": PLOT_H})
@@ -1050,14 +1077,14 @@ def _function_body(spec, window):
     return out + _legend(legend, "line", scale)
 
 
-def _line_or_scatter_body(spec):
+def _line_or_scatter_body(spec, repeated=None):
     legend = _legend_labels(spec["data"], "series %d")
     xs = [x for series in spec["data"] for x, _ in series["points"]]
     ys = [y for series in spec["data"] for _, y in series["points"]]
     y_low, y_high = _expand(min(ys), max(ys))
     pad = (y_high - y_low) * DATA_PAD
     scale = _Scale((min(xs), max(xs)), (y_low - pad, y_high + pad), _plot_width(legend))
-    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"))
+    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
     for i, series in enumerate(spec["data"]):
         if spec["kind"] == "scatter":
             marks = [_marker(_shape(i), scale.x(x), scale.y(y), 4, _color(i)) for x, y in series["points"]]
@@ -1088,7 +1115,7 @@ def _bar_group_label(spec, group):
     return ""
 
 
-def _bar_body(spec):
+def _bar_body(spec, repeated=None):
     # Bars are placed by position (first point, second point, ...), not by x value.
     legend = _legend_labels(spec["data"], "series %d")
     ys = [y for series in spec["data"] for _, y in series["points"]]
@@ -1107,7 +1134,7 @@ def _bar_body(spec):
     group_w = scale.width / max(1, groups)
     bar_w = group_w * BAR_GROUP_FILL / len(spec["data"])
 
-    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), x_ticks=False)
+    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), x_ticks=False, repeated=repeated)
     out.append(_hatch_defs(len(spec["data"])))
     for si, series in enumerate(spec["data"]):
         for gi, (_, y) in enumerate(series["points"]):
@@ -1151,17 +1178,18 @@ def _data_alt(spec):
         kind_word, spec.get("xlabel") or "x", spec.get("ylabel") or "y", series)
 
 
-def render_svg(spec):
-    """The chart as SVG text. `spec` must come from parse_spec."""
+def render_svg(spec, repeated=None):
+    """The chart as SVG text. `spec` must come from parse_spec. `repeated`, a list when given,
+    gains an entry for each axis whose neighboring ticks share a label (see _axes)."""
     if spec["type"] == "function":
         window = spec.get("range") or _auto_y_range(spec["funcs"], spec["domain"])
         heading = spec.get("title") or "Function graph"
         description = _function_alt(spec, window)
-        body = _function_body(spec, window)
+        body = _function_body(spec, window, repeated)
     else:
         heading = spec.get("title") or "Chart"
         description = _data_alt(spec)
-        body = _bar_body(spec) if spec["kind"] == "bar" else _line_or_scatter_body(spec)
+        body = _bar_body(spec, repeated) if spec["kind"] == "bar" else _line_or_scatter_body(spec, repeated)
 
     parts = [
         _el("title", {"id": "chart-title"}, heading),
@@ -1283,7 +1311,8 @@ def make(home, spec_obj, name=None, store=None):
     """A lesson chart: validate `spec_obj` (a dict or JSON text), write
     charts/<file name>.svg in the learner home and return {"path", "table",
     "dirty"}, plus "warnings" when parts of the spec were dropped, defaulted or
-    simplified. Whatever can be drawn is drawn; E_BAD_CHART when nothing can.
+    simplified, or an axis shows one tick label twice. Whatever can be drawn is drawn;
+    E_BAD_CHART when nothing can.
 
     The file name comes from `name`, else the title; when neither has a letter
     or digit to make a file name from (a title such as "θ", or none at all) it
@@ -1298,6 +1327,7 @@ def make(home, spec_obj, name=None, store=None):
     relpath = "charts/%s.svg" % _file_stem(spec, name, store)
     written = store.write_text(home, relpath, render_svg(spec))
     result = {"path": written, "table": value_table(spec), "dirty": [written]}
+    warnings = warnings + repeated_tick_labels(spec)
     if problems or warnings:
         result["warnings"] = problems + warnings
     return result

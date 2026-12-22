@@ -53,6 +53,9 @@ _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
 _MIXED_NUMBER = re.compile(r"(-?)\s*([0-9]{1,15})\s+([0-9]{1,15})\s*/\s*([0-9]{1,15})\Z")
 # Whole numbers below this size are held exactly by a float.
 _EXACT_WHOLE_LIMIT = 2.0 ** 53
+# Two whole numbers this close, relative to their size, may be one number that float rounding
+# split (four units in the last place); a wider gap is two different whole numbers.
+_ROUNDING_GAP = 4 * 2.0 ** -52
 
 
 # --- the Rust `eval` ---------------------------------------------------------
@@ -275,12 +278,16 @@ def _close(x, y):
 
     Two different whole numbers are never close. The tolerance is for rounding in
     decimal arithmetic, and a float holds a whole number below 2^53 exactly, so
-    1000000008 is simply not 1000000007."""
+    1000000008 is simply not 1000000007. The one exception is a gap that float
+    rounding itself can make: from about 4.5*10^15 up every float is a whole number,
+    so 8.2*10^15 lands on 8199999999999999, one away from 82*10^14, and that is the
+    same number written another way. Such a gap (a few units in the last place)
+    goes on to the relative test."""
     if x == y:
         return True
-    if _exact_whole(x) and _exact_whole(y):
-        return False
     diff = abs(x - y)
+    if _exact_whole(x) and _exact_whole(y) and diff > _ROUNDING_GAP * max(abs(x), abs(y)):
+        return False
     tolerance = constants.MATH_TOLERANCE
     if y == 0:
         return diff <= tolerance

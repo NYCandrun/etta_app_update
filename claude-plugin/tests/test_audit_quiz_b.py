@@ -290,10 +290,12 @@ class RepeatedQuestion(Case):
         self.assertIn("q7 repeats q6 word for word", error.message)
         self.assertIsNone(store.read_pending(self.home))
 
-    def test_letter_case_spacing_and_the_order_of_the_options_do_not_hide_a_repeat(self):
+    def test_spacing_and_the_order_of_the_options_do_not_hide_a_repeat(self):
+        # Letter case is no longer ignored here: prompts that differ in the case of a symbol
+        # (f and F) are two questions (tests/test_audit_review.py).
         quiz = choice_quiz("RQ", 8, 1)
         again = copy.deepcopy(quiz[2])
-        again["prompt"] = "  " + again["prompt"].upper().replace(" ", "   ")
+        again["prompt"] = "  " + again["prompt"].replace(" ", "   ")
         again["options"].reverse()
         quiz[4] = again
         error = self.assertRaisesCode("E_BAD_QUIZ", self.new, FIRST, "testout", quiz)

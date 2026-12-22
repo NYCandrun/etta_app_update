@@ -2299,6 +2299,7 @@ def amend(home, state, cur, quiz_id, changes, now):
                             % quiz_id,
                             "Explain the correction to the learner; the next quiz or review on the concept "
                             "records where they really stand.")
+    _catch_up_relabels(quiz)
     was_a_pass = quiz["kind"] == "testout" and bool(quiz.get("passed"))
     amended = _amend_results(quiz, changes, now)
     _refuse_empty(quiz, "E_BAD_AMEND")
@@ -2573,8 +2574,9 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
         if pattern == result["pattern"]:
             raise _bad_amend("%s is already labeled %s." % (qid, pattern))
         note = " ".join(str(change.get("note") or "").split()) or None
+        # "in_record": the record's own copy of the mistakes is moved too (_move_in_record).
         log[qid] = {"at": clock.iso(now), "was": {"pattern": result["pattern"], "note": result["note"]},
-                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS)}
+                    "reason": _clip(reason, MISTAKE_NOTE_MAX_CHARS), "in_record": True}
         old = dict(result)
         result.update({"pattern": pattern, "note": _clip(note, MISTAKE_NOTE_MAX_CHARS)})
         q = by_id[qid]
@@ -2607,6 +2609,39 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
     if owed is not None:
         out["saved_earlier"] = owed["event"].get("at")
     return out
+
+
+def _catch_up_relabels(quiz):
+    """Before a correction: move, in the record's own copy of the mistakes, each relabel that
+    an earlier engine logged without moving it there (its log entry has no "in_record").
+
+    That engine moved the mistake on the concept's row only. A correction takes the quiz's
+    mistakes off the row by the record's copy (_without_the_quiz), so with the copy still
+    under the first label the new label stayed on the row and was counted a second time. A
+    correction saved since the relabel (one with a later time; on a sheet, one of the same
+    concept) wrote the copy again from the row, new label included: nothing is moved then.
+    Nor for an answer since counted as right, whose mistake is no longer kept. Marked either
+    way, so that it is looked at once."""
+    by_id = {q["id"]: q for q in quiz["questions"]}
+    results = {result["id"]: result for result in quiz["results"]}
+    amended = quiz.get("amended") if isinstance(quiz.get("amended"), dict) else {}
+    log = quiz.get("relabeled") if isinstance(quiz.get("relabeled"), dict) else {}
+    for qid, entry in log.items():
+        if not isinstance(entry, dict) or entry.get("in_record") or qid not in results or qid not in by_id:
+            continue
+        entry["in_record"] = True
+        q, result = by_id[qid], results[qid]
+        cid = q.get("concept_id") or quiz.get("concept")
+        if result["verdict"] == "correct":
+            continue
+        since = [other for other, change in amended.items() if isinstance(change, dict)
+                 and str(change.get("at") or "") >= str(entry.get("at") or "")
+                 and (quiz["kind"] not in SHEET_KINDS or (by_id.get(other) or {}).get("concept_id") == cid)]
+        if since:
+            continue
+        first = entry.get("was") if isinstance(entry.get("was"), dict) else {}
+        old = dict(result, pattern=first.get("pattern"), note=first.get("note"))
+        _move_in_record(quiz, cid, _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, result)])[0])
 
 
 def _move_in_record(quiz, cid, old, new):

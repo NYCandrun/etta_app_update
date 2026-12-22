@@ -1071,7 +1071,9 @@ def _save_lock(home):
     command that died, and is removed. Where the lock file cannot be made, or an abandoned
     one cannot be removed (a folder that refuses it), the save goes ahead without a lock, as
     every save did before there was one: the check in _save_held still catches most overlaps
-    and `doctor` reports the rest (repeated_seqs).
+    and `doctor` reports the rest (repeated_seqs). A save whose own lock the folder would not
+    let it remove dates that lock as abandoned (_date_as_abandoned), so the next save does not
+    wait for it.
     """
     token = _take_lock(home)
     try:
@@ -1105,8 +1107,8 @@ def _take_lock(home):
                 token = None
             finally:
                 os.close(handle)
-            if token is None:
-                _remove(path)        # an empty lock would not be known as ours when the save ends
+            if token is None and _remove(path) is False:
+                _date_as_abandoned(path)     # an empty lock would not be known as ours when the save ends
             return token
         age = _lock_age(path)
         if age is not None and age > LOCK_ABANDONED_SECONDS:
@@ -1115,12 +1117,16 @@ def _take_lock(home):
                 return None          # it cannot be cleared: saving without a lock beats never saving
             continue
         if time.monotonic() >= deadline:
-            raise EttaError("E_BUSY", "Another Etta command is saving to the learner's record right now, "
-                            "so nothing was saved.",
-                            "Run one Etta command at a time; run status, then repeat the last step. If no "
-                            "other command is running, an earlier one was cut short while saving: wait a "
-                            "minute and repeat the step (the engine then clears that command's lock itself).")
+            raise _busy_saving()
         time.sleep(LOCK_RETRY_SECONDS)
+
+
+def _busy_saving():
+    return EttaError("E_BUSY", "Another Etta command is saving to the learner's record right now, "
+                     "so nothing was saved.",
+                     "Run one Etta command at a time; run status, then repeat the last step. If no "
+                     "other command is running, an earlier one was cut short while saving: wait a "
+                     "minute and repeat the step (the engine then clears that command's lock itself).")
 
 
 def _lock_age(path):
@@ -1141,8 +1147,21 @@ def _release_lock(home, token):
             ours = handle.read() == token
     except OSError:
         return
-    if ours:
-        _remove(path)
+    if ours and _remove(path) is False:
+        _date_as_abandoned(path)
+
+
+def _date_as_abandoned(path):
+    """For a lock that its own command made and the folder would not let it remove (a folder
+    that lets files be made but not removed, or a removal that failed for the moment): set the
+    lock's time back past LOCK_ABANDONED_SECONDS. The next save then does not wait for a lock
+    that nobody holds: it removes the lock if it now can, and saves without one if it cannot.
+    Only called when the removal itself was refused, so the file is still this command's own."""
+    stamp = time.time() - 2 * LOCK_ABANDONED_SECONDS
+    try:
+        os.utime(path, (stamp, stamp))
+    except OSError:
+        pass
 
 
 def refuse_if_stale(home, state):
@@ -1152,8 +1171,28 @@ def refuse_if_stale(home, state):
     the pending quiz: called first, it stops a command whose save is going to be refused before
     that file is touched, so "nothing was saved" is true of the whole command. It is the check
     commit itself makes, made early; commit makes it again with the folder's lock held.
+
+    A save another command is in the middle of is waited for first, as commit waits for it,
+    and refused in the same words when the folder's lock is still held after that: the lock's
+    E_BUSY, too, then comes before the command's own file is written.
     """
+    _wait_for_lock(home)
     _refuse_if_logged(home, int(state.get("seq") or 0) + 1)
+
+
+def _wait_for_lock(home):
+    """Wait as _take_lock does while another command holds the folder's lock, and refuse (E_BUSY)
+    as it does when the lock is still held after LOCK_WAIT_SECONDS. No lock is taken or removed:
+    no lock, or one left by a command that died, lets the caller go on."""
+    path = os.path.join(home, LOCK_FILE)
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        age = _lock_age(path)
+        if age is None or age > LOCK_ABANDONED_SECONDS:
+            return
+        if time.monotonic() >= deadline:
+            raise _busy_saving()
+        time.sleep(LOCK_RETRY_SECONDS)
 
 
 def _refuse_if_logged(home, seq):
@@ -1325,7 +1364,15 @@ def _temporary_path(path):
     Two commands that overlap must never write through one temporary file: with a shared name
     one of them renamed the other's file away and failed, or put half of each into place. The
     name ends in ".tmp", which is never carried or exported (partkeys).
+
+    One exception keeps the leftovers few in a folder that lets nothing be removed or renamed
+    (see _write_file_at): when the fixed name "<path>.tmp" is there as a file and cannot be
+    removed, the write goes through it again. Such a folder never renames the temporary file
+    into place, so a shared name does no harm there.
     """
+    fixed = path + ".tmp"
+    if os.path.isfile(fixed) and not os.path.islink(fixed) and _remove(fixed) is False:
+        return fixed
     return "%s.%d-%s.tmp" % (path, os.getpid(), os.urandom(4).hex())
 
 
@@ -1353,10 +1400,15 @@ def _flush(handle):
 
 
 def _remove(path):
+    """Remove a file, without complaint. Returns False when the file is still there because the
+    removal was refused, True when it is gone (or was never there)."""
     try:
         os.remove(path)
+    except FileNotFoundError:
+        return True
     except OSError:
-        pass
+        return False
+    return True
 
 
 def _read_json(path):
@@ -1663,7 +1715,10 @@ def _nanoseconds(mtime_ns):
 
 def _write_file_at(path, data, mtime_ns):
     """_write_file, with the modification time (when one is given) set before the file takes
-    its place. A write that fails takes its temporary file away with it."""
+    its place. A write that fails takes its temporary file away with it. Where the folder lets
+    the temporary file be neither renamed nor removed, it is emptied, and the fixed name
+    "<path>.tmp" is left for every later write of this file to go through (_temporary_path):
+    one or two empty leftovers for each file, not a full copy for each write."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = _temporary_path(path)
     try:
@@ -1683,7 +1738,18 @@ def _write_file_at(path, data, mtime_ns):
             if mtime_ns is not None:
                 os.utime(path, ns=(mtime_ns, mtime_ns))
     finally:
-        _remove(tmp)                 # gone already when the rename worked
+        if _remove(tmp) is False:    # gone already when the rename worked
+            _keep_one_leftover(tmp, path + ".tmp")
+
+
+def _keep_one_leftover(tmp, fixed):
+    """Empty a temporary file that could not be removed, and see that the fixed name exists."""
+    try:
+        open(tmp, "wb").close()
+        if not os.path.lexists(fixed):
+            open(fixed, "wb").close()
+    except OSError:
+        pass
 
 
 def slug(text):

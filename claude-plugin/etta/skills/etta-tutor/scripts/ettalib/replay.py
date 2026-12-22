@@ -367,6 +367,9 @@ class _Replay(object):
         if kind == "setting":
             key, value = payload.get("key"), payload.get("value")
             step.update(action="setting", key=key, value=value, other=known.other_setting(key, value))
+            other = step["other"]
+            if isinstance(key, str) and not (other and _time_key(other.get("at")) > _time_key(step["at"])):
+                known.changed_here.add(key)         # applied when its turn comes: the record's value moves
             return step
         if kind == "project_record":
             step.update(action="project_record", project=payload.get("project"),
@@ -828,7 +831,8 @@ class _Replay(object):
 
     def _amend_left(self, record, target, names):
         """(the questions of a set-aside amendment still to correct on this record, those this
-        record already holds corrected on another basis).
+        record already holds corrected in another way: on another basis, or on the same basis
+        to another outcome, as when both devices regraded one answer to different scores).
 
         A quiz_amend event lists every question amended on its quiz so far, not only the ones
         that amendment changed. So the questions the quiz in this record already holds as amended,
@@ -836,14 +840,15 @@ class _Replay(object):
         sending them again would have the engine refuse the whole correction, the new questions
         with it (a question is amended once)."""
         try:
-            here = store.load_quiz_record(self.home, target).get("amended")
+            theirs = store.load_quiz_record(self.home, target)
         except EttaError:
-            here = None                             # quiz amend itself says what is wrong with the quiz
-        here = here if isinstance(here, dict) else {}
+            theirs = {}                             # quiz amend itself says what is wrong with the quiz
+        here = theirs.get("amended") if isinstance(theirs.get("amended"), dict) else {}
         mine = record.get("amended") if isinstance(record.get("amended"), dict) else {}
         left = [qid for qid in names if qid not in here]
         differ = [qid for qid in names if qid in here and qid in mine
-                  and _basis_of(here[qid]) != _basis_of(mine[qid])]
+                  and (_basis_of(here[qid]) != _basis_of(mine[qid])
+                       or _outcome_of(theirs, qid) != _outcome_of(record, qid))]
         return left, differ
 
     def _judgments(self, quiz_id, source):
@@ -1227,6 +1232,7 @@ class _Known(object):
         self.notes = {}
         self.latest = {}
         self.changes = {}
+        self.changed_here = set()       # settings an earlier step of the sitting being planned will change
         for event in newer:
             kind, payload = event.get("type"), _payload(event)
             self.by_time.setdefault((kind, _time_key(_original_text(event))), []).append(event)
@@ -1264,12 +1270,17 @@ class _Known(object):
         name, value and original time: a sitting that did land, or was replayed before), or when
         its latest change to that setting left it at this value. A value the newer record once
         held and has since moved away from does not count: that step goes on to be compared by
-        time, like any setting both devices changed."""
+        time, like any setting both devices changed. Nor does the latest value count once an
+        earlier step of the same sitting is going to change that setting (changed_here): the
+        record will not hold that value any more when this step's turn comes, so the step is
+        planned and applied in its order, and the sitting's last change stands."""
         key, value = payload.get("key"), _value_key(payload.get("value"))
         for other in self.by_time.get(("setting", _time_key(_original_text(event))), []):
             theirs = _payload(other)
             if theirs.get("key") == key and _value_key(theirs.get("value")) == value:
                 return other
+        if key in self.changed_here:
+            return None
         latest = self.latest.get(key) if isinstance(key, str) else None
         if latest is not None and _value_key(_payload(latest).get("value")) == value:
             return latest
@@ -1624,6 +1635,14 @@ def _amend_changes(record, names):
 
 def _basis_of(change):
     return change.get("basis") if isinstance(change, dict) else None
+
+
+def _outcome_of(record, qid):
+    """(verdict, score) a quiz record holds for one question: what a correction left it at."""
+    for result in record.get("results") or []:
+        if isinstance(result, dict) and result.get("id") == qid:
+            return result.get("verdict"), result.get("score")
+    return None
 
 
 def _setting_value(value):

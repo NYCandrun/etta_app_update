@@ -121,7 +121,7 @@ Every message says exactly what was and was not saved. Most come from the engine
 
 | What happens | What you do | What the learner is told |
 |---|---|---|
-| A write is refused, perhaps because another device saved first | `if_refused`, then the steps: the engine loads the newer record, adds this sitting's work on top, and saves | Only the steps' `say`: what was added, and anything that could not be carried |
+| A write is refused, perhaps because another device saved first | `if_refused`, then the steps: the engine loads the newer record, adds this sitting's work on top, and saves | Only the steps' `say`: what was added, and anything that could not be carried. A mistake relabeled in the sitting that is added keeps its new label, but the relabel itself is not carried (the first label and your reason are not in the added quiz's record or report), so do not relabel that question again; a relabel of a quiz from before the sitting is not added, and the `say` names it |
 | A reply lost, or the chat cut off in the middle of a save | `if_no_reply`, or `ETTA sync next --check` in a later turn | Nothing, unless work was lost |
 | A save of several calls stopped partway, or a load was interrupted (`E_SYNC_LOAD_UNFINISHED`) | `ETTA sync next`: it continues, or plans again. The record was never locked | Nothing |
 | `E_SYNC_UNKNOWN_OUTCOME` | `ETTA sync next --check` | Nothing |
@@ -142,7 +142,7 @@ Every message says exactly what was and was not saved. Most come from the engine
 
 The shared record is not part of Claude's own data export, and deleting the page deletes it. So about once a month, offer a download of the whole record: `ETTA export` in the working copy, which already holds all of it, then offer the zip from `exports/` and relay the export's `say`. On a computer with a linked folder the folder is already a copy; the export is for keeping somewhere else.
 
-To know when, run `ETTA sync status` once a sitting, after the load, and offer the download, at a natural pause and never during a quiz, when `last_whole_export` is null or its `offer_due` is true. The same reply lists files kept on this device only (`kept_here_not_told`: tell the learner once that those stay here) and `warnings` to pass on.
+To know when, run `ETTA sync status` once a sitting, after the load, and offer the download, at a natural pause and never during a quiz, when `last_whole_export` is null or its `offer_due` is true. The same reply lists files kept on this device only (`kept_here_not_told`: tell the learner once that those stay here, and why, from each entry's `reason`: too large, or a name that cannot be carried until it is renamed) and `warnings` to pass on.
 
 ## Other sync commands
 

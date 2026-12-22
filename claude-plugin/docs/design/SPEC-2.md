@@ -535,7 +535,10 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   the quiz record's `after` copy less the times seen in its `before` copy (`_without_the_quiz`). So a
   pattern a project review or a later quiz saw again since is counted once, not twice, and a sighting
   that a relabel of an earlier quiz moved away since does not come back. A relabel moves the mistake
-  in that `after` copy as it does on the row (`_move_in_record`), so a later amendment still finds it.
+  in that `after` copy as it does on the row (`_move_in_record`), so a later amendment still finds it,
+  and its log entry says so (`"in_record": true`). The engine before that moved the row only: a relabel
+  logged without the mark is moved in the copy just before the quiz's next correction
+  (`_catch_up_relabels`), unless a correction saved since the relabel already wrote the copy again.
 - The files of a recorded quiz: the report (`.md`) is written first and the record (`.json`) last
   (`_save_files`). The record is what says a question was amended or relabeled, so whichever write
   fails, the record on file is still the earlier one and the repeated command writes both again.
@@ -556,8 +559,9 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   not healthy. A quiz whose record file is not in the folder is skipped: a working copy holds only the
   quiz records it needs.
 - `quiz new` refuses (`E_BAD_QUIZ`) a quiz in which two questions are word for word the same
-  (`quizschema.question_fingerprints`: prompt, options, accepted answers, figure), naming both. Only the
-  exact fingerprint is used; two questions of one quiz may share their numbers. Inside a replay
+  (`quizschema.question_fingerprints` with `keep_case`: prompt, options, accepted answers, figure; spacing
+  and the order of the options aside, letter case counted, since `f(3)` and `F(3)` are two questions),
+  naming both. Only the exact fingerprint is used; two questions of one quiz may share their numbers. Inside a replay
   (`store.replaying()`) the repeat is a warning, so a quiz an earlier engine accepted and recorded is
   still carried.
 - A test-out on a subject's capstone draws a warning, never a refusal, when questions name no
@@ -585,10 +589,13 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   `"submissions": [{"date","score","status","headline"}]` (newest first, `SUBMISSIONS_KEPT`), the
   headline being the first strength. Later corrections: `strengths`, `improvements`, `corrections` and
   `files` take at most `LIST_MAX_ITEMS` (12) entries each and a longer list is refused with
-  `E_BAD_RESULT`, never cut; every review's files get a name no earlier review of the project has
+  `E_BAD_RESULT`, never cut; a text that is too long (the summary over `SUMMARY_MAX_CHARS`, 2,000, or
+  any other entry over `LINE_MAX_CHARS`, 400) is saved cut, and the reply's `warnings` names each one so
+  that the tutor gives the rest in the chat; every review's files get a name no earlier review of the project has
   (`feedback-<date>.md`, then `feedback-<date>-<n>.md`); and where a brief speaks of supplied or given
   data or formulas, the tutor generates, checks and saves them in the project folder (`GIVEN.md` and
-  `given-<name>.csv`; `references/extras.md`). `projects.unlocked_by(state_before, state_after, ...)` or an
+  `given-<name>.csv`; `references/extras.md`), once: the `project brief` reply names the files of
+  that kind already in the folder under `"given"`, and the tutor then uses them as they are. `projects.unlocked_by(state_before, state_after, ...)` or an
   equivalent lets quiz record report `projects_unlocked`.
 
 ## 5. Dashboard

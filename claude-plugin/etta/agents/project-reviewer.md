@@ -18,7 +18,7 @@ Assess against the project's objectives:
 
 Be fair to handwritten, informal or unpolished work: judge the thinking, not the presentation. Do not inflate the score to be kind and do not mark down for style. 70 is a pass: the objectives are substantially met with at most minor errors.
 
-Reply with exactly this JSON object and nothing else. The score is a whole number from 0 to 100. Give at most twelve entries in each of `strengths`, `improvements`, `corrections` and `files`: merge related points, or put the rest in the summary.
+Reply with exactly this JSON object and nothing else. The score is a whole number from 0 to 100. Give at most twelve entries in each of `strengths`, `improvements`, `corrections` and `files`: merge related points, or put the rest in the summary. Keep the summary within 2,000 characters and each entry (each part of a correction too) within 400: longer text is cut when it is saved.
 
 ```json
 {"score": 0,

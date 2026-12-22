@@ -11,9 +11,12 @@ scored a project as one quiz answer, and a scoring bug then failed every
 submission.) What a project can add is XP, once, on the first pass, and
 "patterns to watch" on the concepts where the work showed a weakness.
 
-`record` validates the whole result before changing anything, writes the
-feedback file and the evaluation file beside it, then saves the state in one
-commit. Each project keeps a short journal of its submissions
+`record` validates the whole result before changing anything (a list that is
+too long is refused; a text that is too long is saved cut, and the reply's
+"warnings" names it), checks that no
+other command has saved meanwhile (so that a review that is going to be refused
+leaves no files), writes the feedback file and the evaluation file beside it,
+then saves the state in one commit. Each project keeps a short journal of its submissions
 (state["projects"][pid]["submissions"], newest first): date, score, "pass" or
 "revise", and a headline (the first strength).
 
@@ -37,6 +40,8 @@ from .errors import EttaError
 PROJECTS_DIR = "projects"
 BRIEF_FILE = "BRIEF.md"
 GIVEN_FILE = "GIVEN.md"     # the tutor's note on what a brief says the learner is given (references/extras.md)
+GIVEN_PREFIX = "given-"     # each data file that note names: given-<name>.csv
+GIVEN_SHOWN = 20            # given files `brief` names at most
 EVALUATION_KIND = "project-evaluation"   # the "kind" an evaluation file declares
 EVALUATION_FORMAT = 1                    # its format number; rises only for a change older readers would misread
 MISSING_SHOWN = 3           # titles of unfinished required concepts listed per project
@@ -55,7 +60,9 @@ RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "im
               '"next_steps": ["at most 3"], "corrections": [{"where": "...", "wrong": "...", "right": "..."}], '
               '"patterns": [{"concept_id": "alg_045", "pattern": "short_label", "note": "..."}], '
               '"files": ["names only"]}, with at most %d entries in each of strengths, improvements, '
-              'corrections and files, and record again. Nothing was saved.' % LIST_MAX_ITEMS)
+              'corrections and files (the summary within %d characters and each entry within %d characters, '
+              'since longer text is saved cut), and record again. Nothing was saved.'
+              % (LIST_MAX_ITEMS, SUMMARY_MAX_CHARS, LINE_MAX_CHARS))
 PASS, REVISE = "pass", "revise"     # a submission's status in the journal
 
 
@@ -134,7 +141,12 @@ def unlocked_by(before, state, cur, today):
 # --- the brief -----------------------------------------------------------------------
 
 def brief(home, state, cur, pid, now):
-    """Write projects/<pid>/BRIEF.md and return the project's details for the tutor."""
+    """Write projects/<pid>/BRIEF.md and return the project's details for the tutor.
+
+    "given" names what the tutor made for this project in an earlier sitting (GIVEN_FILE and
+    the given- data files in the project's folder), so that it is used, not made a second time
+    over the files the learner is working from. The engine never writes or changes those files.
+    """
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
     item = _listed(state, cur, pid, today)
@@ -149,7 +161,20 @@ def brief(home, state, cur, pid, now):
             "learning_objectives": project["learning_objectives"],
             "required_concepts": required, "status": item["status"],
             "pass_score": C.PROJECT_PASS_SCORE,
-            "folder": folder, "brief_path": path, "dirty": [path]}
+            "folder": folder, "brief_path": path, "given": _given_files(home, folder), "dirty": [path]}
+
+
+def _given_files(home, folder):
+    """Paths (relative to home) of the given material already in a project's folder, the note first."""
+    try:
+        names = os.listdir(os.path.join(home, *folder.split("/")))
+    except OSError:
+        return []
+    found = sorted((name for name in names
+                    if (name == GIVEN_FILE or name.lower().startswith(GIVEN_PREFIX))
+                    and os.path.isfile(os.path.join(home, *(folder.split("/") + [name])))),
+                   key=lambda name: (name != GIVEN_FILE, name))
+    return ["%s/%s" % (folder, name) for name in found[:GIVEN_SHOWN]]
 
 
 def _brief_text(cur, project, required, folder, today):
@@ -194,6 +219,7 @@ def record(home, state, cur, pid, result, now):
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
     _refuse_locked(cur, project, _listed(state, cur, pid, today))
+    cut = _cut_to_fit(result)
     result = _checked_result(cur, result)
     date = today.isoformat()
 
@@ -203,6 +229,9 @@ def record(home, state, cur, pid, result, now):
     passed = passed_now or previous.get("status") == "passed"
     best = max(result["score"], int(previous.get("score") or 0))
 
+    # E_BUSY before the review's two files are written, not after: files left by a refused
+    # save would take the date's name, and the repeated review would be saved under another.
+    store.refuse_if_stale(home, state)
     stem = _free_stem(home, pid, previous, date, attempts)
     name = "feedback-%s.md" % stem
     evaluation_name = "evaluation-%s.json" % stem
@@ -256,6 +285,12 @@ def record(home, state, cur, pid, result, now):
         out["level"] = level_after
     if badges:
         out["badges"] = badges
+    if cut:
+        out["warnings"] = [
+            "Cut to fit, each ending in an ellipsis in the saved feedback: %s. The summary keeps %d characters "
+            "and every other entry %d characters. Give the learner the rest of each in the chat; do not record "
+            "again for this, since that would count as another review."
+            % (", ".join(cut), SUMMARY_MAX_CHARS, LINE_MAX_CHARS)]
     return out
 
 
@@ -488,12 +523,37 @@ def _checked_result(cur, result):
             "patterns": patterns, "files": files}
 
 
+def _cut_to_fit(result):
+    """The names of the texts of a result that are longer than the feedback keeps (the summary
+    over SUMMARY_MAX_CHARS, a strength, improvement, next step or part of a correction over
+    LINE_MAX_CHARS), as "summary", "strengths[2]", "corrections[1].wrong": `record` saves them
+    cut, and says so in its reply instead of cutting without a word. Measured as they are
+    cleaned in _checked_result; anything of the wrong type is that function's to refuse."""
+    if not isinstance(result, dict):
+        return []
+    cut = []
+    if len(_one_paragraph(result.get("summary"), None)) > SUMMARY_MAX_CHARS:
+        cut.append("summary")
+    for key in ("strengths", "improvements", "next_steps"):
+        items = result.get(key) if isinstance(result.get(key), list) else []
+        kept = [" ".join(item.split()) for item in items if isinstance(item, str) and item.split()]
+        cut.extend("%s[%d]" % (key, n) for n, item in enumerate(kept, 1) if len(item) > LINE_MAX_CHARS)
+    fixes = result.get("corrections") if isinstance(result.get("corrections"), list) else []
+    for n, entry in enumerate(fixes, 1):
+        if isinstance(entry, dict):
+            cut.extend("corrections[%d].%s" % (n, key) for key in ("where", "wrong", "right")
+                       if isinstance(entry.get(key), str) and len(" ".join(entry[key].split())) > LINE_MAX_CHARS)
+    return cut
+
+
 def _one_paragraph(text, limit):
-    """Text with runs of spaces collapsed and blank lines removed, clipped to `limit`."""
+    """Text with runs of spaces collapsed and blank lines removed, clipped to `limit` (not
+    clipped when `limit` is None)."""
     if not isinstance(text, str):
         return ""
     lines = [" ".join(line.split()) for line in text.splitlines()]
-    return _clip("\n".join(line for line in lines if line), limit)
+    whole = "\n".join(line for line in lines if line)
+    return whole if limit is None else _clip(whole, limit)
 
 
 def _lines(items, limit):
