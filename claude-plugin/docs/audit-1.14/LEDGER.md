@@ -2,6 +2,17 @@
 
 One row per issue in `TRIAGE.md`. Status: **open**, **fixed**, **partly** (see note), **folded in** (closed by another issue's change), **skipped** (with the reason), **not planned** (set aside by the triage or by the owner).
 
+## Where each stage ends
+
+Every stage is pushed when it ends, and every fix is a commit of its own that names its issue. To find the change behind a later failure, bisect between two of these commits.
+
+| Stage | Last commit |
+|---|---|
+| Stage 0: triage files and ledger | `6c16051` |
+| Stages 1 and 2: safety net; false statements and silent loss; the teaching check | `58b7b83` |
+
+## Every issue
+
 Totals: fixed 22, not planned 31, open 203, partly 11
 
 | Issue | Bucket | Stage | Status | Title | Note |
