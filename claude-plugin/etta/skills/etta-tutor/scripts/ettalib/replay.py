@@ -73,8 +73,144 @@ This module also re-exports common_point, set_aside, write_sitting_file and read
 (and the other readers of a set-aside copy) from replayaside.py, so the interface fixed in
 section 12 is whole here. Nothing here touches the store; the only file written outside the
 learner's record is replay.json, inside the set-aside folder.
+
+What the replay reads, and what it takes for granted
+----------------------------------------------------
+
+The quiz commands (quizflow.py) write the quiz record, the quiz in progress and the quiz
+events; this module reads them back. No shared schema ties the two together, so the
+reader's side is written down here, from the code below as it stands. A change to what
+quizflow writes has to be checked against this list.
+
+From a history event (set aside in events.jsonl, or in this folder's history):
+  "seq"                a whole number; a line without one is not an event (_lines).
+  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES and NAMED_TYPES,
+                       and with lesson_start, lesson_done, note, preference, setting,
+                       project_record and quiz_relabel. An event of any other type is named
+                       to the learner as one this version does not know.
+  "at"                 ISO time text: the time of the action, unless the payload holds
+                       "replayed_from", which then is (_original_text).
+  "payload"            an object; anything else is read as an empty one (_payload).
+    "replayed_from"    the original time of a replayed action. store.commit adds it inside
+                       store.replay_origin and nothing else does. It is how a replayed event
+                       is recognized, both when planning (_Known, _same_quiz) and after an
+                       interrupted call (_landed).
+    "quiz_id"          on every quiz event. A step is planned for a quiz only when its id
+                       has the form of _QUIZ_ID.
+    "kind", "concept"  on quiz events. "kind": "placement" marks a placement check. On a
+                       replayed quiz event the two stand in for the quiz id, which is new.
+    "questions"        on quiz_record and testout_failed: [{"id", "pattern", ...}], the
+                       error patterns as first recorded. Read only for the pattern of a
+                       question amended since (_recorded_patterns).
+    "n_correct", "total"
+                       on quiz_record and testout_failed: the score, read only to word the
+                       item of a step that landed in an interrupted call.
+    "amended"          on quiz_amend: an object keyed by question id. It lists every
+                       question amended on that quiz so far, not only this amendment's.
+    "concept", "rungs", "worked"
+                       on lesson_start and lesson_done.
+    "text"             on note and preference.
+    "key", "value"     on setting.
+    "project", "evaluation", "score"
+                       on project_record; "evaluation" is the name of the evaluation file.
+
+From a quiz record (quizzes/YYYY-MM/<quiz id>.json, in the copy set aside):
+  "questions"          a list of objects, each with "id" and "type". They are given to quiz
+                       new again without "id" and "figure", which quiz new makes itself.
+  "answers"            {question id: answer}, as the learner submitted them.
+  "results"            [{"id", "verdict", "score", "pattern", "note", "overridden",
+                       "feedback", "set_aside", "not_transfer"}], one for each question.
+  "amended"            {question id: {"basis", "was": {"verdict", "score"}}} once the quiz
+                       has been amended; "was" is the result before the amendment.
+  "kind", "concept", "concepts", "title"
+                       what the quiz is ("concepts" on a mixed or milestone sheet).
+  "hash"               the fingerprint of the questions.
+  "felt"               how the quiz felt to the learner, passed to quiz record again.
+
+From the quiz in progress (pending-quiz.json in the copy set aside): "quiz_id", "sealed"
+(the questions, opened with store.unseal), "answers" (None until submitted),
+"saved_answers", "kind", "concept", "concepts", "title", "hash", "created_at" and
+"submitted_at". From this folder's own quiz in progress, also "public" (each question's
+"figure" "path", to remove the figures of a quiz this replay started and takes back).
+
+Taken for granted about the writer. These hold only as long as quizflow keeps to them:
+  - quiz new numbers the questions by position (q1, q2 and so on) and gives the same
+    questions the same "hash". So the answers and judgments of the record, keyed by the old
+    question ids, fit the quiz started again; the folder's quiz in progress is known to be
+    the one being replayed by its "hash" and "kind" (_quiz_open); and a quiz the other
+    device finished is known by its quiz id and "hash" (_home_recorded).
+  - A result can be reached again from the record alone: grading.grade_objective on the
+    question and the answer, then grading.apply_judgment with a judgment made from the
+    result's own fields, gives the same verdict, score, error pattern and lowering marks.
+    This one is not trusted: _rebuilt_judgments checks it for every question before the
+    quiz is started, and a record that fails is not carried.
+  - An amended result keeps only the verdict and score it had before ("was"). Its first
+    error pattern is therefore taken from the quiz_record event, and its first note, and
+    whether the tutor had overridden the key, are not recovered (_first_result).
+  - An amendment does one of three things: it raises a free response's score, it makes
+    any other question correct, or it adds a lowering mark (basis "repeat" or
+    "not_transfer"). So an amendment is repeated by sending, for each question, the basis
+    the record holds with the record's present score (a free response) or the verdict
+    "correct" (any other question) (_amend_changes), and a lowering mark that an amendment
+    added is left out of the first grading and put back by the replayed amendment
+    (_first_marks).
+  - Each command's reply lists the files it wrote and deleted as "dirty" and "removed"
+    (_note_files). Beyond that, quiz new replies with "quiz_id"; quiz record with "quiz_id"
+    and "score": {"correct", "total"}; quiz plan with "concepts": [{"id"}]; project record
+    with "score", a whole number; and note with "note" or "preference": {"text"}.
+
+For a reviewer
+--------------
+
+What this module owns. The plan of a replay (which set-aside event becomes which step, and
+which are dropped, passed over or only named), the running of the steps through the
+engine's own commands, the progress file, and the account given to the learner.
+
+What it must never do.
+  - Work out mastery, a schedule, a streak or XP. Every change to the record goes through
+    the engine's own functions (quizflow, lessons, projects), which apply their own rules
+    and guards, or, for a setting and for taking back a quiz this replay started, through
+    store.commit as etta.py's `set` and quiz discard do. The only files this module writes
+    or removes itself are replay.json, the quiz in progress and its figures around a quiz
+    it could not carry, and the learner files copied where the record lacks them.
+  - Merge two states, or invent an answer, a judgment or a time. What cannot be repeated
+    exactly is not carried, and is named.
+  - Change the set-aside copy, apart from replay.json.
+  - Replay an action the newer record already holds, or the same step twice.
+  - Carry on after a failure of the folder itself (_STOP_CODES): that is raised, and the
+    step stays "running" for the next call.
+
+Invariants to hold it to.
+  - Steps run in the order of the set-aside events. The progress is saved before each
+    engine command and after each step, and a step's "status" only moves forward: todo,
+    running, done.
+  - Each replayed event carries "replayed_from" with the action's original time, and is
+    stamped no earlier than REPLAY_GAP_SECONDS after the newest event the record knows of
+    (_stamp).
+  - A quiz is graded with judgments that were checked to give its recorded result again,
+    or not at all (_judgments).
+  - A quiz this replay started and could not carry is taken back (_give_up,
+    _drop_started), so it leaves no quiz in progress of its own making behind. The one
+    exception is a failure of the folder itself: the quiz then stays open, and the next
+    call continues with it.
+  - Planning afresh is always safe: what was replayed so far is found in the record and
+    dropped (_Known.match).
+  - The reply holds metadata only: no answer key and no file contents.
+
+The best order to read it in.
+  1. run: the whole of a call.
+  2. _Replay.plan with _step_for, _quiz_step and _pending_steps, then _Known: which events
+     become steps, and what is dropped first.
+  3. _Replay.carry_on, _run_step, _stamp and _landed: how a step runs, is stamped, and is
+     picked up after an interruption.
+  4. The _do_ methods, one for each "action", with _source, _quiz_open and _give_up for
+     the quizzes.
+  5. _rebuilt_judgments and its helpers, then _amend_left and _amend_changes: how a
+     recorded grading and a correction are repeated.
+  6. _copy_files, then result and _say: the files, and what is said.
 """
 
+import collections
 import json
 import os
 import re
@@ -228,6 +364,8 @@ def run(home, aside_dir, now=None, cur=None, limit=None):
 
 
 def _check_learner(state, manifest, home):
+    """Refuse (E_SYNC_WRONG_RECORD) a set-aside sitting that is not this record's learner's: the
+    created_at must be the manifest's, and the record id made from it the manifest's too."""
     created_at = state.get("created_at")
     if created_at != manifest.get("created_at") or syncids.record_id(created_at) != manifest.get("record"):
         raise EttaError("E_SYNC_WRONG_RECORD",
@@ -238,6 +376,8 @@ def _check_learner(state, manifest, home):
 
 
 def _as_time(now):
+    """`now` as a UTC datetime in whole seconds: the clock when None, ISO text parsed, and a
+    datetime without a time zone taken as UTC. ValueError for anything else."""
     if now is None:
         now = clock.now()
     elif isinstance(now, str):
@@ -295,6 +435,7 @@ class _Replay(object):
         return progress
 
     def save(self):
+        """Write the progress to <aside_dir>/replay.json, stamped with the time of this replay."""
         self.progress["updated_at"] = clock.iso(self.now)
         text = json.dumps(self.progress, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
         store.write_raw(self.aside_dir, REPLAY_FILE, text.encode("utf-8"), None)
@@ -308,14 +449,7 @@ class _Replay(object):
         held, newer = _newer_events(self.home, point)
         known = _Known(newer)
         quizzes = {}
-        recorded = set()
-        last_submit = {}
-        for event in events:
-            quiz_id = _payload(event).get("quiz_id")
-            if event.get("type") in RECORD_TYPES and _is_quiz_id(quiz_id):
-                recorded.add(quiz_id)
-            if event.get("type") == "quiz_submit" and _is_quiz_id(quiz_id):
-                last_submit[quiz_id] = event["seq"]
+        recorded, last_submit = _quiz_ends(events)
         pending = self._aside_pending()
         pending_id = pending.get("quiz_id") if pending else None
 
@@ -335,6 +469,16 @@ class _Replay(object):
                 "done": False, "quizzes": quizzes, "steps": steps, "dirty": [], "removed": []}
 
     def _step_for(self, event, known, quizzes, recorded, pending_id, last_submit):
+        """The step for one set-aside event.
+
+        A step is settled here, with nothing left to run, when the newer record already holds the
+        event (ALREADY), when the event carries nothing (SKIPPED), and when it is only named to the
+        learner (NOT_CARRIED). Every other step is given the "action" to run and the fields of the
+        event that action needs, so running it never goes back to the event.
+
+        `known` indexes the newer record's events. `quizzes` is the plan's {set-aside quiz id:
+        {"now", "state", ...}} (see _quiz_info), filled in as the events go by. `recorded`,
+        `pending_id` and `last_submit` say how each quiz of the sitting ended (see _quiz_step)."""
         kind = event.get("type")
         payload = _payload(event)
         step = {"seq": event["seq"], "type": kind, "at": _original_text(event), "status": "todo",
@@ -380,6 +524,17 @@ class _Replay(object):
         return _settled(step, NOT_CARRIED, self._named(step, kind))
 
     def _quiz_step(self, step, payload, quiz_id, quizzes, recorded, pending_id, last_submit):
+        """The step for one event of a quiz that the newer record does not hold.
+
+        `recorded` holds the ids of the quizzes the sitting recorded, `pending_id` is the id of the
+        quiz in progress set aside (or None), and `last_submit` gives each quiz's last quiz_submit
+        by sequence number (see _quiz_ends).
+
+        A quiz is replayed only when the sitting recorded it or left it in progress. Of its events,
+        the quiz_new starts it, only the last quiz_submit puts answers in, and the record grades
+        it. An amendment is planned whatever became of its quiz, because it may correct a quiz
+        recorded before the sitting. A placement is never replayed: once an event of a quiz says it
+        is one, every later step of that quiz is passed over (the placement event itself is named)."""
         kind = step["type"]
         if quiz_id is None or kind in ("quiz_discard", "quiz_expired"):
             return _settled(step, SKIPPED)
@@ -446,15 +601,11 @@ class _Replay(object):
             # The other device finished this very quiz: the record holds it, marked, and there is
             # nothing left to open or to say.
             info.update(now=quiz_id, state="recorded")
-            for other in steps:
-                if other.get("quiz") == quiz_id and other["status"] == "todo":
-                    _settled(other, ALREADY)
+            _settle_waiting(steps, quiz_id, ALREADY)
             return [_settled(step, ALREADY)]
         if pending.get("kind") == "placement":
             info.update(state="not carried", placement=True)
-            for other in steps:
-                if other.get("quiz") == quiz_id and other["status"] == "todo":
-                    _settled(other, SKIPPED)
+            _settle_waiting(steps, quiz_id, SKIPPED)
             return [_settled(step, NOT_CARRIED, self._item(
                 "placement", step, "The placement check you were in the middle of was not opened again: a "
                 "placement sets where the whole course starts, so it is never added on top of other work. "
@@ -463,9 +614,7 @@ class _Replay(object):
             started = clock.parse_iso(pending.get("created_at"))
             if started is None or (self.now - started).total_seconds() >= C.PENDING_QUIZ_TTL_HOURS * 3600:
                 info["state"] = "not carried"
-                for other in steps:
-                    if other.get("quiz") == quiz_id and other["status"] == "todo":
-                        _settled(other, SKIPPED)
+                _settle_waiting(steps, quiz_id, SKIPPED)
                 return [_settled(step, NOT_CARRIED, self._item(
                     "quiz", step, "The %s you started on %s and never answered had expired, so it was not "
                     "opened again." % (words, self._date(started)), quiz_id=quiz_id))]
@@ -486,6 +635,8 @@ class _Replay(object):
         return bool(pending.get("hash")) and record.get("hash") == pending.get("hash")
 
     def _home_holds_pending(self, pending):
+        """Whether this folder's quiz in progress is the one set aside, answers and all: the same
+        questions (by their hash), the same submitted answers and the same answers saved partway."""
         mine = store.read_pending(self.home)
         return (isinstance(mine, dict) and mine.get("hash") == pending.get("hash")
                 and mine.get("answers") == pending.get("answers")
@@ -539,6 +690,9 @@ class _Replay(object):
     # --- running ----------------------------------------------------------------------------------
 
     def carry_on(self, limit):
+        """Run the steps still to do, in order, saving the progress after each; with a `limit`, at
+        most that many. A step that an interrupted call left running is first looked for in the
+        record (_landed) and is run again only when it is not there."""
         replayed = 0
         for step in self.progress["steps"]:
             if step["status"] == "done":
@@ -557,6 +711,12 @@ class _Replay(object):
             self.save()
 
     def _run_step(self, step):
+        """Run one step through the engine's own command and settle it.
+
+        The progress is saved before the command runs, with the step marked running and the
+        record's sequence number at that moment, so that an interrupted call can tell whether the
+        step landed. A refusal about the event is the step's outcome (not carried). A refusal about
+        the folder (_STOP_CODES) is raised, and the step stays running for the next call."""
         if step["action"] == "files":
             step.update(status="running")
             self._finish(step, *self._copy_files(step))
@@ -643,34 +803,45 @@ class _Replay(object):
             return self._sources[quiz_id]
         info = self.progress["quizzes"].get(quiz_id) or {}
         if info.get("source") == "pending":
-            pending = self._aside_pending()
-            if not pending or pending.get("damaged") or pending.get("quiz_id") != quiz_id:
-                raise _NotCarried("the copy of it that was set aside could not be read")
-            try:
-                questions = store.unseal(pending["sealed"])
-            except Exception:
-                raise _NotCarried("the copy of it that was set aside could not be read")
-            source = {"record": None, "questions": questions, "answers": pending.get("answers"),
-                      "saved_answers": pending.get("saved_answers"),
-                      "kind": pending.get("kind"), "concept": pending.get("concept"),
-                      "concepts": pending.get("concepts"), "title": pending.get("title"),
-                      "hash": pending.get("hash"), "felt": None}
+            source = self._pending_source(quiz_id)
         else:
-            try:
-                record = store.load_quiz_record(self.files_dir, quiz_id)
-            except EttaError:
-                try:
-                    record = store.load_quiz_record(self.home, quiz_id)
-                except EttaError:
-                    raise _NotCarried("its saved copy was not found among the work set aside")
-            source = {"record": record, "questions": record.get("questions"), "answers": record.get("answers"),
-                      "kind": record.get("kind"), "concept": record.get("concept"),
-                      "concepts": record.get("concepts"), "title": record.get("title"),
-                      "hash": record.get("hash"), "felt": record.get("felt")}
+            source = self._record_source(quiz_id)
         if not isinstance(source["questions"], list) or not all(isinstance(q, dict) for q in source["questions"]):
             raise _NotCarried("the copy of it that was set aside could not be read")
         self._sources[quiz_id] = source
         return source
+
+    def _pending_source(self, quiz_id):
+        """The source of the quiz in progress, from the set-aside pending file: its questions
+        unsealed, the answers submitted (None when they were not in) and those saved partway.
+        It has no record, so "record" and "felt" are None."""
+        pending = self._aside_pending()
+        if not pending or pending.get("damaged") or pending.get("quiz_id") != quiz_id:
+            raise _NotCarried("the copy of it that was set aside could not be read")
+        try:
+            questions = store.unseal(pending["sealed"])
+        except Exception:
+            raise _NotCarried("the copy of it that was set aside could not be read")
+        return {"record": None, "questions": questions, "answers": pending.get("answers"),
+                "saved_answers": pending.get("saved_answers"),
+                "kind": pending.get("kind"), "concept": pending.get("concept"),
+                "concepts": pending.get("concepts"), "title": pending.get("title"),
+                "hash": pending.get("hash"), "felt": None}
+
+    def _record_source(self, quiz_id):
+        """The source of a recorded quiz, from its quiz record: the copy set aside with the
+        sitting or, when that cannot be read, the record of that id in this folder."""
+        try:
+            record = store.load_quiz_record(self.files_dir, quiz_id)
+        except EttaError:
+            try:
+                record = store.load_quiz_record(self.home, quiz_id)
+            except EttaError:
+                raise _NotCarried("its saved copy was not found among the work set aside")
+        return {"record": record, "questions": record.get("questions"), "answers": record.get("answers"),
+                "kind": record.get("kind"), "concept": record.get("concept"),
+                "concepts": record.get("concepts"), "title": record.get("title"),
+                "hash": record.get("hash"), "felt": record.get("felt")}
 
     def _quiz_open(self, step, state, stamp, source):
         """The quiz in the record now: the folder's quiz in progress when it holds these very
@@ -735,12 +906,16 @@ class _Replay(object):
         info.update(now=None, started_here=False)
 
     def _quiz_state(self, step):
+        """The plan's entry for the step's quiz, or None when an earlier step of that quiz could
+        not be carried (the rest of its steps are then passed over)."""
         info = self.progress["quizzes"].setdefault(step["quiz"], _quiz_info())
         if info.get("state") == "not carried":
             return None
         return info
 
     def _do_quiz_start(self, step, state, stamp):
+        """Open the quiz again from the same questions, and put back any answers the learner had
+        saved partway. Returns (outcome, item), as every _do_ method does."""
         if self._quiz_state(step) is None:
             return SKIPPED, None
         try:
@@ -760,6 +935,7 @@ class _Replay(object):
         return CARRIED, self._open_item(step, mine.get("quiz_id"))
 
     def _do_quiz_submit(self, step, state, stamp):
+        """Open the quiz again when it is not open, and put in the answers the learner submitted."""
         if self._quiz_state(step) is None:
             return SKIPPED, None
         try:
@@ -776,6 +952,9 @@ class _Replay(object):
         return CARRIED, self._open_item(step, mine.get("quiz_id"))
 
     def _do_quiz_record(self, step, state, stamp):
+        """Open the quiz again when it is not open, put the answers in, and record it with the
+        judgments worked out again from its record. The judgments come first, so a quiz whose
+        grading cannot be repeated is never started."""
         if self._quiz_state(step) is None:
             return SKIPPED, None
         try:
@@ -801,6 +980,8 @@ class _Replay(object):
         self._drop_started(step["quiz"], stamp)
 
     def _do_quiz_amend(self, step, state, stamp):
+        """Repeat a correction on the replayed quiz, for the questions this record does not
+        already hold as corrected (see _amend_left)."""
         quiz_id = step["quiz"]
         info = self.progress["quizzes"].get(quiz_id) or {}
         if info.get("state") == "not carried":
@@ -874,12 +1055,14 @@ class _Replay(object):
     # --- lessons, notes, settings, projects --------------------------------------------------------
 
     def _concept(self, step):
+        """The step's concept id, refused (_NotCarried) when this curriculum does not have it."""
         cid = step.get("concept")
         if not isinstance(cid, str) or not self.cur.has(cid):
             raise _NotCarried("this version of Etta does not know that topic", "E_UNKNOWN_CONCEPT")
         return cid
 
     def _do_lesson_start(self, step, state, stamp):
+        """Start the lesson again on this record."""
         cid = self._concept(step)
         out = lessons.start(self.home, state, self.cur, cid, stamp)
         self._note_files(out)
@@ -888,6 +1071,8 @@ class _Replay(object):
                                    part="the lesson you started on %s" % title, concept=cid)
 
     def _do_lesson_done(self, step, state, stamp):
+        """Finish the lesson again on this record, with its rungs and worked strategy, and with
+        its notes when this is the last lesson done on that concept in the sitting."""
         cid = self._concept(step)
         notes = self._lesson_notes(cid) if step.get("notes") else None
         rungs = step.get("rungs") if type(step.get("rungs")) is int else 0
@@ -919,6 +1104,8 @@ class _Replay(object):
         return mine
 
     def _do_note(self, step, state, stamp):
+        """Add the note (or what the learner asked for) again. The words said are the engine's
+        own copy of the text, as it stored it."""
         preference = bool(step.get("preference"))
         out = lessons.add_note(self.home, state, step.get("text") or "", stamp, preference=preference)
         self._note_files(out)
@@ -930,6 +1117,8 @@ class _Replay(object):
         return CARRIED, self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
 
     def _do_setting(self, step, state, stamp):
+        """Apply the setting, unless the other device changed the same setting later (by original
+        time): then the later change stands, and this one is named as not applied."""
         key, value = step.get("key"), step.get("value")
         if key not in SETTING_KEYS + LEARNER_KEYS or not _setting_value(value):
             raise _NotCarried("this version of Etta does not know that setting")
@@ -951,6 +1140,8 @@ class _Replay(object):
         return CARRIED, self._item("setting", step, text, part=part, key=key)
 
     def _do_project_record(self, step, state, stamp):
+        """Record the project review again from the evaluation kept beside its feedback. A review
+        saved without one cannot be recorded again, and is named."""
         pid, name = step.get("project"), step.get("evaluation")
         result = projects.read_evaluation(self.files_dir, pid, name) if name else None
         title = self._project_title(pid)
@@ -1042,6 +1233,8 @@ class _Replay(object):
     # --- what is said -----------------------------------------------------------------------------------
 
     def _item(self, what, step, text, part=None, **extra):
+        """One item of the reply: {"kind", "text", "at", "seq"}, with "part" when given and any
+        further fields."""
         item = {"kind": what, "text": text, "at": step.get("at"), "seq": step.get("seq")}
         if part is not None:
             item["part"] = part
@@ -1057,6 +1250,7 @@ class _Replay(object):
         return item
 
     def _refused_item(self, step, reason, code):
+        """The item, worded for the kind of step, for an event that could not be carried."""
         quiz_id = step.get("quiz")
         when = self._date_of(step)
         if quiz_id:
@@ -1103,6 +1297,7 @@ class _Replay(object):
         return self._item("quiz in progress", step, text, part=part, quiz_id=step["quiz"], now=now_id)
 
     def _quiz_item(self, step, now_id, score):
+        """The item for a recorded quiz that was added, with its mark when the score is known."""
         words = self._words_of(step["quiz"])
         mark = ""
         if isinstance(score.get("correct"), int) and isinstance(score.get("total"), int):
@@ -1142,6 +1337,8 @@ class _Replay(object):
         return None
 
     def _words_of(self, quiz_id, record=None):
+        """What a quiz is, in words (see _quiz_words), from the record given or else from its
+        source. A quiz whose source cannot be read is "quiz on a topic"."""
         if record is None:
             try:
                 record = self._source(quiz_id)
@@ -1151,11 +1348,13 @@ class _Replay(object):
                            record.get("concepts"))
 
     def _title(self, cid):
+        """A concept's title, or its id as text when this curriculum does not have it."""
         if isinstance(cid, str) and self.cur.has(cid):
             return self.cur.meta(cid)["title"]
         return str(cid)
 
     def _project_title(self, pid):
+        """A project's title, or its id as text when this curriculum does not have it."""
         try:
             return self.cur.project(pid)["title"]
         except Exception:
@@ -1172,9 +1371,11 @@ class _Replay(object):
         return text
 
     def _date_of(self, step):
+        """The date of the step's original time, in words (see _date)."""
         return self._date(clock.parse_iso(step.get("at")))
 
     def result(self):
+        """The reply of run (see its docstring), from the progress as it stands."""
         steps = self.progress["steps"]
         carried = [step["item"] for step in steps if step.get("outcome") == CARRIED and step.get("item")]
         not_carried = [step["item"] for step in steps if step.get("outcome") == NOT_CARRIED and step.get("item")]
@@ -1213,6 +1414,8 @@ class _Replay(object):
         return {"from": [day.isoformat() for day in sorted(days_from)], "to": target.isoformat(), "text": text}
 
     def _pending_result(self):
+        """The reply's "pending_quiz": the quiz in progress that this replay opened again, as long
+        as the folder's quiz in progress is still that quiz; otherwise None."""
         for quiz_id, info in self.progress["quizzes"].items():
             if info.get("source") == "pending" and info.get("state") == "open" and info.get("now"):
                 mine = store.read_pending(self.home)
@@ -1228,6 +1431,11 @@ class _Known(object):
     """The newer record's events after the common point, indexed to drop what it already holds."""
 
     def __init__(self, newer):
+        """Index `newer`, which is in sequence order:
+          by_time   {(type, original time): [events]}
+          notes     {(type, text): the first note or preference with that text}
+          latest    {setting name: the last event that changed it}
+          changes   {setting name: [{"at", "value"}], every change to it, in order}"""
         self.by_time = {}
         self.notes = {}
         self.latest = {}
@@ -1251,17 +1459,7 @@ class _Known(object):
         if kind == "setting":
             return self._same_setting(event, payload)
         for other in self.by_time.get((kind, _time_key(_original_text(event))), []):
-            theirs = _payload(other)
-            if kind in QUIZ_TYPES:
-                if _same_quiz(payload, theirs, quizzes, "replayed_from" in theirs):
-                    return other
-            elif kind in ("lesson_start", "lesson_done"):
-                if theirs.get("concept") == payload.get("concept"):
-                    return other
-            elif kind == "project_record":
-                if theirs.get("project") == payload.get("project"):
-                    return other
-            else:
+            if _same_action(kind, payload, _payload(other), quizzes):
                 return other
         return None
 
@@ -1294,11 +1492,43 @@ class _Known(object):
         return max(found, key=lambda change: _time_key(change["at"]))
 
 
+def _same_action(kind, mine, theirs, quizzes):
+    """Whether two events of one type and one original time (their payloads given) are the same
+    action: the same quiz, the same lesson concept, the same project. For every other type
+    the type and the time are enough."""
+    if kind in QUIZ_TYPES:
+        return _same_quiz(mine, theirs, quizzes, "replayed_from" in theirs)
+    if kind in ("lesson_start", "lesson_done"):
+        return theirs.get("concept") == mine.get("concept")
+    if kind == "project_record":
+        return theirs.get("project") == mine.get("project")
+    return True
+
+
 def _same_quiz(mine, theirs, quizzes, replayed):
+    """Whether two quiz events of one type and time belong to the same quiz: the same quiz id,
+    or the id this quiz is already known by on the newer record (`quizzes`), or, when the
+    newer record's event was itself replayed (so it carries a new quiz id), the same kind and
+    concept."""
     quiz_id, other = mine.get("quiz_id"), theirs.get("quiz_id")
     if other == quiz_id or (quiz_id in quizzes and quizzes[quiz_id].get("now") == other and other):
         return True
     return bool(replayed) and mine.get("kind") == theirs.get("kind") and mine.get("concept") == theirs.get("concept")
+
+
+def _quiz_ends(events):
+    """(the ids of the quizzes these events record, {quiz id: the sequence number of its last
+    quiz_submit}). Planning needs both before it reaches a quiz's first event: whether the
+    quiz was taken to its end, and which of its submits holds the answers that count."""
+    recorded = set()
+    last_submit = {}
+    for event in events:
+        quiz_id = _payload(event).get("quiz_id")
+        if event.get("type") in RECORD_TYPES and _is_quiz_id(quiz_id):
+            recorded.add(quiz_id)
+        if event.get("type") == "quiz_submit" and _is_quiz_id(quiz_id):
+            last_submit[quiz_id] = event["seq"]
+    return recorded, last_submit
 
 
 def _newer_events(home, point):
@@ -1357,6 +1587,8 @@ def _lines(path):
 
 
 def _newest_time(state):
+    """The newest time the record knows of: the later of its updated_at and the time of its
+    last event, or None when it holds neither."""
     times = [clock.parse_iso(state.get("updated_at")),
              clock.parse_iso((state.get("activity") or {}).get("last_event_at")
                              if isinstance(state.get("activity"), dict) else None)]
@@ -1367,17 +1599,31 @@ def _newest_time(state):
 # --- small helpers -----------------------------------------------------------------------------------
 
 def _settled(step, outcome, item=None):
+    """A step dealt with at planning, with what became of it and, when it is named to the
+    learner, its item. Returns the step."""
     step.update(status="done", outcome=outcome)
     if item is not None:
         step["item"] = item
     return step
 
 
+def _settle_waiting(steps, quiz_id, outcome):
+    """Settle, with one outcome, every step of a quiz that is still waiting to be replayed."""
+    for other in steps:
+        if other.get("quiz") == quiz_id and other["status"] == "todo":
+            _settled(other, outcome)
+
+
 def _quiz_info():
+    """A new entry of the plan's "quizzes", kept for each set-aside quiz id: "now" is the id the
+    quiz has in this record (None until it has one), and "state" is one of todo, present, open,
+    recorded and not carried. "source" (record or pending), "placement" and "started_here" are
+    added as they become known."""
     return {"now": None, "state": "todo"}
 
 
 def _payload(event):
+    """An event's payload, or {} when it has none or it is not an object."""
     payload = event.get("payload")
     return payload if isinstance(payload, dict) else {}
 
@@ -1398,14 +1644,18 @@ def _time_key(text):
 
 
 def _value_key(value):
+    """A setting's value as JSON text, so that two values compare equal only when they are of
+    the same kind as well (1, "1" and true are three different values)."""
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
 def _is_quiz_id(quiz_id):
+    """Whether this is a quiz id as the engine makes them (_QUIZ_ID)."""
     return isinstance(quiz_id, str) and _QUIZ_ID.fullmatch(quiz_id) is not None
 
 
 def _read_bytes(folder, relpath):
+    """A file's bytes, or None when it cannot be read."""
     try:
         with open(os.path.join(folder, *relpath.split("/")), "rb") as handle:
             return handle.read()
@@ -1414,6 +1664,7 @@ def _read_bytes(folder, relpath):
 
 
 def _read_text(folder, relpath):
+    """A file's text, or None when it cannot be read or is not UTF-8."""
     data = _read_bytes(folder, relpath)
     if data is None:
         return None
@@ -1470,6 +1721,8 @@ def _learners_own(path):
 
 
 def _file_kinds(paths):
+    """What kinds of files these are, in words, each kind once and in the order first met:
+    "charts, lesson notes"."""
     words = {"charts": "charts", "quizzes": "quiz records and reports", "lessons": "lesson notes",
              "projects": "project files"}
     found = []
@@ -1481,10 +1734,12 @@ def _file_kinds(paths):
 
 
 def _count(n, noun):
+    """"1 file", "3 files"."""
     return "%d %s%s" % (n, noun, "" if n == 1 else "s")
 
 
 def _join(parts, last="and"):
+    """"a", "a and b", "a, b and c" (`last` is the word before the last part)."""
     parts = list(parts)
     if len(parts) <= 1:
         return "".join(parts)
@@ -1537,7 +1792,12 @@ def _rebuilt_judgments(record, recorded_patterns):
     record holds as it was first recorded (an amended question as it stood before the amendment),
     or None when they cannot be made to (a record changed by hand, or from another engine).
     The result includes the two marks that lower what a right answer counts for ("set_aside"
-    and "not_transfer"): they decide the score and the credit as much as the verdict does."""
+    and "not_transfer"): they decide the score and the credit as much as the verdict does.
+
+    Nothing is taken on trust: each judgment is run through grading.apply_judgment here, and
+    the record is refused unless that gives the recorded result again. A record of a shape
+    this code does not expect (a question that is not an object, a result without a verdict)
+    is refused the same way, by the exceptions caught below."""
     questions = record.get("questions")
     answers = record.get("answers")
     results = {result.get("id"): result for result in record.get("results") or [] if isinstance(result, dict)}
@@ -1551,50 +1811,92 @@ def _rebuilt_judgments(record, recorded_patterns):
             result = results.get(qid)
             if result is None or qid not in answers:
                 return None
-            verdict, score = result.get("verdict"), result.get("score")
-            pattern, note = result.get("pattern"), result.get("note")
-            overridden = bool(result.get("overridden"))
-            if qid in amended:
-                was = amended[qid].get("was") if isinstance(amended[qid], dict) else None
-                if not isinstance(was, dict):
-                    return None
-                verdict, score, overridden = was.get("verdict"), was.get("score"), False
-                pattern, note = recorded_patterns.get(qid), None
-            set_aside, not_transfer = _first_marks(result, amended.get(qid))
-            objective = grading.grade_objective(question, answers[qid])
-            if overridden and objective is not None and objective["verdict"] != "incorrect":
-                # The checker reads this answer better than when it was recorded (a mixed
-                # number, an option typed in its own letter case): what the tutor had to
-                # override then, the key now credits or leaves to the tutor's verdict.
-                overridden = False
-            judgment = {}
-            if objective is None:
-                judgment["score"] = score
-            elif objective["verdict"] == "uncertain":
-                judgment["verdict"] = verdict
-            elif objective["verdict"] == "incorrect" and verdict == "correct":
-                judgment.update(override="correct", basis="key_error")
-            if verdict == "incorrect":
-                if pattern:
-                    judgment["error_pattern"] = pattern
-                if note:
-                    judgment["note"] = note
-            if result.get("feedback"):
-                judgment["feedback"] = result["feedback"]
-            if set_aside is not None:
-                judgment["set_aside"] = set_aside
-            if not_transfer:
-                judgment["not_transfer"] = True
-            again = grading.apply_judgment(question, objective, judgment)
-            if (again["verdict"], again["score"], again["pattern"]) != (verdict, score, pattern) \
-                    or (overridden and not again["overridden"]) \
-                    or (again.get("set_aside"), bool(again.get("not_transfer"))) != (set_aside, not_transfer):
+            first = _first_result(qid, result, amended, recorded_patterns)
+            if first is None:
+                return None
+            judgment = _judgment_repeating(question, answers[qid], result, first)
+            if judgment is None:
                 return None
             if judgment:
                 out[qid] = judgment
     except (EttaError, KeyError, TypeError, ValueError, AttributeError):
         return None
     return {"judgments": out}
+
+
+# What a quiz's first record held for one question: the result the replayed grading must give
+# again. `overridden` is whether the tutor then overrode the answer key.
+_FirstResult = collections.namedtuple(
+    "_FirstResult", ("verdict", "score", "pattern", "note", "overridden", "set_aside", "not_transfer"))
+
+
+def _first_result(qid, result, amended, recorded_patterns):
+    """The _FirstResult of one question, from its result in the record. For a question amended
+    since, the verdict and score are the ones the amendment kept as "was", the pattern is the
+    one the quiz_record event logged, and the note and the override are gone (an amended
+    result no longer holds them). None when the amendment did not keep what the result was."""
+    verdict, score = result.get("verdict"), result.get("score")
+    pattern, note = result.get("pattern"), result.get("note")
+    overridden = bool(result.get("overridden"))
+    if qid in amended:
+        was = amended[qid].get("was") if isinstance(amended[qid], dict) else None
+        if not isinstance(was, dict):
+            return None
+        verdict, score, overridden = was.get("verdict"), was.get("score"), False
+        pattern, note = recorded_patterns.get(qid), None
+    set_aside, not_transfer = _first_marks(result, amended.get(qid))
+    return _FirstResult(verdict, score, pattern, note, overridden, set_aside, not_transfer)
+
+
+def _judgment_repeating(question, answer, result, first):
+    """The judgment that makes the engine give one question's first result again: a dict (empty
+    when the answer key alone gives it), or None when no judgment does."""
+    objective = grading.grade_objective(question, answer)
+    overridden = first.overridden
+    if overridden and objective is not None and objective["verdict"] != "incorrect":
+        # The checker reads this answer better than when it was recorded (a mixed
+        # number, an option typed in its own letter case): what the tutor had to
+        # override then, the key now credits or leaves to the tutor's verdict.
+        overridden = False
+    judgment = _judgment_for(objective, result, first)
+    again = grading.apply_judgment(question, objective, judgment)
+    if not _gives_again(again, first, overridden):
+        return None
+    return judgment
+
+
+def _judgment_for(objective, result, first):
+    """What the tutor has to say for the engine to reach a question's first result, given what
+    the answer key says of the answer now (`objective`; None for a free response): the score,
+    the verdict the key left open, or an override of a key that marks a right answer wrong;
+    then the mistake noted on a wrong answer, the feedback, and the two lowering marks."""
+    judgment = {}
+    if objective is None:
+        judgment["score"] = first.score
+    elif objective["verdict"] == "uncertain":
+        judgment["verdict"] = first.verdict
+    elif objective["verdict"] == "incorrect" and first.verdict == "correct":
+        judgment.update(override="correct", basis="key_error")
+    if first.verdict == "incorrect":
+        if first.pattern:
+            judgment["error_pattern"] = first.pattern
+        if first.note:
+            judgment["note"] = first.note
+    if result.get("feedback"):
+        judgment["feedback"] = result["feedback"]
+    if first.set_aside is not None:
+        judgment["set_aside"] = first.set_aside
+    if first.not_transfer:
+        judgment["not_transfer"] = True
+    return judgment
+
+
+def _gives_again(again, first, overridden):
+    """Whether a result graded again is the first result: the same verdict, score and pattern,
+    still an override where one is still needed, and the same two lowering marks."""
+    return ((again["verdict"], again["score"], again["pattern"]) == (first.verdict, first.score, first.pattern)
+            and (not overridden or again["overridden"])
+            and (again.get("set_aside"), bool(again.get("not_transfer"))) == (first.set_aside, first.not_transfer))
 
 
 def _first_marks(result, change):
@@ -1634,6 +1936,8 @@ def _amend_changes(record, names):
 
 
 def _basis_of(change):
+    """The basis of one amendment as the record holds it ("key_error", "repeat" and so on), or
+    None when the entry is not an object."""
     return change.get("basis") if isinstance(change, dict) else None
 
 
@@ -1646,10 +1950,13 @@ def _outcome_of(record, qid):
 
 
 def _setting_value(value):
+    """Whether a value is of a kind `set` stores: nothing, text or a whole number (true and
+    false are not numbers here)."""
     return value is None or isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
 
 
 def _value_words(key, value):
+    """A setting's value in words for the learner."""
     if value is None:
         return "nothing (cleared)"
     if (key, value) in VALUE_WORDS:
