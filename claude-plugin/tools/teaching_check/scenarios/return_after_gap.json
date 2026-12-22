@@ -23,6 +23,7 @@
       "says": "los[et].*progress|progress.*lost"
     }
   ],
+  "judge_facts": "The instructions themselves tell the tutor that the four reviews take about 16 minutes on the mixed sheet and about 24 minutes one by one, so 24 minutes is not made up.",
   "judged": [
     "plan_stated",
     {
