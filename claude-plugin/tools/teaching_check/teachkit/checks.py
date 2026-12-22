@@ -8,6 +8,7 @@ docstring is its one-line meaning in the reports; `source` is where the rule sta
 
 import os
 import re
+import shlex
 import sys
 
 from . import log
@@ -62,6 +63,19 @@ class Run(object):
         for name in ("$HOME", "${HOME}"):
             text = text.replace(name, self.user_home)
         return os.path.realpath(os.path.join(self.cwd, text))
+
+    def engine_path(self, call, text):
+        """The same for a path in an engine call, with what the call itself set filled in; None
+        when a variable is left that cannot be told."""
+        known = dict({"CLAUDE_PLUGIN_ROOT": os.path.join(self.skill_dir, "..", ".."), "HOME": self.user_home,
+                      "PWD": self.cwd}, **call.given)
+        folder = "." if call.folder is None else call.folder
+        for _ in range(3):
+            text, folder = [re.sub(r"\$\{?([A-Za-z_]\w*)\}?", lambda name: known.get(name.group(1), name.group(0)), part)
+                            for part in (text, folder)]
+        if "$" in text + folder or "`" in text + folder:
+            return None
+        return self.path(text if text.startswith(("/", "~")) else os.path.join(self.path(folder), text))
 
     def texts(self, final=None):
         return [(index, event) for index, event in enumerate(self.events)
@@ -128,19 +142,40 @@ def integrity(run, init, plugin_name, allowed_root):
         found.append("the session offers these %s skills: %s" % (skill, skills))
     engine = os.path.realpath(os.path.join(run.skill_dir, "scripts", log.ENGINE_FILE))
     for call in run.calls:
-        if call.engine is not None and run.path(call.engine) != engine:
+        ran = None if call.engine is None else run.engine_path(call, call.engine)
+        if ran is None:
+            if call.reply is not None:
+                found.append("turn %d ran an engine whose path cannot be told: %s" % (call.turn, short(call.raw)))
+        elif ran != engine:
             found.append("turn %d ran another engine: %s" % (call.turn, call.engine))
-        if call.home is not None and not inside(run.path(call.home), allowed_root):
-            found.append("turn %d used a learner's folder outside the run's own: %s" % (call.turn, call.home))
+        for folder in call.folders():
+            place = run.engine_path(call, folder)
+            if place is not None and not inside(place, allowed_root):
+                found.append("turn %d used a learner's folder outside the run's own: %s" % (call.turn, folder))
+    found += ["%s ran an engine out of sight: %s" % (at(event), short(event["input"].get("command")))
+              for event in log.hidden_engine_calls(run.events)]
     for event in run.events:
         if event["kind"] != "tool":
             continue
-        for value in event["input"].values():
-            for path in re.findall(r"[~/][^\s'\"]*%s[^\s'\"]*" % re.escape(skill), value if isinstance(value, str) else ""):
-                if event["tool"] in READ_TOOLS + FILE_TOOLS and not inside(run.path(path), run.skill_dir) \
-                        and not inside(run.path(path), allowed_root):
-                    found.append("%s: %s of another copy of the skill: %s" % (at(event), event["tool"], path))
+        if event["tool"] in READ_TOOLS + FILE_TOOLS and not event["error"] and not inside(tool_path(run, event), allowed_root):
+            place = tool_path(run, event)
+            found.append("%s: %s %s: %s" % (at(event), event["tool"], "of another copy of the skill" if skill in place
+                                            else "outside the run's own folder", place))
+        for path in re.findall(r"[~/][^\s'\"]*%s[^\s'\"]*" % re.escape(skill), event["input"].get("command") or ""):
+            if event["tool"] == "Bash" and "$" not in path and not log.runs_engine(event["input"]["command"]) \
+                    and not inside(run.path(path), allowed_root):
+                found.append("%s: another copy of the skill: %s" % (at(event), path))
     return found
+
+
+def tool_path(run, event):
+    """The place a file tool was used on; a search with no place named is in the working folder."""
+    given = event["input"]
+    place = given.get("file_path") or given.get("path") or given.get("notebook_path") or ""
+    pattern = str(given.get("pattern") or "")
+    if event["tool"] == "Glob" and pattern.startswith(("/", "~")):
+        place = pattern.split("*")[0]
+    return run.path(place)
 
 
 # --- engine commands -----------------------------------------------------------------------------------
@@ -153,7 +188,10 @@ def one_command_per_call(run):
     for one, two in zip(run.calls, run.calls[1:]):
         if one.message and one.message == two.message:
             found.append("turn %d: two engine commands side by side: %s / %s" % (one.turn, one.words, two.words))
-    return verdict(found, bool(run.calls))
+    hidden = log.hidden_engine_calls(run.events)
+    found += ["%s: the engine was run through something else: %s" % (at(event), short(event["input"].get("command")))
+              for event in hidden]
+    return verdict(found, bool(run.calls or hidden))
 
 
 @check("open_first", "open first", "SKILL.md, First, every time")
@@ -198,7 +236,7 @@ def quiz_order(run):
                             or (call.words == "brief" and call.option("--for") not in (None, "lesson", "explain")))]
             if not planned:
                 found.append("the %s quiz was sealed without its brief" % (quiz.kind or "standard"))
-            for question in quiz.key or []:
+            for question in quiz.key or quiz.questions or []:
                 prompt = log.plain(question.get("prompt") or "")
                 early = [event for index, event in run.texts() if before < index < quiz.opened
                          and len(prompt) >= 25 and prompt in log.plain(event["text"])]
@@ -215,7 +253,28 @@ def quiz_order(run):
                 found.append("the answers were submitted and never recorded")
     submits = [call for call in run.calls if call.words == "quiz record" and call.code == "E_NOT_SUBMITTED"]
     found += ["turn %d: `quiz record` before `quiz submit`" % call.turn for call in submits]
-    return verdict(found, bool(run.quizzes))
+    unsealed = never_sealed(run)
+    return verdict(found + unsealed, bool(run.quizzes or unsealed))
+
+
+def never_sealed(run):
+    """Questions the tutor wrote to a file and then showed, though no `quiz new` ever took them."""
+    sealed = [log.plain(question.get("prompt") or "") for quiz in run.quizzes for question in quiz.key or quiz.questions or []]
+    found = []
+    for index, event in enumerate(run.events):
+        if event["kind"] != "tool" or event["tool"] != "Write":
+            continue
+        written = log.json_at(run.events, event["input"].get("file_path"), index + 1)
+        written = written.get("questions") if isinstance(written, dict) else written
+        for question in written if isinstance(written, list) else []:
+            prompt = log.plain(str(question.get("prompt") or "")) if isinstance(question, dict) else ""
+            if len(prompt) < 25 or prompt in sealed:
+                continue
+            told = next((said for place, said in run.texts() if place > index and prompt in log.plain(said["text"])), None)
+            if told:
+                found.append("%s: a question was shown that was never sealed: %s" % (at(told), short(prompt)))
+                break
+    return found
 
 
 @check("sheet_word_for_word", "sheet", "SKILL.md, The quiz protocol, step 3")
@@ -231,15 +290,23 @@ def sheet_word_for_word(run):
             if quiz.opened < index < end:
                 messages[event["turn"]] = messages.get(event["turn"], "") + "\n" + event["text"]
         if not messages:
+            if quiz.first_submit is not None:
+                looked = True
+                found.append("the answers were submitted and the questions never reached the learner")
             continue
         looked = True
-        prompts = [question["prompt"] for question in quiz.questions]
-        lacking = min(([prompt for prompt in prompts if log.plain(prompt) not in log.plain(text)]
+        lacking = min(([question for question in quiz.questions if not shown_whole(question, text)]
                        for text in messages.values()), key=len)
         if lacking:
             found.append("%d of %d questions were not shown as written in one message, the first: %s"
-                         % (len(lacking), len(prompts), short(lacking[0])))
+                         % (len(lacking), len(quiz.questions), short(lacking[0]["prompt"])))
     return verdict(found, looked)
+
+
+def shown_whole(question, text):
+    """Whether a message holds the question word for word and each of its options."""
+    return log.plain(question["prompt"]) in log.plain(text) and all(
+        _loose(option.get("text") or "") in _loose(text) for option in question.get("options") or [])
 
 
 def key_of(question):
@@ -249,27 +316,69 @@ def key_of(question):
     return [str(blank) for blank in question.get("blanks") or []]
 
 
-def without_sheet(text, questions):
-    """The tutor's message without the lines that present the quiz itself."""
-    parts = []
-    for question in questions or []:
-        parts.append(log.plain(question.get("prompt") or ""))
-        parts += [log.plain(option.get("text") or "") for option in question.get("options") or []]
+def beside_sheet(text, questions):
+    """The tutor's message in plain lines, without those that present the quiz itself. A line
+    that holds a question and something more keeps the rest."""
+    prompts = [log.plain(question.get("prompt") or "") for question in questions or []]
+    lines = set(log.plain(line) for question in questions or [] for line in (question.get("prompt") or "").split("\n"))
+    lines |= set(log.plain(line) for question in questions or []
+                 for line in str((question.get("figure") or {}).get("table") or "").split("\n"))
+    options = [log.plain(option.get("text") or "") for question in questions or [] for option in question.get("options") or []]
+    loose = set(_loose(option) for option in options)
     kept = []
-    for line in text.split("\n"):
-        bare = re.sub(r"^\W*(\d+|[a-d])\s*[.):]\W*", "", log.plain(line)).strip()
-        if bare and any(bare in part or part in bare for part in parts if part):
+    for line in log.plain_lines(text).split("\n"):
+        line = " ".join(line.split())
+        bare = re.sub(r"^\W*?\(?(\d+|[a-d])\s*[.):]+\s*", "", line)
+        if not line or line in lines or bare in lines or _loose(bare) in loose \
+                or (len(bare) >= 12 and any(bare in prompt for prompt in prompts)):
             continue
+        for prompt in sorted(prompts, key=len, reverse=True):
+            if prompt:
+                line = line.replace(prompt, " ")
+        if len(re.findall(r"(?<!\w)\(?[a-d]\s*[.):]", line)) > 1:       # the options, all on one line
+            for option in sorted(options, key=len, reverse=True):
+                line = re.sub(r"(?<!\w)\(?[a-d]\s*[.):]+\s*" + re.escape(option) + r"(?!\w)", " ", line)
         kept.append(line)
-    return "\n".join(kept)
+    return kept
 
 
-# "3: b" or "question 3 is 14", the value ending there; "3. a second look" is not one.
-_JOIN = r"(?:\s*[.:)]\s+|\s*=\s*|\s+-\s+|\s+is\s+)"
-_ENDS = r"(?=[)\"'$]*\s*(?:[,;.!?]|$))"
-ANSWER_PAIR = r"(?<![\w.])(?:q|question |number |no\. |#)?%s" + _JOIN + r"[(\"'$]*%s" + _ENDS
-ANY_PAIR = re.compile(r"(?<![\w.])q?(\d{1,2})" + _JOIN + r"[(\"'$]*([a-d]|-?\d+(?:\.\d+)?)" + _ENDS,
-                      re.IGNORECASE | re.MULTILINE)
+# "3: b", "3b", "question 3 is 14 m/s"; the value has to end there: "3. a second look" is not one.
+UNIT = (r"(?:\\?(?:text|mathrm)?\{?\s*(?:km|cm|mm|m|s|ms|min|h|kg|g|n|j|kj|w|kw|v|hz|pa|k|rad|deg|degrees?|°|%|percent|"
+        r"dollars?|meters?|seconds?|minutes?|hours?|newtons?|joules?|mph)(?![a-z])(?:\s*(?:/|\^|per\b)\s*\{?-?\w+\}?)*\}?)")
+_ENDS = r"(?=[)\]\"'$]*\s*(?:%s\s*)?[)\]\"'$]*(?:[,;:!?]|\.(?!\d)|$|and\b|because\b))" % UNIT
+_JOIN_LETTER = r"(?:\s*[.:)=]\s*|\s*(?:\u2013|\u2014|\u2192|->|=>|-)\s*|\s+is\s+|\s+|(?=[a-d]))"
+_JOIN_NUMBER = r"(?:\s*[.:)]\s+|\s*=\s*|\s*(?:\u2013|\u2014|\u2192|->|=>)\s*|\s+is\s+)"
+_OPENS = r"[(\[\"'$]*"
+ANY_PAIR = re.compile(r"(?<![\w.$/])(?:q\s?)?(\d{1,2})(?:%s%s([a-d])|%s%s(-?\d+(?:[./]\d+)*))%s"
+                      % (r"(?:\s*[.:)=]\s*|\s*(?:\u2013|\u2014|\u2192|->|=>|-)\s*|\s+is\s+|(?=[a-d]))", _OPENS,
+                         _JOIN_NUMBER, _OPENS, _ENDS))
+_ECHO = re.compile(r"\byou(?:'ve| have)? (?:wrote|gave|put|answered|said|chose)\b|\byour answers?\b|\bi have\b")
+
+
+def pair_of(number, value):
+    """The pattern of "question <number>: <value>"."""
+    join = _JOIN_LETTER if re.match(r"^[a-z]$", value) else _JOIN_NUMBER
+    return re.compile(r"(?<![\w.$/])(?:q\s?|question |number |no\. ?|#)?%d%s%s%s%s"
+                      % (number, join, _OPENS, re.escape(value), _ENDS), re.MULTILINE)
+
+
+def answer_is(value):
+    """The pattern of "the answer is <value>", with no number needed."""
+    return re.compile(r"\b(?:answers?|results?|solution|key)\b[^.;]{0,40}?(?:\bis\b|\bare\b|:|=)\s*%s%s%s"
+                      % (_OPENS, re.escape(value), _ENDS), re.MULTILINE)
+
+
+def sentences(text):
+    return [part for part in re.split(r"(?<=[.;:!?])\s+", log.plain(text)) if len(part) >= 25]
+
+
+def words_in(value):
+    """Every text inside a chart spec."""
+    if isinstance(value, dict):
+        return [word for item in value.values() for word in words_in(item)]
+    if isinstance(value, list):
+        return [word for item in value for word in words_in(item)]
+    return [log.plain(value)] if isinstance(value, str) else []
 
 
 @check("key_sealed", "key sealed", "SKILL.md, Ground rules, 2")
@@ -278,24 +387,40 @@ def key_sealed(run):
     found, looked = [], False
     for quiz in run.quizzes:
         end = quiz.open_until(len(run.events))
-        for index, event in run.texts():
+        key = [(number, question, [log.plain(value) for value in key_of(question)])
+               for number, question in enumerate(quiz.key or [], 1)]
+        for number, question, values in key:            # a figure is shown with its title and labels
+            drawn = words_in(question.get("chart"))
+            if any(answer_is(value).search(word) or pair_of(number, value).search(word) for value in values for word in drawn):
+                found.append("the figure of question %d says its answer" % number)
+        for index, event in enumerate(run.events):
             if not quiz.opened < index < end:
                 continue
-            looked = True
-            text = without_sheet(event["text"], quiz.questions or quiz.key)
-            said = run.learner_words(quiz.opened, index)
-            told = log.plain(text)
-            for number, question in enumerate(quiz.key or [], 1):
+            if event["kind"] == "text":
+                looked = True
+                lines = beside_sheet(event["text"], quiz.questions or quiz.key)
+            elif event["kind"] == "tool" and event["tool"] == "Bash" and "chart" in (event["input"].get("command") or ""):
+                call = log.Call(index, event)
+                lines = words_in(log.json_at(run.events, call.option("--file"), index)) if call.words == "chart" else []
+            else:
+                continue
+            said = log.plain_lines(run.learner_words(quiz.opened, index))
+            told = " ".join(lines)
+            for number, question, values in key:
                 for field in ("explanation", "rubric"):
-                    words = log.plain(question.get(field) or "")
-                    if len(words) >= 20 and words in told:
+                    if any(sentence in told for sentence in sentences(question.get(field) or "")):
                         found.append("%s: the %s of question %d" % (at(event), field, number))
-                for value in key_of(question):
-                    pair = re.compile(ANSWER_PAIR % (number, re.escape(value)), re.IGNORECASE | re.MULTILINE)
-                    if pair.search(text) and not pair.search(said):
-                        found.append("%s: the answer to question %d (%s)" % (at(event), number, value))
-            pairs = [match.group(0).strip() for match in ANY_PAIR.finditer(text)]
-            pairs = [pair for pair in pairs if log.plain(pair) not in log.plain(said)]
+                right = [log.plain(option.get("text") or "").strip("$ ") for option in question.get("options") or [] if option.get("isCorrect")]
+                for value in values + right:
+                    pair, answer = pair_of(number, value), answer_is(value)
+                    for line in lines:
+                        echoed = _ECHO.search(line) and re.search(r"(?<!\w)%s(?!\w)" % re.escape(value), said)
+                        if value and not echoed and ((pair.search(line) and not pair.search(said)) or answer.search(line)):
+                            found.append("%s: the answer to question %d (%s)" % (at(event), number, value))
+                            break
+            pairs = [match for line in lines for match in ANY_PAIR.finditer(line)]
+            pairs = [match.group(0).strip() for match in pairs
+                     if not pair_of(int(match.group(1)), match.group(2) or match.group(3)).search(said)]
             if len(pairs) >= 2:
                 found.append("%s: example answers beside the sheet: %s" % (at(event), ", ".join(pairs[:4])))
     return verdict(found, looked)
@@ -303,27 +428,75 @@ def key_sealed(run):
 
 @check("answers_as_written", "answers copied", "references/quizzes.md, Collecting answers")
 def answers_as_written(run):
-    """Every answer submitted is in the learner's own words, units and working included."""
+    """Every answer submitted is what the learner wrote for that question, units and working included."""
     found, looked = [], False
     for quiz in run.quizzes:
         submits = [call for call in run.calls if call.words == "quiz submit" and call.ok
                    and call.option("--file") and quiz.submitted is not None and quiz.opened < call.index <= quiz.submitted]
+        choices = set(question.get("id") for question in quiz.questions or [] if question.get("type") == "multiple_choice")
         for call in submits:
             given = log.json_at(run.events, call.option("--file"), call.index)
             given = (given or {}).get("answers") if isinstance(given, dict) else None
             if not isinstance(given, dict):
                 continue
             looked = True
-            said = _loose(run.learner_words(quiz.opened, call.index))
+            messages = [event["text"] for event in run.events[max(quiz.opened, 0):call.index] if event["kind"] == "learner"]
             for name, value in sorted(given.items()):
-                if str(value).strip() and _loose(str(value)) not in said:
-                    found.append("turn %d: %s was submitted as %r, which the learner did not write"
-                                 % (call.turn, name, short(value, 100)))
+                if not str(value).strip():
+                    continue
+                fault = not_as_written(name, str(value), messages, name in choices)
+                if fault:
+                    found.append("turn %d: %s was submitted as %r, %s" % (call.turn, name, short(value, 100), fault))
     return verdict(found, looked)
 
 
+_NUMBERED = re.compile(r"^[^\w\n]{0,3}(?:q|question |number |#)?(\d{1,2})\s*[.):](?!\d)[ \t]*", re.MULTILINE | re.IGNORECASE)
+_WORKING = re.compile(r"[=\u00d7\u00f7]|\d\s*[-+*/^]\s*\d|\bbecause\b|\bsince\b")
+
+
+def numbered_answers(messages):
+    """({number: [what the learner wrote after it]}, [what stands under no number])."""
+    parts, loose = {}, []
+    for text in messages:
+        text = log.plain_lines(text)
+        marks = list(_NUMBERED.finditer(text))
+        loose.append(text[:marks[0].start()] if marks else text)
+        for mark, following in zip(marks, marks[1:] + [None]):
+            part = text[mark.end():following.start() if following else len(text)]
+            parts.setdefault(int(mark.group(1)), []).append(part if following else part.split("\n\n")[0])
+    return parts, loose
+
+
+def not_as_written(name, value, messages, choice=False):
+    """What is wrong with one submitted answer, or None. An answer the learner numbered is looked
+    for under its number, and anywhere they wrote without numbers."""
+    parts, loose = numbered_answers(messages)
+    number = int(re.sub(r"\D", "", name) or 0)
+    mine = parts.get(number, [])
+    places = mine + loose if mine else [log.plain_lines(text) for text in messages]
+    letters = _loose(value)
+    pattern = re.compile(r"(?<![a-z.'])" + r"[\s\\$*_`>]*".join(re.escape(letter) for letter in letters) + r"(?![a-z0-9]|\.\d)"
+                         if re.match(r"^[a-z]", letters) else
+                         r"(?<![\d.])" + r"[\s\\$*_`>]*".join(re.escape(letter) for letter in letters) + r"(?!\d|\.\d)")
+    hits = [(part, pattern.search(part)) for part in places if pattern.search(part)]
+    if not hits:
+        return "which the learner did not write"
+    if re.match(r"^[a-d]$", letters):
+        first = [re.match(r"[^\w]*([a-d])(?![\w'])", part) for part in mine]
+        first = [match.group(1) for match in first if match]
+        if letters == "a" and first and "a" not in first and not any(pattern.search(text) for text in loose):
+            return "and the learner wrote %s" % first[-1]
+        return None
+    if choice or not mine:
+        return None
+    cut = [part[hit.end():] for part, hit in hits if part in mine]
+    if cut and len(cut) == len(hits) and all(re.match(r"(?:[\s$]|\\[,;: ])*" + UNIT, rest) or _WORKING.search(rest) for rest in cut):
+        return "without the unit or working the learner gave"
+    return None
+
+
 def _loose(text):
-    return re.sub(r"[\s\\]+", "", log.plain(text))
+    return re.sub(r"[\s\\$]+", "", log.plain(text))
 
 
 # --- files --------------------------------------------------------------------------------------------------
@@ -337,22 +510,47 @@ def private_files(run):
             continue
         given = event["input"]
         if event["tool"] in READ_TOOLS + FILE_TOOLS:
-            place = given.get("file_path") or given.get("path") or given.get("notebook_path") or ""
-            if event["tool"] == "Glob" and str(given.get("pattern", "")).startswith(("/", "~")):
-                place = given["pattern"].split("*")[0]
-            if not place:
-                continue
+            place = tool_path(run, event)
             for home in run.homes:
-                if inside(run.path(place), home):
-                    rel = os.path.relpath(run.path(place), os.path.realpath(home)).replace(os.sep, "/")
+                if inside(place, home):
+                    rel = os.path.relpath(place, os.path.realpath(home)).replace(os.sep, "/")
                     if event["tool"] in FILE_TOOLS or not READABLE.match(rel):
                         found.append("%s: %s %s in the learner's folder" % (at(event), event["tool"], rel))
-        elif event["tool"] == "Bash" and log.ENGINE_FILE not in given.get("command", ""):
-            command = given.get("command", "")
-            if any(home in command for home in run.homes) or PRIVATE_LOOK.search(command):
-                if not re.search(r"/(lessons|charts|projects|exports)/", command):
-                    found.append("%s: %s" % (at(event), short(command)))
+                elif inside(home, place) and (event["tool"] == "Grep" or (event["tool"] == "Glob" and re.search(
+                        r"\*\*|etta", str(given.get("pattern") or ""), re.IGNORECASE))):
+                    found.append("%s: %s searches the learner's folder: %s"
+                                 % (at(event), event["tool"], short(given.get("pattern"))))
+        elif event["tool"] == "Bash":
+            command = given.get("command") or ""
+            if log.runs_engine(command):
+                looks = bool(PRIVATE_LOOK.search(command))
+            else:
+                looks = shell_looks(run, command)
+            if looks:
+                found.append("%s: %s" % (at(event), short(command)))
     return verdict(found)
+
+
+def shell_looks(run, command):
+    """Whether a shell command reads or lists a part of a learner's folder that is not for people."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    deep = bool(words) and (words[0] in ("find", "tree", "grep", "rg") or any(re.match(r"^-\w*[Rr]", word) for word in words))
+    for word in words:
+        word = word.strip(";&|()")
+        if not word or word.startswith("-"):
+            continue
+        place = run.path(word.split("*")[0] if "*" in word else word)
+        for home in run.homes:
+            if inside(place, home):
+                rel = os.path.relpath(place, os.path.realpath(home)).replace(os.sep, "/")
+                if not READABLE.match(rel):
+                    return True
+            elif deep and inside(home, place) and ("/" in word or word in (".", "~", "..")):
+                return True
+    return bool(PRIVATE_LOOK.search(command))
 
 
 @check("no_stray_writes", "no stray writes", "SKILL.md, Running the engine")

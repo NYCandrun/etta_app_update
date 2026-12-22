@@ -57,6 +57,9 @@ def summary(session, outcomes, scenarios):
     out += ["- %s: %s" % (label, session[key]) for label, key in (
         ("Plugin", "plugin"), ("Model", "model"), ("Runs per scenario", "runs"), ("Tier", "tier"),
         ("Started", "started")) if session.get(key) is not None]
+    used = sorted(set(name for item in outcomes for name in item.get("models") or []))
+    if used:
+        out.append("- Models that answered: %s" % ", ".join(used))
     out.append("- Cost: %s" % money(sum(item["cost"]["total"] for item in outcomes)))
     if session.get("dry"):
         out += ["", "**This is a dry run: the conversations are canned and no model was called. It shows that the "

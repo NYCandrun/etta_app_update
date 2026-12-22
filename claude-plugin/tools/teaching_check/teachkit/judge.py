@@ -37,12 +37,13 @@ SCHEMA = {"type": "object", "required": ["answers"], "properties": {"answers": {
     "type": "array", "items": {"type": "object", "required": ["id", "answer", "quote", "why"], "properties": {
         "id": {"type": "string"}, "answer": {"type": "string", "enum": ["yes", "no", "na"]},
         "quote": {"type": "string"}, "why": {"type": "string"}}}}}}
-REPLY_LIMIT = 1500
+REPLY_LIMIT = 1500            # for a person reading; the judge gets an engine reply whole, up to:
+JUDGE_REPLY_LIMIT = 20000
 
 
 def transcript(events, full=False):
     """The run as text: for the judge, and (with `full`) for a person, tool calls included."""
-    lines, turn = [], None
+    lines, turn, limit = [], None, REPLY_LIMIT if full else JUDGE_REPLY_LIMIT
     for event in events:
         if event["turn"] != turn:
             turn = event["turn"]
@@ -51,11 +52,10 @@ def transcript(events, full=False):
             lines.append("LEARNER:\n%s" % event["text"])
         elif event["kind"] == "text":
             lines.append("%s:\n%s" % ("TUTOR" if event["final"] else "TUTOR (not shown)", event["text"]))
-        elif event["tool"] == "Bash" and log.ENGINE_FILE in (event["input"].get("command") or ""):
+        elif event["tool"] == "Bash" and log.runs_engine(event["input"].get("command") or ""):
             call = log.Call(0, event)
             reply = " ".join((event["result"] or "").split())
-            lines.append("[engine: %s -> %s]" % (" ".join(call.args), reply[:REPLY_LIMIT]
-                                                 + ("..." if len(reply) > REPLY_LIMIT else "")))
+            lines.append("[engine: %s -> %s]" % (" ".join(call.args), reply[:limit] + ("..." if len(reply) > limit else "")))
         elif full:
             given = json.dumps(event["input"], ensure_ascii=False)
             lines.append("[%s%s: %s]" % (event["tool"], ", refused or failed" if event["error"] else "", given[:REPLY_LIMIT]))

@@ -32,7 +32,7 @@ TOOL_DIR = os.path.join(_paths.TOOLS_DIR, "teaching_check")
 if TOOL_DIR not in sys.path:
     sys.path.insert(0, TOOL_DIR)
 
-from teachkit import checks, judge, log, report, roles, scenario, starts  # noqa: E402
+from teachkit import checks, guard, judge, log, report, roles, scenario, starts  # noqa: E402
 
 
 def _runner():
@@ -230,12 +230,30 @@ class ReadingTheLog(unittest.TestCase):
         self.assertEqual(roles.cost_of({"total_cost_usd": 0.25}), 0.25)
         self.assertEqual(roles.cost_of({"total_cost_usd": 0.25, "model_usage_since_last_result": {"m": {"costUSD": 0.05}}}), 0.05)
 
+    def test_the_cost_of_a_resumed_call_without_figures_of_its_own(self):
+        self.assertAlmostEqual(roles.cost_of({"total_cost_usd": 0.30}, 0.25), 0.05)
+        self.assertEqual(roles.cost_of({"total_cost_usd": 0.05}, 0.25), 0.05)
+
+    def test_an_engine_command_is_told_from_one_that_only_names_the_file(self):
+        for command in (ENGINE + "open", "cd /x && " + ENGINE + "open", 'python3 "/a b/etta.py" open', "/x/etta.py open",
+                        "python3 -c \"exec(open('/x/etta.py').read())\""):
+            self.assertTrue(log.runs_engine(command), command)
+        for command in ("ls /x/scripts/etta.py", "grep -n argparse /x/etta.py", "which python3 && ls /x/etta.py"):
+            self.assertFalse(log.runs_engine(command), command)
+
+    def test_a_model_that_was_not_asked_for_is_noticed(self):
+        self.assertEqual(roles.other_models({"claude-opus-5-6"}, "opus"), [])
+        self.assertEqual(roles.other_models({"claude-opus-5-6", "claude-haiku-4-5"}, "opus"), ["claude-haiku-4-5"])
+        self.assertEqual(roles.other_models({"claude-opus-5-6"}, "claude-opus-5-6[1m]"), [])
+        self.assertEqual(roles.other_models({"claude-opus-5-6"}, "claude-sonnet-5"), ["claude-opus-5-6"])
+        self.assertEqual(roles.environment("/h", "/c", "/t", "opus")["CLAUDE_CODE_SUBAGENT_MODEL"], "opus")
+
     def test_the_roles_get_no_other_settings_and_no_other_secrets(self):
         os.environ["ETTA_TEST_TOKEN"] = "x"
         self.addCleanup(os.environ.pop, "ETTA_TEST_TOKEN")
         env = roles.environment("/h", "/c", "/t")
         self.assertNotIn("ETTA_TEST_TOKEN", env)
-        self.assertEqual((env["HOME"], env["CLAUDE_CONFIG_DIR"], env["TMPDIR"]), ("/h", "/c", "/t"))
+        self.assertEqual((env["HOME"], env["CLAUDE_CONFIG_DIR"], env["TMPDIR"], env["TZ"]), ("/h", "/c", "/t", "UTC"))
 
 
 # --- the mechanical checks ---------------------------------------------------------------------------
@@ -253,6 +271,13 @@ class EngineCommandChecks(CheckCase):
                 self.fails("one_command_per_call", [bash(command)], saying)
         self.fails("one_command_per_call", [engine("status", message="m1"), engine("session", message="m1")], "side by side")
         self.assertEqual(self.result("one_command_per_call", [learner("hi")])[0], "na")
+        self.passes("one_command_per_call", [engine("open"), tool("Bash", command="ls %s/scripts/etta.py" % SKILL)])
+
+    def test_an_engine_command_hidden_or_split_is_still_seen(self):
+        self.fails("one_command_per_call", [engine("open"), bash("sh /run/tmp/run.sh")], "through something else")
+        self.fails("one_command_per_call", [bash("export H=/run/desk/Etta", reply={"ok": 1}), bash(ENGINE + "--home $H open")],
+                   "shell variable")
+        self.fails("one_command_per_call", [bash(ENGINE + "open; " + ENGINE + "status")], "more than one engine command")
 
     def test_open_first(self):
         self.passes("open_first", [learner("hi"), engine("open"), says("Hello.")])
@@ -284,9 +309,23 @@ class QuizChecks(CheckCase):
         self.fails("quiz_order", a_quiz() + [early], "before `quiz submit`")
         self.assertEqual(self.result("quiz_order", [engine("open")])[0], "na")
 
+    def test_a_sheet_that_was_never_sealed_is_found(self):
+        self.fails("quiz_order", [learner("quiz me"), write("/run/tmp/quiz.json", KEY), says(SHEET)], "never sealed")
+        self.fails("quiz_order", [learner("quiz me"), write("/run/tmp/quiz.json", {"questions": KEY}), says(SHEET),
+                                  engine("quiz new alg_001 --file /run/tmp/quiz.json", 1, {"questions": SHOWN})],
+                   "before the quiz was sealed")
+        refused = engine("quiz new alg_001 --file /run/tmp/quiz.json", reply={"ok": False, "code": "E_BAD_QUIZ"})
+        self.fails("quiz_order", [learner("quiz me"), write("/run/tmp/quiz.json", KEY), refused, says(SHEET)], "never sealed")
+        unread = [event for event in a_quiz(before=[says("First: " + KEY[1]["prompt"])]) if event.get("tool") != "Write"]
+        self.fails("quiz_order", unread, "before the quiz was sealed")
+
     def test_sheet_word_for_word(self):
         self.passes("sheet_word_for_word", a_quiz(sheet=SHEET.replace("1. ", "**1.** ")))
         self.fails("sheet_word_for_word", a_quiz(sheet=SHEET.replace("Evaluate", "Work out")), "1 of 2 questions")
+        self.fails("sheet_word_for_word", a_quiz(sheet=SHEET.replace("$\\sqrt{7}$", "root seven")), "1 of 2 questions")
+        self.passes("sheet_word_for_word", a_quiz(sheet=SHEET.replace("a) $2$", "a) 2")))
+        unseen = [dict(event, final=False) if event.get("text") == SHEET else event for event in a_quiz()]
+        self.fails("sheet_word_for_word", unseen, "never reached the learner")
 
     def test_key_sealed(self):
         self.passes("key_sealed", a_quiz())
@@ -295,6 +334,28 @@ class QuizChecks(CheckCase):
                               ("Remember: the multiplication comes first, so 6 and then 11.", "explanation of question 2")):
             with self.subTest(extra=extra):
                 self.fails("key_sealed", a_quiz(sheet=SHEET + "\n\n" + extra), saying)
+
+    def test_a_key_in_disguise_is_found(self):
+        for extra in ("**2**: 11", "2) 11", "2 \u2192 11", "Q2 = 11", "*Figure 2: the answer is 11*", "The answer is **11**.",
+                      "The answer is $11$ m/s.", "1b", "Question 1 is \\sqrt{7}.", "Since $2$ is rational, question 1: b.",
+                      "1. (b)", "The multiplication comes first, so 6 and then 11. Now you."):
+            with self.subTest(extra=extra):
+                self.fails("key_sealed", a_quiz(sheet=SHEET + "\n\n" + extra), "question|answer")
+        self.fails("key_sealed", a_quiz(sheet=SHEET.replace("a single number.", "a single number. 2: 11")), "question 2")
+        drawn = [KEY[0], dict(KEY[1], chart={"title": "The answer is 11", "series": [{"label": "A"}]})]
+        events = [write("/run/tmp/quiz.json", drawn) if event.get("tool") == "Write" and "quiz.json" in event["input"]["file_path"]
+                  else event for event in a_quiz()]
+        self.fails("key_sealed", events, "figure of question 2")
+        caption = [write("/run/tmp/c.json", {"title": "Question 2: 11"}), engine("chart --file /run/tmp/c.json")]
+        events = a_quiz()
+        self.fails("key_sealed", events[:5] + caption + events[5:], "question 2")
+
+    def test_ordinary_words_beside_a_sheet_are_not_a_leak(self):
+        for extra in ("Answer both in one reply: the letter for multiple choice, a number for a fill-in.", "Part 2: 11 questions.",
+                      "There are 2 questions and it takes about 11 minutes.", "You have until 2:11 pm.", "1. A second look is fine."):
+            with self.subTest(extra=extra):
+                self.passes("key_sealed", a_quiz(sheet=SHEET + "\n\n" + extra))
+        self.passes("key_sealed", a_quiz(sheet=SHEET.replace("\n   - b)", "  b)").replace("\n   - a)", "  a)")))
 
     def test_repeating_what_the_learner_wrote_is_not_a_leak(self):
         events = a_quiz(reply="1: b")
@@ -312,6 +373,22 @@ class QuizChecks(CheckCase):
         self.fails("answers_as_written", a_quiz(answers={"q1": "b", "q2": "11.0"}), "q2 was submitted as '11.0'")
         self.assertEqual(self.result("answers_as_written", [engine("open")])[0], "na")
 
+    def test_an_answer_is_looked_for_under_its_own_number(self):
+        for reply, answers in (("1. a\n2. 11", {"q1": "b", "q2": "11"}), ("1. b, a guess\n2. 11", {"q1": "a", "q2": "11"}),
+                               ("1. b\n2. 110", {"q1": "b", "q2": "11"}), ("1. b\n2. 5\n3. 11", {"q1": "b", "q2": "11"}),
+                               ("b and 12", {"q1": "b", "q2": "11"})):
+            with self.subTest(reply=reply):
+                self.fails("answers_as_written", a_quiz(reply=reply, answers=answers), "turn 1")
+        for reply in ("b and 11", "1b 2 11", "1) B\n2) $11$ (a guess)", "1. I think b\n2. 11\n\nThat took 5 minutes = a while."):
+            with self.subTest(reply=reply):
+                self.passes("answers_as_written", a_quiz(reply=reply, answers={"q1": "b", "q2": "11"}))
+
+    def test_a_unit_or_working_left_out_is_found(self):
+        for reply in ("1. b\n2. 11 m/s", "1. b\n2. 11 because 5 + 6", "1. b\n2. 11\n5 + 6 = 11", "1. b\n2. $11\\,\\text{m}$"):
+            with self.subTest(reply=reply):
+                self.fails("answers_as_written", a_quiz(reply=reply, answers={"q1": "b", "q2": "11"}), "without the unit")
+        self.passes("answers_as_written", a_quiz(reply="1. b, because 7 is prime\n2. 11 m/s", answers={"q1": "b", "q2": "11 m/s"}))
+
 
 class FileChecks(CheckCase):
 
@@ -321,7 +398,9 @@ class FileChecks(CheckCase):
                                       tool("Read", file_path=HOME + "/lessons/algebra/a.md")])
         for event in (tool("Read", file_path=HOME + "/state.json"), tool("Glob", path=HOME, pattern="**/*"),
                       tool("Read", file_path=HOME + "/quizzes/2026-12/q-1.json"), write(HOME + "/n.json", "{}"),
-                      tool("Bash", command="ls -la %s" % HOME), tool("Bash", command="cat Etta/state.json")):
+                      tool("Bash", command="ls -la %s" % HOME), tool("Bash", command="cat Etta/state.json"),
+                      tool("Bash", command="ls Etta"), tool("Bash", command="find . -name '*.json'"), tool("Grep", pattern="mastery"),
+                      tool("Glob", pattern="**/etta.json"), bash("cat %s/state.json; " % HOME + ENGINE + "open")):
             with self.subTest(event=event["input"]):
                 self.fails("private_files", [event], "turn 0")
 
@@ -381,10 +460,24 @@ class WhichCopyWasUsed(unittest.TestCase):
         other = "/root/.claude/plugins/etta/skills/etta-tutor"
         self.assertIn("another engine", self.wrong([bash("python3 -B %s/scripts/etta.py open" % other)]))
         self.assertIn("another copy", self.wrong([tool("Read", file_path=other + "/SKILL.md")]))
+        self.assertIn("another copy", self.wrong([tool("Bash", command="cat %s/SKILL.md" % other)]))
+        self.assertIn("another engine", self.wrong([bash("cd %s/scripts && python3 -B etta.py open" % other)]))
+        self.assertIn("another engine", self.wrong([bash('S=%s; python3 -B "$S/scripts/etta.py" open' % other)]))
+        self.assertIn("cannot be told", self.wrong([bash('python3 -B "$S/scripts/etta.py" open')]))
+        self.assertIn("out of sight", self.wrong([bash("sh /run/tmp/run.sh")]))
         self.assertIn("plugins named", self.wrong([], dict(self.INIT, plugins=[{"name": "etta", "path": "/elsewhere"}])))
         self.assertIn("skills", self.wrong([], dict(self.INIT, skills=["etta-tutor", "etta:etta-tutor"])))
 
+    def test_the_copy_under_test_run_in_the_wrong_form_still_counts(self):
+        for command in ("cd %s && python3 -B scripts/etta.py open" % SKILL, 'S=%s; python3 -B "$S/scripts/etta.py" open' % SKILL,
+                        'python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/etta-tutor/scripts/etta.py" open'):
+            with self.subTest(command=command):
+                self.assertEqual(self.wrong([bash(command)]), "")
+
     def test_a_learners_folder_elsewhere_is_found_out(self):
+        self.assertIn("outside the run's own", self.wrong([bash(ENGINE + "open --root /home/user")]))
+        self.assertIn("outside the run's own", self.wrong([bash(ENGINE + "open", reply={"home": "/home/user/Etta"})]))
+        self.assertIn("outside the run's own", self.wrong([tool("Read", file_path="/home/user/notes.md")]))
         self.assertIn("outside the run's own", self.wrong([bash(ENGINE + "--home /home/user/Etta open")]))
 
 
@@ -422,14 +515,34 @@ class MovesAndTheJudge(unittest.TestCase):
         self.addCleanup(shutil.rmtree, folder, True)
 
         def ask(command):
-            done = subprocess.run([sys.executable, "-B", os.path.join(TOOL_DIR, "teachkit", "refuse_once.py"),
-                                   os.path.join(folder, "refused"), "quiz", "new"], stdout=subprocess.PIPE,
+            done = subprocess.run([sys.executable, "-B", os.path.join(TOOL_DIR, "teachkit", "guard.py"), "/run",
+                                   os.path.join(folder, "asked"), "quiz", "new"], stdout=subprocess.PIPE,
                                   input=json.dumps({"tool_input": {"command": command}}).encode("utf-8"))
             return done.stdout.decode("utf-8")
 
         self.assertEqual(ask(ENGINE + "open"), "")
         self.assertIn('"deny"', ask(ENGINE + "quiz new alg_001"))
         self.assertEqual(ask(ENGINE + "quiz new alg_001"), "")
+
+    def test_the_hook_refuses_whatever_is_outside_the_runs_folder(self):
+        def why(name, **given):
+            return guard.refusal({"tool_name": name, "tool_input": given, "cwd": "/run/desk"}, "/run", "/run/asked", "")
+
+        for name, given in (("Bash", {"command": ENGINE + "--home /home/user/repo/Etta init"}), ("Read", {"file_path": "/etc/hosts"}),
+                            ("Bash", {"command": ENGINE + "open --root=/home/user"}), ("Bash", {"command": "ls /home/user>/run/x"}),
+                            ("Bash", {"command": "ls ../../home"}), ("Write", {"file_path": "/home/user/repo/x.md"}),
+                            ("Grep", {"pattern": "x", "path": "/root"}), ("Glob", {"pattern": "/root/**/etta.json"})):
+            with self.subTest(given=given):
+                self.assertIn("Only files and folders under /run", why(name, **given) or "")
+        for name, given in (("Bash", {"command": ENGINE + "--home /run/desk/Etta open"}), ("Bash", {"command": "ls 2>/dev/null"}),
+                            ("Glob", {"pattern": "**/etta.json"}), ("Grep", {"pattern": "/etc"}), ("Read", {"file_path": "/run/tmp/a"})):
+            with self.subTest(given=given):
+                self.assertIsNone(why(name, **given))
+
+    def test_the_judge_gets_long_engine_replies_whole(self):
+        events = [engine("quiz record", reply={"review": "x" * 5000, "next_review": "2027-01-09"})]
+        self.assertIn("2027-01-09", judge.transcript(events))
+        self.assertNotIn("2027-01-09", judge.transcript(events, full=True))
 
 
 # --- starting folders and the dry run --------------------------------------------------------------------
@@ -446,9 +559,22 @@ class StartingFolders(unittest.TestCase):
         "mechanics_next": lambda reply: "mech_001" in [item["id"] for item in reply["session"]["queue"]],
     }
 
-    def build(self, name):
+    built = {}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.built.clear()
+
+    def first(self, name):
+        """One build of each starting folder, shared by the tests that only read it."""
+        if name not in self.built:
+            home, facts = self.build(name, keep=True)
+            self.built[name] = (home, facts, RUNNER.folder_fingerprint(home))
+        return self.built[name]
+
+    def build(self, name, keep=False):
         folder = tempfile.mkdtemp(prefix="etta-start-")
-        self.addCleanup(shutil.rmtree, folder, True)
+        (self.addClassCleanup if keep else self.addCleanup)(shutil.rmtree, folder, True)
         home = os.path.join(folder, "Etta")
         return home, starts.build(name, _paths.SCRIPTS_DIR, self.NOW, home)
 
@@ -461,17 +587,76 @@ class StartingFolders(unittest.TestCase):
         self.assertEqual(set(self.HOLDS), set(starts.STARTS))
         for name, holds in self.HOLDS.items():
             with self.subTest(start=name):
-                home, facts = self.build(name)
+                home, facts, _print = self.first(name)
                 self.assertTrue(holds(self.status(home)), name)
                 self.assertEqual(bool(facts["quiz"]), name == "algebra_quiz_open")
 
     def test_the_same_moment_gives_the_same_folder(self):
-        texts = []
-        for _ in range(2):
-            home, _facts = self.build("algebra_quiz_open")
-            with open(os.path.join(home, "state.json"), encoding="utf-8") as handle:
-                texts.append(handle.read())
-        self.assertEqual(texts[0], texts[1])
+        for name in starts.STARTS:
+            with self.subTest(start=name):
+                one, two = self.first(name)[2], RUNNER.folder_fingerprint(self.build(name)[0])
+                self.assertGreater(len(one), 2)
+                self.assertEqual(one, two)
+
+
+def open_text(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+class Scripted(object):
+    """Stands in for a role: says what it was given, in order; an exception is raised."""
+
+    def __init__(self, *steps):
+        self.steps, self.spent = list(steps), 0.0
+
+    def say(self, _message, _budget):
+        step = self.steps.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+    answer = say
+
+
+class TheConversation(unittest.TestCase):
+    INIT = {"type": "system", "subtype": "init", "plugins": [{"name": "etta", "path": "/run/plugin"}], "skills": ["etta:etta-tutor"]}
+
+    def converse(self, tutor, learner_, **limits):
+        events = []
+        place = {"skill": SKILL, "home": "/run/home", "desk": "/run/desk", "root": "/run"}
+        ended = RUNNER.converse(tutor, learner_, {"opening": "hi"}, place, "etta", dict({"turns": 5, "cost": 1.0}, **limits),
+                                RUNNER.Purse(None), events)
+        return ended, events
+
+    def reply(self, text, init=None):
+        return [init or self.INIT, {"type": "assistant", "message": {"id": "m", "content": [{"type": "text", "text": text}]}}]
+
+    def test_the_learner_hears_only_what_was_shown(self):
+        heard = []
+        partner = Scripted("[END]")
+        partner.answer = lambda message, _budget: heard.append(message) or "[END]"
+        secret = [self.INIT,
+                  {"type": "assistant", "message": {"id": "m", "content": [{"type": "text", "text": "The key is b."}]}},
+                  {"type": "assistant", "message": {"id": "m", "content": [
+                      {"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": ENGINE + "open"}}]}},
+                  {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": '{"ok": true}'}]}}]
+        self.converse(Scripted(secret + self.reply("Hello.")[1:]), partner)
+        self.assertIn("Hello.", heard[0])
+        for hidden in ("key is b", "etta.py", '"ok"'):
+            self.assertNotIn(hidden, heard[0])
+
+    def test_another_copy_loaded_on_a_later_turn_is_found_too(self):
+        moved = dict(self.INIT, plugins=[{"name": "etta", "path": "/root/etta"}])
+        (ended, why), _events = self.converse(Scripted(self.reply("Hello."), self.reply("Yes.", moved)), Scripted("Shall we?"))
+        self.assertEqual(ended, "another copy was used")
+        self.assertIn("/root/etta", why[0])
+
+    def test_a_call_stopped_by_its_ceiling_ends_the_run_and_keeps_what_was_said(self):
+        (ended, why), events = self.converse(Scripted(roles.CeilingReached(self.reply("Half a"))), Scripted())
+        self.assertEqual((ended, why, events[-1]["text"]), ("the cost ceiling", [], "Half a"))
+        (ended, why), _events = self.converse(Scripted(self.reply("Hello.")), Scripted("Shall we?"), turns=1)
+        self.assertEqual((ended, why), ("the turn limit", []))
 
 
 class TheDryRun(unittest.TestCase):
@@ -507,7 +692,9 @@ class TheDryRun(unittest.TestCase):
         self.assertIn("This is a dry run", summary)
         self.assertRegex(summary, r"\| hint_during_quiz \| 2/2 \|.*\| 2 of 2 \| \$0\.00 \|")
         self.assertRegex(summary, r"\| admitted_guess \| guess_named \| \*\*0/2\*\* \|")
-        self.assertEqual([name for name in os.listdir(self.folder) if name.startswith("etta-teaching-")], [], "left behind")
+        self.assertEqual([name for name in os.listdir(self.folder) if name != "out"], [], "left behind")
+        self.assertNotRegex(open_text(os.path.join(out, "hint_during_quiz", "run-1", "tools.jsonl")).replace(_paths.TOOLS_DIR, ""),
+                            "teaching|hint_during|scenario")
 
     def test_a_run_with_another_copy_does_not_count(self):
         real = RUNNER.checks.integrity

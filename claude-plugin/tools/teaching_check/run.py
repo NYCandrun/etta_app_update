@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import uuid
 from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
@@ -122,7 +123,8 @@ def fingerprint(plugin):
 
 
 def prepare(root, plugin, scenario):
-    """The run's own folder: a copy of the plugin, the learner's starting folder, and the rest."""
+    """The run's own folder: a copy of the plugin, the learner's starting folder, and the rest.
+    Its name says nothing of the scenario or of a test, because the tutor sees it in every path."""
     place = dict((name, os.path.join(root, name)) for name in ("plugin", "desk", "home", "tmp"))
     place["root"] = root
     for name in ("desk", "home", "tmp"):
@@ -161,18 +163,23 @@ def converse(tutor, learner, scenario, place, name, limits, purse, events):
     def left():
         return min(limits["cost"] - tutor.spent - learner.spent, purse.left())
 
-    init = None
     for turn in range(limits["turns"]):
         if left() <= 0:
             return "the cost ceiling", []
         events.append({"kind": "learner", "turn": turn, "text": say})
-        objects = purse.paying(tutor, tutor.say, say, left())
-        init = init or next((item for item in objects if item.get("subtype") == "init"), {})
+        stopped = False
+        try:
+            objects = purse.paying(tutor, tutor.say, say, left())
+        except roles.CeilingReached as error:
+            objects, stopped = error.objects, True
+        init = next((item for item in objects if item.get("subtype") == "init"), {})
         events.extend(log.from_stream(objects, turn))
         so_far = checks.Run(events, place["skill"], user_home=place["home"], cwd=place["desk"])
         wrong = checks.integrity(so_far, init, name, place["root"])
         if wrong:
             return "another copy was used", wrong
+        if stopped:
+            return "the cost ceiling", []
         if last:
             return "the learner left", []
         if left() <= 0:
@@ -180,7 +187,10 @@ def converse(tutor, learner, scenario, place, name, limits, purse, events):
         heard = log.shown([event for event in events if event["turn"] == turn]) or "(The tutor sent an empty message.)"
         if turn == 0:
             heard = "You opened the chat with:\n\n%s\n\nThe tutor's answer:\n\n%s" % (say, heard)
-        say = purse.paying(learner, learner.answer, heard, left())
+        try:
+            say = purse.paying(learner, learner.answer, heard, left())
+        except roles.CeilingReached:
+            return "the cost ceiling", []
         if END in say:
             say, last = say.replace(END, "").strip(), True
             if not say:
@@ -192,10 +202,11 @@ def converse(tutor, learner, scenario, place, name, limits, purse, events):
 
 def play(scenario, number, options, purse):
     """One run of one scenario, from its starting folder to its scores."""
-    root = os.path.realpath(os.path.join(options["work"], "%s-%d" % (scenario["name"], number)))
+    root = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))
+    aside = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))      # the other two roles' folder
     os.makedirs(root)
     outcome = {"scenario": scenario["name"], "run": number, "about": scenario["about"], "status": "error", "why": [],
-               "ended": "an error", "turns": 0, "cost": {"tutor": 0.0, "learner": 0.0, "judge": 0.0, "total": 0.0}}
+               "ended": "an error", "turns": 0, "folder": root, "cost": {"tutor": 0.0, "learner": 0.0, "judge": 0.0, "total": 0.0}}
     events, tutor, learner, scorer = [], None, None, None
     try:
         place = prepare(root, options["plugin"], scenario)
@@ -206,7 +217,7 @@ def play(scenario, number, options, purse):
             learner = roles.CannedLearner(canned["learner"])
         else:
             tutor = roles.Tutor(place, options["model"], options["claude"], scenario["refuse_once"])
-            learner = roles.Learner(root, LEARNER_FRAME.format(brief=scenario["brief"], end=END), options["model"],
+            learner = roles.Learner(aside, LEARNER_FRAME.format(brief=scenario["brief"], end=END), options["model"],
                                     options["claude"])
         limits = {"turns": min(scenario["turn_limit"], options["max_turns"] or 60), "cost": options["max_cost"]}
         outcome["ended"], wrong = converse(tutor, learner, scenario, place, options["plugin_name"], limits, purse, events)
@@ -230,12 +241,16 @@ def play(scenario, number, options, purse):
         if options["tier"] == "all":
             items = judge.asked(scenario, outcome["moves"])
             scorer = (roles.CannedJudge(options["canned"][scenario["name"]]["judge"]) if options["dry"] else
-                      roles.Judge(root, options["model"], judge.SYSTEM, judge.SCHEMA, options["claude"]))
+                      roles.Judge(aside, options["model"], judge.SYSTEM, judge.SCHEMA, options["claude"]))
             # The conversation is paid for by now, so the judge has a small ceiling of its own.
             given = purse.paying(scorer, scorer.score, judge.message(scenario, items, events),
                                  max(options["max_cost"] / 4, 1.0))
             outcome["judged"] = judge.scores(scenario, items, given, events)
         outcome["status"] = "played"
+        strangers = [] if options["dry"] else roles.other_models(
+            set().union(*[role.models for role in (tutor, learner, scorer) if role]), options["model"])
+        if strangers:
+            outcome.update(status="invalid", why=["another model was used: " + ", ".join(strangers)])
     except (roles.RoleFailed, starts.StartFailed, OSError, subprocess.TimeoutExpired) as error:
         outcome["why"] = [str(error)]
     finally:
@@ -247,6 +262,7 @@ def play(scenario, number, options, purse):
         report.save_run(run_folder(options, outcome), outcome, events)
         if not options["keep"]:
             shutil.rmtree(root, ignore_errors=True)
+            shutil.rmtree(aside, ignore_errors=True)
     return outcome
 
 
@@ -333,7 +349,7 @@ def main(argv=None):
     except scenarios.BadScenario as error:
         print("Nothing was played: %s" % error, file=sys.stderr)
         return 2
-    work = tempfile.mkdtemp(prefix="etta-teaching-", dir=args.work)
+    work = tempfile.mkdtemp(prefix="s-", dir=args.work)
     if in_repository(work):
         os.rmdir(work)
         print("Nothing was played: the temporary folder is inside a repository; pass --work", file=sys.stderr)
@@ -360,7 +376,7 @@ def main(argv=None):
     outcomes.sort(key=lambda item: (order.index(item["scenario"]), item["run"]))
     report.save_session(out, session, outcomes, chosen)
     if args.keep:
-        print("throwaway folders kept in %s" % work)
+        print("throwaway folders kept in %s (each run's scores.json names its own)" % work)
     else:
         shutil.rmtree(work, ignore_errors=True)
     print("summary: %s" % os.path.join(out, "summary.md"))

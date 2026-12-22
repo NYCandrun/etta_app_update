@@ -22,6 +22,8 @@ import shlex
 TWO_WORD = ("quiz", "lesson", "placement", "sync", "project")
 OPERATORS = set("|&;<>()")
 ENGINE_FILE = "etta.py"
+# A command that runs the engine, however it is dressed up; `ls .../etta.py` is not one.
+RUNS_ENGINE = re.compile(r"python[\d.]*[\"']?\s[^|;&]*etta\.py|(?:^|[;&|(\n])\s*[\"']?[^\s;&|]*etta\.py[\"']?(?:\s|$)")
 
 
 # --- reading what the claude command printed ------------------------------------------------
@@ -98,6 +100,7 @@ class Call(object):
         self.index, self.turn, self.message = index, event["turn"], event.get("message")
         self.raw = event["input"].get("command", "")
         self.problems, self.engine, self.home, self.args = [], None, None, []
+        self.folder, self.given = None, {}      # a `cd` and the variables set before the engine in the same call
         self._take_apart()
         self.words = self._words()
         self.reply = _json_object(event.get("result"))
@@ -129,6 +132,12 @@ class Call(object):
             return
         self.engine = tokens[where]
         before, rest = tokens[:where], tokens[where + 1:]
+        for number, token in enumerate(before):
+            if token == "cd" and number + 1 < len(before):
+                self.folder = before[number + 1]
+            named = re.match(r"^([A-Za-z_]\w*)=(.*)$", token)
+            if named:
+                self.given[named.group(1)] = named.group(2)
         if len(before) != 2 or not re.match(r"^(.*/)?python3?$", before[0]) or before[1] != "-B":
             self.problems.append("the line does not start with python3 -B and the engine")
         for number, token in enumerate(rest):
@@ -167,6 +176,19 @@ class Call(object):
                 return token[len(name) + 1:]
         return None
 
+    def folders(self):
+        """Every learner's folder, or folder to look for one in, that the command names, and
+        the one its reply says it used."""
+        named = [self.home] if self.home is not None else []
+        for number, token in enumerate(self.args):
+            if token == "--root" and number + 1 < len(self.args):
+                named.append(self.args[number + 1])
+            elif token.startswith("--root="):
+                named.append(token[len("--root="):])
+        told = (self.reply or {}).get("home")
+        told = told.get("path") if isinstance(told, dict) else told
+        return named + ([told] if isinstance(told, str) and told.startswith("/") else [])
+
     def matches(self, pattern):
         """Whether this is the command a scenario means: "quiz new", "brief --for lesson", or
         two of them with "|" between."""
@@ -198,7 +220,20 @@ def _json_object(text):
 def engine_calls(events):
     return [Call(index, event) for index, event in enumerate(events)
             if event["kind"] == "tool" and event["tool"] == "Bash"
-            and ENGINE_FILE in (event["input"].get("command") or "")]
+            and runs_engine(event["input"].get("command") or "")]
+
+
+def runs_engine(command):
+    return bool(RUNS_ENGINE.search(command))
+
+
+def hidden_engine_calls(events):
+    """Shell commands that do not name the engine and still got an engine's reply: a script or
+    an alias that runs it out of sight."""
+    return [event for event in events if event["kind"] == "tool" and event["tool"] == "Bash"
+            and not runs_engine(event["input"].get("command") or "")
+            and re.match(r"\s*(?:Exit code \d+\s*)?\{", event["result"] or "")
+            and isinstance((_json_object(event["result"]) or {}).get("ok"), bool)]
 
 
 # --- the files the tutor wrote, and its quizzes ---------------------------------------------------
@@ -279,6 +314,11 @@ def quizzes(events, calls, start_quiz=None):
 
 def plain(text):
     """A text for comparing: white space, emphasis marks and curly quotes evened out."""
+    return " ".join(plain_lines(text).split())
+
+
+def plain_lines(text):
+    """The same with its lines and spaces kept."""
     for curly, straight in (("\u201c", '"'), ("\u201d", '"'), ("\u2018", "'"), ("\u2019", "'")):
         text = text.replace(curly, straight)
-    return " ".join(re.sub(r"[*_`>]", "", text).split()).lower()
+    return re.sub(r"[*_`>]", "", text).lower()

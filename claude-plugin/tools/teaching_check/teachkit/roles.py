@@ -10,6 +10,7 @@ environment (see README.md).
 
 import json
 import os
+import re
 import subprocess
 import sys
 import uuid
@@ -32,23 +33,36 @@ class RoleFailed(Exception):
     """A model call did not give an answer."""
 
 
-def environment(home, config, tmp):
-    """The environment of one role: nothing from this session but the sign-in and the network."""
+class CeilingReached(RoleFailed):
+    """A call was stopped by what it was allowed to cost. `objects` is what it had printed."""
+
+    def __init__(self, objects):
+        super().__init__("the call was stopped by the cost ceiling")
+        self.objects = objects
+
+
+def environment(home, config, tmp, model=None):
+    """The environment of one role: nothing from this session but the sign-in and the network.
+    The time zone is the one the starting folders are made in; helper agents get the same model."""
     starts = PASSED_ON_STARTS + tuple(start for name, start in CLOUD_STARTS.items() if os.environ.get(name))
     env = dict((name, value) for name, value in os.environ.items() if name in PASSED_ON or name.startswith(starts))
     env.update({"HOME": home, "CLAUDE_CONFIG_DIR": config, "TMPDIR": tmp,
                 "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-                "DISABLE_AUTOUPDATER": "1", "PYTHONDONTWRITEBYTECODE": "1"})
+                "DISABLE_AUTOUPDATER": "1", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"})
+    if model:
+        env["CLAUDE_CODE_SUBAGENT_MODEL"] = model
     return env
 
 
-def cost_of(result):
+def cost_of(result, before=0.0):
     """What one call cost, from its result. On a resumed session "total_cost_usd" counts the whole
-    session so far, so the per-model figures since the last result are used where they are given."""
+    session so far, so the per-model figures since the last result are used where they are given,
+    and otherwise what the total has grown by since `before`, the total of the call before."""
     since = result.get("model_usage_since_last_result")
     if isinstance(since, dict) and since:
         return sum(usage.get("costUSD") or 0.0 for usage in since.values())
-    return result.get("total_cost_usd") or 0.0
+    total = result.get("total_cost_usd") or 0.0
+    return total - before if total >= before else total
 
 
 class Session(object):
@@ -57,12 +71,13 @@ class Session(object):
     def __init__(self, folder, model, claude="claude", cwd=None, home=None, tmp=None):
         self.model, self.claude = model, claude
         self.session_id, self.started, self.spent, self.calls = str(uuid.uuid4()), False, 0.0, 0
+        self.total = 0.0
         self.cwd = cwd or os.path.join(folder, "cwd")
         home, tmp = home or os.path.join(folder, "home"), tmp or os.path.join(folder, "tmp")
         config = os.path.join(folder, "config")
         for path in (self.cwd, home, tmp, config):
             os.makedirs(path, exist_ok=True)
-        self.env = environment(home, config, tmp)
+        self.env = environment(home, config, tmp, model)
         self.models = set()
 
     def options(self):
@@ -87,8 +102,11 @@ class Session(object):
         if result is None:
             raise RoleFailed("the claude command ended with %s and no result: %s"
                              % (done.returncode, done.stderr.decode("utf-8", "replace").strip()[-600:]))
-        self.spent += cost_of(result)
+        self.spent += cost_of(result, self.total)
+        self.total = result.get("total_cost_usd") or self.total
         self.models.update(result.get("modelUsage") or {})
+        if result.get("subtype") == "error_max_budget_usd":
+            raise CeilingReached(objects)
         if result.get("is_error") or result.get("subtype") != "success":
             raise RoleFailed("%s: %s" % (result.get("subtype"), str(result.get("result") or "")[:600]))
         return objects
@@ -101,18 +119,18 @@ class Tutor(Session):
         super().__init__(os.path.join(place["root"], "tutor"), model, claude, cwd=place["desk"], home=place["home"],
                          tmp=place["tmp"])
         self.plugin, self.note, self.extra = place["plugin"], place["note"], []
-        # Only these may run without a person to ask: the plain engine line, and files in the
-        # run's own folder. Anything else is refused, as it would be with nobody at the keyboard.
+        # Only these may run without a person to ask: the plain engine line of this copy, and files
+        # in the run's own folder. Anything else is refused, as it would be with nobody at the
+        # keyboard; guard.py also refuses whatever names a place outside the run's folder.
         root = "/" + place["root"]
-        allowed = ["Bash(python3 -B *)", "Read(%s/**)" % root, "Glob", "Grep", "Skill", "Task",
+        allowed = ["Bash(python3 -B %s *)" % os.path.join(place["skill"], "scripts", log.ENGINE_FILE), "Read(%s/**)" % root, "Glob", "Grep", "Skill", "Task",
                    "Edit(%s/**)" % ("/" + place["tmp"]), "Edit(%s/**)" % ("/" + place["desk"])]
         self.extra = ["--plugin-dir", self.plugin, "--tools", TUTOR_TOOLS, "--permission-mode", "dontAsk",
                       "--add-dir", place["tmp"], "--append-system-prompt", self.note, "--allowedTools"] + allowed
-        if refuse_once:
-            hook = '"%s" -B "%s" "%s" %s' % (sys.executable, os.path.join(HERE, "refuse_once.py"),
-                                             os.path.join(place["root"], "refused"), refuse_once)
-            self.extra += ["--settings", json.dumps({"hooks": {"PreToolUse": [
-                {"matcher": "Bash", "hooks": [{"type": "command", "command": hook}]}]}})]
+        hook = '"%s" -B "%s" "%s" "%s" %s' % (sys.executable, os.path.join(HERE, "guard.py"), place["root"],
+                                              os.path.join(place["root"], "tutor", "asked"), refuse_once or "")
+        self.extra += ["--settings", json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash|Read|Write|Edit|Glob|Grep", "hooks": [{"type": "command", "command": hook}]}]}})]
 
     def options(self):
         return self.extra
@@ -202,6 +220,14 @@ class CannedTutor(object):
                 {"type": "tool_result", "tool_use_id": call, "content": result, "is_error": error}]}})
         out.append({"type": "result", "subtype": "success", "result": said, "total_cost_usd": 0})
         return out
+
+
+def other_models(models, asked):
+    """The models used that are not the one asked for: a family name (opus) or an exact id."""
+    asked = asked.lower().split("[")[0]
+    if re.match(r"^[a-z]+$", asked):
+        return sorted(name for name in models if asked not in name.lower())
+    return sorted(name for name in models if not name.lower().startswith(asked)) if asked.startswith("claude-") else []
 
 
 def _assistant(message, block):
