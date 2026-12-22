@@ -920,13 +920,16 @@ def _split_lines(data):
 
 def _bad_aside(aside_dir, what):
     """The E_BAD_FILE error for a set-aside copy that cannot be used (returned, for the caller
-    to raise)."""
-    return EttaError("E_BAD_FILE", "The sitting set aside in %s cannot be used: %s." % (aside_dir, what),
+    to raise). Its "aside" is the copy's folder, for a caller that has to know which sitting
+    the refusal is about (synccmds._save_error): the sentence is for people, not for that."""
+    error = EttaError("E_BAD_FILE", "The sitting set aside in %s cannot be used: %s." % (aside_dir, what),
                      "Nothing was replayed from it, and it was left as it is. Tell the learner that the work "
                      "set aside there could not be read back, and ask whether they kept a sitting file "
                      "(exports/etta-sitting-<date>.zip) that can be brought back instead. While the copy is "
                      "there `sync next` stops at it: `sync unlink` moves it whole into exports/, and the folder "
                      "can then be linked again with `sync link`.")
+    error.aside = aside_dir
+    return error
 
 
 def aside_files_dir(aside_dir):

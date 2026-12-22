@@ -1180,11 +1180,15 @@ def _put_back(home, moved, written, made_folder):
 def _save_error(exc, asides, kept):
     """The refusal of the save an unlink began, for the reply of the unlink that went ahead
     anyway. A refusal about a set-aside sitting says the sitting was left as it is; when the
-    unlink has since moved that sitting to exports/, the reply says where it is now instead."""
+    unlink has since moved that sitting to exports/, the reply says where it is now instead.
+    Which sitting a refusal is about is the "aside" the error carries (replayaside's errors for
+    a copy that cannot be used), never read out of its sentence."""
     error = exc.to_dict()
+    about = getattr(exc, "aside", None)
+    about = os.path.abspath(about) if isinstance(about, str) else None
     for aside in asides:
         now_in = [path for path in kept if path.split("/")[-1].startswith(KEPT_ASIDE_PREFIX + os.path.basename(aside))]
-        if exc.code == "E_BAD_FILE" and aside in exc.message and now_in:
+        if exc.code == "E_BAD_FILE" and about == os.path.abspath(aside) and now_in:
             error["fix"] = ("Nothing was replayed from it. The unlink has since moved it, whole and unchanged, to "
                             "%s in the Etta folder. Tell the learner that the work set aside there could not be "
                             "read back and is kept in that folder, and ask whether they kept a sitting file "
