@@ -616,10 +616,18 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
 
     if purpose == "retry":
         n_questions, mix = _retry_plan(row, info, mistakes, notes, bool(recent_transfer))
-    else:
-        teaches_first = _review_teaches_first(purpose, situation, plan, notes)
-        if mistakes and not teaches_first:
-            notes.append(RETEST_NOTE)
+    elif purpose == "review" and situation["after_check"]:
+        plan["after_check"] = True
+        notes.append("Placed, then its check showed it was never learned: teach it as a first lesson from "
+                     "the listed mistakes (brief --for lesson), then quiz.")
+    elif purpose == "review" and situation["relearn"]:
+        plan["relearn"] = True
+        notes.append("Mastery is low: re-teach from the listed mistakes first, then quiz.")
+    elif purpose == "review" and situation["refresh"]:
+        plan["refresh"] = True
+        notes.append("The last quiz was not a pass: briefly re-teach from the listed mistakes, then quiz.")
+    elif mistakes:
+        notes.append(RETEST_NOTE)
     if stepped_down:
         notes.append(BAND_DOWN_NOTE)
     if "below" in mix and purpose == "check":
@@ -662,29 +670,6 @@ def _one_band_down(pitch, purpose, row, capstone):
     if capstone and purpose == "review":
         lower = _at_least(lower, "mid")
     return lower
-
-
-# A review that teaches before it quizzes, in the order the cases are tried: the key it is
-# known by (in `situation`, and in the plan) and the note that tells the tutor what to do.
-_REVIEW_TEACHES_FIRST = (
-    ("after_check", "Placed, then its check showed it was never learned: teach it as a first lesson from "
-                    "the listed mistakes (brief --for lesson), then quiz."),
-    ("relearn", "Mastery is low: re-teach from the listed mistakes first, then quiz."),
-    ("refresh", "The last quiz was not a pass: briefly re-teach from the listed mistakes, then quiz."),
-)
-
-
-def _review_teaches_first(purpose, situation, plan, notes):
-    """For a review that must teach before it quizzes (see _REVIEW_TEACHES_FIRST): mark the
-    plan with the first case that applies and add its note. True when one applied."""
-    if purpose != "review":
-        return False
-    for key, note in _REVIEW_TEACHES_FIRST:
-        if situation[key]:
-            plan[key] = True
-            notes.append(note)
-            return True
-    return False
 
 
 def _retry_plan(row, info, mistakes, notes, have_transfer):

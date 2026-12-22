@@ -41,8 +41,7 @@ The time rules themselves (halves, limits, what "urgent" means) are written out 
 in the docstring of `_plan`.
 
 Reading order: `_View` first (one day's standing of each concept; everything else asks
-it), then `build`, then `_plan` and its steps in the order `_plan` calls them
-(`_new_material`, `_reviews_that_fit`, `_new_with_checks`, `_queue`, `_plan_result`).
+it), then `build`, then `_plan` and the steps below it, in the order it calls them.
 The public functions at the top are thin: most build a `_View` and ask it one question.
 `pace` and the helpers after it only put numbers into words.
 """

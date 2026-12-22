@@ -253,10 +253,13 @@ def _json_size(obj, limit=BODY_MAX_BYTES):
         elif isinstance(item, dict):
             total += 2 + 2 * len(item) - (1 if item else 0)      # braces; a colon per entry, commas between
             if total <= limit:
-                quotes = _queue_entries(item, pending)
-                if quotes is None:
-                    return None
-                total += quotes
+                for key, value in item.items():
+                    if not isinstance(key, (str, int, float, bool)) and key is not None:
+                        return None
+                    if not isinstance(key, str):
+                        total += 2      # JSON quotes a number, true or null used as a key
+                    pending.append(key)
+                    pending.append(value)
         elif isinstance(item, (list, tuple)):
             total += 1 + max(1, len(item))                       # brackets and commas
             if total <= limit:
@@ -264,23 +267,6 @@ def _json_size(obj, limit=BODY_MAX_BYTES):
         else:
             return None
     return total if total <= limit else limit + 1
-
-
-def _queue_entries(entries, pending):
-    """Put every key and value of a dict on `pending`, for _json_size to count.
-
-    Returns the bytes the keys take beyond their own text (JSON quotes a number, true or
-    null used as a key, which adds two), or None when a key is not JSON data at all.
-    """
-    quotes = 0
-    for key, value in entries.items():
-        if not isinstance(key, (str, int, float, bool)) and key is not None:
-            return None
-        if not isinstance(key, str):
-            quotes += 2
-        pending.append(key)
-        pending.append(value)
-    return quotes
 
 
 def _int_width(value):

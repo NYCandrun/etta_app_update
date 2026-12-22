@@ -123,7 +123,7 @@ The best order to read it in: the format constants and the errors; pack_files an
 slot_documents (how a part becomes documents); read_head and the _check_head_* functions
 (what a head must be); unpack_part and read_stream (the same format from the reading
 side); the slot functions, named_slots to adoptable_strays; then plan_save, whose body is
-the steps of one save in order, _fit_commit_call, which decides how many slices go beside
+the steps of one save in order and ends with the loop that decides how many slices go beside
 the head, and _assign, which decides the slots and the new head's parts, kept cores and free
 list.
 """
@@ -1069,31 +1069,17 @@ def adoptable_strays(strays, head_version):
 
 # --- one save -----------------------------------------------------------------------------------
 #
-# plan_save takes many values. Its steps pass them on in four groups, each built once.
+# plan_save takes many values. Two groups of them are built once and passed to its steps.
 
 # The base the save builds on, checked: `head` (None for a first save), its `version` in the
 # store (0 for a first save), `first` (whether this is a first save), `gen` (the generation the
 # new head gets) and `parts` (the base head's parts; {} for a first save).
 _SaveBase = collections.namedtuple("_SaveBase", "head version first gen parts")
 
-# What the save is to do. The first eleven fields are the new head's own (make_head); `day` is
-# checked, `open_list` may still be None (the base head's list is then used). The rest say what
-# happens to slots: `gone` (keys to drop, sorted), `drop_free` and `adopt` as plan_save takes
-# them, and `reuse_outside_commit`.
-_SaveIntent = collections.namedtuple(
-    "_SaveIntent", "rec learner plan device saved_at seq tip day skill open_list left_out "
-                   "gone drop_free adopt reuse_outside_commit")
-
 # The limits of one call (`documents`, `bytes`), and what the commit call always holds besides
 # slices: the head, and on a first save the directory entry when `entry_in_commit`
 # (`fixed_documents` documents in all, `fixed_bytes` bytes not counting the head).
 _SaveLimits = collections.namedtuple("_SaveLimits", "documents bytes entry_in_commit fixed_documents fixed_bytes")
-
-# What is written and where its slots come from: `writing` ({key: stream}, in key order), `pids`
-# ({key: part id}), `slices` (every slot document's text and size, in order), `eligible` (the
-# free slots that may be reused), and `new_ids` with `new_slot`, the new slot ids made so far
-# and the function that makes one more.
-_SaveWork = collections.namedtuple("_SaveWork", "writing pids slices eligible new_ids new_slot")
 
 
 def plan_save(base_head, base_version, streams, rec, learner, plan, device, saved_at, seq, tip, day=None,
@@ -1146,12 +1132,10 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
     writing = {key: streams[key] for key in sorted(streams)
                if not (skip_unchanged and key in base.parts and base.parts[key]["sha"] == streams[key]["sha"])}
     taken = _taken_slots(base, adopt, drop_free)
-    intent = _SaveIntent(rec, learner, plan, device, saved_at, seq, tip, day, skill, open_list, left_out,
-                         gone, drop_free, adopt, reuse_outside_commit)
 
     # The part ids and slot documents: they do not depend on which slots they go into. A slice
     # is never larger than one call may carry, so a call learned to be small still takes one.
-    pids, slices = _packed_slices(writing, intent, base, min(C.SLICE_MAX_BYTES, bytes_budget), rng)
+    pids, slices = _packed_slices(writing, rec, plan, base, min(C.SLICE_MAX_BYTES, bytes_budget), rng)
     new_ids = []                         # new slot ids, made once so that refitting keeps them
     new_slot = _slot_maker(taken, new_ids, rng)
     first = base.first
@@ -1159,10 +1143,30 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
     entry_text = document_text(entry) if first else None
     limits = _save_limits(docs_budget, bytes_budget, first, entry_text)
     eligible = reusable_slots(base_head, drop_free) if reuse else []
-    work = _SaveWork(writing, pids, slices, eligible, new_ids, new_slot)
 
-    result, head, head_text, in_commit = _fit_commit_call(base, intent, limits, work)
-    early = len(slices) - in_commit         # how many slices go in calls before the commit call
+    # Assign slots and make the head, with as many of the last slices in the commit call as fit
+    # beside the head. The loop starts with every slice in the commit call and moves slices to
+    # earlier calls until the commit call fits. Reused slots are written only in the commit call, so
+    # each try assigns the slots again and makes the head again: the head may grow a little
+    # when fewer slots are reused. A head that cannot be saved at all raises E_SYNC_TOO_LARGE.
+    total = len(slices)
+    in_commit = total
+    while True:
+        result = _assign(base_head, base.parts, writing, pids, slices, total - in_commit, eligible, new_ids,
+                         new_slot, reuse_outside_commit, base.gen, day, gone, drop_free, adopt)
+        head = make_head(rec, learner, base.gen, plan, device, saved_at, seq, tip, result["parts"],
+                         result["keep"], result["free"], [] if first else base_head["chain"], skill,
+                         (open_list if open_list is not None else ([] if first else base_head["open"])), left_out)
+        head_text = document_text(head)
+        _check_head_fits(head_text, limits)
+        tail = slices[total - in_commit:]
+        if limits.fixed_documents + in_commit <= limits.documents \
+                and len(head_text) + limits.fixed_bytes + sum(item["bytes"] for item in tail) <= limits.bytes:
+            break
+        # The commit call takes as many of the last slices as fit beside the head; the rest go
+        # in earlier calls, in new slots. At least one slice fewer than before, so this ends.
+        in_commit = min(_slices_beside_head(slices, head_text, limits), in_commit - 1)
+    early = total - in_commit               # how many slices go in calls before the commit call
     slots = _placed_slices(slices, result["assigned"], rec, early)
     calls = _calls_of(slots, early, rec, first, limits)
     return {
@@ -1238,14 +1242,14 @@ def _taken_slots(base, adopt, drop_free):
     return taken
 
 
-def _packed_slices(writing, intent, base, slice_limit, rng):
+def _packed_slices(writing, rec, plan, base, slice_limit, rng):
     """A new part id for every key written ({key: part id}), and every slot document of those
     parts as it will be sent ([{"key", "pid", "i", "n", "text", "bytes", "sha256"}], in key
     order and slice order)."""
     pids, slices = {}, []
     for key, stream in writing.items():
         pids[key] = syncids.new_part_id(key, stream["sha"], rng)
-        for doc in slot_documents(stream, intent.rec, pids[key], base.gen, intent.plan, base.version, slice_limit):
+        for doc in slot_documents(stream, rec, pids[key], base.gen, plan, base.version, slice_limit):
             text = document_text(doc)
             slices.append({"key": key, "pid": pids[key], "i": doc["i"], "n": doc["n"], "text": text,
                            "bytes": len(text), "sha256": sha256_hex(text.encode("ascii"))})
@@ -1276,38 +1280,6 @@ def _save_limits(docs_budget, bytes_budget, first, entry_text):
     fixed_documents = 2 if entry_in_commit else 1
     fixed_bytes = len(entry_text) if entry_in_commit else 0
     return _SaveLimits(docs_budget, bytes_budget, entry_in_commit, fixed_documents, fixed_bytes)
-
-
-def _fit_commit_call(base, intent, limits, work):
-    """Assign slots and make the head, with as many of the last slices in the commit call as
-    fit beside the head: returns (what _assign gave, the head, its text, how many slices are in
-    the commit call).
-
-    It starts with every slice in the commit call and moves slices to earlier calls until the
-    commit call fits. Reused slots are written only in the commit call, so each try assigns the
-    slots again and makes the head again: the head may grow a little when fewer slots are
-    reused. A head that cannot be saved at all raises E_SYNC_TOO_LARGE."""
-    slices = work.slices
-    total = len(slices)
-    in_commit = total
-    while True:
-        result = _assign(base.head, base.parts, work.writing, work.pids, slices, total - in_commit, work.eligible,
-                         work.new_ids, work.new_slot, intent.reuse_outside_commit, base.gen, intent.day,
-                         intent.gone, intent.drop_free, intent.adopt)
-        head = make_head(intent.rec, intent.learner, base.gen, intent.plan, intent.device, intent.saved_at,
-                         intent.seq, intent.tip, result["parts"], result["keep"], result["free"],
-                         [] if base.first else base.head["chain"], intent.skill,
-                         (intent.open_list if intent.open_list is not None
-                          else ([] if base.first else base.head["open"])), intent.left_out)
-        head_text = document_text(head)
-        _check_head_fits(head_text, limits)
-        tail = slices[total - in_commit:]
-        if limits.fixed_documents + in_commit <= limits.documents \
-                and len(head_text) + limits.fixed_bytes + sum(item["bytes"] for item in tail) <= limits.bytes:
-            return result, head, head_text, in_commit
-        # The commit call takes as many of the last slices as fit beside the head; the rest go
-        # in earlier calls, in new slots. At least one slice fewer than before, so this ends.
-        in_commit = min(_slices_beside_head(slices, head_text, limits), in_commit - 1)
 
 
 def _check_head_fits(head_text, limits):
@@ -1405,12 +1377,31 @@ def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_i
         old = parts.get(key)
         if key == partkeys.CORE:
             new_entry["date"] = day
-            if old is not None and _keep_replaced_core(old, base_head, day, keep, freed, kept):
-                old = None
+            if old is not None:
+                # The core this save replaces is kept when it was the last core of an earlier
+                # study day. Its day is its "date" or, for a head written before cores had
+                # one, the date of that head's saving. A core already kept for that day gives
+                # way to it.
+                old_date = old.get("date") or (base_head.get("saved_at", "")[:10])
+                if old_date != day:
+                    for entry in [entry for entry in keep if entry["date"] == old_date]:
+                        keep.remove(entry)
+                        freed += _slot_pairs(entry["slots"])
+                    moved = {"date": old_date, "pid": old["pid"], "sha": old["sha"], "bytes": old["bytes"],
+                             "files": old["files"], "slots": _slot_pairs(old["slots"])}
+                    keep.append(moved)
+                    kept.append(moved)
+                    old = None
         if old is not None:
             freed += _slot_pairs(old["slots"])
         parts[key] = new_entry
-    keep, kept = _newest_kept_cores(keep, kept, freed)
+    # "keep" holds the newest KEPT_CORES cores. One that falls off the end is freed, and this
+    # save no longer reports it as kept.
+    keep.sort(key=lambda entry: (entry["date"], entry["pid"]), reverse=True)
+    for entry in keep[C.KEPT_CORES:]:
+        freed += _slot_pairs(entry["slots"])
+        kept = [item for item in kept if item is not entry]
+    keep = keep[:C.KEPT_CORES]
     dropped = set(drop_free)
     base_free = [] if base_head is None else base_head["free"]
     return {"assigned": assigned, "parts": parts, "keep": keep,
@@ -1448,38 +1439,6 @@ def _written_by_key(slices, assigned):
         mine["bytes"] += item["bytes"]
         mine["slots"].append([slot, 1 if expect is None else expect + 1])
     return by_key
-
-
-def _keep_replaced_core(old, base_head, day, keep, freed, kept):
-    """Move the core this save replaces into "keep" when it was the last core of an earlier
-    study day, and say whether it was moved (if not, the caller frees its slots).
-
-    `old` is the base head's core entry; its day is its "date", or for a head written before
-    cores had one, the date of that head's saving. A core of the same day as this save is not
-    kept. A core already kept for the old core's day gives way to it: its slots go to `freed`.
-    The moved entry is added to `keep` and to `kept`."""
-    old_date = old.get("date") or (base_head.get("saved_at", "")[:10])
-    if old_date == day:
-        return False
-    for entry in [entry for entry in keep if entry["date"] == old_date]:
-        keep.remove(entry)
-        freed += _slot_pairs(entry["slots"])
-    moved = {"date": old_date, "pid": old["pid"], "sha": old["sha"], "bytes": old["bytes"],
-             "files": old["files"], "slots": _slot_pairs(old["slots"])}
-    keep.append(moved)
-    kept.append(moved)
-    return True
-
-
-def _newest_kept_cores(keep, kept, freed):
-    """(keep, kept) after "keep" is sorted newest first and cut to KEPT_CORES: the slots of the
-    cores that fall off the end go to `freed`, and such a core is no longer reported as kept by
-    this save."""
-    keep.sort(key=lambda entry: (entry["date"], entry["pid"]), reverse=True)
-    for entry in keep[C.KEPT_CORES:]:
-        freed += _slot_pairs(entry["slots"])
-        kept = [item for item in kept if item is not entry]
-    return keep[:C.KEPT_CORES], kept
 
 
 def _free_after(base_free, reused_ids, dropped, freed, adopt, gen):
