@@ -568,7 +568,7 @@ def cmd_quiz_status(call):
 
 def cmd_quiz_review(call):
     from ettalib import quizflow
-    return quizflow.review(call.home, call.args.quiz_id)
+    return quizflow.review(call.home, call.args.quiz_id, call.cur)
 
 
 def cmd_project_list(call):

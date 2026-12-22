@@ -4,13 +4,15 @@ This module owns two decisions. The first is where one concept stands on one day
 held, due, locked, in progress or completed (the `_View` class and the public functions
 that ask it). The second is the day's study plan, built from those standings (`build`
 and `_plan`). Other modules ask here instead of working out a standing or an order for
-themselves; where one states a rule again (the brief does, and its docstring says
-where), the two statements must change together.
+themselves. What they ask about one concept's row is a function of the row, stated once:
+`why_not_held` and `overdue_days`, `last_quiz_passed` and `quiz_passed`, `counted_today`,
+`checked_on`. `check_before` is the plan's rule for the check that comes before a lesson.
+`_View` and the plan ask the same functions.
 
 Everything here only READS the learner state; nothing is written. It reads no file and
 never reads the clock: the day is always passed in as `today`. Two helpers the quiz flow
 uses to keep a row's history work on what is handed to them and nothing else:
-`push_recent` changes the row it is given, and `count_retry` returns a new value. Saving
+`push_recent` changes the row it is given, and `count_one_more` returns a new value. Saving
 is the caller's work.
 
 The faded mastery of an overdue review (mastery.decayed) is used only to order due
@@ -68,6 +70,12 @@ HELD_BACK_TITLES = 3            # weak concepts named in a plan's held_back.sett
 TESTOUT_MINUTES = C.TESTOUT_MINUTES
 TESTOUT_KIND = "testout"        # the queue kind of a test-out the learner asked for (state["requests"])
 REQUEST_KINDS = ("lesson", TESTOUT_KIND)   # what a request in state["requests"] may ask for
+# The row's counter of a day's quizzes of one kind ({"date", "n"}), by the kind (counted_today).
+DAY_COUNTERS = {"retry": "retries", TESTOUT_KIND: "testouts"}
+# Why a concept does not count as known for what depends on it (why_not_held).
+NOT_STARTED = "not started"     # never quizzed and not placed
+UNDER_GATE = "under the gate"   # quizzed, with mastery under GATE
+OVERDUE = "overdue"             # at the gate, its review more than OVERDUE_GRACE_DAYS late
 
 WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
@@ -242,6 +250,45 @@ _UNTOUCHED = _read_only({})   # shared by _View for concepts with no row; never 
 def held(state, cur, cid, today):
     """True when this concept counts as known for unlocking what depends on it."""
     return _View(state, cur, today).held(cid)
+
+
+def why_not_held(row, today):
+    """Why the concept of this stored row does not count as known for unlocking what depends
+    on it: NOT_STARTED, UNDER_GATE or OVERDUE, or None when it does count. A concept never
+    quizzed is held only when it was placed; a quizzed one while its mastery is at the gate
+    and its review is no more than OVERDUE_GRACE_DAYS late. `held` is this rule and no
+    other; the brief asks here for the reason it gives the tutor."""
+    return _why_not_held(_read_only(row), _as_date(today))
+
+
+def _why_not_held(row, today):
+    """why_not_held for a row _read_only has filled in and `today` as a date."""
+    if row["attempts"] == 0:
+        return None if row["seeded"] else NOT_STARTED
+    if row["_mastery"] < C.GATE:
+        return UNDER_GATE
+    if _overdue_days(row, today) > C.OVERDUE_GRACE_DAYS:
+        return OVERDUE
+    return None
+
+
+def overdue_days(row, today):
+    """Whole days the review of this stored row is past its date on `today`; 0 when it is
+    not overdue or was never scheduled."""
+    return _overdue_days(_read_only(row), _as_date(today))
+
+
+def _overdue_days(row, today):
+    """overdue_days for a row _read_only has filled in and `today` as a date."""
+    due = row["_due"]
+    return max(0, (today - due).days) if due is not None else 0
+
+
+def check_before(state, cur, cid, today):
+    """The placed, never-quizzed direct prerequisites to check before new material `cid`, in
+    course order; [] when there is none, or when one of its prerequisites was checked today
+    (see _View.check_before). The plan, a request's standing and the brief all ask here."""
+    return _View(state, cur, today).check_before(cid)
 
 
 def effective(state, cid, today):
@@ -660,6 +707,22 @@ def quiz_passed(entry):
             and percent >= C.PASS_FRACTION * PERCENT)
 
 
+def last_quiz_passed(row):
+    """Was the last quiz on this row's concept a pass? The newest `recent` entry says so when
+    it carries "passed" (a mixed sheet's share may pass with one slip); otherwise streak 0
+    means it was not, and neither was a newest entry under PASS_FRACTION. The plan and the
+    brief both ask here."""
+    newest = _newest_quiz(row)
+    if isinstance(newest.get("passed"), bool):
+        return newest["passed"]
+    if row.get("streak", 0) == 0:
+        return False
+    percent = newest.get("percent")
+    if isinstance(percent, (int, float)) and percent < C.PASS_FRACTION * PERCENT:
+        return False
+    return True
+
+
 def mistake_settled(row, mistake):
     """Has the learner left this recorded mistake behind? True once its concept (`row`) has
     had MISTAKE_SETTLED_AFTER passed quizzes on days after the day the mistake was last
@@ -776,13 +839,32 @@ def retries_today(state, cid, today):
     return _View(state, None, today).retries_today(cid)
 
 
-def count_retry(stored, day):
-    """The row's `retries` field after one more retry quiz on `day` ("YYYY-MM-DD")."""
+def counted_today(row, kind, today):
+    """How many quizzes of `kind` ("retry" or "testout") on this row's concept were recorded
+    on the learner's local `today`: the row's counter for that kind (DAY_COUNTERS: `retries`
+    or `testouts`, kept by the quiz flow) or its `recent` quizzes, whichever says more. The
+    plan, the retry offer and quiz new all ask here."""
+    day = today.isoformat() if hasattr(today, "isoformat") else str(today)
+    remembered = sum(1 for quiz in row.get("recent") or []
+                     if isinstance(quiz, dict) and quiz.get("kind") == kind
+                     and str(quiz.get("date"))[:10] == day)
+    return max(remembered, counted_on(row.get(DAY_COUNTERS[kind]), day))
+
+
+def counted_on(stored, day):
+    """n of a {"date", "n"} counter kept on a row (`retries`, `testouts`) when it is for `day`
+    ("YYYY-MM-DD"); 0 when it is for another day or is not a counter."""
     if isinstance(stored, dict) and stored.get("date") == day:
         n = stored.get("n")
         if isinstance(n, int) and not isinstance(n, bool) and n > 0:
-            return {"date": day, "n": n + 1}
-    return {"date": day, "n": 1}
+            return n
+    return 0
+
+
+def count_one_more(stored, day):
+    """A row's {"date", "n"} counter (`retries`, `testouts`) after one more on `day`
+    ("YYYY-MM-DD")."""
+    return {"date": day, "n": counted_on(stored, day) + 1}
 
 
 def retry_available(state, cur, cid, today):
@@ -918,8 +1000,7 @@ class _View:
 
     def overdue_days(self, cid):
         """Whole days past the review date; 0 when not overdue or never scheduled."""
-        due = self.row(cid)["_due"]
-        return max(0, (self.today - due).days) if due is not None else 0
+        return _overdue_days(self.row(cid), self.today)
 
     def effective(self, cid):
         """Mastery after forgetting (see the module's effective), remembered per concept."""
@@ -935,17 +1016,10 @@ class _View:
         return self._effective[cid]
 
     def held(self, cid):
-        """Does this concept count as known for unlocking what depends on it? A concept never
-        quizzed is held only when it was placed; a quizzed one while its mastery is at the gate
-        and its review is no more than OVERDUE_GRACE_DAYS late. Remembered per concept."""
+        """Does this concept count as known for unlocking what depends on it (the module's
+        why_not_held gives no reason against)? Remembered per concept."""
         if cid not in self._held:
-            row = self.row(cid)
-            if row["attempts"] == 0:
-                answer = bool(row["seeded"])
-            else:
-                answer = (self.mastery(cid) >= C.GATE
-                          and self.overdue_days(cid) <= C.OVERDUE_GRACE_DAYS)
-            self._held[cid] = answer
+            self._held[cid] = _why_not_held(self.row(cid), self.today) is None
         return self._held[cid]
 
     def blocked_by(self, cid):
@@ -1055,7 +1129,7 @@ class _View:
         mastery = self.mastery(cid)
         if mastery >= C.EXPERT_MASTERY:
             return False
-        return not (mastery >= C.THROTTLE_HELD_MASTERY and self.last_quiz_passed(cid))
+        return not (mastery >= C.THROTTLE_HELD_MASTERY and last_quiz_passed(self.row(cid)))
 
     def begun(self, cid):
         """Any recorded activity on the concept: a lesson opened or finished, or a quiz."""
@@ -1116,6 +1190,15 @@ class _View:
                if pid in self.known and self.row(pid)["seeded"] and self.row(pid)["attempts"] == 0]
         return sorted(out, key=self.position)
 
+    def check_before(self, cid):
+        """The placed, never-quizzed direct prerequisites to check before new material `cid`,
+        in course order: unchecked_prerequisites, or [] once one of its prerequisites was
+        checked today. One check per new concept: one taken today on a prerequisite counts."""
+        day = self.today.isoformat()
+        if any(checked_on(self.row(pid), day) for pid in self.cur.prereqs(cid)):
+            return []
+        return self.unchecked_prerequisites(cid)
+
     def waiting_dependents(self, cid):
         """Direct dependents the learner has not started and was not placed past."""
         out = []
@@ -1133,22 +1216,6 @@ class _View:
             if self.row(cid)["attempts"] > 0 and due is not None and due > self.today:
                 upcoming.append(due)
         return min(upcoming) if upcoming else None
-
-    def last_quiz_passed(self, cid):
-        """Was the last quiz on this concept a pass? The newest `recent` entry says so when
-        it carries "passed" (a mixed sheet's share may pass with one slip); otherwise streak
-        0 means it was not, and neither was a newest entry under PASS_FRACTION."""
-        row = self.row(cid)
-        newest = row["recent"][0] if row["recent"] and isinstance(row["recent"][0], dict) else {}
-        if isinstance(newest.get("passed"), bool):
-            return newest["passed"]
-        if row["streak"] == 0:
-            return False
-        if row["recent"] and isinstance(row["recent"][0], dict):
-            percent = row["recent"][0].get("percent")
-            if isinstance(percent, (int, float)) and percent < C.PASS_FRACTION * PERCENT:
-                return False
-        return True
 
     def new_lately(self):
         """A lesson was started or finished in the last WEEKLY_NEW_AFTER_DAYS days (True
@@ -1185,19 +1252,8 @@ class _View:
         return seen >= C.WEEKLY_NEW_MIN_QUIZZES and passed >= C.WEEKLY_NEW_PASS_SHARE * seen
 
     def retries_today(self, cid):
-        """Retry quizzes on this concept recorded on the learner's local today: the row's `retries`
-        counter or its `recent` quizzes, whichever says more (see the module's retries_today)."""
-        day = self.today.isoformat()
-        row = self.row(cid)
-        remembered = sum(1 for quiz in row["recent"]
-                         if isinstance(quiz, dict) and quiz.get("kind") == "retry"
-                         and str(quiz.get("date"))[:10] == day)
-        kept = row.get("retries")
-        counted = 0
-        if isinstance(kept, dict) and kept.get("date") == day:
-            n = kept.get("n")
-            counted = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
-        return max(remembered, counted)
+        """Retry quizzes on this concept recorded on the learner's local today (counted_today)."""
+        return counted_today(self.row(cid), "retry", self.today)
 
     def retry_offered(self, cid):
         """Is a short retry offered on this concept today (see the module's retry_available)?"""
@@ -1232,20 +1288,8 @@ class _View:
         return opens if opens > self.today else None
 
     def testouts_today(self, cid):
-        """Test-outs on this concept recorded on the learner's local today: the row's
-        `testouts` counter ({"date", "n"}, kept by the quiz flow) or its `recent`
-        quizzes, whichever says more."""
-        day = self.today.isoformat()
-        row = self.row(cid)
-        remembered = sum(1 for quiz in row["recent"]
-                         if isinstance(quiz, dict) and quiz.get("kind") == TESTOUT_KIND
-                         and str(quiz.get("date"))[:10] == day)
-        kept = row.get("testouts")
-        counted = 0
-        if isinstance(kept, dict) and kept.get("date") == day:
-            n = kept.get("n")
-            counted = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
-        return max(remembered, counted)
+        """Test-outs on this concept recorded on the learner's local today (counted_today)."""
+        return counted_today(self.row(cid), TESTOUT_KIND, self.today)
 
     def milestone(self):
         """The dictionary the module's milestone() returns (its docstring describes it)."""
@@ -1295,7 +1339,7 @@ class _PlanFacts:
         self.due = due                              # every due review, in serving order
         self.sizes = sizes                          # {id: (kind, minutes)} for each of them
         self.catch_up = catch_up
-        self.checked = checked                      # the concepts whose check was recorded today
+        # `checked` are the concepts whose check was recorded today; each used one of the day's checks.
         self.allowed = max(0, C.CHECKS_PER_SESSION - len(checked))     # checks still open today
         self.asked = asked                          # the learner's requests: [(id, kind, date)]
         self.testouts = dict((cid, when) for cid, kind, when in asked if kind == TESTOUT_KIND)
@@ -1309,10 +1353,8 @@ class _PlanFacts:
         """
         if cid in self.testouts:
             return None
-        unchecked = self.view.unchecked_prerequisites(cid)
-        if not unchecked or any(pid in self.checked for pid in self.view.cur.prereqs(cid)):
-            return None
-        return unchecked[0]
+        unchecked = self.view.check_before(cid)
+        return unchecked[0] if unchecked else None
 
     def entry(self, cid):
         """The queue item for new material: a requested test-out, or a lesson."""
@@ -1688,7 +1730,7 @@ def request_standing(state, cur, request, today):
     "open": the plan serves it when its turn comes. "locked": it waits for `ids` (the
     subjects a test-out lies outside of, or the concepts a lesson needs first). "waiting
     for its check": a lesson whose placed prerequisites `ids` no quiz has checked yet, by
-    the plan's own rule (_PlanFacts.needs_check: one checked today is enough). NOT_IN_PLAN:
+    the plan's own rule (check_before: one checked today is enough). NOT_IN_PLAN:
     the plan does not serve it as asked: a test-out of a concept whose lesson has begun
     or that has been quizzed, or a lesson on a concept already quizzed or placed.
     """
@@ -1708,9 +1750,8 @@ def request_standing(state, cur, request, today):
     if row["attempts"] > 0 or row["seeded"]:
         return NOT_IN_PLAN, []
     if info["status"] == "available":
-        unchecked = view.unchecked_prerequisites(cid)
-        day = view.today.isoformat()
-        if unchecked and not any(checked_on(view.row(pid), day) for pid in cur.prereqs(cid)):
+        unchecked = view.check_before(cid)
+        if unchecked:
             return "waiting for its check", unchecked
     return "open", []
 
@@ -1818,7 +1859,7 @@ def _review_kind(view, cid):
     lesson, not a ten-minute refresh."""
     if view.mastery(cid) < C.BAND_LOW or failed_check(view.row(cid)):
         return ("relearn", C.RELEARN_MINUTES)
-    if not view.last_quiz_passed(cid):
+    if not last_quiz_passed(view.row(cid)):
         return ("refresh", C.REFRESH_MINUTES)
     return ("review", C.REVIEW_MINUTES)
 

@@ -73,10 +73,6 @@ HEADLINE_MAX_CHARS = 160    # the submission journal's headline (the first stren
 LINE_MAX_CHARS = 400        # one strength or improvement
 SUMMARY_MAX_CHARS = 2000
 FILE_NAME_MAX_CHARS = 120
-# Limits of one stored mistake (state.json schema; the pattern is capped by grading.sanitize_pattern).
-MISTAKE_Q_MAX_CHARS = 300
-MISTAKE_ANSWER_MAX_CHARS = 160
-MISTAKE_NOTE_MAX_CHARS = 200
 
 RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "improvements": ["..."], '
               '"next_steps": ["at most 3"], "corrections": [{"where": "...", "wrong": "...", "right": "..."}], '
@@ -534,9 +530,9 @@ def _add_mistake(state, entry, project_title, feedback_name, date):
     """Put one project pattern at the front of the concept's mistakes. Only `mistakes` changes."""
     row = store.row(state, entry["concept_id"])
     mistake = {"date": date,
-               "q": _clip("Project: " + project_title, MISTAKE_Q_MAX_CHARS),
+               "q": _clip("Project: " + project_title, C.MISTAKE_Q_MAX_CHARS),
                "a": "(project work)",
-               "correct": _clip("(see %s)" % feedback_name, MISTAKE_ANSWER_MAX_CHARS),
+               "correct": _clip("(see %s)" % feedback_name, C.MISTAKE_ANSWER_MAX_CHARS),
                "pattern": entry["pattern"],
                "note": entry["note"] or None}
     row["mistakes"] = store.merge_mistakes([mistake], row["mistakes"])
@@ -669,8 +665,8 @@ def _checked_patterns(cur, raw_patterns, problems):
         if label is None:
             problems.append("patterns[%d]: pattern is empty" % n)
         patterns.append({"concept_id": cid, "pattern": label,
-                         "note": _clip(_one_paragraph(entry.get("note"), MISTAKE_NOTE_MAX_CHARS),
-                                       MISTAKE_NOTE_MAX_CHARS)})
+                         "note": _clip(_one_paragraph(entry.get("note"), C.MISTAKE_NOTE_MAX_CHARS),
+                                       C.MISTAKE_NOTE_MAX_CHARS)})
     return patterns
 
 

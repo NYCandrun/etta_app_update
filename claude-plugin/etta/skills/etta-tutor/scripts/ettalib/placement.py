@@ -40,8 +40,9 @@ planning or fading: session reads the mark.
 
 What a reviewer should hold this module to:
   - a placement never changes a concept that has been quizzed, is already placed, or
-    has a lesson begun (`untouched` is the one test, and the quiz flow and the brief
-    use it too, so all three agree on what a pass places);
+    has a lesson begun (`untouched` is the one test), and what a pass on one concept's
+    test-out places is worked out once (`concept_credit_ids`: the quiz flow places them and
+    the brief counts them);
   - a concept no probe vouches for is never placed, whatever the score;
   - rows are marked in the curriculum's order, never in the order of a set, so the
     saved state is the same on every run;
@@ -266,6 +267,18 @@ def subject_credit_ids(state, cur, capstone_id):
             and untouched(store.row(state, cid))]
 
 
+def concept_credit_ids(state, cur, cid):
+    """What a passed test-out on one concept that is not a capstone would place besides the
+    concept itself (it reads only): its prerequisites, near and far, in its own subject that
+    the learner has not touched, in the order cur.ancestors gives them. A test-out vouches
+    for its own subject only (quiz new refuses one that rests on another subject the learner
+    does not hold), and never for a concept whose lesson the learner has begun: that one
+    stays in progress, as after a subject's capstone test-out. The quiz flow places these
+    and the brief counts them."""
+    return [aid for aid in cur.ancestors(cid)
+            if untouched(store.row(state, aid)) and cur.domain(aid) == cur.domain(cid)]
+
+
 def subject_left_out(cur, capstone_id):
     """The concepts of a capstone's subject that rest on a LATER subject (DOMAIN_ORDER), the
     capstone among them when it does: a test-out on the capstone credits none of them, and
@@ -395,8 +408,8 @@ def _unplaced(row):
 
 def untouched(row):
     """_unplaced, and no lesson begun either: a test-out's credit (a subject's, or a single
-    concept's prerequisites) leaves what the learner started alone. The quiz flow and the
-    brief read it too, so all three agree on what a pass places."""
+    concept's prerequisites) leaves what the learner started alone. The brief reads it too,
+    for the check before a lesson not yet begun."""
     return _unplaced(row) and not row.get("lesson_started") and not row.get("lesson_done")
 
 
