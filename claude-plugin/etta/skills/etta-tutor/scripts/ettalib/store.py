@@ -219,11 +219,18 @@ _DAY_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}\.jsonl$")
 # --- finding and creating a home ----------------------------------------------
 
 def discover(roots):
-    """Etta homes in the given folders: each root, root/Etta, and one level of subfolders."""
+    """Etta homes in the given folders: each root, root/Etta, and one level of subfolders.
+
+    Only when none of them holds a home, the folders among them in which an import was cut
+    short (_cut_short_among): such a folder may hold no marker and no state at all, and
+    saying that nothing was found would send the tutor to start a new record there."""
     homes = []
     seen = set()
     for root in roots:
         homes.extend(_homes_among(_candidate_folders(root), seen))
+    if not homes:
+        for root in roots:
+            homes.extend(_cut_short_among(_candidate_folders(root), seen))
     return homes
 
 
@@ -238,6 +245,9 @@ def find_homes(environ=None, cwd=None, user_home=None):
     "suggest_home": $ETTA_HOME when it is set, else ~/Etta}. Whether the
     suggestion is a safe place to keep a record (it is not inside a sandbox
     whose home folder is thrown away) is for the tutor to decide.
+
+    When none of the three places holds a home, they are looked through once more, in the
+    same order, for a folder in which an import was cut short (as discover() does).
     """
     environ = os.environ if environ is None else environ
     if cwd is None:
@@ -266,6 +276,11 @@ def find_homes(environ=None, cwd=None, user_home=None):
         homes = _homes_among(folders, seen)
         if homes:
             break
+    if not homes:
+        for root, folders in places:
+            homes = _cut_short_among(folders, seen)
+            if homes:
+                break
     return {"homes": homes, "looked_in": looked_in, "suggest_home": named or default_home}
 
 
@@ -286,6 +301,22 @@ def _homes_among(folders, seen):
             "schema_version": marker.get("schema_version"),
         })
     return homes
+
+
+def _cut_short_among(folders, seen):
+    """discover() entries for the folders that hold the mark of an import cut short
+    (IMPORT_MARK_FILE), skipping any already in `seen`. Nothing of such a folder is read: it
+    holds part of a record, so the entry names no learner and says "import_unfinished": true.
+    Opening it gives E_IMPORT_UNFINISHED, with the way to finish the import."""
+    found = []
+    for folder in folders:
+        real = os.path.realpath(folder)
+        if real in seen or not os.path.lexists(os.path.join(folder, IMPORT_MARK_FILE)):
+            continue
+        seen.add(real)
+        found.append({"home": folder, "learner": None, "last_active": None, "schema_version": None,
+                      "import_unfinished": True})
+    return found
 
 
 def _candidate_folders(root):
@@ -455,6 +486,9 @@ def new_state(settings, learner, now):
 def init_home(home, settings, learner, now=None):
     """Create a new Etta home. Returns the fresh state; state["_dirty"] lists the files written."""
     now = now or clock.now()
+    # A folder in which an import was cut short holds part of a record, whatever is left of
+    # it: the refusal names the import, which is what there is to finish.
+    _refuse_unfinished_import(home)
     marker_path = os.path.join(home, constants.MARKER_FILE)
     if os.path.exists(marker_path):
         raise EttaError("E_ALREADY_INITIALIZED", "This folder is already an Etta home.",
@@ -2216,9 +2250,11 @@ def _keep_one_leftover(tmp, fixed):
 
 def begin_import(home, note):
     """Mark the folder as holding an import in progress: write .etta-importing, with `note` in
-    it (a dict of plain values, such as the export's file name under "file", which the refusal
-    then names). The import calls this just before it removes the folder's own record, and
-    end_import once its own event is saved. Until then load refuses the folder."""
+    it (a dict of plain values: the export's file name under "file", which the refusal then
+    names, and the moment its learner's record began under "created_at", by which a later
+    import tells another learner's export from this one). The import calls this just before
+    it removes the folder's own record, and end_import once its own event is saved. Until
+    then load refuses the folder."""
     try:
         _write_file(os.path.join(home, IMPORT_MARK_FILE),
                     _pretty_json(dict(note, app="Etta", kind="import-in-progress")))

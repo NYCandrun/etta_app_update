@@ -400,6 +400,100 @@ class ACutImport(Case):
             handle.write("{}")
         self.assertIn("linked to a shared learner record", transfer.import_bundle(home, self.zip_path)["blocked"])
 
+    def test_a_different_learners_export_is_refused_in_a_folder_whose_import_was_cut_short(self):
+        """C062: the retry of a cut import was taken on trust to be the same export. Another
+        learner's export was applied instead, and the first learner's notes and quiz records,
+        written before the cut, stayed in the second learner's folder and exports."""
+        # Two learners are told apart by the moment their record began.
+        other = self.new_home("Other", now=day(2, "09:00:00"), learner="Ben")
+        self.etta(other, "placement", "skip", now=day(3, "12:02:00"))
+        self.quiz_on(other, 4, "testout")
+        _, other_zip = self.export(other, now=day(6, "13:00:00"))
+        home = self.fresh("Target")
+        self.cut(home, len(self.learner_files) + 2)         # the mark is in, the record is half written
+        with open(os.path.join(home, MARK), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["created_at"], self.whole["created_at"])
+        before = hashes(home)
+        dry = transfer.import_bundle(home, other_zip)
+        self.assertIs(dry["can_apply"], False)
+        self.assertIn("another learner", dry["blocked"])
+        self.assertIn("etta-export-2026-05-10.zip", dry["blocked"])
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_zip(home, other_zip, now=moment(IMPORT_NOW))
+        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+        self.assertIn("new, empty folder", caught.exception.fix)
+        self.assertEqual(hashes(home), before, "nothing was written")
+        # The first learner's own export still finishes there, a later one of theirs included.
+        _, later_zip = self.export(self.source, now=day(11, "13:00:00"))
+        self.assertIs(transfer.import_bundle(home, later_zip)["can_apply"], True)
+        self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+        self.assert_whole(home)
+
+    def test_a_mark_that_names_no_learner_does_not_stop_the_retry(self):
+        # A mark written by an earlier version says only the file's name.
+        home = self.fresh("Older")
+        self.cut(home, self.total)
+        with open(os.path.join(home, MARK), "w", encoding="utf-8") as handle:
+            json.dump({"app": "Etta", "kind": "import-in-progress", "file": "etta-export-2026-05-10.zip"}, handle)
+        self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+        self.assert_whole(home)
+
+    def open_root(self, root, code=0):
+        got, out = etta.run(["--now", IMPORT_NOW, "open", "--root", root])
+        self.assertEqual(got, code, out)
+        return out
+
+    def test_open_and_init_name_the_unfinished_import_wherever_it_was_cut(self):
+        """C065: cut after the folder's own record was removed and before the exported state
+        was written, the folder has no marker and no state, so `open --root` reported no record
+        and suggested starting one, and `init` there was refused without a word of the import."""
+        first_record_file = len(self.learner_files) + 1
+        for name, at_write in (("own-removed", first_record_file), ("state-in", first_record_file + 1),
+                               ("last-file", self.total)):
+            with self.subTest(cut=name):
+                home = self.fresh("Open-" + name)
+                self.cut(home, at_write)
+                self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
+                found = self.open_root(os.path.dirname(home), code=2)
+                self.assertEqual(found["code"], "E_IMPORT_UNFINISHED")
+                self.assertIn("Run the import again in this folder", found["fix"])
+                refused = self.etta(home, "init", now=IMPORT_NOW, code=2)
+                self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
+                self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+                self.assert_whole(home)
+
+    def test_a_cut_before_the_mark_is_still_found_as_the_fresh_folder_it_is(self):
+        home = self.fresh("Open-early")
+        self.cut(home, 1)
+        found = self.open_root(os.path.dirname(home))
+        self.assertEqual((found["found"], found["first_run"]), (1, True))
+
+    def test_an_abandoned_cut_folder_beside_a_good_record_does_not_become_a_second_choice(self):
+        # The learner followed the advice to import into a new folder; the cut folder is still there.
+        root = os.path.join(self.tmp, "Both")
+        cut = os.path.join(root, "Old", "Etta")
+        self.etta(cut, "init", now=IMPORT_NOW)
+        self.cut(cut, len(self.learner_files) + 1)
+        shutil.move(cut, os.path.join(root, "Abandoned"))
+        good = os.path.join(root, "Etta")
+        self.etta(good, "init", now=IMPORT_NOW)
+        transfer.import_zip(good, self.zip_path, now=moment(IMPORT_NOW))
+        found = self.open_root(root)
+        self.assertEqual(found["found"], 1)
+        self.assertEqual(found["learner"]["name"], "Source")
+        self.assertEqual([entry["home"] for entry in store.discover([root])], [good])
+        # With no record there at all, the cut folder is what is found.
+        only = store.discover([os.path.join(root, "Abandoned")])
+        self.assertEqual(only, [{"home": os.path.join(root, "Abandoned"), "learner": None, "last_active": None,
+                                 "schema_version": None, "import_unfinished": True}])
+
+    def test_the_search_with_no_folder_named_finds_a_cut_folder_too(self):
+        home = self.fresh("Search")
+        self.cut(home, len(self.learner_files) + 1)
+        found = store.find_homes(environ={}, cwd=os.path.dirname(home), user_home=os.path.join(self.tmp, "nobody"))
+        self.assertEqual([(entry["home"], entry.get("import_unfinished")) for entry in found["homes"]],
+                         [(home, True)])
+
     def test_the_mark_is_never_carried_and_a_note_that_cannot_be_read_still_counts(self):
         self.assertEqual(partkeys.why_not_carried(MARK), partkeys.REASON_TEMPORARY)
         home = self.fresh("Torn")

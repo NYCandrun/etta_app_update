@@ -68,7 +68,9 @@ changes the exported history holds beyond the exported state.json.
 An import whose process is killed partway never leaves a record that opens as if it were
 whole. While the mark is in the folder no command loads it (E_IMPORT_UNFINISHED), and the
 import can simply be run again there: a folder that holds the mark was fresh when that import
-began, so it counts as fresh, and the import starts over. The order of the record's files is
+began, so it counts as fresh, and the import starts over. Only an export of the same learner
+is taken there (the mark notes whose export was being imported): another learner's is refused,
+since the cut import has already written its learner's files. The order of the record's files is
 a second guard, for a folder whose mark was removed by hand: the state goes in before the
 history, so such a folder opens with the whole exported state or does not open at all.
 
@@ -1057,12 +1059,36 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
 
 def _why_zip_blocked(home, state, checked):
     """(message, fix) for the first thing that stops a checked export zip being applied to this
-    home, else None. Asked in this order: the home is not fresh, or is linked (_why_blocked);
+    home, else None. Asked in this order: an import of another learner's export was cut short
+    here (_another_learners_import); the home is not fresh, or is linked (_why_blocked);
     something in it is in the way of one of the export's paths (_in_the_way); it holds a file
     of the learner's own that differs from the export's file at the same path (_would_overwrite)."""
-    return (_why_blocked(home, state) or _in_the_way(home, [entry["path"] for entry in checked["files"]])
+    return (_another_learners_import(home, checked) or _why_blocked(home, state)
+            or _in_the_way(home, [entry["path"] for entry in checked["files"]])
             or _would_overwrite(home, [(entry["path"], entry["sha256"]) for entry in checked["files"]
                                        if not _replaced_by_design(entry["path"])]))
+
+
+def _another_learners_import(home, checked):
+    """(message, fix) when the folder holds the mark of an import cut short and that import was
+    of another learner's export than this one, else None.
+
+    A folder that holds the mark counts as fresh because the import that was cut is run again
+    there. That holds for the same learner's export only (the same file, or a later export of
+    theirs): the cut import has already written its learner's notes, quiz records and reports,
+    and another learner's record brought in on top would keep them as its own. Learners are
+    told apart by the moment their record began, which the mark notes (store.begin_import); a
+    mark that does not say (one written by an earlier version) stops nothing."""
+    note = store.unfinished_import(home)
+    began = note.get("created_at") if note else None
+    if not isinstance(began, str) or began == checked["learner"]["created_at"]:
+        return None
+    name = note.get("file")
+    return ("An import of another learner's export%s into this folder was cut short, so the folder holds "
+            "part of that learner's record, and this export cannot be applied here."
+            % (" (%s)" % name if isinstance(name, str) and name else ""),
+            "Finish the first import in this folder with its own export file (import <file> --apply), or "
+            "run init on a new, empty folder and import this file there. Nothing was changed.")
 
 
 def _zip_dry_report(checked, kept_rows, unknown, blocked):
@@ -1560,7 +1586,8 @@ def _replace_record(home, zip_path, checked):
                 untimed.append(rel)
         # 2. The point of no return: the folder is marked, and the fresh home's own record goes.
         try:
-            store.begin_import(home, {"file": os.path.basename(str(zip_path))})
+            store.begin_import(home, {"file": os.path.basename(str(zip_path)),
+                                      "created_at": checked["learner"]["created_at"]})
         except EttaError as exc:
             # With no mark in the folder, nothing of the home's own record was touched. (A mark
             # is there already when this import is one run again after it was cut short.)
