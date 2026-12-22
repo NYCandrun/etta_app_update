@@ -1867,7 +1867,8 @@ def _review_item(view, cid, kind_minutes):
 
 
 def _route_targets(view):
-    """Concepts on the direct route to the learner's target subject, or None for the full route."""
+    """(the concepts on the direct route to the learner's target subject, or None for the full
+    route; the target)."""
     settings = view.state.get("settings") or {}
     route = settings.get("route") or C.ROUTE_DEFAULT
     target = (view.state.get("learner") or {}).get("target")
