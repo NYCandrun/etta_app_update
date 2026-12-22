@@ -100,8 +100,9 @@ Times. Each replayed event is stamped at the later of its original time and
 REPLAY_GAP_SECONDS after the newest event of the record, and carries "replayed_from" with its
 original time (store.replay_origin). When that stamp would not fall on the event's own local
 date, the event goes under today's date instead (no earlier than `now`): a sitting from an
-earlier day is replayed under today's date, and the reply says so. Streak credit for that
-day is not recreated.
+earlier day is replayed under today's date. Streak credit for that day is not recreated, and
+the day streak the set-aside device had counted is not carried over: the reply says both, and
+gives the streak as the record now has it (_moved, _streak_words).
 
 Resumable. The progress is kept in <aside_dir>/replay.json, written before each event is
 replayed (marked "running", with the record's sequence number at that moment) and after it.
@@ -1857,9 +1858,24 @@ class _Replay(object):
         names = [self._date(datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)) for day in sorted(days_from)]
         target = max(days_to)
         to_name = self._date(datetime(target.year, target.month, target.day, 12, tzinfo=timezone.utc))
-        text = ("The work from %s is recorded under %s, the day it was added here, so it does not count "
-                "toward the study streak for %s." % (_join(names), to_name, _join(names, "or")))
+        one = len(names) == 1
+        text = ("The work from %s is recorded under %s, the day it was added here, so %s %s not count as %s. "
+                "The day streak this device had was not carried over: %s."
+                % (_join(names), to_name, _join(names), "does" if one else "do",
+                   "a study day" if one else "study days", self._streak_words()))
         return {"from": [day.isoformat() for day in sorted(days_from)], "to": target.isoformat(), "text": text}
+
+    def _streak_words(self):
+        """What became of the day streak, from the record as it is now: it restarts when the
+        record's own study days do not lead up to the day the work was added, and otherwise
+        counts those days alone."""
+        streak = store.load(self.home).get("streak")
+        current = streak.get("current") if isinstance(streak, dict) else None
+        if type(current) is not int or current < 1:
+            return "your streak is counted from the days in this record alone"
+        if current == 1:
+            return "your streak restarts, and stands at 1 day"
+        return "your streak is counted from the days in this record alone, and stands at %d days" % current
 
     def _pending_result(self):
         """The reply's "pending_quiz": the quiz in progress that this replay opened again, as long

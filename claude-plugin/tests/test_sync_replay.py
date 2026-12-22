@@ -954,7 +954,14 @@ class DaysLaterTest(ReplayCase):
         self.assertEqual(reply["moved"]["from"], ["2026-12-21"])
         self.assertEqual(reply["moved"]["to"], "2026-12-24")
         self.assertIn("The work from December 21 is recorded under December 24", reply["say"])
-        self.assertIn("study streak for December 21", reply["say"])
+        # C377: this asked for "study streak for December 21", from a sentence that said only
+        # that the one day does not count. The learner is now told plainly what became of the
+        # streak itself: it was not carried over, and here it restarts.
+        self.assertIn("so December 21 does not count as a study day.", reply["say"])
+        self.assertIn("The day streak this device had was not carried over: your streak restarts, and stands at "
+                      "1 day.", reply["say"])
+        self.assertEqual(store.load(self.mine.home)["streak"]["current"], 1)
+        self.assertEqual(reply["moved"]["text"], reply["say"][reply["say"].index("The work from"):])
         replayed = self.replayed()
         self.assertEqual(replayed[0]["at"], iso(today))
         self.assertTrue(all(event["date"] == "2026-12-24" for event in replayed))
@@ -962,6 +969,23 @@ class DaysLaterTest(ReplayCase):
         self.assertEqual(record["date"], "2026-12-24")
         self.assertTrue(reply["carried"][0]["now"].startswith("q-20261224-"))
         self.assertHealthy()
+
+    def test_a_streak_the_record_kept_up_is_said_to_count_its_own_days_alone(self):
+        # C377: this device studied on the 21st and could not save; the other device studied on
+        # the 22nd and the 23rd. Added on the 24th, the work joins the record's own run of days,
+        # and the reply gives the streak as the record has it, not as this device showed it.
+        self.mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        self.mine.quiz(at(45), "alg_002", review_quiz("MS"), kind="review")
+        for day, cid, tag in ((1, "alg_003", "OA"), (2, "alg_005", "OB")):
+            self.other.quiz(at(day * 24 * 60), cid, review_quiz(tag), kind="review")
+        self.assertEqual(self.other.state()["streak"]["current"], 2)
+        reply = self.replay(self.set_aside(), now=START + timedelta(days=3, hours=1))
+        self.assertEqual(reply["moved"]["from"], ["2026-12-21"])
+        self.assertEqual(store.load(self.mine.home)["streak"]["current"], 3)
+        self.assertIn("The day streak this device had was not carried over: your streak is counted from the days "
+                      "in this record alone, and stands at 3 days.", reply["say"])
+        self.assertNotIn("restarts", reply["say"])
+        self.assertPlain(reply)
 
     def test_the_gap_after_the_newest_event_is_the_engine_constant(self):
         self.mine.note(at(35), "One")
