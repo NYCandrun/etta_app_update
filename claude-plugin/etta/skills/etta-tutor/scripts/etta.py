@@ -240,7 +240,10 @@ def status_payload(call):
     learner = state.get("learner") or {}
     first_run = not (state.get("onboarding") or {}).get("complete")
     pending = quizflow.status(call.home, state, call.now)
-    resume = None if first_run else session.resume(state, cur, today, pending=pending)
+    # A stray copy of a quiz that is already recorded is shown, to be cleared, but it is not
+    # something to pick up again.
+    resume = None if first_run else session.resume(
+        state, cur, today, pending=None if pending.get("already_recorded") else pending)
     if "questions" in pending:
         pending["n"] = len(pending.pop("questions"))   # `quiz status` returns the questions themselves
     out = {
