@@ -784,6 +784,32 @@ class PendingAndQuizRecords(StoreCase):
         for plain in ("the-answer-is-four", "blanks", "Divide"):
             self.assertNotIn(plain, sealed)
 
+    def test_unseal_stops_at_a_size_no_quiz_reaches(self):
+        # C167: nothing limited what a sealed text unpacks to, so a small crafted one in an
+        # imported pending/quiz.json could fill the memory.
+        import base64
+        import zlib
+        bomb = base64.b64encode(zlib.compress(b'"' + b"a" * (store.SEALED_MAX_BYTES + 10) + b'"')).decode("ascii")
+        self.assertLess(len(bomb), 100000)
+        with mock.patch.object(zlib, "decompress", side_effect=AssertionError("unpacked without a limit")):
+            with self.assertRaises(EttaError) as caught:
+                store.unseal(bomb)
+        self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
+        with mock.patch.object(store, "SEALED_MAX_BYTES", 20):
+            with self.assertRaises(EttaError) as caught:
+                store.unseal(store.seal(self.KEY))
+        self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
+
+    def test_unseal_rejects_a_sealed_text_that_stops_early(self):
+        # The limit reads the stream in a way that does not complain by itself when it ends early.
+        import base64
+        import zlib
+        whole = zlib.compress(json.dumps(self.KEY).encode("utf-8"))
+        for cut in (1, 4, len(whole) // 2):
+            with self.assertRaises(EttaError) as caught:
+                store.unseal(base64.b64encode(whole[:-cut]).decode("ascii"))
+            self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
+
     def test_unseal_rejects_garbage(self):
         for bad in ("not sealed at all", "", None, store.seal(self.KEY)[:-9]):
             with self.assertRaises(EttaError) as caught:

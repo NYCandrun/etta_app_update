@@ -173,6 +173,10 @@ IMPORT_MARK_FILE = ".etta-importing"
 # day is allowed for answers that were submitted and judged later. Answers judged later
 # still (submitted answers never expire) are found through the day's own history instead.
 QUIZ_LOOKBACK_DAYS = 3
+# unseal: the most a sealed text may unpack to. A quiz's answer key is some tens of kilobytes;
+# a sealed text that unpacks past this was not written by seal, and is refused before it can
+# fill the memory (a pending quiz arrives with an imported export, like any other file).
+SEALED_MAX_BYTES = 16000000
 # The events that record a quiz, each of which writes its record file first
 # (quizzes/YYYY-MM/<quiz_id>.json) and names the quiz in its payload.
 RECORDING_EVENTS = ("quiz_record", "testout_failed")
@@ -1709,7 +1713,9 @@ def _pretty_json(obj):
 
 
 def _write_file(path, data):
-    """Write bytes so that a crash leaves either the old file or the new one."""
+    """Write bytes through a temporary file and a rename, so that a crash leaves either the old
+    file or the new one. Where the folder refuses the rename the file is overwritten in place
+    instead, and a crash during that write can leave part of it (see _write_file_at)."""
     _write_file_at(path, data, None)
 
 
@@ -1903,9 +1909,15 @@ def seal(obj):
 
 
 def unseal(text):
-    """What seal() packed, or E_PENDING_CORRUPT when the text is not something seal() wrote."""
+    """What seal() packed, or E_PENDING_CORRUPT when the text is not something seal() wrote:
+    not base64 of a whole zlib stream of JSON, or one that unpacks to more than
+    SEALED_MAX_BYTES (no more than that is ever unpacked)."""
     try:
-        return json.loads(zlib.decompress(base64.b64decode(text)).decode("utf-8"))
+        unpacker = zlib.decompressobj()
+        data = unpacker.decompress(base64.b64decode(text), SEALED_MAX_BYTES + 1)
+        if len(data) > SEALED_MAX_BYTES or not unpacker.eof:
+            raise ValueError("too large, or cut short")     # a stream read this way ends early in silence
+        return json.loads(data.decode("utf-8"))
     except (TypeError, ValueError, zlib.error):
         raise EttaError("E_PENDING_CORRUPT", "The pending quiz's sealed answer key cannot be read.",
                         "Discard it with `quiz discard` and write a fresh quiz.")
@@ -2108,8 +2120,10 @@ def write_raw(home, relpath, data_bytes, mtime_ns):
     (state.json, history/, pending/, .etta-sync/ and the rest) may be written. Nothing
     is checked or changed in the bytes.
 
-    The write is atomic: the bytes go to a temporary file, which gets its time first and
-    then replaces the target, so a crash leaves either the old file or the new one.
+    The bytes go to a temporary file, which gets its time first and then replaces the target,
+    so a crash leaves either the old file or the new one. Where the folder refuses that rename
+    the target is overwritten in place instead, and a crash during that write can leave part
+    of the file (see _write_file_at).
     `mtime_ns` is the modification time in whole nanoseconds since 1970 (an integer, or
     its decimal text as the shared record stores it); None leaves the time of writing.
     """
