@@ -2945,6 +2945,31 @@ def _lower_result(q, result, basis):
         result["not_transfer"] = True
 
 
+# Why a question of a recorded quiz has no mistake to relabel (relabel_blocked).
+RELABEL_RIGHT = "right"     # it is marked right
+RELABEL_BLANK = "blank"     # it was left blank
+RELABEL_SAME = "same"       # it already carries the label
+
+
+def relabel_blocked(quiz, qid, pattern=None):
+    """Why question `qid` of the recorded quiz `quiz` has no mistake to relabel: RELABEL_RIGHT,
+    RELABEL_BLANK or, with the new label `pattern`, RELABEL_SAME; None when it can be relabeled
+    (or the record holds no result for it). The one rule for it: _relabel refuses a command by
+    it, and the replay of a set-aside sitting leaves such a question out of a relabel it sends
+    again (replay._change_quiz), where `quiz amend` itself refuses the whole command."""
+    results = quiz.get("results") if isinstance(quiz, dict) else None
+    result = next((item for item in results or [] if isinstance(item, dict) and item.get("id") == qid), None)
+    if result is None:
+        return None
+    if result.get("verdict") == "correct":
+        return RELABEL_RIGHT
+    if result.get("learner_answer") == grading.BLANK:
+        return RELABEL_BLANK
+    if pattern is not None and pattern == result.get("pattern"):
+        return RELABEL_SAME
+    return None
+
+
 def _relabel(home, state, cur, quiz, changes, now, owed=None):
     """Change the error pattern of wrong answers on a recorded quiz, and nothing else.
 
@@ -2969,15 +2994,16 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
         if qid in log:
             raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been relabeled once." % qid,
                             "A mistake can be relabeled once. Nothing was changed.")
-        if result["verdict"] == "correct":
+        blocked = relabel_blocked(quiz, qid)
+        if blocked == RELABEL_RIGHT:
             raise _bad_amend("%s was answered right, so there is no mistake to relabel." % qid)
-        if result.get("learner_answer") == grading.BLANK:
+        if blocked == RELABEL_BLANK:
             raise _bad_amend("%s was left blank, so there is no mistake to relabel." % qid)
         pattern = grading.sanitize_pattern(change.get("error_pattern"))
         reason = " ".join(str(change.get("reason") or "").split())
         if not pattern or not reason:
             raise _bad_amend('%s: a relabel needs the new "error_pattern" and a "reason".' % qid)
-        if pattern == result["pattern"]:
+        if relabel_blocked(quiz, qid, pattern) == RELABEL_SAME:
             raise _bad_amend("%s is already labeled %s." % (qid, pattern))
         note = " ".join(str(change.get("note") or "").split()) or None
         # "in_record": the record's own copy of the mistakes is moved too (_move_in_record).

@@ -50,7 +50,9 @@ What each event becomes (the table of section 7.1):
                                 one, or one recorded before the sitting), with the changes the
                                 event committed, for the questions the record there does not
                                 already hold changed. A question it holds changed in another
-                                way is left as it is and named
+                                way is left as it is and named. So is a mistake a relabel
+                                names that the record there has since marked right: the
+                                other mistakes of that relabel are still relabeled
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
   note, preference              note (a preference with --preference)
   setting                       set with the same value. A setting both devices changed is
@@ -183,6 +185,10 @@ Taken for granted about the writer. These hold only as long as quizflow keeps to
     docstring.
   - quiz amend takes a correction or a relabel in the form the tutor sent it, and refuses
     a question already corrected, or a mistake already relabeled (E_ALREADY_AMENDED).
+  - quiz amend refuses a whole relabel when one question it names has no mistake to
+    relabel. quizflow.relabel_blocked is the rule for that, asked here for each question
+    before the relabel is sent (_no_mistake), so that one such question does not take the
+    others' labels with it.
   - quiz amend saves its event before it writes the quiz's record file. Sent again the
     change whose file could not be written, it writes the file and saves nothing; sent any
     other change to that quiz meanwhile, it refuses with E_BAD_AMEND (quizlog.owed says
@@ -928,9 +934,11 @@ class _Replay(object):
         except EttaError:
             record = {}
         changes = quizlog.changes_of(step.get("change"), record)
-        held = quizlog.held_changes(self._record_here(target), changes)
+        here = self._record_here(target)
+        held = quizlog.held_changes(here, changes)
         differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
-        self._finish(step, CARRIED, self._change_item(step, record, target, differ))
+        gone = self._no_mistake(step, here, [qid for qid in changes if qid not in held])
+        self._finish(step, CARRIED, self._change_item(step, record, target, differ, gone))
         return True
 
     def _files_wait(self, event):
@@ -1167,6 +1175,10 @@ class _Replay(object):
         command, the new questions with it (a question is corrected once, a mistake relabeled
         once). A question it holds changed in another way is left as it is, and named.
 
+        A relabel also leaves out a question that has no mistake to relabel in this record
+        (the other device has since marked it right): quiz amend would refuse the whole
+        command for it, the other mistakes' labels included. It is named as well (C010).
+
         Named once. When nothing is left to send and a question is held in another way, the
         whole change is named as not carried, unless an earlier replay of this sitting
         already carried the rest of it (_carried_before): then the question was named with
@@ -1194,9 +1206,16 @@ class _Replay(object):
         held = quizlog.held_changes(here, changes)
         differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
         left = {qid: change for qid, change in changes.items() if qid not in held}
-        if differ and not left and not self._carried_before(step, target, changes):
-            raise _NotCarried("your other device had already %s %s of it in another way, and %s"
-                              % (words["done"], _join(differ), words["once"]), "E_ALREADY_AMENDED")
+        gone = self._no_mistake(step, here, left)
+        left = {qid: change for qid, change in left.items() if qid not in gone}
+        if (differ or gone) and not left and not self._carried_before(step, target, changes):
+            reasons = []
+            if differ:
+                reasons.append("your other device had already %s %s of it in another way, and %s"
+                               % (words["done"], _join(differ), words["once"]))
+            if gone:
+                reasons.append(_gone_words(gone))
+            raise _NotCarried("; ".join(reasons), "E_ALREADY_AMENDED" if differ else "E_BAD_AMEND")
         if not left:
             return ALREADY, None                    # every question it names is changed here already
         try:
@@ -1206,13 +1225,28 @@ class _Replay(object):
                 raise _NotCarried(CHANGE_WAITS, exc.code, detail=exc.message)
             raise
         self._note_files(out)
-        return CARRIED, self._change_item(step, record, target, differ)
+        return CARRIED, self._change_item(step, record, target, differ, gone)
 
-    def _change_item(self, step, record, target, differ):
+    def _no_mistake(self, step, here, qids):
+        """{question id: why} for the questions of `qids` that a relabel step cannot relabel
+        in this record's copy of the quiz (`here`), by the engine's own rule
+        (quizflow.relabel_blocked). Empty for a correction, and when the record cannot be
+        read (quiz amend then says what is wrong)."""
+        if step["action"] != "quiz_relabel" or not here:
+            return {}
+        found = {}
+        for qid in qids:
+            why = quizflow.relabel_blocked(here, qid)
+            if why is not None:
+                found[qid] = why
+        return found
+
+    def _change_item(self, step, record, target, differ, gone=None):
         """The item for a correction or a relabel that was added to the quiz `target`.
         `record` is the quiz's record as set aside, for the words that name the quiz, and
         `differ` the questions the other device had already changed in another way: they
-        were left as they are, and the item says so."""
+        were left as they are, and the item says so. `gone` is _no_mistake's: the mistakes a
+        relabel left out because this record no longer holds them as mistakes."""
         words = CHANGE_WORDS[step["action"]]
         what = words["what"] % self._words_of(step["quiz"], record)
         text = "%s from %s was added." % (what[:1].upper() + what[1:], self._date_of(step))
@@ -1223,6 +1257,10 @@ class _Replay(object):
                      % (words["done"], _join(differ), words["kept"]))
             part += (" (except %s, which your other device had already %s in another way; %s)"
                      % (_join(differ), words["done"], words["kept"]))
+        if gone:
+            said = _gone_words(gone)
+            text += " %s." % (said[:1].upper() + said[1:])
+            part += " (except %s)" % _gone_words(gone, which=True)
         return self._item("quiz", step, text, part=part, quiz_id=step["quiz"], now=target)
 
     def _carried_before(self, step, target, changes):
@@ -2014,6 +2052,21 @@ def _join(parts, last="and"):
     if len(parts) <= 1:
         return "".join(parts)
     return "%s %s %s" % (", ".join(parts[:-1]), last, parts[-1])
+
+
+def _gone_words(gone, which=False):
+    """The questions a relabel left out because the record no longer holds a mistake there
+    ({question id: why}, from _no_mistake), in words: "q1 has since been marked right, so its
+    label was not needed", or with `which` "q1, which has since been marked right, ..."."""
+    said = []
+    for why, one, many in ((quizflow.RELABEL_RIGHT, "has since been marked right, so its label was not needed",
+                            "have since been marked right, so their labels were not needed"),
+                           (quizflow.RELABEL_BLANK, "was left blank, so there is no mistake to relabel",
+                            "were left blank, so there are no mistakes to relabel")):
+        names = [qid for qid in gone if gone[qid] == why]
+        if names:
+            said.append("%s%s %s" % (_join(names), ", which" if which else "", one if len(names) == 1 else many))
+    return "; ".join(said)
 
 
 def _say(carried, not_carried, moved, done):
