@@ -1180,8 +1180,9 @@ def with_sync(call, out, recorded=True):
     `recorded` True: the command recorded a change, and the field is {"step": the write that
     saves it} (or "later" when nothing needs saving). False: a step toward a recorded change,
     whose files go with the next save, and the field is "later". While an earlier save's outcome
-    is unknown, either is {"then": "sync next --check"}. A folder that is not linked gets no
-    field, and nothing of the sync modules is imported for it."""
+    is unknown, either is {"then": "sync next --check"}; while a sitting set aside is still to
+    be replayed, a recorded change's is {"then": "sync next"}. A folder that is not linked gets
+    no field, and nothing of the sync modules is imported for it."""
     if not is_linked(call._home):
         return out
     field = sync_reply(call, recorded)

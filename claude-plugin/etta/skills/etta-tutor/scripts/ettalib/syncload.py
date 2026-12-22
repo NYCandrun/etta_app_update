@@ -1268,6 +1268,12 @@ SAY_REPAIR_ON_ANOTHER = ("If you keep Etta in a folder on another computer, open
                          "your shared record: it can repair this from that folder's own copy.")
 
 
+def say_of(home, checked_load):
+    """The words `apply` gives for this checked load, or None: for a caller that finds the
+    folder has already taken it, after the call that applied it stopped before saying them."""
+    return _say(checked_load, home)
+
+
 def _say(checked_load, home=None):
     """Words for the learner about what did not pass its check (section 6.5), or None. With
     `home`, a chat's working copy and a folder taking its first load are also told where a
