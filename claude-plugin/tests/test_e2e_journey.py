@@ -471,8 +471,10 @@ class Journey(unittest.TestCase):
         self.assertEqual(state["seq"], events[-1]["seq"], context)
         self.assertEqual(state["updated_at"], events[-1]["at"], context)
         for event in events:
+            # C376: "engine" (the version that wrote the event) is on every event.
             self.assertEqual(sorted(key for key in event if key != "full"),
-                             ["at", "date", "patch", "payload", "seq", "type"])
+                             ["at", "date", "engine", "patch", "payload", "seq", "type"])
+            self.assertEqual(event["engine"], C.SKILL_VERSION)
         leftovers = [os.path.join(base, name) for base, _, names in os.walk(home)
                      for name in names if name.endswith(".tmp") or name.startswith(".etta-probe")]
         self.assertEqual(leftovers, [], context)

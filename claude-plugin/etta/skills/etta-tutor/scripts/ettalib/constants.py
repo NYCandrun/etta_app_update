@@ -8,8 +8,9 @@ values; a test checks the two agree).
 # The middle number is the number of the published revision: it goes up by one each time a
 # new build is published, so two builds that behave differently never carry the same version.
 # The plugin's manifest (.claude-plugin/plugin.json) must say the same; tools/package.py
-# refuses to build when the two differ. A record names the version of the engine that created
-# it, for a person to read: nothing compares it (SCHEMA_VERSION decides what can be opened).
+# refuses to build when the two differ. A record's state names the version of the engine that
+# created it, and each event in its history the version that wrote that event ("engine"), for
+# a person to read: nothing compares either (SCHEMA_VERSION decides what can be opened).
 SKILL_VERSION = "1.14.0"
 # The number of the data format this engine writes: what the state, the history and the quiz
 # records hold and how it is read. It goes up by one whenever an engine that does not know a

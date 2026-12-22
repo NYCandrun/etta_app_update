@@ -156,7 +156,7 @@ def row(state, cid) -> dict ; def set_row(state, cid, row) -> None
 def commit(home, state, event_type, payload, now=None) -> dict
     # The ONLY way state changes reach disk. `state` is the already-mutated in-memory state.
     # 1 touch_activity(state, event_type, now)   2 seq += 1, updated_at   3 compute patch against the on-disk snapshot loaded by load() (kept in memory as state["_base"], transient)
-    # 4 append event {"seq","at","date","type","payload","patch"} to history/<month>/<date>.jsonl (flush + fsync)
+    # 4 append event {"seq","at","date","type","payload","patch"} to history/<month>/<date>.jsonl (flush + fsync); (1.15) every event also carries "engine", the version of the engine that wrote it (constants.SKILL_VERSION), after "date"
     # 5 daily backup if first write of the local day   6 write state.json atomically (tmp + os.replace; copy old to .bak first; if os.replace fails, fall back to plain overwrite)
     # 7 re-read and verify checksum; raise E_WRITE_FAILED if it does not match
     # returns {"seq":n,"dirty":[relative paths written, excluding backups]}

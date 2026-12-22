@@ -1467,7 +1467,7 @@ def _log_curriculum_upgrade(home, state, now):
     state["seq"] = int(state.get("seq") or 0) + 1
     local_date = clock.today(state.get("settings"), now).isoformat()
     event = {"seq": state["seq"], "at": clock.iso(now), "date": local_date,
-             "type": "curriculum_upgrade", "payload": payload,
+             "engine": constants.SKILL_VERSION, "type": "curriculum_upgrade", "payload": payload,
              "patch": {"concepts": {}, "curriculum": _current_curriculum()}}
     history_rel = _day_file(home, local_date)
     try:
@@ -1726,6 +1726,7 @@ def _save_held(home, state, event_type, payload, now):
         "seq": snapshot["seq"],
         "at": clock.iso(now),
         "date": local_date,
+        "engine": constants.SKILL_VERSION,       # the version of the engine that wrote this event
         "type": event_type,
         "payload": payload or {},
         "patch": _make_patch({} if full else base, snapshot),

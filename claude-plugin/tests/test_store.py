@@ -386,7 +386,9 @@ class Commit(StoreCase):
         self.assertEqual(result, {"seq": 1, "dirty": ["history/2026-12/2026-12-20.jsonl", "state.json"],
                                   "removed": []})
         event = read_events(self.home)[-1]
-        self.assertEqual(list(event), ["seq", "at", "date", "type", "payload", "patch"])
+        # C376: every event names the engine that wrote it; this list had no "engine".
+        self.assertEqual(list(event), ["seq", "at", "date", "engine", "type", "payload", "patch"])
+        self.assertEqual(event["engine"], constants.SKILL_VERSION)
         self.assertEqual((event["seq"], event["at"], event["date"], event["type"], event["payload"]),
                          (1, "2026-12-20T15:03:00Z", "2026-12-20", "quiz_record", {"quiz_id": "q-1"}))
         self.assertEqual(event["patch"], {
@@ -494,6 +496,53 @@ class Commit(StoreCase):
         _state, result = self.commit_row("2027-01-01T03:00:00Z")      # still December 31 at UTC-5
         self.assertEqual(result["dirty"][0], "history/2026-12/2026-12-31.jsonl")
         self.assertEqual(read_events(self.home)[-1]["date"], "2026-12-31")
+
+
+class TheEngineOnEveryEvent(StoreCase):
+    """C376: each event says which version of the engine wrote it, so a record that engines
+    of several versions have saved to tells which rules produced each change."""
+
+    def test_every_kind_of_event_names_the_engine_that_wrote_it(self):
+        self.init()
+        state = store.load(self.home)
+        state["xp"]["total"] = 5
+        store.commit(self.home, state, "note", {"n": 1}, now=at("2026-12-20T15:03:00Z"))
+        # A record last saved under another course: the next save writes the line that says so.
+        for name in ("state.json", "etta.json"):
+            with open(self.path(name), encoding="utf-8") as handle:
+                held = json.load(handle)
+            held["curriculum"] = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION - 1}
+            if name == "state.json":
+                held["checksum"] = store.checksum(held)
+            with open(self.path(name), "w", encoding="utf-8") as handle:
+                json.dump(held, handle)
+        state = store.load(self.home)
+        state["xp"]["total"] = 10
+        store.commit(self.home, state, "note", {"n": 2}, now=at("2026-12-20T15:04:00Z"))
+        # A state with no known starting point is written whole.
+        state = store.load(self.home)
+        state.pop("_base")
+        store.commit(self.home, state, "rebuild", {}, now=at("2026-12-20T15:05:00Z"))
+        events = read_events(self.home)
+        self.assertEqual([event["type"] for event in events], ["init", "note", "curriculum_upgrade", "note", "rebuild"])
+        self.assertTrue(events[-1]["full"])
+        for event in events:
+            self.assertEqual(event["engine"], constants.SKILL_VERSION, event["type"])
+            self.assertEqual(list(event)[:5], ["seq", "at", "date", "engine", "type"], event["type"])
+
+    def test_the_version_is_the_writing_engine_s_and_the_record_keeps_who_created_it(self):
+        self.init()
+        created_by = constants.SKILL_VERSION
+        with mock.patch.object(constants, "SKILL_VERSION", "9.9.9"):
+            state = store.load(self.home)
+            state["xp"]["total"] = 5
+            store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:03:00Z"))
+        events = read_events(self.home)
+        self.assertEqual([event["engine"] for event in events], [created_by, "9.9.9"])
+        state = store.load(self.home)
+        self.assertEqual(state["skill_version"], created_by, "the state still names the engine that created it")
+        self.assertNotIn("engine", state, "the event's field is the event's alone")
+        self.assertEqual(store.rebuild(self.home)["xp"]["total"], 5, "the history replays as before")
 
 
 class Backups(StoreCase):
