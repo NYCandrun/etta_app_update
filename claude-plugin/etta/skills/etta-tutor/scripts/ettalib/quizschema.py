@@ -278,7 +278,7 @@ def _question_list(raw, problems):
     list or {"questions": [...]}."""
     if isinstance(raw, str):
         try:
-            raw = json.loads(_without_code_fence(raw))
+            raw = json.loads(_without_code_fence(raw), object_pairs_hook=_each_key_once)
         except ValueError as err:
             problems.append("quiz output is not valid JSON: %s" % err)
             return None
@@ -288,6 +288,17 @@ def _question_list(raw, problems):
         problems.append("quiz output must be a JSON array")
         return None
     return raw
+
+
+def _each_key_once(pairs):
+    """The object as json.loads would build it, refused when one key comes twice: the last
+    value would replace the first without a word."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("an object gives the key %s more than once" % json.dumps(key))
+        out[key] = value
+    return out
 
 
 def _without_code_fence(text):

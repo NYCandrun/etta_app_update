@@ -567,6 +567,36 @@ class OneEntryPerQuestion(SheetCase):
                 self.assertIn("q1", reply["message"])
                 self.assertIn("more than once", reply["message"])
 
+    def test_a_key_written_twice_in_a_file_is_refused(self):
+        # C030: JSON allows it, and a reader keeps the last value and never shows the first,
+        # so an answer or a judgment could be replaced without a word.
+        rest = ", ".join('"q%d": "b"' % n for n in range(2, 11))
+        for command in ("save", "submit"):
+            reply = self.refused_file("E_BAD_FILE", command, "answers.json",
+                                      '{"answers": {"q1": "a", "q1": "b", %s}}' % rest)
+            self.assertIn('the key "q1" more than once', reply["message"])
+            self.assertIn("Nothing was changed", reply["fix"])
+        self.etta("quiz", "submit", "--file", self.write("answers.json", {"answers": self.answers}))
+        for text in ('{"judgments": {"q8": {"score": 0.2}, "q8": {"score": 1}}}',
+                     '{"judgments": {"q8": {"score": 0.2, "score": 1}}}',
+                     '{"felt": "ok", "judgments": {"q8": {"score": 1}}, "felt": "hard"}'):
+            reply = self.refused_file("E_BAD_FILE", "record", "judgments.json", text)
+            self.assertIn("more than once", reply["message"])
+        first = self.etta("quiz", "record", "--file",
+                          self.write("judgments.json", {"judgments": {"q8": {"score": 0.2}}}), now=at(7))
+        reply = self.refused_file("E_BAD_FILE", "amend", "changes.json",
+                                  '{"q8": {"basis": "regrade", "score": 0.3}, "q8": {"basis": "regrade", "score": 1}}',
+                                  first["quiz_id"])
+        self.assertIn('the key "q8" more than once', reply["message"])
+        # A quiz file, at any depth, and a file of the learner's words.
+        quiz = json.dumps(standard_quiz("B")).replace('"difficulty": 2', '"difficulty": 2, "difficulty": 5', 1)
+        reply = self.refused("E_BAD_FILE", "quiz", "new", FIRST, "--kind", "review", "--file",
+                             self.write("quiz.json", quiz), now=at(9))
+        self.assertIn('the key "difficulty" more than once', reply["message"])
+        reply = self.refused("E_BAD_FILE", "note", "--file",
+                             self.write("note.json", '{"text": "Likes graphs.", "text": "Dislikes graphs."}'), now=at(9))
+        self.assertIn('the key "text" more than once', reply["message"])
+
     def test_one_spelling_of_any_kind_is_still_taken(self):
         answers = dict(self.answers)
         answers["01"] = answers.pop("q1")

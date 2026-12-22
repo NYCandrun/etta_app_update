@@ -183,11 +183,35 @@ def read_text(path):
                         "Write the file (UTF-8) with a file-writing tool and pass its path.")
 
 
+class _RepeatedKey(Exception):
+    """A JSON object in a file gives one key twice."""
+
+
+def _no_repeated_keys(pairs):
+    """The object a JSON file gives, as json.loads would build it, unless a key comes twice:
+    json.loads would keep the last value and drop the first without a word, so an answer or
+    a judgment could be replaced unseen."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _RepeatedKey(key)
+        out[key] = value
+    return out
+
+
+def _repeated_key_error(path, exc):
+    return EttaError("E_BAD_FILE", "%s gives the key %s more than once." % (path, json.dumps(str(exc))),
+                     "Give each key one entry and run the command again. Nothing was changed.")
+
+
 def read_json(path):
-    """The JSON a file holds, made saveable; E_BAD_FILE when it cannot be read or is not valid JSON."""
+    """The JSON a file holds, made saveable; E_BAD_FILE when it cannot be read, is not valid
+    JSON, or gives one key of an object twice."""
     text = read_text(path)
     try:
-        return saveable(json.loads(text))
+        return saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+    except _RepeatedKey as exc:
+        raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError) as exc:
         raise EttaError("E_BAD_FILE", "%s is not valid JSON: %s." % (path, exc),
                         "Rewrite the file with a file-writing tool (not echo through the shell) "
@@ -214,7 +238,9 @@ def read_words(path):
     "value", or simply the file's text."""
     text = read_text(path)
     try:
-        data = saveable(json.loads(text))
+        data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+    except _RepeatedKey as exc:
+        raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError):
         return text.strip()
     if isinstance(data, dict):

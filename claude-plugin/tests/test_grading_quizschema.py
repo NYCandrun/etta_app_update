@@ -169,6 +169,11 @@ class InputShapeTests(Base):
             self.assertIn("must be a JSON array", self.problems(raw))
         self.assertIn("not valid JSON", self.problems("[{oops"))
 
+    def test_a_key_given_twice_in_quiz_text_is_refused(self):
+        # C030: the second value would replace the first without a word.
+        text = json.dumps([free("a"), free("b"), free("c")]).replace('"prompt": "a"', '"prompt": "a", "prompt": "z"')
+        self.assertIn('an object gives the key "prompt" more than once', self.problems(text))
+
     def test_unknown_kind(self):
         with self.assertRaises(EttaError) as caught:
             quizschema.validate([free("a"), free("b"), free("c")], "pop")
