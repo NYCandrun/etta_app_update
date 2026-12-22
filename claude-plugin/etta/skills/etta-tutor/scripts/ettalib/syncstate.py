@@ -49,8 +49,39 @@ The checks of section 4:
 Code that calls these functions with arguments of the wrong kind gets ValueError, as in the
 other engine modules. What the tutor can act on (a damaged sync file, another learner's record,
 an unknown outcome) is an EttaError with a fix.
+
+For the reviewer
+----------------
+What this module owns: the files link.json, base.json, index.json, step.json and apply.json;
+out/plan.json's "plan" and "outcome" fields (the rest of that file belongs to the save); the
+places inside .etta-sync/, and where a chat's working copies are; the scan that tells what
+this folder changed; and the checks made before every save and every load.
+
+What it must never do: write outside .etta-sync/; touch the store; follow a link out of the
+Etta folder when it removes anything; write index.json for a head base.json does not hold;
+hand back a sync file unchecked (each reader checks the file it reads, and a damaged file is
+an error or, where the caller asks for that, counts as missing).
+
+Invariants to hold it to:
+  - a record id is the hash of its learner's created_at, and link.json and every head are
+    refused unless theirs is: equal record ids mean the same learner;
+  - base.json is written before index.json, and the index is trusted only when it is stamped
+    with the base head (_index_matches). An index that is not trusted makes every key with
+    files count as changed, which costs time and never loses a change;
+  - keys marked not held are never reported as changed or gone, so a save leaves them alone;
+  - while apply.json exists, clear_incoming refuses and save_problems reports the load as
+    unfinished; a marker that cannot be read still counts as a load half applied;
+  - a pending save's outcome is "unknown" from the moment its plan is written until the base
+    head confirms it or a refusal is recorded.
+
+The best order to read it in: the names below; the places; "reading and writing the files"
+(_read_state_file is the one reader every file goes through); then one file at a time, in
+the order a folder meets them: link.json, base.json, index.json; the scan, which compares
+the folder with the index; step.json; out/ and plan.json; incoming/ and the half-applied
+marker; the checks of section 4 last, since they read all of the above.
 """
 
+import collections
 import hashlib
 import json
 import os
@@ -211,6 +242,8 @@ def aside_dirs(home):
 
 
 def _aside_order(name):
+    """The sort key that puts set-aside sittings oldest first: by the time in the name, then by
+    the number added to it. Names of any other shape come after them, in name order."""
     match = _ASIDE_NAME.fullmatch(name)
     if match is None:
         return (1, name, 0)
@@ -256,26 +289,33 @@ def working_copy_name(home):
 # --- reading and writing the files ----------------------------------------------------------------
 
 def _checked_home(home):
+    """`home` as given; anything but a path raises ValueError."""
     if not isinstance(home, str) or not home:
         raise ValueError("an Etta folder is a path, not %r" % (home,))
     return home
 
 
 def _checked_out_name(name):
+    """`name` when it is a plain file name that can sit in out/ (no folder, no ".tmp" ending);
+    anything else raises ValueError."""
     if not isinstance(name, str) or _OUT_NAME.fullmatch(name) is None or name.endswith(".tmp"):
         raise ValueError("a file in out/ has a plain name of letters, digits, '.', '_' and '-', not %r" % (name,))
     return name
 
 
 def _rel(*names):
+    """The path of a file in .etta-sync/, relative to the Etta folder and with "/"."""
     return "/".join((syncids.SYNC_DIR,) + names)
 
 
 def _envelope(kind):
+    """The opening fields of every sync file: {"app", "kind", "format"}."""
     return {"app": "Etta", "kind": kind, "format": STATE_FORMAT}
 
 
 def _write_json(home, rel, obj, pretty=False):
+    """Write one sync file atomically, as JSON with sorted keys: compact, or with `pretty` one
+    field a line (link.json and step.json are written that way)."""
     if pretty:
         text = json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False, allow_nan=False) + "\n"
     else:
@@ -304,10 +344,12 @@ def _read_json(home, rel):
 
 
 def _bad_file(name, problem):
+    """The error for a sync file that cannot be used, with the fix that belongs to that file."""
     return EttaError("E_BAD_FILE", "Cannot use %s (.etta-sync/%s): %s." % (_WHAT[name], name, problem), _FIX[name])
 
 
 def _newer_state(name, found):
+    """The error for a sync file written in a format newer than this engine reads."""
     return EttaError(syncpack.NEWER_FORMAT,
                      "%s (.etta-sync/%s) was written by a newer version of Etta (format %s; this version "
                      "reads format %d), so this device cannot use it."
@@ -316,6 +358,7 @@ def _newer_state(name, found):
 
 
 def _capital(text):
+    """The text with its first letter as a capital, to begin a sentence."""
     return text[:1].upper() + text[1:]
 
 
@@ -356,10 +399,12 @@ def _whole(value):
 
 
 def _is_text(value, empty=False):
+    """Whether `value` is text: not empty, unless `empty` allows that."""
     return isinstance(value, str) and (empty or value != "")
 
 
 def _now_text(now):
+    """`now`, or the clock's time when none was given, as ISO text."""
     return clock.iso(now or clock.now())
 
 
@@ -395,11 +440,13 @@ def make_link(slug, learner, label, now=None, device=None, call_limit=None):
 
 
 def _check_slug(slug):
+    """Refuse a slug that is not text without spaces (ValueError)."""
     if not _is_text(slug) or any(ch.isspace() for ch in slug):
         raise ValueError("an artifact is named by its slug, not %r" % (slug,))
 
 
 def _checked_learner(learner):
+    """(created_at, name) of a learner given as {"created_at", "name"}; a name of None becomes ""."""
     if not isinstance(learner, dict):
         raise ValueError("a learner is {\"created_at\", \"name\"}, not %r" % (learner,))
     created_at = learner.get("created_at")
@@ -414,6 +461,8 @@ def _checked_learner(learner):
 
 
 def _checked_call_limit(limit):
+    """A learned per-call limit with whole numbers from 1, or None for none. Anything else,
+    another field included, raises ValueError."""
     if limit is None:
         return None
     if not isinstance(limit, dict) or not limit:
@@ -474,6 +523,7 @@ def require_link(home):
 
 
 def not_linked(home):
+    """The error for a sync command run on a folder that has no link.json."""
     return EttaError(NOT_LINKED, "The Etta folder %s is not linked to a shared record." % home,
                      "Nothing needs saving: this folder keeps the record on its own. To keep it in the "
                      "learner's Claude account as well, create or find the shared record and run `sync link`, "
@@ -589,6 +639,9 @@ def read_base(home, damaged_as_missing=False):
 
 
 def _base_problem(base):
+    """What is wrong with a base.json read from a folder, in words, or None. As it checks, it
+    puts the checked head, the whole-number version and the sorted list of keys not held back
+    into `base`. A head in a newer format is not a problem to word here: that error goes on."""
     if not syncids.is_record_id(base.get("rec")):
         return "its record id is missing or not a record id"
     try:
@@ -655,6 +708,8 @@ def write_base(home, head, version, how, now=None, not_held=None):
 
 
 def _checked_not_held(keys, head):
+    """The keys to mark as not held, sorted and without repeats. Each must be a part the head
+    names, and never the core; anything else raises ValueError."""
     if isinstance(keys, str) or not isinstance(keys, (list, tuple, set, frozenset)):
         raise ValueError("the keys not held are a list of part keys, not %r" % (keys,))
     out = sorted(set(keys))
@@ -699,6 +754,9 @@ def read_index(home, damaged_as_missing=False):
 
 
 def _index_problem(index):
+    """What is wrong with an index.json read from a folder, in words, or None. As it checks, it
+    puts the whole-number generation and the cleaned entries back into `index`, leaving out
+    paths that are no longer carried."""
     if not syncids.is_record_id(index.get("rec")) or _whole(index.get("gen")) is None \
             or not _is_text(index.get("plan")):
         return "it does not name the head it describes"
@@ -832,10 +890,42 @@ def scan(home, base=_UNSET, index=_UNSET):
     # hashing a file whose size and time still match; only a trusted one tells what changed.
     known = index["files"] if index else {}
     baseline = known if trusted else None
+    seen = _scan_files(home, walk["parts"], known, baseline)
+    parts, status = seen.parts, seen.status
+    if baseline is None:
+        changed = set(parts)
+    else:
+        changed = set(partkeys.part_key(path) for name in status for path in status[name])
+        changed |= set(parts) - head_parts
+    changed = sorted(key for key in changed if key in parts and key not in not_held)
+    gone = sorted(key for key in head_parts if key not in parts and key not in not_held)
+    return {"parts": parts, "changed": changed, "gone": gone, "files": status, "trusted": trusted,
+            "why_not": why_not, "not_held": sorted(not_held), "left_out": walk["left_out"],
+            "name_left": [item for item in walk["not_carried"]
+                          if item["reason"] == partkeys.REASON_NAME_NOT_CARRIED],
+            "unsaved": bool(changed or gone), "hashed": seen.hashed, "hashed_bytes": seen.hashed_bytes}
+
+
+# What one pass over the folder's carried files found (_scan_files).
+_Seen = collections.namedtuple("_Seen", (
+    "parts",            # {key: [{"path", "size", "mtime_ns", "sha256"}]}, as scan returns it
+    "status",           # {"new", "changed", "touched", "removed"}: paths that differ from the baseline
+    "hashed",           # how many files had to be hashed
+    "hashed_bytes",     # and how many bytes that was
+))
+
+
+def _scan_files(home, walked, known, baseline):
+    """Read every carried file of the folder once (`walked` is the walk's {key: entries}).
+
+    `known` is any index's {path: entry}: a file whose size and modification time still match
+    its entry is not hashed again. `baseline` is the same dict when the index is trusted, and
+    None otherwise: only then is each file told apart as new, changed or touched, and every
+    baseline path the walk did not find listed as removed."""
     parts, present = {}, {}
     status = {"new": [], "changed": [], "touched": [], "removed": []}
     hashed = hashed_bytes = 0
-    for key, entries in walk["parts"].items():
+    for key, entries in walked.items():
         for entry in entries:
             path, size, mtime = entry["path"], entry["size"], str(entry["mtime_ns"])
             before = known.get(path)
@@ -850,29 +940,26 @@ def scan(home, base=_UNSET, index=_UNSET):
             parts.setdefault(key, []).append({"path": path, "size": size, "mtime_ns": mtime, "sha256": sha})
             present[path] = key
             if baseline is not None:
-                was = baseline.get(path)
-                if was is None:
-                    status["new"].append(path)
-                elif was["sha256"] != sha:
-                    status["changed"].append(path)
-                elif was["mtime_ns"] != mtime:
-                    status["touched"].append(path)
+                difference = _difference(baseline.get(path), sha, mtime)
+                if difference is not None:
+                    status[difference].append(path)
     if baseline is not None:
         status["removed"] = sorted(path for path in baseline if path not in present)
     for name in ("new", "changed", "touched"):
         status[name].sort()
-    if baseline is None:
-        changed = set(parts)
-    else:
-        changed = set(partkeys.part_key(path) for name in status for path in status[name])
-        changed |= set(parts) - head_parts
-    changed = sorted(key for key in changed if key in parts and key not in not_held)
-    gone = sorted(key for key in head_parts if key not in parts and key not in not_held)
-    return {"parts": parts, "changed": changed, "gone": gone, "files": status, "trusted": trusted,
-            "why_not": why_not, "not_held": sorted(not_held), "left_out": walk["left_out"],
-            "name_left": [item for item in walk["not_carried"]
-                          if item["reason"] == partkeys.REASON_NAME_NOT_CARRIED],
-            "unsaved": bool(changed or gone), "hashed": hashed, "hashed_bytes": hashed_bytes}
+    return _Seen(parts=parts, status=status, hashed=hashed, hashed_bytes=hashed_bytes)
+
+
+def _difference(was, sha, mtime):
+    """How a file differs from its baseline entry `was` (None when it has none): "new",
+    "changed" (other contents), "touched" (the same contents at another time), or None."""
+    if was is None:
+        return "new"
+    if was["sha256"] != sha:
+        return "changed"
+    if was["mtime_ns"] != mtime:
+        return "touched"
+    return None
 
 
 def _index_matches(index, base):
@@ -1164,12 +1251,14 @@ def _check_not_a_link(home, path):
 
 
 def _removal_failed(exc):
+    """The error for a file of the sync state that could not be removed."""
     return EttaError("E_WRITE_FAILED", "Could not remove a file of this folder's sync state: %s" % exc,
                      "Check the folder is still connected and writable, then run `sync next` again. The "
                      "learner's own files were not changed.")
 
 
 def _escapes(home):
+    """The error for a .etta-sync that leads out of the Etta folder through a link."""
     return EttaError("E_BAD_PATH", "The sync folder of %s leads outside the Etta folder through a link." % home,
                      "Replace the .etta-sync link with an ordinary folder, or run `sync unlink`. Nothing was "
                      "changed.")
@@ -1293,6 +1382,7 @@ def check_before_save(home, state=None, paths=()):
 
 
 def _checked_paths(paths):
+    """The store paths of a save as a list of texts; anything else raises ValueError."""
     if isinstance(paths, str):
         raise ValueError("the store paths of a save are a list, not one text")
     out = list(paths or ())
@@ -1303,10 +1393,14 @@ def _checked_paths(paths):
 
 
 def _belongs_to_record(path, rec):
+    """Whether a store path is this record's directory entry or a document of its collection (the
+    head and the parts' documents)."""
     return path == syncids.entry_path(rec) or path.startswith(syncids.parts_collection(rec) + "/")
 
 
 def _state_created_at(home, state):
+    """The learner's created_at from the state (loaded from the folder when none is given). A
+    state that does not say cannot be told from another learner's, which is an error."""
     if state is None:
         state = store.load(home)
     created_at = state.get("created_at") if isinstance(state, dict) else None
@@ -1319,12 +1413,14 @@ def _state_created_at(home, state):
 
 
 def _state_disagrees(problem):
+    """The error for a folder whose sync files do not agree with each other (`problem` says how)."""
     return EttaError(syncpack.WRONG_RECORD, "This folder's sync state does not agree with itself: %s." % problem,
                      "Stop and check which learner this folder belongs to (`sync status` shows its link). "
                      "Nothing was written to the folder or to the record.")
 
 
 def _folder_of_another_learner(found, linked):
+    """The error for a folder whose state belongs to another learner than its link names."""
     return EttaError(syncpack.WRONG_RECORD,
                      "This folder belongs to a different learner's record: its learner started on %s, and the "
                      "shared record it is linked to is for the learner who started on %s." % (found, linked),
@@ -1333,6 +1429,7 @@ def _folder_of_another_learner(found, linked):
 
 
 def unknown_outcome(plan_id=None):
+    """The error for planning a save while nobody knows whether the last one landed."""
     which = " (plan %s)" % plan_id if plan_id else ""
     return EttaError(UNKNOWN_OUTCOME,
                      "No reply has confirmed whether the last save to the shared record%s reached it, so no new "
@@ -1342,6 +1439,8 @@ def unknown_outcome(plan_id=None):
 
 
 def load_unfinished(pending=None):
+    """The error for a load half applied, which `sync next` must finish first. `pending` is the
+    marker apply_pending returned; its start time is named when it has one."""
     when = pending.get("started_at") if isinstance(pending, dict) else None
     began = " (it began at %s)" % when if when else ""
     return EttaError(LOAD_UNFINISHED,
