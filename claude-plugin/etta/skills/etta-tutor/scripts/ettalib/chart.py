@@ -98,6 +98,8 @@ EXPONENT_DECIMALS_MAX = 3   # most decimals of a tick label in exponent form (1.
 PLAIN_TICK_BELOW = 1e7      # a large tick that needs more than one decimal there is written in full below this
 BAR_GROUP_FILL = 0.7        # bars take 70% of their group's width
 BREAK_BISECTIONS = 8        # see _find_break (not in the app)
+BREAK_MIN_STEP = 0.02       # of the window's height: a smaller step between two samples is never a break
+BREAK_STEP_KEPT = 0.95      # a step that keeps this share of its height over two halvings is a break
 
 # --- look ------------------------------------------------------------------------
 SURFACE = "#ffffff"
@@ -828,34 +830,45 @@ def _find_break(fn, left, right, limit):
 
     The app only lifts the pen at samples that are non-finite or far outside
     the window, so a pole that falls BETWEEN two ordinary samples (tan x) is
-    still joined by a near-vertical stroke. Here a step taller than the whole
-    window is halved a few times: on a continuous curve the step shrinks away;
-    across a pole or a jump it does not.
+    still joined by a near-vertical stroke, and so are the two sides of a jump
+    (floor x). Here a step taller than `limit` is halved a few times, keeping
+    the half with the bigger step: on a continuous curve the step shrinks
+    away; across a pole or a jump it does not.
+
+    A step still taller than `limit` after the last halving is a break only
+    if the last two halvings left it nearly as tall as it was
+    (BREAK_STEP_KEPT). Across a jump it stays the same and across a pole it
+    grows, while a steep continuous curve (tanh(1000x)) loses most of it. The
+    test is not "has it halved": a root curve leaving the axis loses only a
+    quarter of its step in two halvings (x^0.2 at 0) or less (x^0.05, 7%),
+    and is one curve.
     """
     (x0, y0), (x1, y1) = left, right
+    heights = []   # the step before each halving
     for _ in range(BREAK_BISECTIONS):
         if abs(y1 - y0) <= limit:
             return None
+        heights.append(abs(y1 - y0))
         xm = (x0 + x1) / 2
         ym = fn(xm)
         if not math.isfinite(ym):   # landed exactly on the pole
-            break
+            return (x0, y0), (x1, y1)
         if abs(ym - y0) >= abs(y1 - ym):   # keep the half with the bigger step
             x1, y1 = xm, ym
         else:
             x0, y0 = xm, ym
-    if abs(y1 - y0) <= limit:
+    if abs(y1 - y0) <= limit or abs(y1 - y0) < BREAK_STEP_KEPT * heights[-2]:
         return None
     return (x0, y0), (x1, y1)
 
 
 def _curve_path(fn, domain, scale, window):
     """SVG path for one function. A new sub-path ("M") starts after every gap,
-    so undefined stretches and asymptotes are breaks in the line, never strokes.
+    so undefined stretches, asymptotes and jumps are breaks in the line, never strokes.
 
     Gaps: a sample with no finite value; a run of samples more than
-    Y_CLAMP_FACTOR window-heights outside the window; a break found between
-    two samples.
+    Y_CLAMP_FACTOR window-heights outside the window; a break (a pole or a
+    jump) found between two samples.
     """
     y_low, y_high = window
     span = y_high - y_low
@@ -883,7 +896,7 @@ def _curve_path(fn, domain, scale, window):
         if previous is None or (far_outside(previous) and far_outside(current)):
             parts.append(step("M", current))
         else:
-            gap = _find_break(fn, previous, current, span)
+            gap = _find_break(fn, previous, current, span * BREAK_MIN_STEP)
             if gap:   # draw each branch right up to the break, but do not join them
                 parts.append(step("L", gap[0]))
                 parts.append(step("M", gap[1]))
