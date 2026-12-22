@@ -1161,6 +1161,23 @@ class AnUnexpectedErrorKeepsItsTraceback(AnsweredQuiz):
         self.assertNotIn("report", out)
         self.assertNotIn(self.REPORT, out["fix"])
 
+    def test_a_folder_in_an_older_data_format_gets_no_file_written_into_it(self):
+        older = EttaError("E_OLDER_SCHEMA", "This folder is in an older data format.", "Start a new folder.")
+        with mock.patch.object(etta, "cmd_doctor", side_effect=RuntimeError("no doctor")), \
+                mock.patch.object(store, "refuse_older_schema", side_effect=older):
+            code, out = self.command("doctor")
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertNotIn("report", out)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "exports")))
+
+    def test_an_import_or_a_sync_command_is_not_told_its_file_left_the_record_as_it_was(self):
+        for args in (("import", self.judgments, "--apply"), ("sync", "adopt", "--file", self.judgments)):
+            with mock.patch.object(etta, "refuse_while_load_unfinished", side_effect=RuntimeError("early")):
+                code, out = self.command(*args)
+            self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+            self.assertNotIn("not changed", out["fix"])
+            self.assertIn("Run doctor", out["fix"])
+
     def test_a_reply_that_cannot_be_printed_is_a_bug_reported_as_one_object(self):
         # The last step, printing the reply, was outside every guard: a reply holding NaN was
         # printed as invalid JSON, and one holding a value JSON does not know as a Python traceback.

@@ -31,7 +31,7 @@ An unexpected error has the code `E_INTERNAL` and exit code 1, and holds four mo
 | `where` | The innermost line of the engine's own code the error passed through, as `quizflow.py:1234 in record`. |
 | `raised_in` | The line that raised the error, in the same form, when it is not the line `where` names (a line of Python's own library, mostly). Left out otherwise. |
 | `trace` | The calls that led there, each in that form, the innermost last; at most `etta.TRACE_IN_REPLY` of them. |
-| `report` | The file in the learner's folder that keeps the whole traceback, `exports/etta-error-report.txt`. Left out when the command had no Etta folder or the file could not be written. |
+| `report` | The file in the learner's folder that keeps the whole traceback, `exports/etta-error-report.txt`: every call, for this error and the errors behind it, and none of an error's own words, which can quote a value from a quiz file. Left out when the command had no Etta folder or the file could not be written. |
 
 A fault in saving to the shared record never fails the command that did the work: it is told in the same keys, under `error` inside the `sync` field of a reply that worked.
 
@@ -63,6 +63,18 @@ Wherever one of these names appears in a reply, at the top or inside another val
 | `id` | text | An id: of a concept, a question, a project or a badge. |
 
 A date is text of the form `2026-12-21`. A time is text of the form `2026-12-21T15:00:00Z`, in UTC.
+
+### `dirty` and `removed`
+
+A command that changes the learner's folder lists what it wrote under `dirty`. The commands that can delete a file there list what they deleted under `removed`, which may be empty; `removed` never appears without `dirty`. A reply with `dirty` and no `removed` deleted nothing.
+
+These commands write and never give `removed` (C338); none of them deletes a file:
+
+`chart`, `dashboard`, `export`, `init`, `lesson done`, `lesson notes`, `lesson start`, `note`, `placement skip`, `project brief`, `project record`, `quiz submit`.
+
+So do `sync unlink` and `sync sitting-file`, which write copies into `exports/` in a linked folder. Any command's reply may also carry `marker_restored` with `etta.json` added to `dirty`, when the folder's marker had to be written again.
+
+The report an unexpected error leaves (`report` in section 2) is in neither list: it is no part of the record and is never carried anywhere.
 
 ## 4. One name, one kind of value
 
@@ -108,18 +120,6 @@ These are the places where the same fact is named or measured differently from o
 | A concept's module | `module`, `module_title` | `concept` and `outline` give the id under `module` (and `concept` the title under `module_title`); `brief` gives the title under `module`. |
 | A concept's objectives | `objectives`, `learning_objectives` | `brief`; `concept`. |
 | The files written | `dirty`, `paths` | `dashboard` gives the same two paths under both. |
-
-### `dirty` and `removed`
-
-A command that changes the learner's folder lists what it wrote under `dirty`. The commands that can delete a file there list what they deleted under `removed`, which may be empty; `removed` never appears without `dirty`. A reply with `dirty` and no `removed` deleted nothing.
-
-These commands write and never give `removed` (C338); none of them deletes a file:
-
-`chart`, `dashboard`, `export`, `init`, `lesson done`, `lesson notes`, `lesson start`, `note`, `placement skip`, `project brief`, `project record`, `quiz submit`.
-
-So do `sync unlink` and `sync sitting-file`, which write copies into `exports/` in a linked folder. Any command's reply may also carry `marker_restored` with `etta.json` added to `dirty`, when the folder's marker had to be written again.
-
-The report an unexpected error leaves (`report` in section 2) is in neither list: it is no part of the record and is never carried anywhere.
 
 ## 6. Errors
 

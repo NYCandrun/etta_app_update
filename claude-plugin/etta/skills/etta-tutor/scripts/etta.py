@@ -2005,7 +2005,7 @@ BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learne
            "would have said.")
 BUG_WITH_FILE_FIX = ("This is a bug in the skill's scripts, and something in the file this command was given may "
                      "have set it off: a value of the wrong kind, such as a list where a word belongs. The "
-                     "learner's record was not changed, and a quiz in progress is still open. Look the file "
+                     "learner's record was not changed, so a quiz in progress is still open. Look the file "
                      "over, correct it and run the command once more. If it stops again, run doctor and tell "
                      "the learner; do not invent what the engine would have said.")
 BUG_AFTER_SAVE_FIX = ("This is a bug in the skill's scripts, and it came after the change was saved: the learner's "
@@ -2084,8 +2084,13 @@ def with_saved(call, error):
 
 
 def given_a_file(call):
-    """Whether the command was given a file the tutor wrote (--file, --notes-file and the like)."""
+    """Whether the command was given a file the tutor wrote (--file, --notes-file and the like).
+    Not `import` and the `sync` commands: their file is a whole record or a store's reply, and
+    they move files of the folder without a save of their own, so nothing is said for them
+    about the record being as it was."""
     args = vars(call.args) if call is not None else {}
+    if args.get("command") in ("import", "sync"):
+        return False
     return any(value for name, value in args.items() if name == "file" or name.endswith("_file"))
 
 
@@ -2135,11 +2140,13 @@ def keep_error_report(call, exc):
     The file is written through store like every file of a home, after the command's lock is
     released: it is no part of the record, and each error writes it whole. It holds where the
     error happened and never what it said (error_report), so no value of a quiz file, an
-    answer key least of all, can reach it."""
+    answer key least of all, can reach it. A folder whose record is in an older data format
+    gets none: nothing is written into such a folder (store.refuse_older_schema)."""
     try:
         home = call._home if call is not None else None
         if home is None or not store.is_home(home):
             return None
+        store.refuse_older_schema(home)
         return store.write_text(home, ERROR_REPORT, error_report(call, exc))
     except Exception:
         return None
@@ -2153,12 +2160,10 @@ def error_report(call, exc):
     REPORT_MAX_BYTES."""
     args = call.args
     lines = ["Etta error report", "",
-             "The Etta engine stopped on an error it did not expect: a bug in the engine, not something the "
-             "learner did.",
-             "This file says where in the engine's code that happened. It holds nothing from the learner's "
-             "record and none",
-             "of the error's own words, which the engine printed in its reply. A later error of this kind "
-             "replaces this file.", "",
+             "The Etta engine stopped on an error it did not expect: a bug in the engine, not something",
+             "the learner did. This file says where in the engine's code that happened. It holds nothing",
+             "from the learner's record and none of the error's own words, which the engine printed in",
+             "its reply. A later error of this kind replaces this file.", "",
              "When: %s" % clock.iso(call.now),
              "Engine: %s" % C.SKILL_VERSION,
              "Python: %d.%d.%d" % sys.version_info[:3],
