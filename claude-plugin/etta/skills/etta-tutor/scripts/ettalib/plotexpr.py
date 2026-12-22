@@ -312,7 +312,7 @@ class _Parser:
         fn = self.parse_add()
         if self.pos != len(self.tokens):
             kind, value = self.peek()
-            if kind in ("num", "ident", "lparen"):   # two operands side by side: "x x", "x sin(x)"
+            if kind in ("num", "ident"):   # two operands side by side: "x x", "x sin(x)", "x 2"
                 shown = _short("%g" % value if kind == "num" else value)
                 raise ValueError("a * is missing before '%s': write products with *" % shown)
             raise ValueError("unexpected %r" % (value,))
