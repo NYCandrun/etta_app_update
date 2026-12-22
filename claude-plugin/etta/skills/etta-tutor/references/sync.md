@@ -55,7 +55,7 @@ Every sync command prints one step. Carry it out, then run the command it names,
 
 **`wait`**: wait `seconds` (in a shell, `sleep`), then `then`.
 
-**`say`**: tell the learner `text`, as it is or reworded without changing its facts, then `then`. With `file`, offer that file for download. With `learners`, the text asks which learner they are: once they answer, run `then` with that learner's `record` in place of the placeholder.
+**`say`**: words for the learner. Run `then` and carry on to `ready`; give `text`, as it is or reworded without changing its facts, in the message that ends the turn, with anything else you have to tell them. With `file`, offer that file for download. With `learners`, the text asks which learner they are: end the turn with it, and once they answer, run `then` with that learner's `record` in place of the placeholder.
 
 **`ready`**: done. It may carry:
 

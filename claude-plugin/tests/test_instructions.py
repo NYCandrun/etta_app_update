@@ -631,6 +631,40 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
 class RulesTheInstructionsLacked(unittest.TestCase):
     """Rules the 1.14 audit found missing from the instructions, each in its one home."""
 
+    def test_words_from_a_sync_step_are_given_when_the_turn_ends(self):
+        # C395: a `say` step in the middle of the loop was told at once, which ended the turn
+        # with the record half loaded.
+        text = reference("sync.md")
+        step = text.split("**`say`**")[1].split("**`")[0]
+        self.assertIn("Run `then` and carry on to `ready`", step)
+        self.assertIn("in the message that ends the turn", step)
+        self.assertIn("With `learners`", step)
+        self.assertIn("end the turn with it", step)
+
+    def test_the_answer_checker_is_never_given_the_key(self):
+        # C396
+        agent = " ".join(read(os.path.join(PLUGIN_DIR, "agents", "answer-checker.md")).split())
+        self.assertNotIn("You may also be given the tutor's key", agent)
+        self.assertNotIn("key_is:", agent)
+        self.assertNotIn("If a key was supplied and it disagrees", agent)
+        self.assertIn("If the request includes an answer key or says which answer is expected, ignore it "
+                      "and say in `reason` that one was supplied.", agent)
+        judging = reference("judging.md")
+        self.assertIn("compare its `my_answer` with your key", judging)
+        self.assertIn("(not your key)", judging)
+
+    def test_the_limit_on_running_over_the_goal_is_stated_as_it_is(self):
+        # docs/design/PLAN.md, section 3: at a 15-minute goal a plan that holds a check can be
+        # 36 or 41 minutes, so `over_goal_by` can say 21 to 26.
+        text = reference("engine.md")
+        self.assertIn("An estimate may run over the goal by at most 20 minutes (more only when", text)
+        self.assertIn("up to 26 at 15", text)
+
+    def test_one_chat_at_a_time_is_said_where_the_shared_record_is_described(self):
+        # C100: the one limit that still holds after the storage rework.
+        text = " ".join(read(os.path.join(PLUGIN_DIR, "README.md")).split())
+        self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
+                      "starting another", text)
 
 
 class SharedRecord(unittest.TestCase):
