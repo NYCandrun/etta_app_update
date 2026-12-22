@@ -120,6 +120,10 @@ LEGEND_GAP = 12             # between the plot frame and the legend beside it
 LEGEND_MAX_WIDTH = 190
 LEGEND_MAX_ROWS = 18
 CELL_MAX_CHARS = 40         # value-table cells
+CELL_DIGITS = 4             # significant figures of a sampled value in the table, when that tells its rows apart
+CELL_DIGITS_MAX = 10        # and at most, when it does not; a data chart's own numbers are shown to this many
+TABLE_ROWS = 7              # rows of a lesson chart's value table
+FIGURE_ROWS = 40            # rows of a quiz figure's table when the figure is a data chart
 
 FIX = ('Send one JSON object. Function plot: {"funcs":[{"expr":"x^2","label":"parabola"}],"domain":[-4,4]}. '
        'Data chart: {"kind":"line"|"scatter"|"bar","data":[{"label":"...","points":[[x,y],...]}]}. '
@@ -1316,8 +1320,8 @@ def render_svg(spec, repeated=None):
 # 7. Value table (for chat, and for surfaces that cannot show the file)
 # =============================================================================
 
-def _cell(value):
-    """A number to about four significant figures; "undefined" where a function has no value."""
+def _cell(value, digits=CELL_DIGITS):
+    """A number to about `digits` significant figures; "undefined" where a function has no value."""
     if value is None:
         return ""
     if not math.isfinite(value):
@@ -1325,12 +1329,33 @@ def _cell(value):
     if value == 0:
         return "0"
     if not 1e-4 <= abs(value) < 1e7:
-        return "%.3g" % value
-    decimals = max(0, 3 - int(math.floor(math.log10(abs(value)))))
+        return "%.*g" % (digits - 1, value)
+    decimals = max(0, digits - 1 - int(math.floor(math.log10(abs(value)))))
     text = "%.*f" % (decimals, value)
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return "0" if float(text) == 0 else text
+
+
+def _cells(values):
+    """One column of sampled values as cells: to CELL_DIGITS significant figures, or to as many
+    more (up to CELL_DIGITS_MAX) as it takes for values that differ to read differently
+    (1.0001 and 1.0003 are not both "1"). Values that differ only in rounding noise, beyond
+    CELL_DIGITS_MAX, still read the same, and add no digits."""
+    best, most = None, 0
+    for digits in range(CELL_DIGITS, CELL_DIGITS_MAX + 1):
+        cells = [_cell(value, digits) for value in values]
+        if len(set(cells)) > most:
+            best, most = cells, len(set(cells))
+    return best or []
+
+
+def _exact_cell(value):
+    """A number of a data chart as the spec gave it (up to CELL_DIGITS_MAX significant
+    figures): these are the tutor's own numbers, and a question may turn on any digit."""
+    if value is None:
+        return ""
+    return "0" if value == 0 else "%.*g" % (CELL_DIGITS_MAX, value)
 
 
 def _md(text):
@@ -1375,8 +1400,9 @@ def _function_table(spec, rows, hide_expressions):
             header.append("f(x)" if len(spec["funcs"]) == 1 else "f%d(x)" % number)
         else:
             header.append("`%s`" % _md(func["expr"]))
-    lines = [[_cell(x)] + [_cell(f["fn"](x)) for f in spec["funcs"]] for x in xs[:max(1, rows)]]
-    return _markdown_table(header, lines)
+    xs = xs[:max(1, rows)]
+    columns = [_cells(xs)] + [_cells([f["fn"](x) for x in xs]) for f in spec["funcs"]]
+    return _markdown_table(header, [list(line) for line in zip(*columns)])
 
 
 def _data_table(spec, rows):
@@ -1390,7 +1416,7 @@ def _data_table(spec, rows):
         for gi in _pick(groups, rows):
             ys = [s["points"][gi][1] if gi < len(s["points"]) else None for s in spec["data"]]
             # A group with no name is shown by its position, marked so it cannot pass for a value.
-            lines.append([_md(_bar_group_label(spec, gi) or "#%d" % (gi + 1))] + [_cell(y) for y in ys])
+            lines.append([_md(_bar_group_label(spec, gi) or "#%d" % (gi + 1))] + [_exact_cell(y) for y in ys])
         return _markdown_table(header, lines, groups)
 
     xs = sorted(set(x for s in spec["data"] for x, _ in s["points"]))
@@ -1398,13 +1424,17 @@ def _data_table(spec, rows):
     lines = []
     for index in _pick(len(xs), rows):
         x = xs[index]
-        cells = [", ".join(_cell(py) for px, py in s["points"] if px == x) for s in spec["data"]]
-        lines.append([_cell(x)] + cells)
+        cells = [", ".join(_exact_cell(py) for px, py in s["points"] if px == x) for s in spec["data"]]
+        lines.append([_exact_cell(x)] + cells)
     return _markdown_table(header, lines, len(xs))
 
 
-def value_table(spec, rows=7, hide_expressions=False):
+def value_table(spec, rows=TABLE_ROWS, hide_expressions=False):
     """A small markdown table of the chart's values. `spec` must come from parse_spec.
+
+    A function plot is sampled at round x values, at most `rows` of them. A data chart's
+    own numbers are listed in full, at most `rows` rows of them (a last line says so when
+    some are left out).
 
     An unlabeled function's column is headed by its expression, which helps in
     a lesson; hide_expressions=True heads it f(x) instead (a quiz figure must
@@ -1449,7 +1479,9 @@ def figure(home, spec, stem, store=None):
     """A quiz question's figure: draw `spec` into charts/<stem>.svg in the
     learner home and return {"path", "table"} (the same value table a lesson
     chart gets, except that an unlabeled curve is headed f(x), never by its
-    formula). The path is the only file written; the caller adds it to "dirty".
+    formula, and that a data chart lists up to FIGURE_ROWS rows instead of
+    TABLE_ROWS: where the picture cannot be shown, the table is all the learner
+    has to answer from). The path is the only file written; the caller adds it to "dirty".
 
     `spec` is the question's raw chart (a dict or JSON text), or what
     parse_spec returned for it. A raw spec goes through the same checks as a
@@ -1463,7 +1495,8 @@ def figure(home, spec, stem, store=None):
     if store is None:
         from . import store
     written = store.write_text(home, "charts/%s.svg" % stem, render_svg(parsed))
-    return {"path": written, "table": value_table(parsed, hide_expressions=True)}
+    rows = FIGURE_ROWS if parsed["type"] == "data" else TABLE_ROWS
+    return {"path": written, "table": value_table(parsed, rows, hide_expressions=True)}
 
 
 _STEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")

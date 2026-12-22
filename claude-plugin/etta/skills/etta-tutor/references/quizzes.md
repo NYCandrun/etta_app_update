@@ -92,7 +92,7 @@ A question may show a graph: put a chart spec (the format in `charts.md`) in its
 
 - The chart is validated strictly: anything that cannot be drawn exactly as written, an unknown key included, is an error naming it.
 - Titles, labels and series names are shown, so use neutral ones that do not give the answer away ("A", "B", "curve 1").
-- The table lists values at round x, so a "read the value at x = 2" question can be answered from it. Prefer questions about shape, intercepts, comparison and trend.
+- The table is all a learner has where the picture cannot be shown. For a function plot it lists the values at a few round x, so a "read the value at x = 2" question can be answered from it. For a data chart it lists every point in full, up to 40 rows; past that it says how many rows it shows, so keep a figure's data to 40 points. Prefer questions about shape, intercepts, comparison and trend.
 
 ## Presenting the sheet
 

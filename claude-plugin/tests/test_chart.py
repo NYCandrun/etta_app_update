@@ -875,6 +875,43 @@ class ValueTableTests(unittest.TestCase):
         header = chart.value_table(spec).split("\n")[0]
         self.assertEqual(header, "| a\\|b | one \\| two |")
 
+    def test_a_data_table_prints_the_values_in_full(self):
+        """C121: values that agree to four digits used to read the same in the table."""
+        def rows(kind, points, **more):
+            spec = chart.parse_spec(dict({"kind": kind, "data": [{"points": points}]}, **more))
+            return chart.value_table(spec).split("\n")[2:]
+
+        self.assertEqual(rows("line", [[1, 1.0001], [2, 1.0003], [3, 1.0002]]),
+                         ["| 1 | 1.0001 |", "| 2 | 1.0003 |", "| 3 | 1.0002 |"])
+        self.assertEqual(rows("scatter", [[1, 12345.5], [2, 12345.9], [3, 12346.4]]),
+                         ["| 1 | 12345.5 |", "| 2 | 12345.9 |", "| 3 | 12346.4 |"])
+        self.assertEqual(rows("line", [[1.00001, 1], [1.00002, 2], [1.00003, 3]]),
+                         ["| 1.00001 | 1 |", "| 1.00002 | 2 |", "| 1.00003 | 3 |"])
+        self.assertEqual(rows("bar", [[0, 0.12345678], [1, -2500000.5]], categories=["A", "B"]),
+                         ["| A | 0.12345678 |", "| B | -2500000.5 |"])
+        # Still short where the numbers are: no float dust, no trailing zeros, never "-0".
+        self.assertEqual(rows("line", [[0.1 + 0.2, 2.50], [1, -0.0], [2, 1.496e11], [3, 6.626e-34]]),
+                         ["| 0.3 | 2.5 |", "| 1 | 0 |", "| 2 | 1.496e+11 |", "| 3 | 6.626e-34 |"])
+
+    def test_a_function_table_tells_different_values_apart(self):
+        """C121: sampled values get more digits when four make different values read the same."""
+        def column(raw, index):
+            lines = chart.value_table(chart.parse_spec(raw)).split("\n")[2:]
+            return [line.strip("| ").split(" | ")[index] for line in lines]
+
+        ys = column({"domain": [0, 1], "funcs": [{"expr": "1.0001+0.0002*x"}]}, 1)
+        self.assertEqual(ys, ["1.0001", "1.00014", "1.00018", "1.00022", "1.00026", "1.0003"])
+        xs = column({"domain": [1.00001, 1.00003], "funcs": [{"expr": "x"}]}, 0)
+        self.assertEqual(len(set(xs)), len(xs), xs)
+        self.assertEqual(xs, ["1.000015", "1.00002", "1.000025", "1.00003"])
+        # Only the column that needs them gets the digits, and only as many as it needs.
+        both = chart.value_table(chart.parse_spec(
+            {"domain": [0, 2], "funcs": [{"expr": "12345.5+0.4*x"}, {"expr": "x/3"}]})).split("\n")
+        self.assertEqual(both[2], "| 0 | 12345.5 | 0 |")
+        self.assertEqual(both[3], "| 0.5 | 12345.7 | 0.1667 |")
+        # Rounding noise is not a difference worth showing: this is 1 everywhere.
+        self.assertEqual(set(column({"funcs": [{"expr": "sin(x)^2+cos(x)^2"}]}, 1)), {"1"})
+
     def test_cells_are_short(self):
         self.assertEqual(chart._cell(1 / 3), "0.3333")
         self.assertEqual(chart._cell(12345.678), "12346")
@@ -1233,6 +1270,26 @@ class FigureTests(unittest.TestCase):
         raw = {"kind": "bar", "categories": [2019, 2020], "data": [{"label": "sales", "points": [[0, 3], [1, 5]]}]}
         result = chart.figure("h", raw, "q4", store=StubStore())
         self.assertEqual(result["table"], chart.value_table(chart.parse_spec(raw)))
+
+    def test_a_data_figure_lists_every_row_a_question_may_ask_about(self):
+        """C121: with eight points the lesson table's seven rows left one out, the peak here."""
+        peak = {"kind": "line", "data": [{"points": [[1, 2], [2, 3], [3, 5], [4, 9], [5, 5], [6, 3], [7, 2], [8, 1]]}]}
+        table = chart.figure("h", peak, "q5", store=StubStore())["table"]
+        self.assertIn("| 4 | 9 |", table)
+        self.assertEqual(len(table.split("\n")), 2 + 8)
+        self.assertNotIn("rows shown", table)
+        bars = {"kind": "bar", "data": [{"points": [[i, i * i] for i in range(12)]}]}
+        self.assertEqual(len(chart.figure("h", bars, "q6", store=StubStore())["table"].split("\n")), 2 + 12)
+        # A lesson chart keeps its small table: there the picture is the main thing.
+        self.assertIn("(7 of 8 rows shown)", chart.value_table(chart.parse_spec(peak)))
+
+    def test_a_figure_table_has_a_limit_and_says_when_it_is_reached(self):
+        many = {"kind": "scatter", "data": [{"points": [[i, i % 7] for i in range(chart.FIGURE_ROWS + 5)]}]}
+        lines = chart.figure("h", many, "q7", store=StubStore())["table"].split("\n")
+        self.assertEqual(lines[-1], "(%d of %d rows shown)" % (chart.FIGURE_ROWS, chart.FIGURE_ROWS + 5))
+        # A function plot's table is sampled at round x either way, so it stays small.
+        curve = chart.figure("h", {"domain": [0, 100], "funcs": [{"expr": "x"}]}, "q8", store=StubStore())["table"]
+        self.assertLessEqual(len(curve.split("\n")), 2 + 7)
 
     def test_accepts_a_parsed_spec_raw_json_text_or_a_dict(self):
         store = StubStore()
