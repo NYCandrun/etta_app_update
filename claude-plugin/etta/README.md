@@ -27,7 +27,7 @@ Or simply open a Claude Code session in a copy of the repository: its `CLAUDE.md
 
 **claude.ai (chat).** From a browser on a computer, go to Customize > Skills, press +, then Create skill > Upload a skill, and pick `etta-tutor.skill` (if the form refuses the `.skill` ending, rename the file to end in `.zip`). Turn it on. This is the tutor on its own: the `/etta:` commands and the two helper agents come only with the plugin. Ask for Etta in plain words ("teach me calculus"), or type `/` and pick the skill.
 
-If you use Etta in more than one place, update it everywhere: an older version cannot open a record saved by a newer one, nor read the newer export files (`.zip`).
+If you use Etta in more than one place, update it everywhere. An older version may be unable to open a record or an export file saved by a newer one, and where it can open one it knows nothing of what the newer version added. Version 1.15 and the versions before it do not read each other's records or export files at all: each refuses the other's and leaves it as it is.
 
 ## Using it
 

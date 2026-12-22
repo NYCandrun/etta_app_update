@@ -1,5 +1,11 @@
 # Etta plugin: build spec, part 2 (full scope)
 
+> **Read this first.** This document records decisions in the order they were made, so a
+> rule stated here may have been changed by a later one. For what the engine does now, read
+> `references/engine.md` (mastery, the review schedule, unlocking, the daily plan, XP), the
+> description at the top of each module, and `docs/ARCHITECTURE.md`. Where this document and
+> the tests differ, the tests are right.
+
 > **Note (final integration).** The `exact` engine profile and both desktop-app imports
 > (`import-astrolabe`, `import-etta`, the import map) were removed: the two desktop apps were
 > prototypes with no users. The sections that described them are struck through below. There is
@@ -447,7 +453,10 @@ matched a `common_wrong` entry.
 `fill_in_blank` questions may carry `"tolerance": t` (relative, 0 < t <= `TOLERANCE_MAX`).
 `mathq.compare(answer, accepted, tolerance=None)`: when both sides evaluate, "correct" if
 `abs(a-b) <= tolerance*abs(b)` (`mathq.within_tolerance`: no absolute floor, which would accept 0
-for a small constant), or by the part 1 exact rule when tolerance is None.
+for a small constant), or by the part 1 exact rule when tolerance is None. (As first written the
+allowance was `max(tolerance*abs(b), tolerance)`; that floor accepted 0 for G = 6.67e-11 and was
+removed. A key of exactly 0 therefore has no allowance: a tiny nonzero answer to it is neither
+accepted nor marked wrong but comes back "uncertain", for the tutor to judge.)
 quizschema warns when a subject in phase 3 or 4 has a numeric blank with no tolerance, and, in any
 subject, when a prompt names a rounding and its key, rounded that way, would not be accepted.
 

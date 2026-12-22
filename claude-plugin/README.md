@@ -1,6 +1,6 @@
 # Working on the Etta plugin
 
-This folder is where the Etta plugin is developed: the plugin itself, its tests, and the tools that build and publish it. The public repository holds only the finished plugin and the three files people install from; nothing is edited there by hand except its own pages.
+This folder is where the Etta plugin is developed: the plugin itself, its tests, and the tools that build and publish it. The public repository holds only the finished plugin, the three files people install from and a few pages of its own; nothing is edited there by hand, those pages included: they are kept here, in `public/`.
 
 Everything here needs Python 3.8 or later and nothing else. There is nothing to install. Run every command below from this folder (`claude-plugin/`), with `python3 -B` so that Python writes no cache into the plugin.
 
@@ -10,7 +10,8 @@ Everything here needs Python 3.8 or later and nothing else. There is nothing to 
 |---|---|
 | `etta/` | The plugin, exactly as it is shipped: the manifest, the commands, the agents, and the skill in `etta/skills/etta-tutor/` (the tutor's instructions, the engine in `scripts/`, the curriculum data in `data/`). |
 | `tests/` | The tests (`unittest`, about 3,200 of them) and their stored records in `tests/fixtures/`. |
-| `tools/` | `check.py` (run the tests), `package.py` (build the three files), `release.py` (publish a build), `build_curriculum.py` with `curriculum_src/` (the curriculum's source), `american_english.py` (the wording check), `behavior_lock/` (compare the engine's behavior before and after a change). |
+| `tools/` | `check.py` (run the tests), `package.py` (build the three files), `release.py` (publish a build), `build_curriculum.py` with `curriculum_src/` (the curriculum's source), `american_english.py` (the wording check), `behavior_lock/` (compare the engine's behavior before and after a change), `teaching_check/` (play whole conversations between a tutor and a simulated learner, and check them). |
+| `public/` | The public repository's own pages, as they are published: `README.md`, `CLAUDE-page.md` (its `CLAUDE.md`, kept under another name so that a Claude session working here does not take it for its own instructions), `index.md`, `gitignore` (its `.gitignore`, kept without the dot so that it ignores nothing here) and `marketplace.json` (its `.claude-plugin/marketplace.json`). "Publishing a release" below says how they get there. |
 | `docs/` | `ARCHITECTURE.md`: how the engine is built, the rules the code is held to (section 5) and which test files cover which area (section 6). `CURRICULUM-AUTHORING.md`: how a concept is written, changed and reviewed. `docs/design/`: the design documents. |
 
 ## Running the tests
@@ -62,18 +63,28 @@ This checks the plugin (layout, manifest, front matter, the skill's rules, the v
 
 ## Publishing a release
 
-A release is the plugin folder and the three built files, copied into a checkout of the public repository. Do it only with the release tool, never by hand:
+A release is the plugin folder, the three built files and the public repository's own pages, written into a checkout of the public repository. Do it only with the release tool, never by hand:
 
 ```
 python3 -B tools/release.py <path of the public checkout>
 ```
 
-Before that: raise the version, and commit everything (the tool refuses a repository with uncommitted changes, so that a release is the build of exactly one commit). The tool then builds, refuses a version number that is already published with other contents, refuses a new file that the public checkout's `.gitignore` would keep out of the commit, runs the whole test suite, writes the plugin's files fresh into the checkout's `etta/` folder and the three built files with a `SHA256SUMS` file into its `downloads/` folder, and reads everything back to compare it byte for byte with the build and with this repository. It stops at the first step that fails and says why.
+Before that: raise the version, bring the pages in `public/` up to date (below), and commit everything (the tool refuses a repository with uncommitted changes, so that a release is the build of exactly one commit). The tool then builds, refuses a version number that is already published with other contents, refuses a page that is missing from `public/` and a new file that the ignore rules in `public/gitignore` would keep out of the commit, runs the whole test suite, writes the plugin's files fresh into the checkout's `etta/` folder, the three built files with a `SHA256SUMS` file into its `downloads/` folder and the pages to their places, and reads everything back to compare it byte for byte with the build and with this repository. It stops at the first step that fails and says why.
 
 The tool commits, tags and pushes nothing. When it has finished:
 
-1. Bring the public repository's own pages up to date by hand: its `README.md` (the version, and the counts of concepts, projects, prerequisite links and tests it quotes), `index.md`, `CLAUDE.md` and the marketplace file. They are kept only there. The tool prints the version and the counts of the build and names each one that `README.md` does not say yet. `index.md` lists every file, so it must name `downloads/SHA256SUMS` and say how a download is checked (the last paragraph of this page).
-2. Run the git commands the tool printed: add `etta` and `downloads` (and the pages you edited) and commit in the public checkout, then tag `v<version>` in both repositories, the development one at the commit the build was made from.
+1. Read the notes the tool printed. It names each count of the build (concepts, projects, prerequisite links) that the `README.md` it wrote does not say; correct `public/README.md` here, commit, and run the tool again.
+2. Run the git commands the tool printed: add `etta`, `downloads` and the pages and commit in the public checkout, then tag `v<version>` in both repositories, the development one at the commit the build was made from.
 3. Push both repositories with their tags.
+
+### The public repository's own pages
+
+`public/README.md`, `public/CLAUDE-page.md`, `public/index.md`, `public/gitignore` and `public/marketplace.json` are the public repository's `README.md`, `CLAUDE.md`, `index.md`, `.gitignore` and `.claude-plugin/marketplace.json`. Edit them here and nowhere else: the release tool writes them over whatever the public checkout holds. `CLAUDE.md` is an instruction the tutor follows in every session opened in the public repository, so treat a change to it as a change to the skill.
+
+Two things in them are filled in by the release tool, so that no release has to remember them: `{{version}}` becomes the version of the build, and `{{tests}}` the number of tests the suite ran in that release, rounded down to a hundred and written with its comma (3,251 tests give "3,200", so write "about {{tests}} tests"). Any other `{{name}}` stops the release. Everything else is written by hand and has to be made true before a release:
+
+- the counts `README.md` and `index.md` quote (concepts, sections, learning objectives, named mistakes, prerequisite links, projects, and each subject's own), which come from the built curriculum;
+- the lines under "Where things stand" in `README.md` and "What is known to work, and what is not" in `CLAUDE-page.md`: what has been tried, on which systems the tests run, what the teaching check found and whether it has been run on this version, which earlier records this version reads;
+- `index.md`, which lists every folder and file of the plugin: a new reference file, module, command or agent gets its line.
 
 Anyone can check a published release without these tools: in the public repository's `downloads/` folder, `sha256sum -c SHA256SUMS` checks the three files; and unzipping `etta.plugin` into an empty folder and running `diff -r` between that folder and `etta/` prints nothing when they match.

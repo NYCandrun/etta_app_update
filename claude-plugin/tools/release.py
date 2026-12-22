@@ -18,23 +18,30 @@ the public checkout:
      the public checkout's last commit, or its tag v<version>, carries the same version
      and any plugin file or package differs. Raise the version instead (SKILL_VERSION
      in ettalib/constants.py and "version" in etta/.claude-plugin/plugin.json). Refuses
-     also when an ignore rule of the public checkout matches a new file of the release,
-     because "git add" would then leave that file out of the commit.
+     also when one of the public repository's own pages is missing from public/ here or
+     holds a {{name}} this tool does not fill, and when an ignore rule the release brings
+     (public/gitignore) matches a file of the release that the public repository does not
+     hold yet, because "git add" would then leave that file out of the commit.
   5. Runs the whole test suite (tools/check.py) on this repository's engine, whatever
      the environment's ETTA_ settings say, and refuses on any failure.
   6. Empties PUBLIC_CHECKOUT/etta and writes every plugin file into it fresh, copies the
      three packages into PUBLIC_CHECKOUT/downloads and writes downloads/SHA256SUMS
-     (`sha256sum -c SHA256SUMS` in that folder checks the packages).
+     (`sha256sum -c SHA256SUMS` in that folder checks the packages). Writes the public
+     repository's own pages from public/ here (PAGES below), with the version and the
+     number of tests filled in.
   7. Reads everything back and compares it byte for byte: each package with the build,
      every file in etta/ with etta.plugin and with this repository's plugin folder, the
-     skill package with etta/skills/etta-tutor, and the checksums.
+     skill package with etta/skills/etta-tutor, the checksums, and each page.
   8. Prints the git commands that commit and tag the release in both repositories. It
      runs none of them: nothing is committed, tagged or pushed by this tool.
 
-The pages the public repository keeps for itself (its README.md, index.md, CLAUDE.md and
-marketplace file) are not touched; bring them up to date by hand before the commit. To
-help with that, the tool prints the version and the counts of this build (concepts,
-projects, prerequisite links) and names each one the public README.md does not say.
+The pages the public repository has of its own (its README.md, CLAUDE.md, index.md,
+.gitignore and marketplace file) are kept in public/ in this repository, beside the tests,
+and are never edited in the public checkout: this tool writes them there. Two
+things in them are left for it to fill in: {{version}} becomes the version of the build
+and {{tests}} the number of tests the suite just ran, rounded down to a hundred. The tool
+also prints the version and the counts of this build (concepts, projects, prerequisite
+links) and names each one the README.md it wrote does not say.
 
 Standard library only (and git on the PATH); run as python3 -B.
 """
@@ -70,6 +77,16 @@ SUMS_FILE = "SHA256SUMS"
 MANIFEST = ".claude-plugin/plugin.json"
 INDEX = package.SKILL_REL + "/data/curriculum/index.json"
 PAGE = "README.md"                  # the public page whose version and counts are checked
+PAGES_DIR = os.path.join(BASE_DIR, "public")
+# The public repository's own pages: (the file in public/, its path in the public checkout).
+# The ignore file is kept without its dot, so that it ignores nothing in this repository, and
+# CLAUDE.md under another name, so that a Claude session working in this repository does not
+# take the public repository's instructions ("act as the tutor") for its own.
+IGNORE_FILE = ".gitignore"
+PAGES = (("README.md", PAGE), ("CLAUDE-page.md", "CLAUDE.md"), ("index.md", "index.md"),
+         ("gitignore", IGNORE_FILE), ("marketplace.json", ".claude-plugin/marketplace.json"))
+FILLED = ("version", "tests")       # {{version}} and {{tests}}: what this tool fills in
+TOTALS = re.compile(r"^\d+ files: .*?\. (\d+) tests")     # the last line tools/check.py prints
 SHOWN = 8                           # how many differing files a refusal names
 
 
@@ -127,7 +144,7 @@ def development_commit(base_dir):
 
 def check_public(public, dev_top):
     """The public checkout as a real path, after the checks that keep this tool from
-    emptying some other folder called etta."""
+    emptying some other folder called etta, or writing a page through a link."""
     real = os.path.realpath(public)
     top = top_folder(real)
     if top is None or top != real:
@@ -137,8 +154,9 @@ def check_public(public, dev_top):
         raise Refused(["%s is this development repository; give the path of a checkout of the "
                        "public repository" % public])
     problems = []
-    for name in (PLUGIN_FOLDER, DOWNLOADS_FOLDER):
-        if os.path.islink(os.path.join(real, name)):
+    pages = {name for _here, there in PAGES for name in (there, os.path.dirname(there)) if name}
+    for name in [PLUGIN_FOLDER, DOWNLOADS_FOLDER] + sorted(pages):
+        if os.path.islink(os.path.join(real, *name.split("/"))):
             problems.append("%s in the public checkout is a symbolic link" % name)
     plugin = os.path.join(real, PLUGIN_FOLDER)
     if os.path.lexists(plugin) and not os.path.isfile(os.path.join(plugin, *MANIFEST.split("/"))):
@@ -231,35 +249,116 @@ def check_version_is_free(public, version, build_dir):
     return any(ref == "HEAD" for ref, _words in refs)
 
 
-def check_git_will_take(public, build_dir):
-    """Refuse when an ignore rule of the public checkout matches a file of the release
-    that is not yet in that repository: the file would be written and read back, and then
-    left out by "git add", so the published folder would differ from the packages."""
+def check_git_will_take(public, build_dir, rules):
+    """Refuse when an ignore rule the release brings (`rules`, the bytes of the .gitignore
+    it will write) matches a file of the release that is not yet in the public repository:
+    the file would be written and read back, and then left out by "git add", so the
+    published folder would differ from the packages. A file the public repository already
+    holds is committed whatever the rules say. The rules are tried in an empty repository
+    made for the question, so nothing is written in the public checkout."""
     names = [PLUGIN_FOLDER + "/" + name
              for name in members(os.path.join(build_dir, package.PLUGIN_FILE))]
     names += [DOWNLOADS_FOLDER + "/" + name for name in list(package.OUTPUTS) + [SUMS_FILE]]
-    code, out = git(public, "check-ignore", "-z", "--stdin",
-                    given="\0".join(sorted(names)).encode("utf-8") + b"\0")
+    names += [there for _here, there in PAGES]
+    code, out = git(public, "ls-files", "-z")
+    if code != 0:
+        raise Refused(["git cannot list the files of %s" % public])
+    names = sorted(set(names) - {name for name in out.decode("utf-8").split("\0") if name})
+    if not names:
+        return
+    trial = tempfile.mkdtemp(prefix="etta-release-rules-")
+    try:
+        if git(trial, "init", "-q")[0] != 0:
+            raise Refused(["git cannot make a repository to try the ignore rules in"])
+        with open(os.path.join(trial, IGNORE_FILE), "wb") as handle:
+            handle.write(rules)
+        code, out = git(trial, "check-ignore", "-z", "--stdin",
+                        given="\0".join(names).encode("utf-8") + b"\0")
+    finally:
+        shutil.rmtree(trial, ignore_errors=True)
     if code == 1:                       # git's answer for "none of them is ignored"
         return
     if code != 0:
-        raise Refused(["git cannot say which files %s ignores" % public])
+        raise Refused(["git cannot say which files the ignore rules match"])
     ignored = [name for name in out.decode("utf-8").split("\0") if name]
     shown = ["    " + name for name in ignored[:SHOWN]]
     if len(ignored) > SHOWN:
         shown.append("    and %d more" % (len(ignored) - SHOWN))
-    raise Refused(["the public checkout's ignore rules (.gitignore) match files of this release, "
-                   "so \"git add\" would leave them out and the published plugin folder would not "
-                   "match the packages. Add an exception line for each to %s (a line that starts "
-                   "with \"!\"), commit it and run this again:\n%s"
-                   % (os.path.join(public, ".gitignore"), "\n".join(shown))])
+    source = os.path.join(PAGES_DIR, [here for here, there in PAGES if there == IGNORE_FILE][0])
+    raise Refused(["the ignore rules this release writes to the public checkout (%s, written "
+                   "there as %s) match files of the release, so \"git add\" would leave them out "
+                   "and the published plugin folder would not match the packages. Add an "
+                   "exception line for each (a line that starts with \"!\"), commit it and run "
+                   "this again:\n%s" % (source, IGNORE_FILE, "\n".join(shown))])
 
 
 def to_commit(public):
     """True when git sees anything of the release still to be committed in the public
-    checkout (a changed, removed or new file under etta/ or downloads/)."""
-    code, out = git(public, "status", "--porcelain", "--", PLUGIN_FOLDER, DOWNLOADS_FOLDER)
+    checkout (a changed, removed or new file under etta/ or downloads/, or a page)."""
+    code, out = git(public, "status", "--porcelain", "--", PLUGIN_FOLDER, DOWNLOADS_FOLDER,
+                    *[there for _here, there in PAGES])
     return code != 0 or bool(out.strip())
+
+
+# --- the public repository's own pages --------------------------------------------------------
+
+def page_sources(pages_dir=None):
+    """{path in the public checkout: bytes} of the pages as they are kept in public/, before
+    anything is filled in. Refuses when one is missing or holds a {{name}} this tool does
+    not fill."""
+    pages_dir = pages_dir or PAGES_DIR
+    found, problems = {}, []
+    for here, there in PAGES:
+        path = os.path.join(pages_dir, here)
+        if not os.path.isfile(path):
+            problems.append("%s is missing: it is the public repository's %s" % (path, there))
+            continue
+        found[there] = read(path)
+        for name in sorted(set(re.findall(r"\{\{([^{}]*)\}\}", found[there].decode("utf-8")))):
+            if name not in FILLED:
+                problems.append("%s holds {{%s}}, which this tool does not fill in (it fills %s)"
+                                % (path, name, " and ".join("{{%s}}" % known for known in FILLED)))
+    if problems:
+        raise Refused(problems)
+    return found
+
+
+def tests_as_written(count):
+    """How a page states the number of tests: rounded down to a hundred, with a comma, so
+    that the page says "about 3,200 tests". A count under a hundred is given as it is."""
+    return "{:,}".format(count - count % 100 if count >= 100 else count)
+
+
+def filled(sources, version, tests):
+    """The pages with {{version}} and {{tests}} filled in."""
+    values = {"version": version, "tests": tests_as_written(tests)}
+    pages = {}
+    for there, data in sources.items():
+        text = data.decode("utf-8")
+        for name in FILLED:
+            text = text.replace("{{%s}}" % name, values[name])
+        pages[there] = text.encode("utf-8")
+    return pages
+
+
+def write_pages(public, pages):
+    for there in sorted(pages):
+        path = os.path.join(public, *there.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(pages[there])
+
+
+def page_differences(public, pages):
+    """Read the pages back: every one that is not, byte for byte, what was to be written."""
+    found = []
+    for there in sorted(pages):
+        path = os.path.join(public, *there.split("/"))
+        if os.path.islink(path) or not os.path.isfile(path):
+            found.append("%s is missing or is not a plain file" % there)
+        elif read(path) != pages[there]:
+            found.append("%s differs from the page in %s" % (there, PAGES_DIR))
+    return found
 
 
 # --- what the public pages should say ---------------------------------------------------------
@@ -276,11 +375,11 @@ def page_facts(held, version):
             ("prerequisite links", "{:,}".format(links))]
 
 
-def missing_from_page(public, facts):
-    """The facts the public README.md does not say anywhere, as the same pairs. A number
-    counts as said with or without its comma, and not when it is part of a longer one."""
-    path = os.path.join(public, PAGE)
-    text = read(path).decode("utf-8", "replace") if os.path.isfile(path) else ""
+def missing_from_page(page, facts):
+    """The facts the public README.md (`page`, its bytes as written) does not say anywhere,
+    as the same pairs. A number counts as said with or without its comma, and not when it
+    is part of a longer one."""
+    text = page.decode("utf-8", "replace")
     missing = []
     for what, written in facts:
         forms = {written, written.replace(",", "")}
@@ -391,14 +490,25 @@ def differences(public, build_dir, plugin_dir):
 # --- the release -------------------------------------------------------------------------------
 
 def run_suite():
-    """Run every test (tools/check.py); its report goes straight to the screen. The tests
+    """Run every test (tools/check.py); its report goes to the screen line by line. Returns
+    (exit status, how many tests ran, read from the report's line of totals). The tests
     can be pointed at another copy of the engine by a setting (ETTA_SKILL_DIR and the
     like, tests/_paths.py), so every Etta setting but the validator's is left out of
     their environment: what is tested is what is released."""
     env = {name: value for name, value in os.environ.items()
            if not name.startswith("ETTA_") or name == "ETTA_SKILL_VALIDATOR"}
     sys.stdout.flush()
-    return subprocess.call([sys.executable, "-B", CHECK], env=env)
+    running = subprocess.Popen([sys.executable, "-B", CHECK], env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+    tests = None
+    for raw in running.stdout:
+        line = raw.decode("utf-8", "replace")
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        totals = TOTALS.match(line)
+        if totals:
+            tests = int(totals.group(1))
+    return running.wait(), tests
 
 
 def release(public, say=print):
@@ -418,17 +528,24 @@ def release(public, say=print):
         if not isinstance(version, str) or not version:
             raise Refused(["etta/%s gives no version" % MANIFEST])
         published = check_version_is_free(public, version, build_dir)
-        check_git_will_take(public, build_dir)
+        sources = page_sources()
+        check_git_will_take(public, build_dir, sources[IGNORE_FILE])
         facts = page_facts(held, version)
 
         say("tests: running the whole suite (tools/check.py)")
-        if run_suite() != 0:
+        code, tests = run_suite()
+        if code != 0:
             raise Refused(["the tests did not all pass; nothing was written to %s" % public])
+        if tests is None:
+            raise Refused(["the test run did not print its line of totals, so the number of tests "
+                           "the pages state is not known; nothing was written to %s" % public])
         if development_commit(BASE_DIR) != (dev_top, commit):
             raise Refused(["the development repository changed while the tests ran"])
 
+        pages = filled(sources, version, tests)
         count = write_public(public, build_dir)
-        found = differences(public, build_dir, PLUGIN_DIR)
+        write_pages(public, pages)
+        found = differences(public, build_dir, PLUGIN_DIR) + page_differences(public, pages)
         if found:
             raise Refused(["the copy in %s does not match the build; do not commit it:\n%s"
                            % (public, "\n".join("    " + line for line in found))])
@@ -440,6 +557,9 @@ def release(public, say=print):
     say("  %s: %d plugin files, written fresh" % (os.path.join(public, PLUGIN_FOLDER), count))
     say("  %s: %s, %s" % (os.path.join(public, DOWNLOADS_FOLDER), ", ".join(sorted(package.OUTPUTS)),
                           SUMS_FILE))
+    say("  %s: %s, written from %s with version %s and about %s tests filled in"
+        % (public, ", ".join(there for _here, there in PAGES), PAGES_DIR, version,
+           tests_as_written(tests)))
     say("Everything was read back and matches the build and this repository, byte for byte.")
     say("")
     say("Nothing was committed, tagged or pushed. The commands, for you to run:")
@@ -452,19 +572,19 @@ def release(public, say=print):
         if published:
             say("  (Version %s is already published with the same plugin files and packages; "
                 "the commit holds only what git shows as new or changed.)" % version)
-        say("  git -C %s add -A etta downloads" % there)
+        say("  git -C %s add -A etta downloads %s"
+            % (there, " ".join(shlex.quote(page) for _here, page in PAGES)))
         say("  git -C %s commit -m %s" % (there, shlex.quote(
             "Version %s (development commit %s)" % (version, commit[:12]))))
     say("  git -C %s tag %s" % (there, tag))
     say("  git -C %s tag %s %s" % (here, tag, commit))
     say("")
-    say("Before the commit, bring the public repository's own pages up to date by hand. This "
-        "build is %s, %s %s, %s %s and %s %s; the number of tests is in the totals line of the "
-        "test run above."
+    say("This build is %s, %s %s, %s %s and %s %s; %d tests ran."
         % ("version " + facts[0][1], facts[1][1], facts[1][0], facts[2][1], facts[2][0],
-           facts[3][1], facts[3][0]))
-    for what, written in missing_from_page(public, facts):
-        say("  Note: %s does not say %s (%s)." % (PAGE, written, what))
+           facts[3][1], facts[3][0], tests))
+    for what, written in missing_from_page(pages[PAGE], facts):
+        say("  Note: %s does not say %s (%s). Correct public/%s in this repository, commit "
+            "and run this again." % (PAGE, written, what, PAGE))
     say("Afterward push both repositories with their tags.")
     return 0
 
