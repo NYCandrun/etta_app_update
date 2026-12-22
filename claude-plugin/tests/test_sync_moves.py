@@ -883,6 +883,27 @@ class Verifying(MovesTest):
         self.assertEqual(phone.verify()["say"], "Every part of your shared record passed its check.")
         self.assertNotIn("code_tool", phone.steps[-2])
 
+    def test_a_part_this_device_cannot_unpack_is_not_said_to_have_passed(self):
+        # C017: on a Python without lzma an xz part cannot be checked; it did not pass.
+        self.note_and_save(self.computer, "A note.", self.at(5))
+        self.computer.now = self.at(6)
+        with mock.patch.object(syncpack, "lzma", None):
+            last = self.computer.verify()
+        self.assertEqual(last["step"], "ready")
+        parts = last["verify"]["parts"]
+        self.assertEqual(parts["failed"], [])
+        self.assertEqual(len(parts["unchecked"]), parts["checked"] - parts["passed"])
+        self.assertTrue(parts["unchecked"])
+        self.assertNotIn("Every part", last["say"])
+        self.assertIn("could not be checked on this device", last["say"])
+        self.assertIn("no lzma module", last["say"])
+        for item in parts["unchecked"]:
+            self.assertIn(item["what"], last["say"])
+        self.assertNotIn("didn't pass", last["say"], "a part that could not be read is not called damaged")
+        self.assertIsNone(last["verify"]["repair"])
+        # With lzma back, the same record passes whole.
+        self.assertEqual(self.computer.verify()["say"], "Every part of your shared record passed its check.")
+
     def test_stray_documents_are_listed_and_adopted_by_the_next_commit(self):
         stray = "s" + "q" * 9
         self.fake.put_document(syncids.slot_path(self.rec, stray),

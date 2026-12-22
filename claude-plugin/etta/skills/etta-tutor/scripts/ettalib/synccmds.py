@@ -1760,21 +1760,34 @@ _SAY_ENTRY_MISSING = ("Your record is still missing from the page's list of lear
 
 
 def _verify_words(report, chat=False):
-    """What to tell the learner about a check, in plain words. When a part cannot be repaired
-    because this folder does not hold it, the words end with where it can be: a computer
-    folder that does (`chat` says this folder is a chat's working copy)."""
+    """What to tell the learner about a check, in plain words. Every part is said to have passed
+    only when every part was checked and passed. When a part cannot be repaired because this
+    folder does not hold it, the words end with where it can be: a computer folder that does
+    (`chat` says this folder is a chat's working copy)."""
     parts, kept, entry = report["parts"], report["kept_cores"], report["entry"]
     failed = [item["what"] for item in parts["failed"]]
+    # What this device could not unpack (an xz part on a Python without lzma, or a part a newer
+    # Etta wrote) was not checked: it is neither said to have passed nor called damaged.
+    unchecked = [item["what"] for item in parts["unchecked"]]
+    if kept.get("unchecked"):
+        unchecked.append("the older copies of your progress kept in the record")
     words = []
     if not entry["found"]:
         words.append(_SAY_ENTRY_ADDED if entry["repair"]
                      else _SAY_ENTRY_MISSING % ("an export of your record" if chat else "this folder"))
-    elif not failed and not kept["failed"] and not report["slots"]["missing"]:
+    elif not failed and not kept["failed"] and not report["slots"]["missing"] and not unchecked:
         words.append("Every part of your shared record passed its check.")
     if failed:
         words.append("%s of your shared record didn't pass %s check: %s."
                      % ("One part" if len(failed) == 1 else "%d parts" % len(failed),
                         "its" if len(failed) == 1 else "their", _and(failed)))
+    if unchecked:
+        words.append("%s of your shared record could not be checked on this device: %s. %s"
+                     % ("One part" if len(unchecked) == 1 else "%d parts" % len(unchecked), _and(unchecked),
+                        parts["unchecked"][0]["reason"] if parts["unchecked"] else kept["unchecked"]))
+        if not failed and parts["passed"]:
+            words.append("The other part passed its check." if parts["passed"] == 1
+                         else "The other %d parts passed their check." % parts["passed"])
     if report["repair"]:
         words.append("This folder holds %s intact, so I'm saving a fresh copy to your shared record."
                      % _and(report["repair"]["what"]))
