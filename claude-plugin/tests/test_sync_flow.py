@@ -935,6 +935,30 @@ class Damage(FlowTest):
         self.note_and_save(phone, "Saved from the phone.", self.at(70))
         self.assertEqual(head_of(self.fake, self.rec)["parts"][partkeys.CHARTS], entry)
 
+    def test_a_check_asked_for_in_a_chat_prints_the_chat_s_form_of_each_step(self):
+        # After C364 a step is printed in one form only. `sync verify` named with no --surface
+        # took Claude Code's, so in a chat, where the instructions name the command without one,
+        # the step held a tool the chat does not have. The folder remembers the surface its
+        # sitting was started on (step.json): a check with none given goes by that.
+        self.note_and_save(self.computer, "A note.", self.at(5))
+        phone = self.phone(when=self.at(60))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        self.assertEqual(syncstate.read_step(phone.home)["surface"], "chat")
+        reply = synccmds.verify(phone.home, now=self.at(62))
+        self.assertEqual((reply["step"], reply["op"]), ("read", "list"))
+        self.assertIn("collection", reply)
+        self.assertNotIn("code_tool", reply)
+        for _ in range(20):
+            if reply["step"] != "read":
+                break
+            self.assertNotIn("code_tool", reply)
+            answer = phone.surface.run_generic_step(copy.deepcopy(reply))
+            reply = synccmds.verify(phone.home, saved=answer.get("file") or "none", now=self.at(62))
+        self.assertEqual(reply["step"], "ready")
+        # A surface that is given still wins, and a computer's folder still gets Claude Code's form.
+        self.assertIn("code_tool", synccmds.verify(phone.home, surface="code", now=self.at(63)))
+        self.assertIn("code_tool", synccmds.verify(self.home, now=self.at(64)))
+
     def test_the_device_that_finds_a_damaged_part_says_where_it_can_be_repaired(self):
         # C367: the computer is never told what the phone found, so the phone's words, its
         # status and its own check must each name the remedy: a check made on the computer.

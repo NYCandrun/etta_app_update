@@ -172,11 +172,17 @@ def _check_slug(slug):
     return slug
 
 
-def _check_surface(surface):
-    """The surface as given, or Claude Code's when none is given; an unknown one is a wrong
-    command line."""
+def _check_surface(surface, home=None):
+    """The surface as given; with none given, the one the folder's sitting was started on
+    (step.json remembers it, as `sync next` does), or Claude Code's. An unknown one is a wrong
+    command line.
+
+    A step is printed in one form only (syncsteps.for_surface), so a command named in a chat
+    with no --surface must not fall back to Claude Code's form: the chat has no such tool."""
     if surface is not None and surface not in syncsteps.SURFACES:
         raise _usage("--surface is code (Claude Code) or chat (a claude.ai chat), not %r" % (surface,))
+    if surface is None and home is not None:
+        surface = (syncstate.read_step(home, damaged_as_missing=True) or {}).get("surface")
     return surface or syncsteps.SURFACE_CODE
 
 
@@ -1276,8 +1282,8 @@ def adopt(home, file, choose=None, surface=None, now=None, cur=None):
                       E_SYNC_WRONG_RECORD, an older JSON export with how to bring it in instead
     """
     now = now or clock.now()
-    surface = _check_surface(surface)
     home, _ = _linked_home(home, "sync adopt")
+    surface = _check_surface(surface, home)
     if choose is not None and choose not in syncjoin.CHOICES:
         raise _usage("--choose is %s" % " or ".join(syncjoin.CHOICES))
     if not isinstance(file, str) or not file:
@@ -1512,7 +1518,7 @@ def _begin_verify(home, link_data, cursor, surface, now):
     last one measured and found for `sync status`, and print the listing's first page."""
     if cursor is not None:
         raise _usage("--cursor goes with --saved, naming the next page of the same read")
-    surface = _check_surface(surface)
+    surface = _check_surface(surface, home)
     previous = _read_verify(home) or {}
     progress = {"rec": link_data["rec"], "round": 1, "phase": PHASE_LISTING, "reads": [], "gets": [],
                 "surface": surface, "started_at": clock.iso(now), "usage": previous.get("usage"),

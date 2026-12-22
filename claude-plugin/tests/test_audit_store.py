@@ -1117,8 +1117,14 @@ class AnUnexpectedErrorKeepsItsTraceback(AnsweredQuiz):
         self.assertIn("Error: ValueError", self.report())
 
     def test_the_file_is_one_and_bounded_however_long_the_traceback(self):
-        def deep(*args, **kwargs):
-            return deep(*args, **kwargs)
+        # A long traceback of a known length. This was a function that called itself without
+        # end, for the interpreter to stop with RecursionError; Python 3.15 does not stop it
+        # cleanly (the interpreter itself crashed, and GitHub's run on the newest Python was
+        # killed three times), and the test is about the length of the file, not about that error.
+        def deep(*args, levels=400, **kwargs):
+            if not levels:
+                raise RecursionError("400 calls deep")
+            return deep(*args, levels=levels - 1, **kwargs)
         with mock.patch.object(quizflow, "_grade_and_save", side_effect=deep):
             code, out = self.command("quiz", "record", "--file", self.judgments)
         self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
