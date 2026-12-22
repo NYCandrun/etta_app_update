@@ -237,6 +237,80 @@ class AmendRules(AmendCase):
         self.assertNotIn("level", reply)
 
 
+class AmendFeedback(AmendCase):
+    """C172, C043: the feedback written at first grading explains a wrong verdict. A
+    correction that makes the answer right does not leave it beside the word "Correct"."""
+
+    FIRST_WORDS = {"q1": "Not quite: (b) is right because of the sign.",
+                   "q8": "Incorrect: you did not say it is a ratio of integers."}
+
+    def setUp(self):
+        super().setUp()
+        self.quiz = standard_quiz()
+        self.new(quiz=self.quiz)
+        self.submit(answers_for(self.quiz, wrong=("q1", "q2")))
+        self.first = self.record({"q1": {"feedback": self.FIRST_WORDS["q1"]},
+                                  "q8": {"score": 0.4, "error_pattern": "no_reasoning",
+                                         "feedback": self.FIRST_WORDS["q8"]}})
+        self.quiz_id = self.first["quiz_id"]
+
+    def views(self, reply, number):
+        """What the correction's reply, `quiz review`, the record and the report hold for
+        one question: (the two review entries, the stored result, the report's section)."""
+        report = self.read("quizzes/2026-12/%s.md" % self.quiz_id)
+        section = report.split("## Question %d - " % number)[1].split("## Question")[0]
+        return ([reply["review"][number - 1], quizflow.review(self.home, self.quiz_id)["review"][number - 1]],
+                store.load_quiz_record(self.home, self.quiz_id)["results"][number - 1], section)
+
+    def test_the_first_grading_shows_its_feedback(self):
+        self.assertEqual(self.first["review"][0]["feedback"], self.FIRST_WORDS["q1"])
+        self.assertEqual(self.first["review"][7]["feedback"], self.FIRST_WORDS["q8"])
+
+    def test_a_score_only_regrade_over_the_bar_drops_the_words_for_the_wrong_verdict(self):
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.8}})
+        entries, result, section = self.views(reply, 8)
+        for entry in entries:
+            self.assertEqual(entry["verdict"], "correct")
+            self.assertNotIn("feedback", entry)
+        self.assertIsNone(result["feedback"])
+        self.assertTrue(section.startswith("Correct"), section)
+        self.assertNotIn("Incorrect", section)
+        self.assertNotIn("**Feedback:**", section)
+        self.assertIn("**Amended:** result raised after a second look (regraded).", section)
+        first = store.load_quiz_record(self.home, self.quiz_id)["log"][0]["results"]["q8"]
+        self.assertEqual(first["feedback"], self.FIRST_WORDS["q8"], "the first wording stays in the log")
+
+    def test_a_verdict_only_key_error_drops_them_too(self):
+        reply = self.amend(self.quiz_id, {"q1": KEY_ERROR})
+        entries, result, section = self.views(reply, 1)
+        for entry in entries:
+            self.assertEqual(entry["verdict"], "correct")
+            self.assertNotIn("feedback", entry)
+        self.assertIsNone(result["feedback"])
+        self.assertNotIn("Not quite", section)
+
+    def test_feedback_sent_with_the_correction_replaces_the_first(self):
+        words = "You were right: a ratio of integers is what you described."
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.8, "feedback": words}})
+        entries, result, section = self.views(reply, 8)
+        self.assertEqual([entry["feedback"] for entry in entries], [words, words])
+        self.assertEqual(result["feedback"], words)
+        self.assertIn("**Feedback:** " + words, section)
+        self.assertNotIn(self.FIRST_WORDS["q8"], section)
+
+    def test_a_regrade_that_leaves_the_answer_wrong_keeps_its_feedback(self):
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.6}})
+        entries, result, section = self.views(reply, 8)
+        self.assertEqual([entry["verdict"] for entry in entries], ["incorrect", "incorrect"])
+        self.assertEqual([entry["feedback"] for entry in entries], [self.FIRST_WORDS["q8"]] * 2)
+        self.assertEqual(result["feedback"], self.FIRST_WORDS["q8"])
+        self.assertIn("**Feedback:** " + self.FIRST_WORDS["q8"], section)
+
+    def test_the_advice_of_a_refused_correction_names_feedback(self):
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, self.quiz_id, {"q1": {"verdict": "correct"}})
+        self.assertIn('"feedback"', error.fix)
+
+
 class AmendWrittenAnswers(AmendCase):
 
     def test_a_regrade_that_stays_under_the_bar_changes_only_the_partial_credit(self):

@@ -214,10 +214,10 @@ Offer a mixed sheet when `session` shows `mixed_option` (the plan's minutes alre
 If the learner disputes a result after the review, take it seriously and re-derive. If they are right:
 
 ```json
-{"q4": {"verdict": "correct", "basis": "key_error"}}
+{"q4": {"verdict": "correct", "basis": "key_error", "feedback": "You were right: the rate is 3, not 2 as my key had it."}}
 ```
 
-`quiz amend <quiz_id> --file <changes.json>` with basis `key_error`, `equivalent_answer` or `regrade` (a free response: add `"score": 0.8`). A regrade is for rubric points the first grading missed, follow-through included; it is never a concession to an argument. Basis `repeat` or `not_transfer` lowers the record, so it is allowed only on a right answer, as in the judgments file.
+`quiz amend <quiz_id> --file <changes.json>` with basis `key_error`, `equivalent_answer` or `regrade` (a free response: add `"score": 0.8`). Send `feedback` with every correction that raises a result: it replaces what the first grading said about that answer in the review and the report. When a wrong answer becomes right and you send none, the earlier feedback is taken out and nothing stands in its place; a regrade that leaves the answer wrong keeps the earlier feedback unless you send new words with it. A question can be corrected only once, so the words cannot be added afterward. A regrade is for rubric points the first grading missed, follow-through included; it is never a concession to an argument. Basis `repeat` or `not_transfer` lowers the record, so it is allowed only on a right answer, as in the judgments file.
 
 Basis `relabel` corrects only the stored diagnosis of a wrong answer: `{"q4": {"basis": "relabel", "error_pattern": "...", "note": "...", "reason": "..."}}`. It changes no score, mastery or schedule, works on any recorded quiz still on file, and is refused on a right or blank answer. If the stored diagnosis of a wrong answer is wrong, even when the grade stands, correct it this way. Say exactly what you did: "I've corrected the label on that answer" after a relabel, "I've added a note" after a note; a note never replaces a stored mistake.
 

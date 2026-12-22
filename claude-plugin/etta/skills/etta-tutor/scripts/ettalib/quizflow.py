@@ -2877,9 +2877,11 @@ def _unplace(row):
 
 
 def _amend_results(quiz, changes, now):
-    """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional}} to the
-    stored results. Returns the ids changed. A result only ever moves up, except under
-    the bases that lower what a right answer counts for (LOWERING_BASES)."""
+    """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional,
+    "feedback": optional}} to the stored results. Returns the ids changed. A result only
+    ever moves up, except under the bases that lower what a right answer counts for
+    (LOWERING_BASES). A change that turns a wrong answer into a right one replaces the
+    feedback of the first grading with its own, or with none when it carries none."""
     changes = _by_question(changes, quiz["questions"], "changes")
     if not changes:
         raise _bad_amend("There is nothing to amend: the changes file names no question.")
@@ -2919,6 +2921,10 @@ def _amend_results(quiz, changes, now):
                              % (qid, result["verdict"], result["score"]))
         log[qid] = {"basis": change["basis"], "at": clock.iso(now),
                     "was": {"verdict": result["verdict"], "score": result["score"]}}
+        if verdict != result["verdict"]:
+            # The feedback of the first grading explained a wrong answer. It is not left
+            # beside "Correct"; the record's log keeps it (entry 1).
+            result["feedback"] = None
         result.update({"verdict": verdict, "score": new_score, "overridden": True})
         if verdict == "correct":
             result["pattern"] = result["note"] = None
@@ -3173,8 +3179,8 @@ def _unit_score(qid, value):
 def _bad_amend(message):
     """An E_BAD_AMEND error with the usual advice (returned, for the caller to raise)."""
     return EttaError("E_BAD_AMEND", message,
-                     'Send {"q4": {"verdict": "correct", "basis": "key_error"}}; for a free response '
-                     'add "score". Nothing was changed.')
+                     'Send {"q4": {"verdict": "correct", "basis": "key_error", "feedback": "..."}}; for a '
+                     'free response add "score". Nothing was changed.')
 
 
 def _restore_mistakes(state, quiz, cid):
