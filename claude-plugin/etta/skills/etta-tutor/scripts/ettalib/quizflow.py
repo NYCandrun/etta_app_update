@@ -2703,8 +2703,9 @@ def _partial_credit_line(partial_credit):
     """The report's line on written answers that earned part of their credit."""
     each = ["question %d earned %s of its credit (counted as %s)" % (
         item["question"], _decimal(item["score"]), item["counted"]) for item in partial_credit]
-    return ("Partial credit: %s. A written answer counts as right from %s; partial credit shows what earned "
-            "credit but do not change the count or the pass." % ("; ".join(each), _decimal(C.FREE_RESPONSE_PASS)))
+    return ("Partial credit: %s. A written answer counts as right from %s. Partial credit shows how much of "
+            "its credit an answer earned; it does not change the count or the pass."
+            % ("; ".join(each), _decimal(C.FREE_RESPONSE_PASS)))
 
 
 def _decimal(value):

@@ -1139,9 +1139,10 @@ class Report(QuizCase):
         report = self.read(path)
         self.assertTrue(report.startswith("# Quiz: Real Number System\n\n2026-12-21 \u00b7 standard quiz \u00b7 "
                                           + reply["quiz_id"]))
+        # C332: the last sentence was not grammatical ("shows what earned credit but do not change").
         self.assertIn("**Score: 8 of 10 right (80%)** - Pass\n\nPartial credit: question 8 earned 0.75 of its credit "
-                      "(counted as right). A written answer counts as right from 0.7; partial credit shows what "
-                      "earned credit but do not change the count or the pass.", report)
+                      "(counted as right). A written answer counts as right from 0.7. Partial credit shows how "
+                      "much of its credit an answer earned; it does not change the count or the pass.", report)
         self.assertIn("## Question 1 - Incorrect\n\nA choose 1\n\n- a) first choice\n- b) second choice", report)
         self.assertIn("**Your answer:** first choice\n\n**Correct answer:** second choice\n\n"
                       "**Explanation:** KEY-EXPLANATION for A choose 1\n\n"
