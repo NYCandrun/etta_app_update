@@ -440,8 +440,27 @@ class ZeroAndWholeNumbers(SheetCase):
             self.assertEqual(compare(answer, "0"), "correct", answer)
         for answer in ("0.00000001", "0.001", "1", "-3"):
             self.assertEqual(compare(answer, "0"), "incorrect", answer)
-        self.assertEqual(compare("1.6*10^(-19)", "0", tolerance=0.01), "incorrect")
+        # C054: this was "incorrect". A tolerance took the answer past the rule for a key of 0,
+        # though a relative tolerance allows nothing around 0; now the tutor decides, as
+        # without one.
+        self.assertEqual(compare("1.6*10^(-19)", "0", tolerance=0.01), "uncertain")
         self.assertEqual(compare("0", "0", tolerance=0.01), "correct")
+
+    def test_a_tolerance_does_not_take_the_tutor_out_of_a_key_of_zero(self):
+        # C054. Failed before the fix: with a tolerance each of these was "incorrect", so
+        # rounding residue was marked wrong by the key.
+        for answer in ("0.1+0.2-0.3", "1-0.9-0.1", "3*0.1-0.3", "1.2-1.0-0.2", "1.6*10^(-19)", "-10^(-12)"):
+            for tolerance in (None, 0.01, 0.05):
+                self.assertEqual(compare(answer, "0", tolerance=tolerance), "uncertain", (answer, tolerance))
+                self.assertEqual(compare(answer, "0.0", tolerance=tolerance), "uncertain", (answer, tolerance))
+        for answer in ("0", "0.0", "-0", "5-5", "1/2-0.5"):
+            self.assertEqual(compare(answer, "0", tolerance=0.01), "correct", answer)
+        for answer in ("0.00000001", "0.001", "1", "-3"):
+            self.assertEqual(compare(answer, "0", tolerance=0.01), "incorrect", answer)
+        # Another accepted answer still decides when the tolerance reaches it.
+        self.assertEqual(compare("5.01", "0", "5", tolerance=0.01), "correct")
+        self.assertEqual(compare("0.1+0.2-0.3", "5", "0", tolerance=0.01), "uncertain")
+        self.assertEqual(compare("6", "5", "0", tolerance=0.01), "incorrect")
 
     def test_two_different_whole_numbers_are_never_equal(self):
         for answer, key in (("1000000008", "1000000007"), ("1000000001", "1000000000"),
@@ -465,6 +484,23 @@ class ZeroAndWholeNumbers(SheetCase):
         self.assertEqual(self.ids(submitted["to_judge"]), ["q1", "q2"])
         self.assertEqual(self.ids(submitted["to_verify"]), ["q3"])
         result = self.record({"q1": {"verdict": "incorrect"}, "q2": {"verdict": "correct"}})
+        self.assertEqual(result["score"], {"correct": 4, "total": 6, "percent": 67})
+
+    def test_a_key_of_zero_with_a_tolerance_through_the_command_line(self):
+        # C054. Failed before the fix: q1 and q2 came back in to_verify, marked wrong by the key.
+        quiz = [fill("Net force on the cart, in N?", "0", tolerance=0.01),
+                fill("Net field at the midpoint, in N/C?", "0", tolerance=0.01),
+                fill("Net charge of the atom, in C?", "0", tolerance=0.01),
+                fill("Net torque on the beam, in N m?", "0", tolerance=0.01),
+                fill("Net flux through the closed box, in Wb?", "0"), TRANSFER]
+        self.open_quiz(quiz)
+        submitted = self.submit({"q1": "0.1+0.2-0.3", "q2": "1.6*10^(-19)", "q3": "0", "q4": "0.001",
+                                 "q5": "0.1+0.2-0.3", "q6": "7"})
+        self.assertEqual(submitted["auto_correct"], ["q3", "q6"])
+        self.assertEqual(self.ids(submitted["to_judge"]), ["q1", "q2", "q5"], "with a tolerance as without")
+        self.assertEqual(self.ids(submitted["to_verify"]), ["q4"])
+        result = self.record({"q1": {"verdict": "correct"}, "q2": {"verdict": "incorrect"},
+                              "q5": {"verdict": "correct"}})
         self.assertEqual(result["score"], {"correct": 4, "total": 6, "percent": 67})
 
 

@@ -13,7 +13,8 @@
 "C327 evaluate": "evaluate without finite steps (and equivalent, built on it) kept the prototype app's reading beside the corrected one in numeric_value: every comma and space deleted, so \"(1, 2)\" was 12 and \"1 1/2\" was 11/2. Nothing graded with that reading. It now reads commas and spaces as numeric_value does.",
 "C055 point": "One number with a single thousands separator, alone in parentheses, may be a point, and that now holds when the second part has decimals: \"(2,100.5)\" is 2100.5 or the point (2, 100.5), as \"(2,100)\" already was 2100 or (2, 100). The tutor decides.",
 "C056 plus": "One plus sign that opens the answer is read: \"+5\" is 5. It was unreadable, so the tutor had to judge it.",
-"C056 signs": "The minus sign U+2212, the multiplication signs U+00D7, U+00B7 and U+22C5, the division sign U+00F7 and the Greek letter pi are read as -, *, / and pi. They were unreadable, so the tutor had to judge such an answer."
+"C056 signs": "The minus sign U+2212, the multiplication signs U+00D7, U+00B7 and U+22C5, the division sign U+00F7 and the Greek letter pi are read as -, *, / and pi. They were unreadable, so the tutor had to judge such an answer.",
+"C054 zero": "With a tolerance, a nonzero answer within MATH_TOLERANCE of a key of exactly 0 goes to the tutor, as it already did with no tolerance: it is rounding residue (0.1+0.2-0.3) or a wrong small number, and a relative tolerance allows nothing around 0. It was marked wrong by the key."
 },
 "differences": [
 ["compare", ["1 $2", ["12"], null], "correct", "uncertain", "C327 dollar"],
@@ -985,6 +986,15 @@
 ["numeric_value", ["x = $5\u00d72$"], null, 10.0, "C056 signs"],
 ["numeric_value", ["$$5\u00d72$$"], null, 10.0, "C056 signs"],
 ["numeric_value", ["-$5\u00d72$"], null, -10.0, "C056 signs"],
-["numeric_value", ["($5\u00d72$)"], null, 10.0, "C056 signs"]
+["numeric_value", ["($5\u00d72$)"], null, 10.0, "C056 signs"],
+["compare", ["1.6*10^(-19)", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["0.1+0.2-0.3", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["1-0.9-0.1", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["3*0.1-0.3", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["1.2-1.0-0.2", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["0.0000000001", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["-10^(-12)", ["0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["0.1+0.2-0.3", ["0.0"], 0.01], "incorrect", "uncertain", "C054 zero"],
+["compare", ["1.6*10^(-19)", ["0.0"], 0.01], "incorrect", "uncertain", "C054 zero"]
 ]
 }

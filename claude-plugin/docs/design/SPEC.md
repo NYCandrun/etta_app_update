@@ -248,7 +248,7 @@ Later corrections (the grading audits). The app was a prototype with no users, s
 - The text form keeps a trailing `=` that is the whole answer or the end of a relation sign (`=`, `<=`, `>=`, `!=`), so `<` and `<=` differ; `4 =` is still `4`. It keeps one space between two numbers, so `1 1/2 m` is not `11/2 m`.
 - `numeric_value` (what `compare` reads numbers with) reads a whole number, white space and a proper fraction as a mixed number, in an answer and in a key (`1 1/2` is 1.5, `-2 1/4` is -2.25). Any other text with white space between two digits (`3 4`, `1 000`, `1 3/2`) is not a number, and neither is one whose value passes through infinity or an undefined step (`1/(1/0)`, `sqrt(-1)^0`, a number too long for a float). Two numbers with only a `$` between them (`1 $2`) are not a number either, and white space does not join the letters of a name (`p i` is not pi).
 - Two different whole numbers below 2^53 are never equal within the tolerance (`1000000008` is not `1000000007`), unless their gap is no more than float rounding makes at their size (four units in the last place): `8.2*10^15` evaluates to 8199999999999999 and still matches `82*10^14`.
-- With no tolerance, a nonzero answer within MATH_TOLERANCE of a key of exactly 0 is "uncertain", not "correct": float residue (`0.1+0.2-0.3`) and a wrong small number (`1.6*10^(-19)`) look the same.
+- A nonzero answer within MATH_TOLERANCE of a key of exactly 0 is "uncertain", not "correct": float residue (`0.1+0.2-0.3`) and a wrong small number (`1.6*10^(-19)`) look the same. This holds with a tolerance too, since a relative tolerance allows nothing around 0 (with one, such an answer used to be "incorrect").
 
 ### quizschema.py - port of ai/quiz_schema.rs plus authoring lints
 ```python

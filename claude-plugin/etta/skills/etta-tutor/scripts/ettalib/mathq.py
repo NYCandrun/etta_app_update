@@ -502,8 +502,8 @@ def compare(answer, accepted, tolerance=None):
                   "2x+1", "3 4", "1/(1/0)", "10^(-400)"), or the texts match only when case is
                   ignored ("5 mW" for "5 MW"), or the key is exactly 0 and the
                   answer is a tiny number that is not 0 ("1.6*10^(-19)", or the
-                  float residue of "0.1+0.2-0.3"); the tutor decides before any
-                  verdict is shown
+                  float residue of "0.1+0.2-0.3"), with a tolerance or without;
+                  the tutor decides before any verdict is shown
 
     `tolerance` is a fill-in question's relative tolerance (0 < t <= TOLERANCE_MAX):
     a number within t * |accepted| of an accepted number is correct, so a learner
@@ -560,15 +560,18 @@ def _number_match(value, accepted_value, relative, tolerance):
     "uncertain" (for the tutor) or None (no match).
 
     `relative` says whether the question carries a usable `tolerance`. With one, the
-    answer is right when it is the accepted number or within the tolerance of it."""
-    if relative:
-        if value == accepted_value or within_tolerance(value, accepted_value, tolerance):
-            return "correct"
-        return None
+    answer is right when it is the accepted number or within the tolerance of it.
+
+    A key of exactly 0 is the same case with a tolerance and without: a relative tolerance
+    allows nothing around 0, so only 0 itself is right by the key."""
     if accepted_value == 0 and value != 0:
         # Within MATH_TOLERANCE of a key of 0 is float residue or a wrong small
         # number (an electron's charge for a net force of 0); only a person can tell.
         return "uncertain" if _close(value, accepted_value) else None
+    if relative:
+        if value == accepted_value or within_tolerance(value, accepted_value, tolerance):
+            return "correct"
+        return None
     return "correct" if _close(value, accepted_value) else None
 
 
