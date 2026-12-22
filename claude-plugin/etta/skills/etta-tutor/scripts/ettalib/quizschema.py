@@ -45,6 +45,7 @@ fingerprints stand on their own.
 
 import collections
 import copy
+import decimal
 import hashlib
 import json
 import math
@@ -342,6 +343,10 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
                 warnings.append('blank "%s" has no "tolerance": if this is a measured quantity, an answer '
                                 'rounded differently will be marked wrong: add "tolerance": 0.01; ignore '
                                 "this for an exact value such as a unit conversion or a count" % numbers[0])
+        else:
+            rounded = _rounded_key_warning(question["prompt"], question["blanks"])
+            if rounded:
+                warnings.append(rounded)
         apart = _answers_apart(question["blanks"], tolerance)
         if apart:
             gaps = len(_GAP.findall(question["prompt"]))
@@ -493,6 +498,39 @@ def _precision_warning(prompt, blanks, tolerance):
     shown = ("%.*f" % (max(1, -int(math.floor(math.log10(limit))) + 1), limit)).rstrip("0").rstrip(".")
     return ("the tolerance accepts answers that are wrong at the precision the prompt asks for %s; drop it "
             "or keep it under %s" % (example, shown))
+
+
+def _rounded_key_warning(prompt, blanks):
+    """A warning when the prompt names the precision of the answer and the first numeric blank,
+    rounded to that precision, would not be accepted (1.414 for a key of sqrt(2), with no
+    tolerance): the answer the prompt asks for would be marked wrong. Else None."""
+    found = _PRECISION.search(prompt)
+    if not found:
+        return None
+    word = found.group(1).lower()
+    places = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+    values = [(blank, mathq.numeric_value(blank)) for blank in blanks]
+    values = [(blank, value) for blank, value in values if value is not None and value != 0]
+    if not values:
+        return None
+    blank, value = values[0]
+    exact = decimal.Decimal(repr(value))
+    if found.group(2).lower().startswith("decimal"):
+        last_place = -places
+    elif places < 1:
+        return None
+    else:
+        last_place = exact.adjusted() - places + 1
+    try:
+        # A half goes up, as a learner rounds it by hand.
+        rounded = exact.quantize(decimal.Decimal(1).scaleb(last_place), rounding=decimal.ROUND_HALF_UP)
+    except decimal.InvalidOperation:      # more digits than the context holds: nothing to say
+        return None
+    text = format(rounded.quantize(decimal.Decimal(1)) if last_place > 0 else rounded, "f")
+    if mathq.compare(text, blanks) == "correct":
+        return None
+    return ('the prompt asks for %s, but %s would be marked wrong for "%s": add "%s" to blanks'
+            % (" ".join(found.group(0).split()), text, blank, text))
 
 
 def _measured(phase_of, concept_id):

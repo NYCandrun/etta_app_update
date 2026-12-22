@@ -400,8 +400,10 @@ matched a `common_wrong` entry.
 ### 3.2 Numeric tolerance
 `fill_in_blank` questions may carry `"tolerance": t` (relative, 0 < t <= `TOLERANCE_MAX`).
 `mathq.compare(answer, accepted, tolerance=None)`: when both sides evaluate, "correct" if
-`abs(a-b) <= max(tolerance*abs(b), tolerance)` (or the part 1 exact rule when tolerance is None).
-quizschema warns when a subject in phase 3 or 4 has a numeric blank with no tolerance.
+`abs(a-b) <= tolerance*abs(b)` (`mathq.within_tolerance`: no absolute floor, which would accept 0
+for a small constant), or by the part 1 exact rule when tolerance is None.
+quizschema warns when a subject in phase 3 or 4 has a numeric blank with no tolerance, and, in any
+subject, when a prompt names a rounding and its key, rounded that way, would not be accepted.
 
 ### 3.3 Figures in questions
 A question may carry `"chart": {etta-chart spec}`. quizschema validates it with `chart.parse_spec`

@@ -833,6 +833,47 @@ class PrecisionWarningTests(Base):
         self.assertEqual(warnings, [])
 
 
+class RoundedKeyWarningTests(Base):
+    """C328: a prompt that names a rounding, an exact key and no tolerance marks the rounded
+    answer the prompt asked for wrong."""
+
+    one = ToleranceSchemaTests.one
+
+    def warned(self, prompt, blanks, **more):
+        return self.one(fib(prompt=prompt, blanks=blanks, common_wrong=None, **more))[1]
+
+    def test_an_exact_key_under_a_prompt_that_names_a_rounding_warns(self):
+        self.assertEqual(self.warned("Give sqrt(2) to 3 decimal places. ____", ["sqrt(2)"]), [
+            'q1: the prompt asks for 3 decimal places, but 1.414 would be marked wrong for "sqrt(2)": '
+            'add "1.414" to blanks'])
+        self.assertIn('but 0.33 would be marked wrong for "1/3"',
+                      self.warned("What is one third, to two decimal places?", ["1/3"])[0])
+        self.assertIn('asks for 3 significant figures, but 9.87 would be marked wrong for "pi^2"',
+                      self.warned("Give pi^2 to 3 significant figures.", ["pi^2"])[0])
+        self.assertIn("but 1400 would be marked wrong",
+                      self.warned("Give 1000*sqrt(2) to 2 significant figures.", ["1000*sqrt(2)"])[0])
+        # A half is rounded up, as a learner rounds it.
+        self.assertIn("but 2.68 would be marked wrong",
+                      self.warned("Give 2.675 to 2 decimal places.", ["2.675"])[0])
+
+    def test_no_warning_when_the_rounded_answer_is_accepted(self):
+        for prompt, blanks in (("Give sqrt(2) to 3 decimal places. ____", ["sqrt(2)", "1.414"]),
+                               ("Give 1/4 to two decimal places.", ["1/4"]),
+                               ("Give 12.5 to 3 significant figures.", ["12.5"]),
+                               ("Give sqrt(2). ____", ["sqrt(2)"]),
+                               ("Is it the same to 3 decimal places?", ["yes"])):
+            self.assertEqual(self.warned(prompt, blanks), [], prompt)
+        # With a tolerance the checker already accepts the rounded answer.
+        self.assertEqual(self.warned("Give sqrt(2) to 3 decimal places. ____", ["sqrt(2)"], tolerance=0.0003), [])
+
+    def test_a_physics_blank_already_warned_for_its_tolerance_is_not_warned_twice(self):
+        physics = lambda concept_id: 3     # noqa: E731
+        _, warnings = self.one(fib(prompt="Give g/7 to 3 decimal places.", blanks=["9.81/7"], common_wrong=None),
+                               phase_of=physics)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('has no "tolerance"', warnings[0])
+
+
 class LooseFingerprintTests(unittest.TestCase):
     """What stays the same when a question is copied under new wording: the numbers in the
     prompt, the options, the keyed answer and the figure."""
