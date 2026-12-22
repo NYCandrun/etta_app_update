@@ -105,8 +105,11 @@ PROJECT_PREFIX = "project-"     # project-<id>
 
 _FIXED_KEYS = (CORE, CHARTS, VIEWS, ARCHIVE, OTHER, LOOSE)
 
-# --- the engine's own names (store.py, dashboard.py and projects.py spell the same;
-# tests/test_sync_partkeys.py checks they agree). Compared in lower case. ------------
+# --- the engine's own names: the one place the record's folders, a quiz id and a dated key
+# are spelled. store.py and projects.py take their folder names from here, and every module
+# that reads a quiz id or a dated key uses QUIZ_ID or DATED_KEY below. (The file names of
+# store.py and dashboard.py are spelled again here in lower case; tests/test_sync_partkeys.py
+# checks they agree.) Compared in lower case. ------------
 
 _CORE_FILES = ("etta.json", "state.json", "state.json.bak")
 _VIEW_FILES = ("dashboard.html", "progress.md")
@@ -129,7 +132,12 @@ _DAY_FILE = re.compile(r"(\d{4})-(\d{2})-(\d{2})\.jsonl", re.A)
 _QUIZ_FILE = re.compile(r"q-(\d{4})(\d{2})(\d{2})-.*\.(json|md)", re.S | re.A)
 _QUIZ_FIGURE = re.compile(r"q-(\d{4})(\d{2})(\d{2})-.*\.svg", re.S | re.A)
 _CHART_ENDING = ".svg"
-_DATED_KEY = re.compile(r"(log|quiz|report)-(\d{4})-(\d{2})-([1-5])", re.A)
+# A quiz id, as the engine makes them: q-YYYYMMDD-HHMMSS-<concept or kind>[-n]. The groups are
+# the year, the month and the day. It ends at the end of the text (not before a last line
+# break), so .match and .fullmatch say the same.
+QUIZ_ID = re.compile(r"q-(\d{4})(\d{2})(\d{2})-\d{6}-[A-Za-z0-9_-]+\Z", re.A)
+# A dated part key: log-YYYY-MM-W, quiz-YYYY-MM-W or report-YYYY-MM-W. Read with .fullmatch.
+DATED_KEY = re.compile(r"(log|quiz|report)-(\d{4})-(\d{2})-([1-5])", re.A)
 _DRIVE = re.compile(r"[A-Za-z]:")
 
 
@@ -224,7 +232,7 @@ def is_key(key):
         return False
     if key in _FIXED_KEYS:
         return True
-    match = _DATED_KEY.fullmatch(key)
+    match = DATED_KEY.fullmatch(key)
     if match:
         year, month, week = int(match.group(2)), int(match.group(3)), int(match.group(4))
         return _real_date(year, month, (week - 1) * 7 + 1) is not None

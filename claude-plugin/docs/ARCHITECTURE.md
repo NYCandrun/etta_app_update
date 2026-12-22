@@ -86,7 +86,7 @@ Each line says what the module owns, checked against the module itself.
 | Module | What it owns |
 |---|---|
 | `transfer.py` | The export zip (`export_bundle`, `export_zip`), the one check an export and an import share (`check_zip`), and the import into a fresh home (`import_bundle`, `import_zip`). The reader of the older JSON exports is still there, but every such file was written in data format 1, which an import now refuses whole (`E_OLDER_SCHEMA`). |
-| `partkeys.py` | Which files of a home are carried and to which part of the shared record each belongs (`part_key`, `carried_files`). The export and the shared record both choose their files here, so they always agree. It writes nothing. |
+| `partkeys.py` | Which files of a home are carried and to which part of the shared record each belongs (`part_key`, `carried_files`). The export and the shared record both choose their files here, so they always agree. It is also the one place that spells the record's folder names, the pattern of a quiz id (`QUIZ_ID`) and the pattern of a dated part key (`DATED_KEY`); `store.py` and the other modules read them from here. It writes nothing. |
 
 ### The shared record across devices
 

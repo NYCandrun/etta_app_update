@@ -265,7 +265,6 @@ The best order to read it in.
 
 import json
 import os
-import re
 from datetime import datetime, timedelta, timezone
 
 from . import clock, curriculum, lessons, partkeys, projects, quizflow, quizlog, replayaside, store, syncids
@@ -356,7 +355,7 @@ VALUE_WORDS = {("quiz_style", "sheet"): "all questions at once", ("quiz_style", 
                ("route", "full"): "the whole course in order", ("route", "direct"): "straight toward the target"}
 
 # A quiz id, as the engine makes them: q-YYYYMMDD-HHMMSS-<concept or kind>[-n].
-_QUIZ_ID = re.compile(r"q-\d{8}-\d{6}-[A-Za-z0-9_-]+")
+_QUIZ_ID = partkeys.QUIZ_ID
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")

@@ -171,7 +171,7 @@ IMPORTS_KEPT = 20           # state["imports"]: one entry per applied import, ne
 # Top-level parts of an exported state that belong to the home it is imported into.
 _HOME_OWN = ("schema_version", "skill_version", "curriculum", "created_at", "updated_at", "seq", "checksum")
 
-_QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-[A-Za-z0-9_-]+$")
+_QUIZ_ID = partkeys.QUIZ_ID
 _PLACEMENT_QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-placement(-\d+)?$")
 _SAFE = r"[A-Za-z0-9_.-]+"
 _CARRIED_FILE = re.compile(r"^(lessons/(%s/)*%s\.md|quizzes/\d{4}-\d{2}/q-[A-Za-z0-9_-]+\.md"
@@ -232,7 +232,7 @@ MISSING_HISTORY_EVENTS = "history_events"
 
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December")
-_DATED_KEY = re.compile(r"(log|quiz|report)-(\d{4})-(\d{2})-([1-5])")
+_DATED_KEY = partkeys.DATED_KEY
 _DATED_WHAT = {"log": "the history", "quiz": "the quiz records", "report": "the quiz reports and figures"}
 
 

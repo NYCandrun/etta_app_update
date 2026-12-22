@@ -145,20 +145,20 @@ import unicodedata
 import zlib
 from datetime import timedelta, timezone
 
-from . import clock, constants, shape
+from . import clock, constants, partkeys, shape
 from .errors import EttaError
 
 STATE_FILE = "state.json"
 BAK_FILE = "state.json.bak"
-HISTORY_DIR = "history"
-BACKUPS_DIR = "backups"
-QUIZZES_DIR = "quizzes"
-PENDING_FILE = "pending/quiz.json"
-ARCHIVE_DIR = "archive"
+HISTORY_DIR = partkeys.HISTORY_DIR
+BACKUPS_DIR = partkeys.BACKUPS_DIR
+QUIZZES_DIR = partkeys.QUIZZES_DIR
+PENDING_FILE = partkeys.PENDING_DIR + "/quiz.json"
+ARCHIVE_DIR = partkeys.ARCHIVE_DIR
 ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
 # Where a folder linked to the shared record keeps its sync state (the link, the base it
 # last loaded, a save in progress). The engine alone writes there; it is never carried.
-SYNC_DIR = ".etta-sync"
+SYNC_DIR = partkeys.SYNC_DIR
 # A load of the shared record that stopped while its files were being moved into the folder
 # leaves this file in SYNC_DIR until `sync next` has finished the move. The name and the error
 # code are the sync modules' own, written out here so that this module imports none of them
@@ -217,7 +217,7 @@ _NOT_IN_PATCH = ("seq", "updated_at", "checksum")
 _ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKUPS_DIR, "pending", ARCHIVE_DIR,
                  SYNC_DIR)
 
-_QUIZ_ID = re.compile(r"^q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+$")
+_QUIZ_ID = partkeys.QUIZ_ID
 _BACKUP_NAME = re.compile(r"^state-\d{4}-\d{2}-\d{2}\.json$")
 _DAY_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}\.jsonl$")
 
