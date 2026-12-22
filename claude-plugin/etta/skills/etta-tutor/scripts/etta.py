@@ -8,7 +8,9 @@ Every call prints exactly one JSON object:
   a failure the tutor can fix    {"ok": false, "code", "message", "fix"}        exit 2
   anything unexpected            {"ok": false, "code": "E_INTERNAL", ...}       exit 1
 A failure that comes after the command saved a change also carries "saved": true and
-"saved_seq": the learner's record holds that change.
+"saved_seq": the learner's record holds that change. An unexpected error names the engine's
+line ("where") and the calls that led to it ("trace"), and keeps the whole traceback in
+exports/etta-error-report.txt in the learner's folder ("report").
 
 Commands that change the learner's folder list the files they wrote under
 "dirty" and the files they deleted under "removed" (paths relative to the
@@ -44,7 +46,8 @@ the skill's own folder; import a sync module at the top of the file.
 
 Invariants a reviewer should hold it to:
   - `run` turns every outcome of a command into (exit code, object): an EttaError is
-    exit 2, and any other error is exit 1 with the code E_INTERNAL;
+    exit 2, and any other error is exit 1 with the code E_INTERNAL, a reply that cannot be
+    printed as JSON included (as_text);
   - a reply is printed with its keys in the order they were added, so the order in which
     a function builds its reply is part of what the tutor reads (status_payload and the
     functions that fill it are written with that in mind);
@@ -63,6 +66,7 @@ in main, at the very end.
 import argparse
 import base64
 import json
+import math
 import os
 import sys
 import traceback
@@ -206,16 +210,46 @@ def _repeated_key_error(path, exc):
 
 def read_json(path):
     """The JSON a file holds, made saveable; E_BAD_FILE when it cannot be read, is not valid
-    JSON, or gives one key of an object twice."""
+    JSON, gives one key of an object twice, or holds a number that is not finite."""
     text = read_text(path)
     try:
-        return saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+        data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
+        found = _not_finite(data)
     except _RepeatedKey as exc:
         raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError) as exc:
         raise EttaError("E_BAD_FILE", "%s is not valid JSON: %s." % (path, exc),
                         "Rewrite the file with a file-writing tool (not echo through the shell) "
                         "and run the command again.")
+    if found is not None:
+        place, number = found
+        raise EttaError("E_BAD_FILE", "%s gives %s the value %s, which is not a number Etta can keep."
+                        % (path, json.dumps(place) if place else "its one entry", json.dumps(number)),
+                        "Give it an ordinary number (one as large as 1e999 is read as Infinity), or the text it "
+                        "was meant to hold, and run the command again. Nothing was changed.")
+    return data
+
+
+def _not_finite(value, place=""):
+    """(where, the number) for the first number in what a JSON file gave that is not finite, or
+    None: NaN, Infinity and -Infinity, which json.loads takes although JSON has no such
+    values, and a number too large to hold, which it reads as Infinity. No file of the record
+    can hold one (store._pretty_json), so a command that kept one stopped at its save. `where`
+    is written as "judgments.q8.feedback" or "extra[1].x", and is empty for a file that is
+    that one number."""
+    if isinstance(value, float):
+        return None if math.isfinite(value) else (place, value)
+    if isinstance(value, dict):
+        entries = ((("%s.%s" % (place, key)) if place else key, item) for key, item in value.items())
+    elif isinstance(value, list):
+        entries = (("%s[%d]" % (place, index), item) for index, item in enumerate(value))
+    else:
+        return None
+    for where, item in entries:
+        found = _not_finite(item, where)
+        if found is not None:
+            return found
+    return None
 
 
 def saveable(value):
@@ -1340,7 +1374,7 @@ def sync_reply(call, recorded):
         from ettalib import sync
         return sync.reply_field(call._home, recorded=recorded, now=call.now, cur=call.cur)
     except Exception as exc:
-        return {"error": internal_error(exc, SYNC_BUG_FIX)}
+        return {"error": internal_error(exc, SYNC_BUG_FIX, call)}
 
 
 def sync_brief(call):
@@ -1353,7 +1387,7 @@ def sync_brief(call):
     except EttaError as exc:
         return {"linked": True, "error": exc.to_dict()}
     except Exception as exc:
-        return {"linked": True, "error": internal_error(exc, SYNC_BUG_FIX)}
+        return {"linked": True, "error": internal_error(exc, SYNC_BUG_FIX, call)}
     return brief if brief is not None else {"linked": False}
 
 
@@ -1921,7 +1955,8 @@ def refuse_while_load_unfinished(call):
 # lock all the same. Two commands that write are not listed: `init` makes its folder, and `open`
 # finds its folder and saves at most a curriculum upgrade, under the lock of that one save.
 # Every other command only reads, and takes no lock. tests/test_audit_store.py lists every
-# command with its kind.
+# command with its kind. One file is written by a command of either kind, outside the lock: the
+# report an unexpected error leaves in exports/ (keep_error_report), which is no part of the record.
 WRITERS = (
     cmd_lesson_start, cmd_lesson_done, cmd_lesson_notes, cmd_note, cmd_next, cmd_placement_skip,
     cmd_quiz_plan, cmd_quiz_new, cmd_quiz_save, cmd_quiz_submit, cmd_quiz_record, cmd_quiz_discard, cmd_quiz_amend,
@@ -1961,13 +1996,29 @@ def refuse_older_record(call):
 
 
 # What an unexpected error (a bug) tells the tutor to do: when the command had saved nothing,
-# and when the fault came after its save.
+# when it had saved nothing and was given a file (a value of the wrong kind in a file the tutor
+# wrote is the likeliest cause, and a corrected file is taken), and when the fault came after
+# its save.
 BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
            "would have said.")
+BUG_WITH_FILE_FIX = ("This is a bug in the skill's scripts, and something in the file this command was given may "
+                     "have set it off: a value of the wrong kind, such as a list where a word belongs. The "
+                     "learner's record was not changed, and a quiz in progress is still open. Look the file "
+                     "over, correct it and run the command once more. If it stops again, run doctor and tell "
+                     "the learner; do not invent what the engine would have said.")
 BUG_AFTER_SAVE_FIX = ("This is a bug in the skill's scripts, and it came after the change was saved: the learner's "
                       "record holds it (\"saved\": true). Do not send the command again. Read back what was saved "
                       "with status, or with quiz review <quiz id> for a quiz, and tell the learner what was "
                       "recorded. Then run doctor; do not invent what the engine would have said.")
+
+# Where an unexpected error's whole traceback is kept in the learner's folder, for the learner
+# to send with a report of the bug. It is one file, written again by each such error, and it is
+# in exports/, which is never carried to the shared record or put in an export (partkeys).
+ERROR_REPORT = "exports/etta-error-report.txt"
+TRACE_IN_REPLY = 12         # the calls an E_INTERNAL reply lists under "trace", the innermost ones
+REPORT_FRAMES = 60          # the calls the kept file lists for each error, the innermost ones
+REPORT_ERRORS = 5           # the errors it lists: the one that stopped the command and those behind it
+REPORT_MAX_BYTES = 20000    # and the most the file ever holds
 
 
 def run(argv):
@@ -1995,12 +2046,17 @@ def run(argv):
         # loaded with the lock held (call.state loads on first use, inside the handler).
         with store.writer(folder_to_lock(call)):
             refuse_while_load_unfinished(call)
-            return 0, finish(call, dict({"ok": True}, **args.handler(call)))
+            out = finish(call, dict({"ok": True}, **args.handler(call)))
+            as_text(out)        # a reply that cannot be printed is a bug, and is reported as one
+            return 0, out
     except EttaError as exc:
         return 2, with_saved(call, exc.to_dict())
     except Exception as exc:   # a bug: still one JSON object, so the tutor can report it
-        fix = BUG_FIX if saved_seq(call) is None else BUG_AFTER_SAVE_FIX
-        return 1, with_saved(call, dict({"ok": False}, **internal_error(exc, fix)))
+        if saved_seq(call) is not None:
+            fix = BUG_AFTER_SAVE_FIX
+        else:
+            fix = BUG_WITH_FILE_FIX if given_a_file(call) else BUG_FIX
+        return 1, with_saved(call, dict({"ok": False}, **internal_error(exc, fix, call)))
 
 
 def saved_seq(call):
@@ -2025,12 +2081,99 @@ def with_saved(call, error):
     return error
 
 
-def internal_error(exc, fix):
-    """{"code": "E_INTERNAL", "message", "where", "fix"} for an unexpected exception (a bug)."""
+def given_a_file(call):
+    """Whether the command was given a file the tutor wrote (--file, --notes-file and the like)."""
+    args = vars(call.args) if call is not None else {}
+    return any(value for name, value in args.items() if name == "file" or name.endswith("_file"))
+
+
+def internal_error(exc, fix, call=None):
+    """{"code": "E_INTERNAL", "message", "where", "raised_in", "trace", "report", "fix"} for an
+    unexpected exception (a bug).
+
+    "where" is the innermost line of the engine's own code the error passed through, and
+    "raised_in" the line that raised it when that is another one (a line of Python's own
+    library, mostly). "trace" lists the calls that led there, the innermost last and at most
+    TRACE_IN_REPLY of them. "report" is the file in the learner's folder that keeps the whole
+    traceback (keep_error_report), left out when none could be kept; `fix` then ends with a
+    sentence that names it."""
     frames = traceback.extract_tb(exc.__traceback__)
-    where = ("%s:%d in %s" % (os.path.basename(frames[-1].filename), frames[-1].lineno, frames[-1].name)
-             if frames else "unknown")
-    return {"code": "E_INTERNAL", "message": "%s: %s" % (type(exc).__name__, exc), "where": where, "fix": fix}
+    calls = [_call_words(frame) for frame in frames]
+    ours = [words for frame, words in zip(frames, calls) if _in_engine(frame)]
+    where = ours[-1] if ours else calls[-1] if calls else "unknown"
+    out = {"code": "E_INTERNAL", "message": "%s: %s" % (type(exc).__name__, exc), "where": where}
+    if calls and calls[-1] != where:
+        out["raised_in"] = calls[-1]
+    out["trace"] = calls[-TRACE_IN_REPLY:]
+    report = keep_error_report(call, exc)
+    if report is not None:
+        out["report"] = report
+        fix += (" Where the engine stopped is written in %s in the learner's folder: the learner can send that "
+                "file with a report of the bug." % report)
+    out["fix"] = fix
+    return out
+
+
+def _in_engine(frame):
+    """Whether a line of a traceback is in the engine's own code (this file and ettalib)."""
+    return os.path.abspath(frame.filename).startswith(_HERE + os.sep)
+
+
+def _call_words(frame):
+    """One line of a traceback as "quizflow.py:1234 in record": the file by its name alone, so
+    that no path of the device is printed or kept."""
+    return "%s:%d in %s" % (os.path.basename(frame.filename), frame.lineno, frame.name)
+
+
+def keep_error_report(call, exc):
+    """Write an unexpected error's whole traceback to ERROR_REPORT in the learner's folder.
+    Returns that path, or None when the command has no Etta folder or the file could not be
+    written: the reply's "trace" is then all there is, and the reply is printed all the same.
+
+    The file is written through store like every file of a home, after the command's lock is
+    released: it is no part of the record, and each error writes it whole. It holds where the
+    error happened and never what it said (error_report), so no value of a quiz file, an
+    answer key least of all, can reach it."""
+    try:
+        home = call._home if call is not None else None
+        if home is None or not store.is_home(home):
+            return None
+        return store.write_text(home, ERROR_REPORT, error_report(call, exc))
+    except Exception:
+        return None
+
+
+def error_report(call, exc):
+    """The text of the file an unexpected error leaves: the time, the engine's version, the
+    command's name, and for the error and each error behind it (at most REPORT_ERRORS) its
+    kind and its calls, innermost last (at most REPORT_FRAMES). An error's own words are left
+    out: they can quote a value from a file the tutor wrote. The text never passes
+    REPORT_MAX_BYTES."""
+    args = call.args
+    lines = ["Etta error report", "",
+             "The Etta engine stopped on an error it did not expect: a bug in the engine, not something the "
+             "learner did.",
+             "This file says where in the engine's code that happened. It holds nothing from the learner's "
+             "record and none",
+             "of the error's own words, which the engine printed in its reply. A later error of this kind "
+             "replaces this file.", "",
+             "When: %s" % clock.iso(call.now),
+             "Engine: %s" % C.SKILL_VERSION,
+             "Python: %d.%d.%d" % sys.version_info[:3],
+             "Command: %s" % " ".join(word for word in (args.command, getattr(args, "action", None)) if word)]
+    heading = "Error: %s"
+    for _ in range(REPORT_ERRORS):
+        frames = traceback.extract_tb(exc.__traceback__)
+        lines += ["", heading % type(exc).__name__, "Calls, the innermost last:"]
+        if len(frames) > REPORT_FRAMES:
+            lines.append("  (%d outer calls left out)" % (len(frames) - REPORT_FRAMES))
+        lines += ["  " + _call_words(frame) for frame in frames[-REPORT_FRAMES:]]
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+        if exc is None:
+            break
+        heading = "It came up while the engine was handling: %s"
+    text = "\n".join(lines) + "\n"
+    return text.encode("utf-8")[:REPORT_MAX_BYTES].decode("utf-8", "ignore")
 
 
 def finish(call, out):
@@ -2054,11 +2197,18 @@ def finish(call, out):
     return out
 
 
+def as_text(out):
+    """The one line a reply is printed as. ValueError or TypeError for a reply that holds what
+    JSON cannot: NaN or infinity, or a value of a kind JSON does not know. `run` asks this of
+    every command's reply before it returns it, so such a reply is a bug reported as one object
+    (with "saved" when the command had saved) and never a line that is not JSON."""
+    return json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
 def main(argv=None):
     """Run the command line and print its one JSON object. Returns the exit code."""
     code, out = run(sys.argv[1:] if argv is None else argv)
-    text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
-    sys.stdout.buffer.write(text.encode("utf-8", "replace") + b"\n")
+    sys.stdout.buffer.write(as_text(out).encode("utf-8", "replace") + b"\n")
     sys.stdout.buffer.flush()
     return code
 

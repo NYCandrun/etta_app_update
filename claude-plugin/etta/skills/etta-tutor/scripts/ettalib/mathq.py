@@ -721,7 +721,11 @@ def within_tolerance(value, accepted, tolerance):
 
 
 def usable_tolerance(tolerance):
-    """True for a tolerance a question may carry: a finite number above 0 (not a bool)."""
+    """True for a tolerance a question may carry: a finite number above 0 (not a bool), and not
+    a whole number too large for a float."""
     if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
         return False
-    return math.isfinite(tolerance) and tolerance > 0
+    try:
+        return math.isfinite(tolerance) and tolerance > 0
+    except OverflowError:
+        return False

@@ -749,6 +749,12 @@ class Errors(CliCase):
         self.assertEqual(reply["code"], "E_INTERNAL")
         self.assertIn("TypeError", reply["message"])
         self.assertIn(".py:", reply["where"])
+        # C401: the calls that led there are listed, and the folder keeps the whole traceback.
+        self.assertRegex(reply["trace"][0], r"^etta\.py:\d+ in \w+$")
+        self.assertEqual(reply["trace"][-1], reply["where"])
+        self.assertEqual(reply["report"], "exports/etta-error-report.txt")
+        self.assertIn(reply["where"], self.read(reply["report"]))
+        self.assertIn("Command: status", self.read(reply["report"]))
 
     def test_a_folder_from_a_newer_skill_is_refused(self):
         self.placed()

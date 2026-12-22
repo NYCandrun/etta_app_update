@@ -553,9 +553,14 @@ class Scores(SheetCase):
     def test_record_refuses_the_score_and_changes_nothing(self):
         self.open_standard_quiz()
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(self.quiz)))
-        for score in ("10", "2", "50", "1.0001", "-1", "true", str(HUGE), "1e999", "-1e999", "NaN", '"0.8"'):
+        for score in ("10", "2", "50", "1.0001", "-1", "true", str(HUGE), '"0.8"'):
             reply = self.refused_file("E_MISSING_JUDGMENT", "record", "judgments.json", self.judgments(score))
             self.assertIn("q8", reply["message"])
+        # C405: a number that is not finite is now refused when the file is read, wherever it
+        # stands in it (E_BAD_FILE, which names the same place), before the score is looked at.
+        for score in ("1e999", "-1e999", "NaN"):
+            reply = self.refused_file("E_BAD_FILE", "record", "judgments.json", self.judgments(score))
+            self.assertIn("q8.score", reply["message"])
         self.assertIn("outside 0 to 1", self.refused_file("E_MISSING_JUDGMENT", "record", "judgments.json",
                                                          self.judgments("10"))["message"])
         result = self.etta("quiz", "record", "--file", self.write("judgments.json", self.judgments("0.69")),
@@ -569,14 +574,78 @@ class Scores(SheetCase):
         first = self.etta("quiz", "record", "--file", self.write("judgments.json", self.judgments("0.25")),
                           now=at(5))
         self.assertEqual(first["score"]["correct"], 9)
-        for score in ("10", "2", "50", "1.0001", "-1", "true", str(HUGE), "1e999", "NaN", '"0.8"'):
+        for score in ("10", "2", "50", "1.0001", "-1", "true", str(HUGE), '"0.8"'):
             reply = self.refused_file("E_BAD_AMEND", "amend", "changes.json",
                                       '{"q8": {"basis": "regrade", "score": %s}}' % score, first["quiz_id"])
             self.assertIn("q8", reply["message"])
+        # C405: as in the test above, the file is refused for such a number when it is read.
+        for score in ("1e999", "NaN"):
+            reply = self.refused_file("E_BAD_FILE", "amend", "changes.json",
+                                      '{"q8": {"basis": "regrade", "score": %s}}' % score, first["quiz_id"])
+            self.assertIn("q8.score", reply["message"])
         amended = self.etta("quiz", "amend", first["quiz_id"], "--file",
                             self.write("changes.json", {"q8": {"basis": "regrade", "score": 0.7}}), now=at(8))
         self.assertEqual(amended["score"]["correct"], 10)
         self.assertEqual(self.stored(first["quiz_id"])["results"][7]["score"], 0.7)
+
+
+# --- C405: odd values in a file the tutor wrote ------------------------------------------------
+
+class OddValuesInAFile(SheetCase):
+    """C405: a list where a word belongs, a number that is not finite and a whole number
+    hundreds of digits long each stopped a quiz command as an internal error. Each is refused
+    with a message that names the place, the quiz stays open, and a corrected file is taken."""
+
+    def answered(self):
+        self.open_standard_quiz()
+        self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(self.quiz)))
+
+    def judgments(self, entry):
+        """The judgments of the standard quiz as JSON text, with `entry` (JSON text) for q8."""
+        return '{"judgments": {"q8": %s}}' % entry
+
+    def test_a_list_as_set_aside_is_refused(self):
+        self.answered()
+        reply = self.refused_file("E_BAD_JUDGMENT", "record", "judgments.json",
+                                  self.judgments('{"score": 1, "set_aside": ["repeat"]}'))
+        self.assertIn('q8: "set_aside" takes only "repeat"', reply["message"])
+
+    def test_a_number_that_is_not_finite_is_refused_wherever_it_stands(self):
+        self.answered()
+        before = self.files()
+        for written_as, read_as in (("NaN", "NaN"), ("Infinity", "Infinity"), ("-Infinity", "-Infinity"),
+                                    ("1e999", "Infinity"), ("-1e999", "-Infinity")):
+            with self.subTest(number=written_as):
+                reply = self.refused_file("E_BAD_FILE", "record", "judgments.json",
+                                          self.judgments('{"score": 1, "feedback": %s}' % written_as))
+                self.assertIn("judgments.json", reply["message"])
+                self.assertIn("judgments.q8.feedback", reply["message"])
+                self.assertIn(read_as, reply["message"])
+                self.assertIn("Nothing was changed", reply["fix"])
+                reply = self.refused_file("E_BAD_FILE", "record", "judgments.json",
+                                          '{"judgments": {"q8": {"score": 1}}, "extra": [0, {"x": %s}]}' % written_as)
+                self.assertIn("extra[1].x", reply["message"])
+        self.assertEqual(self.files(), before, "a refused file leaves the folder as it was")
+        self.assertEqual(self.etta("quiz", "status")["phase"], "awaiting_judgment")
+        result = self.etta("quiz", "record", "--file",
+                           self.write("judgments.json", self.judgments('{"score": 1, "feedback": "Good."}')),
+                           now=at(7))
+        self.assertEqual(result["score"]["correct"], 10)
+
+    def test_a_file_that_is_one_number_that_is_not_finite_is_refused(self):
+        self.answered()
+        reply = self.refused_file("E_BAD_FILE", "record", "judgments.json", "NaN")
+        self.assertIn("NaN", reply["message"])
+
+    def test_a_tolerance_hundreds_of_digits_long_is_refused(self):
+        self.placed()
+        quiz = standard_quiz()
+        (fill_in,) = [question for question in quiz if question["type"] == "fill_in_blank"][:1]
+        fill_in["tolerance"] = HUGE
+        reply = self.refused("E_BAD_QUIZ", "quiz", "new", "--accept-warnings", FIRST, "--kind", "standard",
+                             "--file", self.write("quiz.json", quiz))
+        self.assertIn("tolerance", json.dumps(reply))
+        self.assertIs(self.etta("quiz", "status")["pending"], False)
 
 
 # --- G6 and GM3: one entry for each question --------------------------------------------------

@@ -913,10 +913,9 @@ class RecordedToday(HomeCase):
 
 # --- an error that comes later than the save says the work was saved (C404) --------------------
 
-class AnErrorAfterTheSave(unittest.TestCase):
+class AnsweredQuiz(unittest.TestCase):
     """A quiz whose answers are in, driven through etta.run in this process so that a fault can
-    be placed after the save. The record is right in every case; what is checked is what the
-    reply tells the tutor about it."""
+    be placed anywhere in a command."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-audit-saved-")
@@ -953,6 +952,11 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.assertEqual(state["concepts"][FIRST]["last_quiz"], self.quiz_id)
         return state
 
+
+class AnErrorAfterTheSave(AnsweredQuiz):
+    """The record is right in every case; what is checked is what the reply tells the tutor
+    about it."""
+
     def test_a_bug_after_the_save_says_the_work_is_saved_and_how_to_read_it_back(self):
         with mock.patch.object(quizflow, "_reply", side_effect=RuntimeError("no reply")):
             code, out = self.command("quiz", "record", "--file", self.judgments)
@@ -960,7 +964,10 @@ class AnErrorAfterTheSave(unittest.TestCase):
         state = self.assert_recorded()
         self.assertIs(out["saved"], True)
         self.assertEqual(out["saved_seq"], state["seq"])
-        self.assertEqual(list(out), ["ok", "code", "message", "where", "fix", "saved", "saved_seq"])
+        # C401: an unexpected error also names the line that raised it, lists the calls that led
+        # there and says where the whole traceback is kept; the keys are still in a fixed order.
+        self.assertEqual(list(out), ["ok", "code", "message", "where", "raised_in", "trace", "report", "fix",
+                                     "saved", "saved_seq"])
         self.assertIn("was saved", out["fix"])
         self.assertIn("status", out["fix"])
         self.assertIn("quiz review", out["fix"])
@@ -973,7 +980,9 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
         self.assertNotIn("saved", out)
         self.assertNotIn("saved_seq", out)
-        self.assertIn("Run doctor", out["fix"])
+        # C405: the command was given a file, so the advice is first to correct it and send the
+        # command once more, and only then to run doctor.
+        self.assertIn("run doctor", out["fix"])
         self.assertNotIn("last_quiz", store.load(self.home)["concepts"].get(FIRST, {}))
 
     def test_a_refusal_after_the_save_says_so_and_keeps_its_own_advice(self):
@@ -1023,6 +1032,175 @@ class AnErrorAfterTheSave(unittest.TestCase):
         self.assertIn("`fix`", line)
         (busy,) = [line for line in text.splitlines() if line.startswith("- **Two commands at once**")]
         self.assertIn("`saved: true`", busy)
+
+
+# --- an unexpected error keeps its traceback (C401), and says when a file may be the cause (C405) --
+
+def not_json(*args, **kwargs):
+    """Stands in for an engine function: fails inside Python's own library, as a save of a
+    value JSON cannot hold does."""
+    return json.dumps(float("nan"), allow_nan=False)
+
+
+class AnUnexpectedErrorKeepsItsTraceback(AnsweredQuiz):
+    """C401: the reply named only the innermost frame, often one of Python's own library, and
+    the traceback was kept nowhere. The reply now names the engine's own line and lists the
+    calls that led there, and the folder keeps the whole traceback in one small file."""
+
+    REPORT = "exports/etta-error-report.txt"
+
+    def report(self):
+        with open(os.path.join(self.home, *self.REPORT.split("/")), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_reply_names_the_engines_own_line_and_the_calls_that_led_there(self):
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=not_json):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertRegex(out["where"], r"^quizflow\.py:\d+ in \w+$")
+        self.assertRegex(out["raised_in"], r"^encoder\.py:\d+ in \w+$")
+        self.assertRegex(out["trace"][0], r"^etta\.py:\d+ in run$")
+        self.assertEqual(out["trace"][-1], out["raised_in"])
+        self.assertIn(out["where"], out["trace"])
+        self.assertLessEqual(len(out["trace"]), etta.TRACE_IN_REPLY)
+        self.assertEqual(list(out), ["ok", "code", "message", "where", "raised_in", "trace", "report", "fix"])
+
+    def test_an_error_raised_in_the_engine_itself_has_no_second_place(self):
+        path = os.path.join(self.home, "state.json")
+        with open(path, encoding="utf-8") as handle:
+            state = json.load(handle)
+        state["concepts"][FIRST] = {"attempts": "many"}       # no command writes this
+        state["checksum"] = store.checksum(state)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(state, handle)
+        code, out = self.command("status")
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertNotIn("raised_in", out)
+        self.assertEqual(out["trace"][-1], out["where"])
+        name = out["where"].split(":")[0]
+        self.assertTrue(os.path.isfile(os.path.join(_paths.SCRIPTS_DIR, name))
+                        or os.path.isfile(os.path.join(_paths.SCRIPTS_DIR, "ettalib", name)), out["where"])
+
+    def test_the_folder_keeps_the_whole_traceback_and_the_reply_says_where(self):
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=not_json):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual(out["report"], self.REPORT)
+        self.assertIn(self.REPORT, out["fix"])
+        text = self.report()
+        self.assertIn("Engine: %s" % etta.C.SKILL_VERSION, text)
+        self.assertIn("Command: quiz record", text)
+        self.assertIn("When: 2026-12-21T15:10:00Z", text)
+        self.assertIn("Error: ValueError", text)
+        for frame in out["trace"]:
+            self.assertIn("  " + frame, text)
+        self.assertNotIn(self.tmp, text, "no path of this device")
+        self.assertNotIn(self.home, text)
+
+    def test_the_file_is_never_carried_and_is_left_out_of_an_export(self):
+        self.assertIsNone(partkeys.part_key(self.REPORT))
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=not_json):
+            self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual([item["path"] for item in partkeys.carried_files(self.home)["not_carried"]
+                          if item["path"].startswith("exports")], ["exports/"])
+        self.assertEqual(self.run_ok("doctor", minute=11)["healthy"], True)
+        self.run_ok("quiz", "record", "--file", self.judgments, minute=12)
+        self.assert_recorded()
+
+    def test_the_file_never_holds_the_errors_own_words_which_can_quote_an_answer_key(self):
+        key = "the-key-is-" + "4" * 40
+        fault = ValueError("could not convert string to float: %r" % key)
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=fault):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertIn(key, out["message"], "the tutor, who wrote the key, is still told")
+        self.assertNotIn(key, self.report())
+        self.assertNotIn("could not convert", self.report())
+        self.assertIn("Error: ValueError", self.report())
+
+    def test_the_file_is_one_and_bounded_however_long_the_traceback(self):
+        def deep(*args, **kwargs):
+            return deep(*args, **kwargs)
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=deep):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertIn("RecursionError", out["message"])
+        self.assertLessEqual(len(out["trace"]), etta.TRACE_IN_REPLY)
+        first = self.report()
+        self.assertLessEqual(len(first.encode("utf-8")), etta.REPORT_MAX_BYTES)
+        self.assertIn("left out", first)
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=not_json):
+            self.command("quiz", "record", "--file", self.judgments, minute=11)
+        self.assertNotIn("RecursionError", self.report(), "a new error replaces the file")
+        self.assertEqual(os.listdir(os.path.join(self.home, "exports")), ["etta-error-report.txt"])
+
+    def test_an_error_that_came_up_while_another_was_handled_lists_both(self):
+        def twice(*args, **kwargs):
+            try:
+                {}["first"]
+            except KeyError:
+                raise RuntimeError("second")
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=twice):
+            self.command("quiz", "record", "--file", self.judgments)
+        text = self.report()
+        self.assertLess(text.index("Error: RuntimeError"), text.index("KeyError"))
+
+    def test_without_an_etta_folder_nothing_is_written_and_the_reply_still_lists_the_calls(self):
+        empty = os.path.join(self.tmp, "not-etta")
+        os.makedirs(empty)
+        with mock.patch.object(etta, "refuse_older_record", side_effect=RuntimeError("early")):
+            code, out = etta.run(["--home", empty, "--now", "2026-12-21T15:10:00Z", "status"])
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertNotIn("report", out)
+        self.assertTrue(out["trace"])
+        self.assertEqual(os.listdir(empty), [])
+
+    def test_a_folder_that_takes_no_file_still_gets_its_reply(self):
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=not_json), \
+                mock.patch.object(store, "write_text", side_effect=OSError("read-only")):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertNotIn("report", out)
+        self.assertNotIn(self.REPORT, out["fix"])
+
+    def test_a_reply_that_cannot_be_printed_is_a_bug_reported_as_one_object(self):
+        # The last step, printing the reply, was outside every guard: a reply holding NaN was
+        # printed as invalid JSON, and one holding a value JSON does not know as a Python traceback.
+        for unprintable in (float("nan"), float("inf"), {1, 2}, b"bytes"):
+            with mock.patch.object(etta, "finish", side_effect=lambda call, out: dict(out, odd=unprintable)):
+                code, out = self.command("status")
+            self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), repr(unprintable))
+            json.loads(etta.as_text(out))
+
+    def test_a_reply_that_cannot_be_printed_after_the_save_says_the_work_is_saved(self):
+        with mock.patch.object(quizflow, "_reply", return_value={"score": float("nan")}):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertIs(out["saved"], True)
+        self.assert_recorded()
+
+    def test_with_a_file_given_the_advice_is_to_correct_it_and_try_once_more(self):
+        # C405: the advice was to stop recording, although a file of the tutor's own is the
+        # likeliest cause and a corrected one is taken.
+        with mock.patch.object(quizflow, "_grade_and_save", side_effect=RuntimeError("too early")):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        for words in ("the file this command was given", "not changed", "still open", "once more",
+                      "run doctor", "do not invent"):
+            self.assertIn(words, out["fix"])
+        self.assertLess(out["fix"].index("once more"), out["fix"].index("run doctor"))
+
+    def test_with_no_file_given_the_advice_does_not_speak_of_one(self):
+        with mock.patch.object(etta, "status_payload", side_effect=RuntimeError("no status")):
+            code, out = self.command("status")
+        self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
+        self.assertNotIn("the file this command was given", out["fix"])
+        self.assertIn("Run doctor", out["fix"])
+
+    def test_after_the_save_the_advice_is_never_to_run_the_command_again(self):
+        with mock.patch.object(quizflow, "_reply", side_effect=RuntimeError("no reply")):
+            code, out = self.command("quiz", "record", "--file", self.judgments)
+        self.assertIs(out["saved"], True)
+        self.assertIn("Do not send the command again", out["fix"])
+        self.assertNotIn("once more", out["fix"])
 
 
 class AFileThatCannotBeReadRightNow(HomeCase):

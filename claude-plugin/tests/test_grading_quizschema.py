@@ -1019,6 +1019,12 @@ class LoweringMarksTests(unittest.TestCase):
                       self.refused(self.ORDINARY, "correct", {"set_aside": "too easy"}))
         self.assertIn('"not_transfer" must be true', self.refused(self.TRANSFER, "correct", {"not_transfer": "yes"}))
 
+    def test_a_set_aside_that_is_not_a_word_is_refused_too(self):
+        # C405: a list or an object here was looked up before its kind was checked, and the
+        # command stopped as an internal error.
+        for odd in (["repeat"], {"repeat": True}, 1, True):
+            self.assertIn('"set_aside" takes only "repeat"', self.refused(self.ORDINARY, "correct", {"set_aside": odd}))
+
     def test_a_judgment_carries_the_marks_only_when_they_are_set(self):
         question = dict(fib(), id="q1", is_transfer=True)
         objective = grading.grade_objective(question, "4")
