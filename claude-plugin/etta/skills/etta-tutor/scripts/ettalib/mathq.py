@@ -1,12 +1,14 @@
 """Checks a typed fill-in-the-blank answer against the accepted answers.
 
-Port of the desktop app's `grading/math_eq.rs`. Both sides are EVALUATED to a
-number and compared within a tolerance, so "1/2", "0.5" and "$0.50$" all agree.
-Anything the small parser cannot read falls back to a text comparison.
+Both sides are EVALUATED to a number and compared within a tolerance, so "1/2", "0.5"
+and "$0.50$" all agree. Anything the small parser cannot read falls back to a text
+comparison.
 
-`evaluate` reproduces the Rust behavior exactly, quirks included, and
-`equivalent` is the app's comparison built on it. Grading does not use either
-directly: `compare` is what grading uses, and it drops the app's quirks that
+The module began as a port of the desktop app's `grading/math_eq.rs`. That app was a
+prototype with no users, so nothing here is held to its behavior any more. `evaluate`
+is the parser as the app had it and `equivalent` is the app's comparison built on it;
+the engine does not use `equivalent` (it is kept for the tests that state their cases
+through it). `compare` is what grading uses, and it drops the app's quirks that
 credited a wrong answer or refused a right one:
 
 - the absolute allowance of MATH_TOLERANCE near zero (any small number matched
@@ -45,8 +47,8 @@ What it must never do: raise on any text (an unreadable answer is None or
 needs the letter case, or the rule for a key of 0, ignored: those go to the tutor.
 
 What a reviewer should hold it to:
-- `evaluate` and `equivalent` stay the app's behavior, quirks included; every
-  correction of a quirk lives in `numeric_value`, `_text_form`, `_close` or `compare`.
+- Every correction of one of the app's quirks lives in `numeric_value`, `_text_form`,
+  `_close` or `compare`; grading reads a number only through `numeric_value`.
 - `compare` returns "correct", "incorrect" or "uncertain" and nothing else, and
   "incorrect" only when both sides were read as numbers.
 - How deep an expression may nest before it is unreadable depends on how much of the
@@ -104,9 +106,7 @@ def evaluate(text, finite_steps=False):
     quotient or power of nonzero numbers was too small to hold and came out as 0. Floating
     point carries on from such a step (1/(1/0) is 0, sqrt(-1)^0 is 1, and 10^(-400) is 0),
     but that is not a value the learner's arithmetic reaches."""
-    cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
-    cleaned = _strip_repeated_prefix(cleaned, "x =")
-    cleaned = "".join(ch for ch in cleaned if ch not in "$," and not ch.isspace())
+    cleaned = "".join(ch for ch in _bare(text) if ch not in "$," and not ch.isspace())
     if not cleaned:
         return None
     tokens = _tokenize(cleaned)
@@ -122,6 +122,13 @@ def evaluate(text, finite_steps=False):
     if finite_steps and parser.left_the_reals:
         return None
     return value if math.isfinite(value) else None
+
+
+def _bare(text):
+    """`text` trimmed, without the "x =" a learner may write before the answer ("x = 4" is
+    "4"). Everything that reads an answer as a number starts from this."""
+    cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
+    return _strip_repeated_prefix(cleaned, "x =")
 
 
 def _strip_repeated_prefix(text, prefix):
@@ -368,7 +375,10 @@ def _exact_whole(value):
 
 
 def equivalent(a, b):
-    """The Rust `equivalent`: same number, or (if either side is not numeric) same text."""
+    """The app's comparison: same number, or (if either side is not numeric) same text.
+
+    Nothing in the engine calls this; `compare` is what grades. It is kept for the tests
+    that state their cases through it."""
     x, y = evaluate(a), evaluate(b)
     if x is not None and y is not None:
         return _close(x, y)
@@ -410,9 +420,7 @@ def _mixed_number(text):
 
     The fraction must be a proper one (3/8, not 9/8 or 1/0), which is what tells a
     mixed number from two numbers that merely sit side by side."""
-    cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
-    cleaned = _strip_repeated_prefix(cleaned, "x =")
-    found = _MIXED_NUMBER.match(cleaned.replace("$", "").strip())
+    found = _MIXED_NUMBER.match(_bare(text).replace("$", "").strip())
     if not found:
         return None
     whole, numerator, denominator = (int(digits) for digits in found.groups()[1:])
@@ -479,9 +487,7 @@ def _whole_number(text):
 
     Only for text `numeric_value` has read as a number: a comma in it is then a thousands
     separator. The text is cleaned the way `evaluate` cleans it."""
-    cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
-    cleaned = _strip_repeated_prefix(cleaned, "x =")
-    cleaned = "".join(ch for ch in cleaned if ch not in "$," and not ch.isspace())
+    cleaned = "".join(ch for ch in _bare(text) if ch not in "$," and not ch.isspace())
     return int(cleaned) if _WHOLE_NUMBER.match(cleaned) else None
 
 

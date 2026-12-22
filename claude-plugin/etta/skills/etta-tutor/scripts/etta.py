@@ -1483,7 +1483,7 @@ def cmd_selfcheck(call):
     from ettalib import mastery, mathq, plotexpr, sm2
     checks = [
         ("curriculum data is valid", lambda: call.cur.validate() == []),
-        ("answers: 1/2 equals 0.5", lambda: mathq.equivalent("1/2", "0.5")),
+        ("answers: 1/2 equals 0.5", lambda: mathq.compare("1/2", ["0.5"]) == "correct"),
         ("answers: an unreadable answer is uncertain", lambda: mathq.compare("2x+1", ["3"]) == "uncertain"),
         ("mastery: ten right answers, two of them transfer, is 1.0",
          lambda: mastery.composite([1] * 8 + [3, 3]) == 1.0),
