@@ -176,17 +176,22 @@ def find_home(path):
 # --- reading the files the tutor writes --------------------------------------------------
 
 def read_text(path):
-    """The text of a file the tutor wrote ('-' reads standard input)."""
+    """The text of a file the tutor wrote ('-' reads standard input). One over
+    C.TUTOR_FILE_MAX_BYTES is refused, and no more than that is read of it."""
     try:
         if path == "-":
-            data = sys.stdin.buffer.read()
+            data = sys.stdin.buffer.read(C.TUTOR_FILE_MAX_BYTES + 1)
         else:
             with open(path, "rb") as handle:
-                data = handle.read()
-        return data.decode("utf-8-sig")
+                data = handle.read(C.TUTOR_FILE_MAX_BYTES + 1)
+        if len(data) <= C.TUTOR_FILE_MAX_BYTES:
+            return data.decode("utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise EttaError("E_BAD_FILE", "Cannot read %s: %s." % (path, exc),
                         "Write the file (UTF-8) with a file-writing tool and pass its path.")
+    raise EttaError("E_BAD_FILE", "%s is larger than %d KB, more than any file a command takes."
+                    % (path, C.TUTOR_FILE_MAX_BYTES // 1000),
+                    "Write a shorter file and pass its path. Nothing was changed.")
 
 
 class _RepeatedKey(Exception):

@@ -417,6 +417,22 @@ class ListLimits(RecordCase):
         self.assertEqual(self.saved_state(), before)
         self.assertNotIn(SMALL_PID, self.state.get("projects") or {})
 
+    def test_a_score_no_float_can_hold_is_refused_like_any_other_out_of_range(self):
+        """C127: a whole number of a thousand digits ended the command with an internal
+        error; it is refused as outside 0 to 100, named by its length."""
+        before = self.saved_state()
+        for score, words in ((10 ** 1000, "score of 1001 digits is outside 0 to 100"),
+                             (-(10 ** 400), "score of 401 digits is outside 0 to 100"),
+                             (101, "score 101 is outside 0 to 100"),
+                             (float("inf"), "score must be a number from 0 to 100")):
+            with self.subTest(score=str(score)[:12]):
+                with self.assertRaises(EttaError) as caught:
+                    self.record(score=score)
+                self.assertEqual(caught.exception.code, "E_BAD_RESULT")
+                self.assertIn(words, caught.exception.message)
+                self.assertLess(len(caught.exception.message), 300)
+        self.assertEqual(self.saved_state(), before)
+
     def test_every_list_at_its_limit_is_kept_whole(self):
         lists = {key: self.over(key)[:-1] for key in ("corrections", "strengths", "improvements", "files")}
         out = self.record(**lists)

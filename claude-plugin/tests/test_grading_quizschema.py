@@ -569,6 +569,24 @@ class WarningTests(Base):
             "or add equivalent forms",
         ])
 
+    def test_a_blank_with_a_digit_that_is_not_read_as_a_number_is_named(self):
+        """C056: "2pi" and "1e5" look like numbers and are compared as text."""
+        found = self.warnings([fib(blanks=["2pi"]), free("b"), fib(prompt="P", blanks=["1e5"]),
+                               fib(prompt="Q", blanks=["undefined"])])
+        self.assertEqual(found, [
+            'q1: blank "2pi": the checker will compare this as text; consider free_response '
+            "or add equivalent forms",
+            'q3: blank "1e5": the checker will compare this as text; consider free_response '
+            "or add equivalent forms",
+        ])
+
+    def test_a_tolerance_on_an_answer_of_zero_is_named(self):
+        """C054: a relative tolerance allows nothing around 0."""
+        found = self.warnings([fib(blanks=["0"], tolerance=0.01), free("b"),
+                               fib(prompt="P", blanks=["0.5", "1/2"], tolerance=0.01)])
+        self.assertEqual(found, ['q1: "tolerance" is relative, so it allows nothing around an accepted answer '
+                                 "of 0: an answer that is not exactly 0 goes to you to judge"])
+
     def test_readable_blanks_do_not_warn(self):
         # C333: each blank in a question of its own. They used to share one list, which now
         # draws a warning of its own: one list holds the ways of writing ONE answer.
@@ -836,6 +854,8 @@ class ToleranceSchemaTests(Base):
         self.assertEqual(self.one(fib(blanks=["9.81"], tolerance=0.01, common_wrong=None),
                                   phase_of=physics)[1], [])
         self.assertEqual(self.one(fib(blanks=["north"], common_wrong=None), phase_of=physics)[1], [])
+        # C054: a key of exactly 0 is left out; a relative tolerance would do nothing for it.
+        self.assertEqual(self.one(fib(blanks=["0"], common_wrong=None), phase_of=physics)[1], [])
         # Phase 4 too; on a sheet each question's own concept decides.
         seen = []
         raw = [dict(fib(blanks=["1.5"], common_wrong=None), concept_id="astro_001"),

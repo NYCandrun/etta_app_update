@@ -31,6 +31,9 @@ from ettalib import constants as C  # noqa: E402
 
 NASTY_NAME = 'Ada <script>alert(1)</script> "quoted" & \'co\''
 NASTY_PATTERN = "<script>alert('x')</script> drops the sign"
+# The keys under which the record holds text someone typed (C171).
+FREE_TEXT_KEYS = ("name", "goal", "interests", "text", "q", "a", "correct", "pattern", "note", "headline",
+                  "summary", "feedback", "title", "label", "notes", "preferences")
 
 # Elements that never have a closing tag (HTML) or are written self-closed (SVG).
 VOID = {"meta", "br", "hr", "img", "input", "link", "path", "line", "rect", "circle"}
@@ -243,6 +246,45 @@ class HtmlTest(SmallCase):
         self.assertNotIn("<b>", text)
         self.assertNotIn("<i>", text)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", text)
+
+    def test_no_text_of_the_record_or_the_curriculum_reaches_a_page_as_markup(self):
+        """C171: escaping is done by hand at each place a text is written, so a forgotten
+        one is found here: every text the record holds and every title of the curriculum
+        carries a tag, and neither page may hold it as one."""
+        marker = '<zz9 onload="x">'
+
+        def marked(value, key=None):
+            if isinstance(value, dict):
+                return {k: marked(v, k) for k, v in value.items()}
+            if isinstance(value, list):
+                return [marked(v, key) for v in value]
+            if isinstance(value, str) and key in FREE_TEXT_KEYS:
+                return value + marker
+            return value
+
+        self.mixed_learner()
+        self.state["learner"].update(name="Ada", goal="physics", interests=["sailing"])
+        self.state["notes"] = [{"date": day(-1), "text": "likes worked examples"}]
+        for key in ("learner", "notes", "preferences", "concepts", "projects", "badges", "milestones"):
+            if key in self.state:
+                self.state[key] = marked(self.state[key], key)
+        real_meta = self.cur.meta
+
+        def meta(cid):
+            entry = dict(real_meta(cid))
+            for key in ("title", "module"):
+                if isinstance(entry.get(key), str):
+                    entry[key] += marker
+            return entry
+
+        with mock.patch.object(self.cur, "meta", side_effect=meta):
+            _, page, text = self.generate()
+        check = parse(page)
+        self.assertEqual(check.errors, [])
+        self.assertNotIn("zz9", check.tags)
+        self.assertNotIn("<zz9", page)
+        self.assertNotIn("<zz9", text)
+        self.assertGreater(page.count("&lt;zz9"), 5, "the marked texts are on the page, escaped")
 
     def test_status_is_always_a_mark_and_a_word(self):
         self.mixed_learner()
