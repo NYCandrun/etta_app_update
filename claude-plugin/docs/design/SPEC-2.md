@@ -87,7 +87,12 @@ beyond what this section states. Read counts from `index.json`.**
 - `index.json` domains gain `"prerequisites": [domain, ...]` (the subjects each subject builds on, from the
   source file) and `"capstone": "<id>"` (null when the subject has none).
 - ~~copies `TOOLS/additions/etta_v1_map.json` to `SKILL/data/import/etta_v1_map.json` when it exists.~~
-- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (4).
+- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (~~4~~ 5).
+  (after the 1.14 audit) The number goes up by one in every release whose course differs from the one
+  last published, and only then: the course was revised twice under the number 4, so no record got its
+  `curriculum_upgrade` line. `TESTS/fixtures/curriculum_release.json` keeps one hash of the built course
+  (the subject files and `placement.json`; `course_hash` in the build tool) for each version, and a test
+  fails when the course changes under a version already listed.
 - all part 1 validations apply (id patterns, duplicates, exactly-non-empty objectives and error patterns,
   tier 1..5, dangling prerequisite, cycle, project requiring an unknown concept), plus: at most one
   capstone per subject and nothing depends on a capstone; module ids unique and ordered.

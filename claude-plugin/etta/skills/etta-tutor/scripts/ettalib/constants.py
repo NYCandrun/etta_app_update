@@ -13,7 +13,11 @@ values; a test checks the two agree).
 SKILL_VERSION = "1.14.0"
 SCHEMA_VERSION = 1
 CURRICULUM_ID = "etta-unified"
-CURRICULUM_VERSION = 4
+# Goes up by one in every release whose course differs from the one last published (a
+# concept reworded, a prerequisite added, a concept or project added), and only then. A
+# record remembers the number it was last saved with; `open` on another number writes one
+# "curriculum_upgrade" line into its history. The data's index.json says the same number.
+CURRICULUM_VERSION = 5
 
 # --- mastery -------------------------------------------------------------------
 WINDOW = 20                 # answers kept per concept

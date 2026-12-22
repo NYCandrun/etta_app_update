@@ -871,8 +871,9 @@ class FromThePreviousContent(Scenario):
                                                                "passed": [], "rung": 0, "seeded": 0,
                                                                "skipped": True}}
         state["concepts"] = concepts
-        # The 461-concept content and this one share the stamp "etta-unified" 4 (the content was
-        # never released), so the record is stamped one release earlier to make the change visible.
+        # The 461-concept content was stamped with the same curriculum version as the content
+        # that followed it (it was never released; C314 has the rule that now prevents this), so
+        # the record is stamped one release earlier to make the change visible.
         state["curriculum"] = {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION - 1}
         state["seq"] = 0
         state["updated_at"] = "2026-12-30T17:30:00Z"

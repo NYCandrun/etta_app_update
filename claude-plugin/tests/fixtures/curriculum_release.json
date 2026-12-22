@@ -1,0 +1,7 @@
+{
+  "about": "The course hash (course_hash in tools/build_curriculum.py; the build prints it) of each curriculum version. A test compares the line of constants.CURRICULUM_VERSION with the built data. When the course changes after a release was published with that version, raise CURRICULUM_VERSION, rebuild, and add a line; the line of a published version is never edited or removed. Version 4 is the course as 1.14.0 published it.",
+  "versions": {
+    "4": "1e0f68a82a0e87b8d08aa13257a5e1a70ffa580c992092e32b979c9beeaa5713",
+    "5": "4ed0ba10bcf8464a541cf2c579a95dee3bdbd3c78298555f1a521a5902e930d0"
+  }
+}

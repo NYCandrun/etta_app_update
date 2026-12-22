@@ -28,6 +28,7 @@ compares the shipped data with a fresh build, so the data is never edited by han
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -507,6 +508,27 @@ def _write(path, data):
     return len(data)
 
 
+def course_hash(out_dir=DEFAULT_OUT):
+    """One sha256 that changes exactly when the built course does.
+
+    It is the sha256 of the lines "<sha256 of the file>  <name>" (each ended by a newline)
+    for curriculum/<subject>.json in DOMAIN_ORDER and then placement.json: what `sha256sum`
+    prints for those thirteen files, hashed again. index.json is left out, because it is
+    worked out from the subject files and carries the curriculum version itself.
+    tests/fixtures/curriculum_release.json records the hash of each curriculum version, and
+    a test fails when the course changes under a version number that is already recorded.
+    """
+    out_dir = os.path.abspath(out_dir)
+    paths = [("curriculum/%s.json" % name, os.path.join(out_dir, name + ".json"))
+             for name in constants.DOMAIN_ORDER]
+    paths.append((PLACEMENT_FILE, os.path.join(os.path.dirname(out_dir), PLACEMENT_FILE)))
+    lines = []
+    for name, path in paths:
+        with open(path, "rb") as handle:
+            lines.append("%s  %s\n" % (hashlib.sha256(handle.read()).hexdigest(), name))
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
 def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
     """Convert, validate, then write. Returns {path written: size in bytes}.
 
@@ -567,6 +589,7 @@ def main(argv=None):
     print("%d concepts (%d bridges, %d capstones), %d projects, %d domains; %d bytes in total"
           % (len(kinds), kinds.count("bridge"), kinds.count("capstone"),
              len(cur.projects()), len(cur.domains()), sum(written.values())))
+    print("curriculum version %d, course sha256 %s" % (cur.version, course_hash(args.out)))
     for note in notes:
         print("note: " + note)
     return 0

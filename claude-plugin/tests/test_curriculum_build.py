@@ -645,6 +645,54 @@ class ShippedData(TempDirCase):
         self.assertEqual(sorted(set(self.cur.ids()) - set(legacy["concepts"])), [], advice)
         self.assertEqual(sorted(set(projects) - set(legacy["projects"])), [], advice)
 
+    def test_the_curriculum_version_goes_up_when_the_course_changes(self):
+        # C314: the course was revised twice after it was first published (33 concepts
+        # reworded, four with a new prerequisite) and the version stayed at 4, so no record
+        # ever got its "the course changed" line. The hash of each version's course is kept
+        # in a fixture, and a change under a version that is already listed fails here.
+        with open(_paths.CURRICULUM_RELEASE, encoding="utf-8") as handle:
+            versions = json.load(handle)["versions"]
+        current = constants.CURRICULUM_VERSION
+        now = TOOL.course_hash(SHIPPED_CURRICULUM)
+        self.assertEqual(max(int(version) for version in versions), current,
+                         "tests/fixtures/curriculum_release.json must list the course hash of "
+                         "curriculum version %d, the one in constants.py, as its newest line "
+                         "(the hash of the built data is %s)" % (current, now))
+        self.assertEqual(
+            versions[str(current)], now,
+            "the course changed: the built data has course hash %s, and curriculum version %d "
+            "is recorded with another. If a release has been published with curriculum version "
+            "%d, raise CURRICULUM_VERSION in constants.py, rebuild the data and add a line for "
+            "the new version to tests/fixtures/curriculum_release.json (never edit the line of "
+            "a published version). If version %d has not been published yet, put the new hash "
+            "on its line." % (now, current, current, current))
+        self.assertEqual(len(set(versions.values())), len(versions),
+                         "two curriculum versions are recorded with the same course; the "
+                         "version is raised only when the course changes")
+
+    def test_the_course_hash_is_of_the_subject_files_and_the_placement_table(self):
+        # index.json carries the version number and is worked out from the subject files, so
+        # the hash must not move with it; it must move with any subject file and the table.
+        out = os.path.join(self.tmp, "data", "curriculum")
+        shutil.copytree(SHIPPED_CURRICULUM, out)
+        shutil.copy(os.path.join(_paths.DATA_DIR, "placement.json"), os.path.join(self.tmp, "data"))
+        shipped = TOOL.course_hash(SHIPPED_CURRICULUM)
+        self.assertRegex(shipped, "^[0-9a-f]{64}$")
+        self.assertEqual(TOOL.course_hash(out), shipped)
+        with open(os.path.join(out, "index.json"), "ab") as handle:
+            handle.write(b" ")
+        self.assertEqual(TOOL.course_hash(out), shipped)
+        for changed in (os.path.join(out, "astrophysics.json"),
+                        os.path.join(self.tmp, "data", "placement.json")):
+            with open(changed, "rb") as handle:
+                kept = handle.read()
+            with open(changed, "ab") as handle:
+                handle.write(b" ")
+            self.assertNotEqual(TOOL.course_hash(out), shipped, changed)
+            with open(changed, "wb") as handle:
+                handle.write(kept)
+        self.assertEqual(TOOL.course_hash(out), shipped)
+
     def test_every_subject_lists_the_subjects_its_concepts_build_on(self):
         self.assertEqual(TOOL.subject_problems(self.index), [])
         for name in constants.DOMAIN_ORDER:
