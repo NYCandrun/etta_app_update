@@ -50,7 +50,9 @@ What each event becomes (the table of section 7.1):
                                 one, or one recorded before the sitting), with the changes the
                                 event committed, for the questions the record there does not
                                 already hold changed. A question it holds changed in another
-                                way is left as it is and named
+                                way is left as it is and named. So is a mistake a relabel
+                                names that the record there has since marked right: the
+                                other mistakes of that relabel are still relabeled
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
   note, preference              note (a preference with --preference)
   setting                       set with the same value. A setting both devices changed is
@@ -65,8 +67,12 @@ What each event becomes (the table of section 7.1):
                                 record still holds open and unanswered, when the other device
                                 has done nothing with it since the common point (otherwise the
                                 quiz the sitting took in its place could not be started)
-  request, requests_cleared,    not replayed, and nothing is said: what the learner asked to do
-  request_met                   next is a short list they can ask for again
+  request                       not replayed; named, so the learner can ask again: what they
+                                asked to do next is a short list. Not named when the sitting
+                                itself met or cleared the request later, or when the newer
+                                record holds the same request
+  requests_cleared,             not replayed, and nothing is said
+  request_met
   charts and other files        copied where the newer record lacks them, with their own
                                 modification times
 
@@ -112,9 +118,9 @@ the record's "results", "amended", "relabeled" or "log", nor of an event's "amen
 
 From a history event (set aside in events.jsonl, or in this folder's history):
   "seq"                a whole number; a line without one is not an event (_lines).
-  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES and NAMED_TYPES,
-                       and with lesson_start, lesson_done, note, preference, setting and
-                       project_record. An event of any other type is named to the learner as
+  "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES, NAMED_TYPES and
+                       REQUEST_TYPE, and with lesson_start, lesson_done, note, preference,
+                       setting and project_record. An event of any other type is named to the learner as
                        one this version does not know.
   "at"                 ISO time text: the time of the action, unless the payload holds
                        "replayed_from", which then is (_original_text). The event's own "at"
@@ -144,6 +150,9 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        on lesson_start and lesson_done.
     "text"             on note and preference.
     "key", "value"     on setting.
+    "id", "kind"       on request and request_met: the concept asked for, and "lesson" or
+                       "testout" (_requests_to_name). This folder's state is read for its
+                       "requests", a list of entries with the same two fields.
     "saved"            on quiz_save: the ids of the questions that command saved an answer
                        to, for a quiz in progress begun before the common point (_saved_ids).
     "project", "evaluation", "score"
@@ -183,6 +192,10 @@ Taken for granted about the writer. These hold only as long as quizflow keeps to
     docstring.
   - quiz amend takes a correction or a relabel in the form the tutor sent it, and refuses
     a question already corrected, or a mistake already relabeled (E_ALREADY_AMENDED).
+  - quiz amend refuses a whole relabel when one question it names has no mistake to
+    relabel. quizflow.relabel_blocked is the rule for that, asked here for each question
+    before the relabel is sent (_no_mistake), so that one such question does not take the
+    others' labels with it.
   - quiz amend saves its event before it writes the quiz's record file. Sent again the
     change whose file could not be written, it writes the file and saves nothing; sent any
     other change to that quiz meanwhile, it refuses with E_BAD_AMEND (quizlog.owed says
@@ -245,7 +258,9 @@ The best order to read it in.
      the quizzes.
   5. _judgments and _change_quiz, with quizlog.py beside them: how a recorded grading, a
      correction and a relabel are repeated.
-  6. _copy_files, then result and _say: the files, and what is said.
+  6. _copy_files, then result and _say: the files, and what is said. The item for each
+     thing carried is built in one place (_quiz_item, _open_item, _lesson_item, _note_item,
+     _setting_item, _project_item), whether its step ran to the end or was found landed.
 """
 
 import json
@@ -305,9 +320,13 @@ CHANGE_WORDS = {
 CHANGE_WAITS = "an earlier change to that quiz was not fully saved on this record, and has to be finished first"
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
-                "request", "requests_cleared", "request_met")
+                "requests_cleared", "request_met")
 # Not replayed, and named (section 7.1).
 NAMED_TYPES = ("placement", "placement_skip", "import", "rebuild")
+# What the learner asked to do next: not replayed, and named unless the sitting met or cleared it
+# later or the newer record holds it too (_requests_to_name).
+REQUEST_TYPE = "request"
+REQUEST_WORDS = {"lesson": "for the lesson on %s", "testout": "to test out of %s"}
 
 # Which event a step writes, to tell on a later call whether an interrupted step landed. A
 # quiz_discard step has no entry: run again, it finds the quiz gone and does nothing.
@@ -512,9 +531,10 @@ class _Replay(object):
         pending = self._aside_pending()
         pending_id = pending.get("quiz_id") if pending else None
 
+        asked = self._requests_to_name(events)
         steps = []
         for event in events:
-            steps.append(self._step_for(event, known, quizzes, recorded, pending_id, last_submit))
+            steps.append(self._step_for(event, known, quizzes, recorded, pending_id, last_submit, asked))
         steps.extend(self._pending_steps(pending, quizzes, steps, events, known))
         self._mark_describing(steps)
         steps.append({"action": "files", "status": "todo", "outcome": None, "at": None, "seq": None,
@@ -527,7 +547,37 @@ class _Replay(object):
                 "events": len(events), "started_at": clock.iso(self.now), "finished_at": None,
                 "done": False, "quizzes": quizzes, "steps": steps, "dirty": [], "removed": []}
 
-    def _step_for(self, event, known, quizzes, recorded, pending_id, last_submit):
+    def _requests_to_name(self, events):
+        """The sequence numbers of the sitting's requests (what the learner asked to do next)
+        that are named as not carried: those still on the sitting's list at its end, which
+        this record's own list does not hold. A request leaves the sitting's list when its
+        lesson starts, when its test-out is recorded (request_met), and when the list is
+        cleared. A request is never replayed: adding one is a rule of the `next` command."""
+        standing = {}
+        for event in events:
+            kind, payload = event.get("type"), _payload(event)
+            if kind == REQUEST_TYPE:
+                standing[(payload.get("id"), payload.get("kind"))] = event["seq"]
+            elif kind == "requests_cleared":
+                standing.clear()
+            elif kind == "request_met":
+                standing.pop((payload.get("id"), payload.get("kind")), None)
+            elif kind == "lesson_start":
+                standing.pop((payload.get("concept"), "lesson"), None)
+        if not standing:
+            return set()
+        here = store.load(self.home).get("requests")
+        held = set((item.get("id"), item.get("kind")) for item in here or [] if isinstance(item, dict))
+        return set(seq for key, seq in standing.items() if key not in held)
+
+    def _request_item(self, step, payload):
+        """The item naming a request that is not carried over."""
+        cid, kind = payload.get("id"), payload.get("kind")
+        text = ("You had asked %s next. That request was not carried over: ask again if you still want it."
+                % (REQUEST_WORDS.get(kind, REQUEST_WORDS["lesson"]) % self._title(cid)))
+        return self._item("request", step, text, concept=cid, request=kind)
+
+    def _step_for(self, event, known, quizzes, recorded, pending_id, last_submit, asked=()):
         """The step for one set-aside event.
 
         A step is settled here, with nothing left to run, when the newer record already holds the
@@ -538,7 +588,8 @@ class _Replay(object):
 
         `known` indexes the newer record's events. `quizzes` is the plan's {set-aside quiz id:
         {"now", "state", ...}} (see _quiz_info), filled in as the events go by. `recorded`,
-        `pending_id` and `last_submit` say how each quiz of the sitting ended (see _quiz_step)."""
+        `pending_id` and `last_submit` say how each quiz of the sitting ended (see _quiz_step).
+        `asked` holds the sequence numbers of the requests to name (_requests_to_name)."""
         kind = event.get("type")
         payload = _payload(event)
         step = {"seq": event["seq"], "type": kind, "at": _original_text(event), "status": "todo",
@@ -592,6 +643,10 @@ class _Replay(object):
             step.update(action="project_record", project=payload.get("project"),
                         evaluation=payload.get("evaluation"), score=payload.get("score"))
             return step
+        if kind == REQUEST_TYPE:
+            if event["seq"] in asked:
+                return _settled(step, NOT_CARRIED, self._request_item(step, payload))
+            return _settled(step, SKIPPED)
         if kind in SILENT_TYPES:
             return _settled(step, SKIPPED)
         return _settled(step, NOT_CARRIED, self._named(step, kind))
@@ -928,9 +983,11 @@ class _Replay(object):
         except EttaError:
             record = {}
         changes = quizlog.changes_of(step.get("change"), record)
-        held = quizlog.held_changes(self._record_here(target), changes)
+        here = self._record_here(target)
+        held = quizlog.held_changes(here, changes)
         differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
-        self._finish(step, CARRIED, self._change_item(step, record, target, differ))
+        gone = self._no_mistake(step, here, [qid for qid in changes if qid not in held])
+        self._finish(step, CARRIED, self._change_item(step, record, target, differ, gone))
         return True
 
     def _files_wait(self, event):
@@ -1167,6 +1224,10 @@ class _Replay(object):
         command, the new questions with it (a question is corrected once, a mistake relabeled
         once). A question it holds changed in another way is left as it is, and named.
 
+        A relabel also leaves out a question that has no mistake to relabel in this record
+        (the other device has since marked it right): quiz amend would refuse the whole
+        command for it, the other mistakes' labels included. It is named as well (C010).
+
         Named once. When nothing is left to send and a question is held in another way, the
         whole change is named as not carried, unless an earlier replay of this sitting
         already carried the rest of it (_carried_before): then the question was named with
@@ -1194,9 +1255,16 @@ class _Replay(object):
         held = quizlog.held_changes(here, changes)
         differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
         left = {qid: change for qid, change in changes.items() if qid not in held}
-        if differ and not left and not self._carried_before(step, target, changes):
-            raise _NotCarried("your other device had already %s %s of it in another way, and %s"
-                              % (words["done"], _join(differ), words["once"]), "E_ALREADY_AMENDED")
+        gone = self._no_mistake(step, here, left)
+        left = {qid: change for qid, change in left.items() if qid not in gone}
+        if (differ or gone) and not left and not self._carried_before(step, target, changes):
+            reasons = []
+            if differ:
+                reasons.append("your other device had already %s %s of it in another way, and %s"
+                               % (words["done"], _join(differ), words["once"]))
+            if gone:
+                reasons.append(_gone_words(gone))
+            raise _NotCarried("; ".join(reasons), "E_ALREADY_AMENDED" if differ else "E_BAD_AMEND")
         if not left:
             return ALREADY, None                    # every question it names is changed here already
         try:
@@ -1206,13 +1274,28 @@ class _Replay(object):
                 raise _NotCarried(CHANGE_WAITS, exc.code, detail=exc.message)
             raise
         self._note_files(out)
-        return CARRIED, self._change_item(step, record, target, differ)
+        return CARRIED, self._change_item(step, record, target, differ, gone)
 
-    def _change_item(self, step, record, target, differ):
+    def _no_mistake(self, step, here, qids):
+        """{question id: why} for the questions of `qids` that a relabel step cannot relabel
+        in this record's copy of the quiz (`here`), by the engine's own rule
+        (quizflow.relabel_blocked). Empty for a correction, and when the record cannot be
+        read (quiz amend then says what is wrong)."""
+        if step["action"] != "quiz_relabel" or not here:
+            return {}
+        found = {}
+        for qid in qids:
+            why = quizflow.relabel_blocked(here, qid)
+            if why is not None:
+                found[qid] = why
+        return found
+
+    def _change_item(self, step, record, target, differ, gone=None):
         """The item for a correction or a relabel that was added to the quiz `target`.
         `record` is the quiz's record as set aside, for the words that name the quiz, and
         `differ` the questions the other device had already changed in another way: they
-        were left as they are, and the item says so."""
+        were left as they are, and the item says so. `gone` is _no_mistake's: the mistakes a
+        relabel left out because this record no longer holds them as mistakes."""
         words = CHANGE_WORDS[step["action"]]
         what = words["what"] % self._words_of(step["quiz"], record)
         text = "%s from %s was added." % (what[:1].upper() + what[1:], self._date_of(step))
@@ -1223,6 +1306,10 @@ class _Replay(object):
                      % (words["done"], _join(differ), words["kept"]))
             part += (" (except %s, which your other device had already %s in another way; %s)"
                      % (_join(differ), words["done"], words["kept"]))
+        if gone:
+            said = _gone_words(gone)
+            text += " %s." % (said[:1].upper() + said[1:])
+            part += " (except %s)" % _gone_words(gone, which=True)
         return self._item("quiz", step, text, part=part, quiz_id=step["quiz"], now=target)
 
     def _carried_before(self, step, target, changes):
@@ -1291,9 +1378,7 @@ class _Replay(object):
         cid = self._concept(step)
         out = lessons.start(self.home, state, self.cur, cid, stamp)
         self._note_files(out)
-        title = self._title(cid)
-        return CARRIED, self._item("lesson", step, "The lesson you started on %s on %s was added." % (title, self._date_of(step)),
-                                   part="the lesson you started on %s" % title, concept=cid)
+        return CARRIED, self._lesson_item(step, cid, started=True)
 
     def _do_lesson_done(self, step, state, stamp):
         """Finish the lesson again on this record, with its rungs and worked strategy, and with
@@ -1304,9 +1389,7 @@ class _Replay(object):
         worked = step.get("worked") if isinstance(step.get("worked"), str) else None
         out = lessons.done(self.home, state, self.cur, cid, stamp, rungs=rungs, worked=worked, notes_text=notes)
         self._note_files(out)
-        title = self._title(cid)
-        return CARRIED, self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
-                                   part="the lesson on %s" % title, concept=cid)
+        return CARRIED, self._lesson_item(step, cid, started=False)
 
     def _lesson_notes(self, cid):
         """The lesson notes set aside for a concept, without the header the engine writes (it is
@@ -1334,12 +1417,7 @@ class _Replay(object):
         preference = bool(step.get("preference"))
         out = lessons.add_note(self.home, state, step.get("text") or "", stamp, preference=preference)
         self._note_files(out)
-        if preference:
-            text = out["preference"]["text"]
-            return CARRIED, self._item("note", step, 'What you asked for ("%s") was kept.' % text,
-                                       part='what you asked for ("%s")' % text)
-        text = out["note"]["text"]
-        return CARRIED, self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
+        return CARRIED, self._note_item(step, out["preference" if preference else "note"]["text"])
 
     def _do_setting(self, step, state, stamp):
         """Apply the setting, unless the other device changed the same setting later (by original
@@ -1356,29 +1434,19 @@ class _Replay(object):
                 % (label, _value_words(key, other.get("value")), shown), key=key)
         saved = _apply_setting(self.home, state, key, value, stamp)
         self._note_files(saved)
-        text = "Your %s was set to %s." % (label, shown)
-        part = "your %s set to %s" % (label, shown)
-        if other:
-            text = ("Your %s was changed on both devices; this device's later change, to %s, is kept (your "
-                    "other device had set %s)." % (label, shown, _value_words(key, other.get("value"))))
-            part += " (it was changed on both devices; this later change is kept)"
-        return CARRIED, self._item("setting", step, text, part=part, key=key)
+        return CARRIED, self._setting_item(step)
 
     def _do_project_record(self, step, state, stamp):
         """Record the project review again from the evaluation kept beside its feedback. A review
         saved without one cannot be recorded again, and is named."""
         pid, name = step.get("project"), step.get("evaluation")
         result = projects.read_evaluation(self.files_dir, pid, name) if name else None
-        title = self._project_title(pid)
         if result is None:
             raise _NotCarried("it was saved before Etta kept project reviews in a form that can be added "
                               "again; its feedback file is kept, and the work can be reviewed again")
         out = projects.record(self.home, state, self.cur, pid, result, stamp)
         self._note_files(out)
-        return CARRIED, self._item("project", step, "The review of your project %s from %s was added (%d out of 100)."
-                                   % (title, self._date_of(step), out["score"]),
-                                   part="the review of your project %s (%d out of 100)" % (title, out["score"]),
-                                   project=pid)
+        return CARRIED, self._project_item(step, out["score"])
 
     # --- files ----------------------------------------------------------------------------------------
 
@@ -1506,7 +1574,8 @@ class _Replay(object):
         return self._item("other", step, "Work from %s could not be added: %s." % (when, reason), code=code)
 
     def _open_item(self, step, now_id):
-        """The item for the quiz in progress opened again (only from the step that describes it)."""
+        """The item for the quiz in progress opened again (only from the step that describes it).
+        `now_id` is the quiz's id in this record."""
         if not step.get("describe"):
             return None
         info = self.progress["quizzes"].get(step["quiz"]) or {}
@@ -1514,9 +1583,28 @@ class _Replay(object):
             return None
         source = self._source(step["quiz"])
         words = self._words_of(step["quiz"])
+        # The words go by the quiz as this record holds it now. The sitting's own copy can say
+        # less: answers the other device put in stand, and a quiz holding them is not waiting.
+        mine = store.read_pending(self.home)
+        theirs = mine.get("answers") if isinstance(mine, dict) and mine.get("quiz_id") == now_id else None
         if source.get("answers") is not None:
             text = "The %s you were in the middle of is open again, with your answers in, ready to be graded." % words
             part = "the %s you were in the middle of (open again, with your answers in)" % words
+        elif isinstance(theirs, dict):
+            text = ("The %s you were in the middle of is open, with the answers from your other device in, ready "
+                    "to be graded." % words)
+            part = "the %s you were in the middle of (open, with the answers from your other device in" % words
+            saved = source.get("saved_answers") if isinstance(source.get("saved_answers"), dict) else {}
+            if isinstance(step.get("saved"), list) and now_id == step["quiz"]:
+                saved = {qid: saved[qid] for qid in step["saved"] if qid in saved}   # as _do_quiz_start
+            left = [qid for qid in saved if theirs.get(qid) != saved[qid]]
+            if left:
+                one = len(left) == 1
+                text += (" The %s this device saved partway %s not added."
+                         % ("answer" if one else "answers", "was" if one else "were"))
+                part += "; the %s this device saved partway %s not added" % ("answer" if one else "answers",
+                                                                            "was" if one else "were")
+            part += ")"
         else:
             text = "The %s you were in the middle of is open again, waiting for your answers." % words
             part = "the %s you were in the middle of (open again, waiting for your answers)" % words
@@ -1531,35 +1619,57 @@ class _Replay(object):
         return self._item("quiz", step, "The %s from %s was added%s." % (words, self._date_of(step), mark),
                           part="the %s%s" % (words, mark), quiz_id=step["quiz"], now=now_id)
 
+    def _lesson_item(self, step, cid, started):
+        """The item of a lesson carried: one started, or one finished."""
+        title = self._title(cid)
+        if started:
+            return self._item("lesson", step, "The lesson you started on %s on %s was added."
+                              % (title, self._date_of(step)), part="the lesson you started on %s" % title, concept=cid)
+        return self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
+                          part="the lesson on %s" % title, concept=cid)
+
+    def _note_item(self, step, text):
+        """The item of a note carried, or of what the learner asked for, in the engine's own copy
+        of its text."""
+        if step.get("preference"):
+            return self._item("note", step, 'What you asked for ("%s") was kept.' % text,
+                              part='what you asked for ("%s")' % text)
+        return self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
+
+    def _setting_item(self, step):
+        """The item of a setting applied. When the other device changed the same setting earlier
+        (the step's "other"), it says that this device's later change is the one kept."""
+        key = step.get("key")
+        label, shown = SETTING_WORDS.get(key, "settings"), _value_words(key, step.get("value"))
+        text = "Your %s was set to %s." % (label, shown)
+        part = "your %s set to %s" % (label, shown)
+        other = step.get("other")
+        if other:
+            text = ("Your %s was changed on both devices; this device's later change, to %s, is kept (your "
+                    "other device had set %s)." % (label, shown, _value_words(key, other.get("value"))))
+            part += " (it was changed on both devices; this later change is kept)"
+        return self._item("setting", step, text, part=part, key=key)
+
+    def _project_item(self, step, score):
+        """The item of a project review carried, with its score when the record gives one."""
+        title = self._project_title(step.get("project"))
+        mark = " (%d out of 100)" % score if type(score) is int else ""
+        return self._item("project", step, "The review of your project %s from %s was added%s."
+                          % (title, self._date_of(step), mark),
+                          part="the review of your project %s%s" % (title, mark), project=step.get("project"))
+
     def _landed_item(self, step, payload):
-        """The item of a step that landed in an interrupted call, from its own event."""
+        """The item of a step that landed in an interrupted call, from its own event: the same
+        item the step gives when it runs to its end (each is built in one place)."""
         action = step["action"]
         if action in ("lesson_start", "lesson_done") and step.get("describe"):
-            title = self._title(step.get("concept"))
-            if action == "lesson_done":
-                return self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
-                                  part="the lesson on %s" % title, concept=step.get("concept"))
-            return self._item("lesson", step, "The lesson you started on %s on %s was added."
-                              % (title, self._date_of(step)), part="the lesson you started on %s" % title,
-                              concept=step.get("concept"))
+            return self._lesson_item(step, step.get("concept"), started=action == "lesson_start")
         if action == "note":
-            text = payload.get("text") or step.get("text")
-            if step.get("preference"):
-                return self._item("note", step, 'What you asked for ("%s") was kept.' % text,
-                                  part='what you asked for ("%s")' % text)
-            return self._item("note", step, 'The note "%s" was added.' % text, part='the note "%s"' % text)
+            return self._note_item(step, payload.get("text") or step.get("text"))
         if action == "setting":
-            label = SETTING_WORDS.get(step.get("key"), "settings")
-            shown = _value_words(step.get("key"), step.get("value"))
-            return self._item("setting", step, "Your %s was set to %s." % (label, shown),
-                              part="your %s set to %s" % (label, shown), key=step.get("key"))
+            return self._setting_item(step)
         if action == "project_record":
-            title = self._project_title(step.get("project"))
-            score = payload.get("score")
-            mark = " (%d out of 100)" % score if isinstance(score, int) else ""
-            return self._item("project", step, "The review of your project %s from %s was added%s."
-                              % (title, self._date_of(step), mark),
-                              part="the review of your project %s%s" % (title, mark), project=step.get("project"))
+            return self._project_item(step, payload.get("score"))
         return None
 
     def _words_of(self, quiz_id, record=None):
@@ -1994,6 +2104,21 @@ def _join(parts, last="and"):
     if len(parts) <= 1:
         return "".join(parts)
     return "%s %s %s" % (", ".join(parts[:-1]), last, parts[-1])
+
+
+def _gone_words(gone, which=False):
+    """The questions a relabel left out because the record no longer holds a mistake there
+    ({question id: why}, from _no_mistake), in words: "q1 has since been marked right, so its
+    label was not needed", or with `which` "q1, which has since been marked right, ..."."""
+    said = []
+    for why, one, many in ((quizflow.RELABEL_RIGHT, "has since been marked right, so its label was not needed",
+                            "have since been marked right, so their labels were not needed"),
+                           (quizflow.RELABEL_BLANK, "was left blank, so there is no mistake to relabel",
+                            "were left blank, so there are no mistakes to relabel")):
+        names = [qid for qid in gone if gone[qid] == why]
+        if names:
+            said.append("%s%s %s" % (_join(names), ", which" if which else "", one if len(names) == 1 else many))
+    return "; ".join(said)
 
 
 def _say(carried, not_carried, moved, done):

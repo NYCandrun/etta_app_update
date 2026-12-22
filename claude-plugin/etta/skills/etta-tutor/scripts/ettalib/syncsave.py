@@ -21,7 +21,10 @@ It writes every document of the save, and out/plan.json, into .etta-sync/out/, a
 the first write step (syncsteps.write_step). A first save writes the head and the
 directory entry etta/<record id> create-only, so two devices can never both create a
 record. Keys marked "not held" (their part failed its check on load) are neither packed
-nor dropped: their entries in the head are left exactly as they were (section 6.5).
+nor dropped: their entries in the head are left exactly as they were (section 6.5). The
+same holds, for one save at a time, for a week of quiz records in which this folder holds
+a record it can no longer read where the shared record holds another copy (kept_shared):
+the save never puts an unreadable file in the place of a readable one.
 
 What happens after each reply
 -----------------------------
@@ -199,8 +202,9 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     closed   True for `sync next --closing`: the presence list says this sitting is closed
     force    save a head even when no file changed (to mark the sitting closed)
     strays   stray documents a full listing found ({"slot", "version", "base"}, as
-             syncpack.find_strays gives them); by default step.json's data["strays"]. Only
-             those the head's version has passed are adopted
+             syncpack.find_strays gives them); none by default, as when a save is planned
+             again after a refusal: they wait for a later save. Only those the head's
+             version has passed are adopted
 
     Returns a "write" result, "nothing" when there is nothing to save, "then" while an
     earlier save's outcome is unknown or a load is half applied, or "cannot" when the head
@@ -225,7 +229,10 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     # Keys marked "not held" (their part failed its check on load) are neither packed nor
     # dropped, so the head's entries for them stay exactly as they were (section 6.5).
     not_held = set(found["not_held"])
-    changed = [key for key in found["changed"] if key not in not_held]
+    # A week of quiz records holding a record this folder can no longer read is left out as well,
+    # so the shared record's copy of it stays (kept_shared); `sync status` says so.
+    held = set(kept_shared(home, found, base))
+    changed = [key for key in found["changed"] if key not in not_held and key not in held]
     gone = [key for key in found["gone"] if key not in not_held]
     if base is not None and not changed and not gone and not force:
         return _result(NOTHING, reason="Nothing in this folder has changed since its last save or load.")
@@ -244,7 +251,7 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     if began is None:
         began = step.get("began") or saved_at
     if strays is None:
-        strays = step.get("data", {}).get("strays") or []
+        strays = []
     limit = syncsteps.call_limit(link.get("call_limit"))
     plan_id = syncpack.new_plan_id(rng)     # drawn before plan_save draws the part and slot ids
     try:
@@ -268,6 +275,34 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     syncstate.check_before_save(home, state, paths=[path for call in made["calls"] for path in call])
     record = _write_documents(home, link, made, streams, found, gone, limit, advice, saved_at, base)
     return _send(home, record, 0)
+
+
+def kept_shared(home, found, base):
+    """{key: [paths]} of the weeks of quiz records a save from this folder leaves as the shared
+    record holds them: weeks the base head names and this folder changed (`found` is its scan),
+    in which a quiz record here cannot be read (store.quiz_record_problem) and is not the very
+    file this folder last loaded or saved. Sending such a week would put the damaged file in
+    the place of the record's copy, which every other device would then load.
+
+    With a trusted index, a damaged file that has not changed since the base is the copy the
+    record holds too, so it holds nothing back. Without one that cannot be told, and the week
+    is kept. Nothing in the folder is changed: `doctor` goes on reporting the file, with the
+    way to repair it, and the week is saved again once it reads or is removed."""
+    out = {}
+    if base is None:
+        return out
+    differs = None
+    if found["trusted"]:
+        differs = set(path for name in ("new", "changed", "touched") for path in found["files"][name])
+    for key in found["changed"]:
+        if not key.startswith(partkeys.QUIZ + "-") or key not in base["head"]["parts"]:
+            continue
+        paths = [item["path"] for item in found["parts"].get(key, [])
+                 if (differs is None or item["path"] in differs)
+                 and store.quiz_record_problem(home, os.path.basename(item["path"])[:-len(".json")]) == "unreadable"]
+        if paths:
+            out[key] = paths
+    return out
 
 
 def _learner_name(state, link):

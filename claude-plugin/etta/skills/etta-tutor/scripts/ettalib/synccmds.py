@@ -13,14 +13,16 @@
                                      (moves 4, 5 and 6)
     sync sitting-file                the work the record lacks, as a file to download (8.2)
     sync adopt --file F [--choose C] bring a sitting file or an export back onto the record (7.4)
-    sync verify                      check every part of the record, list stray documents, and
-                                     repair a damaged part this folder holds intact
+    sync verify                      check every part of the record and its directory entry, list
+                                     stray documents, and repair a damaged part this folder holds
+                                     intact or a directory entry that is missing
 
 Like `sync next`, nothing here calls the store: a command that needs the store prints a step
 (a read or a write) for the tutor to make, and the step's "then" says which command takes its
 outcome. `sync link` and `sync adopt` go on through `sync next`; `sync verify` reads through
 its own `sync verify --saved <the file the read saved>` and, when it repairs a part, hands its
-write to `sync next --wrote`. Nothing here writes outside the learner's folder (its
+write to `sync next --wrote`. The write of a missing directory entry belongs to no save: it is
+followed by `sync verify` again, which reads the entry instead of taking a report. Nothing here writes outside the learner's folder (its
 .etta-sync/, and exports/ for the copies kept before a move), and nothing is ever deleted from
 the store: `sync unlink` removes only this folder's .etta-sync/.
 
@@ -52,15 +54,20 @@ Invariants to hold it to:
     still linked. Sittings it cannot list count as sittings it could not keep;
   - `sync unlink --keep shared` says the shared record holds everything, and that the folder
     may be deleted, only when the last `sync verify` vouches for the head the folder is based
-    on (_record_checked) and no file is kept in the folder only; it never infers that from
-    this folder's own bookkeeping;
+    on (_record_checked), directory entry included, and no file is kept in the folder only; it
+    never infers that from this folder's own bookkeeping;
   - `sync verify` repairs a part only from a folder whose base is the head just checked, with
-    nothing unsaved and nothing waiting (_repair), and never assumes a document's version.
+    nothing unsaved and nothing waiting (_repair), and never assumes a document's version;
+  - `sync verify` says every part passed only when every part was checked and passed, and adds
+    what the history lacks when its numbering stops short of the head or skips a change;
+  - `sync verify` never says the record passed while the learner's directory entry is missing,
+    and never takes the entry's write as made: the next check reads it.
 
 The best order to read it in: the names and small helpers; status with store_use and
 _warnings; page; link, then its three moves (_link_new, _link_record, _copy_here) and
 _join_again; unlink, then _clear_without_a_link, _unlink_now, _record_checked, _keep_set_aside,
-_keep_asides and _put_back; sitting_file; adopt; verify, then _check_record, _finish_verify and _repair.
+_keep_asides and _put_back; sitting_file; adopt; verify, then _entry_read, _check_record,
+_finish_verify, _entry_write and _repair.
 
 Several helpers of `sync link` take the same long list of values (the slug, the record, the
 choice, the surface, the page's link, the time and the curriculum). They are the command's own
@@ -96,11 +103,14 @@ VERIFY_FORMAT = 1
 PHASE_LISTING = "listing"       # the full listing, a page at a time
 PHASE_GETS = "gets"             # documents too large for a listing, each read on its own
 PHASE_RECHECK = "recheck"       # the head read once more, to tell damage from a save that landed meanwhile
+PHASE_ENTRY = "entry"           # the learner's directory entry, read on its own once the listing is in
 PHASE_DONE = "done"
 
 THEN_VERIFY_SAVED = "sync verify --saved <the file the read saved>"
 IF_VERIFY_MORE = "sync verify --saved <the file the read saved> --cursor <the nextCursor the reply gives>"
 IF_VERIFY_NOTHING = "sync verify --saved none"
+THEN_VERIFY_AGAIN = "sync verify"       # after the write of a directory entry: only a new check shows it is there
+ENTRY_REPAIR_FILE = "entry-repair.json"     # .etta-sync/out/: the directory entry a check writes when it is missing
 
 KIND_SITTING = "sitting"
 KIND_EXPORT = "export"
@@ -260,6 +270,11 @@ def status(home, now=None):
       "load_unfinished": a load being moved into the folder was interrupted,
       "sittings_waiting": set-aside sittings not yet replayed,
       "not_held": [{"key", "what"}]: parts that failed their check when loaded,
+      "held_back": [{"key", "what"}]: those of them this device has since recorded work in. No
+              save carries that work, so it counts as unsaved and has a warning of its own,
+      "kept_shared": [{"key", "what", "paths"}]: weeks of quiz records that saves leave as the
+              shared record holds them, because the quiz records at "paths" in this folder can
+              no longer be read (syncsave.kept_shared). They stay in "unsaved_parts",
       "kept_here": files kept on this device only (for their size: {"path", "size", "reason"};
               for a name that cannot be carried: {"path", "reason"}), and "kept_here_not_told":
               those the learner has not been told about yet,
@@ -295,14 +310,17 @@ def status(home, now=None):
         "base": None if head is None else {"generation": head["gen"], "version": base["version"],
                                            "how": base["how"], "at": base["at"], "saved_at": head["saved_at"],
                                            "seq": head["seq"]},
-        "unsaved": bool(found["unsaved"]) or head is None,
+        "unsaved": bool(found["unsaved"]) or head is None or bool(found["held_back"]),
         "unsaved_parts": [{"key": key, "what": syncpack.describe_key(key)}
-                          for key in sorted(set(found["changed"]) | set(found["gone"]))],
+                          for key in sorted(set(found["changed"]) | set(found["gone"]) | set(found["held_back"]))],
         "unknown_outcome": outcome == syncstate.OUTCOME_UNKNOWN,
         "save_in_progress": pending,
         "load_unfinished": syncstate.apply_pending(home) is not None,
         "sittings_waiting": len(syncstate.aside_dirs(home)),
         "not_held": [{"key": key, "what": syncpack.describe_key(key)} for key in found["not_held"]],
+        "held_back": [{"key": key, "what": syncpack.describe_key(key)} for key in found["held_back"]],
+        "kept_shared": [{"key": key, "what": syncpack.describe_key(key), "paths": paths}
+                        for key, paths in sorted(syncsave.kept_shared(home, found, base).items())],
         "kept_here": kept_here,
         "kept_here_not_told": syncstate.left_out_to_tell(home, kept_here, mark=True),
         "store_use": store_use(home, base),
@@ -397,6 +415,17 @@ def _warnings(report):
         warnings.append("This folder does not hold %s, which failed its check when the record was loaded. A "
                         "computer folder that still holds it can repair the shared record: there, run `sync next`, "
                         "then `sync verify`." % _and([item["what"] for item in report["not_held"]]))
+    if report["held_back"]:
+        warnings.append("Work this device recorded in %s is in this folder only: that part failed its check when "
+                        "the record was loaded, and no save from here carries it."
+                        % _and([item["what"] for item in report["held_back"]]))
+    for item in report["kept_shared"]:
+        one = len(item["paths"]) == 1
+        warnings.append("%s in this folder cannot be read, so saves leave %s as the shared record holds them: the "
+                        "copy there is kept, and nothing this device changed in that part is saved until the %s "
+                        "repaired or removed. `doctor` says how to repair %s."
+                        % (_and(item["paths"]), item["what"], "file is" if one else "files are",
+                           "it" if one else "them"))
     if report["sittings_waiting"]:
         warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
                         "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1
@@ -489,7 +518,7 @@ def _export_manifest(path):
             if info.file_size > 64 * 1024 * 1024:
                 return None
             value = json.loads(archive.read(names[0]).decode("utf-8"))
-    except (OSError, ValueError, zipfile.BadZipFile, KeyError, RuntimeError, EOFError):
+    except (KeyError,) + transfer.ZIP_READ_ERRORS:
         return None
     return value if isinstance(value, dict) else None
 
@@ -817,6 +846,8 @@ ONLY_HERE_NAMED = 5             # how many files kept in this folder only the wo
 _SAY_NEUTRAL = ("This folder is no longer linked to your shared record. It keeps everything it holds, and the page "
                 "'%s' still holds the shared record.")
 _SAY_NOT_LINKED = "This folder is not linked to a shared record, so there is nothing to unlink."
+_SAY_LINK_UNREADABLE = ("This folder's link to your shared record could not be read, so I cleared it: this folder is "
+                        "now on its own, and your shared record was not changed.")
 _SAY_ASIDE_FILES = ("The work this device had set aside is in %s, so it can still be added to your shared record "
                     "if you link this folder again.")
 _SAY_HALF_LOADED = ("A copy of your shared record was being moved into this folder when an earlier command stopped, "
@@ -862,7 +893,10 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
 
     A folder that is not linked has nothing to unlink, and whatever .etta-sync/ it still holds is
     removed; the reply is _clear_without_a_link's. A set-aside sitting left there is kept first,
-    in the same way.
+    in the same way. A folder whose link.json is damaged goes the same way, with
+    "link_unreadable" in the reply: every other sync command refuses such a folder, and the
+    advice of that refusal is this command. A link.json written by a newer Etta is not damage:
+    the refusal stands (E_SYNC_NEWER_FORMAT), and nothing is removed.
 
     Whenever set-aside sittings cannot be listed (.etta-sync/aside/ is there but cannot be read),
     the command stops with E_BAD_FILE and nothing removed."""
@@ -870,7 +904,12 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     if keep is not None and keep not in KEEPS:
         raise _usage("--keep is folder or shared, not %r" % (keep,))
     home = _etta_home(home, "sync unlink")
-    link_data = syncstate.read_link(home)
+    try:
+        link_data = syncstate.read_link(home)
+    except EttaError as exc:
+        if exc.code != "E_BAD_FILE":
+            raise
+        return _clear_without_a_link(home, now, link_unreadable=True)
     if link_data is None:
         return _clear_without_a_link(home, now)
     pending = syncstate.apply_pending(home)
@@ -895,8 +934,9 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     return _unlink_now(home, keep, now)
 
 
-def _clear_without_a_link(home, now):
-    """`sync unlink` on a folder that is not linked: remove whatever .etta-sync/ it still holds.
+def _clear_without_a_link(home, now, link_unreadable=False):
+    """`sync unlink` on a folder that is not linked, or (`link_unreadable`) whose link.json
+    cannot be read: remove whatever .etta-sync/ it still holds.
 
     Such a folder may still hold set-aside sittings (a join that stopped partway, or a link.json
     that went missing), and they may be the only copy of that work. So each is kept first,
@@ -908,12 +948,15 @@ def _clear_without_a_link(home, now):
     was kept, "files", "dirty" and "kept_aside" are added, as in unlink's reply. When a load of
     the shared record had been half moved into the folder, "load_unfinished" is added and the
     words say that the folder may hold a mix: the marker goes with .etta-sync/, so this reply is
-    the last place that is known."""
+    the last place that is known. With `link_unreadable`, "link_unreadable" is added and the
+    words say that the link could not be read, not that there was none."""
     half_loaded = _load_marker_present(home)
     files, kept = _keep_set_aside(home, now)
     removed = syncstate.remove_sync_state(home)
     out = {"unlinked": False, "home": home, "removed_sync_state": removed}
-    say = [_SAY_NOT_LINKED]
+    say = [_SAY_LINK_UNREADABLE if link_unreadable else _SAY_NOT_LINKED]
+    if link_unreadable:
+        out["link_unreadable"] = True
     if files or kept:
         out.update({"files": files, "dirty": list(files), "kept_aside": kept})
     if files:
@@ -1050,8 +1093,9 @@ def _record_lacks(home, base, work_set_aside, settings, this_year):
 def _record_checked(home, base, found):
     """Whether a check of the shared record vouches for it as this folder's whole copy: the last
     `sync verify` finished, it checked the very head this folder is based on (the same version
-    and generation), and every part, every kept core and every slot passed, with none left
-    unchecked; and this folder was not told that a part failed its check on load (`found` is the
+    and generation), every part, every kept core and every slot passed, with none left
+    unchecked, and it found the learner's directory entry, by which a new device finds the
+    record; and this folder was not told that a part failed its check on load (`found` is the
     folder's scan). A check that ended in a repair keeps the result from before the repair, so
     it does not vouch: the record is checked again after it. Reads only this folder."""
     if base is None or found["not_held"]:
@@ -1060,11 +1104,14 @@ def _record_checked(home, base, found):
     report = progress.get("result")
     if progress.get("phase") != PHASE_DONE or progress.get("rec") != base["rec"] or not isinstance(report, dict):
         return False
-    head, parts, kept, slots = (report.get(name) for name in ("head", "parts", "kept_cores", "slots"))
-    if not all(isinstance(item, dict) for item in (head, parts, kept, slots)):
+    head, parts, kept, slots, entry = (report.get(name)
+                                       for name in ("head", "parts", "kept_cores", "slots", "entry"))
+    if not all(isinstance(item, dict) for item in (head, parts, kept, slots, entry)):
         return False
     if head.get("version") != base["version"] or head.get("generation") != base["head"]["gen"]:
         return False
+    if entry.get("found") is not True:
+        return False                # no new device could find the record (or an older Etta made the check)
     return not (parts.get("failed") or parts.get("unchecked") or kept.get("failed") or kept.get("unchecked")
                 or slots.get("missing") or slots.get("different") or report.get("repair")
                 or report.get("cannot_repair"))
@@ -1168,11 +1215,15 @@ def _put_back(home, moved, written, made_folder):
 def _save_error(exc, asides, kept):
     """The refusal of the save an unlink began, for the reply of the unlink that went ahead
     anyway. A refusal about a set-aside sitting says the sitting was left as it is; when the
-    unlink has since moved that sitting to exports/, the reply says where it is now instead."""
+    unlink has since moved that sitting to exports/, the reply says where it is now instead.
+    Which sitting a refusal is about is the "aside" the error carries (replayaside's errors for
+    a copy that cannot be used), never read out of its sentence."""
     error = exc.to_dict()
+    about = getattr(exc, "aside", None)
+    about = os.path.abspath(about) if isinstance(about, str) else None
     for aside in asides:
         now_in = [path for path in kept if path.split("/")[-1].startswith(KEPT_ASIDE_PREFIX + os.path.basename(aside))]
-        if exc.code == "E_BAD_FILE" and aside in exc.message and now_in:
+        if exc.code == "E_BAD_FILE" and about == os.path.abspath(aside) and now_in:
             error["fix"] = ("Nothing was replayed from it. The unlink has since moved it, whole and unchanged, to "
                             "%s in the Etta folder. Tell the learner that the work set aside there could not be "
                             "read back and is kept in that folder, and ask whether they kept a sitting file "
@@ -1308,7 +1359,7 @@ def _file_kind(path):
     try:
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
-    except (OSError, zipfile.BadZipFile, RuntimeError, EOFError):
+    except transfer.ZIP_READ_ERRORS:
         return None
     if names and names[0] == replayaside.SITTING_MANIFEST:
         return KIND_SITTING
@@ -1379,7 +1430,9 @@ def verify(home, saved=None, cursor=None, surface=None, now=None):
 
     The first call prints the listing's first page (a read). Each read's file goes to `sync verify
     --saved <file>` (with `--cursor` for the next page, or `--saved none` when nothing was saved).
-    A document too large to come back in a listing is then read on its own. Once everything is
+    A document too large to come back in a listing is then read on its own, and so, last, is the
+    learner's directory entry etta/<record id>, which the listing does not hold and by which a
+    new device finds the record. Once everything is
     read, every part and kept core is checked (unpacked with every check), slots the head names
     are compared with the listing, stray documents are written to .etta-sync/strays.json for the
     next commit to adopt (only those the head's version has passed, section 2.6), and the result is
@@ -1392,9 +1445,17 @@ def verify(home, saved=None, cursor=None, surface=None, now=None):
     damaged part's slots go to "free" with the versions the listing showed (a missing one is left
     out), so no version is ever assumed. Its write step goes to `sync next --wrote` as any save's.
 
-    Returns the next read step, the repair's write step, or a ready step; each carries "verify"
-    once the checks are made: {"head", "documents", "bytes", "parts", "kept_cores", "slots",
-    "strays", "repair", "cannot_repair", "checked_at"} and "say", plain words for the learner."""
+    A directory entry that is missing (a first save's own call for it was never made) is written
+    first, on its own (_entry_write). That write step names `sync verify` for every outcome, so
+    the entry is read again and never taken as written; a damaged part is repaired by that next
+    check. When the check before this one printed the write and the entry is still missing, no
+    write is printed again: the words say so, and the check after that tries once more.
+
+    Returns the next read step, a write step (the entry's, or the repair's) or a ready step; each
+    carries "verify" once the checks are made: {"head", "documents", "bytes", "parts",
+    "kept_cores", "slots", "strays", "history" ({"events", "short", "holes"}, or None when a
+    week of it could not be read), "entry" ({"found", "repair"}), "repair", "cannot_repair",
+    "checked_at"} and "say", plain words for the learner."""
     now = now or clock.now()
     home, link_data = _linked_home(home, "sync verify")
     if saved is None:
@@ -1409,9 +1470,13 @@ def verify(home, saved=None, cursor=None, surface=None, now=None):
     if cursor is not None and (not isinstance(cursor, str) or not cursor.strip()):
         raise _usage("--cursor needs the nextCursor text the reply gave")
     collection = syncids.parts_collection(link_data["rec"])
-    if saved.strip().lower() != sync.NOTHING_SAVED:
-        _note_verify_read(progress, saved, collection)
+    nothing = saved.strip().lower() == sync.NOTHING_SAVED
     phase = progress["phase"]
+    if phase == PHASE_ENTRY:
+        progress["entry"] = _entry_read(link_data, None if nothing else saved)
+        progress["phase"] = phase = PHASE_GETS
+    elif not nothing:
+        _note_verify_read(progress, saved, collection)
     if phase == PHASE_LISTING and cursor:
         _write_verify(home, progress)
         return _printed(home, _verify_list(link_data, cursor.strip()), surface)
@@ -1427,6 +1492,11 @@ def verify(home, saved=None, cursor=None, surface=None, now=None):
         path = progress["gets"].pop(0)
         _write_verify(home, progress)
         return _printed(home, _verify_get(link_data, path), surface)
+    if not isinstance(progress.get("entry"), dict):
+        # The listing holds the head and the slots, not the entry a new device finds the record by.
+        progress["phase"] = PHASE_ENTRY
+        _write_verify(home, progress)
+        return _printed(home, _verify_get(link_data, syncids.entry_path(link_data["rec"])), surface)
     checked = _check_record(home, link_data, progress, now)
     if checked.get("problems") and not progress.get("rechecked") and progress["round"] < C.LOAD_ROUNDS:
         progress["phase"] = PHASE_RECHECK
@@ -1461,11 +1531,33 @@ def _note_verify_read(progress, saved, collection):
             progress["gets"].append(path)
 
 
+def _entry_read(link_data, saved):
+    """What a get of the learner's directory entry etta/<record id> showed: {"found" (whether a
+    new device would list this learner from it: it names this record and the learner's
+    created_at, as sync's listing of learners asks), "version" (the version of the document
+    that came back, or None), "file" (the file the read saved, or None)}. `saved` is None when
+    the read found no document. The name is not compared: a later rename is no fault."""
+    out = {"found": False, "version": None, "file": None}
+    if saved is None:
+        return out
+    rec = link_data["rec"]
+    read = syncsteps.read_saved(saved, collection=syncids.STORE_ROOT)
+    out["file"] = read["file"]
+    for document in read["documents"]:
+        if document["id"] != rec:
+            continue
+        data = document["data"]
+        out["version"] = document["version"]
+        out["found"] = data.get("rec") == rec and data.get("created_at") == link_data["learner"]["created_at"]
+    return out
+
+
 def _verify_listing_again(home, link_data, progress, surface):
     """A save landed while the listing was read: drop the files read so far and list the record
     again, as the next round."""
     _remove_reads(home, link_data, progress)
     progress.update(round=progress["round"] + 1, phase=PHASE_LISTING, reads=[], gets=[], rechecked=False)
+    progress.pop("entry", None)
     _write_verify(home, progress)
     return _printed(home, _verify_list(link_data), surface)
 
@@ -1488,7 +1580,8 @@ def _remove_reads(home, link_data, progress):
     """Remove the files the reads of this check saved, as best this surface allows. Returns
     {"inputs_removed", "inputs_kept"}; a file that can no longer be read is passed over."""
     reads = []
-    for path in progress["reads"]:
+    entry_file = (progress.get("entry") or {}).get("file")
+    for path in progress["reads"] + ([entry_file] if entry_file else []):
         try:
             reads.append(syncsteps.read_saved(path, allow_too_large=True))
         except EttaError:
@@ -1517,15 +1610,21 @@ def _check_record(home, link_data, progress, now):
     listed = dict((name, (doc["version"], doc["data"])) for name, doc in docs.items())
     slot_docs = dict((name, doc["data"]) for name, doc in docs.items())
     parts = {"checked": 0, "passed": 0, "failed": [], "unchecked": []}
+    events, history_read = [], True     # the history's events, and whether every week of it was read
     for key, entry in sorted(head["parts"].items()):
         parts["checked"] += 1
+        logged = key.startswith(partkeys.LOG + "-")
         try:
-            syncpack.unpack_part(rec, key, entry, slot_docs)
+            part = syncpack.unpack_part(rec, key, entry, slot_docs)
             parts["passed"] += 1
+            if logged:
+                events.extend(_events_of(part))
         except syncpack.Damaged as exc:
+            history_read = history_read and not logged
             parts["failed"].append({"key": key, "what": syncpack.describe_key(key), "problem": exc.problem,
                                     "part": entry.get("pid")})
         except EttaError as exc:
+            history_read = history_read and not logged
             parts["unchecked"].append({"key": key, "what": syncpack.describe_key(key), "reason": exc.message})
     kept = {"checked": 0, "passed": 0, "failed": []}
     try:
@@ -1545,21 +1644,43 @@ def _check_record(home, link_data, progress, now):
              + syncpack.document_size(head_doc["data"]) + syncpack.document_size(entry_doc),
              "head_plan": head["plan"], "head_version": version, "checked_at": clock.iso(now)}
     out.update(head=head, head_version=version, listed=listed, parts=parts, kept=kept, slots=slots, strays=strays,
-               usage=usage,
+               usage=usage, history=_history_report(events, head["seq"]) if history_read else None,
                problems=bool(parts["failed"] or kept["failed"] or slots["missing"] or slots["different"]))
     return out
 
 
+def _events_of(part):
+    """[(an event's number, whether it is a whole-state event)] of one unpacked history week."""
+    found = []
+    for item in part["files"]:
+        found.extend((event["seq"], bool(event.get("full")))
+                     for event in store.line_events(item["data"].split(b"\n")) if event is not None)
+    return found
+
+
+def _history_report(events, seq):
+    """What the record's history holds, set against the record's last change `seq` (the head's):
+    {"events", "short" (how many changes the newest event stops before the last one), "holes"
+    (numbers skipped between two events that are both there, from the last whole-state event
+    on, as store.check_history counts them)}. A history that starts late is not counted: a
+    record begun from an older export has one."""
+    counts = store.history_counts(events, seq)
+    return {"events": counts["events"], "short": max(0, seq - counts["newest"]), "holes": counts["holes"]}
+
+
 def _finish_verify(home, link_data, progress, checked, surface, now):
-    """End a check: remove the files read, write the strays for the next save, begin a repair
-    when one can be made, keep the result in verify.json, and return the last step (the
-    repair's write step, or a ready step) with the report and the words for the learner."""
+    """End a check: remove the files read, write the strays for the next save, write a missing
+    directory entry or else begin a repair when one can be made, keep the result in
+    verify.json, and return the last step (a write step, or a ready step) with the report and
+    the words for the learner."""
     rec = link_data["rec"]
     removed = _remove_reads(home, link_data, progress)
     head = checked["head"]
     report = {"head": None, "documents": None, "bytes": None, "parts": None, "kept_cores": None, "slots": None,
-              "strays": None, "repair": None, "cannot_repair": [], "checked_at": clock.iso(now),
+              "strays": None, "history": None, "repair": None, "cannot_repair": [], "checked_at": clock.iso(now),
               "rounds": progress["round"]}
+    entry = progress.pop("entry", None) or {}
+    tried = bool(((progress.get("result") or {}).get("entry") or {}).get("repair"))
     progress.update(phase=PHASE_DONE, reads=[], gets=[])
     if head is None:
         if checked.get("head_damaged"):
@@ -1577,20 +1698,43 @@ def _finish_verify(home, link_data, progress, checked, surface, now):
         "head": {"generation": head["gen"], "version": checked["head_version"], "saved_at": head["saved_at"]},
         "documents": checked["usage"]["documents"], "bytes": checked["usage"]["bytes"],
         "parts": checked["parts"], "kept_cores": checked["kept"], "slots": checked["slots"],
-        "strays": {"found": len(strays), "adoptable": len(adoptable)},
+        "strays": {"found": len(strays), "adoptable": len(adoptable)}, "history": checked["history"],
     })
     _write_strays(home, rec, head, checked["head_version"], strays, now)
     progress["usage"] = checked["usage"]
-    repair, cannot = _repair(home, link_data, checked, now)
-    report["cannot_repair"] = cannot
-    step = syncsteps.ready_step()
-    if repair is not None:
-        report["repair"] = repair["report"]
-        step = repair["step"]
+    report["entry"] = {"found": bool(entry.get("found")), "repair": False}
+    step = None if report["entry"]["found"] or tried else _entry_write(home, link_data, head, entry)
+    if step is not None:
+        # One write a check: a damaged part waits for the check this write names next.
+        report["entry"]["repair"] = True
+    else:
+        repair, cannot = _repair(home, link_data, checked, now)
+        report["cannot_repair"] = cannot
+        step = syncsteps.ready_step()
+        if repair is not None:
+            report["repair"] = repair["report"]
+            step = repair["step"]
     report["say"] = say = _verify_words(report, syncstate.working_copy_name(home) is not None)
     progress["result"] = report
     _write_verify(home, progress)
     return _printed(home, step, surface, verify=report, say=say, **removed)
+
+
+def _entry_write(home, link_data, head, entry):
+    """The write step that puts the learner's directory entry into the page, as a first save
+    writes it, or None when it cannot be written without assuming a version. An entry that is
+    not there is written create-only; one that is there but names another record or learner
+    is written over at the version the read gave. The step's outcome is not reported: every
+    way out of it names `sync verify`, and that check reads the entry again."""
+    if entry.get("file") is not None and entry.get("version") is None:
+        return None
+    rec = link_data["rec"]
+    text = syncpack.document_text(syncpack.entry_document(rec, head["learner"]))
+    path = syncstate.write_out_file(home, ENTRY_REPAIR_FILE, text)
+    expect = syncsteps.NEW if entry.get("version") is None else entry["version"]
+    document = syncsteps.planned_document(syncids.entry_path(rec), path, expect, text)
+    return syncsteps.write_step(link_data["slug"], [document], then=THEN_VERIFY_AGAIN,
+                                if_refused=THEN_VERIFY_AGAIN, if_no_reply=THEN_VERIFY_AGAIN)
 
 
 def _write_strays(home, rec, head, version, strays, now):
@@ -1707,19 +1851,60 @@ def _free_at_listed_versions(made, head, streams, listed):
                 head_sha256=syncpack.sha256_hex(text.encode("ascii")))
 
 
+# The learner's directory entry is not in the page (or names another record): the check writes
+# it, and when the check before this one already tried, says that it could not.
+_SAY_ENTRY_ADDED = ("Your record was missing from the page's list of learners, which a new device reads to find it, "
+                    "so I'm adding it now.")
+_SAY_ENTRY_MISSING = ("Your record is still missing from the page's list of learners, and I couldn't add it, so a new "
+                      "device could not find your record: keep %s as your copy, and I'll check again later.")
+
+
+def _passed_words(history):
+    """The sentence for a record whose every part passed. Each part is checked against its own
+    checksums, which cannot show that a change was never put into the history at all (work
+    recorded into a week one device did not hold): the history's own numbering shows that, and
+    the sentence then says so (`history` is _history_report's, or None when it was not read)."""
+    gaps = []
+    if history and history["short"]:
+        gaps.append("stops %s short of your progress"
+                    % ("1 change" if history["short"] == 1 else "%d changes" % history["short"]))
+    if history and history["holes"]:
+        gaps.append("has a gap of %s" % ("1 change" if history["holes"] == 1 else "%d changes" % history["holes"]))
+    if not gaps:
+        return "Every part of your shared record passed its check."
+    return ("Every part of your shared record passed its check, but the history in it %s. Your plan and progress "
+            "are whole; the history is what Etta would rebuild them from." % " and ".join(gaps))
+
+
 def _verify_words(report, chat=False):
-    """What to tell the learner about a check, in plain words. When a part cannot be repaired
-    because this folder does not hold it, the words end with where it can be: a computer
-    folder that does (`chat` says this folder is a chat's working copy)."""
-    parts, kept = report["parts"], report["kept_cores"]
+    """What to tell the learner about a check, in plain words. Every part is said to have passed
+    only when every part was checked and passed. When a part cannot be repaired because this
+    folder does not hold it, the words end with where it can be: a computer folder that does
+    (`chat` says this folder is a chat's working copy)."""
+    parts, kept, entry = report["parts"], report["kept_cores"], report["entry"]
     failed = [item["what"] for item in parts["failed"]]
+    # What this device could not unpack (an xz part on a Python without lzma, or a part a newer
+    # Etta wrote) was not checked: it is neither said to have passed nor called damaged.
+    unchecked = [item["what"] for item in parts["unchecked"]]
+    if kept.get("unchecked"):
+        unchecked.append("the older copies of your progress kept in the record")
     words = []
-    if not failed and not kept["failed"] and not report["slots"]["missing"]:
-        words.append("Every part of your shared record passed its check.")
-    elif failed:
+    if not entry["found"]:
+        words.append(_SAY_ENTRY_ADDED if entry["repair"]
+                     else _SAY_ENTRY_MISSING % ("an export of your record" if chat else "this folder"))
+    elif not failed and not kept["failed"] and not report["slots"]["missing"] and not unchecked:
+        words.append(_passed_words(report["history"]))
+    if failed:
         words.append("%s of your shared record didn't pass %s check: %s."
                      % ("One part" if len(failed) == 1 else "%d parts" % len(failed),
                         "its" if len(failed) == 1 else "their", _and(failed)))
+    if unchecked:
+        words.append("%s of your shared record could not be checked on this device: %s. %s"
+                     % ("One part" if len(unchecked) == 1 else "%d parts" % len(unchecked), _and(unchecked),
+                        parts["unchecked"][0]["reason"] if parts["unchecked"] else kept["unchecked"]))
+        if not failed and parts["passed"]:
+            words.append("The other part passed its check." if parts["passed"] == 1
+                         else "The other %d parts passed their check." % parts["passed"])
     if report["repair"]:
         words.append("This folder holds %s intact, so I'm saving a fresh copy to your shared record."
                      % _and(report["repair"]["what"]))

@@ -471,14 +471,30 @@ def _linked_start(home, surface, now, cur):
     machine = _Machine(home, step, surface, now, cur)
     machine.began = clock.iso(now)
     machine.finish_apply()
+    _forget_call_limit(home)
     machine.begin(JOB_START)
     return machine.run(None)
+
+
+def _forget_call_limit(home):
+    """Drop the per-call limit a refusal taught this folder (syncsave.refused), as each sitting
+    begins. Why a call was refused is read from the wording of the store's error
+    (syncsteps.classify_refusal), so a limit can be learned from a refusal that was not about
+    size, and kept, it would split every later save of this folder into more calls. A surface
+    whose limit really is smaller teaches it again with one refused call, and only in a
+    sitting whose save is that large."""
+    link = syncstate.read_link(home)
+    if link is not None and link.get("call_limit") is not None:
+        syncstate.set_call_limit(home, None)
 
 
 def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=None, root=None):
     """A fresh copy: list the learners in the page, choose one, then load the whole record."""
     then = _fresh_command(slug, record, surface, root)
     if not listed:
+        # The listing of learners is one page by design, so "if_more" is the same command as
+        # "then" and takes no cursor: an entry is under 200 bytes and a page keeps a handful of
+        # learners, far below what one page of a listing holds.
         step = syncsteps.list_step(slug, syncids.STORE_ROOT, then=then + " --saved <the file the read saved>",
                                    if_more=then + " --saved <the file the read saved>",
                                    if_nothing=then + " --saved " + NOTHING_SAVED)
@@ -520,7 +536,10 @@ def _which_learner_step(learners, slug, surface, root, saved):
     """The say step that asks which of several learners this is. It carries "learners", and its
     "then" is the same --start command with --record to fill in and the same saved listing:
     the listing serves the answer too, so it is not read again."""
-    names = _join_words([item["name"] or "a learner with no name" for item in learners])
+    # Each with the day they started: the page's list keeps the name a record was first saved
+    # with (often none), so the name alone may be an old one, or the same for two learners.
+    names = _join_words(["%s (started %s)" % (item["name"] or "a learner with no name", _day_words(item["started"]))
+                         for item in learners])
     again = _fresh_command(slug, None, surface, root).replace(
         "--start", "--start --record <the record id of the learner chosen>", 1)
     step = syncsteps.say_step("Your record page keeps %d learners: %s. Which one are you?" % (len(learners), names),
@@ -577,6 +596,15 @@ def _learners_listed(saved):
         out.append({"record": rec, "name": name, "created_at": created_at, "started": created_at[:10]})
     out.sort(key=lambda item: (item["name"].lower(), item["created_at"]))
     return out, read
+
+
+def _day_words(day):
+    """2027-01-04 as "January 4, 2027"; anything else as given."""
+    try:
+        year, month, number = (int(part) for part in str(day).split("-"))
+        return "%s %d, %d" % (replay.MONTHS[month - 1], number, year)
+    except (ValueError, IndexError):
+        return str(day)
 
 
 def _join_words(items):

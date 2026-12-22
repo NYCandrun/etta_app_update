@@ -428,6 +428,27 @@ class UnlinkKeepsSetAsideWorkTest(unittest.TestCase):
         self.assertNotIn("left as it is", error["fix"])
         self.assertIn(self.kept, error["fix"])
 
+    def test_the_advice_follows_the_sitting_whatever_the_refusal_s_words_are(self):
+        # C370: which sitting a refusal is about was found by searching its sentence for the
+        # folder's path, so rewording the sentence would have sent the learner to the old place.
+        self.damage()
+        with self.assertRaises(EttaError) as caught:
+            replayaside.read_aside(self.aside)
+        self.assertEqual(os.path.abspath(caught.exception.aside), os.path.abspath(self.aside))
+        real = replayaside._bad_aside
+
+        def reworded(aside_dir, what):
+            error = real(aside_dir, what)
+            error.message = "A sitting set aside on this device cannot be used: %s." % what
+            return error
+
+        with mock.patch.object(replayaside, "_bad_aside", reworded):
+            out = synccmds.unlink(self.home, keep=synccmds.KEEP_FOLDER, now=self.at(4))
+        error = out["save_error"]
+        self.assertNotIn(self.aside, error["message"])
+        self.assertNotIn("left as it is", error["fix"])
+        self.assertIn(self.kept, error["fix"])
+
     def test_an_unlink_that_can_neither_write_nor_move_the_sitting_is_refused_with_nothing_removed(self):
         self.damage()
         with open(os.path.join(self.home, "exports"), "w") as handle:

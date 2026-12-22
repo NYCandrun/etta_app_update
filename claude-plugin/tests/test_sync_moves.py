@@ -883,6 +883,27 @@ class Verifying(MovesTest):
         self.assertEqual(phone.verify()["say"], "Every part of your shared record passed its check.")
         self.assertNotIn("code_tool", phone.steps[-2])
 
+    def test_a_part_this_device_cannot_unpack_is_not_said_to_have_passed(self):
+        # C017: on a Python without lzma an xz part cannot be checked; it did not pass.
+        self.note_and_save(self.computer, "A note.", self.at(5))
+        self.computer.now = self.at(6)
+        with mock.patch.object(syncpack, "lzma", None):
+            last = self.computer.verify()
+        self.assertEqual(last["step"], "ready")
+        parts = last["verify"]["parts"]
+        self.assertEqual(parts["failed"], [])
+        self.assertEqual(len(parts["unchecked"]), parts["checked"] - parts["passed"])
+        self.assertTrue(parts["unchecked"])
+        self.assertNotIn("Every part", last["say"])
+        self.assertIn("could not be checked on this device", last["say"])
+        self.assertIn("no lzma module", last["say"])
+        for item in parts["unchecked"]:
+            self.assertIn(item["what"], last["say"])
+        self.assertNotIn("didn't pass", last["say"], "a part that could not be read is not called damaged")
+        self.assertIsNone(last["verify"]["repair"])
+        # With lzma back, the same record passes whole.
+        self.assertEqual(self.computer.verify()["say"], "Every part of your shared record passed its check.")
+
     def test_stray_documents_are_listed_and_adopted_by_the_next_commit(self):
         stray = "s" + "q" * 9
         self.fake.put_document(syncids.slot_path(self.rec, stray),
@@ -958,7 +979,9 @@ class Verifying(MovesTest):
         done = []
 
         def phone_saves_before_the_head_is_read_again(step):
-            if step.get("op") == "get" and step.get("path") == syncids.head_path(self.rec) and not done:
+            # C364: a Claude Code step names the document in the tool's arguments only (this read
+            # step.get("path")).
+            if step.get("op") == "get" and step["code_args"]["path"] == syncids.head_path(self.rec) and not done:
                 done.append(step)
                 # What looked like damage was a save landing: the part is sound again and the head moved.
                 self.fake.put_document(path, sound["data"], version=sound["version"])
@@ -972,6 +995,306 @@ class Verifying(MovesTest):
         self.assertEqual(last["verify"]["rounds"], 2)
         self.assertEqual(last["verify"]["parts"]["failed"], [])
         self.assertIsNone(last["verify"]["repair"])
+
+
+# --- work recorded into a part this device does not hold (C016) -------------------------------------------
+
+class HistoryNotUploaded(MovesTest):
+    """C016, the shared record's half. A history week that fails its check on load is marked not
+    held, and saves leave that part of the record as it is: what this device then records into
+    that week reaches no other device. Neither `sync status` here nor a check of the record
+    anywhere may say that nothing is missing."""
+
+    def week(self):
+        """(key, store path, document) of the newest history week of Ada's record."""
+        head = head_of(self.fake, self.rec)
+        key = sorted(key for key in head["parts"] if key.startswith(partkeys.LOG + "-"))[-1]
+        path = syncids.slot_path(self.rec, head["parts"][key]["slots"][0][0])
+        return key, path, self.fake.document(path)
+
+    def phone_without_the_week(self):
+        key, path, was = self.week()
+        self.fake.remove_document(path)
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertIn("didn't pass its check", phone.said_text())
+        return phone, key, path, was
+
+    def test_status_does_not_say_nothing_is_unsaved_while_work_sits_in_a_part_not_held(self):
+        phone, key, path, was = self.phone_without_the_week()
+        quiet = synccmds.status(phone.home, now=self.at(10))
+        self.assertEqual([item["key"] for item in quiet["not_held"]], [key])
+        self.assertEqual(quiet["held_back"], [])
+        self.assertFalse(quiet["unsaved"], "nothing was recorded here yet")
+        self.note_and_save(phone, "Written on the phone.", self.at(11))
+        status = synccmds.status(phone.home, now=self.at(12))
+        self.assertEqual([item["key"] for item in status["held_back"]], [key])
+        self.assertTrue(status["unsaved"])
+        self.assertIn(key, [item["key"] for item in status["unsaved_parts"]])
+        told = [text for text in status["warnings"] if "in this folder only" in text]
+        self.assertEqual(len(told), 1, status["warnings"])
+        self.assertIn(syncpack.describe_key(key), told[0])
+        # A save has nothing to carry all the same, and a plain `sync next` does not go round.
+        phone.now = self.at(13)
+        self.assertEqual(phone.next()["step"], "ready")
+
+    def test_a_check_says_when_the_history_stops_short_of_the_record(self):
+        phone, key, path, was = self.phone_without_the_week()
+        self.note_and_save(phone, "Written on the phone.", self.at(11))
+        # The week's document is back as it was: every part passes, and the note's line is in none.
+        self.fake.put_document(path, was["data"], version=was["version"])
+        tablet = self.phone("tablet", when=self.at(20))
+        self.assertEqual(tablet.start(slug=self.fake.slug, root=os.path.join(self.tmp, "tablet"))["step"], "ready")
+        self.assertEqual(notes_of(tablet.home), [])
+        last = tablet.verify()
+        self.assertEqual(last["verify"]["parts"]["failed"], [])
+        self.assertEqual(last["verify"]["history"], {"events": 1, "short": 1, "holes": 0})
+        self.assertIn("Every part of your shared record passed its check, but", last["say"])
+        self.assertIn("stops 1 change short", last["say"])
+        self.assertIn("Your plan and progress are whole", last["say"])
+        # The next change recorded by a device that loaded the record closes the gap.
+        self.note_and_save(tablet, "Written on the tablet.", self.at(21))
+        tablet.now = self.at(22)
+        last = tablet.verify()
+        self.assertEqual(last["verify"]["history"]["short"], 0)
+        self.assertEqual(last["verify"]["history"]["holes"], 0)
+        self.assertEqual(last["say"], "Every part of your shared record passed its check.")
+
+    def test_a_check_says_when_the_history_has_a_gap(self):
+        self.note_and_save(self.computer, "One.", self.at(2))
+        self.note_and_save(self.computer, "Two.", self.at(3))
+        self.note_and_save(self.computer, "Three.", self.at(4))
+        day = store.history_paths(self.home)[-1]
+        with open(day, "rb") as handle:
+            lines = handle.read().splitlines(True)
+        with open(day, "wb") as handle:
+            handle.writelines(lines[:2] + lines[3:])
+        os.utime(day, ns=(D.ns(self.at(5)), D.ns(self.at(5))))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["history"]["holes"], 1)
+        self.assertEqual(last["verify"]["history"]["short"], 0)
+        self.assertIn("has a gap of 1 change", last["say"])
+        self.assertNotEqual(last["say"], "Every part of your shared record passed its check.")
+
+    def test_a_sound_record_reports_its_history_whole(self):
+        self.note_and_save(self.computer, "One.", self.at(2))
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["history"], {"events": 2, "short": 0, "holes": 0})
+
+
+# --- a quiz record that can no longer be read (C057) -------------------------------------------------------
+
+class DamagedQuizRecord(MovesTest):
+    """C057, the shared record's half: a save never puts a quiz record this folder can no longer
+    read in the place of the copy the shared record holds."""
+
+    def recorded_quiz(self):
+        """A quiz recorded and saved; returns (the record's path in the folder, its bytes)."""
+        quiz_id = D.quiz(self.home, self.at(2))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        rel = [path for path in carried(self.home) if path.endswith("/%s.json" % quiz_id)][0]
+        with open(os.path.join(self.home, *rel.split("/")), "rb") as handle:
+            return rel, handle.read()
+
+    def put(self, rel, data, when):
+        path = os.path.join(self.home, *rel.split("/"))
+        with open(path, "wb") as handle:
+            handle.write(data)
+        os.utime(path, ns=(D.ns(when), D.ns(when)))
+
+    def loaded_copy(self, rel, when):
+        reader = self.phone("reader-%d" % len(self.fake.surfaces), when=when)
+        self.assertEqual(reader.start(slug=self.fake.slug, root=os.path.join(
+            self.tmp, "reader-%d" % len(self.fake.surfaces)))["step"], "ready")
+        with open(os.path.join(reader.home, *rel.split("/")), "rb") as handle:
+            return reader, handle.read()
+
+    def test_a_record_cut_short_stays_out_of_the_save_and_the_shared_copy_stays(self):
+        rel, good = self.recorded_quiz()
+        self.put(rel, good[:20], self.at(6))
+        last = self.note_and_save(self.computer, "Written after the damage.", self.at(7))
+        self.assertEqual(last["step"], "ready")
+        reader, loaded = self.loaded_copy(rel, self.at(20))
+        self.assertEqual(loaded, good, "the shared record's readable copy was replaced")
+        self.assertEqual(notes_of(reader.home), ["Written after the damage."])
+        status = synccmds.status(self.home, now=self.at(21))
+        self.assertTrue(status["unsaved"])
+        key = partkeys.part_key(rel)
+        self.assertEqual([item["key"] for item in status["kept_shared"]], [key])
+        self.assertEqual(status["kept_shared"][0]["paths"], [rel])
+        told = [text for text in status["warnings"] if "cannot be read" in text]
+        self.assertEqual(len(told), 1, status["warnings"])
+        self.assertIn(rel, told[0])
+        self.assertIn("doctor", told[0])
+        # Nothing in the folder was changed for it: the damaged file is still what doctor reports.
+        self.assertEqual(store.quiz_record_problem(self.home, os.path.basename(rel)[:-len(".json")]), "unreadable")
+        # A plain `sync next` has nothing to send and does not go round.
+        writes = len(self.fake.calls(kind="write"))
+        self.computer.now = self.at(22)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertEqual(len(self.fake.calls(kind="write")), writes)
+
+    def test_once_the_record_reads_again_the_week_is_saved(self):
+        rel, good = self.recorded_quiz()
+        self.put(rel, good[:20], self.at(6))
+        self.note_and_save(self.computer, "Written after the damage.", self.at(7))
+        D.quiz(self.home, self.at(8), cid="alg_002", tag="r")
+        self.computer.now = self.at(11)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertTrue(synccmds.status(self.home, now=self.at(12))["unsaved"])
+        self.put(rel, good, self.at(13))
+        self.computer.now = self.at(14)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        status = synccmds.status(self.home, now=self.at(15))
+        self.assertFalse(status["unsaved"])
+        self.assertEqual(status["kept_shared"], [])
+        self.assertStoreHolds(self.home)
+
+    def test_a_record_that_was_never_readable_in_the_shared_record_does_not_hold_the_week_back(self):
+        # The copy the record holds is the same damaged file: there is no readable copy to keep.
+        quiz_id = D.quiz(self.home, self.at(2))
+        rel = [path for path in carried(self.home) if path.endswith("/%s.json" % quiz_id)][0]
+        self.put(rel, b'{"quiz_id": "cut sho', self.at(3))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        D.quiz(self.home, self.at(8), cid="alg_002", tag="r")
+        self.computer.now = self.at(11)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        status = synccmds.status(self.home, now=self.at(12))
+        self.assertFalse(status["unsaved"])
+        self.assertEqual(status["kept_shared"], [])
+        self.assertStoreHolds(self.home)
+
+
+# --- a quiz in progress, and a record whose core was repaired without it (C018) ---------------------------
+
+class QuizInProgressElsewhere(MovesTest):
+    """C018. The computer holds a quiz in progress, saved. The record's core is then damaged, and
+    a fresh chat that loads the record repairs the core from the history, which holds no quiz
+    in progress. The computer's next load must not take its own sound quiz away for that."""
+
+    def open_quiz(self, when):
+        out = D.quizflow.new(self.home, store.load(self.home), D.CUR, "alg_001", "standard",
+                             copy.deepcopy(D.standard_quiz("open")), when)
+        D.stamp(self.home, out.get("dirty"), when)
+        self.computer.now = when + timedelta(minutes=1)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        return out["quiz_id"]
+
+    def damage_core(self):
+        head = head_of(self.fake, self.rec)
+        path = syncids.slot_path(self.rec, head["parts"][partkeys.CORE]["slots"][0][0])
+        found = self.fake.document(path)
+        data = dict(found["data"])
+        data["blob"] = ("A" if data["blob"][0] != "A" else "B") + data["blob"][1:]
+        self.fake.put_document(path, data, version=found["version"])
+
+    def test_the_device_that_holds_the_quiz_keeps_it_and_saves_it_back(self):
+        quiz_id = self.open_quiz(self.at(2))
+        self.damage_core()
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        said = phone.said_text()
+        self.assertIn("rebuilt your plan and progress from your history", said)
+        self.assertIn("a quiz that was still in progress", said)
+        self.assertIn("the device it was started on may still hold it", said)
+        self.assertIsNone(store.read_pending(phone.home))
+        self.note_and_save(phone, "Written on the phone.", self.at(11))
+        self.assertNotIn(store.PENDING_FILE, carried(self.assertStoreHolds(phone.home).home))
+        # The computer loads the repaired record: its own quiz in progress stays.
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        self.assertEqual(notes_of(self.home), ["Written on the phone."])
+        pending = store.read_pending(self.home)
+        self.assertIsNotNone(pending, "the quiz in progress was taken away")
+        self.assertEqual(pending["quiz_id"], quiz_id)
+        # Its next save puts the quiz back, and another device gets it.
+        self.computer.now = self.at(21)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        reader = self.assertStoreHolds(self.home)
+        self.assertEqual(store.read_pending(reader.home)["quiz_id"], quiz_id)
+
+    def test_a_quiz_dropped_on_another_device_is_still_removed(self):
+        self.open_quiz(self.at(2))
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertIsNotNone(store.read_pending(phone.home))
+        out = D.quizflow.discard(phone.home, store.load(phone.home), self.at(11))
+        D.stamp(phone.home, out.get("dirty"), self.at(11))
+        phone.now = self.at(12)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        self.assertIsNone(store.read_pending(self.home))
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_quiz_finished_on_another_device_is_still_removed(self):
+        self.open_quiz(self.at(2))
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        sheet = D.standard_quiz("open")
+        for when, call in ((self.at(11), lambda state: D.quizflow.submit(phone.home, state, D.CUR,
+                                                                        D.answers_for(sheet, ()), self.at(11))),
+                           (self.at(12), lambda state: D.quizflow.record(phone.home, state, D.CUR,
+                                                                        D.judgments_for(sheet, ()), None,
+                                                                        self.at(12)))):
+            D.stamp(phone.home, call(store.load(phone.home)).get("dirty"), when)
+        phone.now = self.at(13)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        self.assertIsNone(store.read_pending(self.home))
+        self.assertSameRecord(self.home, phone.home)
+
+    def test_a_sound_load_says_nothing_of_a_quiz(self):
+        self.open_quiz(self.at(2))
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertNotIn("in progress", phone.said_text())
+
+
+# --- a record with neither a sound core nor a history to rebuild it from (C359) ---------------------------
+
+class NothingToRebuildFrom(MovesTest):
+
+    def spoil(self, key):
+        head = head_of(self.fake, self.rec)
+        slots = [slot for entry in head.get("keep", []) for slot in entry["slots"]] if key == "keep" \
+            else head["parts"][key]["slots"]
+        for slot in slots:
+            path = syncids.slot_path(self.rec, slot[0])
+            found = self.fake.document(path)
+            data = dict(found["data"])
+            data["blob"] = ("A" if data["blob"][0] != "A" else "B") + data["blob"][1:]
+            self.fake.put_document(path, data, version=found["version"])
+
+    def test_a_new_chat_is_told_where_the_repair_is_made_and_the_check_there_makes_it(self):
+        self.note_and_save(self.computer, "A note.", self.at(5))
+        head = head_of(self.fake, self.rec)
+        for key in ["core", "keep"] + sorted(key for key in head["parts"] if key.startswith(partkeys.LOG + "-")):
+            self.spoil(key)
+        phone = self.phone(when=self.at(10))
+        root = os.path.join(self.tmp, "sandbox")
+        with self.assertRaises(EttaError) as caught:
+            phone.start(slug=self.fake.slug, root=root)
+        self.assertEqual(caught.exception.code, "E_SYNC_DAMAGED")
+        self.assertIn("`sync verify`", caught.exception.fix)
+        self.assertFalse(os.path.exists(os.path.join(phone.home, "etta.json")), "no half-made record is left")
+        # Opening Etta on the computer is not enough; the check there repairs the record.
+        self.computer.now = self.at(20)
+        self.assertEqual(self.computer.next(start=True)["step"], "ready")
+        last = self.computer.verify()
+        self.assertNotIn("verify", last, "the first check ends with the repair's own write")
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["parts"]["failed"], [])
+        again = self.phone("phone-again", when=self.at(30))
+        self.assertEqual(again.start(slug=self.fake.slug, root=os.path.join(self.tmp, "again"))["step"], "ready")
+        self.assertEqual(notes_of(again.home), ["A note."])
 
 
 # --- a save of several calls, and a tutor that slips during it (C356) -------------------------------------
@@ -1066,6 +1389,90 @@ class SeveralCalls(MovesTest):
         self.assertTrue(tutor.slipped)
         self.assertTrue([step for step in tutor.steps if (step.get("verify") or {}).get("repair")])
         self.assertWholeRecord(tutor, "Ada")
+
+    def checked(self, home):
+        base = syncstate.read_base(home)
+        return synccmds._record_checked(home, base, syncstate.scan(home, base=base))
+
+    def test_a_directory_entry_never_written_is_found_and_written_by_the_check_asked_for(self):
+        # C356: at one document a call a first save writes the learner's directory entry in a call
+        # of its own, the first. The head and every slot are there without it, but no new device
+        # can find the record, so the check reads the entry too and writes a missing one.
+        tutor = self.ben(skip=1)
+        last = tutor.next()
+        self.assertEqual(last["step"], "ready", tutor.steps[-3:])
+        self.assertTrue(tutor.slipped)
+        self.assertEqual(last.get("next"), "sync verify")
+        rec = syncstate.read_link(tutor.home)["rec"]
+        self.assertNotIn(rec, entries_in(self.fake))
+        writes = len(self.fake.calls(kind="write"))
+        checked = tutor.verify()
+        self.assertEqual(checked["step"], "ready")
+        found = [step for step in tutor.steps if (step.get("verify") or {}).get("entry")]
+        self.assertEqual(found[0]["step"], "write")
+        self.assertEqual(found[0]["verify"]["entry"], {"found": False, "repair": True})
+        files = found[0]["code_args"]["files"]
+        self.assertEqual([item["path"] for item in files], [syncids.entry_path(rec)])
+        self.assertNotIn("ifVersion", files[0], "the entry is written only if it does not exist yet")
+        self.assertEqual(found[0]["then"], "sync verify")
+        self.assertIn("list of learners", found[0]["say"])
+        self.assertNotIn("Every part", found[0]["say"])
+        self.assertEqual(len(self.fake.calls(kind="write")), writes + 1)
+        self.assertEqual(entries_in(self.fake)[rec], "Ben")
+        # The write is not taken on trust: the check it names next reads the entry again.
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+        self.assertEqual(checked["say"], "Every part of your shared record passed its check.")
+        self.assertTrue(self.checked(tutor.home))
+        self.assertWholeRecord(tutor, "Ben")
+
+    def test_a_check_that_found_no_directory_entry_does_not_vouch_for_the_record(self):
+        # C356 and C366: the write the check prints is never made, and the folder is unlinked.
+        tutor = self.ben(skip=1)
+        self.assertEqual(tutor.next()["step"], "ready")
+        step = synccmds.verify(tutor.home, surface="code", now=self.at(5))
+        while step["step"] == "read":
+            step = tutor._read(step)
+        self.assertEqual(step["step"], "write")
+        self.assertFalse(self.checked(tutor.home))
+        out = synccmds.unlink(tutor.home, keep=synccmds.KEEP_SHARED, now=self.at(6))
+        self.assertTrue(out["unlinked"])
+        self.assertEqual(out["say"], synccmds._SAY_SHARED_NOT_CONFIRMED)
+
+    def test_an_entry_the_store_will_not_take_is_tried_once_and_then_said(self):
+        # C356: the entry's write is refused every time; the check must not go round for ever.
+        tutor = self.ben(skip=1)
+        self.assertEqual(tutor.next()["step"], "ready")
+        tutor.surface.refuse("quota", times=10)
+        checked = tutor.verify()
+        self.assertEqual(checked["step"], "ready")
+        self.assertEqual(checked["verify"]["entry"], {"found": False, "repair": False})
+        self.assertIn("list of learners", checked["say"])
+        self.assertIn("keep this folder", checked["say"])
+        self.assertNotIn("Every part", checked["say"])
+        self.assertFalse(self.checked(tutor.home))
+
+    def test_an_entry_that_names_another_learner_is_written_over_at_the_version_read(self):
+        # C356: an entry no device would list is as good as none; no version is assumed.
+        tutor = self.ada()
+        self.assertEqual(tutor.next()["step"], "ready")
+        path = syncids.entry_path(self.rec)
+        was = self.fake.document(path)
+        self.fake.put_document(path, dict(was["data"], created_at="2001-01-01T00:00:00Z"), version=was["version"] + 4)
+        checked = tutor.verify()
+        found = [step for step in tutor.steps if (step.get("verify") or {}).get("entry", {}).get("repair")]
+        self.assertEqual([item.get("ifVersion") for item in found[0]["code_args"]["files"]], [was["version"] + 4])
+        self.assertEqual(self.fake.document(path)["data"], was["data"])
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+
+    def test_a_sound_record_has_its_directory_entry_read_once_a_check(self):
+        tutor = self.ada()
+        self.assertEqual(tutor.next()["step"], "ready")
+        tutor.steps = []
+        checked = tutor.verify()
+        gets = [step["code_args"]["path"] for step in tutor.steps if step.get("op") == "get"]
+        self.assertEqual(gets, [syncids.entry_path(self.rec)])
+        self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
+        self.assertTrue(self.checked(tutor.home))
 
 
 # --- sync status and sync page ------------------------------------------------------------------------
@@ -1182,6 +1589,42 @@ class StatusAndPage(MovesTest):
     def test_a_folder_that_is_not_linked_is_given_no_offer(self):
         ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
         self.assertNotIn("whole_export_offer_due", synccmds.status(ben, now=self.at(3)))
+
+    def spoil_first_member(self, rel):
+        """Overwrite bytes inside the compressed data of a zip's first member: the zip still
+        opens and lists its members, and reading the member fails while it is unpacked."""
+        path = os.path.join(self.home, *rel.split("/"))
+        with zipfile.ZipFile(path) as archive:
+            info = archive.infolist()[0]
+        with open(path, "r+b") as handle:
+            handle.seek(info.header_offset + 26)
+            name_length, extra_length = (int.from_bytes(handle.read(2), "little") for _ in range(2))
+            handle.seek(info.header_offset + 30 + name_length + extra_length)
+            handle.write(b"\xff" * min(40, info.compress_size))
+        with self.assertRaises(Exception) as caught:
+            with zipfile.ZipFile(path) as archive:
+                archive.read(info.filename)
+        return caught.exception
+
+    def test_status_passes_over_an_export_whose_contents_are_damaged(self):
+        # C407: bytes damaged inside the zip's list of contents raised an error of the unpacker
+        # that this reader did not expect, and `sync status` failed without naming the file.
+        transfer.export_zip(self.home, "exports/etta-export-2027-01-04.zip", now=self.at(2))
+        error = self.spoil_first_member("exports/etta-export-2027-01-04.zip")
+        self.assertNotIsInstance(error, (OSError, zipfile.BadZipFile, KeyError, RuntimeError, EOFError),
+                                 "the damage this test makes is the kind that was not expected")
+        out = synccmds.status(self.home, now=self.at(0, days=40))
+        self.assertIsNone(out["last_whole_export"])
+        # A newer good export beside it is still found.
+        transfer.export_zip(self.home, "exports/etta-export-2027-01-20.zip", now=self.at(2, days=16))
+        out = synccmds.status(self.home, now=self.at(0, days=40))
+        self.assertEqual(out["last_whole_export"]["path"], "exports/etta-export-2027-01-20.zip")
+
+    def test_the_readers_of_a_zip_share_one_list_of_what_a_damaged_one_raises(self):
+        import zlib
+        for kind in (zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, RuntimeError,
+                     NotImplementedError, ValueError):
+            self.assertTrue(issubclass(kind, transfer.ZIP_READ_ERRORS), kind)
 
     def test_status_reports_an_unknown_outcome(self):
         D.note(self.home, "Its reply is lost.", self.at(5))

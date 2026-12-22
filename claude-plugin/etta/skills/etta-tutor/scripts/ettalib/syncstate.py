@@ -155,9 +155,10 @@ _WHAT = {
     syncids.PLAN_FILE: "the plan of the last save",
 }
 _FIX = {
-    syncids.LINK_FILE: "Link this folder again with `sync link`, giving the record's link and record id (`sync "
-                       "status` on another device shows both), or run `sync unlink` to use this folder on its "
-                       "own. The learner's own files were not changed.",
+    syncids.LINK_FILE: "Run `sync unlink` first: it keeps any work this device had set aside, clears the damaged "
+                       "link, and leaves this folder to be used on its own. To share it again, then run `sync link` "
+                       "with the record's link and record id (`sync status` on another device shows both). The "
+                       "learner's own files were not changed.",
     syncids.BASE_FILE: "Run `sync next --start`: it reads the shared record again and compares it with this "
                        "folder. The learner's own files were not changed.",
     syncids.INDEX_FILE: "Run `sync next`: the next save compares every file afresh. The learner's own files were "
@@ -884,6 +885,9 @@ def scan(home, base=_UNSET, index=_UNSET):
                   those whose stream matches the base head's part;
       "not_held": keys base.json marks as not held; never in "changed" or "gone", so a save
                   leaves their entries untouched (section 6.5);
+      "held_back": the keys not held whose files here differ from this folder's last load or
+                  save: work no save carries, which `sync status` reports. Told only with a
+                  trusted index;
       "left_out": files kept on this device only (partkeys.carried_files' "left_out");
       "name_left": [{"path", "reason"}]: files and folders left on this device because their
                   name cannot be carried (a backslash, or not valid UTF-8 text), which
@@ -915,10 +919,11 @@ def scan(home, base=_UNSET, index=_UNSET):
     else:
         changed = set(partkeys.part_key(path) for name in status for path in status[name])
         changed |= set(parts) - head_parts
+    held_back = sorted(key for key in changed if key in parts and key in not_held) if baseline is not None else []
     changed = sorted(key for key in changed if key in parts and key not in not_held)
     gone = sorted(key for key in head_parts if key not in parts and key not in not_held)
     return {"parts": parts, "changed": changed, "gone": gone, "files": status, "trusted": trusted,
-            "why_not": why_not, "not_held": sorted(not_held), "left_out": walk["left_out"],
+            "why_not": why_not, "not_held": sorted(not_held), "held_back": held_back, "left_out": walk["left_out"],
             "name_left": [item for item in walk["not_carried"]
                           if item["reason"] == partkeys.REASON_NAME_NOT_CARRIED],
             "unsaved": bool(changed or gone), "hashed": seen.hashed, "hashed_bytes": seen.hashed_bytes}

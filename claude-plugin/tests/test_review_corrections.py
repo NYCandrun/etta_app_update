@@ -897,6 +897,103 @@ class ACorrectionAddedInPart(ReplayCase):
 
 # --- an interrupted change is found by its place in the log ----------------------------------------
 
+class ARelabelOfAMistakeSinceMarkedRight(ReplayCase):
+    """C010. The other device corrected q1 to right; this device, before seeing that, relabeled
+    the mistakes on q1 and q2 in one command. q1 has no mistake left to label, and that must
+    not take q2's label with it, nor go unsaid."""
+
+    GONE = "q1, which has since been marked right, so its label was not needed"
+
+    def setUp(self):
+        ReplayCase.setUp(self)
+        self.quiz_id = sit(self.other, at(31), STANDARD, standard_quiz("GONE"), ("q1", "q2"),
+                           {"judgments": {"q8": {"score": 1.0}}})
+        shutil.rmtree(self.mine.home)
+        self.mine = self.other.copy_to(self.mine.home)
+        self.label = {"basis": "relabel", "error_pattern": "order_of_operations", "reason": "the work shows it"}
+
+    def relabels(self):
+        return [event for event in read_events(self.mine.home) if event["type"] == "quiz_relabel"]
+
+    def test_the_other_mistake_is_relabeled_and_the_one_marked_right_is_named(self):
+        self.mine.amend(at(45), self.quiz_id, {"q1": dict(self.label), "q2": dict(self.label)})
+        self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["not_carried"], [], reply["say"])
+        part = "the new label for a mistake on the %s (except %s)" % (STANDARD_WORDS, self.GONE)
+        self.assertEqual([item["part"] for item in reply["carried"]], [part])
+        self.assertEqual(reply["say"], "Added to your record: %s." % part)
+        self.assertIn("Q1 has since been marked right, so its label was not needed.", reply["carried"][0]["text"])
+        self.assertPlain(reply)
+        record = record_of(self.mine, self.quiz_id)
+        self.assertEqual(sorted(record["relabeled"]), ["q2"])
+        self.assertEqual(record["results"][1]["pattern"], "order_of_operations")
+        self.assertEqual(record["results"][0]["verdict"], "correct", "the correction stands")
+        self.assertEqual([entry["id"] for entry in self.relabels()[-1]["payload"]["relabeled"]], ["q2"])
+        self.assertHealthy()
+
+    def test_a_relabel_of_that_mistake_alone_is_named_as_not_needed(self):
+        self.mine.amend(at(45), self.quiz_id, {"q1": dict(self.label)})
+        self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["carried"], [])
+        item = reply["not_carried"][0]
+        self.assertEqual(item["code"], "E_BAD_AMEND")
+        self.assertEqual(item["text"], "The new label for a mistake on the %s from December 21 could not be added: "
+                                       "q1 has since been marked right, so its label was not needed." % STANDARD_WORDS)
+        self.assertEqual(self.relabels(), [])
+        self.assertPlain(reply)
+
+    def test_planned_afresh_the_mistake_marked_right_is_not_named_a_second_time(self):
+        self.mine.amend(at(45), self.quiz_id, {"q1": dict(self.label), "q2": dict(self.label)})
+        self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
+        aside = self.set_aside()
+        self.assertIn("(except %s)" % self.GONE, self.replay(aside)["say"])
+        os.remove(os.path.join(aside, replay.REPLAY_FILE))
+        reply = self.replay(aside)
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []), reply["say"])
+        self.assertEqual(len(self.relabels()), 1, "nothing was saved a second time")
+
+    def test_a_call_that_ended_after_the_relabel_landed_words_it_alike(self):
+        self.mine.amend(at(45), self.quiz_id, {"q1": dict(self.label), "q2": dict(self.label)})
+        self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
+        aside = self.set_aside()
+        finish = replay._Replay._finish
+
+        def ends_here(this, step, outcome, item):
+            if step.get("action") == "quiz_relabel":
+                raise RuntimeError("the session ended here")
+            return finish(this, step, outcome, item)
+
+        with mock.patch.object(replay._Replay, "_finish", ends_here):
+            with self.assertRaises(RuntimeError):
+                self.replay(aside)
+        reply = self.replay(aside)
+        part = "the new label for a mistake on the %s (except %s)" % (STANDARD_WORDS, self.GONE)
+        self.assertEqual([item["part"] for item in reply["carried"]], [part])
+        self.assertEqual(len(self.relabels()), 1)
+        self.assertHealthy()
+
+    def test_one_mistake_marked_right_and_one_relabeled_another_way_are_both_named(self):
+        self.mine.amend(at(45), self.quiz_id, {"q1": dict(self.label), "q2": dict(self.label)})
+        self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
+        self.other.amend(at(51), self.quiz_id, {"q2": dict(self.label, error_pattern="misreads_the_question")})
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["carried"], [])
+        text = reply["not_carried"][0]["text"]
+        self.assertIn("your other device had already relabeled q2 of it in another way", text)
+        self.assertIn("q1 has since been marked right, so its label was not needed", text)
+
+    def test_the_command_itself_still_refuses_the_whole_batch(self):
+        # Only the replay sends a relabel in part: `quiz amend` stays all or nothing.
+        self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
+        with self.assertRaises(EttaError) as caught:
+            self.other.amend(at(55), self.quiz_id, {"q1": dict(self.label), "q2": dict(self.label)})
+        self.assertEqual(caught.exception.code, "E_BAD_AMEND")
+        self.assertIn("q1 was answered right, so there is no mistake to relabel", caught.exception.message)
+        self.assertNotIn("relabeled", record_of(self.other, self.quiz_id))
+
+
 class AnInterruptedChange(OneDevice):
     """`quiz amend` saves the change, then writes the quiz's files. When that write fails, the
     same command sent again finishes it. The saved change is found by its quiz and by the log

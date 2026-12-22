@@ -1248,7 +1248,11 @@ def with_sync(call, out, recorded=True):
     whose files go with the next save, and the field is "later". While an earlier save's outcome
     is unknown, either is {"then": "sync next --check"}; while a sitting set aside is still to
     be replayed, a recorded change's is {"then": "sync next"}. A folder that is not linked gets
-    no field, and nothing of the sync modules is imported for it."""
+    no field, and nothing of the sync modules is imported for it.
+
+    Each command's handler decides which of these it is. A new command has to decide too:
+    tests/test_cli_sync.py lists every command with its decision (OFFERED) and fails for a
+    command that is not listed there."""
     if not is_linked(call._home):
         return out
     field = sync_reply(call, recorded)

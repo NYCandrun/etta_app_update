@@ -997,8 +997,9 @@ class StoppedSaves(SaveTest):
         self.assertEqual(syncsave.adoptable(strays, head, version, drop_free=["sstray0003"]), [["sstray0002", 1]])
         self.assertEqual(syncsave.adoptable(strays, None, 0), [])
         self.note(when=at(30))
-        syncstate.write_step(self.home, syncsteps.ready_step(), data={"strays": strays})
-        self.save(now=at(31))
+        # C365: the strays were put into step.json's data here, a place nothing but this test
+        # ever filled; they are given to the save as the state machine gives them.
+        self.save(now=at(31), strays=strays)
         head, _ = self.store_head()
         self.assertEqual(sorted(item[0] for item in head["free"] if item[0].startswith("sstray")),
                          ["sstray0002", "sstray0003"])

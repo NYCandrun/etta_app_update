@@ -183,8 +183,11 @@ _ZIP_EARLIEST = (1980, 1, 1, 0, 0, 0)      # a zip's own time stamps run from 19
 _ZIP_LATEST = (2107, 12, 31, 23, 59, 58)   # ... to 2107, in local time, to two seconds
 _MEMBER_ATTRIBUTES = 0o100644 << 16        # an ordinary file, readable by everyone, as zip tools expect
 _LATEST_MTIME_NS = 32503680000 * 10 ** 9   # January 1, 3000: a later recorded time is not restored
-_ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, zlib.error, RuntimeError,
-                    NotImplementedError, ValueError)
+# Everything the standard library raises for a zip that cannot be opened or unpacked (damage
+# inside a member's compressed bytes raises zlib.error, which is none of the others). The one
+# list for every reader of a zip, here and in synccmds and replayaside.
+ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, zlib.error, RuntimeError,
+                   NotImplementedError, ValueError)
 
 # The files that make up the record itself, as opposed to the learner's files: these five by
 # name (compared in lower case, as partkeys compares them), and the history's day files. Any
@@ -1347,7 +1350,7 @@ class _open_zip(object):
             self.archive = zipfile.ZipFile(self.path if self.data is None else io.BytesIO(self.data))
         except OSError as exc:
             raise EttaError("E_BAD_IMPORT", "Cannot read %s: %s" % (self.path, exc), _fix_another_file())
-        except _ZIP_READ_ERRORS:
+        except ZIP_READ_ERRORS:
             raise EttaError("E_BAD_IMPORT", "%s is not a zip file Etta can read, or it is damaged." % self.path,
                             _fix_another_file())
         return self.archive
@@ -1365,7 +1368,7 @@ def _read_manifest(path, archive, info):
     try:
         data = archive.read(info)
         manifest = json.loads(data.decode("utf-8"))
-    except _ZIP_READ_ERRORS:
+    except ZIP_READ_ERRORS:
         raise _damaged(path, "its list of contents cannot be read")
     if not isinstance(manifest, dict) or manifest.get("app") != "Etta" or manifest.get("kind") != EXPORT_KIND:
         raise _not_an_export(path)
@@ -1451,7 +1454,7 @@ def _hash_member(path, archive, info, keep):
                 digest.update(chunk)
                 if keep:
                     kept.append(chunk)
-    except _ZIP_READ_ERRORS:
+    except ZIP_READ_ERRORS:
         raise _damaged(path, "%s cannot be read from it" % info.filename)
     return digest.hexdigest(), (b"".join(kept) if keep else None)
 
@@ -1671,7 +1674,7 @@ def _write_member(home, zip_path, archive, entry, fix):
     """Write one member verbatim. Returns (its path, whether its recorded time was restored)."""
     try:
         data = archive.read(entry["path"])
-    except (KeyError,) + _ZIP_READ_ERRORS:
+    except (KeyError,) + ZIP_READ_ERRORS:
         data = None
     if data is None or hashlib.sha256(data).hexdigest() != entry["sha256"]:
         raise EttaError("E_BAD_IMPORT", "%s changed while it was being imported: %s no longer matches its "

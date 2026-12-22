@@ -18,6 +18,7 @@ never linked, whose replies and files do not change at all.
 
 import errno
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -273,6 +274,92 @@ class LinkMissing(SetAsideCase):
         self.assertEqual((out["sittings_waiting"], out["load_unfinished"]), (0, True))
         self.assertEqual(len(out["warnings"]), 1)
         self.assertIn("`sync next`", out["warnings"][0])
+
+
+# --- link.json is there and cannot be read (C013) ------------------------------------------------------
+
+class LinkDamaged(SetAsideCase):
+    """The folder's link.json is damaged. Every sync command reads it first and refuses, and the
+    advice of that refusal names `sync unlink`: so `sync unlink` must work, as it does on a
+    folder whose link.json is gone, keeping the set-aside work first."""
+
+    def damage_the_link(self, data=b"{not json"):
+        with open(os.path.join(self.home, syncids.SYNC_DIR, syncids.LINK_FILE), "wb") as handle:
+            handle.write(data)
+        with self.assertRaises(EttaError) as caught:
+            syncstate.read_link(self.home)
+        return caught.exception
+
+    def test_the_unlink_keeps_the_set_aside_work_and_clears_the_rest(self):
+        self.assertEqual(self.damage_the_link().code, "E_BAD_FILE")
+        code, out = command_line(["sync", "unlink", "--keep", "folder"], self.home, at(4))
+        self.assertEqual((code, out["ok"]), (0, True), out)
+        self.assertIs(out["unlinked"], False)
+        self.assertIs(out["link_unreadable"], True)
+        self.assertIs(out["removed_sync_state"], True)
+        self.assertEqual((out["files"], out["dirty"], out["kept_aside"]), ([SITTING_FILE], [SITTING_FILE], []))
+        self.assertIn("could not be read", out["say"])
+        self.assertNotIn("is not linked", out["say"])
+        self.assertIn(SITTING_FILE, out["say"])
+        self.assertEqual(holding(self.home, NOTE), [SITTING_FILE])
+        self.assertFalse(self.has_sync_folder())
+        # The folder can then be used on its own, and linked again.
+        code, out = command_line(["sync", "status"], self.home, at(5))
+        self.assertEqual((code, out["linked"]), (0, False), out)
+
+    def test_with_nothing_set_aside_it_clears_the_sync_state(self):
+        shutil.rmtree(self.aside)
+        self.damage_the_link()
+        out = synccmds.unlink(self.home, now=at(4))
+        self.assertIs(out["link_unreadable"], True)
+        self.assertNotIn("files", out)
+        self.assertFalse(self.has_sync_folder())
+
+    def test_a_load_half_moved_in_is_named_and_no_longer_blocks_the_folder(self):
+        syncstate.begin_apply(self.home, {"moves": "moves.json"}, now=at(3))
+        self.damage_the_link()
+        code, out = command_line(["set", "days_per_week", "4"], self.home, at(4))
+        self.assertEqual((code, out["code"]), (2, "E_SYNC_LOAD_UNFINISHED"), out)
+        code, out = command_line(["sync", "next"], self.home, at(4))
+        self.assertEqual((code, out["code"]), (2, "E_BAD_FILE"), out)
+        self.assertIn("`sync unlink`", out["fix"])
+        code, out = command_line(["sync", "unlink"], self.home, at(4))
+        self.assertEqual((code, out["ok"]), (0, True), out)
+        self.assertIs(out["load_unfinished"], True)
+        self.assertIn("may hold a mix", out["say"])
+        self.assertEqual(out["files"], [SITTING_FILE])
+        self.assertFalse(self.has_sync_folder())
+        code, out = command_line(["set", "days_per_week", "4"], self.home, at(5))
+        self.assertEqual((code, out["ok"]), (0, True), out)
+
+    def test_a_damaged_sitting_is_moved_to_exports_whole(self):
+        self.damage_the_link()
+        self.damage_the_sitting()
+        out = synccmds.unlink(self.home, now=at(4))
+        self.assertEqual((out["files"], out["kept_aside"]), ([], [self.kept]))
+        self.assertFalse(self.has_sync_folder())
+
+    def test_a_link_written_by_a_newer_etta_is_still_refused_with_nothing_removed(self):
+        link = syncstate.read_link(self.home)
+        error = self.damage_the_link(json.dumps(dict(link, format=syncstate.STATE_FORMAT + 1)).encode("utf-8"))
+        self.assertEqual(error.code, "E_SYNC_NEWER_FORMAT")
+        before = snapshot(self.home)
+        code, out = command_line(["sync", "unlink"], self.home, at(4))
+        self.assertEqual((code, out["code"]), (2, "E_SYNC_NEWER_FORMAT"), out)
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_the_advice_for_a_damaged_link_says_to_unlink_first(self):
+        fix = self.damage_the_link().fix
+        self.assertLess(fix.index("`sync unlink`"), fix.index("`sync link`"))
+        self.assertIn("then", fix)
+
+    def test_a_damaged_set_aside_copy_names_the_command_that_gets_past_it(self):
+        self.damage_the_sitting()
+        with self.assertRaises(EttaError) as caught:
+            replayaside.read_aside(self.aside)
+        self.assertEqual(caught.exception.code, "E_BAD_FILE")
+        self.assertIn("`sync unlink`", caught.exception.fix)
+        self.assertIn("exports/", caught.exception.fix)
 
 
 # --- the second reported case: aside/ cannot be listed -------------------------------------------------

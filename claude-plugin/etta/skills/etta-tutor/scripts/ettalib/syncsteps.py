@@ -19,7 +19,8 @@ From docs/design/SYNC.md:
          say    words for the tutor to give the learner
          ready  nothing more to do
        and the classes a refusal falls into: version conflict, too large, too many
-       documents, rate, store full, no access, or unknown.
+       documents, rate, store full, no access, or unknown. A step is built with both
+       forms and printed with one: for_surface leaves out the form the surface does not use.
   5.3  The files a read saves: one JSON object a line with id, data, version and updatedAt.
        Once a file is fully used it is removed, as best the surface allows, but only when
        every line in it belonged to this record.
@@ -266,17 +267,31 @@ def ready_step(**fields):
     return out
 
 
+# The fields of a read or a write step that say in the generic form what "code_args" says for
+# Claude Code's tool: the documents of a write and its retry key; where a read looks, how far,
+# and that its result goes to a file.
+GENERIC_FIELDS = ("documents", "retry_key", "collection", "where", "limit", "path", "cursor", "save_to_file")
+CODE_FIELDS = ("code_tool", "code_args")
+
+
 def for_surface(step, surface):
-    """The step as printed for one surface. In a chat the tutor makes the generic operation
-    with the chat's own artifact tool, so Claude Code's tool and arguments are left out (they
-    would only cost tokens there). In Claude Code the step is printed whole."""
+    """The step as printed for one surface: each gets one form of the operation, not both.
+
+    In a chat the tutor makes the generic operation with the chat's own artifact tool, so
+    Claude Code's tool and arguments are left out. In Claude Code the tutor calls the tool with
+    the arguments exactly as printed, so the generic form of the same thing is left out
+    (GENERIC_FIELDS; on a save it was about two fifths of the step). A step with no tool to
+    call (wait, say, ready) is the same on both. The step itself is not changed: what the
+    engine keeps of it (step.json) is the whole step."""
     if surface not in SURFACES:
         raise ValueError("a surface is one of %s, not %r" % (", ".join(SURFACES), surface))
     if not isinstance(step, dict):
         raise ValueError("a step is a JSON object")
     if surface == SURFACE_CODE:
-        return dict(step)
-    return dict((name, value) for name, value in step.items() if name not in ("code_tool", "code_args"))
+        left_out = GENERIC_FIELDS if "code_args" in step else ()
+    else:
+        left_out = CODE_FIELDS
+    return dict((name, value) for name, value in step.items() if name not in left_out)
 
 
 def _read_head(op, artifact):
@@ -625,7 +640,9 @@ def call_bytes(call):
 
 def learn_limit(kind, sent_documents, sent_bytes, current=None, first_line=""):
     """The smaller per-call limit a refusal teaches (section 10), to keep in link.json and use
-    from then on; None when nothing smaller can be tried.
+    for the rest of the sitting (the next `sync next --start` forgets it: the kind of a refusal
+    is read from its wording, and a limit learned from a line misread must not last); None when
+    nothing smaller can be tried.
 
     `kind` is TOO_MANY_DOCUMENTS or TOO_LARGE (from classify_refusal); `sent_documents` and
     `sent_bytes` describe the refused call; `current` is the limit it was planned with. The
@@ -748,12 +765,18 @@ _CODE_TOKEN = re.compile(r"(?<![a-z0-9_./\\-])[a-z]+(?:_[a-z]+)+(?![a-z0-9_/\\-]
 _HTTP_STATUS = re.compile(r"\b(?:status|http|error|code)\b\D{0,10}\b([45]\d\d)\b")
 _STATUS_KINDS = {"409": VERSION_CONFLICT, "412": VERSION_CONFLICT, "413": TOO_LARGE, "429": RATE,
                  "401": NO_ACCESS, "403": NO_ACCESS, "507": STORE_FULL}
-# Words that give the kind away when there is no code, checked in this order.
+# Words that give the kind away when there is no code, checked in this order. Nearly all of
+# these are guesses at what a store might say (two real lines are on record), so a word that
+# is common in other senses decides only with its context: "conflict" with "version", "rate"
+# with "limit" or "quota", "quota" with the store it is a quota of. A line that names none of
+# them is UNKNOWN, which reads the head and tells the learner plainly. A wrong guess costs
+# more than that: a wrong reason given to the learner, or a smaller call limit learned.
 _KEYWORDS = (
-    (VERSION_CONFLICT, (r"version[ _-]?(?:mismatch|conflict)", r"\bconflict", r"\bprecondition",
-                        r"\balready exists\b", r"\bexpected version\b", r"\bifversion\b", r"\bstale\b")),
-    (RATE, (r"rate[ _-]?limit", r"\btoo many requests\b", r"\bthrottl", r"\bslow down\b", r"\brate\b")),
-    (STORE_FULL, (r"\bquota\b", r"\bis full\b", r"\bstorage (?:limit|full|exceeded)", r"\bout of (?:space|storage)\b",
+    (VERSION_CONFLICT, (r"version[ _-]?(?:mismatch|conflict)", r"\bprecondition",
+                        r"\balready exists\b", r"\bexpected version\b", r"\bifversion\b")),
+    (RATE, (r"rate[ _-]?limit", r"\brate quota\b", r"\btoo many requests\b", r"\bthrottl", r"\bslow down\b")),
+    (STORE_FULL, (r"\b(?:storage|database|store)\b.{0,40}\bquota\b", r"\bquota\b.{0,40}\b(?:storage|database|store)\b",
+                  r"\bis full\b", r"\bstorage (?:limit|full|exceeded)", r"\bout of (?:space|storage)\b",
                   r"\bno space\b", r"\binsufficient storage\b", r"\bover its limit\b",
                   r"\b(?:database|store|storage)(?:'s)? (?:limit|capacity)\b")),
     (TOO_MANY_DOCUMENTS, (r"\btoo many (?:documents|files|writes|items|ops|operations)\b",

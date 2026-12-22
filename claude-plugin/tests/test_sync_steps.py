@@ -530,15 +530,37 @@ class OtherSteps(unittest.TestCase):
         with self.assertRaises(ValueError):
             S.ready_step(step="say")
 
-    def test_a_chat_gets_the_generic_form_and_claude_code_gets_both(self):
-        for step in (S.list_step(SLUG, PARTS), S.get_step(SLUG, HEAD),
+    # C364: this test was ..._and_claude_code_gets_both, and held that the Claude Code step is
+    # the whole step. Claude Code now gets the tool and its arguments without the generic form
+    # of the same thing; the chat's half is as it was.
+    def test_a_chat_gets_the_generic_form_and_claude_code_the_tool_and_its_arguments(self):
+        for step in (S.list_step(SLUG, PARTS), S.query_step(SLUG, PARTS, [["pid", "in", ["a"]]]),
+                     S.get_step(SLUG, HEAD), S.list_step(SLUG, PARTS, cursor="next-page"),
                      S.write_step(SLUG, [make_doc(HEAD, 100, expect=2)])):
+            whole = copy.deepcopy(step)
             chat = S.for_surface(step, "chat")
             self.assertNotIn("code_tool", chat)
             self.assertNotIn("code_args", chat)
             self.assertEqual(dict(chat, code_tool=step["code_tool"], code_args=step["code_args"]), step)
-            self.assertEqual(S.for_surface(step, "code"), step)
-            self.assertIn("code_tool", step)       # the original is untouched
+            code = S.for_surface(step, "code")
+            for name in ("documents", "retry_key", "collection", "where", "limit", "path", "cursor", "save_to_file"):
+                self.assertNotIn(name, code)
+            for name in step:
+                if name not in code:
+                    continue
+                self.assertEqual(code[name], step[name])
+            self.assertEqual(sorted(set(step) - set(code)),
+                             sorted(name for name in step if name in S.GENERIC_FIELDS))
+            for name in ("step", "op", "artifact", "code_tool", "code_args", "then"):
+                self.assertIn(name, code)
+            self.assertEqual(step, whole)          # the original is untouched
+        # Everything the generic form says is in the arguments Claude Code is given.
+        write = S.write_step(SLUG, [make_doc(HEAD, 100, expect=2), make_doc(PARTS + "/s123456789", 50)])
+        files = write["code_args"]["files"]
+        self.assertEqual([(item["path"], item["file_path"], item.get("ifVersion")) for item in files],
+                         [(item["path"], item["from_file"], None if item["expect_version"] == "new"
+                           else item["expect_version"]) for item in write["documents"]])
+        self.assertEqual(write["code_args"]["idempotencyKey"], write["retry_key"])
         self.assertEqual(S.for_surface(S.say_step("Hi."), "chat"), S.say_step("Hi."))
         with self.assertRaises(ValueError):
             S.for_surface(S.ready_step(), "phone")
@@ -953,7 +975,10 @@ class Refusals(unittest.TestCase):
 
     def test_words_without_a_code(self):
         self.assertKinds([
-            ("Conflict: the document was changed by someone else", S.VERSION_CONFLICT),
+            # C361: the bare word "conflict" no longer decides (this row was VERSION_CONFLICT). An
+            # unknown refusal reads the head as well, which is what settles a real conflict.
+            ("Conflict: the document was changed by someone else", S.UNKNOWN),
+            ("Version conflict: the document was changed by someone else", S.VERSION_CONFLICT),
             ("The document already exists", S.VERSION_CONFLICT),
             ("You have hit the rate limit, try again in 30 seconds", S.RATE),
             ("Rate quota exceeded", S.RATE),
@@ -967,6 +992,19 @@ class Refusals(unittest.TestCase):
             ("You do not have access to this artifact", S.NO_ACCESS),
             ("Forbidden", S.NO_ACCESS),
             ("This feature needs a paid plan", S.NO_ACCESS),
+        ])
+
+    def test_a_loose_word_alone_does_not_decide(self):
+        # C361: these lines are made up, as most of the lines above are; each used to be read as
+        # the kind its one loose word suggests, and the learner told a wrong reason.
+        self.assertKinds([
+            ("Stale session, please reload", S.UNKNOWN),
+            ("Conflict with network policy", S.UNKNOWN),
+            ("quota of 3 retries exceeded", S.UNKNOWN),
+            ("The success rate of this tool is low right now", S.UNKNOWN),
+            ("Storage quota reached", S.STORE_FULL),
+            ("The quota of this database is used up", S.STORE_FULL),
+            ("Rate quota exceeded", S.RATE),
         ])
 
     def test_anything_else_is_unknown(self):

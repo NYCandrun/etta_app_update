@@ -17,7 +17,9 @@ What is checked here:
 """
 
 import argparse
+import ast
 import hashlib
+import inspect
 import json
 import os
 import shlex
@@ -26,6 +28,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -620,6 +623,111 @@ class LinkedTest(unittest.TestCase):
             self.assertEqual(field["step"]["step"], "write", (argv, field))
             self.assertIn("then", field["step"])
             self.assertNotIn("home", field["step"])
+
+
+# C339: whether a command's change is offered to the shared record is decided in each command's
+# handler (with_sync), so a new command that forgets to decide would have its change saved late.
+# Every command of the parser is listed here with what it does on a linked folder, and the test
+# below fails for a command that is not listed or whose handler does something else.
+BRIEF = "brief"                         # the reply carries {"linked", "unsaved", "unknown_outcome"}
+NOTHING = "nothing"                     # it changes nothing the shared record carries
+OWN_STEPS = "its own steps"             # a `sync` command: it prints the steps itself
+OFFERED = {
+    "open": BRIEF,                      # and the save of a curriculum upgrade, when it records one
+    "init": NOTHING,                    # a new folder is not linked yet
+    "status": BRIEF,
+    "session": NOTHING, "brief": NOTHING, "concept": NOTHING, "outline": NOTHING, "search": NOTHING,
+    "lesson start": LATER, "lesson done": RECORDED,
+    "note": RECORDED,
+    "next": RECORDED,                   # when it adds or clears a request
+    "mistakes": NOTHING,
+    "placement probes": NOTHING, "placement skip": RECORDED,
+    "quiz plan": NOTHING, "quiz new": LATER, "quiz status": NOTHING, "quiz save": RECORDED,
+    "quiz submit": LATER, "quiz record": RECORDED, "quiz discard": LATER, "quiz review": NOTHING,
+    "quiz amend": RECORDED,
+    "chart": LATER,
+    "progress": NOTHING, "badges": NOTHING,
+    "dashboard": LATER,
+    "forecast": NOTHING,
+    "project list": NOTHING, "project brief": LATER, "project record": RECORDED,
+    "set": RECORDED,
+    "export": NOTHING,                  # exports/ is never carried
+    "import": RECORDED,                 # once applied
+    "rebuild": RECORDED,                # with --apply
+    "doctor": NOTHING, "selfcheck": NOTHING, "curriculum validate": NOTHING,
+    "sync next": OWN_STEPS, "sync status": OWN_STEPS, "sync page": OWN_STEPS, "sync link": OWN_STEPS,
+    "sync unlink": OWN_STEPS, "sync sitting-file": OWN_STEPS, "sync adopt": OWN_STEPS, "sync verify": OWN_STEPS,
+}
+
+
+def commands_of(parser, words=()):
+    """Every command the parser takes, as ("quiz new", its handler)."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            found = []
+            for name, sub in action.choices.items():
+                found.extend(commands_of(sub, words + (name,)))
+            return found
+    return [(" ".join(words), parser.get_default("handler"))]
+
+
+def asked_of_the_shared_record(handler):
+    """What a command's handler asks for, read from its code: RECORDED and LATER for with_sync
+    with and without recorded=False, BRIEF for sync_brief or open's with_upgrade."""
+    found = set()
+    for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(handler)))):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id == "with_sync":
+            later = any(word.arg == "recorded" and getattr(word.value, "value", None) is False
+                        for word in node.keywords)
+            found.add(LATER if later else RECORDED)
+        elif node.func.id in ("sync_brief", "with_upgrade"):
+            found.add(BRIEF)
+    return sorted(found)
+
+
+class EveryCommandDecides(unittest.TestCase):
+    """C339: no command is left without a decision on what a linked folder's reply carries."""
+
+    def test_every_command_says_what_it_offers_the_shared_record(self):
+        commands = commands_of(etta.build_parser())
+        self.assertGreater(len(commands), 40)
+        for name, handler in commands:
+            with self.subTest(command=name):
+                self.assertIn(name, OFFERED,
+                              "`%s` is a new command: decide whether it records a change (with_sync), is a step "
+                              "toward one (with_sync, recorded=False) or changes nothing the shared record "
+                              "carries, then list it in OFFERED here and at the top of etta.py" % name)
+                expected = [] if OFFERED[name] in (NOTHING, OWN_STEPS) else [OFFERED[name]]
+                self.assertEqual(asked_of_the_shared_record(handler), expected, name)
+        self.assertEqual(sorted(set(OFFERED) - set(name for name, _ in commands)), [], "commands that are gone")
+
+    def test_the_list_at_the_top_of_etta_py_names_the_same_commands(self):
+        text = " ".join(etta.__doc__.split())
+        recorded = text[text.index("a command that records a change ("):text.index("a step toward a recorded change")]
+        later = text[text.index("a step toward a recorded change ("):text.index("while an earlier save's outcome")]
+        for name, offered in sorted(OFFERED.items()):
+            with self.subTest(command=name):
+                if name != "open" and offered in (RECORDED, LATER):
+                    self.assertIn(name, recorded if offered == RECORDED else later)
+                    self.assertNotIn(name + ",", later if offered == RECORDED else recorded)
+        self.assertIn("open when it records a curriculum upgrade", recorded)
+
+    def test_the_reading_of_a_handler_tells_the_three_apart(self):
+        def recorded(call):
+            return with_sync(call, {})                                       # noqa: F821
+
+        def later(call):
+            return with_sync(call, {},                                       # noqa: F821
+                             recorded=False)
+
+        def forgot(call):
+            return {"saved": True}
+
+        self.assertEqual(asked_of_the_shared_record(recorded), [RECORDED])
+        self.assertEqual(asked_of_the_shared_record(later), [LATER])
+        self.assertEqual(asked_of_the_shared_record(forgot), [])
 
 
 class LinkedReplies(LinkedTest):
