@@ -797,8 +797,9 @@ class RulesTheInstructionsLacked(unittest.TestCase):
         # docs/design/PLAN.md, section 3: at a 15-minute goal a plan that holds a check can be
         # 36 or 41 minutes, so `over_goal_by` can say 21 to 26.
         text = reference("engine.md")
-        self.assertIn("An estimate may run over the goal by at most 20 minutes (more only when", text)
-        self.assertIn("up to 26 at 15", text)
+        # The 6 is REVIEW_MINUTES: every number in engine.md is one of the constants (test_hardening).
+        self.assertIn("An estimate may run over the goal by at most 20 minutes (more only at a 15-minute goal "
+                      "or a shorter `--minutes`, when the plan also holds a check: at 15, up to 6 more)", text)
 
     def test_one_chat_at_a_time_is_said_where_the_shared_record_is_described(self):
         # C100: the one limit that still holds after the storage rework.
