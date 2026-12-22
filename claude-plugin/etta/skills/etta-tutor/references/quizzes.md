@@ -159,7 +159,7 @@ Two corrections can only lower the record, so they are allowed on a right answer
 
 ## What the result means
 
-The record result carries `score`, `passed`, `review`, `mastery`, `gate`, `retry`, `schedule`, `xp`, `unlocked`, `projects_unlocked`, `badges`, `next_up`, `minutes_today`, `goal_met` and `say`. `say` is already true to the gate; relay it. `review` gives a right objective answer as its id and verdict only; `quiz review <quiz_id>` returns every question in full.
+The record result carries `score`, `passed`, `review`, `undiagnosed` (only when a wrong answer was recorded with neither an `error_pattern` nor a `note`: the ids, and how to add the cause with a relabel), `mastery`, `gate`, `retry`, `schedule`, `xp`, `unlocked`, `projects_unlocked`, `badges`, `next_up`, `minutes_today`, `goal_met` and `say`. `say` is already true to the gate; relay it. `review` gives a right objective answer as its id and verdict only; `quiz review <quiz_id>` returns every question in full.
 
 `score` counts answers right out of the total, the scale the pass uses; `score.partial_credit` lists written answers that earned partial credit without counting as right.
 

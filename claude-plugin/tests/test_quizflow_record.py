@@ -105,6 +105,27 @@ class RecordRefusals(QuizCase):
         del judgments["judgments"]["q6"]
         self.assertEqual(self.record(judgments)["score"]["correct"], 9)
 
+    def test_a_wrong_answer_left_without_a_diagnosis_is_named_in_the_reply(self):
+        # C393: recorded all the same (a refusal would invite an invented label), but said, so
+        # that a skipped diagnosis does not pass unseen into later briefs.
+        self.submit(answers_for(self.quiz, wrong=("q1", "q2", "q6", "q7"), blank=("q3",)))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"].update({"q6": {"error_pattern": "sign slip"}, "q7": {"note": "cause unclear"},
+                                       "q8": {"score": 0.2}})
+        reply = self.record(judgments)
+        # q1 and q2 chose the option that names a misconception, q6 has a pattern, q7 a note, and
+        # q3 is blank (nothing to diagnose): only the written answer under the pass is left.
+        self.assertEqual(reply["undiagnosed"], {"ids": ["q8"], "next_step": quizflow.UNDIAGNOSED_HINT})
+        self.assertIn("basis relabel", quizflow.UNDIAGNOSED_HINT)
+        self.assertEqual(list(reply)[list(reply).index("review") + 1], "undiagnosed")
+
+    def test_a_reply_with_every_wrong_answer_diagnosed_has_no_such_key(self):
+        # C393
+        self.submit(answers_for(self.quiz, wrong=("q1", "q6")))
+        judgments = judgments_for(self.quiz)
+        judgments["judgments"]["q6"] = {"error_pattern": "sign slip", "note": "dropped the minus"}
+        self.assertNotIn("undiagnosed", self.record(judgments))
+
     def test_judgment_for_an_unknown_question(self):
         self.submit(answers_for(self.quiz))
         error = self.assertRaisesCode("E_UNKNOWN_QUESTION", self.record, {"q8": {"score": 1}, "q12": {"score": 1}})

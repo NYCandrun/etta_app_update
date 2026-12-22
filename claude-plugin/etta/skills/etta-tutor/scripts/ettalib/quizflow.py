@@ -288,6 +288,10 @@ RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns
 # What `quiz record` adds to its reply when the result is saved and the copy in progress stayed.
 LEFTOVER_WARNING = ("The quiz is recorded, but its copy in progress was not removed (%s). Nothing needs "
                     "recording again: when the folder allows it, clear the copy with quiz discard.")
+# What the record reply says of wrong answers that were given neither a pattern nor a note.
+UNDIAGNOSED_HINT = ("These wrong answers have no error_pattern and no note, so later briefs will show the "
+                    "mistake without its cause. Add each cause with quiz amend, basis relabel, with an "
+                    "error_pattern and a reason.")
 # What `quiz status` says of a quiz that expired with saved answers.
 EXPIRED_HINT = ("This quiz was left too long and has expired: the answers saved for it were never graded and "
                 "do not count. Tell the learner; a fresh quiz (quiz new) replaces it.")
@@ -2027,6 +2031,12 @@ def _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today
     reply = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": _concept_ref(quiz),
              "title": quiz["title"], "score": quiz["score"], "passed": quiz["passed"],
              "review": _brief_review(quiz)}
+    bare = [q["id"] for q, result in _pairs(quiz)
+            if result["verdict"] == "incorrect" and result["learner_answer"] != grading.BLANK
+            and not result["pattern"] and not result["note"]]
+    if bare:
+        # Recorded, not refused (a refusal would invite an invented label), but said.
+        reply["undiagnosed"] = {"ids": bare, "next_step": UNDIAGNOSED_HINT}
     if quiz["kind"] in SHEET_KINDS:
         reply["concepts"] = outcomes
     elif outcomes:
