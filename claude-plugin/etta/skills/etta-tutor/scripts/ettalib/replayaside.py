@@ -96,10 +96,9 @@ import os
 import re
 import shutil
 import zipfile
-import zlib
 from datetime import datetime, timezone
 
-from . import clock, partkeys, store, syncids
+from . import clock, partkeys, store, syncids, transfer
 from . import constants as C
 from .errors import EttaError
 
@@ -1153,8 +1152,7 @@ def _open_sitting_file(path, expected_created_at):
             return _checked_contents(archive, path, expected_created_at)
     except EttaError:
         raise
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, EOFError,
-            OSError, zlib.error) as exc:
+    except transfer.ZIP_READ_ERRORS as exc:
         raise _bad_sitting(path, "it cannot be read as a zip (%s)" % exc)
 
 

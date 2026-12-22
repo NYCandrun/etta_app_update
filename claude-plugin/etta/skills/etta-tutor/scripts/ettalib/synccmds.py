@@ -483,7 +483,7 @@ def _export_manifest(path):
             if info.file_size > 64 * 1024 * 1024:
                 return None
             value = json.loads(archive.read(names[0]).decode("utf-8"))
-    except (OSError, ValueError, zipfile.BadZipFile, KeyError, RuntimeError, EOFError):
+    except (KeyError,) + transfer.ZIP_READ_ERRORS:
         return None
     return value if isinstance(value, dict) else None
 
@@ -1324,7 +1324,7 @@ def _file_kind(path):
     try:
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
-    except (OSError, zipfile.BadZipFile, RuntimeError, EOFError):
+    except transfer.ZIP_READ_ERRORS:
         return None
     if names and names[0] == replayaside.SITTING_MANIFEST:
         return KIND_SITTING

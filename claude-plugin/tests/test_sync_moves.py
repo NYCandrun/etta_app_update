@@ -1535,6 +1535,42 @@ class StatusAndPage(MovesTest):
         with mock.patch.object(C, "WHOLE_EXPORT_OFFER_DAYS", 30, create=True):
             self.assertTrue(synccmds.status(self.home, now=self.at(0, days=40))["last_whole_export"]["offer_due"])
 
+    def spoil_first_member(self, rel):
+        """Overwrite bytes inside the compressed data of a zip's first member: the zip still
+        opens and lists its members, and reading the member fails while it is unpacked."""
+        path = os.path.join(self.home, *rel.split("/"))
+        with zipfile.ZipFile(path) as archive:
+            info = archive.infolist()[0]
+        with open(path, "r+b") as handle:
+            handle.seek(info.header_offset + 26)
+            name_length, extra_length = (int.from_bytes(handle.read(2), "little") for _ in range(2))
+            handle.seek(info.header_offset + 30 + name_length + extra_length)
+            handle.write(b"\xff" * min(40, info.compress_size))
+        with self.assertRaises(Exception) as caught:
+            with zipfile.ZipFile(path) as archive:
+                archive.read(info.filename)
+        return caught.exception
+
+    def test_status_passes_over_an_export_whose_contents_are_damaged(self):
+        # C407: bytes damaged inside the zip's list of contents raised an error of the unpacker
+        # that this reader did not expect, and `sync status` failed without naming the file.
+        transfer.export_zip(self.home, "exports/etta-export-2027-01-04.zip", now=self.at(2))
+        error = self.spoil_first_member("exports/etta-export-2027-01-04.zip")
+        self.assertNotIsInstance(error, (OSError, zipfile.BadZipFile, KeyError, RuntimeError, EOFError),
+                                 "the damage this test makes is the kind that was not expected")
+        out = synccmds.status(self.home, now=self.at(0, days=40))
+        self.assertIsNone(out["last_whole_export"])
+        # A newer good export beside it is still found.
+        transfer.export_zip(self.home, "exports/etta-export-2027-01-20.zip", now=self.at(2, days=16))
+        out = synccmds.status(self.home, now=self.at(0, days=40))
+        self.assertEqual(out["last_whole_export"]["path"], "exports/etta-export-2027-01-20.zip")
+
+    def test_the_readers_of_a_zip_share_one_list_of_what_a_damaged_one_raises(self):
+        import zlib
+        for kind in (zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, RuntimeError,
+                     NotImplementedError, ValueError):
+            self.assertTrue(issubclass(kind, transfer.ZIP_READ_ERRORS), kind)
+
     def test_status_reports_an_unknown_outcome(self):
         D.note(self.home, "Its reply is lost.", self.at(5))
         sync.reply_field(self.home, recorded=True, now=self.at(5))
