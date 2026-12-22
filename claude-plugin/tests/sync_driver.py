@@ -50,7 +50,7 @@ MOST_STEPS = 400            # more steps than any sitting needs: a loop is a fai
 _VALUE_FLAGS = {"--surface": "surface", "--slug": "slug", "--root": "root", "--record": "record",
                 "--saved": "saved", "--cursor": "cursor", "--wrote": "wrote", "--refused": "refused"}
 _SWITCHES = {"--start": "start", "--lost": "lost", "--check": "check", "--closing": "closing"}
-_PLACEHOLDER = re.compile(r'"?<([^<>]+)>"?')
+_PLACEHOLDER = re.compile(r"""["']?<([^<>]+)>["']?""")     # with the quotes a step prints around it
 
 
 class DriverError(AssertionError):

@@ -54,7 +54,9 @@ The rules (sections 2.5, 2.6 and 5.1):
   - Writes are confirmed, never assumed. confirm() accepts a reported version only when it
     is exactly the version the call's last document (the head, in the commit call) must
     have after the write. Any other number makes the next step a read of the head, and the
-    head decides.
+    head decides. The commit call of a record's first save is never confirmed by its number:
+    every document of a first save is new, so every version is 1 and the number would be the
+    same for a write that was not made. The head is read, and the head decides.
   - A lost reply is sent again once, at once, under the same retry key (the same content,
     so the store gives back the first result if the call was made). A second lost reply,
     or a lost reply on a surface without retry keys, makes the next step a read of the head.
@@ -431,7 +433,8 @@ def confirm(home, version, now=None):
 
     Only exactly the version the plan expects confirms the call: the next call's write step
     follows ("write"), or, after the commit call, the save is recorded ("confirmed"). Any
-    other number makes the next step a read of the head ("read_head")."""
+    other number makes the next step a read of the head ("read_head"), and so does the
+    expected number for the commit call of a record's first save."""
     record = _pending(home)
     if record is None:
         return _result(NOTHING, reason="No save is waiting for a reply.")
@@ -440,6 +443,11 @@ def confirm(home, version, now=None):
     if number is None or record.get("outcome") != syncstate.OUTCOME_UNKNOWN \
             or given is None or given != record["calls"][number]["confirm_version"]:
         return _read_head(home, record, WHY_MISMATCH)
+    if record["calls"][number]["commit"] and record.get("first"):
+        # Every version of a first save is 1, so this number would be the same had the write
+        # never been made (or had the confirm been run twice). Taking it could record a save
+        # that the store does not hold. The call stays "sent", and the head decides.
+        return _read_head(home, record, WHY_CHECK)
     record["calls"][number]["status"] = CALL_DONE
     if record["calls"][number]["commit"]:
         head = _own_head(home, record)
@@ -469,7 +477,7 @@ def lost(home, retry_keys=True):
 
 
 def refused(home, first_line, now=None, state=None, closed=False, force=False):
-    """`sync next --refused "<first line of the error>"`: the store refused the call in flight,
+    """`sync next --refused '<first line of the error>'`: the store refused the call in flight,
     and nothing of that call was written. `closed` and `force` are what the refused save was
     planned with (plan): a save planned afresh here is planned the same way, so a closing
     save still closes the sitting. What follows depends on the kind of refusal

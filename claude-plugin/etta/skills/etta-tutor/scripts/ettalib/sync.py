@@ -11,7 +11,7 @@ outcome back here:
                                    begin a sitting: settle, load, save, then ready
     sync next --saved <file> [--cursor C]   the file a read saved ("none" when it saved none)
     sync next --wrote <version>             the version a write's reply gave
-    sync next --refused "<first line>"      the store refused the write
+    sync next --refused '<first line>'      the store refused the write
     sync next --lost                        the write's reply never came
     sync next --check                       settle a save whose outcome is not known
     sync next --closing                     save what is left and mark the sitting closed
@@ -48,7 +48,8 @@ The jobs:
   --start making a fresh copy    load, save, cleanup, ready (with presence)
   --check, and a plain `sync next` with nothing in progress
                                  settle, replay, save, cleanup, ready
-  --closing                      settle, replay, save (closed, even with nothing changed),
+  --closing, and --check while a closing save is not yet settled
+                                 settle, replay, save (closed, even with nothing changed),
                                  cleanup, ready
   a recorded change's save       save, cleanup, ready (begun by reply_field, section 5.2)
 
@@ -245,7 +246,13 @@ def next_step(home=None, start=False, surface=None, slug=None, root=None, record
         # An interrupted join was just finished: what was waiting belonged to it.
         return machine.run(None)
     if check or closing:
-        machine.begin(JOB_CLOSING if closing else JOB_NEXT)
+        # A closing save whose outcome --check settles is still a closing save: the job it
+        # belongs to is not finished, and its save stage still carries "closing". Begun as a
+        # plain job, the save would say this sitting is still open, and the learner's other
+        # device would ask whether a session is going on there.
+        unfinished = machine.ctx if machine.ctx and not machine.ctx.get("finished") else None
+        was_closing = unfinished is not None and any(stage.get("closing") for stage in unfinished["stages"])
+        machine.begin(JOB_CLOSING if closing or was_closing else JOB_NEXT)
         return machine.run(None)
     if ctx is None or ctx.get("finished"):
         return _begin_for(machine, event)
@@ -303,7 +310,7 @@ def _event(saved, cursor, wrote, refused, lost):
         return (EVENT_WROTE, wrote)
     if refused is not None:
         if not isinstance(refused, str) or not refused.strip():
-            raise _usage("--refused needs the first line of the store's error, in quotes")
+            raise _usage("--refused needs the first line of the store's error, in single quotes")
         return (EVENT_REFUSED, refused)
     if lost:
         return (EVENT_LOST,)

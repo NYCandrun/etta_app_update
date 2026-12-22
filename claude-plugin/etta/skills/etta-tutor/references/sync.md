@@ -50,7 +50,7 @@ Every sync command prints one step. Carry it out, then run the command it names,
 **`write`**: write every document in `documents` in one call that succeeds or fails as a whole: each one whole, from its file `from_file` (give the tool the path; never type the contents), at its `path`, and only if its version now is `expect_version` (`new`: only if it does not exist yet). Give `retry_key` as the call's retry key where the tool takes one. In Claude Code, call `code_tool` with `code_args` exactly as printed. Then:
 
 - it worked: `then`, with `<the version the reply gives for ...>` the version the reply gives for the document named there;
-- it was refused: `if_refused`, with `<the first line of the error>` inside the quotes (change any double quote in it to a single one);
+- it was refused: `if_refused`, with `<the first line of the error>` inside the quotes (leave out any single quote in it);
 - no reply came (the call failed without an answer, or the turn was cut off): `if_no_reply`. Whenever you cannot tell whether a write was made, `ETTA sync next --check` settles it from the store.
 
 **`wait`**: wait `seconds` (in a shell, `sleep`), then `then`.
@@ -123,7 +123,7 @@ Every message says exactly what was and was not saved. Most come from the engine
 |---|---|---|
 | A write is refused, perhaps because another device saved first | `if_refused`, then the steps: the engine loads the newer record, adds this sitting's work on top, and saves | Only the steps' `say`: what was added, and anything that could not be carried. A mistake relabeled in the sitting that is added keeps its new label, but the relabel itself is not carried (the first label and your reason are not in the added quiz's record or report), so do not relabel that question again; a relabel of a quiz from before the sitting is not added, and the `say` names it |
 | A reply lost, or the chat cut off in the middle of a save | `if_no_reply`, or `ETTA sync next --check` in a later turn | Nothing, unless work was lost |
-| A save of several calls stopped partway, or a load was interrupted (`E_SYNC_LOAD_UNFINISHED`) | `ETTA sync next`: it continues, or plans again. The record was never locked | Nothing |
+| A save of several calls stopped partway, or a load was interrupted (`E_SYNC_LOAD_UNFINISHED`, from any command but `sync`, `open`, `doctor` and `selfcheck`) | `ETTA sync next`: it continues, or plans again; then repeat the refused command. The record was never locked | Nothing |
 | `E_SYNC_UNKNOWN_OUTCOME` | `ETTA sync next --check` | Nothing |
 | The store asks for a pause | The `wait` step | Nothing |
 | A part fails its check on load (`E_SYNC_DAMAGED`) | `ETTA sync next` again: it reads once more and loads every part that passes. A computer folder holding that part intact repairs it with `sync verify` | The `say` step: which part, and what cannot be done today |

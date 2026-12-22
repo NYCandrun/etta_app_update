@@ -768,13 +768,14 @@ class Refusals(SaveTest):
 
     def test_an_unknown_refusal_reads_the_head_and_plans_afresh_once(self):
         self.save()
+        first_save_reads = len(self.store.calls(tool="db_get"))     # a first save is confirmed by reading the head
         self.note(when=at(30))
         self.surface.refuse("unknown", times=2)
         answer = self.drive(syncsave.plan(self.home, now=at(31)))
         self.assertEqual((answer["action"], answer["kind"]), (syncsave.CANNOT, syncsave.CANNOT_REFUSED))
         self.assertIn("internal_error", answer["reason"])
         reads = [entry for entry in self.store.calls(tool="db_get")]
-        self.assertEqual(len(reads), 2, "the head was read after each refusal")
+        self.assertEqual(len(reads) - first_save_reads, 2, "the head was read after each refusal")
         self.assertEqual(self.store.document(self.head_path)["version"], 1)
         # A later save (the next recorded change, or the next sitting) tries again from nothing.
         self.note(text="later", when=at(50))

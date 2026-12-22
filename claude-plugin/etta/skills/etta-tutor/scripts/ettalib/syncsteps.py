@@ -111,7 +111,9 @@ THEN_SAVED = "sync next --saved <the file the read saved>"
 IF_MORE = "sync next --saved <the file the read saved> --cursor <the nextCursor the reply gives>"
 IF_NOTHING_SAVED = "sync next --saved none"
 THEN_WROTE = "sync next --wrote <the version the reply gives for %s>"
-IF_REFUSED = 'sync next --refused "<the first line of the error>"'
+# Single quotes: the store's error line is pasted into a shell command, and inside double quotes
+# a shell would still run any $( ) or backticks the line holds.
+IF_REFUSED = "sync next --refused '<the first line of the error>'"
 IF_NO_REPLY = "sync next --lost"
 
 

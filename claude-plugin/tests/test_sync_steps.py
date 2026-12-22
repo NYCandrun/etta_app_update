@@ -420,7 +420,7 @@ class WriteSteps(TempCase):
             {"path": HEAD, "from_file": "/work/out/%s.json" % HEAD.replace("/", "_"), "expect_version": 12}])
         self.assertTrue(S.is_retry_key(step["retry_key"]))
         self.assertEqual(step["then"], "sync next --wrote <the version the reply gives for %s>" % HEAD)
-        self.assertEqual(step["if_refused"], 'sync next --refused "<the first line of the error>"')
+        self.assertEqual(step["if_refused"], "sync next --refused '<the first line of the error>'")
         self.assertEqual(step["if_no_reply"], "sync next --lost")
 
     def test_the_form_for_claude_code(self):
