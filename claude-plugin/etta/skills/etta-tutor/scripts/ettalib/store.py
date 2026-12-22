@@ -145,20 +145,20 @@ import unicodedata
 import zlib
 from datetime import timedelta, timezone
 
-from . import clock, constants, shape
+from . import clock, constants, partkeys, shape
 from .errors import EttaError
 
 STATE_FILE = "state.json"
 BAK_FILE = "state.json.bak"
-HISTORY_DIR = "history"
-BACKUPS_DIR = "backups"
-QUIZZES_DIR = "quizzes"
-PENDING_FILE = "pending/quiz.json"
-ARCHIVE_DIR = "archive"
+HISTORY_DIR = partkeys.HISTORY_DIR
+BACKUPS_DIR = partkeys.BACKUPS_DIR
+QUIZZES_DIR = partkeys.QUIZZES_DIR
+PENDING_FILE = partkeys.PENDING_DIR + "/quiz.json"
+ARCHIVE_DIR = partkeys.ARCHIVE_DIR
 ARCHIVE_FILE = ARCHIVE_DIR + "/history.jsonl"
 # Where a folder linked to the shared record keeps its sync state (the link, the base it
 # last loaded, a save in progress). The engine alone writes there; it is never carried.
-SYNC_DIR = ".etta-sync"
+SYNC_DIR = partkeys.SYNC_DIR
 # A load of the shared record that stopped while its files were being moved into the folder
 # leaves this file in SYNC_DIR until `sync next` has finished the move. The name and the error
 # code are the sync modules' own, written out here so that this module imports none of them
@@ -180,11 +180,7 @@ LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command 
 # until its own event is saved (begin_import, end_import). While it is there the folder holds
 # part of a record, and load refuses it. Like the lock file, it is never carried or exported.
 IMPORT_MARK_FILE = ".etta-importing"
-# quiz_ids_on: how many days before the day it is recorded a quiz's record file is looked
-# for by its name alone. An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one more
-# day is allowed for answers that were submitted and judged later. Answers judged later
-# still (submitted answers never expire) are found through the day's own history instead.
-QUIZ_LOOKBACK_DAYS = 3
+QUIZ_LOOKBACK_DAYS = constants.QUIZ_LOOKBACK_DAYS     # quiz_ids_on: the days a record file is looked for by name
 # unseal: the most a sealed text may unpack to. A quiz's answer key is some tens of kilobytes;
 # a sealed text that unpacks past this was not written by seal, and is refused before it can
 # fill the memory (a pending quiz arrives with an imported export, like any other file).
@@ -221,7 +217,7 @@ _NOT_IN_PATCH = ("seq", "updated_at", "checksum")
 _ENGINE_OWNED = (constants.MARKER_FILE, STATE_FILE, BAK_FILE, HISTORY_DIR, BACKUPS_DIR, "pending", ARCHIVE_DIR,
                  SYNC_DIR)
 
-_QUIZ_ID = re.compile(r"^q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+$")
+_QUIZ_ID = partkeys.QUIZ_ID
 _BACKUP_NAME = re.compile(r"^state-\d{4}-\d{2}-\d{2}\.json$")
 _DAY_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}\.jsonl$")
 

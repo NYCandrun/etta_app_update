@@ -55,11 +55,11 @@ import json
 import math
 import os
 
-from . import clock, grading, session, store
+from . import clock, grading, partkeys, session, store
 from . import constants as C
 from .errors import EttaError
 
-PROJECTS_DIR = "projects"
+PROJECTS_DIR = partkeys.PROJECTS_DIR
 BRIEF_FILE = "BRIEF.md"
 GIVEN_FILE = "GIVEN.md"     # the tutor's note on what a brief says the learner is given (references/extras.md)
 GIVEN_PREFIX = "given-"     # each data file that note names: given-<name>.csv

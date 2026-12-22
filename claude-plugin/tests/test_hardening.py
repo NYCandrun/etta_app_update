@@ -521,6 +521,28 @@ class EngineNotesMatchTheConstants(unittest.TestCase):
                 wrong.append("line %d: %s" % (line, match.group(1)))
         self.assertEqual(wrong, [], "numbers in engine.md that constants.py does not hold")
 
+    def test_the_teaching_numbers_kept_beside_their_code_are_the_constants(self):
+        # C349: a number that decides what is taught or asked is defined once, in constants.py;
+        # the module that uses it keeps its old name for the same object.
+        from ettalib import brief, mastery, quizflow, session, store
+        for module, names in ((brief, ("QUIZ_MIX", "WARM_START_TESTOUT_SHARE", "HARD_EASE",
+                                       "RECENT_TRANSFER_QUIZZES")),
+                              (quizflow, ("QUIZ_IDS_KEPT", "CAPSTONE_TESTOUT_MODULE_SHARE")),
+                              (mastery, ("REVIEW_TRANSFER", "PRACTICE_TRANSFER")),
+                              (session, ("TESTOUT_MINUTES",)),
+                              (store, ("QUIZ_LOOKBACK_DAYS",))):
+            for name in names:
+                self.assertTrue(hasattr(C, name), "constants.py does not hold " + name)
+                self.assertIs(getattr(module, name), getattr(C, name), name)
+
+    def test_the_freshness_window_in_quizzes_md_is_the_constant(self):
+        # C349: "its last six quizzes" in the instructions is QUIZ_IDS_KEPT.
+        from ettalib import session
+        path = os.path.join(_paths.SKILL_DIR, "references", "quizzes.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("the concept's last %s quizzes" % session.NUMBER_WORDS[C.QUIZ_IDS_KEPT], text)
+
     def test_the_gate_and_window_are_stated(self):
         path = os.path.join(_paths.SKILL_DIR, "references", "engine.md")
         with open(path, encoding="utf-8") as handle:

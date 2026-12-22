@@ -253,7 +253,7 @@ def needs_lzma(key):
 
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December")
-_DATED = re.compile(r"(log|quiz|report)-(\d{4})-(\d{2})-([1-5])")
+_DATED = partkeys.DATED_KEY
 
 
 def describe_key(key):

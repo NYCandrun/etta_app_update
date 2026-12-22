@@ -117,8 +117,10 @@ def views_over_time(t):
     t.begin("Desk", profile={"name": "Kai", "goal": "pass the physics entrance exam", "target": "classical_mechanics"})
     every_view(t)
     t.ok("mistakes", "--concept", "alg_001")
-    for days in (1, 7, 14, 30, 90, 91, 400, 0, -3):
+    for days in (1, 7, 14, 30, 90):
         t.ok("forecast", "--days", days)
+    for days in (91, 400, 0, -3):                   # outside 1 to 90: refused, not held to an end
+        t.refused("E_USAGE", "forecast", "--days", days)
     learner = uneven("Kai")
     for n in range(0, 8):
         study_day(t, learner, n, hour=17, views=False)

@@ -23,7 +23,7 @@ import unittest
 import _paths
 from test_quizflow_support import (
     answers_for, choice_quiz, judgments_for, mc, same_place, sheet, standard_quiz, varied, with_set)
-from ettalib import clock, curriculum, session, store
+from ettalib import clock, curriculum, lessons, session, store
 from ettalib import constants as C
 
 SCRIPTS = _paths.SCRIPTS_DIR
@@ -673,6 +673,28 @@ class Errors(CliCase):
         # A clock at the very edge of the calendar leaves no room to count days from it.
         self.fails("E_USAGE", "status", now="9999-12-31T23:59:59Z")
         self.fails("E_USAGE", "progress", now="0001-01-01T00:00:00Z")
+
+    def test_a_number_out_of_range_is_refused_and_never_adjusted(self):
+        # C371: `lesson done --rungs 25` stored 9 without saying so, and `forecast --days 0`
+        # answered for one day; both are refused now, like `session --minutes 0`, naming the range.
+        self.placed()
+        first = self.etta("session")["queue"][0]["id"]
+        self.etta("lesson", "start", first)
+        before = self.read("state.json")
+        for rungs in ("25", "-3", str(lessons.EXPLAIN_RUNGS_MAX + 1), "-1"):
+            reply = self.fails("E_USAGE", "lesson", "done", first, "--rungs", rungs, "--worked", "analogy")
+            self.assertIn("--rungs must be between 0 and %d" % lessons.EXPLAIN_RUNGS_MAX, reply["message"])
+        for days in ("0", "-5", "9999", str(C.FORECAST_MAX_DAYS + 1)):
+            reply = self.fails("E_USAGE", "forecast", "--days", days)
+            self.assertIn("--days must be between 1 and %d" % C.FORECAST_MAX_DAYS, reply["message"])
+        self.assertEqual(self.read("state.json"), before, "a refused command changes nothing")
+        # the ends of each range are taken as they are
+        self.assertEqual(len(self.etta("forecast", "--days", "1")["forecast"]), 1)
+        self.assertEqual(len(self.etta("forecast", "--days", str(C.FORECAST_MAX_DAYS))["forecast"]),
+                         C.FORECAST_MAX_DAYS)
+        self.etta("lesson", "done", first, "--rungs", str(lessons.EXPLAIN_RUNGS_MAX), "--worked", "analogy")
+        self.assertEqual(self.state()["concepts"][first]["explain"],
+                         {"rungs": lessons.EXPLAIN_RUNGS_MAX, "worked": "analogy"})
 
     def test_actionable_errors_carry_a_code_and_a_fix(self):
         self.placed()

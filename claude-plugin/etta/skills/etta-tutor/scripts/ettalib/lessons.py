@@ -107,6 +107,8 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
         row["lesson_started"] = today_text
     row["lesson_done"] = today_text
 
+    # etta.py refuses a number outside this range. Holding it here is for the replay of another
+    # device's history, which hands in what that history holds and must not fail on it.
     rungs = max(0, min(EXPLAIN_RUNGS_MAX, int(rungs or 0)))
     strategy = clip(" ".join(str(worked or "").lower().split()), STRATEGY_MAX_CHARS)
     _record_explaining(row, rungs, strategy)

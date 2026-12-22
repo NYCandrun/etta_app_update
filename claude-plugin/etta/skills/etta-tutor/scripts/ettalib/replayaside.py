@@ -143,7 +143,7 @@ _COPIES = {"events": EVENTS_FILE, "pending": PENDING_COPY, "state": STATE_COPY} 
 _PARTIAL_SUFFIX = ".partial"               # where a set-aside copy is written before it is checked
 _PARTIAL_MARKER = ".etta-partial"          # ... marked as Etta's, so a leftover can be cleared
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
-_QUIZ_ID = re.compile(r"q-(\d{4})(\d{2})\d{2}-\d{6}-[A-Za-z0-9_-]+")
+_QUIZ_ID = partkeys.QUIZ_ID
 _FEEDBACK_FROM_EVALUATION = re.compile(r"evaluation-(.+)\.json")
 _NANOSECONDS = 1000000000
 

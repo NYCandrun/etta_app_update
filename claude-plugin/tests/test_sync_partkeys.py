@@ -696,6 +696,38 @@ class AgreesWithTheEngine(unittest.TestCase):
         self.assertEqual(partkeys.BACKUPS_DIR, store.BACKUPS_DIR)
         self.assertEqual(partkeys.PROJECTS_DIR, projects.PROJECTS_DIR)
 
+    def test_a_quiz_id_and_a_dated_key_have_one_pattern_each(self):
+        # C374: the pattern of a quiz id was written in four modules and that of a dated key in
+        # three, and the copies read a trailing line break and non-ASCII digits differently.
+        from ettalib import replay, replayaside, syncpack, transfer
+        for module in (store, transfer, replay, replayaside):
+            self.assertIs(module._QUIZ_ID, partkeys.QUIZ_ID, module.__name__)
+        self.assertIs(transfer._DATED_KEY, partkeys.DATED_KEY)
+        self.assertIs(syncpack._DATED, partkeys.DATED_KEY)
+        self.assertEqual(partkeys.QUIZ_ID.match(QUIZ_ID).group(1, 2, 3), ("2026", "12", "20"))
+        for not_an_id in (QUIZ_ID + "\n", QUIZ_ID + "/x", "x" + QUIZ_ID,
+                          QUIZ_ID.replace("2026", "202\u0666"), QUIZ_ID.replace("2026", "\uff12026")):
+            # .match and .fullmatch agree: the pattern ends at the end of the text
+            self.assertIsNone(partkeys.QUIZ_ID.match(not_an_id), repr(not_an_id))
+            self.assertIsNone(partkeys.QUIZ_ID.fullmatch(not_an_id), repr(not_an_id))
+            with self.assertRaises(EttaError) as raised:
+                store.quiz_record_path(not_an_id)
+            self.assertEqual(raised.exception.code, "E_UNKNOWN_QUIZ")
+            self.assertFalse(replay._is_quiz_id(not_an_id), repr(not_an_id))
+        self.assertTrue(partkeys.is_key("log-2026-01-1"))
+        for not_a_key in ("log-\uff12\uff10\uff12\uff16-01-1", "log-2026-01-1\n", "log-2026-01-6"):
+            self.assertIsNone(partkeys.DATED_KEY.fullmatch(not_a_key), repr(not_a_key))
+            self.assertFalse(partkeys.is_key(not_a_key), repr(not_a_key))
+
+    def test_the_folder_names_are_defined_once(self):
+        # C374: store and projects take the names from partkeys instead of spelling them again.
+        for module, names in ((store, ("HISTORY_DIR", "QUIZZES_DIR", "ARCHIVE_DIR", "BACKUPS_DIR", "SYNC_DIR")),
+                              (projects, ("PROJECTS_DIR",))):
+            with open(module.__file__, encoding="utf-8") as handle:
+                source = handle.read()
+            for name in names:
+                self.assertIn("\n%s = partkeys.%s" % (name, name), source, name)
+
     def test_the_files_the_engine_writes_get_their_rows(self):
         self.assertEqual(key(store.PENDING_FILE), "core")
         self.assertEqual(key(store.ARCHIVE_FILE), "archive")

@@ -250,7 +250,7 @@ JUDGMENT_KEYS = ("score", "verdict", "override", "basis", "feedback", "error_pat
                  "set_aside", "not_transfer")
 JUDGMENT_KEY_MEANT = {"pattern": "error_pattern", "misconception": "error_pattern", "notes": "note"}
 ELLIPSIS = "\u2026"
-QUIZ_IDS_KEPT = 6            # per concept: the newest recorded quizzes on it, for the fresh-questions check
+QUIZ_IDS_KEPT = C.QUIZ_IDS_KEPT
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
@@ -266,9 +266,7 @@ SHEET_KINDS = ("mixed", "milestone")             # one sheet across several plan
 QUIZ_XP_KINDS = ("standard", "review", "retry", "testout")   # QUIZ_XP, once per concept
 REVIEW_XP_KINDS = ("review", "mixed", "check")   # review XP when passed, once per concept per day
 UNLOCKED_SAID_MAX = 5        # names `say` lists; the reply's lists are complete
-# A capstone's test-out draws a warning when its questions sit in fewer than this share of
-# the modules they could reach (the subject's modules, or one a question if those are fewer).
-CAPSTONE_TESTOUT_MODULE_SHARE = 0.5
+CAPSTONE_TESTOUT_MODULE_SHARE = C.CAPSTONE_TESTOUT_MODULE_SHARE
 
 # Stored mistakes are kept short: they are read again in every later brief.
 MISTAKE_Q_MAX_CHARS = 300

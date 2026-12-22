@@ -10,6 +10,7 @@ import math
 from datetime import timedelta
 import os
 import unittest
+from unittest import mock
 
 import _paths
 from test_engine_support import TODAY, FakeCurriculum, RankedCurriculum, days_ago, make_state
@@ -2113,6 +2114,88 @@ class TimeBudget(unittest.TestCase):
             plan = session.build(make_state(concepts, goal=30), cur, TODAY, minutes=minutes)
             self.assertEqual(plan["mode"], "catch_up", minutes)
             self.assertEqual(plan["n_new"], 0, minutes)
+
+
+class ThePlanAsOneTable(unittest.TestCase):
+    """C345: the plan's rules are written down once, in session.PLAN_RULES, in the order they
+    are applied, each with the function that applies it and the ceiling it answers to."""
+
+    DOCUMENT = os.path.join(_paths.DESIGN_DIR, "PLAN.md")
+
+    def test_the_four_ceilings(self):
+        for goal in C.GOAL_CHOICES + (5, 7):
+            self.assertEqual(session.plan_ceilings(goal),
+                             {"half": goal // 2, "goal": goal, "stretch": goal + C.REVIEW_MINUTES,
+                              "limit": goal + C.NEW_MINUTES}, goal)
+        self.assertEqual(list(session.plan_ceilings(30)), ["half", "goal", "stretch", "limit"])
+
+    def test_every_row_names_a_function_and_a_ceiling_that_exist(self):
+        ceilings = tuple(session.plan_ceilings(30)) + ("daily goal", "none")
+        self.assertEqual(len(set(rule for rule, _, _, _ in session.PLAN_RULES)), len(session.PLAN_RULES))
+        for rule, function, ceiling, claim in session.PLAN_RULES:
+            found = session
+            for part in function.split("."):
+                found = getattr(found, part, None)
+            self.assertTrue(callable(found), "%s: session has no %s" % (rule, function))
+            self.assertIn(ceiling, ceilings, rule)
+            self.assertTrue(claim.endswith("."), rule)
+
+    def test_the_rows_are_in_the_order_the_plan_applies_them(self):
+        # The order of the functions in the table is the order _plan (and then build) reaches them.
+        order = ["_View.due_in_order", "_catch_up", "_with_requests", "_new_material", "_weekly_new",
+                 "_reviews_that_fit", "_one_more_review", "_new_with_checks", "_funded_new", "_new_slots",
+                 "_stand_in", "_reviews_again", "_room_for_milestone"]
+        seen = []
+        for _, function, _, _ in session.PLAN_RULES:
+            if function not in seen:
+                seen.append(function)
+        self.assertEqual(seen, order)
+
+    def test_the_steps_read_their_ceilings_from_the_table(self):
+        # A ceiling moved in plan_ceilings moves the plan. Two refreshes due and nothing new: the
+        # second is over the goal, and one more review needs the first within half the goal.
+        cur, concepts = pool(2, n_new=0, row=lambda: done(due_in=0, streak=0))
+        state = make_state(concepts, goal=15)
+        self.assertEqual(len(session.build(state, cur, TODAY)["queue"]), 1)
+        wider = dict(session.plan_ceilings(15), half=C.REFRESH_MINUTES)
+        with mock.patch.object(session, "plan_ceilings", return_value=wider):
+            self.assertEqual(len(session.build(state, cur, TODAY)["queue"]), 2)
+        tighter = dict(session.plan_ceilings(15), half=C.REFRESH_MINUTES, stretch=15)
+        with mock.patch.object(session, "plan_ceilings", return_value=tighter):
+            self.assertEqual(len(session.build(state, cur, TODAY)["queue"]), 1)
+
+    def test_the_design_document_shows_the_same_table(self):
+        with open(self.DOCUMENT, encoding="utf-8") as handle:
+            text = handle.read()
+        rows = ["| %d | %s | `%s` | %s | %s |" % (number, rule, function, ceiling, claim)
+                for number, (rule, function, ceiling, claim) in enumerate(session.PLAN_RULES, 1)]
+        self.assertIn("\n".join(rows) + "\n", text,
+                      "docs/design/PLAN.md, section 2, is not session.PLAN_RULES row for row")
+
+    def test_claims_with_no_ceiling_can_take_a_short_plan_past_the_limit(self):
+        # Found while writing the table, and reported to the owner, who has not decided which
+        # rule gives way; nothing was changed. Three rules claim their minutes whatever they
+        # cost (the first review, the begun lesson, the begun lesson's check), so at a
+        # 15-minute goal they can add up to more than goal + NEW_MINUTES, which SPEC-2 2.3 (d)
+        # and references/engine.md say no plan exceeds. docs/design/PLAN.md, "Where the rules
+        # contradict each other". Whoever settles it changes this test with the rule.
+        rows = {"alg_001": {"mastery": C.SEED_MASTERY, "seeded": True},
+                "alg_002": {"mastery": C.SEED_MASTERY, "seeded": True},
+                "alg_003": {"lesson_started": days_ago(1)},
+                "alg_005": done(due_in=0, streak=0)}                # due today, last quiz not a pass
+        plan = session.build(make_state(rows, goal=15, last_active=days_ago(1)), Checks.TREE, TODAY)
+        self.assertEqual([(item["id"], item["kind"], item["est_minutes"]) for item in plan["queue"]],
+                         [("alg_005", "review", C.REFRESH_MINUTES), ("alg_001", "check", C.REVIEW_MINUTES),
+                          ("alg_003", "continue", C.NEW_MINUTES)])
+        limit = session.plan_ceilings(15)["limit"]
+        self.assertEqual((plan["estimated_minutes"], limit), (36, 35))
+        self.assertEqual(plan["over_goal_by"], 21)
+        rows["alg_005"] = done(mastery=0.2, due_in=0, streak=0)     # a relearn: the most it can be over
+        plan = session.build(make_state(rows, goal=15, last_active=days_ago(1)), Checks.TREE, TODAY)
+        self.assertEqual(plan["estimated_minutes"], limit + C.REVIEW_MINUTES)
+        # from a 30-minute goal up the three always fit
+        plan = session.build(make_state(rows, goal=30, last_active=days_ago(1)), Checks.TREE, TODAY)
+        self.assertLessEqual(plan["estimated_minutes"], session.plan_ceilings(30)["limit"])
 
 
 class HeldBack(unittest.TestCase):

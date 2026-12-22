@@ -90,8 +90,7 @@ NEXT_REVIEW_TITLES_SHOWN = 5          # concepts named in the status payload's n
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
-SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
-                "math_style", "route", "tz", "utc_offset_minutes")
+SETTING_KEYS = C.SETTING_KEYS         # what `set` changes under "settings" (the replay reads the same list)
 
 # The shared learner record. These names are the sync modules' own, written out here so that
 # reading the command line imports none of them (tests/test_cli_sync.py checks they agree).
@@ -104,7 +103,7 @@ SYNC_KEEPS = ("folder", "shared")               # sync unlink --keep: which copy
 SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--record", "--page-link")
 # Stored by earlier versions and now ignored: kept in the state, never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
-LEARNER_SETTINGS = ("name", "goal", "target")          # the learner fields init and set take
+LEARNER_SETTINGS = C.LEARNER_SETTINGS                  # the learner fields init and set take
 LEARNER_KEYS = LEARNER_SETTINGS + ("interests",)       # the learner fields the status payload shows
 # Settings whose change alters how long the course takes: `set` returns the new pace.
 PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
@@ -903,8 +902,11 @@ def cmd_badges(call):
 
 
 def cmd_forecast(call):
-    """`forecast`: the reviews coming up over --days days, held between 1 and C.FORECAST_MAX_DAYS."""
-    days = max(1, min(C.FORECAST_MAX_DAYS, call.args.days))
+    """`forecast`: the reviews coming up over --days days, from 1 to C.FORECAST_MAX_DAYS. A
+    number outside that is refused, not held to the nearest end."""
+    days = call.args.days
+    if not 1 <= days <= C.FORECAST_MAX_DAYS:
+        raise usage_error("--days must be between 1 and %d" % C.FORECAST_MAX_DAYS)
     return {"forecast": session.forecast(call.state, call.cur, call.today, days)}
 
 
@@ -992,9 +994,13 @@ def cmd_lesson_start(call):
 
 
 def cmd_lesson_done(call):
-    """`lesson done`: a lesson has finished. --notes-file holds the notes as plain text, not JSON."""
+    """`lesson done`: a lesson has finished. --notes-file holds the notes as plain text, not JSON.
+    A --rungs outside 0 to lessons.EXPLAIN_RUNGS_MAX is refused, so the record never holds a
+    number the tutor did not send."""
     from ettalib import lessons
     args = call.args
+    if not 0 <= args.rungs <= lessons.EXPLAIN_RUNGS_MAX:
+        raise usage_error("--rungs must be between 0 and %d" % lessons.EXPLAIN_RUNGS_MAX)
     notes = read_text(args.notes_file) if args.notes_file else None
     out = lessons.done(call.home, call.state, call.cur, call.concept(args.concept), call.now,
                        rungs=args.rungs, worked=args.worked, notes_text=notes)

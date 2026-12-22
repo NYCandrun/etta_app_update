@@ -289,6 +289,15 @@ always-right figures and three of the 80%-right ones. Its range for real learner
 concepts in the first 300 days at 30 minutes") comes from the pace study's learners who improve
 gradually or struggle and who forget between sittings; re-run on the final engine they completed 4 to
 79 concepts across runs (5.3 to 76 on average per configuration), so the range stands.
+(final, the 1.14 audit) The pace study's code was never in the repository, so that range could not be
+derived again. `tests/test_engine_simulation.py` now has two forgetting learners of its own, under a
+stated assumption about forgetting (class `ForgettingLearners`), and holds each end of the range to
+their runs; the range itself is unchanged. The same audit added a learner who starts with a subject
+placed (class `PlacedLearner`), the only kind of learner the rules about checks apply to. That learner
+showed that property (d) does not always hold: at a 15-minute goal a plan that holds a check can be up
+to `REVIEW_MINUTES` longer than goal + `NEW_MINUTES`. Which rule gives way is not decided, and nothing
+was changed. `docs/design/PLAN.md` has the plan's rules as one table (it is `session.PLAN_RULES`), that
+contradiction (section 3) and what each simulated learner pins (section 4).
 
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in

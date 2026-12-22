@@ -1,4 +1,7 @@
-"""Every tunable number in the Etta engine, in one place.
+"""Every teaching, scheduling and XP number in the Etta engine, in one place.
+
+Display limits (how many titles a reply lists, how long a label may be) and the numbers of
+a file format stay beside the code that uses them.
 
 The engine keeps the desktop apps' mastery and SM-2 core, with the fixes that
 matter in a chat tutor (see references/engine.md, which documents these
@@ -94,6 +97,29 @@ QUIZ_KINDS = {
     "check": (6, 6, 6),         # first real test of a placed (unverified) concept
 }
 CHECK_TRANSFER_MAX = 1      # a check asks at most this many transfer questions
+# How each kind of quiz is made up (the brief's plan). The counts add up to the kind's target
+# length in QUIZ_KINDS (a test checks this). Mixed and milestone sheets are planned by
+# `quiz plan`, not from here.
+QUIZ_MIX = {
+    "standard": {"at_level": 4, "below": 2, "above": 2, "transfer": 2},
+    "review": {"at_level": 2, "below": 1, "above": 1, "transfer": 1},
+    "retry": {"targeted": 4},
+    "testout": {"at_level": 3, "above": 2, "below": 1, "transfer": 2},
+    # a measurement of a placed concept: nothing above it, at most CHECK_TRANSFER_MAX transfer
+    "check": {"at_level": 4, "below": 1, "transfer": CHECK_TRANSFER_MAX},
+}
+REVIEW_TRANSFER = 1         # a review asks one question in a new setting (the brief's plan)
+PRACTICE_TRANSFER = 1       # a retry that cannot complete the concept asks one in a new setting
+QUIZ_IDS_KEPT = 6           # per concept: the newest recorded quizzes on it, for the fresh-questions check
+RECENT_TRANSFER_QUIZZES = 3     # recorded quizzes a brief reads for recent transfer settings, besides the
+                                # last test-out
+# A capstone's test-out draws a warning when its questions sit in fewer than this share of
+# the modules they could reach (the subject's modules, or one a question if those are fewer).
+CAPSTONE_TESTOUT_MODULE_SHARE = 0.5
+# A failed test-out with at least this share of answers right shows the learner is past the
+# beginner stage: the concept starts at the middle band, with a warm start.
+WARM_START_TESTOUT_SHARE = 0.6
+HARD_EASE = 2.0             # an ease under this means the concept has proved hard: reviews pitch one band down
 CHECKS_PER_SESSION = 1      # placed prerequisites checked per sitting, just before what builds on them
 MIXED_MIN_DUE = 3
 MIXED_MAX_CONCEPTS = 4
@@ -113,6 +139,20 @@ MILESTONE_SLIP_INTERVAL_FACTOR = 0.5   # a wrong answer on a concept's milestone
 MILESTONE_XP = 30
 MILESTONE_MINUTES_PER_CONCEPT = 2   # the plan prices the milestone sheet at about a minute a question
 PENDING_QUIZ_TTL_HOURS = 48
+# How many days before the day it is recorded a quiz's record file is looked for by its name
+# alone (store.quiz_ids_on). An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one
+# more day is allowed for answers that were submitted and judged later. Answers judged later
+# still (submitted answers never expire) are found through the day's own history instead.
+QUIZ_LOOKBACK_DAYS = 3
+
+# --- settings ----------------------------------------------------------------
+# The one list of what `set` changes: the settings (stored under "settings") and the learner's
+# own fields (under "learner"). etta.py's `set` and the replay of a setting made on another
+# device (replay.py) both read it, and the record's shape declares each (shape.SETTINGS,
+# shape.LEARNER).
+SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
+                "math_style", "route", "tz", "utc_offset_minutes")
+LEARNER_SETTINGS = ("name", "goal", "target")
 
 # --- session -----------------------------------------------------------------
 GOAL_CHOICES = (15, 30, 45, 60)
@@ -128,6 +168,7 @@ REFRESH_MINUTES = 10        # a review whose last quiz was not a pass: re-teach 
 RELEARN_MINUTES = 15        # mastery below BAND_LOW: re-teach from the recorded mistakes, then quiz
 NEW_MINUTES = 20            # a new concept; also the most a plan may run over the goal
 QUIZ_MINUTES = 10           # "continue": the lesson is done, only the quiz remains
+TESTOUT_MINUTES = {"capstone": 15, "concept": 10}   # a requested test-out in the plan: a capstone, or one concept
 CATCHUP_AWAY_DAYS = 7
 THROTTLE_HELD_MASTERY = 0.75    # a concept whose last quiz passed at this mastery or more no longer
                                 # holds back new material (consolidate); EXPERT_MASTERY and up never did

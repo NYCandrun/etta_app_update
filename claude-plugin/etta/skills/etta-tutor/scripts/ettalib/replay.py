@@ -265,7 +265,6 @@ The best order to read it in.
 
 import json
 import os
-import re
 from datetime import datetime, timedelta, timezone
 
 from . import clock, curriculum, lessons, partkeys, projects, quizflow, quizlog, replayaside, store, syncids
@@ -301,7 +300,7 @@ SKIPPED = "nothing to carry"   # carries no learning (a discarded quiz, an engin
 # The events of a quiz, those of them that record one, and those that change a recorded one.
 QUIZ_TYPES = ("quiz_new", "quiz_submit", "quiz_record", "testout_failed", "quiz_amend", "quiz_relabel",
               "quiz_discard", "quiz_expired")
-RECORD_TYPES = ("quiz_record", "testout_failed")
+RECORD_TYPES = store.RECORDING_EVENTS
 CHANGE_TYPES = ("quiz_amend", "quiz_relabel")
 # How a change to a recorded quiz is put to the learner, by the step's action: what it is, and
 # what the other device did when it had already changed the same question in another way.
@@ -342,10 +341,10 @@ _STOP_CODES = ("E_BUSY", "E_WRITE_FAILED", "E_READONLY", "E_NO_HOME", "E_STATE_U
                "E_NEWER_SCHEMA", "E_BAD_PATH")
 
 # The settings `set` stores, as etta.py's `set` does: the learner's own fields under "learner",
-# everything else under "settings" (see the handoff note in run's docstring).
-LEARNER_KEYS = ("name", "goal", "target")
-SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
-                "math_style", "route", "tz", "utc_offset_minutes")
+# everything else under "settings" (see the handoff note in run's docstring). The two lists are
+# the ones etta.py reads (constants.py); SETTING_WORDS below has a line for each name in them.
+LEARNER_KEYS = C.LEARNER_SETTINGS
+SETTING_KEYS = C.SETTING_KEYS
 SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_session": "number of new topics a sitting",
                  "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "math style",
                  "route": "route through the course", "tz": "time zone",
@@ -356,7 +355,7 @@ VALUE_WORDS = {("quiz_style", "sheet"): "all questions at once", ("quiz_style", 
                ("route", "full"): "the whole course in order", ("route", "direct"): "straight toward the target"}
 
 # A quiz id, as the engine makes them: q-YYYYMMDD-HHMMSS-<concept or kind>[-n].
-_QUIZ_ID = re.compile(r"q-\d{8}-\d{6}-[A-Za-z0-9_-]+")
+_QUIZ_ID = partkeys.QUIZ_ID
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
