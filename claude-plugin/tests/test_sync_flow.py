@@ -11,6 +11,7 @@ never left damaged, and the learner is told plainly what was and was not saved.
 
 import copy
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -300,6 +301,27 @@ class Saving(FlowTest):
             k += 1
         self.assertGreaterEqual(calls or 0, 3, "the save was meant to take several calls")
 
+    def test_a_claude_code_save_step_lists_its_documents_once_and_step_json_keeps_the_whole_step(self):
+        # C364: the documents were printed twice, as "documents" and as the tool's arguments.
+        D.note(self.home, "Printed once.", self.at(5))
+        step = sync.reply_field(self.home, recorded=True, now=self.at(6))["step"]
+        self.assertEqual(step["code_tool"], "db_write_files")
+        for name in ("documents", "retry_key"):
+            self.assertNotIn(name, step)
+        kept = syncstate.read_step(self.home)
+        stored = json.dumps(kept)
+        for item in step["code_args"]["files"]:
+            self.assertIn(json.dumps(item["file_path"]), stored)
+        self.assertIn('"documents"', stored, "the engine's own note of the step is whole")
+        self.assertIn(step["code_args"]["idempotencyKey"], stored)
+        chat = self.phone(when=self.at(10))
+        self.assertEqual(chat.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        D.note(chat.home, "From a chat.", self.at(11))
+        step = sync.reply_field(chat.home, recorded=True, now=self.at(12))["step"]
+        self.assertIn("documents", step)
+        self.assertIn("retry_key", step)
+        self.assertNotIn("code_args", step)
+
     def test_a_lost_reply_is_sent_again_under_the_same_key_and_never_written_twice(self):
         D.note(self.home, "Lost in the post.", self.at(5))
         version = head_of(self.fake, self.rec)
@@ -346,7 +368,9 @@ class Saving(FlowTest):
         self.assertEqual(self.computer.start()["step"], "ready")
         self.assertEqual(len(self.fake.calls(kind="write")), writes)
         first = self.computer.steps[earlier]
-        self.assertEqual((first["step"], first["op"], first["path"]), ("read", "get", syncids.head_path(self.rec)))
+        # C364: the document read is named in the tool's arguments only (this read first["path"]).
+        self.assertEqual((first["step"], first["op"], first["code_args"]["path"]),
+                         ("read", "get", syncids.head_path(self.rec)))
         self.assertStoreHolds(self.home)
 
     def test_without_retry_keys_a_lost_reply_reads_the_head_before_anything_is_sent_again(self):
@@ -379,10 +403,12 @@ class Saving(FlowTest):
     def test_a_save_reported_without_being_made_is_found_out_and_nothing_is_lost(self):
         D.note(self.home, "Never sent.", self.at(5))
         field = sync.reply_field(self.home, recorded=True, now=self.at(6))
-        head = [item for item in field["step"]["documents"] if item["path"] == syncids.head_path(self.rec)][0]
+        # C364: a Claude Code step no longer repeats its documents in the generic form (this read
+        # field["step"]["documents"] and "expect_version"); the tool's arguments hold the same.
+        head = [item for item in field["step"]["code_args"]["files"] if item["path"] == syncids.head_path(self.rec)][0]
         # The tutor reports the very version the save expected, though it never made the write.
         self.computer.now = self.at(6)
-        self.assertEqual(self.computer.follow(self.computer.call({"wrote": str(head["expect_version"] + 1)}))["step"],
+        self.assertEqual(self.computer.follow(self.computer.call({"wrote": str(head["ifVersion"] + 1)}))["step"],
                          "ready")
         D.note(self.home, "After the phantom.", self.at(20))
         self.computer.now = self.at(21)

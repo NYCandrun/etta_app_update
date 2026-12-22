@@ -19,7 +19,8 @@ From docs/design/SYNC.md:
          say    words for the tutor to give the learner
          ready  nothing more to do
        and the classes a refusal falls into: version conflict, too large, too many
-       documents, rate, store full, no access, or unknown.
+       documents, rate, store full, no access, or unknown. A step is built with both
+       forms and printed with one: for_surface leaves out the form the surface does not use.
   5.3  The files a read saves: one JSON object a line with id, data, version and updatedAt.
        Once a file is fully used it is removed, as best the surface allows, but only when
        every line in it belonged to this record.
@@ -266,17 +267,31 @@ def ready_step(**fields):
     return out
 
 
+# The fields of a read or a write step that say in the generic form what "code_args" says for
+# Claude Code's tool: the documents of a write and its retry key; where a read looks, how far,
+# and that its result goes to a file.
+GENERIC_FIELDS = ("documents", "retry_key", "collection", "where", "limit", "path", "cursor", "save_to_file")
+CODE_FIELDS = ("code_tool", "code_args")
+
+
 def for_surface(step, surface):
-    """The step as printed for one surface. In a chat the tutor makes the generic operation
-    with the chat's own artifact tool, so Claude Code's tool and arguments are left out (they
-    would only cost tokens there). In Claude Code the step is printed whole."""
+    """The step as printed for one surface: each gets one form of the operation, not both.
+
+    In a chat the tutor makes the generic operation with the chat's own artifact tool, so
+    Claude Code's tool and arguments are left out. In Claude Code the tutor calls the tool with
+    the arguments exactly as printed, so the generic form of the same thing is left out
+    (GENERIC_FIELDS; on a save it was about two fifths of the step). A step with no tool to
+    call (wait, say, ready) is the same on both. The step itself is not changed: what the
+    engine keeps of it (step.json) is the whole step."""
     if surface not in SURFACES:
         raise ValueError("a surface is one of %s, not %r" % (", ".join(SURFACES), surface))
     if not isinstance(step, dict):
         raise ValueError("a step is a JSON object")
     if surface == SURFACE_CODE:
-        return dict(step)
-    return dict((name, value) for name, value in step.items() if name not in ("code_tool", "code_args"))
+        left_out = GENERIC_FIELDS if "code_args" in step else ()
+    else:
+        left_out = CODE_FIELDS
+    return dict((name, value) for name, value in step.items() if name not in left_out)
 
 
 def _read_head(op, artifact):

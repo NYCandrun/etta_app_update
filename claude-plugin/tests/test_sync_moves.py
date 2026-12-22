@@ -979,7 +979,9 @@ class Verifying(MovesTest):
         done = []
 
         def phone_saves_before_the_head_is_read_again(step):
-            if step.get("op") == "get" and step.get("path") == syncids.head_path(self.rec) and not done:
+            # C364: a Claude Code step names the document in the tool's arguments only (this read
+            # step.get("path")).
+            if step.get("op") == "get" and step["code_args"]["path"] == syncids.head_path(self.rec) and not done:
                 done.append(step)
                 # What looked like damage was a save landing: the part is sound again and the head moved.
                 self.fake.put_document(path, sound["data"], version=sound["version"])
@@ -1467,7 +1469,7 @@ class SeveralCalls(MovesTest):
         self.assertEqual(tutor.next()["step"], "ready")
         tutor.steps = []
         checked = tutor.verify()
-        gets = [step["path"] for step in tutor.steps if step.get("op") == "get"]
+        gets = [step["code_args"]["path"] for step in tutor.steps if step.get("op") == "get"]
         self.assertEqual(gets, [syncids.entry_path(self.rec)])
         self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
         self.assertTrue(self.checked(tutor.home))
