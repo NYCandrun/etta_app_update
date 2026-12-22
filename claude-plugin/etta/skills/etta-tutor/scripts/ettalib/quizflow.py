@@ -212,6 +212,7 @@ _amend_results, _restore, _take_back_placements and _relabel.
 """
 
 import copy
+import json
 import math
 import re
 
@@ -2645,6 +2646,7 @@ def amend(home, state, cur, quiz_id, changes, now):
                         "If the learner knows a concept placement did not credit, offer a test-out: "
                         "quiz new CONCEPT --kind testout.")
     named = _by_question(changes, quiz["questions"], "changes")
+    _refuse_unsaveable(named)
     relabels = [qid for qid, change in named.items()
                 if isinstance(change, dict) and change.get("basis") == RELABEL]
     if relabels and len(relabels) != len(named):
@@ -2695,6 +2697,25 @@ def amend(home, state, cur, quiz_id, changes, now):
     out = _grade_and_save(home, state, cur, quiz, was, "quiz_amend", now, cids, owed)
     out["amended"] = amended
     return out
+
+
+def _refuse_unsaveable(changes):
+    """E_BAD_AMEND when the changes hold a value that cannot be written as JSON: in a file,
+    a number that is not finite (1e999, NaN), in any field, used or not.
+
+    The changes are kept as they were sent, in the event and in the quiz's record. The
+    record file is written after the save and takes no such number, so the change would be
+    saved and its file never written: every later change to the quiz would then be refused
+    for good. Checked before anything is worked out."""
+    for qid, change in changes.items():
+        try:
+            json.dumps(change, allow_nan=False)
+        except (TypeError, ValueError):
+            raise EttaError("E_BAD_AMEND",
+                            "The change to %s holds a number that cannot be saved: NaN, or one too large "
+                            "to be a number (such as 1e999)." % qid,
+                            "Write every number in the changes file as an ordinary number and send it "
+                            "again. Nothing was changed.")
 
 
 def _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=False):

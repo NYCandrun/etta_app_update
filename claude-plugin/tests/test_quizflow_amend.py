@@ -183,6 +183,26 @@ class AmendRules(AmendCase):
         self.assertUnchangedAfter("E_BAD_AMEND", {})
         self.assertRaisesCode("E_UNKNOWN_QUIZ", self.amend, "q-20200101-000000-alg_001", {"q1": KEY_ERROR})
 
+    def test_a_number_that_is_not_finite_anywhere_in_the_changes_is_refused(self):
+        # C040: such a number (1e999 or NaN in the file) was saved to the history, could
+        # not be written to the quiz's record, and blocked every later change to the quiz.
+        relabel = {"basis": "relabel", "error_pattern": "misreads_the_question", "reason": "the work shows it"}
+        for value in (float("inf"), float("-inf"), float("nan")):
+            for changes in ({"q1": dict(KEY_ERROR, score=value)},
+                            {"q1": dict(KEY_ERROR, extra={"deep": [1, value]})},
+                            {"q1": KEY_ERROR, "q2": dict(KEY_ERROR, weight=value)},
+                            {"q1": dict(relabel, weight=value)}):
+                error = self.assertUnchangedAfter("E_BAD_AMEND", changes)
+                self.assertIn("cannot be saved", error.message)
+                self.assertIn("Nothing was changed", error.fix)
+        self.assertEqual(self.events("quiz_relabel"), [])
+        self.assertNotIn("Infinity", self.history_text())
+        self.assertNotIn("NaN", self.history_text())
+        self.assertNotIn("amended", store.load_quiz_record(self.home, self.quiz_id))
+        self.assertEqual(self.amend(self.quiz_id, {"q1": KEY_ERROR})["score"]["correct"], 7)
+        self.assertEqual(self.amend(self.quiz_id, {"q2": relabel})["relabeled"], ["q2"])
+        self.assertEqual(quizflow.records_behind(self.home), [])
+
     def test_one_bad_change_stops_them_all(self):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": KEY_ERROR, "q4": KEY_ERROR})
         self.assertNotIn("amended", store.load_quiz_record(self.home, self.quiz_id))
