@@ -793,6 +793,18 @@ class ShippedCurriculum(unittest.TestCase):
                 for row in module["concepts"]:
                     self.assertEqual(row["kind"], self.cur.kind(row["id"]))
 
+    def test_every_capstone_rests_on_its_whole_subject(self):
+        # The tutor is told a capstone "opens only when the whole subject is held"
+        # (references/teaching.md), and a concept opens on its own prerequisites. So every
+        # other concept of the subject must lie behind the capstone, a new one included
+        # (docs/CURRICULUM-AUTHORING.md, "Kind").
+        for domain in constants.DOMAIN_ORDER:
+            capstone = self.cur.capstone(domain)
+            self.assertIsNotNone(capstone, domain)
+            behind = set(self.cur.ancestors(capstone))
+            self.assertEqual([cid for cid in self.cur.domain_concepts(domain)
+                              if cid != capstone and cid not in behind], [], capstone)
+
     def test_subjects_build_only_on_earlier_subjects(self):
         for entry in self.cur.domains():
             prereqs = self.cur.domain_prereqs(entry["domain"])

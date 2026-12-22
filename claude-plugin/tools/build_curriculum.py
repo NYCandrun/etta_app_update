@@ -3,11 +3,12 @@
 
     python3 -B tools/build_curriculum.py [--src DIR] [--out DIR]
 
-The source of truth is tools/curriculum_src/<domain>.json, one pretty-printed file
-per subject in constants.DOMAIN_ORDER, in the older desktop app's format plus an
-optional per-concept "kind" ("bridge" or "capstone"; left out for an ordinary
-concept) and the per-subject "prerequisites" list (the subjects it builds on).
-The build writes, under the skill's data folder:
+The sources of truth are tools/curriculum_src/<domain>.json and the PLACEMENT table
+below. The first is one pretty-printed file per subject in constants.DOMAIN_ORDER, in
+the older desktop app's format plus an optional per-concept "kind" ("bridge" or
+"capstone"; left out for an ordinary concept) and the per-subject "prerequisites"
+list (the subjects it builds on). docs/CURRICULUM-AUTHORING.md says how a concept is
+written, changed and reviewed. The build writes, under the skill's data folder:
 
     curriculum/<domain>.json   the authored text, minified, known fields only
     curriculum/index.json      the compact graph index the scripts load first

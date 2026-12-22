@@ -365,6 +365,16 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
     def test_the_design_documents_and_the_marketplace_file(self):
         self.check(_paths.DESIGN_DIR, MARKETPLACE)
 
+    def test_the_guides_beside_the_design_documents(self):
+        """docs/ARCHITECTURE.md and docs/CURRICULUM-AUTHORING.md (C316: a guide placed there was
+        read by no check). The audit folder beside them quotes the wording it reports, so it is
+        left out."""
+        docs = os.path.dirname(_paths.DESIGN_DIR)
+        guides = sorted(os.path.join(docs, name) for name in os.listdir(docs) if name.endswith(".md"))
+        self.assertIn(os.path.join(docs, "CURRICULUM-AUTHORING.md"), guides)
+        self.assertIn(os.path.join(docs, "ARCHITECTURE.md"), guides)
+        self.check(*guides)
+
     def test_file_and_folder_names_are_checked_too(self):
         """A name is read like any other text, so a British word in one counts."""
         folder = tempfile.mkdtemp(prefix="etta-names-")
