@@ -155,7 +155,7 @@ The engine builds a save plan by comparing the folder with the base head (the he
 
 Calls:
 
-- **The commit call** holds the head (with the base head's version expected, or create-only for a first save, together with the directory entry), and as many slices as fit: at most 49 documents and 900 KiB a call (the store allows 50 and 960 KiB). A smaller limit learned from a refusal on a surface (10) is kept in `link.json` and used from then on.
+- **The commit call** holds the head (with the base head's version expected, or create-only for a first save, together with the directory entry), and as many slices as fit: at most 49 documents and 900 KiB a call (the store allows 50 and 960 KiB). A smaller limit learned from a refusal on a surface (10) is kept in `link.json` and used for the rest of the sitting; the next `sync next --start` forgets it, because the kind of a refusal is read from the wording of the store's error and a limit learned from a line misread must not last (a surface whose limit really is smaller teaches it again with one refused call).
 - **Earlier calls**, only when the slices do not fit beside the head (a first save, or an unusually large sitting): new slots only, create-only. Reused slots are written only in the commit call, except in the one-document-a-call fallback of section 10.
 - Every document is a whole-document `set` from a file.
 

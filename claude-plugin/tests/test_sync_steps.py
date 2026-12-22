@@ -953,7 +953,10 @@ class Refusals(unittest.TestCase):
 
     def test_words_without_a_code(self):
         self.assertKinds([
-            ("Conflict: the document was changed by someone else", S.VERSION_CONFLICT),
+            # C361: the bare word "conflict" no longer decides (this row was VERSION_CONFLICT). An
+            # unknown refusal reads the head as well, which is what settles a real conflict.
+            ("Conflict: the document was changed by someone else", S.UNKNOWN),
+            ("Version conflict: the document was changed by someone else", S.VERSION_CONFLICT),
             ("The document already exists", S.VERSION_CONFLICT),
             ("You have hit the rate limit, try again in 30 seconds", S.RATE),
             ("Rate quota exceeded", S.RATE),
@@ -967,6 +970,19 @@ class Refusals(unittest.TestCase):
             ("You do not have access to this artifact", S.NO_ACCESS),
             ("Forbidden", S.NO_ACCESS),
             ("This feature needs a paid plan", S.NO_ACCESS),
+        ])
+
+    def test_a_loose_word_alone_does_not_decide(self):
+        # C361: these lines are made up, as most of the lines above are; each used to be read as
+        # the kind its one loose word suggests, and the learner told a wrong reason.
+        self.assertKinds([
+            ("Stale session, please reload", S.UNKNOWN),
+            ("Conflict with network policy", S.UNKNOWN),
+            ("quota of 3 retries exceeded", S.UNKNOWN),
+            ("The success rate of this tool is low right now", S.UNKNOWN),
+            ("Storage quota reached", S.STORE_FULL),
+            ("The quota of this database is used up", S.STORE_FULL),
+            ("Rate quota exceeded", S.RATE),
         ])
 
     def test_anything_else_is_unknown(self):

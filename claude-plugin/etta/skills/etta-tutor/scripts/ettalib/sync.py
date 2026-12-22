@@ -471,8 +471,21 @@ def _linked_start(home, surface, now, cur):
     machine = _Machine(home, step, surface, now, cur)
     machine.began = clock.iso(now)
     machine.finish_apply()
+    _forget_call_limit(home)
     machine.begin(JOB_START)
     return machine.run(None)
+
+
+def _forget_call_limit(home):
+    """Drop the per-call limit a refusal taught this folder (syncsave.refused), as each sitting
+    begins. Why a call was refused is read from the wording of the store's error
+    (syncsteps.classify_refusal), so a limit can be learned from a refusal that was not about
+    size, and kept, it would split every later save of this folder into more calls. A surface
+    whose limit really is smaller teaches it again with one refused call, and only in a
+    sitting whose save is that large."""
+    link = syncstate.read_link(home)
+    if link is not None and link.get("call_limit") is not None:
+        syncstate.set_call_limit(home, None)
 
 
 def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=None, root=None):

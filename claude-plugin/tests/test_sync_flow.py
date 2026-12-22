@@ -787,6 +787,17 @@ class TwoDevices(FlowTest):
         closed.start(slug=self.fake.slug, root=os.path.join(self.tmp, "closed"))
         self.assertNotIn(sync.PRESENCE_QUESTION, closed.said)
 
+    def test_a_limit_learned_from_a_refusal_is_forgotten_when_the_next_sitting_starts(self):
+        # C361: the kind of a refusal is read from its wording, so a limit can be learned from a
+        # refusal that was not about size. It used to split that folder's saves for good.
+        syncstate.set_call_limit(self.home, {"documents": 4, "bytes": 600000})
+        self.note_and_save(self.computer, "Saved under the learned limit.", self.at(5))
+        self.assertEqual(syncstate.read_link(self.home)["call_limit"], {"documents": 4, "bytes": 600000},
+                         "kept for the sitting it was learned in")
+        self.computer.now = self.at(120)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertIsNone(syncstate.read_link(self.home).get("call_limit"))
+
     def test_a_chat_asks_which_learner_when_the_page_keeps_two(self):
         ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
         D.link_new(ben, self.fake.slug, "computer", self.at(2))

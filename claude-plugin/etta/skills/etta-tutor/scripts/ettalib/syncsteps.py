@@ -625,7 +625,9 @@ def call_bytes(call):
 
 def learn_limit(kind, sent_documents, sent_bytes, current=None, first_line=""):
     """The smaller per-call limit a refusal teaches (section 10), to keep in link.json and use
-    from then on; None when nothing smaller can be tried.
+    for the rest of the sitting (the next `sync next --start` forgets it: the kind of a refusal
+    is read from its wording, and a limit learned from a line misread must not last); None when
+    nothing smaller can be tried.
 
     `kind` is TOO_MANY_DOCUMENTS or TOO_LARGE (from classify_refusal); `sent_documents` and
     `sent_bytes` describe the refused call; `current` is the limit it was planned with. The
@@ -748,12 +750,18 @@ _CODE_TOKEN = re.compile(r"(?<![a-z0-9_./\\-])[a-z]+(?:_[a-z]+)+(?![a-z0-9_/\\-]
 _HTTP_STATUS = re.compile(r"\b(?:status|http|error|code)\b\D{0,10}\b([45]\d\d)\b")
 _STATUS_KINDS = {"409": VERSION_CONFLICT, "412": VERSION_CONFLICT, "413": TOO_LARGE, "429": RATE,
                  "401": NO_ACCESS, "403": NO_ACCESS, "507": STORE_FULL}
-# Words that give the kind away when there is no code, checked in this order.
+# Words that give the kind away when there is no code, checked in this order. Nearly all of
+# these are guesses at what a store might say (two real lines are on record), so a word that
+# is common in other senses decides only with its context: "conflict" with "version", "rate"
+# with "limit" or "quota", "quota" with the store it is a quota of. A line that names none of
+# them is UNKNOWN, which reads the head and tells the learner plainly. A wrong guess costs
+# more than that: a wrong reason given to the learner, or a smaller call limit learned.
 _KEYWORDS = (
-    (VERSION_CONFLICT, (r"version[ _-]?(?:mismatch|conflict)", r"\bconflict", r"\bprecondition",
-                        r"\balready exists\b", r"\bexpected version\b", r"\bifversion\b", r"\bstale\b")),
-    (RATE, (r"rate[ _-]?limit", r"\btoo many requests\b", r"\bthrottl", r"\bslow down\b", r"\brate\b")),
-    (STORE_FULL, (r"\bquota\b", r"\bis full\b", r"\bstorage (?:limit|full|exceeded)", r"\bout of (?:space|storage)\b",
+    (VERSION_CONFLICT, (r"version[ _-]?(?:mismatch|conflict)", r"\bprecondition",
+                        r"\balready exists\b", r"\bexpected version\b", r"\bifversion\b")),
+    (RATE, (r"rate[ _-]?limit", r"\brate quota\b", r"\btoo many requests\b", r"\bthrottl", r"\bslow down\b")),
+    (STORE_FULL, (r"\b(?:storage|database|store)\b.{0,40}\bquota\b", r"\bquota\b.{0,40}\b(?:storage|database|store)\b",
+                  r"\bis full\b", r"\bstorage (?:limit|full|exceeded)", r"\bout of (?:space|storage)\b",
                   r"\bno space\b", r"\binsufficient storage\b", r"\bover its limit\b",
                   r"\b(?:database|store|storage)(?:'s)? (?:limit|capacity)\b")),
     (TOO_MANY_DOCUMENTS, (r"\btoo many (?:documents|files|writes|items|ops|operations)\b",
