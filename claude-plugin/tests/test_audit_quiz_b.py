@@ -750,6 +750,73 @@ class RecordingAQuizWhenAFileFails(Case):
         self.assertHealthy()
 
 
+class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
+    """C044: `quiz record` writes the quiz's files and then saves. When that save fails, the
+    record file is in the folder while the quiz still waits to be recorded. Neither a
+    correction nor a relabel is taken on such a file: before the fix a correction could
+    turn a failed test-out into a pass that the history never recorded."""
+
+    def not_saved(self, cid, kind, quiz, wrong):
+        """Sit `quiz` up to a `quiz record` whose save fails after its files are written.
+        Returns (the quiz's id, the judgments to send again)."""
+        self.new(cid, kind, quiz)
+        self.submit(answers_for(quiz, wrong))
+        quiz_id = store.read_pending(self.home)["quiz_id"]
+        judgments = judgments_for(quiz, wrong)
+        with mock.patch.object(store, "_append_line", side_effect=OSError("simulated: the disk is full")):
+            self.assertRaisesCode("E_WRITE_FAILED", self.record, judgments)
+        self.reload()
+        self.assertTrue(self.exists("quizzes/2026-12/%s.json" % quiz_id), "the stray record file")
+        self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_judgment")
+        return quiz_id, judgments
+
+    def assertNotTaken(self, quiz_id, changes):
+        before = tree(self.home)
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, quiz_id, changes)
+        self.assertIn("was not saved", error.message)
+        self.assertIn("quiz record", error.fix)
+        self.assertEqual(tree(self.home), before)
+        self.reload()
+
+    def test_a_failed_test_out_is_recorded_before_it_can_be_corrected(self):
+        quiz = choice_quiz("T", 8, 2)
+        quiz_id, judgments = self.not_saved(TESTOUT_TARGET, "testout", quiz, ("q1", "q2"))
+        self.assertNotTaken(quiz_id, {"q1": KEY_ERROR})
+        self.assertNotTaken(quiz_id, {"q2": RELABEL})
+        self.assertEqual(self.row(TESTOUT_TARGET)["attempts"], 0)
+        reply = self.record(judgments)
+        self.assertIs(reply["passed"], False)
+        self.reload()
+        reply = self.amend(quiz_id, {"q1": KEY_ERROR}, now=later(minutes=5))
+        self.assertIs(reply["passed"], True)
+        self.assertEqual([event["type"] for event in self.events()][-2:], ["testout_failed", "quiz_amend"])
+        self.assertHealthy()
+
+    def test_a_standard_quiz_is_recorded_before_a_mistake_on_it_can_be_relabeled(self):
+        quiz = standard_quiz()
+        quiz_id, judgments = self.not_saved(FIRST, "standard", quiz, ("q9", "q10"))
+        self.assertNotTaken(quiz_id, {"q9": RELABEL})
+        self.assertNotTaken(quiz_id, {"q9": KEY_ERROR})
+        self.assertEqual(self.record(judgments)["score"]["correct"], 8)
+        self.reload()
+        self.assertEqual(self.amend(quiz_id, {"q9": RELABEL}, now=later(minutes=5))["relabeled"], ["q9"])
+        self.assertEqual(len(self.events("quiz_relabel")), 1)
+        self.assertEqual(quizflow.records_behind(self.home), [])
+        self.assertHealthy()
+
+    def test_a_copy_left_over_from_a_recorded_quiz_does_not_stand_in_the_way(self):
+        # The quiz reached the record and only its copy in progress could not be removed:
+        # that quiz is recorded, and is corrected as any other.
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz, ("q9",)))
+        pending = store.read_pending(self.home)
+        quiz_id = self.record(judgments_for(quiz, ("q9",)))["quiz_id"]
+        store.write_pending(self.home, pending)
+        self.reload()
+        self.assertEqual(self.amend(quiz_id, {"q9": KEY_ERROR}, now=later(minutes=5))["score"]["correct"], 10)
+
+
 class ReplayAfterARepeatedAmendment(replay_support.ReplayCase):
     """A sitting set aside holds a quiz, its amendment whose record file could not be written,
     and the repeat. Replayed onto the newer record, the quiz and the one correction are

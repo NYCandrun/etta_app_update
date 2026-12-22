@@ -1511,8 +1511,9 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
 
-    # For a record the files go first: if the commit below fails, a stray quiz
-    # record is harmless and the pending quiz is still there to be recorded again.
+    # For a record the files go first: if the commit below fails, the pending quiz is
+    # still there to be recorded again, and until it is, `amend` leaves the stray quiz
+    # record alone (_refuse_unrecorded).
     # An amend is the other way round: the record file is what says a question was
     # amended, so it is written only once the commit has succeeded. When that write
     # fails, the repeated amend finds its event in the history and only writes the
@@ -2641,6 +2642,7 @@ def amend(home, state, cur, quiz_id, changes, now):
     event says which log entry it committed (quizlog.add, quizlog.event_fields).
     """
     quiz = store.load_quiz_record(home, quiz_id)
+    _refuse_unrecorded(home, state, quiz_id)
     if quiz.get("kind") == "placement" or not _touched(quiz):
         raise EttaError("E_AMEND_TOO_LATE", "A placement check cannot be amended.",
                         "If the learner knows a concept placement did not credit, offer a test-out: "
@@ -2697,6 +2699,21 @@ def amend(home, state, cur, quiz_id, changes, now):
     out = _grade_and_save(home, state, cur, quiz, was, "quiz_amend", now, cids, owed)
     out["amended"] = amended
     return out
+
+
+def _refuse_unrecorded(home, state, quiz_id):
+    """E_BAD_AMEND when this quiz is still the quiz in progress and is not in the learner's
+    record: `quiz record` wrote its record file and then could not save (_grade_and_save
+    writes a recording's files first). That file is a grading the history never took, so it
+    is not corrected or relabeled; `quiz record`, sent again, writes it anew. A copy in
+    progress left over from a quiz that did reach the record (_in_record) is no obstacle."""
+    pending = _pending(home)
+    if pending is not None and pending.get("quiz_id") == quiz_id and not _in_record(home, state, pending):
+        raise EttaError("E_BAD_AMEND",
+                        "The first grading of %s was not saved: the quiz is still waiting to be recorded, "
+                        "so there is nothing to correct yet." % quiz_id,
+                        "Run quiz record again first (quiz submit with no file shows the judging lists "
+                        "again). Then send this change. Nothing was changed.")
 
 
 def _refuse_unsaveable(changes):
