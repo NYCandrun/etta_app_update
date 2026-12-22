@@ -180,11 +180,7 @@ LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command 
 # until its own event is saved (begin_import, end_import). While it is there the folder holds
 # part of a record, and load refuses it. Like the lock file, it is never carried or exported.
 IMPORT_MARK_FILE = ".etta-importing"
-# quiz_ids_on: how many days before the day it is recorded a quiz's record file is looked
-# for by its name alone. An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one more
-# day is allowed for answers that were submitted and judged later. Answers judged later
-# still (submitted answers never expire) are found through the day's own history instead.
-QUIZ_LOOKBACK_DAYS = 3
+QUIZ_LOOKBACK_DAYS = constants.QUIZ_LOOKBACK_DAYS     # quiz_ids_on: the days a record file is looked for by name
 # unseal: the most a sealed text may unpack to. A quiz's answer key is some tens of kilobytes;
 # a sealed text that unpacks past this was not written by seal, and is refused before it can
 # fill the memory (a pending quiz arrives with an imported export, like any other file).

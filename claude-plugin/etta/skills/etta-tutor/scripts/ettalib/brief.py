@@ -74,17 +74,7 @@ QUIZ_KIND_FOR = {"quiz": "standard", "review": "review", "retry": "retry", "test
 LESSON_PURPOSES = ("lesson", "explain")
 MULTI_CONCEPT_KINDS = ("mixed", "milestone", "placement")
 
-# How each kind of quiz is made up. The counts add up to the kind's target
-# length in constants.QUIZ_KINDS (a test checks this). Mixed and milestone
-# sheets are planned by `quiz plan`, not here.
-QUIZ_MIX = {
-    "standard": {"at_level": 4, "below": 2, "above": 2, "transfer": 2},
-    "review": {"at_level": 2, "below": 1, "above": 1, "transfer": 1},
-    "retry": {"targeted": 4},
-    "testout": {"at_level": 3, "above": 2, "below": 1, "transfer": 2},
-    # a measurement of a placed concept: nothing above it, at most CHECK_TRANSFER_MAX transfer
-    "check": {"at_level": 4, "below": 1, "transfer": C.CHECK_TRANSFER_MAX},
-}
+QUIZ_MIX = C.QUIZ_MIX        # how each kind of quiz is made up
 # Question difficulty (1..5) and lesson depth, by mastery band.
 BANDS = ("low", "mid", "high")
 DIFFICULTY_BY_BAND = {"low": [1, 2], "mid": [2, 3], "high": [3, 5]}
@@ -100,11 +90,9 @@ SHAKY_SHOWN = 6             # shaky prerequisites listed (the rest are counted i
 NOTES_IN_BRIEF = 5
 STRATEGIES_SHOWN = 3
 PERCENT = 100
-# A failed test-out with at least this share of answers right shows the learner is past the
-# beginner stage: the concept starts at the middle band, with a warm start.
-WARM_START_TESTOUT_SHARE = 0.6
-HARD_EASE = 2.0             # an ease under this means the concept has proved hard: reviews pitch one band down
-RECENT_TRANSFER_QUIZZES = 3     # recorded quizzes read for recent transfer settings, besides the last test-out
+WARM_START_TESTOUT_SHARE = C.WARM_START_TESTOUT_SHARE
+HARD_EASE = C.HARD_EASE
+RECENT_TRANSFER_QUIZZES = C.RECENT_TRANSFER_QUIZZES
 RECENT_TRANSFER_SHOWN = 4       # transfer prompts listed under plan.recent_transfer
 RECENT_TRANSFER_CHARS = 120     # each of those prompts is cut to this many characters
 WOULD_UNLOCK_SHOWN = 6      # titles listed under a test-out's plan.would_unlock (the rest are counted)
@@ -126,8 +114,9 @@ BAND_DOWN_NOTE = ("Pitched one band down: the last quiz on it was missed (or it 
                   "rebuild confidence before testing.")
 BELOW_NOTE = ("Keep the 'below' questions on this concept's own objectives: a miss on a prerequisite question "
               "would count against this concept. Check a shaky prerequisite aloud instead.")
-CHECK_BELOW_NOTE = ("All six questions test the placed concept itself, the 'below' one included: a miss on a "
-                    "prerequisite question would count against it.")
+CHECK_BELOW_NOTE = ("All %s questions test the placed concept itself, the 'below' one included: a miss on a "
+                    "prerequisite question would count against it."
+                    % session.NUMBER_WORDS[C.QUIZ_KINDS["check"][0]])
 RETEST_NOTE = "Re-test the listed mistakes that fall within this concept's objectives, as new problems."
 STALE_NOTE = ("Write new problems, not new wording: questions from the concept's recent quizzes, close copies "
               "included, are rejected.")
@@ -911,9 +900,9 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
         first = _check_first(state, cur, cid, row, situation["today"])
         if first:
             plan["check_first"] = first
-            notes.append("Check %s first, before lesson start (six questions, no teaching), as the plan "
+            notes.append("Check %s first, before lesson start (%s questions, no teaching), as the plan "
                          "would; if today's check is already used, give a quick spoken check instead."
-                         % first["title"])
+                         % (first["title"], session.NUMBER_WORDS[C.QUIZ_KINDS["check"][0]]))
     if situation["capstone"]:
         plan["capstone"] = True
         plan["modules"] = _module_titles(cur, cur.domain(cid))

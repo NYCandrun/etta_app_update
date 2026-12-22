@@ -63,7 +63,7 @@ PERCENT = 100
 DAYS_IN_WEEK = 7
 REVIEWS_LEFT_OUT_SHOWN = 3      # due reviews named in a plan's reviews_left_out, to keep the status payload small
 HELD_BACK_TITLES = 3            # weak concepts named in a plan's held_back.settling
-TESTOUT_MINUTES = {"capstone": 15, "concept": 10}   # a requested test-out in the plan: a capstone, or one concept
+TESTOUT_MINUTES = C.TESTOUT_MINUTES
 TESTOUT_KIND = "testout"        # the queue kind of a test-out the learner asked for (state["requests"])
 REQUEST_KINDS = ("lesson", TESTOUT_KIND)   # what a request in state["requests"] may ask for
 

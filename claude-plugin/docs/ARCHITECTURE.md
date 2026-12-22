@@ -27,7 +27,7 @@ Each line says what the module owns, checked against the module itself.
 |---|---|
 | `etta.py` | The command line. It reads the arguments and the files the tutor wrote, loads the state and the curriculum (class `Call`), calls one function in `ettalib` and prints what it returns. It also builds the status reply (`status_payload`), changes settings (`cmd_set`), keeps the list of what the learner asked to do next (`cmd_next`) and runs the health checks (`doctor`, `selfcheck`, `rebuild`). It holds no rule about mastery, scheduling, grading or XP. |
 | `errors.py` | `EttaError`, the one error type for a failure the tutor can act on: a stable code, a message, a `fix` line and, for the few errors that have them, a `say` with the words for the learner. |
-| `constants.py` | Every tunable number of the engine (the gate, the answer window, intervals, XP amounts, limits), the quiz kinds, the order of the subjects, and the skill, schema and curriculum versions. |
+| `constants.py` | Every teaching, scheduling and XP number of the engine (the gate, the answer window, intervals, the make-up of each quiz kind, XP amounts, limits), the quiz kinds, the order of the subjects, and the skill, schema and curriculum versions. Display limits and the numbers of a file format stay beside the code that uses them. |
 | `clock.py` | Time helpers. `now()` reads the real clock, or `ETTA_NOW` when `--now` set it; `today()` gives the learner's local date from their settings. |
 | `american.py` | The one definition of British spelling, British wording and day-first dates. The engine uses it (through `quizschema`) to refuse a quiz written with British wording; the tool and the tests use it to check every file. |
 

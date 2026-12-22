@@ -8,6 +8,7 @@ import json
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 from test_flows_core_support import (HomeCase, NOW, TODAY, concept, days_from_today, ids, quizzed, real,
                                      seeded, small_files, write_curriculum)
@@ -627,6 +628,14 @@ class PlacedLearnerTests(HomeCase):
                       "as the plan would; if today's check is already used, give a quick spoken check "
                       "instead."]})
         self.assertEqual(self.build("alg_007", "explain")["plan"]["warm_start"], True)
+
+    def test_the_check_notes_take_their_length_from_the_quiz_kinds(self):
+        # C349: "six questions" is the check's length in constants.QUIZ_KINDS, not a second copy.
+        self.assertIn("All %s questions" % session.NUMBER_WORDS[C.QUIZ_KINDS["check"][0]],
+                      brief.CHECK_BELOW_NOTE)
+        with mock.patch.dict(C.QUIZ_KINDS, {"check": (7, 7, 7)}):
+            notes = self.build("alg_011", "lesson")["plan"]["notes"]
+        self.assertIn("(seven questions, no teaching)", notes[0])
 
     def test_no_warm_start_when_something_beneath_was_not_placed(self):
         quizzed(self.state, "alg_007", mastery=0.9)
