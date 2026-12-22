@@ -9,10 +9,11 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 2. `apply_judgment` merges in the tutor's judgment: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
    favor) an override when the key was wrong or the answer was equivalent.
-   Two marks can only lower what a right answer counts for: "set_aside":
-   "repeat" leaves out a question that repeated an earlier one (the learner had
-   seen its answer), and "not_transfer": true counts a transfer question that
-   did not really use the idea in a new setting as an ordinary question.
+   Two marks change what an answer counts for: "set_aside": "repeat" leaves
+   out a right answer to a question that repeated an earlier one (the learner
+   had seen its answer), and "not_transfer": true counts a transfer question
+   that did not really use the idea in a new setting as an ordinary question,
+   whatever the answer was.
 
 Correctness always comes from the canonical question, never from the caller.
 
@@ -266,8 +267,8 @@ def judgment_problem(question, objective, judgment):
 
 def apply_judgment(question, objective, judgment):
     """Final result for one question: {"verdict", "score", "feedback",
-    "pattern", "note", "overridden"}, plus "set_aside": "repeat" or
-    "not_transfer": True when the judgment asks for them (right answers only).
+    "pattern", "note", "overridden"}, plus "set_aside": "repeat" (a right answer
+    only) or "not_transfer": True when the judgment asks for them.
 
     `objective` is what `grade_objective` returned (None for a free response).
     """
@@ -309,10 +310,11 @@ def apply_judgment(question, objective, judgment):
 def lowering_marks(question, verdict, judgment):
     """{"set_aside": "repeat"} and/or {"not_transfer": True} from a judgment, checked.
 
-    Both only ever lower what an answer counts for, so they are taken on a right answer
-    alone: on a wrong or blank one they would change nothing but the record's honesty,
-    and they are refused (E_BAD_JUDGMENT). "not_transfer" on a question that is not a
-    transfer question changes nothing and is left out.
+    "set_aside" leaves a right answer out of the count, so it is taken on a right answer
+    alone and refused on a wrong or blank one (E_BAD_JUDGMENT). "not_transfer" corrects
+    the question's label, so it is taken whatever the answer was: a miss in a new setting
+    counts for more than an ordinary miss. On a question that is not a transfer question
+    it changes nothing and is left out.
     """
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
@@ -325,26 +327,25 @@ def lowering_marks(question, verdict, judgment):
                                 '"%s"' % key for key in SET_ASIDE), reason),
                             'Write "set_aside": "repeat" for a question that repeated an earlier one, '
                             "or leave it out.")
-        _refuse_unless_right(qid, verdict, '"set_aside"')
+        _refuse_unless_right(qid, verdict)
         out["set_aside"] = reason
     flag = judgment.get("not_transfer")
     if flag is not None and flag is not False:
         if flag is not True:
             raise EttaError("E_BAD_JUDGMENT", '%s: "not_transfer" must be true.' % qid,
                             'Write "not_transfer": true, or leave it out.')
-        _refuse_unless_right(qid, verdict, '"not_transfer"')
         if question.get("is_transfer"):
             out["not_transfer"] = True
     return out
 
 
-def _refuse_unless_right(qid, verdict, what):
-    """Raise E_BAD_JUDGMENT when the mark `what` is put on an answer that is not right."""
+def _refuse_unless_right(qid, verdict):
+    """Raise E_BAD_JUDGMENT when "set_aside" is put on an answer that is not right."""
     if verdict != "correct":
         raise EttaError("E_BAD_JUDGMENT",
-                        "%s was not answered right, so %s cannot apply: it only lowers what a right "
-                        "answer counts for, and a wrong or blank answer already counts for nothing." % (qid, what),
-                        "Remove %s from this judgment and call quiz record again." % what)
+                        '%s was not answered right, so "set_aside" cannot apply: it leaves a right '
+                        "answer out of the count." % qid,
+                        'Remove "set_aside" from this judgment and call quiz record again.')
 
 
 def usable_score(value):

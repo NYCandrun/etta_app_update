@@ -4,7 +4,7 @@ Written December 22, 2026, against commit 93e6966. It describes `ettalib/quizflo
 
 ## 1. The problem
 
-A recorded quiz can be changed later in two ways, both through the command `quiz amend` (`quizflow.amend`). A **correction** changes what an answer counts for: it raises a result that the key or the first judging got wrong (bases `key_error`, `equivalent_answer`, `regrade`), or it lowers what a right answer counts for (`repeat` leaves the question out of the count; `not_transfer` counts it as an ordinary question, not one in a new setting). A **relabel** (basis `relabel`, `quizflow._relabel`) changes only the error pattern noted on a wrong answer.
+A recorded quiz can be changed later in two ways, both through the command `quiz amend` (`quizflow.amend`). A **correction** changes what an answer counts for: it raises a result that the key or the first judging got wrong (bases `key_error`, `equivalent_answer`, `regrade`), or it changes what an answer counts for without touching its verdict (`repeat` leaves a right answer out of the count; `not_transfer` counts a question as an ordinary one, not one in a new setting, whatever its answer was, so it can move mastery either way). A **relabel** (basis `relabel`, `quizflow._relabel`) changes only the error pattern noted on a wrong answer.
 
 After such a change, what happened to the quiz is held in several places at once: the quiz record file, the history events, the concept's row in `state.json`, the learner's report, and, for a learner with two devices, the plan that `replay.py` makes to play the quiz and its corrections again on the other device. Each place is written and read by different code.
 

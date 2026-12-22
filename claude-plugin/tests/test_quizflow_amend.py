@@ -426,8 +426,9 @@ class AmendWrittenAnswers(AmendCase):
 
 
 class AmendLowering(AmendCase):
-    """A right answer the tutor sees should count for less: it repeated an earlier question,
-    or it did not really use the idea in a new setting. Right answers only."""
+    """An answer the tutor sees was counted wrongly: a right answer repeated an earlier
+    question (right answers only), or a question did not really use the idea in a new
+    setting (whatever its answer was, C042)."""
 
     def test_a_repeat_is_left_out_and_mastery_is_worked_out_again(self):
         first = self.sit(wrong=("q1", "q10"))                              # 0.725
@@ -498,6 +499,36 @@ class AmendLowering(AmendCase):
         self.assertEqual(reply["mastery"]["before"], 0.93)
         self.assertEqual(reply["mastery"]["after"], 0.9)
         self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q5": {"basis": "not_transfer"}})
+
+    def test_a_miss_wrongly_flagged_as_a_new_setting_becomes_an_ordinary_miss(self):
+        # C042: basis "not_transfer" was refused on a wrong answer, so a miss on a question
+        # the tutor had wrongly flagged kept the concept at 73% for good. Corrected, the same
+        # answers give 80%, the concept completes and what it opens is unlocked.
+        first = self.sit(wrong=("q3", "q9"))
+        self.assertEqual((self.row()["mastery"], first["gate"]["cleared"]), (0.725, False))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
+        self.assertEqual(self.row()["window"], [1, 1, 0] + [1] * 5 + [0, 3])
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.8, True))
+        self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
+        record = store.load_quiz_record(self.home, first["quiz_id"])
+        self.assertEqual(record["amended"]["q9"]["was"], {"verdict": "incorrect", "score": 0.0})
+        result = [item for item in record["results"] if item["id"] == "q9"][0]
+        self.assertEqual((result["verdict"], result["not_transfer"]), ("incorrect", True))
+        section = self.read("quizzes/2026-12/%s.md" % first["quiz_id"]).split("## Question 9 - ")[1]
+        self.assertTrue(section.startswith("Incorrect"), section)
+        self.assertIn("**Amended:** after a second look, it did not really use the idea in a new setting, so "
+                      "it counts as an ordinary question.", section)
+
+    def test_a_blank_wrongly_flagged_as_a_new_setting_is_corrected_too(self):
+        # C042
+        quiz = standard_quiz()
+        first = self.sit(quiz=quiz, wrong=("q3",), blank=("q9",))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
+        self.assertEqual(self.row()["window"], [1, 1, 0] + [1] * 5 + [0, 3])
+        self.assertEqual(reply["mastery"]["after"], 0.8)
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q3": {"basis": "not_transfer"}})
+        self.assertIn("q3 was not counted as a question in a new setting", error.message)
 
 
 class Relabel(AmendCase):

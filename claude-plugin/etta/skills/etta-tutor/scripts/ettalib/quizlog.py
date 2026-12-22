@@ -256,8 +256,8 @@ def first_judgments(record, first_patterns):
 
     Nothing is taken on trust: each judgment is run through grading.apply_judgment here,
     under the checker as it is now, and the record is refused unless that gives the first
-    result again: the same verdict, score and pattern, and the two marks that lower what a
-    right answer counts for ("set_aside" and "not_transfer"), which decide the score and the
+    result again: the same verdict, score and pattern, and the two marks that change what an
+    answer counts for ("set_aside" and "not_transfer"), which decide the score and the
     credit as much as the verdict does. A record of a shape this code does not expect (a
     question that is not an object, a result without a verdict, a record changed by hand)
     is refused the same way, by the exceptions caught below."""
@@ -379,7 +379,7 @@ def _judgment_for(objective, result, first):
     """What the tutor has to say for the engine to reach a question's first result, given what
     the answer key says of the answer now (`objective`; None for a free response): the score,
     the verdict the key left open, or an override of a key that marks a right answer wrong;
-    then the mistake noted on a wrong answer, the feedback, and the two lowering marks."""
+    then the mistake noted on a wrong answer, the feedback, and the two marks."""
     judgment = {}
     if objective is None:
         judgment["score"] = first.score
@@ -403,14 +403,14 @@ def _judgment_for(objective, result, first):
 
 def _gives_again(again, first, override_needed):
     """Whether a result graded again is the first result: the same verdict, score and pattern,
-    still an override where one is still needed, and the same two lowering marks."""
+    still an override where one is still needed, and the same two marks ("set_aside" and "not_transfer")."""
     return ((again["verdict"], again["score"], again["pattern"]) == (first.verdict, first.score, first.pattern)
             and (not override_needed or again["overridden"])
             and (again.get("set_aside"), bool(again.get("not_transfer"))) == (first.set_aside, first.not_transfer))
 
 
 def _first_marks(result, change):
-    """(set_aside, not_transfer): the marks that lower what a right answer counts for, as the
+    """(set_aside, not_transfer): the marks that change what an answer counts for, as the
     quiz's first record held them. A mark a later amendment added (basis "repeat" or
     "not_transfer") is left out here: the replayed amendment puts it back."""
     set_aside = result.get("set_aside") or None
@@ -563,7 +563,7 @@ def _as_sent(change):
 def _decides(record, qid, change):
     """(basis, outcome) of one change to one question of `record`: what it decides, whatever
     words went with it. The outcome is the new label for a relabel, nothing for a basis that
-    only lowers what a right answer counts for, and otherwise the score the question is
+    only adds a mark ("repeat", "not_transfer"), and otherwise the score the question is
     raised to: the score sent for a free response, 1 for any other question."""
     change = _dict(change)
     basis = change.get("basis")

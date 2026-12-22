@@ -682,6 +682,31 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertEqual(caught.exception.code, "E_ALREADY_AMENDED")
         self.assertHealthy()
 
+    def ordinary_miss_replayed(self, judgments, change):
+        """q10, a miss on a question flagged as one in a new setting, is counted as an ordinary
+        miss (by the judgments or by a correction), and the sitting is replayed."""
+        quiz_id = self.sat(judgments)
+        if change:
+            self.mine.amend(at(50), quiz_id, copy.deepcopy(change))
+        record, window = record_of(self.mine, quiz_id), store.row(store.load(self.mine.home), STANDARD)["window"]
+        self.assertEqual(window[-2:], [3, 0], "q9 right in a new setting, q10 an ordinary miss")
+        result = [item for item in record["results"] if item["id"] == "q10"][0]
+        self.assertEqual((result["verdict"], result["not_transfer"]), ("incorrect", True))
+        self.carried()
+        self.assertEqual(record_of(self.mine, quiz_id), record)
+        self.assertEqual(store.row(store.load(self.mine.home), STANDARD)["window"], window)
+        self.assertHealthy()
+
+    def test_a_miss_counted_as_an_ordinary_question_at_first_grading_is_replayed_as_one(self):
+        # C042: "not_transfer" is taken on a wrong answer.
+        marked = copy.deepcopy(JUDGMENTS)
+        marked["judgments"]["q10"]["not_transfer"] = True
+        self.ordinary_miss_replayed(marked, None)
+
+    def test_a_miss_counted_as_an_ordinary_question_by_a_correction_is_replayed_as_one(self):
+        # C042
+        self.ordinary_miss_replayed(JUDGMENTS, {"q10": {"basis": "not_transfer"}})
+
     def test_a_replay_run_again_finds_the_correction_and_the_relabel_already_there(self):
         quiz_id = self.sat()
         self.mine.amend(at(50), quiz_id, copy.deepcopy(AMEND))

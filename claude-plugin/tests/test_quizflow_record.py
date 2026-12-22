@@ -1179,7 +1179,8 @@ class OneScoreScale(QuizCase):
 class LoweringMarks(QuizCase):
     """A right answer can be set aside (it repeated an earlier question, so the learner had
     seen its answer) or counted as an ordinary question (it did not really use the idea in
-    a new setting). Both only lower what a right answer counts for."""
+    a new setting). Setting aside is for a right answer only; the label is corrected
+    whatever the answer was (C042)."""
 
     def setUp(self):
         super().setUp()
@@ -1225,11 +1226,29 @@ class LoweringMarks(QuizCase):
         report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
         self.assertIn("**Note:** Counted as an ordinary question, not one in a new setting.", report)
 
-    def test_counting_a_wrong_answer_as_ordinary_is_refused(self):
-        self.submit(answers_for(self.quiz, wrong=("q9",)))
-        judgments = judgments_for(self.quiz)
-        judgments["judgments"]["q9"] = {"not_transfer": True}
-        self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+    def test_a_wrong_answer_counted_as_ordinary_is_an_ordinary_miss(self):
+        # C042: this test held that "not_transfer" is refused on a wrong answer, "which
+        # already counts for nothing". It does count: a miss in a new setting brings 8 of 10
+        # to 73%, not complete, where an ordinary miss leaves 80% and completes the concept.
+        # So the label is corrected on a wrong answer too.
+        reply = self.record_with(("q3", "q9"), {"q9": {"not_transfer": True, "error_pattern": "sign_slip"}})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
+        self.assertEqual(self.row()["window"], [1, 1, 0] + [1] * 5 + [0, 3])
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.8, True))
+        self.assertEqual([item["id"] for item in reply["unlocked"]], OPENED_BY_FIRST)
+        mistake = [item for item in self.row()["mistakes"] if item["pattern"] == "sign_slip"][0]
+        self.assertIs(mistake["transfer"], False)
+        entry = [item for item in reply["review"] if item["id"] == "q9"][0]
+        self.assertEqual((entry["verdict"], entry["counted"]), ("incorrect", "counted as an ordinary question"))
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Note:** Counted as an ordinary question, not one in a new setting.",
+                      report.split("## Question 9 - Incorrect")[1].split("## Question")[0])
+
+    def test_the_same_answers_with_the_miss_in_a_new_setting_do_not_complete_the_concept(self):
+        # C042: the other half of the comparison above.
+        reply = self.record_with(("q3", "q9"), {})
+        self.assertEqual((self.row()["mastery"], reply["gate"]["cleared"]), (0.725, False))
+        self.assertEqual(reply["unlocked"], [])
 
 
 class WhatMasteryNeeds(QuizCase):

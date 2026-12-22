@@ -235,8 +235,9 @@ AMEND_BASES = {"key_error": "the answer key was wrong",
                "not_transfer": "it did not really use the idea in a new setting, so it counts as an "
                                "ordinary question",
                "relabel": "the mistake was relabeled"}
-# Bases that only ever lower what a right answer counts for (the "only raise" rule does not
-# apply to them), and the basis that changes a mistake's label and nothing else.
+# Bases that raise no result, so the "only raise" rule does not apply to them: a right answer
+# left out of the count, and a question's transfer label corrected (which can move mastery
+# either way). And the basis that changes a mistake's label and nothing else.
 LOWERING_BASES = ("repeat", "not_transfer")
 RELABEL = "relabel"
 # The report's line in place of the explanation of a question credited for a wrong key.
@@ -2249,8 +2250,8 @@ def _mastery_why(quiz, cid, before_row, row, was_complete, cleared, pairs):
 
 
 def _lowering_rise(quiz, cid, window, before, after):
-    """The clause that says why mastery rose after a correction that lowers what a right
-    answer counts for (left out as a repeat, or not really a new setting): the window is
+    """The clause that says why mastery rose after a correction that leaves a right answer
+    out or counts a question as an ordinary one (LOWERING_BASES): the window is
     left with fewer answers in a new setting than are scored on their own
     (MIN_TRANSFER_ROWS), so mastery follows the plain share right. "" in every other case."""
     lowered = any(result.get("set_aside") or result.get("not_transfer")
@@ -2824,7 +2825,7 @@ def _key_was_wrong(quiz, qid):
 
 
 def _counted_note(result):
-    """How a right answer was counted when not as usual (the review's "counted"), else None."""
+    """How an answer was counted when not as usual (the review's "counted"), else None."""
     if result.get("set_aside"):
         return grading.SET_ASIDE[result["set_aside"]]
     if result.get("not_transfer"):
@@ -2852,9 +2853,10 @@ def amend(home, state, cur, quiz_id, changes, now):
     """Correct a recorded quiz and work its effect out again, or relabel a mistake.
 
     A correction raises a result the key or the first judging got wrong
-    (key_error, equivalent_answer, regrade), or lowers what a right answer
-    counts for (repeat: it repeated an earlier question, so it is left out;
-    not_transfer: it did not really use the idea in a new setting). Only a
+    (key_error, equivalent_answer, regrade), leaves a right answer out of the
+    count (repeat: it repeated an earlier question), or corrects a question's
+    label whatever its answer was (not_transfer: it did not really use the
+    idea in a new setting, so it counts as an ordinary question). Only a
     concept's most recent quiz can be corrected, each question once. On a
     sheet, the concepts whose questions change are worked out again, and each
     of them must not have been quizzed since. XP already given is never taken
@@ -3162,8 +3164,8 @@ def _take_back_placements(state, quiz, cids):
 def _amend_results(quiz, changes, now):
     """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional,
     "feedback": optional}} to the stored results. Returns the ids changed. A result only
-    ever moves up, except under the bases that lower what a right answer counts for
-    (LOWERING_BASES). A change that turns a wrong answer into a right one replaces the
+    ever moves up; the bases of LOWERING_BASES change what an answer counts for and leave
+    its verdict and score alone. A change that turns a wrong answer into a right one replaces the
     feedback of the first grading with its own, or with none when it carries none."""
     changes = _by_question(changes, quiz["questions"], "changes")
     if not changes:
@@ -3217,20 +3219,21 @@ def _amend_results(quiz, changes, now):
 
 
 def _lower_result(q, result, basis):
-    """Mark a right answer as set aside ("repeat") or as an ordinary question
-    ("not_transfer"). Refused on a wrong or blank answer, which already counts for nothing."""
+    """Mark a right answer as set aside ("repeat"), or a question as an ordinary one
+    ("not_transfer"), whatever its answer was. Setting aside is refused on a wrong or
+    blank answer: it leaves a right answer out of the count."""
     qid = q["id"]
-    if result["verdict"] != "correct":
-        raise _bad_amend("%s was not answered right, so %s cannot apply: it only lowers what a right "
-                         "answer counts for." % (qid, basis))
     if basis == "repeat":
+        if result["verdict"] != "correct":
+            raise _bad_amend("%s was not answered right, so %s cannot apply: it leaves a right answer out "
+                             "of the count." % (qid, basis))
         if result.get("set_aside"):
             raise _bad_amend("%s is already left out." % qid)
         result["set_aside"] = "repeat"
     else:
         if not q["is_transfer"] or result.get("not_transfer"):
             raise _bad_amend("%s was not counted as a question in a new setting, so there is nothing to "
-                             "lower." % qid)
+                             "correct." % qid)
         result["not_transfer"] = True
 
 
