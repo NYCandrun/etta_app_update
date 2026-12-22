@@ -280,7 +280,11 @@ MISTAKE_ANSWER_MAX_CHARS = 160
 MISTAKE_NOTE_MAX_CHARS = 200
 
 # What a quiz changes on a concept's row besides its mistakes. `amend` puts
-# these back as they stood before the quiz and grades it again.
+# these back as they stood before the quiz and grades it again. A field that
+# _update_concept writes and neither list names would keep the first grading's value
+# through a correction: tests/test_hardening.py reads the source and fails for one
+# (ACorrectionAccountsForWhatAQuizWrites, which also lists `last_quiz` and the mistakes,
+# handled by rules of their own).
 # Both lists are read from the one table of a row's fields (shape.ROW), by its marks.
 SCHEDULE_FIELDS = shape.row_fields(shape.SCHEDULE)
 # Kept by the quiz flow since part 2 ("retries" since the final release, and
