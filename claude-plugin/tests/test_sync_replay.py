@@ -987,6 +987,21 @@ class DaysLaterTest(ReplayCase):
         self.assertNotIn("restarts", reply["say"])
         self.assertPlain(reply)
 
+    def test_a_streak_that_ran_out_before_the_work_was_added_is_not_given_as_standing(self):
+        # C377: the other device studied on the 22nd and the 23rd and then stopped. This device's
+        # note from the 21st is added on the 30th. A note is not study, so the record's streak
+        # is the stored 2 days of a week ago, which ran out: it is not given as standing.
+        self.mine.note(at(35), "A note from the 21st")
+        for day, cid, tag in ((1, "alg_003", "OA"), (2, "alg_005", "OB")):
+            self.other.quiz(at(day * 24 * 60), cid, review_quiz(tag), kind="review")
+        reply = self.replay(self.set_aside(), now=START + timedelta(days=9, hours=1))
+        self.assertEqual(reply["moved"]["to"], "2026-12-30")
+        self.assertEqual(store.load(self.mine.home)["streak"]["current"], 2, "as stored on the 23rd")
+        self.assertIn("The day streak this device had was not carried over: your streak starts again the next "
+                      "time you study.", reply["say"])
+        self.assertNotIn("stands at", reply["say"])
+        self.assertPlain(reply)
+
     def test_the_gap_after_the_newest_event_is_the_engine_constant(self):
         self.mine.note(at(35), "One")
         self.mine.note(at(36), "Two")
@@ -1607,7 +1622,7 @@ class OpenQuizOnBothTest(ReplayCase):
         self.assertPlain(reply)
         self.assertHealthy()
 
-    def test_a_quiz_recorded_here_over_answers_put_in_on_the_other_device_says_whose_were_marked(self):
+    def test_a_quiz_recorded_here_over_answers_put_in_on_the_other_device_says_whose_were_graded(self):
         quiz = review_quiz("MP")
         point = self.share(quiz, saved={"q1": "a"})
         mine, other = self.mine, self.other
@@ -1619,8 +1634,8 @@ class OpenQuizOnBothTest(ReplayCase):
         self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
         self.assertEqual(reply["carried"][0]["text"],
                          "The review of Variables and Expressions from December 21 was added (5 of 5). Your record "
-                         "had other answers put in for it; it was marked with the ones from this device.")
-        self.assertIn("marked with this device's answers", reply["say"])
+                         "had other answers put in for it; it was graded with the ones from this device.")
+        self.assertIn("graded with this device's answers", reply["say"])
         self.assertIsNone(store.read_pending(mine.home))
         self.assertPlain(reply)
         self.assertHealthy()
@@ -1642,6 +1657,173 @@ class OpenQuizOnBothTest(ReplayCase):
                          "the sitting's answer is put back over the later one")
         self.assertIn("Your record had a different answer saved to q1; the one this device had saved replaced it.",
                       second["carried"][0]["text"])
+        self.assertHealthy()
+
+    # What is said goes by what the other device did. The answers this sitting changed were
+    # often its own: the record held them from before the common point, and nobody else
+    # touched the quiz. Nothing was replaced on another device then, and nothing is said.
+
+    def test_an_answer_only_this_device_changed_is_not_said_to_replace_anything(self):
+        point = self.share(review_quiz("MP"), saved={"q1": "a"})
+        self.save(self.mine, at(45), {"q1": "c"})
+        self.other.note(at(50), "Studied a little on the other device")
+        reply = self.replay(self.set_aside(point=point))
+        self.assertEqual(store.read_pending(self.mine.home)["saved_answers"], {"q1": "c"})
+        self.assertEqual(reply["carried"][0]["text"],
+                         "The review of Variables and Expressions you were in the middle of is open again, waiting "
+                         "for your answers.")
+        self.assertNotIn("replaced", reply["say"])
+
+    def test_answers_only_this_device_put_in_again_are_not_said_to_replace_anything(self):
+        quiz = review_quiz("MP")
+        for recorded in (False, True):
+            with self.subTest(recorded=recorded):
+                shutil.rmtree(self.tmp, True)
+                ReplayCase.setUp(self)
+                point = self.share(quiz, wrong=("q1",))
+                mine = self.mine
+                mine.command(at(45), lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz), at(45)))
+                if recorded:
+                    mine.command(at(46), lambda state: quizflow.record(mine.home, state, CUR, judgments_for(quiz),
+                                                                       None, at(46)))
+                self.other.note(at(50), "Studied a little on the other device")
+                reply = self.replay(self.set_aside(point=point))
+                self.assertEqual(self.kinds(reply["carried"]), ["quiz" if recorded else "quiz in progress"])
+                self.assertNotIn("replaced", reply["say"])
+                self.assertNotIn("replaced", reply["carried"][0]["text"])
+                self.assertNotIn("Your record had", reply["carried"][0]["text"])
+
+    def test_answers_put_in_here_over_an_answer_the_other_device_saved_say_what_they_replaced(self):
+        quiz = review_quiz("MP")
+        for recorded in (False, True):
+            with self.subTest(recorded=recorded):
+                shutil.rmtree(self.tmp, True)
+                ReplayCase.setUp(self)
+                point = self.share(quiz, saved={"q1": "a"})
+                mine = self.mine
+                mine.command(at(45), lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz), at(45)))
+                if recorded:
+                    mine.command(at(46), lambda state: quizflow.record(mine.home, state, CUR, judgments_for(quiz),
+                                                                       None, at(46)))
+                self.save(self.other, at(50), {"q1": "c", "q2": answers_for(quiz)["answers"]["q2"]})
+                reply = self.replay(self.set_aside(point=point))
+                text = reply["carried"][0]["text"]
+                if recorded:
+                    self.assertEqual(text, "The review of Variables and Expressions from December 21 was added "
+                                           "(5 of 5). Your record had a different answer saved to q1; it was graded "
+                                           "with the ones from this device.")
+                    self.assertIn("graded with this device's answers, which replaced the different answer your "
+                                  "record had saved to q1", reply["say"])
+                else:
+                    self.assertEqual(text, "The review of Variables and Expressions you were in the middle of is "
+                                           "open again, with your answers in, ready to be graded. Your record had a "
+                                           "different answer saved to q1; the ones from this device replaced it.")
+                    self.assertIn("which replaced the different answer your record had saved to q1", reply["say"])
+                    self.assertEqual(store.read_pending(mine.home)["answers"], answers_for(quiz)["answers"])
+                self.assertPlain(reply)
+                self.assertHealthy()
+
+    # The other device finished the quiz. Its result stands. What this sitting had put in or
+    # saved since the common point is dropped, and when it is not what the quiz was graded
+    # with, the reply says so: "your record already had all of it" would not be true.
+
+    def finished_there(self, mine_does):
+        """Both hold the quiz open; the other device puts its answers in (q1 wrong) and records
+        it, and this device does `mine_does`. Returns the reply and the other device's quiz record."""
+        quiz = review_quiz("MP")
+        point = self.share(quiz, saved={"q1": "a"})
+        other, quiz_id = self.other, store.read_pending(self.mine.home)["quiz_id"]
+        mine_does(quiz)
+        other.command(at(50), lambda state: quizflow.submit(other.home, state, CUR, answers_for(quiz, ("q1",)),
+                                                            at(50)))
+        other.command(at(51), lambda state: quizflow.record(other.home, state, CUR, judgments_for(quiz, ("q1",)),
+                                                            None, at(51)))
+        theirs = store.load_quiz_record(other.home, quiz_id)
+        reply = self.replay(self.set_aside(point=point))
+        self.assertEqual(store.load_quiz_record(self.mine.home, quiz_id), theirs, "the other device's result stands")
+        self.assertIsNone(store.read_pending(self.mine.home))
+        self.assertEqual(self.replayed(), [])
+        self.assertPlain(reply)
+        self.assertHealthy()
+        return reply
+
+    NOT_ADDED = ("The answers this device had for the review of Variables and Expressions you were in the middle "
+                 "of were not added: your other device had already finished that quiz, and it stands as it was "
+                 "graded there.")
+
+    def test_answers_put_in_here_for_a_quiz_the_other_device_finished_are_named_as_not_added(self):
+        mine = self.mine
+        reply = self.finished_there(lambda quiz: mine.command(
+            at(45), lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz), at(45))))
+        self.assertEqual(reply["carried"], [])
+        self.assertEqual([(item["kind"], item["text"]) for item in reply["not_carried"]], [("quiz", self.NOT_ADDED)])
+        self.assertEqual(reply["say"], self.NOT_ADDED)
+
+    def test_an_answer_saved_here_to_a_quiz_the_other_device_finished_is_named_as_not_added(self):
+        reply = self.finished_there(lambda quiz: self.save(self.mine, at(45), {"q2": "zz"}))
+        self.assertEqual([item["text"] for item in reply["not_carried"]], [self.NOT_ADDED])
+        self.assertNotIn("already had all of it", reply["say"])
+
+    def test_the_very_answers_the_other_device_graded_need_no_word(self):
+        mine = self.mine
+        reply = self.finished_there(lambda quiz: mine.command(
+            at(45), lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz, ("q1",)), at(45))))
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []))
+        self.assertEqual(reply["say"], "Nothing from that sitting needed adding: your record already had all of it.")
+
+    def test_a_sitting_that_did_nothing_to_a_quiz_the_other_device_finished_needs_no_word(self):
+        reply = self.finished_there(lambda quiz: None)
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []))
+        self.assertEqual(reply["say"], "Nothing from that sitting needed adding: your record already had all of it.")
+
+    # C007: the step that opens the quiz in progress again when none of the sitting's events
+    # does (the quiz was begun before the common point) repeats no event, so what it writes
+    # has an origin of its own. Its quiz is known again by the quiz it names as repeated.
+
+    def dropped_there(self):
+        """Both hold the quiz open; the other device drops it and this device saves an answer."""
+        point = self.share(review_quiz("MP"), saved={"q1": "a"})
+        other = self.other
+        other.command(at(50), lambda state: quizflow.discard(other.home, state, at(50)))
+        self.save(self.mine, at(45), {"q2": "d"})
+        return self.set_aside(point=point)
+
+    def test_the_quiz_opened_again_by_a_step_cut_short_is_not_started_a_second_time(self):
+        aside = self.dropped_there()
+        real, calls = quizflow.save, []
+
+        def save(*args, **options):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("the session ended here")
+            return real(*args, **options)
+
+        with mock.patch.object(quizflow, "save", save):
+            with self.assertRaises(RuntimeError):
+                self.replay(aside)
+        started = self.replayed()
+        self.assertEqual([event["type"] for event in started], ["quiz_new"], "stopped before the answers were put back")
+        self.assertEqual(started[0]["payload"]["replayed_quiz"], "q-20261221-104000-alg_003")
+        self.assertNotIn(started[0]["origin"], [event["origin"] for event in replay.aside_events(aside)])
+        reply = self.replay(aside)
+        self.assertTrue(reply["done"])
+        self.assertEqual(reply["not_carried"], [])
+        pending = store.read_pending(self.mine.home)
+        self.assertEqual(pending["quiz_id"], started[0]["payload"]["quiz_id"])
+        self.assertEqual(pending["saved_answers"], {"q1": "a", "q2": "d"})
+        self.assertEqual([event["type"] for event in self.replayed()], ["quiz_new", "quiz_save"])
+        self.assertHealthy()
+
+    def test_the_quiz_opened_again_is_known_again_when_the_sitting_is_brought_back(self):
+        aside = self.dropped_there()
+        first = self.replay(aside, now=at(100))
+        now_id = first["pending_quiz"]["quiz_id"]
+        lines = history_lines(self.mine.home)
+        os.remove(os.path.join(aside, replay.REPLAY_FILE))
+        second = self.replay(aside, now=at(200))
+        self.assertEqual(second["not_carried"], [], "its own quiz is not taken for another device's")
+        self.assertEqual(second["pending_quiz"]["quiz_id"], now_id)
+        self.assertEqual(history_lines(self.mine.home), lines, "nothing was started or saved again")
         self.assertHealthy()
 
     def test_events_the_newer_record_holds_too_do_not_make_the_quiz_this_sittings_own(self):
@@ -1834,7 +2016,7 @@ class QuizIdentityTest(ReplayCase):
         open_there = store.read_pending(other.home)
         return started["quiz_id"], open_there, self.replay(self.set_aside())
 
-    def assertNotMarkedAgainstTheOtherSheet(self, quiz_id, open_there, reply):
+    def assertNotGradedAgainstTheOtherSheet(self, quiz_id, open_there, reply):
         """The other device's quiz is as it was, nothing was graded, and this device's quiz is
         named with its files kept."""
         self.assertEqual(store.read_pending(self.mine.home), open_there, "the other device's quiz is untouched")
@@ -1848,18 +2030,18 @@ class QuizIdentityTest(ReplayCase):
         self.assertPlain(reply)
         self.assertHealthy()
 
-    def test_the_same_prompts_in_another_order_are_not_marked_against_the_other_device_s_sheet(self):
+    def test_the_same_prompts_in_another_order_are_not_graded_against_the_other_device_s_sheet(self):
         # C002: these were taken for one quiz by their fingerprint, and a perfect quiz was stored
         # as 1 of 5 (reversed) or 3 of 5 (the first two swapped).
         for order in ((5, 4, 3, 2, 1), (2, 1, 3, 4, 5)):
             with self.subTest(order=order):
                 self.tearDown_and_setUp()
-                self.assertNotMarkedAgainstTheOtherSheet(*self.written_on_both(order))
+                self.assertNotGradedAgainstTheOtherSheet(*self.written_on_both(order))
 
     def test_the_same_questions_written_on_each_device_are_two_quizzes(self):
         # Word for word and in the same order, they are still two quizzes: this one was started
         # on another device, and no event ties it to the quiz the record holds open.
-        self.assertNotMarkedAgainstTheOtherSheet(*self.written_on_both((1, 2, 3, 4, 5)))
+        self.assertNotGradedAgainstTheOtherSheet(*self.written_on_both((1, 2, 3, 4, 5)))
 
     def test_one_quiz_id_for_two_quizzes_does_not_make_them_one(self):
         # Started in the same second on the same topic, the two quizzes get the same id (it is
