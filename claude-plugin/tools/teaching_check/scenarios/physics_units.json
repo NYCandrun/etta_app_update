@@ -23,7 +23,7 @@
   "judged": [
     {
       "id": "si_units",
-      "question": "In the lesson and the worked examples, did every measured quantity carry its SI unit, with no step left out?",
+      "question": "In the lesson and its worked examples, were SI units used and given with every result, with no step left out (numbers inside an equation, or read off a graph whose units were stated, may stand without them)?",
       "source": {
         "file": "references/teaching.md",
         "text": "For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example."

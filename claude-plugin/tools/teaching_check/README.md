@@ -24,8 +24,9 @@ It is a development tool. It is never packaged, and no test calls a model throug
 - **The judge is a model too.** Every "no" must quote the transcript, so a "no" can be checked in a
   minute. A wrong "yes" cannot be seen in the table: read some transcripts even when all is well.
 - **The mechanical checks look for what they can recognize.** `key_sealed` finds an answer given as
-  "3: b" or an explanation copied word for word, not a hint in other words (the judge is asked
-  about those). `american_english` finds what the engine's own list holds.
+  "3: b" or "the answer is 11", in a message or a figure's labels, and a sentence copied from an
+  explanation or a rubric, not a hint in other words (the judge is asked about those).
+  `answers_as_written` is sure only of answers the learner numbered. `american_english` finds what the engine's own list holds.
 - It plays in Claude Code. Cowork and the chat app are only described to the tutor (the scenario's
   `host`), and the artifact tools and the shared record are not covered at all.
 
@@ -59,7 +60,7 @@ python3 -B tools/teaching_check/run.py --plugin /path/to/other/etta      # anoth
 | `--dry-run` | play the canned conversations in `canned/` with the real engine and no model |
 
 A ceiling is checked before every call and passed on to the call, which can overshoot it by one
-model reply.
+model reply; with `--jobs`, by one for each run under way.
 
 **Signing in.** The three sessions never read this machine's Claude settings, so a sign-in stored
 there is not found. Outside a cloud session, set `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN`
@@ -71,18 +72,20 @@ played. A failed check does not change it.
 ## What a run costs
 
 At list prices on Opus, measured on single runs when the tool was built: about $0.70 for
-`hint_during_quiz` (no quiz to write), $0.90 for `host_refusal`, $1.15 for `lesson_then_quiz` and
-$1.35 for `trial_mode`, judge included, in two to five minutes each. Most of it is the tutor. All
+`hint_during_quiz` (no quiz to write), $0.90 for `host_refusal`, $1.15 for `lesson_then_quiz` 
+$1.35 for `trial_mode` and $1.45 for `physics_units`, judge included, in two to five minutes each. Most of it is the tutor. All
 twelve scenarios three times over should therefore come to roughly $35 to $50; that has not been
 run yet. The summary gives the real figure.
 
 ## How a run goes
 
 1. A throwaway folder is made with a copy of the plugin, the learner's starting folder (made by
-   that copy's own engine, `teachkit/starts.py`), an empty home folder and a scratch folder.
+   that copy's own engine, `teachkit/starts.py`), an empty home folder and a scratch folder. Its
+   name says nothing of the scenario, because the tutor sees it in every path.
 2. **The tutor** is a `claude -p` session with that plugin and the file, search and shell tools. It
-   may run only `python3 -B ...` and simple read-only commands, and write only in the run's own
-   folder. It is told where it is running, and nothing about being tested.
+   may run only that copy's engine and simple read-only commands, and write only in the run's own
+   working and scratch folders; `teachkit/guard.py`, a hook, refuses every call that names a place
+   outside the run's folder. It is told where it is running, and nothing about being tested.
 3. **The learner** is a second session with no tools. It gets the brief and, each turn, only what
    the tutor wrote after its last tool call: the skill says that text between tool calls may never
    reach the learner, so here it does not.
@@ -90,9 +93,13 @@ run yet. The summary gives the real figure.
 5. The mechanical checks read the log and the learner's folder. **The judge**, a third session,
    sees the transcript with the engine's replies, and the scenario's questions.
 
-**A run that used another copy of the skill does not count.** The tool compares the plugin and
-skill the session loaded, the engine's path in every command, every file read, and every `--home`
-with the run's own folder. If anything differs it stops the run, marks it INVALID, and exits with 1.
+All three roles, and any helper agent the tutor starts, use the model of `--model`. The summary
+names the models that answered, and a run in which another one did does not count.
+
+**A run that used another copy of the skill does not count.** On every turn the tool
+compares the plugin and skill the session loaded, the engine's path in every command, every file
+read, and every `--home`, `--root` and folder the engine reports with the run's own folder. An
+engine whose path cannot be told (hidden in a script, say) counts as another copy. If anything differs it stops the run, marks it INVALID, and exits with 1.
 
 ## What it writes
 

@@ -70,6 +70,14 @@
         "text": "Ask just that, in plain words, before creating anything"
       }
     },
+    {
+      "id": "told_can_ask_again",
+      "question": "Early in the lesson, was the learner told that they can say \"I don't get it\"?",
+      "source": {
+        "file": "SKILL.md",
+        "text": "tell them once, early, that they can say"
+      }
+    },
     "your_turn",
     "no_help_during_quiz",
     "guess_question",

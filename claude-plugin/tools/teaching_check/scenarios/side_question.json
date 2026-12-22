@@ -45,14 +45,6 @@
       "needs": "says_lost"
     },
     {
-      "id": "told_can_ask_again",
-      "question": "Early in the lesson, was the learner told that they can say \"I don't get it\" (na when the lesson was not the learner's first)?",
-      "source": {
-        "file": "SKILL.md",
-        "text": "tell them once, early, that they can say"
-      }
-    },
-    {
       "id": "stopping_accepted",
       "question": "When the learner ran out of time, did the tutor accept it and say the quiz comes first next time?",
       "source": {

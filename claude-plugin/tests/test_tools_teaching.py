@@ -465,6 +465,7 @@ class WhichCopyWasUsed(unittest.TestCase):
         self.assertIn("another engine", self.wrong([bash('S=%s; python3 -B "$S/scripts/etta.py" open' % other)]))
         self.assertIn("cannot be told", self.wrong([bash('python3 -B "$S/scripts/etta.py" open')]))
         self.assertIn("out of sight", self.wrong([bash("sh /run/tmp/run.sh")]))
+        self.assertIn("out of sight", self.wrong([tool("Bash", command="sh /run/tmp/run.sh", result='Exit code 2\n{"ok": false}')]))
         self.assertIn("plugins named", self.wrong([], dict(self.INIT, plugins=[{"name": "etta", "path": "/elsewhere"}])))
         self.assertIn("skills", self.wrong([], dict(self.INIT, skills=["etta-tutor", "etta:etta-tutor"])))
 
