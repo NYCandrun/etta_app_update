@@ -1180,8 +1180,9 @@ def with_sync(call, out, recorded=True):
     `recorded` True: the command recorded a change, and the field is {"step": the write that
     saves it} (or "later" when nothing needs saving). False: a step toward a recorded change,
     whose files go with the next save, and the field is "later". While an earlier save's outcome
-    is unknown, either is {"then": "sync next --check"}. A folder that is not linked gets no
-    field, and nothing of the sync modules is imported for it."""
+    is unknown, either is {"then": "sync next --check"}; while a sitting set aside is still to
+    be replayed, a recorded change's is {"then": "sync next"}. A folder that is not linked gets
+    no field, and nothing of the sync modules is imported for it."""
     if not is_linked(call._home):
         return out
     field = sync_reply(call, recorded)
@@ -1226,7 +1227,7 @@ def cmd_sync_next(call):
     from ettalib import sync
     args = call.args
     return sync.next_step(home=call._home, start=args.start, surface=args.surface, slug=args.slug, root=args.root,
-                          record=args.record, saved=args.saved, cursor=args.cursor, wrote=args.wrote,
+                          record=args.record, saved=args.saved, cursor=args.cursor, wrote=args.wrote, call=args.call,
                           refused=args.refused, lost=args.lost, check=args.check, closing=args.closing,
                           now=call.now, cur=call.cur)
 
@@ -1583,6 +1584,7 @@ def build_parser():
     sub.add_argument("--saved", help="the file a read saved, or none")
     sub.add_argument("--cursor", help="with --saved: the next page's cursor the read gave")
     sub.add_argument("--wrote", help="the version the write's reply gave for the head")
+    sub.add_argument("--call", help="with --wrote: the call the write step named")
     sub.add_argument("--refused", help="the first line of the store's error")
     sub.add_argument("--lost", action="store_true", help="the write's reply never came")
     sub.add_argument("--check", action="store_true", help="settle a save whose outcome is not known")

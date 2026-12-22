@@ -50,13 +50,17 @@ Invariants to hold it to:
     exports/ or has been moved there whole (_keep_set_aside), on a folder that is not linked
     as much as on a linked one; otherwise it stops with nothing removed and a linked folder
     still linked. Sittings it cannot list count as sittings it could not keep;
+  - `sync unlink --keep shared` says the shared record holds everything, and that the folder
+    may be deleted, only when the last `sync verify` vouches for the head the folder is based
+    on (_record_checked) and no file is kept in the folder only; it never infers that from
+    this folder's own bookkeeping;
   - `sync verify` repairs a part only from a folder whose base is the head just checked, with
     nothing unsaved and nothing waiting (_repair), and never assumes a document's version.
 
 The best order to read it in: the names and small helpers; status with store_use and
 _warnings; page; link, then its three moves (_link_new, _link_record, _copy_here) and
-_join_again; unlink, then _clear_without_a_link, _unlink_now, _keep_set_aside, _keep_asides and
-_put_back; sitting_file; adopt; verify, then _check_record, _finish_verify and _repair.
+_join_again; unlink, then _clear_without_a_link, _unlink_now, _record_checked, _keep_set_aside,
+_keep_asides and _put_back; sitting_file; adopt; verify, then _check_record, _finish_verify and _repair.
 
 Several helpers of `sync link` take the same long list of values (the slug, the record, the
 choice, the surface, the page's link, the time and the curriculum). They are the command's own
@@ -386,8 +390,13 @@ def _warnings(report):
     if report["load_unfinished"]:
         warnings.append(_WARN_LOAD_UNFINISHED)
     if report["not_held"]:
-        warnings.append("This folder does not hold %s, which failed its check when the record was loaded."
-                        % _and([item["what"] for item in report["not_held"]]))
+        warnings.append("This folder does not hold %s, which failed its check when the record was loaded. A "
+                        "computer folder that still holds it can repair the shared record: there, run `sync next`, "
+                        "then `sync verify`." % _and([item["what"] for item in report["not_held"]]))
+    if report["sittings_waiting"]:
+        warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
+                        "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1
+                                          else "%d sittings" % report["sittings_waiting"]))
     return warnings
 
 
@@ -761,6 +770,15 @@ _SAY_KEEP_FOLDER = ("Your record is now in %s and no longer linked. The page '%s
                     "can delete it from your artifacts if you no longer want it.")
 _SAY_KEEP_SHARED = ("Your shared record holds everything up to now. This folder is no longer linked; it is a "
                     "snapshot as of today, which you can keep as a backup or delete.")
+# `--keep shared` when no check of the shared record vouches for it (_record_checked): the folder
+# may be the only whole copy, so nothing here invites the learner to delete it.
+_SAY_SHARED_NOT_CONFIRMED = ("This folder is no longer linked. I could not confirm that everything in it is in your "
+                             "shared record, so keep this folder as a backup: do not delete it until you have "
+                             "opened your record on another device and seen your work there.")
+# `--keep shared` when the record passed its check but some files stay in this folder only.
+_SAY_SHARED_ELSE = ("Your shared record holds everything else up to now. This folder is no longer linked; keep it, "
+                    "or copy those files somewhere else before you delete it.")
+ONLY_HERE_NAMED = 5             # how many files kept in this folder only the words name; the reply lists all
 _SAY_NEUTRAL = ("This folder is no longer linked to your shared record. It keeps everything it holds, and the page "
                 "'%s' still holds the shared record.")
 _SAY_NOT_LINKED = "This folder is not linked to a shared record, so there is nothing to unlink."
@@ -788,6 +806,13 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     differ, nothing else. With "shared", work the record lacks is also written to a sitting file,
     so it can be brought back later with `sync adopt`.
 
+    With "shared", the learner is told that the shared record holds everything, and that the
+    folder may be deleted, only when that was checked: the last `sync verify` passed every part
+    of the head this folder is based on (_record_checked), and no file is kept in this folder
+    only. Nothing is read from the store here, so without that check the words say to keep the
+    folder. Files kept in this folder only (too large for the record, or with a name it cannot
+    carry) are named in the words and listed in "only_here".
+
     A set-aside sitting that cannot be made into a sitting file (its copy is damaged, or the
     file cannot be written) is never dropped with .etta-sync/: its folder is moved, whole, to
     exports/etta-sitting-kept-<its name>/ and listed in "kept_aside". When it cannot be moved
@@ -796,8 +821,9 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
 
     Returns {"unlinked", "home", "lacking" (None, or {"work", "last_saved"}), "files" (the
     files written into exports/), "kept_aside" (the set-aside folders moved into exports/),
-    "say"} or, on the first call, a step. "save_error" is added when the save the first call
-    began was refused and the unlink went ahead.
+    "say"} or, on the first call, a step. With `keep` "shared", "only_here" (the paths of the
+    files kept in this folder only) comes before "say" when there are any. "save_error" is
+    added when the save the first call began was refused and the unlink went ahead.
 
     A folder that is not linked has nothing to unlink, and whatever .etta-sync/ it still holds is
     removed; the reply is _clear_without_a_link's. A set-aside sitting left there is kept first,
@@ -920,10 +946,20 @@ def _unlink_now(home, keep, now):
             files.append(written["path"])
         except (EttaError, ValueError, OSError):
             pass
+    # What the words for `--keep shared` rest on is read now: verify.json goes with .etta-sync/.
+    only_here, checked = [], False
+    if keep == KEEP_SHARED and lacking is None:
+        found = syncstate.scan(home, base=base)
+        only_here = sorted(item["path"] for item in found["left_out"] + found["name_left"])
+        checked = _record_checked(home, base, found)
     syncstate.remove_sync_state(home)
-    say = _unlink_words(home, keep, lacking, base is None, files, set_aside_files, kept)
-    return {"unlinked": True, "home": home, "lacking": lacking, "files": files, "dirty": list(files),
-            "kept_aside": kept, "say": say}
+    say = _unlink_words(home, keep, lacking, base is None, files, set_aside_files, kept, only_here, checked)
+    out = {"unlinked": True, "home": home, "lacking": lacking, "files": files, "dirty": list(files),
+           "kept_aside": kept}
+    if only_here:
+        out["only_here"] = only_here
+    out["say"] = say
+    return out
 
 
 def _keep_set_aside(home, now):
@@ -976,9 +1012,47 @@ def _record_lacks(home, base, work_set_aside, settings, this_year):
             "events": work["events"]}
 
 
-def _unlink_words(home, keep, lacking, never_saved, files, set_aside_files, kept):
+def _record_checked(home, base, found):
+    """Whether a check of the shared record vouches for it as this folder's whole copy: the last
+    `sync verify` finished, it checked the very head this folder is based on (the same version
+    and generation), and every part, every kept core and every slot passed, with none left
+    unchecked; and this folder was not told that a part failed its check on load (`found` is the
+    folder's scan). A check that ended in a repair keeps the result from before the repair, so
+    it does not vouch: the record is checked again after it. Reads only this folder."""
+    if base is None or found["not_held"]:
+        return False
+    progress = _read_verify(home) or {}
+    report = progress.get("result")
+    if progress.get("phase") != PHASE_DONE or progress.get("rec") != base["rec"] or not isinstance(report, dict):
+        return False
+    head, parts, kept, slots = (report.get(name) for name in ("head", "parts", "kept_cores", "slots"))
+    if not all(isinstance(item, dict) for item in (head, parts, kept, slots)):
+        return False
+    if head.get("version") != base["version"] or head.get("generation") != base["head"]["gen"]:
+        return False
+    return not (parts.get("failed") or parts.get("unchecked") or kept.get("failed") or kept.get("unchecked")
+                or slots.get("missing") or slots.get("different") or report.get("repair")
+                or report.get("cannot_repair"))
+
+
+def _only_here_words(paths):
+    """The sentences naming the files kept in this folder only (at most ONLY_HERE_NAMED of them
+    by name), which say that deleting the folder deletes them."""
+    named = list(paths[:ONLY_HERE_NAMED])
+    if len(paths) > len(named):
+        named.append("%d more" % (len(paths) - len(named)))
+    one = len(paths) == 1
+    return ("%s kept in this folder only and %s not in your shared record: %s. Deleting this folder deletes %s."
+            % ("1 file is" if one else "%d files are" % len(paths), "is" if one else "are", _join_words(named),
+               "it" if one else "them"))
+
+
+def _unlink_words(home, keep, lacking, never_saved, files, set_aside_files, kept, only_here=(), checked=False):
     """What the tutor tells the learner once the folder is unlinked: what the shared record
-    lacks, which copy goes on (`keep`), and where set-aside work went."""
+    lacks, which copy goes on (`keep`), and where set-aside work went. `only_here` (the files
+    kept in this folder only) and `checked` (_record_checked) decide the words for the shared
+    record going on alone: the folder is called a snapshot that may be deleted only when the
+    record was checked and holds every file."""
     say = []
     if lacking is not None:
         if lacking["last_saved"]:
@@ -991,7 +1065,12 @@ def _unlink_words(home, keep, lacking, never_saved, files, set_aside_files, kept
         say.append(_SAY_KEEP_FOLDER % (home, PAGE_TITLE))
     elif keep == KEEP_SHARED:
         if lacking is None:
-            say.append(_SAY_KEEP_SHARED)
+            if only_here:
+                say.append(_only_here_words(only_here))
+            if not checked:
+                say.append(_SAY_SHARED_NOT_CONFIRMED)
+            else:
+                say.append(_SAY_SHARED_ELSE if only_here else _SAY_KEEP_SHARED)
         else:
             say.append("This folder is no longer linked; it keeps that work.")
             if files:
@@ -1473,7 +1552,7 @@ def _finish_verify(home, link_data, progress, checked, surface, now):
     if repair is not None:
         report["repair"] = repair["report"]
         step = repair["step"]
-    report["say"] = say = _verify_words(report)
+    report["say"] = say = _verify_words(report, syncstate.working_copy_name(home) is not None)
     progress["result"] = report
     _write_verify(home, progress)
     return _printed(home, step, surface, verify=report, say=say, **removed)
@@ -1541,6 +1620,9 @@ def _repair(home, link_data, checked, now):
     return {"step": sent["step"], "report": report}, cannot
 
 
+_NOT_HELD_INTACT = "this folder does not hold exactly the files that part held"    # why a part is not repaired here
+
+
 def _intact_streams(home, damaged, head, found):
     """Which damaged parts this folder holds intact: ({key: its files packed again}, [{"key",
     "what", "reason"}] for each part whose files here are not exactly the ones the part held)."""
@@ -1550,8 +1632,7 @@ def _intact_streams(home, damaged, head, found):
         files = found["parts"].get(key)
         stream = _same_stream(home, key, files, entry) if files else None
         if stream is None:
-            cannot.append({"key": key, "what": syncpack.describe_key(key),
-                           "reason": "this folder does not hold exactly the files that part held"})
+            cannot.append({"key": key, "what": syncpack.describe_key(key), "reason": _NOT_HELD_INTACT})
         else:
             streams[key] = stream
     return streams, cannot
@@ -1591,8 +1672,10 @@ def _free_at_listed_versions(made, head, streams, listed):
                 head_sha256=syncpack.sha256_hex(text.encode("ascii")))
 
 
-def _verify_words(report):
-    """What to tell the learner about a check, in plain words."""
+def _verify_words(report, chat=False):
+    """What to tell the learner about a check, in plain words. When a part cannot be repaired
+    because this folder does not hold it, the words end with where it can be: a computer
+    folder that does (`chat` says this folder is a chat's working copy)."""
     parts, kept = report["parts"], report["kept_cores"]
     failed = [item["what"] for item in parts["failed"]]
     words = []
@@ -1614,4 +1697,6 @@ def _verify_words(report):
         words.append("I found %d leftover %s from a save that never finished; the next save reuses %s."
                      % (report["strays"]["adoptable"], "document" if report["strays"]["adoptable"] == 1
                         else "documents", "it" if report["strays"]["adoptable"] == 1 else "them"))
+    if any(item["reason"] == _NOT_HELD_INTACT for item in report["cannot_repair"]):
+        words.append(syncload.SAY_REPAIR_ON_A_COMPUTER if chat else syncload.SAY_REPAIR_ON_ANOTHER)
     return " ".join(words)

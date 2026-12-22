@@ -34,7 +34,9 @@ Every function the `sync next` state machine calls returns a result, a dict whos
   wait       print result["step"], a pause the store asked for; then call plan() again
   confirmed  the save landed and is recorded in base.json and index.json; out/ is cleared.
              result["behind"] is True when the store's head is already newer than this
-             save (another device saved on top of it): the folder should load what changed
+             save (another device saved on top of it): the folder should load what changed.
+             result["calls"] is how many write calls the save took: the head shows only
+             that the last of them landed
   moved      another device saved first, so this save can never land (it is marked
              refused). result["head"] and result["version"] are the head just read: load
              the newer record and replay this sitting on top of it (section 7.1)
@@ -57,6 +59,14 @@ The rules (sections 2.5, 2.6 and 5.1):
     head decides. The commit call of a record's first save is never confirmed by its number:
     every document of a first save is new, so every version is 1 and the number would be the
     same for a write that was not made. The head is read, and the head decides.
+  - In a save of several calls the number is the same for call after call (a new slot is at
+    version 1), so it cannot tell one call's report from another's. Each write step of such
+    a save names its call (`--call`, call_mark), and confirm() takes a report only for the
+    call in flight: a report that names a call already confirmed (the same report run
+    twice) prints the call in flight again, and is never taken as that call's. A report
+    cannot show that its write was made at all, so a recorded save of several calls says so
+    in its result ("calls"), and `sync next` then asks for `sync verify`, which lists the
+    record and repairs from the folder what did not reach it.
   - A lost reply is sent again once, at once, under the same retry key (the same content,
     so the store gives back the first result if the call was made). A second lost reply,
     or a lost reply on a surface without retry keys, makes the next step a read of the head.
@@ -172,6 +182,8 @@ WHYS = (WHY_CHECK, WHY_LOST, WHY_MISMATCH, WHY_CONFLICT, WHY_UNKNOWN)
 
 THEN_CHECK = "sync next --check"
 THEN_NEXT = "sync next"
+
+CALL_MARK_CHARS = 8             # how much of a call's retry key names the call in `--call`
 
 
 # --- planning a save ----------------------------------------------------------------------
@@ -419,29 +431,58 @@ def _send(home, record, number):
 
 
 def _write_step(record, call):
-    """The write step of one call of the plan, with the call's own retry key."""
+    """The write step of one call of the plan, with the call's own retry key. In a save of several
+    calls the command it names for the reply also names the call (`--call`), so that a report
+    is taken for this call only."""
     docs = [dict((name, item[name]) for name in ("path", "from_file", "expect_version", "bytes", "sha256"))
             for item in call["documents"]]
-    return syncsteps.write_step(record["slug"], docs, retry_key=call["retry_key"])
+    then = None
+    if len(record["calls"]) > 1:
+        then = "%s --call %s" % (syncsteps.THEN_WROTE % call["confirm_path"], call_mark(call))
+    return syncsteps.write_step(record["slug"], docs, retry_key=call["retry_key"], then=then)
+
+
+def call_mark(call):
+    """What names one call of a plan in `sync next --wrote <version> --call <mark>`: the end of the
+    call's retry key, which is made from the call's own documents, so no other call of this
+    plan or of an earlier one has it."""
+    return call["retry_key"][-CALL_MARK_CHARS:]
 
 
 # --- after a reply -------------------------------------------------------------------------
 
-def confirm(home, version, now=None):
-    """`sync next --wrote <version>`: the reply to the call in flight gave this version for the
-    call's last document (the head, in the commit call).
+def confirm(home, version, now=None, call=None):
+    """`sync next --wrote <version> [--call <mark>]`: the reply to the call in flight gave this
+    version for the call's last document (the head, in the commit call). `call` is the mark the
+    write step printed (call_mark), which every step of a save of several calls carries.
 
     Only exactly the version the plan expects confirms the call: the next call's write step
     follows ("write"), or, after the commit call, the save is recorded ("confirmed"). Any
     other number makes the next step a read of the head ("read_head"), and so does the
-    expected number for the commit call of a record's first save."""
+    expected number for the commit call of a record's first save.
+
+    A report is taken only for the call in flight. One that names a call already confirmed
+    is the same report run twice: the call in flight is printed again ("write"), under its
+    own retry key, so making it a second time changes nothing. One that names any other call
+    makes the next step a read of the head. In a save of several calls a report that names no
+    call is a wrong command line (E_USAGE), and nothing is changed."""
     record = _pending(home)
     if record is None:
         return _result(NOTHING, reason="No save is waiting for a reply.")
     number = _in_flight(record)
     given = _whole(version) if not isinstance(version, str) else _whole_text(version)
-    if number is None or record.get("outcome") != syncstate.OUTCOME_UNKNOWN \
-            or given is None or given != record["calls"][number]["confirm_version"]:
+    if number is None or record.get("outcome") != syncstate.OUTCOME_UNKNOWN:
+        return _read_head(home, record, WHY_MISMATCH)
+    if call is None and len(record["calls"]) > 1:
+        raise EttaError("E_USAGE", "Wrong command line: this save takes several write calls, so --wrote needs --call, "
+                                   "the call the write step names.",
+                        "Run the command the write step printed, as printed, with only the version filled in; "
+                        "if the step is gone, run `sync next --check`. Nothing was changed.")
+    if call is not None and call != call_mark(record["calls"][number]):
+        if call in [call_mark(item) for item in record["calls"] if item["status"] == CALL_DONE]:
+            return _send(home, record, number)
+        return _read_head(home, record, WHY_MISMATCH)
+    if given is None or given != record["calls"][number]["confirm_version"]:
         return _read_head(home, record, WHY_MISMATCH)
     if record["calls"][number]["commit"] and record.get("first"):
         # Every version of a first save is 1, so this number would be the same had the write
@@ -680,7 +721,7 @@ def _record_landed(home, record, head, version, now, behind, newer=None, newer_v
         syncstate.update_index(home, packed["keys"], gone=packed["gone"], whole=not packed["trusted"])
     syncstate.clear_out(home)
     out = _result(CONFIRMED, plan=record["plan"], gen=head["gen"], version=version, behind=behind,
-                  keys=list(record.get("keys", [])), gone=list(record.get("gone", [])))
+                  keys=list(record.get("keys", [])), gone=list(record.get("gone", [])), calls=len(record["calls"]))
     if behind:
         out["head"] = newer
         out["head_version"] = newer_version

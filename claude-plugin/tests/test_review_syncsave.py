@@ -190,22 +190,84 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
                          {"linked": True, "unsaved": False, "unknown_outcome": False})
 
     def test_a_confirm_run_again_and_again_on_a_first_save_of_several_calls_never_records_it(self):
-        self.small_calls(2)
+        # C356: this test used to report the number 1 with nothing else, and accepted that each
+        # report marked the next call as made, so that only the commit call was printed again. A
+        # report now names its call, and one run again prints the call in flight again.
+        self.small_calls(1)
         result = syncsave.plan(self.home, now=self.at(2))
         calls = syncstate.read_plan(self.home)["calls"]
-        self.assertGreater(len(calls), 1)
+        self.assertGreater(len(calls), 2)
         self.assertEqual([call["confirm_version"] for call in calls], [1] * len(calls))
         self.fake.default.run_code_step(result["step"])       # call 1 is made; no later call is
+        first = syncsave.call_mark(calls[0])
         for _ in calls:
             self.assertEqual(result["action"], syncsave.WRITE)
-            result = syncsave.confirm(self.home, 1, now=self.at(2))
-        self.assertEqual(result["action"], syncsave.READ_HEAD)
+            result = syncsave.confirm(self.home, 1, now=self.at(2), call=first)
+            self.assertEqual(result["step"]["retry_key"], calls[1]["retry_key"], "the second call, not a later one")
+        self.assertEqual([call["status"] for call in syncstate.read_plan(self.home)["calls"]],
+                         [syncsave.CALL_DONE, syncsave.CALL_SENT] + [syncsave.CALL_WAITING] * (len(calls) - 2))
         self.assertNotRecorded()
         self.assertIsNone(self.fake.document(syncids.head_path(self.rec)))
-        # The head is not there: the commit call is printed again, and nothing is recorded yet.
-        again = syncsave.settle(self.home, *self.read_head(result["step"]), now=self.at(3))
+        # The head is not there: the call never made is printed again, and nothing is recorded yet.
+        check = syncsave.check(self.home)
+        self.assertEqual(check["action"], syncsave.READ_HEAD)
+        again = syncsave.settle(self.home, *self.read_head(check["step"]), now=self.at(3))
         self.assertEqual(again["action"], syncsave.WRITE)
-        self.assertIn(syncids.head_path(self.rec), [item["path"] for item in again["step"]["documents"]])
+        self.assertEqual(again["step"]["retry_key"], calls[1]["retry_key"])
+        self.assertNotRecorded()
+
+    def test_each_write_step_of_a_save_of_several_calls_names_its_call(self):
+        self.small_calls(1)
+        result = syncsave.plan(self.home, now=self.at(2))
+        calls = syncstate.read_plan(self.home)["calls"]
+        marks = [syncsave.call_mark(call) for call in calls]
+        self.assertEqual(len(set(marks)), len(calls))
+        for call, mark in zip(calls, marks):
+            self.assertEqual(result["action"], syncsave.WRITE)
+            self.assertEqual(result["step"]["then"], "sync next --wrote <the version the reply gives for %s> --call %s"
+                             % (call["confirm_path"], mark))
+            self.assertRegex(mark, r"^[0-9a-f]{8}$")
+            reply = self.fake.default.run_code_step(result["step"])
+            result = syncsave.confirm(self.home, version_of(reply, call["confirm_path"]), now=self.at(2), call=mark)
+        self.assertEqual(result["action"], syncsave.READ_HEAD, "a first save: the head decides")
+
+    def test_a_write_step_of_a_save_of_one_call_is_printed_as_before(self):
+        result = syncsave.plan(self.home, now=self.at(2))
+        self.assertEqual(len(syncstate.read_plan(self.home)["calls"]), 1)
+        self.assertEqual(result["step"]["then"], "sync next --wrote <the version the reply gives for %s>"
+                         % syncids.head_path(self.rec))
+
+    def test_a_report_that_does_not_name_its_call_is_refused_with_nothing_changed(self):
+        self.small_calls(1)
+        result = syncsave.plan(self.home, now=self.at(2))
+        self.fake.default.run_code_step(result["step"])
+        before = snapshot(syncstate.sync_dir(self.home))
+        with self.assertRaises(EttaError) as caught:
+            syncsave.confirm(self.home, 1, now=self.at(2))
+        self.assertEqual(caught.exception.code, "E_USAGE")
+        self.assertIn("--call", caught.exception.message)
+        self.assertTrue(caught.exception.fix.endswith("Nothing was changed."))
+        self.assertEqual(snapshot(syncstate.sync_dir(self.home)), before)
+        # Through the command line, where the tutor meets it.
+        code, reply = command(["sync", "next", "--wrote", "1"], home=self.home, now=self.at(2))
+        self.assertEqual((code, reply["code"]), (2, "E_USAGE"), reply)
+        code, reply = command(["sync", "next", "--call", "0a1b2c3d"], home=self.home, now=self.at(2))
+        self.assertEqual((code, reply["code"]), (2, "E_USAGE"), reply)
+        self.assertEqual(snapshot(syncstate.sync_dir(self.home)), before)
+        mark = syncsave.call_mark(syncstate.read_plan(self.home)["calls"][0])
+        code, reply = command(["sync", "next", "--wrote", "1", "--call", mark], home=self.home, now=self.at(2))
+        self.assertEqual((code, reply["step"]), (0, "write"))
+
+    def test_a_report_naming_a_call_the_plan_does_not_await_reads_the_head(self):
+        self.small_calls(1)
+        result = syncsave.plan(self.home, now=self.at(2))
+        calls = syncstate.read_plan(self.home)["calls"]
+        self.fake.default.run_code_step(result["step"])
+        # The mark of a call not printed yet, and a mark of no call at all: neither is taken.
+        for mark in (syncsave.call_mark(calls[2]), "00000000"):
+            answer = syncsave.confirm(self.home, 1, now=self.at(2), call=mark)
+            self.assertEqual((answer["action"], answer["why"]), (syncsave.READ_HEAD, syncsave.WHY_MISMATCH))
+            self.assertEqual(syncstate.read_plan(self.home)["calls"][0]["status"], syncsave.CALL_SENT)
         self.assertNotRecorded()
 
     def test_an_honest_first_save_costs_one_read_of_the_head(self):
