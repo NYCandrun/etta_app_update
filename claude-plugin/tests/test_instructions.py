@@ -612,6 +612,20 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
     (docs/design/teaching-runs/2026-12-22-baseline-1.14/findings.md), each with the rule
     that answers it, so a later edit cannot drop the rule."""
 
+    def test_a_command_the_host_refused_is_run_again_before_the_learner_hears_of_it(self):
+        wrong = skill_section("## When things go wrong")
+        refusal = wrong.split("**A refusal from the host**")[1].split("**")[0]
+        self.assertIn("Run the same command once more", refusal)
+        self.assertIn("before you write to the learner", refusal)
+        self.assertIn("If it works, continue and say nothing of it", refusal)
+        self.assertIn("Only after a second refusal", refusal)
+        self.assertIn("in one plain sentence, what is needed", refusal)
+        self.assertIn("Never name permission modes", refusal)
+        # The old wording let another command stand in for the retry, and left the learner
+        # to ask before hearing what was needed.
+        self.assertNotIn("(or `ETTA status`)", refusal)
+        self.assertNotIn("If the learner asks how to fix it", refusal)
+
     def test_a_british_term_in_the_learners_question_is_answered_in_american(self):
         voice = skill_section("## Voice")
         self.assertIn("When their question uses a British term, answer with the American one", voice)
@@ -626,10 +640,84 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
                            noun.capitalize() + " on paper", noun + " on paper welcome"):
                 self.assertNotIn(phrase, " ".join(text.split()), rel)
 
+    def test_no_estimate_of_pace_or_duration_beyond_the_engines_reply(self):
+        text = reference_section("onboarding.md", "## 3. Welcome and four questions")
+        self.assertIn("Give no estimate of pace or duration beyond what the engine's reply states", text)
+        self.assertIn('"a project of many years"', text)
+        self.assertIn('"within a few weeks"', text)
+        self.assertIn("relay `pace.say`", text)
+
+    def test_the_wrap_up_sends_its_engine_commands_one_at_a_time(self):
+        wrap = skill_section("## Wrapping up")
+        self.assertIn("one at a time, each after the last one's reply", wrap)
+        for command in ("`note`", "`next`", "`status`", "`session --tomorrow`", "`dashboard`"):
+            self.assertIn(command, wrap.split("one at a time")[0], command)
+        running = skill_section("## Running the engine")
+        self.assertIn("or several in one step: one, its reply, then the next", running)
+
+    def test_work_written_beside_a_short_answer_is_submitted_with_it(self):
+        protocol = skill_section("### The quiz protocol")
+        self.assertIn("any work beside a short answer, included", protocol)
+        collecting = reference_section("quizzes.md", "## Collecting answers")
+        self.assertIn("Work written beside a short answer is part of the answer", collecting)
+        self.assertIn("never a reason to trim it", collecting)
+        self.assertIn('"3.77 m/s" is recorded as "3.77 m/s", not "3.77"', collecting)
 
 
 class RulesTheInstructionsLacked(unittest.TestCase):
     """Rules the 1.14 audit found missing from the instructions, each in its one home."""
+
+    def test_trial_mode_says_what_is_kept_and_exports_after_every_recorded_change(self):
+        # C095: the export came only after a recorded quiz, so a lesson, saved answers, a
+        # correction, a note or a setting made later in the sitting was lost with the sandbox.
+        text = reference_section("storage.md", "## Folder modes")
+        trial = text.split("**No folder (trial).**")[1].split("Never write learner data")[0]
+        self.assertIn("at the start of every sitting", trial)
+        self.assertIn("what is kept and what is lost", trial)
+        for change in ("each recorded quiz", "a lesson that ends without its quiz", "`quiz save`",
+                       "`quiz amend`", "a `note` or a `set`"):
+            self.assertIn(change, trial, change)
+        self.assertIn("always as the last engine call of the sitting", trial)
+        self.assertIn("the newest file holds everything, so it replaces the earlier ones", trial)
+        self.assertIn("in trial mode, the last before a closing `ETTA export`",
+                      skill_section("## Wrapping up"))
+
+    def test_a_learner_who_saw_the_answer_key_gets_a_fresh_quiz(self):
+        # C096
+        text = reference_section("quizzes.md", "## The quiz file")
+        seen = text.split("**If the learner saw the key.**")[1]
+        self.assertIn("before `quiz submit`", seen)
+        self.assertIn("`quiz discard`", seen)
+        self.assertIn("after `quiz save` too", seen)
+        self.assertIn("new problems, not reworded copies", seen)
+        self.assertIn("only after `quiz submit`", seen)
+        self.assertIn("save a `note`", seen)
+        self.assertIn("Never mark a seen answer `set_aside`", seen)
+        self.assertIn('"If the learner saw the key"',
+                      reference_section("quizzes.md", "## Collecting answers"))
+
+    def test_the_note_about_the_quiz_file_promises_only_what_is_true(self):
+        # C392: the file is not locked away, and the learner is free to look at what their
+        # app asks them to allow.
+        text = reference("onboarding.md")
+        self.assertIn("tell them once about quiz files, in their everyday words", text)
+        self.assertIn("which Etta reads and then deletes", text)
+        self.assertIn("you are free to look", text)
+        self.assertIn("tell me before you answer and I'll write a fresh quiz", text)
+        self.assertNotIn("locks away", text)
+        self.assertNotIn("approve it without opening it", text)
+
+    def test_a_figure_question_can_be_answered_from_its_table(self):
+        # C099: where the picture does not show, the table is all the learner has.
+        text = reference_section("quizzes.md", "## Figures")
+        self.assertIn("only when the returned `figure.table` alone answers it", text)
+        self.assertIn("After `quiz new`, read each figure's table against its question", text)
+        self.assertIn("`quiz discard`", text)
+        self.assertIn("Always give the table with the question", text)
+        self.assertNotIn("Prefer questions about shape, intercepts, comparison and trend", text)
+        first = reference_section("onboarding.md", "## 7. First lesson")
+        self.assertIn("ask once whether the picture shows", first)
+        self.assertIn("`note --preference`", first)
 
     def test_what_the_chart_command_can_draw_is_written_down_and_the_rest_is_words(self):
         # C390 (the owner's decision): words only for what it cannot draw.
@@ -695,6 +783,15 @@ class RulesTheInstructionsLacked(unittest.TestCase):
         judging = reference("judging.md")
         self.assertIn("compare its `my_answer` with your key", judging)
         self.assertIn("(not your key)", judging)
+
+    def test_a_refused_command_saved_nothing_unless_the_reply_says_saved(self):
+        # C372, carried: the rule has one home, where the engine's replies are explained.
+        running = skill_section("## Running the engine")
+        self.assertIn("A reply that is not `ok` recorded nothing, unless it carries `saved: true`", running)
+
+    def test_the_report_of_an_internal_error_is_named_to_the_tutor(self):
+        wrong = skill_section("## When things go wrong")
+        self.assertIn("`report` names a file, with nothing of theirs in it, to send with a bug report", wrong)
 
     def test_the_limit_on_running_over_the_goal_is_stated_as_it_is(self):
         # docs/design/PLAN.md, section 3: at a 15-minute goal a plan that holds a check can be
