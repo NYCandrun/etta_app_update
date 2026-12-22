@@ -272,6 +272,9 @@ def status(home, now=None):
       "not_held": [{"key", "what"}]: parts that failed their check when loaded,
       "held_back": [{"key", "what"}]: those of them this device has since recorded work in. No
               save carries that work, so it counts as unsaved and has a warning of its own,
+      "kept_shared": [{"key", "what", "paths"}]: weeks of quiz records that saves leave as the
+              shared record holds them, because the quiz records at "paths" in this folder can
+              no longer be read (syncsave.kept_shared). They stay in "unsaved_parts",
       "kept_here": files kept on this device only (for their size: {"path", "size", "reason"};
               for a name that cannot be carried: {"path", "reason"}), and "kept_here_not_told":
               those the learner has not been told about yet,
@@ -312,6 +315,8 @@ def status(home, now=None):
         "sittings_waiting": len(syncstate.aside_dirs(home)),
         "not_held": [{"key": key, "what": syncpack.describe_key(key)} for key in found["not_held"]],
         "held_back": [{"key": key, "what": syncpack.describe_key(key)} for key in found["held_back"]],
+        "kept_shared": [{"key": key, "what": syncpack.describe_key(key), "paths": paths}
+                        for key, paths in sorted(syncsave.kept_shared(home, found, base).items())],
         "kept_here": kept_here,
         "kept_here_not_told": syncstate.left_out_to_tell(home, kept_here, mark=True),
         "store_use": store_use(home, base),
@@ -410,6 +415,13 @@ def _warnings(report):
         warnings.append("Work this device recorded in %s is in this folder only: that part failed its check when "
                         "the record was loaded, and no save from here carries it."
                         % _and([item["what"] for item in report["held_back"]]))
+    for item in report["kept_shared"]:
+        one = len(item["paths"]) == 1
+        warnings.append("%s in this folder cannot be read, so saves leave %s as the shared record holds them: the "
+                        "copy there is kept, and nothing this device changed in that part is saved until the %s "
+                        "repaired or removed. `doctor` says how to repair %s."
+                        % (_and(item["paths"]), item["what"], "file is" if one else "files are",
+                           "it" if one else "them"))
     if report["sittings_waiting"]:
         warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
                         "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1

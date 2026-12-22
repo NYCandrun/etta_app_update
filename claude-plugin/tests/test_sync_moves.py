@@ -1082,6 +1082,91 @@ class HistoryNotUploaded(MovesTest):
         self.assertEqual(last["verify"]["history"], {"events": 2, "short": 0, "holes": 0})
 
 
+# --- a quiz record that can no longer be read (C057) -------------------------------------------------------
+
+class DamagedQuizRecord(MovesTest):
+    """C057, the shared record's half: a save never puts a quiz record this folder can no longer
+    read in the place of the copy the shared record holds."""
+
+    def recorded_quiz(self):
+        """A quiz recorded and saved; returns (the record's path in the folder, its bytes)."""
+        quiz_id = D.quiz(self.home, self.at(2))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        rel = [path for path in carried(self.home) if path.endswith("/%s.json" % quiz_id)][0]
+        with open(os.path.join(self.home, *rel.split("/")), "rb") as handle:
+            return rel, handle.read()
+
+    def put(self, rel, data, when):
+        path = os.path.join(self.home, *rel.split("/"))
+        with open(path, "wb") as handle:
+            handle.write(data)
+        os.utime(path, ns=(D.ns(when), D.ns(when)))
+
+    def loaded_copy(self, rel, when):
+        reader = self.phone("reader-%d" % len(self.fake.surfaces), when=when)
+        self.assertEqual(reader.start(slug=self.fake.slug, root=os.path.join(
+            self.tmp, "reader-%d" % len(self.fake.surfaces)))["step"], "ready")
+        with open(os.path.join(reader.home, *rel.split("/")), "rb") as handle:
+            return reader, handle.read()
+
+    def test_a_record_cut_short_stays_out_of_the_save_and_the_shared_copy_stays(self):
+        rel, good = self.recorded_quiz()
+        self.put(rel, good[:20], self.at(6))
+        last = self.note_and_save(self.computer, "Written after the damage.", self.at(7))
+        self.assertEqual(last["step"], "ready")
+        reader, loaded = self.loaded_copy(rel, self.at(20))
+        self.assertEqual(loaded, good, "the shared record's readable copy was replaced")
+        self.assertEqual(notes_of(reader.home), ["Written after the damage."])
+        status = synccmds.status(self.home, now=self.at(21))
+        self.assertTrue(status["unsaved"])
+        key = partkeys.part_key(rel)
+        self.assertEqual([item["key"] for item in status["kept_shared"]], [key])
+        self.assertEqual(status["kept_shared"][0]["paths"], [rel])
+        told = [text for text in status["warnings"] if "cannot be read" in text]
+        self.assertEqual(len(told), 1, status["warnings"])
+        self.assertIn(rel, told[0])
+        self.assertIn("doctor", told[0])
+        # Nothing in the folder was changed for it: the damaged file is still what doctor reports.
+        self.assertEqual(store.quiz_record_problem(self.home, os.path.basename(rel)[:-len(".json")]), "unreadable")
+        # A plain `sync next` has nothing to send and does not go round.
+        writes = len(self.fake.calls(kind="write"))
+        self.computer.now = self.at(22)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertEqual(len(self.fake.calls(kind="write")), writes)
+
+    def test_once_the_record_reads_again_the_week_is_saved(self):
+        rel, good = self.recorded_quiz()
+        self.put(rel, good[:20], self.at(6))
+        self.note_and_save(self.computer, "Written after the damage.", self.at(7))
+        D.quiz(self.home, self.at(8), cid="alg_002", tag="r")
+        self.computer.now = self.at(11)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.assertTrue(synccmds.status(self.home, now=self.at(12))["unsaved"])
+        self.put(rel, good, self.at(13))
+        self.computer.now = self.at(14)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        status = synccmds.status(self.home, now=self.at(15))
+        self.assertFalse(status["unsaved"])
+        self.assertEqual(status["kept_shared"], [])
+        self.assertStoreHolds(self.home)
+
+    def test_a_record_that_was_never_readable_in_the_shared_record_does_not_hold_the_week_back(self):
+        # The copy the record holds is the same damaged file: there is no readable copy to keep.
+        quiz_id = D.quiz(self.home, self.at(2))
+        rel = [path for path in carried(self.home) if path.endswith("/%s.json" % quiz_id)][0]
+        self.put(rel, b'{"quiz_id": "cut sho', self.at(3))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        D.quiz(self.home, self.at(8), cid="alg_002", tag="r")
+        self.computer.now = self.at(11)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        status = synccmds.status(self.home, now=self.at(12))
+        self.assertFalse(status["unsaved"])
+        self.assertEqual(status["kept_shared"], [])
+        self.assertStoreHolds(self.home)
+
+
 # --- a save of several calls, and a tutor that slips during it (C356) -------------------------------------
 
 class SeveralCalls(MovesTest):
