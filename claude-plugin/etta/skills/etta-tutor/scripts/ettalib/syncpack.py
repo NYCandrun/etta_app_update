@@ -87,6 +87,8 @@ Failures the tutor or the sync commands act on are EttaError:
   E_SYNC_DAMAGED        a part, a kept core or the head failed its check (raised as Damaged,
                         which also says which key)
   E_SYNC_NEWER_FORMAT   the record was written in a newer format than this engine reads
+  E_OLDER_SCHEMA        the record's learner data was last saved in a data format older than
+                        this engine reads (the head's skill.schema; store.older_schema)
   E_SYNC_WRONG_RECORD   the head belongs to another learner's record
   E_SYNC_NEEDS_LZMA     a part is compressed with xz, and this device's Python has no lzma
   E_SYNC_TOO_LARGE      the head has outgrown one document
@@ -170,6 +172,7 @@ _WHOLE_TEXT = re.compile(r"-?\d+")
 
 DAMAGED = "E_SYNC_DAMAGED"
 NEWER_FORMAT = "E_SYNC_NEWER_FORMAT"
+OLDER_DATA = "E_OLDER_SCHEMA"       # the store's code: the record's data format is older than this engine reads
 WRONG_RECORD = "E_SYNC_WRONG_RECORD"
 NEEDS_LZMA = "E_SYNC_NEEDS_LZMA"
 TOO_LARGE = "E_SYNC_TOO_LARGE"
@@ -204,6 +207,29 @@ def newer_format(found):
                      "version reads format %d), so it cannot be opened here." % (found, C.SYNC_FORMAT),
                      "Stop using the shared record on this device and ask the learner to update the Etta "
                      "skill here. Nothing was read into the learner's folder or written to the record.")
+
+
+def older_record(version):
+    """The E_OLDER_SCHEMA error (returned, for the caller to raise): the shared record was last
+    saved in data format `version`, older than this engine reads. The head names that number
+    (its "skill" field), so the refusal comes with the head, before any part of the record is
+    read into the folder."""
+    return store.older_schema_error(
+        "The shared record", version,
+        "Do not link a folder to that record or save to it. To go on, the learner starts a new record in a "
+        "folder of its own (init on a new, empty folder), and `sync link --slug <slug> --new` then gives "
+        "it a shared record of its own beside the earlier one.",
+        "Your shared Etta record was last saved by an earlier version of Etta, and this version cannot read "
+        "it. I have not changed it or anything in your folder, so it stays exactly as it is. To carry on, "
+        "we can start a new record, kept beside the earlier one.")
+
+
+def older_data(head):
+    """The data format a head says its record was last saved in, when that is older than this
+    engine reads (store.older_schema), else None. `head` is a head as read from the store."""
+    skill = head.get("skill") if isinstance(head, dict) else None
+    version = _whole(skill.get("schema")) if isinstance(skill, dict) else None
+    return version if store.older_schema({"schema_version": version}) else None
 
 
 def wrong_record(problem):

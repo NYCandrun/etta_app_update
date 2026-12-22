@@ -18,7 +18,8 @@ Scenarios:
   - a learner who starts above algebra: subject test-outs through the capstones, a project
   - a learner who answers every placement probe, then the check of a placed prerequisite
   - a learner who skipped placement and takes it a few days later
-  - a record written by part 1 (built by hand from SPEC.md section 2) loads and continues
+  - a record written by part 1 (built by hand from SPEC.md section 2), which is in a data
+    format the engine no longer reads: it is refused and left exactly as it is
   - a curriculum upgrade in the middle of a course (a temporary data folder with extra
     concepts and extra prerequisites): nothing started, quizzed or only begun, becomes locked
     and no row is lost
@@ -610,13 +611,18 @@ class PlacementAfterSkipping(Scenario):
 
 
 class PartOneRecord(Scenario):
-    """A folder written by part 1 of the plugin, built by hand from SPEC.md section 2."""
+    """A folder written by part 1 of the plugin, built by hand from SPEC.md section 2.
 
-    def test_continues(self):
-        self.continues("etta2")
+    C375: these two tests once had the learner continue in it. Part 1 wrote data format 1,
+    and the engine now writes format 2 and reads nothing older: the folder is refused with one
+    plain message and left exactly as it is, whichever profile it was kept on, and the
+    learner starts a new record in a new folder."""
 
-    def test_a_part_one_record_kept_on_the_retired_profile_continues_the_same(self):
-        self.continues("exact")
+    def test_is_refused_and_left_as_it_is(self):
+        self.refused("etta2")
+
+    def test_a_part_one_record_kept_on_the_retired_profile_is_refused_the_same(self):
+        self.refused("exact")
 
     def write_part_one_home(self, home, profile):
         first, second, third = CUR.ids()[:3]
@@ -667,53 +673,48 @@ class PartOneRecord(Scenario):
             handle.write(json.dumps(event) + "\n")
         return state
 
-    def continues(self, profile):
-        """`profile` is the retired engine_profile setting a part 1 record carries: ignored."""
+    def refused(self, profile):
+        """`profile` is the retired engine_profile setting a part 1 record carries."""
         tutor = self.tutor("PartOne-" + profile)
-        old = self.write_part_one_home(tutor.home, profile)
-        first, second, third = CUR.ids()[:3]
-        tutor.day(1)       # 2027-01-05: the first concept's review and the second's are overdue
+        self.write_part_one_home(tutor.home, profile)
+        first = CUR.ids()[0]
+        before = files_of(tutor.home)
+        tutor.day(1)
 
-        opened = tutor.call("open")
-        self.assertEqual(opened["curriculum_upgrade"]["from"], {"id": "astrolabe-421", "version": 3})
-        self.assertEqual(opened["curriculum_upgrade"]["to"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
-        self.assertEqual(opened["curriculum_upgrade"]["concepts_kept"], 3)
-        self.assertNotIn("curriculum_upgrade", tutor.call("open"), "recorded once")
-        state = tutor.state()
-        self.assertEqual(state["curriculum"], {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION})
-        self.assertEqual(set(state["concepts"]), set(old["concepts"]), "no row lost")
-        for cid in (first, second):
-            for key, value in old["concepts"][cid].items():
-                self.assertEqual(state["concepts"][cid][key], value, (cid, key))
-        self.assertEqual(state["xp"]["total"], old["xp"]["total"])
-        self.assertEqual(state["learner"]["notes"], old["learner"]["notes"])
-
-        status = tutor.call("status")
-        self.assertEqual(status["learner"]["name"], "Pat")
-        self.assertNotIn("engine_profile", status["settings"], "a retired setting is not shown")
-        self.assertEqual(tutor.state()["settings"]["engine_profile"], profile, "but it is kept, untouched")
-        self.assertIsNotNone(status["resume"])
-        plan = status["session"]
-        due = [item["id"] for item in plan["queue"] if item["kind"] in REVIEW_KINDS]
-        self.assertEqual(sorted(due), sorted([first, second]))
-        brief = tutor.call("brief", first, "--for", "review")
-        self.assertEqual([m["pattern"] for m in brief["mistakes"]], ["off_by_one"])
-
-        # And the learner continues: both reviews, then the lesson already begun.
-        reviewed = tutor.review(first)
-        self.assertIs(reviewed["passed"], True)
-        self.assertEqual(tutor.row(first)["attempts"], 3)
-        self.assertEqual(len(tutor.row(first)["window"]), min(C.WINDOW, 15 + C.QUIZ_KINDS["review"][0]))
-        tutor.review(second)
-        plan = tutor.call("session")
-        self.assertEqual(plan["queue"][0]["id"], third)
-        self.assertEqual(plan["queue"][0]["kind"], "continue")
-        done = tutor.learn(third)
-        self.assertEqual(done["mastery"]["status_after"], "completed")
-        self.assertIs(tutor.call("rebuild")["identical"], True)
+        opened = tutor.fails("E_OLDER_SCHEMA", "open")
+        self.assertIn("data format 1", opened["message"])
+        self.assertIn("earlier version of Etta", opened["say"])
+        self.assertIn("keep it exactly as it is", opened["say"])
+        self.assertIn("new record in a new folder", opened["say"])
+        found = tutor.fails("E_OLDER_SCHEMA", "open", "--root", os.path.dirname(tutor.home), home=False)
+        self.assertEqual(found["say"], opened["say"])
+        for command in (("status",), ("session",), ("brief", first, "--for", "review"), ("lesson", "start", first),
+                        ("placement", "skip"), ("set", "daily_goal_minutes", 45), ("rebuild", "--apply"),
+                        ("export",), ("init",)):
+            self.assertEqual(tutor.fails("E_OLDER_SCHEMA", *command)["say"], opened["say"], command)
         doctor = tutor.call("doctor")
-        self.assertIs(doctor["healthy"], True)
-        self.assertNotIn("unknown_concepts", doctor["home"])
+        self.assertIs(doctor["healthy"], False)
+        self.assertTrue(doctor["home"]["state"].startswith("E_OLDER_SCHEMA: "), doctor["home"])
+        self.assertEqual(files_of(tutor.home), before, "a refusal changed the folder")
+
+        # The way on: a new record in a new folder; the old folder stays beside it.
+        fresh = self.begin("PartOne-new-" + profile)
+        self.assertEqual(fresh.state()["schema_version"], C.SCHEMA_VERSION)
+        done = fresh.learn(fresh.call("session")["queue"][0]["id"])
+        self.assertIn(done["mastery"]["status_after"], ("completed", "in_progress"))
+        self.assertIs(fresh.call("doctor")["healthy"], True)
+        self.assertEqual(files_of(tutor.home), before)
+
+
+def files_of(home):
+    """{relative path: (bytes, modification time)} of every file in a folder."""
+    files = {}
+    for folder, _dirs, names in os.walk(home):
+        for name in names:
+            path = os.path.join(folder, name)
+            with open(path, "rb") as handle:
+                files[os.path.relpath(path, home).replace(os.sep, "/")] = (handle.read(), os.stat(path).st_mtime_ns)
+    return files
 
 
 class CurriculumUpgrade(Scenario):

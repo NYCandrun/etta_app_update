@@ -1905,6 +1905,15 @@ def refuse_while_load_unfinished(call):
     store.refuse_while_load_unfinished(call._home)
 
 
+def refuse_older_record(call):
+    """E_OLDER_SCHEMA for every command but the two health checks when the folder's record is in
+    a data format older than this version reads (store.refuse_older_schema). Such a record is
+    refused whole: no command reads a file of it or writes into its folder, whether or not the
+    command loads the state. `doctor` still answers, and says why the state does not load."""
+    if call.has_home and call.args.command not in ("doctor", "selfcheck"):
+        store.refuse_older_schema(call._home)
+
+
 # What an unexpected error (a bug) tells the tutor to do: when the command had saved nothing,
 # and when the fault came after its save.
 BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
@@ -1934,6 +1943,7 @@ def run(argv):
                 raise usage_error("--now must be an ISO date-time such as 2026-12-20T15:00:00Z")
         call = Call(args)
         refuse_while_load_unfinished(call)
+        refuse_older_record(call)
         return 0, finish(call, dict({"ok": True}, **args.handler(call)))
     except EttaError as exc:
         return 2, with_saved(call, exc.to_dict())

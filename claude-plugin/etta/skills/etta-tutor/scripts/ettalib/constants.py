@@ -11,7 +11,18 @@ values; a test checks the two agree).
 # refuses to build when the two differ. A record names the version of the engine that created
 # it, for a person to read: nothing compares it (SCHEMA_VERSION decides what can be opened).
 SKILL_VERSION = "1.14.0"
-SCHEMA_VERSION = 1
+# The number of the data format this engine writes: what the state, the history and the quiz
+# records hold and how it is read. It goes up by one whenever an engine that does not know a
+# change would read a record wrongly or lose something by saving it (a field that changes its
+# meaning or its type, a field every record must now have, a file that moves). A field an
+# earlier engine can ignore and keeps when it saves needs no new number. Raising it takes
+# a step in store.UPGRADES from the number before, or SCHEMA_OLDEST_READ raised with it:
+# `load` fails without one, and tests/test_store.py fails first.
+SCHEMA_VERSION = 2
+# The oldest data format this engine still opens, by running the steps of store.UPGRADES. A
+# record of an older format is refused whole (E_OLDER_SCHEMA): never read in part, converted
+# or repaired. Format 1 is what every version before 1.15 wrote.
+SCHEMA_OLDEST_READ = 2
 CURRICULUM_ID = "etta-unified"
 # Goes up by one in every release whose course differs from the one last published (a
 # concept reworded, a prerequisite added, a concept or project added), and only then. A

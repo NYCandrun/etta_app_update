@@ -118,6 +118,8 @@ Etta/
   dashboard.html, PROGRESS.md
 ```
 
+(1.15) The data format is now number 2 (`constants.SCHEMA_VERSION`), in the marker and in the state, and a record of format 1, which is everything written before 1.15, is refused whole (`E_OLDER_SCHEMA`). The example below is the first version's and is kept as written.
+
 ### state.json (schema_version 1)
 ```json
 {"schema_version":1,"skill_version":"1.0.0","curriculum":{"id":"astrolabe-421","version":3},
@@ -148,7 +150,7 @@ Etta/
 def discover(roots: list[str]) -> list[dict]      # find Etta homes: root itself, root/Etta, and one level of subfolders; [{"home","learner","last_active","schema_version"}]; when none is found, the folders among them that hold the mark of an import cut short, each with "import_unfinished": true
 def probe(home) -> dict                           # create-if-missing dir, write/rename/read-back a temp file; {"writable":bool,"atomic_rename":bool,"detail":str}
 def init_home(home, settings, learner, now=None) -> dict   # creates marker + fresh state (seq 0) + "init" event; EttaError E_ALREADY_INITIALIZED if marker exists
-def load(home) -> dict                            # returns state. Order: state.json (parse + checksum ok) -> state.json.bak -> newest backups/ -> rebuild(history) ; sets state["_recovered_from"] when not from state.json (transient key, never saved). EttaError E_NO_HOME if no marker, E_NEWER_SCHEMA if schema_version > SCHEMA_VERSION (fix: update the skill), E_STATE_UNRECOVERABLE.
+def load(home) -> dict                            # (1.15) a state in a data format older than SCHEMA_OLDEST_READ is refused with E_OLDER_SCHEMA before anything is written (never read in part, converted or repaired); the steps of store.UPGRADES, none yet, bring a format this engine reads up to SCHEMA_VERSION in memory, and the next save writes the result. returns state. Order: state.json (parse + checksum ok) -> state.json.bak -> newest backups/ -> rebuild(history) ; sets state["_recovered_from"] when not from state.json (transient key, never saved). EttaError E_NO_HOME if no marker, E_NEWER_SCHEMA if schema_version > SCHEMA_VERSION (fix: update the skill), E_STATE_UNRECOVERABLE.
 def new_state(settings, learner, now) -> dict
 def row(state, cid) -> dict ; def set_row(state, cid, row) -> None
 def commit(home, state, event_type, payload, now=None) -> dict

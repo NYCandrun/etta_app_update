@@ -456,7 +456,8 @@ def take(home, saved, cursor=None, now=None):
 
     Raises E_SYNC_KEPT_CHANGING after LOAD_ROUNDS rounds with the head still moving,
     E_SYNC_WRONG_RECORD or E_SYNC_NEWER_FORMAT for a head that is not this record's or that this
-    engine cannot read, and E_SYNC_DAMAGED for a head that keeps failing its check, or for a
+    engine cannot read, E_OLDER_SCHEMA for a record last saved in a data format older than this
+    engine reads, and E_SYNC_DAMAGED for a head that keeps failing its check, or for a
     whole load whose core failed with no sound copy and no history to rebuild it from. Each clears
     .etta-sync/incoming/; nothing in the learner's own files is written by any of them."""
     load = _read_load(home)
@@ -493,7 +494,8 @@ def take(home, saved, cursor=None, now=None):
         else:
             out = _evaluate(home, load, now)
     except EttaError as exc:
-        if exc.code in (syncpack.WRONG_RECORD, syncpack.NEWER_FORMAT, syncpack.DAMAGED, KEPT_CHANGING):
+        if exc.code in (syncpack.WRONG_RECORD, syncpack.NEWER_FORMAT, syncpack.OLDER_DATA, syncpack.DAMAGED,
+                        KEPT_CHANGING):
             # Nothing of this load can be used: start afresh after doing what the error says.
             syncstate.clear_incoming(home)
         raise
@@ -1080,7 +1082,10 @@ def _marker_bytes(head):
     skill = head.get("skill") or {}
     curriculum = {"id": skill.get("curriculum_id") or C.CURRICULUM_ID,
                   "version": _whole(skill.get("curriculum")) or C.CURRICULUM_VERSION}
-    marker = {"app": "Etta", "kind": "learner-home", "schema_version": C.SCHEMA_VERSION, "curriculum": curriculum,
+    # The data format is the one the head says the record was last saved in: the marker follows
+    # the state, which the history then rebuilds.
+    marker = {"app": "Etta", "kind": "learner-home",
+              "schema_version": _whole(skill.get("schema")) or C.SCHEMA_VERSION, "curriculum": curriculum,
               "created_at": head["learner"]["created_at"]}
     return (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 

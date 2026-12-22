@@ -153,6 +153,192 @@ class InitAndLoad(StoreCase):
         self.assertEqual(caught.exception.code, "E_NEWER_SCHEMA")
 
 
+def in_format(home, version):
+    """Rewrite every copy of the record in `home` to name data format `version`, as an engine
+    that wrote that format left it: state.json and its copy (with their checksums), the
+    marker, and the history lines that carry the number."""
+    for name in ("state.json", "state.json.bak"):
+        path = os.path.join(home, name)
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as handle:
+                snapshot = json.load(handle)
+            snapshot["schema_version"] = version
+            snapshot["checksum"] = store.checksum(snapshot)
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(snapshot, handle, indent=1, sort_keys=True)
+    marker_path = os.path.join(home, "etta.json")
+    if os.path.exists(marker_path):
+        with open(marker_path, encoding="utf-8") as handle:
+            marker = json.load(handle)
+        marker["schema_version"] = version
+        with open(marker_path, "w", encoding="utf-8") as handle:
+            json.dump(marker, handle, indent=1, sort_keys=True)
+    for folder, _dirs, names in os.walk(os.path.join(home, "history")):
+        for name in names:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                events = [json.loads(line) for line in handle if line.strip()]
+            for event in events:
+                if "schema_version" in event["patch"]:
+                    event["patch"]["schema_version"] = version
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write("".join(json.dumps(event, separators=(",", ":")) + "\n" for event in events))
+
+
+def folder_files(home):
+    """{relative path: (bytes, modification time)} of every file in `home`."""
+    files = {}
+    for folder, _dirs, names in os.walk(home):
+        for name in names:
+            path = os.path.join(folder, name)
+            with open(path, "rb") as handle:
+                files[os.path.relpath(path, home).replace(os.sep, "/")] = (handle.read(), os.stat(path).st_mtime_ns)
+    return files
+
+
+class DataFormat(StoreCase):
+    """C375: the record's data format number. A format older than this engine reads is
+    refused whole, a format it reads is brought up to its own by the steps of store.UPGRADES,
+    and the number cannot be raised without a step."""
+
+    OLDER = constants.SCHEMA_OLDEST_READ - 1
+
+    def older_folder(self):
+        self.init()
+        self.commit_row("2026-12-20T15:10:00Z", attempts=1)
+        in_format(self.home, self.OLDER)
+        return folder_files(self.home)
+
+    def assertOlderRefused(self, before):
+        with self.assertRaises(EttaError) as caught:
+            store.load(self.home)
+        error = caught.exception.to_dict()
+        self.assertEqual(list(error), ["ok", "code", "message", "fix", "say"])
+        self.assertEqual(error["code"], "E_OLDER_SCHEMA")
+        self.assertIn("data format %d" % self.OLDER, error["message"])
+        self.assertIn("earlier version of Etta", error["say"])
+        self.assertIn("keep it exactly as it is", error["say"])
+        self.assertIn("new record in a new folder", error["say"])
+        self.assertIn("init on a new, empty folder", error["fix"])
+        self.assertEqual(folder_files(self.home), before, "the refusal changed the folder")
+
+    def test_this_engine_writes_format_2_and_reads_nothing_older(self):
+        self.assertEqual((constants.SCHEMA_VERSION, constants.SCHEMA_OLDEST_READ), (2, 2))
+        self.assertEqual(self.init()["schema_version"], 2)
+
+    def test_a_record_in_an_older_format_is_refused_and_left_as_it_is(self):
+        self.assertOlderRefused(self.older_folder())
+
+    def test_it_is_refused_from_whichever_copy_is_left(self):
+        self.older_folder()
+        os.remove(self.path("state.json"))
+        self.assertOlderRefused(folder_files(self.home))        # from state.json.bak
+        os.remove(self.path("state.json.bak"))
+        shutil.rmtree(self.path("backups"), ignore_errors=True)
+        self.assertOlderRefused(folder_files(self.home))        # from the history alone
+
+    def test_it_is_refused_without_its_marker_and_no_marker_is_written(self):
+        self.older_folder()
+        os.remove(self.path("etta.json"))
+        self.assertOlderRefused(folder_files(self.home))
+        self.assertFalse(os.path.exists(self.path("etta.json")))
+
+    def test_no_command_can_save_into_it(self):
+        before = self.older_folder()
+        with self.assertRaises(EttaError) as caught:
+            store.init_home(self.home, SETTINGS, LEARNER)
+        self.assertEqual(caught.exception.code, "E_ALREADY_INITIALIZED")
+        self.assertEqual(folder_files(self.home), before)
+
+    def test_there_is_a_step_for_every_format_this_engine_reads(self):
+        self.assertEqual(sorted(store.UPGRADES), list(range(constants.SCHEMA_OLDEST_READ, constants.SCHEMA_VERSION)),
+                         "raising constants.SCHEMA_VERSION takes a step in store.UPGRADES from the number "
+                         "before (or SCHEMA_OLDEST_READ raised with it)")
+
+    def test_raising_the_number_without_a_step_fails(self):
+        self.init()
+        self.commit_row("2026-12-20T15:10:00Z", attempts=1)
+        before = folder_files(self.home)
+        with mock.patch.object(constants, "SCHEMA_VERSION", constants.SCHEMA_VERSION + 1):
+            with self.assertRaises(RuntimeError) as caught:
+                store.load(self.home)
+            self.assertIn("UPGRADES", str(caught.exception))
+            with self.assertRaises(RuntimeError):
+                store.rebuild(self.home)
+        self.assertEqual(folder_files(self.home), before)
+
+    def next_format(self):
+        """The engine one data format on, with a step that moves a learner's notes."""
+        def step(state):
+            state["learner"]["remarks"] = state["learner"].pop("notes")
+        current = constants.SCHEMA_VERSION
+        for patcher in (mock.patch.object(constants, "SCHEMA_VERSION", current + 1),
+                        mock.patch.dict(store.UPGRADES, {current: step})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return current + 1
+
+    def test_a_step_reaches_the_state_the_history_and_the_marker_with_the_next_save(self):
+        self.init()
+        self.commit_row("2026-12-20T15:10:00Z", attempts=1)
+        before = folder_files(self.home)
+        raised = self.next_format()
+
+        state = store.load(self.home)
+        self.assertEqual((state["schema_version"], state["learner"]["remarks"]), (raised, []))
+        self.assertNotIn("notes", state["learner"])
+        self.assertEqual(folder_files(self.home), before, "a load writes nothing")
+        self.assertEqual(store.rebuild(self.home)["schema_version"], raised)
+
+        saved = store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:20:00Z"))
+        self.assertEqual(saved["dirty"], ["history/2026-12/2026-12-20.jsonl", "state.json", "etta.json"])
+        with open(self.path("state.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["schema_version"], raised)
+        with open(self.path("etta.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["schema_version"], raised)
+        patch = read_events(self.home)[-1]["patch"]
+        self.assertEqual(patch["schema_version"], raised, "the history records the new number")
+        self.assertEqual(patch["learner"]["remarks"], [], "and what the step changed")
+        os.remove(self.path("state.json"))
+        os.remove(self.path("state.json.bak"))
+        shutil.rmtree(self.path("backups"))
+        rebuilt = store.load(self.home)
+        self.assertEqual(rebuilt["_recovered_from"], "history")
+        self.assertEqual(saved_part(rebuilt), saved_part(state))
+
+    def test_the_step_runs_once(self):
+        self.init()
+        self.next_format()
+        state = store.load(self.home)
+        store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:20:00Z"))
+        again = store.load(self.home)
+        self.assertNotIn("_format_raised", again)
+        saved = store.commit(self.home, again, "test", {}, now=at("2026-12-20T15:30:00Z"))
+        self.assertEqual(saved["dirty"], ["history/2026-12/2026-12-20.jsonl", "state.json"])
+        self.assertNotIn("schema_version", read_events(self.home)[-1]["patch"])
+
+    def test_an_engine_of_the_format_before_refuses_what_the_step_wrote(self):
+        self.init()
+        raised = self.next_format()
+        store.commit(self.home, store.load(self.home), "test", {}, now=at("2026-12-20T15:20:00Z"))
+        with mock.patch.object(constants, "SCHEMA_VERSION", raised - 1):
+            for copy_to_lose in (None, "etta.json"):
+                if copy_to_lose:
+                    os.remove(self.path(copy_to_lose))
+                with self.assertRaises(EttaError) as caught:
+                    store.load(self.home)
+                self.assertEqual(caught.exception.code, "E_NEWER_SCHEMA")
+
+    def test_a_restored_marker_names_the_format_the_state_is_in(self):
+        self.init()
+        stored = constants.SCHEMA_VERSION
+        os.remove(self.path("etta.json"))
+        self.next_format()
+        store.load(self.home)
+        with open(self.path("etta.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["schema_version"], stored,
+                             "the marker says what the state on disk holds, not what this engine writes")
+
+
 class Rows(unittest.TestCase):
     def test_missing_row_has_the_defaults(self):
         state = {"concepts": {}}
@@ -967,9 +1153,10 @@ class DiscoverAndProbe(StoreCase):
 
         found = store.discover([root_a, root_b, root_c, root_d, os.path.join(self.tmp, "missing")])
         self.assertEqual(found, [
-            {"home": home_a, "learner": "Ada", "last_active": None, "schema_version": 1},
-            {"home": root_b, "learner": "Ben", "last_active": "2026-12-20", "schema_version": 1},
-            {"home": home_c, "learner": None, "last_active": None, "schema_version": 1},
+            # C375: these three said 1 while that was the data format's number.
+            {"home": home_a, "learner": "Ada", "last_active": None, "schema_version": constants.SCHEMA_VERSION},
+            {"home": root_b, "learner": "Ben", "last_active": "2026-12-20", "schema_version": constants.SCHEMA_VERSION},
+            {"home": home_c, "learner": None, "last_active": None, "schema_version": constants.SCHEMA_VERSION},
         ])
         # The same home reached twice is listed once.
         self.assertEqual(len(store.discover([root_a, home_a])), 1)

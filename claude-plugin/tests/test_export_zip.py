@@ -936,6 +936,33 @@ class ZipRefusals(ExportCase):
                             item.update(size=len(member[1]), sha256=hashlib.sha256(member[1]).hexdigest())
         self.refused(self.remake(newer_data), code="E_NEWER_SCHEMA")
 
+    def test_an_export_in_an_older_data_format_is_refused_whole(self):
+        # C375: an export made by a version that wrote an earlier data format (every version
+        # before 1.15 wrote format 1) is not read in part or converted. The dry run says so.
+        def older_data(manifest, members):
+            for member in members:
+                if member[0] in ("state.json", "state.json.bak"):
+                    state = json.loads(member[1].decode("utf-8"))
+                    state["schema_version"] = C.SCHEMA_OLDEST_READ - 1
+                    state["checksum"] = store.checksum(state)
+                    member[1] = json.dumps(state).encode("utf-8")
+                    for item in manifest["files"]:
+                        if item["path"] == member[0]:
+                            item.update(size=len(member[1]), sha256=hashlib.sha256(member[1]).hexdigest())
+        path = self.remake(older_data)
+        export_before = read_bytes(path)
+        error = self.refused(path, code="E_OLDER_SCHEMA", words="earlier version of Etta")
+        self.assertIn(os.path.basename(path), error.message)
+        self.assertIn("This export file", error.say)
+        self.assertIn("keep the file as it is", error.say)
+        self.assertIn("start a new record", error.say)
+        with self.assertRaises(EttaError) as caught:
+            transfer.check_zip(path)
+        self.assertEqual(caught.exception.code, "E_OLDER_SCHEMA")
+        self.assertEqual(read_bytes(path), export_before)
+        self.assertIs(transfer.import_bundle(self.fresh, self.zip_path, apply=False, now=LATER)["can_apply"], True,
+                      "the new folder is still new")
+
 
 # --- the size warning --------------------------------------------------------------------------------
 

@@ -1247,6 +1247,25 @@ class ChecksBeforeLoad(FolderTest):
         unreadable = {"etta": C.SYNC_FORMAT + 1, "layout": "different"}
         self.refused(unreadable, "E_SYNC_NEWER_FORMAT")
 
+    def test_a_record_last_saved_in_an_older_data_format_is_refused_with_its_head(self):
+        # C375: the head names the data format its record was last saved in. One older than
+        # this engine reads is refused here, before any part is read into the folder.
+        older = dict(self.head, skill=dict(self.head["skill"], schema=C.SCHEMA_OLDEST_READ - 1))
+        older["checksum"] = syncids.head_checksum(older)
+        error = self.refused(doubles(older), "E_OLDER_SCHEMA")
+        self.assertIn("The shared record was made by an earlier version of Etta", error.message)
+        self.assertIn("Your shared Etta record", error.say)
+        self.assertIn("start a new record", error.say)
+        self.assertIn("sync link --slug <slug> --new", error.fix)
+        with self.assertRaises(EttaError) as caught:
+            syncstate.check_head(older, self.rec, self.head["learner"]["created_at"])
+        self.assertEqual(caught.exception.code, "E_OLDER_SCHEMA")
+        self.assertEqual(self.head["skill"]["schema"], C.SCHEMA_VERSION, "this engine's own head passes")
+        other = dict(self.other_head())
+        other["skill"] = dict(other["skill"], schema=C.SCHEMA_OLDEST_READ - 1)
+        other["checksum"] = syncids.head_checksum(other)
+        self.refused(other, "E_SYNC_WRONG_RECORD")       # another learner's record is said first
+
     def test_a_newer_format_of_another_learner_says_another_learner_first(self):
         other = self.other_head()
         newer = dict(other, etta=C.SYNC_FORMAT + 1)

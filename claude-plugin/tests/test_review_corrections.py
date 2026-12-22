@@ -111,16 +111,21 @@ def stored():
     # every file would differ from the stored one for a reason these tests are not about. So
     # the stored folder is read as one last saved with the present course: the number is
     # set in every file that carries it, and the state's checksum is worked out again.
+    # C375: the folder was also saved in data format 1, which the engine no longer opens at
+    # all. What these tests are about is a quiz record without a log, not the format's
+    # number, so the stored folder is read as one of the present data format in the same way.
     for files in fixture["stages"].values():
         for rel in files:
-            files[rel] = with_the_present_course(rel, files[rel])
+            files[rel] = as_saved_now(rel, files[rel])
     return fixture
 
 
-def with_the_present_course(rel, text):
-    """A stored file with the curriculum version it was saved under replaced by the present one."""
+def as_saved_now(rel, text):
+    """A stored file with the curriculum version and the data format it was saved under
+    replaced by the present ones."""
     text = re.sub(r'("curriculum":\s*\{\s*"id":\s*"%s",\s*"version":\s*)4\b' % C.CURRICULUM_ID,
                   lambda found: found.group(1) + str(C.CURRICULUM_VERSION), text)
+    text = re.sub(r'("schema_version":\s*)1\b', lambda found: found.group(1) + str(C.SCHEMA_VERSION), text)
     if rel == "state.json":
         state = json.loads(text)
         text = text.replace(state["checksum"], store.checksum(state))
