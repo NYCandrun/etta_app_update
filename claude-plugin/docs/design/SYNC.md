@@ -592,7 +592,7 @@ Results go into `docs/design/SYNC-LIVE.md` (none are there yet).
 
 ## 12. Work breakdown
 
-The plan before the build (see the note at the head of section 11). What differs today: the pack format and the sync commands, planned as `syncpack.py` and `sync.py`, were built as the nine modules whose names begin with `sync`; the functions planned for `replay.py` other than `run` are in `replayaside.py` (`common_point`, `set_aside`, `write_sitting_file`, `read_sitting_file`); and the Phone probe, Store check and Live run pieces were never done, so `SYNC-PROBE.md`, `SYNC-STORE-CHECK.md` and `tools/sync_live/` do not exist.
+The plan before the build (see the note at the head of section 11). What differs today: the pack format and the sync commands, planned as `syncpack.py` and `sync.py`, were built as the nine modules whose names begin with `sync`; the functions planned for `replay.py` other than `run` are in `replayaside.py` (`common_point`, `set_aside`, `write_sitting_file`, `read_sitting_file`); and the Phone probe, Store check and Live run pieces left nothing in this repository: `SYNC-PROBE.md`, `SYNC-STORE-CHECK.md` and `tools/sync_live/` do not exist, and `SYNC-LIVE.md` holds no result.
 
 Each piece owns its files; no two pieces edit the same file. "Done" always includes: the whole suite passes (`python3 -B tools/check.py`, run from `claude-plugin/`), Python 3.8 syntax, standard library only, nothing written inside the skill folder at run time, plain English everywhere. Paths are under `claude-plugin/`; engine files are under `etta/skills/etta-tutor/scripts/`.
 
