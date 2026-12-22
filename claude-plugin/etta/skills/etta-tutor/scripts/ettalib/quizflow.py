@@ -2638,15 +2638,20 @@ def amend(home, state, cur, quiz_id, changes, now):
     A relabel (basis "relabel") changes only the error pattern of a wrong
     answer, on any recorded quiz still on file, once per question: see _relabel.
 
+    A placement check takes neither: its credit is provisional, and what it got
+    wrong is put right by a test-out, or by teaching and quizzing the concept.
+
     Either way the change is kept as it was sent, in the record's log, and its
     event says which log entry it committed (quizlog.add, quizlog.event_fields).
     """
     quiz = store.load_quiz_record(home, quiz_id)
     _refuse_unrecorded(home, state, quiz_id)
     if quiz.get("kind") == "placement" or not _touched(quiz):
-        raise EttaError("E_AMEND_TOO_LATE", "A placement check cannot be amended.",
+        raise EttaError("E_AMEND_TOO_LATE", "A placement check cannot be corrected or relabeled.",
                         "If the learner knows a concept placement did not credit, offer a test-out: "
-                        "quiz new CONCEPT --kind testout.")
+                        "quiz new CONCEPT --kind testout. If placement credited a concept they do not "
+                        "know, teach that concept and quiz it (lesson start CONCEPT, then quiz new CONCEPT "
+                        "--kind standard): that quiz's result replaces the placement. Nothing was changed.")
     named = _by_question(changes, quiz["questions"], "changes")
     _refuse_unsaveable(named)
     relabels = [qid for qid, change in named.items()
@@ -3016,8 +3021,8 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
 
     `changes` is {question id: {"basis": "relabel", "error_pattern", "note" (optional),
     "reason"}}. No verdict, score, mastery or schedule changes. Allowed on any recorded
-    quiz still on file, once per question, and only for an answer that was wrong (not
-    blank). The record and report are rewritten; on the concept's kept mistakes one count
+    quiz still on file (`amend` has already refused a placement check), once per question,
+    and only for an answer that was wrong (not blank). The record and report are rewritten; on the concept's kept mistakes one count
     moves from the old pattern to the new (the old entry goes at zero; nothing moves when
     the old one is no longer kept); the history keeps the old label, the new and the reason.
 

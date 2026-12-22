@@ -649,6 +649,23 @@ class AmendPlacement(AmendCase):
         error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], {"q2": KEY_ERROR})
         self.assertIn("testout", error.fix)
 
+    def test_the_refusal_covers_credit_given_too_generously_and_a_relabel(self):
+        # C041: the refusal named only what to do about missing credit, and the
+        # instructions said a relabel works on any recorded quiz.
+        quiz = [dict(mc("Probe %s" % probe["id"]), concept_id=probe["id"]) for probe in placement.probes(CUR)]
+        self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q2",)))
+        reply = self.record(None)
+        before = self.saved()
+        for changes in ({"q2": KEY_ERROR}, {"q1": {"basis": "repeat"}}, {"q2": Relabel.CHANGE}):
+            error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], changes)
+            self.assertIn("corrected or relabeled", error.message)
+            self.assertIn("did not credit", error.fix)
+            self.assertIn("quiz new CONCEPT --kind testout", error.fix)
+            self.assertIn("credited a concept they do not know", error.fix)
+            self.assertIn("quiz new CONCEPT --kind standard", error.fix)
+        self.assertEqual(self.saved(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
