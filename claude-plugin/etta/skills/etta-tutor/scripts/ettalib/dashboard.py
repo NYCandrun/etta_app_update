@@ -1882,9 +1882,15 @@ def _e(text):
 
 
 def _m(text):
-    """One line of text made safe for Markdown: no raw HTML, no table breaks."""
+    """One line of text made safe for Markdown: no raw HTML, no table breaks, and no emphasis,
+    code or link read into a formula (2*x*y, [a,b]). A backslash goes before each of
+    \\ * ` [ and |. An underscore is left alone: inside a word (alg_003, v_0) it is not
+    emphasis, and the raw file stays readable."""
     line = " ".join(str(text).split())
-    return line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("|", "\\|")
+    line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    for mark in ("\\", "*", "`", "[", "|"):   # the backslash first, so the ones added here stay single
+        line = line.replace(mark, "\\" + mark)
+    return line
 
 
 def _text(value):

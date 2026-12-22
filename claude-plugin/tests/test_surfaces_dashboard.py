@@ -993,6 +993,22 @@ class MarkdownTest(SmallCase):
     def test_table_cells_cannot_be_broken_by_text(self):
         self.assertEqual(dashboard._m("a | b\nc  <i>"), "a \\| b c &lt;i&gt;")
 
+    def test_a_formula_in_a_note_is_not_read_as_markdown(self):
+        """C340: 'wrote 2*x*y as 2*x+y' lost its asterisks and gained italics in a Markdown viewer."""
+        self.assertEqual(dashboard._m("wrote 2*x*y as 2*x+y when asked for [a,b]"),
+                         "wrote 2\\*x\\*y as 2\\*x+y when asked for \\[a,b]")
+        self.assertEqual(dashboard._m("use `x` \\ y"), "use \\`x\\` \\\\ y")
+        # Underscores inside words are not emphasis, and ids and subscripts stay readable.
+        self.assertEqual(dashboard._m("alg_003 and v_0"), "alg_003 and v_0")
+        self.mixed_learner()
+        row = self.state["concepts"]["alg_004"]
+        row["mistakes"] = [{"pattern": "drops_a_factor", "count": 2, "last": day(-1),
+                            "note": "wrote 2*x*y as 2*x+y when asked for [a,b]"}]
+        text = self.generate()[2]
+        self.assertIn("wrote 2\\*x\\*y as 2\\*x+y when asked for \\[a,b]", text)
+        # The HTML page shows the note as written.
+        self.assertIn("wrote 2*x*y as 2*x+y when asked for [a,b]", self.generate()[1])
+
 
 # =============================================================================
 # Numbers for chat
