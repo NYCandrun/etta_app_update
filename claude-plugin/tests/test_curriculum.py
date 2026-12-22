@@ -825,6 +825,26 @@ class ShippedCurriculum(unittest.TestCase):
         for cid in ("calc1_011", "calc1_012", "calc1_013"):
             self.assertIn("calc1_010", self.cur.ancestors(cid), cid)
 
+    def test_no_named_mistake_is_the_correct_method(self):
+        # C114: four concepts listed correct mathematics as a common mistake, and the tutor is
+        # told to warn learners off the listed mistakes. For an orthogonal matrix the inverse
+        # is the transpose; the point may be put in before solving for dy/dx; the square root
+        # of a product of positive factors is the product of their square roots; and -b does
+        # stand in the numerator, outside the radical. Each was replaced by a real slip.
+        was_correct = {"alg_049": "places_negative_b_only_in_numerator_not_under_radical",
+                       "linalg_022": "writes_q_inverse_instead_of_q_transpose_for_orthogonal_matrix",
+                       "trig_024": "takes_square_root_of_each_factor_separately_in_herons_formula",
+                       "calc1_012": "substitutes_point_before_solving_for_dy_dx"}
+        now = {"alg_049": "drops_plus_or_minus_and_reports_only_one_root",
+               "linalg_022": "lists_eigenvalues_in_d_in_a_different_order_from_their_eigenvectors_in_q",
+               "trig_024": "forgets_the_square_root_in_herons_formula",
+               "calc1_012": "substitutes_the_point_before_differentiating"}
+        for cid, label in was_correct.items():
+            patterns = self.cur.concept(cid)["error_patterns"]
+            self.assertNotIn(label, patterns, cid)
+            self.assertIn(now[cid], patterns, cid)
+            self.assertGreaterEqual(len(patterns), 4, cid)
+
     def test_concept_opens_only_its_domain_file(self):
         cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))
         first, last = self.ids[0], self.ids[-1]

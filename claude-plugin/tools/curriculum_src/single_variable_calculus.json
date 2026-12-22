@@ -262,7 +262,7 @@
             "forgets_dy_dx_factor_when_differentiating_y_terms",
             "treats_y_as_a_constant_during_differentiation",
             "fails_to_apply_product_rule_to_xy_terms",
-            "substitutes_point_before_solving_for_dy_dx"
+            "substitutes_the_point_before_differentiating"
           ],
           "difficulty_tier": 2
         },

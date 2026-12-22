@@ -1184,7 +1184,7 @@
             "Select the most efficient method for solving a given quadratic equation"
           ],
           "error_patterns": [
-            "places_negative_b_only_in_numerator_not_under_radical",
+            "drops_plus_or_minus_and_reports_only_one_root",
             "uses_b_instead_of_negative_b_in_the_numerator",
             "forgets_2a_in_denominator_or_divides_only_one_term_by_2a",
             "computes_discriminant_as_b_squared_plus_4ac_instead_of_minus",
