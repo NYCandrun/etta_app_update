@@ -494,6 +494,20 @@ class FunctionPlotTests(unittest.TestCase):
         tallest = max(abs(y1 - y0) for (_, _, y0), (command, _, y1) in zip(steps, steps[1:]) if command == "L")
         self.assertLess(tallest, 1)   # pixels: one sample of the slope, never the jump of 3
 
+    def test_jump_too_small_to_show_stays_joined(self):
+        # C335: charts.md tells the tutor where the limit is, so the engine and
+        # the sentence must agree. floor(x) on [-30, 30] has risers of about
+        # 5 pixels (1.5% of the plot's height) and stays one line through every
+        # sample; on [-20, 20] they are 2.3% and each of the 41 steps is its own piece.
+        with open(os.path.join(_paths.SKILL_DIR, "references", "charts.md"), encoding="utf-8") as handle:
+            self.assertIn("A jump smaller than about a fiftieth of the plot's height", handle.read())
+        self.assertEqual(chart.BREAK_MIN_STEP, 1 / 50)
+        _, root = render({"domain": [-30, 30], "funcs": [{"expr": "floor(x)"}]})
+        steps = path_steps(curve_paths(root)[0].get("d"))
+        self.assertEqual([c for c, _, _ in steps], ["M"] + ["L"] * chart.SAMPLES)
+        steps = self.jump_plot("floor(x)", [-20, 20])
+        self.assertEqual([c for c, _, _ in steps].count("M"), 41)
+
     def test_continuous_curves_keep_their_shape(self):
         # Steep stretches, and root curves that leave the axis vertically, are
         # still one unbroken line through every sample and nothing else.
