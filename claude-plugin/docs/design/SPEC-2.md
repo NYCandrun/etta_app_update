@@ -509,8 +509,9 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   are exactly the test-outs that did not become a quiz and `testouts.date` is the day of the last one
   (`session.testout_reopens`, asked by `quiz new`, by the plan for a requested test-out and by the
   `E_LOCKED` fix). And an evidence floor: a test-out left with fewer counted answers than the fewest
-  a test-out may ask (6), because repeated questions were set aside, is not a pass however many were
-  right, at first grading, after an amendment and in a replay alike; that sitting is kept in
+  a test-out may ask (6), because questions were set aside (as repeats or, since 1.15, for a wrong
+  key), is not a pass however many were right, at first grading, after an amendment and in a
+  replay alike; that sitting is kept in
   `last_testout` only, so it neither counts against the day nor toward the wait, and a fresh test-out
   can follow at once.
 - (final) Failed test-out trace: a failed test-out changes no mastery, schedule or `recent` (the history
@@ -573,8 +574,9 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   the `continue` item. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
   `after_check` (`session.failed_check`), priced at `RELEARN_MINUTES`: a first lesson from the check's
   mistakes. (final, the 1.14 audit) Two cases this rule did not cover. A check passed on its counted
-  answers but left with fewer than `MIN_EVIDENCE_ROWS` of them, because a repeated question was set
-  aside, is an answer short, not failed (`session.check_short`): `failed_check` is false, the short
+  answers but left with fewer than `MIN_EVIDENCE_ROWS` of them, because a question was set
+  aside (a repeat or, since 1.15, a wrong key), is an answer short, not failed
+  (`session.check_short`): `failed_check` is false, the short
   retry is offered and its `say` says so; what builds on the concept still waits until the gate is
   met. And whether a retry is offered is one rule, `session.retry_available`, which the quiz reply,
   `next_up` and `resume` all ask: never after a check that did not hold up, whether or not the

@@ -2338,8 +2338,9 @@ def _say(state, cur, quiz, outcome, counted, credited, relocked, next_item, was,
     said = _score_said(quiz["score"])
     needed = _percent(C.PASS_FRACTION)
     if not counted and _testout_short(quiz):
+        one = sum(1 for result in quiz["results"] if result.get("set_aside")) == 1
         said = ("%s, but a test-out needs %d answers that count and this one has %d with %s set aside, so"
-                % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"], _set_aside_said(quiz, False)))
+                % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"], _set_aside_said(quiz, one)))
         if was.get("taken_back"):
             return _say_taken_back(said, title, None, was["taken_back"])
         return ("%s it is not a pass. Nothing has changed: %s stays where it was in the course. A fresh "

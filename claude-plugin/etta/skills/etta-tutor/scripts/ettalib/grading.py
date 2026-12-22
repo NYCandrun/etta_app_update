@@ -353,8 +353,8 @@ def _refuse_unless_right(qid, verdict, reason):
         fix = 'Remove "set_aside" from this judgment and call quiz record again.'
         if reason == "invalid":
             fix = ('If the key was wrong and the learner\'s answer was right, credit it instead with '
-                   '{"override": "correct", "basis": "key_error"}. Otherwise remove "set_aside" from this '
-                   "judgment and call quiz record again.")
+                   '{"override": "correct", "basis": "key_error"} (a written answer: with its "score"). '
+                   'Otherwise remove "set_aside" from this judgment and call quiz record again.')
         raise EttaError("E_BAD_JUDGMENT",
                         '%s was not answered right, so "set_aside" cannot apply: it leaves a right '
                         "answer out of the count." % qid, fix)

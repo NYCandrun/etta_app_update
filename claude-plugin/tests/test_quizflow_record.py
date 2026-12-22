@@ -1017,6 +1017,20 @@ class TestOut(QuizCase):
             "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with the questions "
             "that repeated an earlier one or had a wrong answer key set aside, so it is not a pass."), reply["say"])
 
+    def test_the_sentence_says_question_when_one_was_left_out(self):
+        # C037: a six-question test-out with one wrongly keyed question has five answers
+        # that count; the sentence spoke of "the questions" whose key was wrong.
+        for tag, reason, words in (("T", "invalid", "the question whose answer key was wrong"),
+                                   ("U 131", "repeat", "the repeated question")):
+            quiz = choice_quiz(tag, 6, 1)
+            self.new(cid=self.TARGET, kind="testout", quiz=quiz)
+            self.submit(answers_for(quiz))
+            reply = self.record({"judgments": {"q1": {"set_aside": reason}}})
+            self.assertIs(reply["passed"], False)
+            self.assertTrue(reply["say"].startswith(
+                "5 of 5 right, but a test-out needs 6 answers that count and this one has 5 with %s set "
+                "aside, so it is not a pass." % words), reply["say"])
+
     def test_six_counted_answers_are_enough_for_a_test_out(self):
         # C089: the least a test-out may ask is the least that may count.
         reply = self.short_testout(aside=("q1", "q2"))

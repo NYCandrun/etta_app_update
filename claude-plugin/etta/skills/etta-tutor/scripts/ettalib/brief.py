@@ -386,7 +386,9 @@ def _last_quiz(records, row, cid):
 
     {"date", "percent" (when the record is found)}. A sheet covering several
     concepts (mixed, milestone) is read for this concept's questions only, as the
-    share of them answered right. Without the record, the date comes from the quiz id.
+    share of them answered right; a question the quiz left out of its count
+    ("set_aside") is left out here as well. Without the record, the date comes from
+    the quiz id.
     """
     quiz_id = row.get("last_quiz")
     if not quiz_id:
@@ -397,8 +399,10 @@ def _last_quiz(records, row, cid):
         results = {r.get("id"): r for r in record.get("results") or [] if isinstance(r, dict)}
         mine = [q for q in record.get("questions") or [] if isinstance(q, dict) and q.get("concept_id") == cid]
         if mine and all(q.get("id") in results for q in mine):
+            mine = [q for q in mine if not results[q["id"]].get("set_aside")]
             right = sum(1 for q in mine if results[q["id"]].get("verdict") == "correct")
-            out["percent"] = int(math.floor(PERCENT * right / len(mine) + 0.5))
+            if mine:
+                out["percent"] = int(math.floor(PERCENT * right / len(mine) + 0.5))
     if "percent" not in out:
         score = record.get("score") if isinstance(record.get("score"), dict) else {}
         percent = score.get("percent", record.get("percent"))
