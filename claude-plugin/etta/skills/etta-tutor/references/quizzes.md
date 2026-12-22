@@ -90,7 +90,7 @@ These protect fairness: a learner marked wrong by a badly built question loses t
 
 A question may show a graph: put a chart spec (the format in `charts.md`) in its `"chart"` field, never as a fenced block in the prompt. `quiz new` draws it to `charts/<quiz_id>-<qid>.svg`, and the question it returns carries `"figure": {"path", "table"}`: show the file where the host can display it, and the table where it cannot.
 
-- The chart is validated strictly: anything that cannot be drawn exactly as written, an unknown key included, is an error naming it.
+- The chart is validated strictly: anything that cannot be drawn exactly as written, an unknown key included, is an error naming it. So is a picture that would not show what the spec asks for: a curve with nothing inside the plot, a one-point line, bar names cut until two read the same (`charts.md` has the rules).
 - Titles, labels and series names are shown, so use neutral ones that do not give the answer away ("A", "B", "curve 1").
 - The table is all a learner has where the picture cannot be shown. For a function plot it lists the values at a few round x, so a "read the value at x = 2" question can be answered from it. For a data chart it lists every point in full, up to 40 rows; past that it says how many rows it shows, so keep a figure's data to 40 points. Prefer questions about shape, intercepts, comparison and trend.
 

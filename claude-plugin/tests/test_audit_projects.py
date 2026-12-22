@@ -555,7 +555,11 @@ class BarOrder(CliCase):
                      bars(("A", [[2019, 1]]), ("B", [[2019, 9], [2020, 8]])),                  # a longer later series
                      bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2020, 9]]), categories=["North", "South"]),
                      bars(("A", [[2019, 1], [2020, 2]])),
-                     {"kind": "line", "data": [{"points": [[2019, 1], [2020, 2]]}, {"points": [[2020, 9]]}]}):
+                     # A line chart places points by x, so the rule about bars does not apply. (C123: the
+                     # second series had one point, for which a line chart draws nothing; that is now
+                     # refused in a quiz figure for its own reason, so it has two here.)
+                     {"kind": "line", "data": [{"points": [[2019, 1], [2020, 2]]},
+                                               {"points": [[2020, 9], [2021, 7]]}]}):
             self.assertEqual(chart.check(spec)[1], [], spec)
             chart.parse_spec(spec, strict=True)
 

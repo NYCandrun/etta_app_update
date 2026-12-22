@@ -15,6 +15,8 @@ as x^2 or m s^-1 is shown as x² or m s⁻¹.
 Public entry points:
   parse_spec, check    validate a spec, lesson or quiz question alike (bounded
                        size; parse_spec(..., strict=True) raises E_BAD_CHART)
+  drawn_faults         what only the drawing shows: a curve with nothing inside the
+                       frame, names cut until they read the same, a wave too fast to draw
   render_svg           the picture; value_table: the same values as text
   make                 a lesson chart: charts/<name>.svg in the learner's folder
   figure               a quiz question's figure: charts/<quiz_id>-<qid>.svg
@@ -37,6 +39,8 @@ Invariants a reviewer should hold it to:
   - the size of a spec is measured before anything else reads it (check, _json_size);
   - every part of a spec that is dropped, skipped or replaced by a default is named in
     `problems`, and a quiz figure is refused when there is any (parse_spec, strict=True);
+  - the same holds for what the drawing leaves out although the spec's form is sound
+    (drawn_faults): nobody looks at the picture before the learner does;
   - every attribute and every text of the SVG is written by _attrs, _el or _wrap, which
     escape;
   - the picture and its value table are made from the same parsed spec.
@@ -44,8 +48,8 @@ Invariants a reviewer should hold it to:
 Reading order: the sections are numbered in the order to read them. 1 validates a spec
 (check, then _parse_function and _parse_data); 1b turns LaTeX in labels into plain text;
 2 to 4 are the numbers, the sampling of a curve and the SVG building blocks that 5 (the
-three chart bodies) and 6 (render_svg) draw with; 7 is the value table; 8 writes a chart
-into the learner's folder (make, figure).
+three chart bodies) and 6 (render_svg) draw with; 6b says what a drawing left out; 7 is the
+value table; 8 writes a chart into the learner's folder (make, figure).
 """
 
 import hashlib
@@ -102,6 +106,9 @@ BAR_GROUP_FILL = 0.7        # bars take 70% of their group's width
 BREAK_BISECTIONS = 8        # see _find_break (not in the app)
 BREAK_MIN_STEP = 0.02       # of the window's height: a smaller step between two samples is never a break
 BREAK_STEP_KEPT = 0.95      # a step that keeps this share of its height over two halvings is a break
+BETWEEN = (0.31, 0.5, 0.73)   # see _too_fast (not in the app): where a stretch between two samples is read again
+OFF_LINE_MAX = 0.10         # of the window's height: further than this from the drawn line, a stretch is wrong
+WRONG_STRETCHES_MAX = 0.15  # a curve with a larger share of wrong stretches is too fast for its samples
 
 # --- look ------------------------------------------------------------------------
 SURFACE = "#ffffff"
@@ -145,10 +152,13 @@ def parse_spec(obj, strict=False):
     Returns the spec to draw, or None when nothing can be drawn. With
     strict=True it raises EttaError E_BAD_CHART instead of returning None, and
     also when any part of the spec would be dropped or replaced by a default
-    (a quiz figure must show exactly what its question talks about). Never
+    (a quiz figure must show exactly what its question talks about), or when
+    the drawing would leave a part out (the problems of drawn_faults). Never
     raises anything else, whatever `obj` holds.
     """
     spec, problems, _ = check(obj)
+    if strict and spec is not None and not problems:
+        problems = drawn_faults(spec)[0]
     if strict and (spec is None or problems):
         raise _bad_chart(problems)
     return spec
@@ -869,8 +879,9 @@ def _find_break(fn, left, right, limit):
     return (x0, y0), (x1, y1)
 
 
-def _curve_path(fn, domain, scale, window):
-    """SVG path for one function. A new sub-path ("M") starts after every gap,
+def _curve_steps(fn, domain, scale, window):
+    """The steps of the SVG path for one function, each ("M" or "L", pixel x, pixel y). A new
+    sub-path ("M") starts after every gap,
     so undefined stretches, asymptotes and jumps are breaks in the line, never strokes.
 
     Gaps: a sample with no finite value; a run of samples more than
@@ -891,7 +902,7 @@ def _curve_path(fn, domain, scale, window):
         # Far-outside values are pinned to the edge of the allowed band, which
         # is well off screen; this keeps the numbers in the file small.
         x, y = sample
-        return "%s%.2f %.2f" % (command, scale.x(x), scale.y(min(max(y, lowest), highest)))
+        return (command, scale.x(x), scale.y(min(max(y, lowest), highest)))
 
     parts = []
     previous = None   # the last sample, when the curve was defined there
@@ -909,7 +920,55 @@ def _curve_path(fn, domain, scale, window):
                 parts.append(step("M", gap[1]))
             parts.append(step("L", current))
         previous = current
-    return " ".join(parts)
+    return parts
+
+
+def _strokes_inside(steps):
+    """True when some stroke of a curve's path (_curve_steps) touches the plot frame's
+    height. A curve of which none does (it lies outside the window, or has no value where
+    it is sampled) leaves the frame empty. A lone "M" draws nothing."""
+    top, bottom = MARGIN_TOP, MARGIN_TOP + PLOT_H
+    for (_, _, y0), (command, _, y1) in zip(steps, steps[1:]):
+        if command == "L" and max(y0, y1) >= top and min(y0, y1) <= bottom:
+            return True
+    return False
+
+
+def _too_fast(fn, domain, window):
+    """True when the SAMPLES + 1 points a curve is drawn from are too few to show it: the
+    picture is then a different curve (a 440 Hz sine over one second comes out as 40 smooth
+    waves), which nothing else would report.
+
+    Each stretch between two neighboring samples is drawn as a straight line. The function
+    is read again at three points of the stretch (BETWEEN), and the stretch is wrong when
+    one of them lies further from that line than OFF_LINE_MAX of the window's height. Only
+    stretches with both ends inside the window count, and not one drawn as a break (a pole
+    or a jump: no line is drawn there). The curve is too fast when more than
+    WRONG_STRETCHES_MAX of them are wrong; corners and the neighborhood of a pole stay well
+    under that. Being measured against the window, a fast wave less than a tenth as tall as
+    the window (a ripple on a much larger curve) is not found.
+
+    The three points are unevenly spaced on purpose. The samples and the midpoints between
+    them form a regular grid again, and a wave much faster than that grid looks the same
+    slow wave on both.
+    """
+    low, high = window
+    limit = (high - low) * OFF_LINE_MAX
+    xs = _sample_xs(domain)
+    ys = [fn(x) for x in xs]
+    counted = wrong = 0
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        if not (low <= y0 <= high and low <= y1 <= high):   # also false for a sample with no value
+            continue
+        between = [fn(x0 + (x1 - x0) * share) for share in BETWEEN]
+        if not all(math.isfinite(y) for y in between):
+            continue
+        off = any(abs(y - (y0 + (y1 - y0) * share)) > limit for y, share in zip(between, BETWEEN))
+        if off and _find_break(fn, (x0, y0), (x1, y1), (high - low) * BREAK_MIN_STEP):
+            continue
+        counted += 1
+        wrong += 1 if off else 0
+    return wrong > counted * WRONG_STRETCHES_MAX
 
 
 # =============================================================================
@@ -936,14 +995,31 @@ def _text_width(text, size):
     return sum(2 if ord(ch) > 0x2E7F else 1 for ch in text) * size * 0.56
 
 
-def _fit(text, width, size=11):
-    """`text` on one line, cut with an ellipsis if it would be wider than `width` pixels."""
+def _fit(text, width, size=11, cut=None):
+    """`text` on one line, cut with an ellipsis if it would be wider than `width` pixels.
+    `cut`, a list when given, gains the text as shown when it was cut."""
     text = " ".join(_clean(text).split())
     if _text_width(text, size) <= width:
         return text
     while text and _text_width(text + "…", size) > width:
         text = text[:-1]
+    if cut is not None:
+        cut.append(text.rstrip() + "…")
     return text.rstrip() + "…"
+
+
+class _Drawn:
+    """What a drawing left out or cut short, noted while it is drawn (render_svg) and put
+    into words by drawn_faults."""
+
+    def __init__(self):
+        self.window = None     # a function plot's y window
+        self.unseen = []       # numbers of the functions with no stroke inside the frame
+        self.one_point = []    # numbers of the series of a line chart that have a single point
+        self.cut = []          # the title, axis names and legend labels that were cut, as shown
+        self.unlisted = 0      # series the legend has no row for
+        self.bar_names = []    # per group of bars: (its name in full, the text drawn under it)
+        self.bar_room = 0.0    # pixels a bar name may take
 
 
 # Every attribute value and every piece of text goes through the three helpers
@@ -998,10 +1074,11 @@ def _label(x, y, text, size=11, anchor="middle", fill=INK_MUTED, **extra):
     return _el("text", attrs, text)
 
 
-def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None):
+def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None, cut=None):
     """Gridlines, tick labels, zero lines, frame and axis titles. An axis on which two
     neighboring ticks got the same label is noted in `repeated` (a list, when given) as
-    ("x" or "y", that label): such an axis cannot be read, and the caller says so."""
+    ("x" or "y", that label): such an axis cannot be read, and the caller says so. An axis
+    title too long to fit is noted in `cut` (see _fit)."""
     out = []
     left, right = scale.left, scale.left + scale.width
     top, bottom = MARGIN_TOP, MARGIN_TOP + PLOT_H
@@ -1031,10 +1108,11 @@ def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None):
     out.append(_el("rect", {"x": left, "y": top, "width": scale.width, "height": PLOT_H,
                             "fill": "none", "stroke": FRAME}))
     if xlabel:
-        out.append(_label(left + scale.width / 2, H - 6, _fit(xlabel, scale.width, 12), size=12))
+        out.append(_label(left + scale.width / 2, H - 6, _fit(xlabel, scale.width, 12, cut), size=12))
     if ylabel:
         middle = top + PLOT_H / 2
-        out.append(_label(14, middle, _fit(ylabel, PLOT_H, 12), size=12, transform="rotate(-90 14 %g)" % middle))
+        out.append(_label(14, middle, _fit(ylabel, PLOT_H, 12, cut), size=12,
+                          transform="rotate(-90 14 %g)" % middle))
     return out
 
 
@@ -1097,16 +1175,19 @@ def _hatch_defs(count):
     return _wrap("defs", {}, patterns)
 
 
-def _legend_labels(series, fallback):
+def _legend_labels(series, fallback, drawn):
     """Legend text for each series; an empty list when no legend is needed.
 
     A legend is drawn for two or more series, and for a lone series that was
     given a label (otherwise that label would appear nowhere in the picture).
+    Labels cut to fit, and series past LEGEND_MAX_ROWS, are noted in `drawn`.
     """
     if len(series) < 2 and "label" not in series[0]:
         return []
-    labels = [_fit(s.get("label") or fallback % (i + 1), LEGEND_MAX_WIDTH - 30) for i, s in enumerate(series)]
+    labels = [_fit(s.get("label") or fallback % (i + 1), LEGEND_MAX_WIDTH - 30, cut=drawn.cut)
+              for i, s in enumerate(series)]
     if len(labels) > LEGEND_MAX_ROWS:
+        drawn.unlisted = len(labels) - LEGEND_MAX_ROWS
         labels = labels[:LEGEND_MAX_ROWS] + ["+ %d more" % (len(labels) - LEGEND_MAX_ROWS)]
     return labels
 
@@ -1158,29 +1239,34 @@ def _legend(labels, kind, scale):
 # 5. The three chart bodies
 # =============================================================================
 
-def _function_body(spec, window, repeated=None):
-    """The plot of a function spec: the axes, the curves clipped to the frame, and the legend."""
-    legend = _legend_labels(spec["funcs"], "f%d(x)")
+def _function_body(spec, window, drawn, repeated=None):
+    """The plot of a function spec: the axes, the curves clipped to the frame, and the legend.
+    A curve that puts nothing inside the frame is noted in `drawn`."""
+    legend = _legend_labels(spec["funcs"], "f%d(x)", drawn)
     left = _left_margin(window, spec.get("ylabel"))
     scale = _Scale(spec["domain"], window, _plot_width(legend, left), left)
-    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
+    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated, cut=drawn.cut)
     # Curves may run past the top or bottom of the window; clip them to the
     # frame so they do not draw over the title and tick labels.
     frame = _el("rect", {"x": scale.left, "y": MARGIN_TOP, "width": scale.width, "height": PLOT_H})
     out.append(_wrap("defs", {}, [_wrap("clipPath", {"id": "plot-area"}, [frame])]))
     curves = []
     for i, func in enumerate(spec["funcs"]):
-        attrs = {"d": _curve_path(func["fn"], spec["domain"], scale, window)}
+        steps = _curve_steps(func["fn"], spec["domain"], scale, window)
+        if not _strokes_inside(steps):
+            drawn.unseen.append(i + 1)
+        attrs = {"d": " ".join("%s%.2f %.2f" % step for step in steps)}
         attrs.update(_line_style(i))
         curves.append(_el("path", attrs))
     out.append(_wrap("g", {"clip-path": "url(#plot-area)"}, curves))
     return out + _legend(legend, "line", scale)
 
 
-def _line_or_scatter_body(spec, repeated=None):
+def _line_or_scatter_body(spec, drawn, repeated=None):
     """The plot of a line or scatter chart: axes fitted to the data with DATA_PAD of air above
-    and below, each series as a path or as marks, and the legend."""
-    legend = _legend_labels(spec["data"], "series %d")
+    and below, each series as a path or as marks, and the legend. A series of a line chart
+    with a single point, for which no line is drawn, is noted in `drawn`."""
+    legend = _legend_labels(spec["data"], "series %d", drawn)
     xs = [x for series in spec["data"] for x, _ in series["points"]]
     ys = [y for series in spec["data"] for _, y in series["points"]]
     y_low, y_high = _expand(min(ys), max(ys))
@@ -1188,8 +1274,10 @@ def _line_or_scatter_body(spec, repeated=None):
     window = (y_low - pad, y_high + pad)
     left = _left_margin(window, spec.get("ylabel"))
     scale = _Scale((min(xs), max(xs)), window, _plot_width(legend, left), left)
-    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated)
+    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated, cut=drawn.cut)
     for i, series in enumerate(spec["data"]):
+        if spec["kind"] == "line" and len(series["points"]) == 1:
+            drawn.one_point.append(i + 1)
         if spec["kind"] == "scatter":
             marks = [_marker(_shape(i), scale.x(x), scale.y(y), 4, _color(i)) for x, y in series["points"]]
             out.append(_wrap("g", {}, marks))
@@ -1220,11 +1308,12 @@ def _bar_group_label(spec, group):
     return ""
 
 
-def _bar_body(spec, repeated=None):
+def _bar_body(spec, drawn, repeated=None):
     """The plot of a bar chart: a y-axis that always includes zero, striped bars side by side in
-    groups, a name under each group, and the legend."""
+    groups, a name under each group, and the legend. Each group's name and the text that
+    fitted under it are noted in `drawn`."""
     # Bars are placed by position (first point, second point, ...), not by x value.
-    legend = _legend_labels(spec["data"], "series %d")
+    legend = _legend_labels(spec["data"], "series %d", drawn)
     ys = [y for series in spec["data"] for _, y in series["points"]]
     # Bars grow from zero, so zero is always on the axis. (The app starts the
     # top of the axis at the largest value, which loses the baseline when every
@@ -1242,7 +1331,7 @@ def _bar_body(spec, repeated=None):
     group_w = scale.width / max(1, groups)
     bar_w = group_w * BAR_GROUP_FILL / len(spec["data"])
 
-    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), x_ticks=False, repeated=repeated)
+    out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), x_ticks=False, repeated=repeated, cut=drawn.cut)
     out.append(_hatch_defs(len(spec["data"])))
     for si, series in enumerate(spec["data"]):
         for gi, (_, y) in enumerate(series["points"]):
@@ -1251,10 +1340,15 @@ def _bar_body(spec, repeated=None):
             out.append(_el("rect", {"x": x, "y": min(y_top, baseline), "width": bar_w,
                                     "height": abs(y_top - baseline),
                                     "fill": "url(#%s)" % _hatch_id(si), "stroke": _color(si)}))
+    drawn.bar_room = group_w - 4
     for gi in range(groups):
-        text = _fit(_bar_group_label(spec, gi), group_w - 4)
-        if text and text != "…":
+        name = " ".join(_clean(_bar_group_label(spec, gi)).split())
+        text = _fit(name, drawn.bar_room)
+        if text == "…":   # not even one character fits
+            text = ""
+        if text:
             out.append(_label(scale.left + gi * group_w + group_w / 2, MARGIN_TOP + PLOT_H + 16, text))
+        drawn.bar_names.append((name, text))
     return out + _legend(legend, "bar", scale)
 
 
@@ -1289,18 +1383,22 @@ def _data_alt(spec):
         kind_word, spec.get("xlabel") or "x", spec.get("ylabel") or "y", series)
 
 
-def render_svg(spec, repeated=None):
+def render_svg(spec, repeated=None, drawn=None):
     """The chart as SVG text. `spec` must come from parse_spec. `repeated`, a list when given,
-    gains an entry for each axis whose neighboring ticks share a label (see _axes)."""
+    gains an entry for each axis whose neighboring ticks share a label (see _axes). `drawn`,
+    a _Drawn when given, gains what the drawing left out or cut short (see drawn_faults)."""
+    if drawn is None:
+        drawn = _Drawn()
     if spec["type"] == "function":
         window = spec.get("range") or _auto_y_range(spec["funcs"], spec["domain"])
+        drawn.window = window
         heading = spec.get("title") or "Function graph"
         description = _function_alt(spec, window)
-        body = _function_body(spec, window, repeated)
+        body = _function_body(spec, window, drawn, repeated)
     else:
         heading = spec.get("title") or "Chart"
         description = _data_alt(spec)
-        body = _bar_body(spec, repeated) if spec["kind"] == "bar" else _line_or_scatter_body(spec, repeated)
+        body = (_bar_body if spec["kind"] == "bar" else _line_or_scatter_body)(spec, drawn, repeated)
 
     parts = [
         _el("title", {"id": "chart-title"}, heading),
@@ -1309,11 +1407,97 @@ def render_svg(spec, repeated=None):
         _el("rect", {"width": W, "height": H, "fill": SURFACE}),
     ]
     if spec.get("title"):
-        parts.append(_label(W / 2, 17, _fit(spec["title"], W - 40, 13), size=13, fill=INK,
+        parts.append(_label(W / 2, 17, _fit(spec["title"], W - 40, 13, drawn.cut), size=13, fill=INK,
                             **{"font-weight": 600}))
     root = {"xmlns": "http://www.w3.org/2000/svg", "viewBox": "0 0 %d %d" % (W, H), "width": W, "height": H,
             "role": "img", "aria-labelledby": "chart-title chart-desc", "font-family": FONT}
     return _wrap("svg", root, [""] + parts + body + [""], joiner="\n") + "\n"
+
+
+# =============================================================================
+# 6b. What the drawing left out
+# =============================================================================
+#
+# check() looks at the form of a spec. A spec of sound form can still give a picture
+# that does not show what it asks for: a curve outside the chosen window, bar names cut
+# until two read the same, a wave too fast for the points it is drawn from. The tutor
+# never looks at the picture, so these are found here, by drawing it.
+
+def drawn_faults(spec, figure=False):
+    """(problems, warnings), each in plain words, that only drawing a parsed spec shows.
+
+    problems: something the spec asks for is missing from the picture, or cannot be told
+    from another part of it: a function with no stroke inside the frame, a series of a
+    line chart with a single point, a bar whose name does not fit at all, two bars whose
+    different names were cut to the same text. A quiz figure with any is refused
+    (parse_spec with strict=True); a lesson chart is drawn and they become warnings (make).
+    warnings: drawn, but not as written: a curve that changes too fast for its samples
+    (_too_fast), a title, axis name or legend label cut short, series the legend does not
+    list, bar names cut but still different. With figure=True (a quiz figure), also a data
+    chart with more rows than its table lists.
+    """
+    drawn = _Drawn()
+    render_svg(spec, drawn=drawn)
+    problems, warnings = [], []
+    if spec["type"] == "function":
+        for number in drawn.unseen:
+            problems.append('function %d does not show: nothing of its curve is drawn inside the plot (x in %s, '
+                            'y in %s); change "domain" or "range" so that it is, then draw it again'
+                            % (number, _range_text(spec["domain"][0], spec["domain"][1]),
+                               _range_text(drawn.window[0], drawn.window[1])))
+        for number, func in enumerate(spec["funcs"], 1):
+            if number not in drawn.unseen and _too_fast(func["fn"], spec["domain"], drawn.window):
+                warnings.append('function %d changes too fast to be drawn on this range, so the picture shows '
+                                'a different, slower curve: narrow "domain" so that only a few of its waves '
+                                "cross the plot, then draw it again" % number)
+    else:
+        for number in drawn.one_point:
+            problems.append('series %d has a single point, and a line chart draws nothing for one point: '
+                            'give it a second point, or use "kind": "scatter"' % number)
+        _bar_name_faults(drawn, problems, warnings)
+        if figure and _table_rows(spec) > FIGURE_ROWS:
+            warnings.append("the table that stands in for the picture lists %d of this chart's %d rows, so a "
+                            "learner who cannot see the picture cannot read the others: use at most %d points"
+                            % (FIGURE_ROWS, _table_rows(spec), FIGURE_ROWS))
+    if drawn.cut:
+        warnings.append('%s too long to fit and cut short (shown as "%s"%s): shorten %s'
+                        % ("a title or label is" if len(drawn.cut) == 1 else "%d titles or labels are"
+                           % len(drawn.cut), _clip(drawn.cut[0], 40),
+                           " and %d more" % (len(drawn.cut) - 1) if len(drawn.cut) > 1 else "",
+                           "it" if len(drawn.cut) == 1 else "them"))
+    if drawn.unlisted:
+        warnings.append("the legend lists the first %d series only, so the other %d cannot be told apart "
+                        "by name: use fewer series" % (LEGEND_MAX_ROWS, drawn.unlisted))
+    return problems, warnings
+
+
+def _bar_name_faults(drawn, problems, warnings):
+    """Add what became of the names under the bars: a problem for names left out because not
+    one character fits, a problem for different names cut to the same text, a warning for
+    names cut but still different."""
+    fits = int(drawn.bar_room / _text_width("x", 11))
+    room = "%s under each of the %d bars" % (
+        "about %d characters fit" % fits if fits > 1 else "there is no room for a name", len(drawn.bar_names))
+    advice = "shorten the names so that they differ early, or use fewer bars"
+    left_out = [name for name, text in drawn.bar_names if name and not text]
+    if left_out:
+        problems.append('%d of the bar names are not drawn ("%s"%s): %s; %s'
+                        % (len(left_out), _clip(left_out[0], 40),
+                           " and %d more" % (len(left_out) - 1) if len(left_out) > 1 else "", room, advice))
+    shown = {}   # the text drawn -> the different names cut to it
+    for name, text in drawn.bar_names:
+        if text and text != name and name not in shown.setdefault(text, []):
+            shown[text].append(name)
+    same = sorted(text for text, names in shown.items() if len(names) > 1)
+    if same:
+        problems.append('%d different bar names are all drawn as "%s"%s: %s; %s'
+                        % (len(shown[same[0]]), same[0],
+                           ", and other names share a text in the same way" if len(same) > 1 else "",
+                           room, advice))
+    cut = sorted(text for text, names in shown.items() if len(names) == 1)
+    if cut:
+        warnings.append('%d of the bar names are cut short to fit (one is shown as "%s"): %s'
+                        % (len(cut), cut[0], room))
 
 
 # =============================================================================
@@ -1405,6 +1589,13 @@ def _function_table(spec, rows, hide_expressions):
     return _markdown_table(header, [list(line) for line in zip(*columns)])
 
 
+def _table_rows(spec):
+    """How many rows the value table of a data chart has when none is left out."""
+    if spec["kind"] == "bar":
+        return _bar_group_count(spec)
+    return len(set(x for series in spec["data"] for x, _ in series["points"]))
+
+
 def _data_table(spec, rows):
     """The value table of a data chart: a row per group of bars, or per distinct x of a line or
     scatter chart; at most `rows` of them, spread evenly from the first to the last."""
@@ -1453,8 +1644,8 @@ def make(home, spec_obj, name=None, store=None):
     """A lesson chart: validate `spec_obj` (a dict or JSON text), write
     charts/<file name>.svg in the learner home and return {"path", "table",
     "dirty"}, plus "warnings" when parts of the spec were dropped, defaulted or
-    simplified, or an axis shows one tick label twice. Whatever can be drawn is drawn;
-    E_BAD_CHART when nothing can.
+    simplified, an axis shows one tick label twice, or the drawing left something out
+    (drawn_faults). Whatever can be drawn is drawn; E_BAD_CHART when nothing can.
 
     The file name comes from `name`, else the title; when neither has a letter
     or digit to make a file name from (a title such as "θ", or none at all) it
@@ -1469,9 +1660,10 @@ def make(home, spec_obj, name=None, store=None):
     relpath = "charts/%s.svg" % _file_stem(spec, name, store)
     written = store.write_text(home, relpath, render_svg(spec))
     result = {"path": written, "table": value_table(spec), "dirty": [written]}
-    warnings = warnings + repeated_tick_labels(spec)
-    if problems or warnings:
-        result["warnings"] = problems + warnings
+    faults, noticed = drawn_faults(spec)
+    warnings = warnings + repeated_tick_labels(spec) + noticed
+    if problems or faults or warnings:
+        result["warnings"] = problems + faults + warnings
     return result
 
 

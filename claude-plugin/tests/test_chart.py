@@ -1218,6 +1218,8 @@ class StrictAndHostileInputTests(unittest.TestCase):
             if spec is not None:
                 ET.fromstring(chart.render_svg(spec))
                 chart.value_table(spec, hide_expressions=True)
+                problems, warnings = chart.drawn_faults(spec, figure=True)
+                self.assertTrue(all(isinstance(text, str) for text in problems + warnings))
             try:
                 chart.parse_spec(value, strict=True)
             except EttaError as error:
@@ -1234,6 +1236,211 @@ class StrictAndHostileInputTests(unittest.TestCase):
         for keyed in ({1: 2, True: None}, {2.5: "a", None: []}):
             self.assertEqual(chart._json_size(keyed), len(json.dumps(keyed, separators=(",", ":"))))
         self.assertLess(chart._json_size({10 ** 5000: 1}), chart.BODY_MAX_BYTES)   # never printed
+
+
+# =============================================================================
+# drawn_faults: what only the drawing shows
+# =============================================================================
+
+def function_plot(expr, domain=None, window=None, **more):
+    raw = dict({"funcs": [{"expr": expr}]}, **more)
+    if domain:
+        raw["domain"] = domain
+    if window:
+        raw["range"] = window
+    return raw
+
+
+def bar_chart(names, **more):
+    return dict({"kind": "bar", "categories": list(names),
+                 "data": [{"points": [[i, i + 1] for i in range(len(names))]}]}, **more)
+
+
+ENERGIES = ["%s energy at %s" % (kind, where) for kind in ("Kinetic", "Potential")
+            for where in ("release", "the top", "the bottom")]
+MONTHS = ("January February March April May June July August September October November December").split()
+PLANETS = "Mercury Venus Earth Mars Jupiter Saturn Uranus Neptune".split()
+
+
+class DrawnFaultTests(unittest.TestCase):
+    """C123, C334: a spec of sound form whose picture does not show what it asks for."""
+
+    def faults(self, raw, figure=False):
+        spec, problems, _ = chart.check(raw)
+        self.assertEqual(problems, [], "the form of the spec is sound")
+        return chart.drawn_faults(spec, figure)
+
+    def test_a_curve_with_nothing_inside_the_plot_is_a_problem(self):
+        for raw, where in ((function_plot("x+100", [0, 1], [0, 1]), "x in [0, 1], y in [0, 1]"),
+                           (function_plot("x^2", None, [-5, -1]), "x in [-10, 10], y in [-5, -1]"),
+                           (function_plot("sqrt(x-20)"), "x in [-10, 10]"),
+                           (function_plot("sqrt(-1-x^2)"), "x in [-10, 10]"),
+                           (function_plot("ln(x)", [-5, -1]), "x in [-5, -1]")):
+            with self.subTest(raw=raw):
+                problems, warnings = self.faults(raw)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("function 1 does not show", problems[0])
+                self.assertIn(where, problems[0])
+                self.assertIn('"domain" or "range"', problems[0])
+                self.assertEqual(warnings, [])
+                # What the message says is so: no stroke of the path is inside the frame.
+                _, root = render(raw)
+                steps = path_steps(curve_paths(root)[0].get("d") or "")
+                for (_, _, y0), (command, _, y1) in zip(steps, steps[1:]):
+                    self.assertFalse(command == "L" and max(y0, y1) >= TOP and min(y0, y1) <= BOTTOM)
+
+    def test_it_names_the_one_curve_of_several_that_does_not_show(self):
+        problems, _ = self.faults({"range": [-10, 10], "funcs": [{"expr": "x"}, {"expr": "x+100"}, {"expr": "-x"}]})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("function 2 does not show", problems[0])
+
+    def test_a_curve_drawn_through_the_plot_is_not_reported(self):
+        # A steep line whose samples all lie outside the window still crosses it with a stroke.
+        raw = function_plot("100*(x-0.04)", None, [-1, 1])
+        _, root = render(raw)
+        ys = [y for _, _, y in path_steps(curve_paths(root)[0].get("d"))]
+        self.assertFalse(any(TOP <= y <= BOTTOM for y in ys), "no sample is inside the frame")
+        self.assertEqual(self.faults(raw), ([], []))
+        for raw in (function_plot("x^2"), function_plot("1/x"), function_plot("sqrt(x)"), function_plot("3"),
+                    function_plot("x", [0, 1], [1, 2]), function_plot("ln(x)", [-5, 5]), ALL_KINDS["function"]):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.faults(raw), ([], []))
+
+    def test_a_line_series_with_one_point_is_a_problem(self):
+        problems, _ = self.faults({"kind": "line", "data": [{"points": [[1, 2]]}]})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("series 1 has a single point", problems[0])
+        self.assertIn('"scatter"', problems[0])
+        problems, _ = self.faults({"kind": "line", "data": [{"points": [[1, 2], [2, 3]]}, {"points": [[1, 2]]}]})
+        self.assertIn("series 2 has a single point", problems[0])
+        # One mark is something to look at, and one bar too.
+        self.assertEqual(self.faults({"kind": "scatter", "data": [{"points": [[1, 2]]}]}), ([], []))
+        self.assertEqual(self.faults({"kind": "bar", "data": [{"points": [[1, 2]]}]}), ([], []))
+
+    def test_bar_names_cut_to_the_same_text_are_a_problem(self):
+        _, root = render(bar_chart(ENERGIES))
+        self.assertEqual(texts(root).count("Kinetic energ…"), 3, "what the picture shows")
+        problems, warnings = self.faults(bar_chart(ENERGIES))
+        self.assertEqual(len(problems), 1)
+        self.assertIn('3 different bar names are all drawn as "Kinetic energ…"', problems[0])
+        self.assertIn("about 14 characters fit under each of the 6 bars", problems[0])
+        self.assertIn("shorten the names", problems[0])
+        self.assertEqual(warnings, [])
+        # Four of these names have room to differ; and the same name twice was never different.
+        problems, warnings = self.faults(bar_chart(ENERGIES[:2] + ENERGIES[3:5]))
+        self.assertEqual(problems, [])
+        self.assertIn("4 of the bar names are cut short", warnings[0])
+        self.assertEqual(self.faults(bar_chart(["a very long name for a bar " * 2] * 6))[0], [])
+
+    def test_bar_names_that_do_not_fit_at_all_are_a_problem(self):
+        raw = {"kind": "bar", "data": [{"points": [[i, i + 1] for i in range(60)]}]}
+        _, root = render(raw)
+        self.assertNotIn("59", texts(root), "what the picture shows: no name under any bar")
+        problems, _ = self.faults(raw)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("60 of the bar names are not drawn", problems[0])
+        self.assertIn("there is no room for a name under each of the 60 bars", problems[0])
+        # A group that was given no name has none to leave out.
+        self.assertEqual(self.faults(bar_chart(["A", ""]))[0], [])
+
+    def test_bar_names_cut_but_still_different_are_a_warning(self):
+        problems, warnings = self.faults(bar_chart(MONTHS))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("6 of the bar names are cut short", warnings[0])
+        self.assertIn('"Decem…"', warnings[0])
+        self.assertEqual(self.faults(bar_chart(PLANETS)), ([], []))
+        self.assertEqual(self.faults(ALL_KINDS["bar"]), ([], []))
+
+    def test_cut_titles_and_a_folded_legend_are_warnings(self):
+        problems, warnings = self.faults(function_plot("x", title="T" * 200))
+        self.assertEqual(problems, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("a title or label is too long to fit and cut short", warnings[0])
+        self.assertLess(len(warnings[0]), 200)
+        _, warnings = self.faults({"title": "T" * 200, "xlabel": "x" * 200, "ylabel": "y" * 100,
+                                   "funcs": [{"expr": "x", "label": "L" * 60}]})
+        self.assertIn("4 titles or labels are too long", warnings[0])
+        problems, warnings = self.faults({"funcs": [{"expr": "x+%d" % i} for i in range(20)]})
+        self.assertEqual(problems, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("the legend lists the first 18 series only, so the other 2", warnings[0])
+        for raw in ALL_KINDS.values():
+            self.assertEqual(self.faults(raw), ([], []))
+
+    def test_a_curve_too_fast_for_its_samples_is_a_warning(self):
+        """C334: these are drawn as clean waves of the wrong frequency or height."""
+        for raw in (function_plot("sin(60*x)"), function_plot("sin(100*x)"), function_plot("sin(20*x)"),
+                    function_plot("sin(2*pi*440*x)", [0, 1]), function_plot("sin(2*pi*1000*x)", [0, 1]),
+                    # A wave with a whole number of cycles between samples is sampled as zero everywhere.
+                    function_plot("sin(2*pi*240*x)", [0, 1]),
+                    function_plot("sin(20*x)+sin(22*x)"), function_plot("sin(x)", [-200, 200]),
+                    function_plot("sin(60*x)", None, [-2, 2])):
+            with self.subTest(raw=raw):
+                problems, warnings = self.faults(raw)
+                self.assertEqual(problems, [])
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("function 1 changes too fast to be drawn on this range", warnings[0])
+                self.assertIn('narrow "domain"', warnings[0])
+        _, warnings = self.faults({"funcs": [{"expr": "cos(x)"}, {"expr": "sin(60*x)"}]})
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("function 2 changes too fast", warnings[0])
+
+    def test_curves_the_samples_can_follow_get_no_such_warning(self):
+        plots = [function_plot(expr) for expr in (
+            "sin(x)", "sin(5*x)", "sin(10*x)", "sin(15*x)", "sin(10*x)+sin(11*x)", "x^3", "x^9", "exp(x)",
+            "abs(x)", "sqrt(x)", "ln(x)", "1/x", "tan(x)", "tan(5*x)", "ln(abs(x))", "sin(x^2)",
+            # Jumps are drawn as breaks, not as lines, so they are no sign of a wave too fast to draw.
+            "floor(x)", "x-floor(x)", "abs(x)/x", "abs(sin(7*x))/sin(7*x)", "round(sin(3*x))",
+            "floor(3*sin(5*x))", "floor(x)+floor(-x)", "tanh(1000*x)", "x^0.05")]
+        plots += [function_plot("sin(2*pi*10*x)", [0, 1]), function_plot("sin(2*pi*50*x)", [0, 1]),
+                  function_plot("sin(x)", [-80, 80]), function_plot("abs(sin(x))", [-60, 60]),
+                  function_plot("sin(1/x)", [-1, 1]), function_plot("x*sin(x)", [-60, 60]),
+                  function_plot("cos(x)*exp(-x/5)", [0, 40]), function_plot("floor(x)", [0, 4.3]),
+                  function_plot("tan(x)", None, [-5, 5]), function_plot("tan(9*x)", None, [-2, 2]),
+                  function_plot("1/sin(4*x)", None, [-5, 5]), function_plot("1/(x^2-1)", [-3, 3], [-5, 5]),
+                  function_plot("1/(x-0.03)^2", None, [0, 100]), function_plot("exp(-1/x)", [-3, 4], [0, 2]),
+                  function_plot("x^3", None, [-1, 1]), function_plot("exp(-10000*(x-0.303)^2)", [0, 1])]
+        for raw in plots:
+            with self.subTest(raw=raw):
+                self.assertEqual(self.faults(raw), ([], []))
+
+    def test_a_quiz_figure_with_more_rows_than_its_table_lists_is_a_warning(self):
+        many = {"kind": "scatter", "data": [{"points": [[i, i % 7] for i in range(chart.FIGURE_ROWS + 5)]}]}
+        _, warnings = self.faults(many, figure=True)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("lists 40 of this chart's 45 rows", warnings[0])
+        self.assertEqual(self.faults(many), ([], []), "a lesson chart's table is a sample by design")
+        just = {"kind": "scatter", "data": [{"points": [[i, i % 7] for i in range(chart.FIGURE_ROWS)]}]}
+        self.assertEqual(self.faults(just, figure=True), ([], []))
+
+    def test_a_lesson_chart_is_drawn_and_told_in_its_warnings(self):
+        store = StubStore()
+        result = chart.make("h", function_plot("x+100", [0, 1], [0, 1]), "empty", store=store)
+        self.assertIn(("h", "charts/empty.svg"), store.written)
+        self.assertEqual(len(result["warnings"]), 1)
+        self.assertIn("function 1 does not show", result["warnings"][0])
+        self.assertIn("changes too fast", chart.make("h", function_plot("sin(60*x)"), "fast", store=store)["warnings"][0])
+        self.assertIn("all drawn as", chart.make("h", bar_chart(ENERGIES), "bars", store=store)["warnings"][0])
+        # The order: what the spec lost, what the drawing lost, then what was drawn differently.
+        result = chart.make("h", {"domian": [0, 1], "title": "$x^2$" + "T" * 200,
+                                  "kind": "line", "data": [{"points": [[1, 2]]}]}, "order", store=store)
+        self.assertEqual([text.split(" ")[0] for text in result["warnings"]], ["the", "series", "labels", "a"])
+
+    def test_a_quiz_figure_is_refused(self):
+        for raw, reason in ((function_plot("x+100", [0, 1], [0, 1]), "function 1 does not show"),
+                            ({"kind": "line", "data": [{"points": [[1, 2]]}]}, "single point"),
+                            (bar_chart(ENERGIES), "all drawn as")):
+            with self.subTest(raw=raw):
+                store = StubStore()
+                with self.assertRaises(EttaError) as caught:
+                    chart.figure("h", raw, "q1", store=store)
+                self.assertEqual(caught.exception.code, "E_BAD_CHART")
+                self.assertIn(reason, caught.exception.message)
+                self.assertEqual(store.written, {})
+        # A warning does not refuse a figure.
+        for raw in (function_plot("sin(60*x)"), bar_chart(MONTHS), function_plot("x", title="T" * 200)):
+            chart.figure("h", raw, "q2", store=StubStore())
 
 
 # =============================================================================

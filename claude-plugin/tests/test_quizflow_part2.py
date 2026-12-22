@@ -293,6 +293,34 @@ class Figures(QuizCase):
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
         self.assertFalse(self.exists("charts"))
 
+    def test_a_figure_with_nothing_on_it_stops_the_quiz(self):
+        """C123: the curve lies outside the window the spec chose, so the frame would be empty."""
+        quiz = self.quiz()
+        quiz[0]["chart"] = {"funcs": [{"expr": "x+100"}], "domain": [0, 1], "range": [0, 1]}
+        error = self.assertRaisesCode("E_BAD_QUIZ", self.new, quiz=quiz)
+        self.assertIn("q1: chart: function 1 does not show", error.message)
+        self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
+        self.assertFalse(self.exists("charts"))
+
+    def test_a_figure_drawn_as_a_different_curve_is_named_in_a_warning(self):
+        """C334: 440 waves in one plot come out as 40 smooth ones; the tutor is told."""
+        quiz = self.quiz()
+        quiz[0]["chart"] = {"funcs": [{"expr": "sin(2*pi*440*x)"}], "domain": [0, 1]}
+        reply = self.new(quiz=quiz)
+        self.assertEqual(len(reply["warnings"]), 1)
+        self.assertIn("q1: chart: function 1 changes too fast to be drawn", reply["warnings"][0])
+        self.assertIn("charts/%s-q1.svg" % reply["quiz_id"], reply["dirty"])
+
+    def test_a_data_figure_lists_every_row(self):
+        """C121: the table is all a learner has where the picture cannot be shown."""
+        quiz = self.quiz()
+        points = [[1, 2], [2, 3], [3, 5], [4, 9.0001], [5, 9.0003], [6, 3], [7, 2], [8, 1]]
+        quiz[0]["chart"] = {"kind": "line", "data": [{"points": points}]}
+        table = self.new(quiz=quiz)["questions"][0]["figure"]["table"]
+        self.assertIn("| 4 | 9.0001 |", table)
+        self.assertIn("| 5 | 9.0003 |", table)
+        self.assertNotIn("rows shown", table)
+
     def test_the_same_prompt_over_a_new_figure_is_not_stale(self):
         quiz = self.quiz()
         self.sit(quiz=quiz)
