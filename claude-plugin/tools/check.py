@@ -10,7 +10,7 @@ state cannot touch another's result. A line is printed as each file finishes, th
 whole output of every file that failed, then one line of totals. The exit status is 0
 when every file passed and 1 when any did not.
 
---fast leaves out the files listed in SLOW below. What is left takes under a minute and
+--fast leaves out the files listed in SLOW below. What is left takes about a minute and
 covers most of the engine's rules; it is a quick check while working, not a replacement
 for the whole run before a change is handed over. The whole run names any file outside
 SLOW that took longer than SLOW_NOTE_SECONDS, so the list is kept up to date.

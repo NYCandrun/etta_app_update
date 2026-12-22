@@ -191,7 +191,7 @@ def published_differences(public, ref, build_dir):
         elif name not in have:
             found.append("%s is in this build but was not published" % name)
         else:
-            code, data = git(public, "show", "%s:%s" % (ref, name))
+            code, data = git(public, "cat-file", "blob", "%s:%s" % (ref, name))
             if code != 0 or data != wanted[name]:
                 found.append("%s differs" % name)
     return found
@@ -201,7 +201,7 @@ def check_version_is_free(public, version, build_dir):
     """Refuse a version number that is already published with other contents. Returns
     True when it is already published with exactly these contents."""
     refs = []
-    code, out = git(public, "show", "HEAD:%s/%s" % (PLUGIN_FOLDER, MANIFEST))
+    code, out = git(public, "cat-file", "blob", "HEAD:%s/%s" % (PLUGIN_FOLDER, MANIFEST))
     if code == 0 and version_of(out) == version:
         refs.append(("HEAD", "the last commit of the public checkout"))
     tag = "v%s" % version

@@ -1,5 +1,9 @@
 # Etta
 
+> This page describes the older desktop app at the top of this repository. The Etta plugin
+> for Claude is developed in `claude-plugin/`; see [claude-plugin/README.md](claude-plugin/README.md)
+> for how to test, build and release it.
+
 An adaptive, gamified, offline-first learning app that takes an adult learner
 from foundational algebra to university-level astrophysics. Native macOS
 desktop app built with **Tauri 2.x**, **React 19 + TypeScript + Tailwind CSS**

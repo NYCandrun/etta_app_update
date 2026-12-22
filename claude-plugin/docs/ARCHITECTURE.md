@@ -254,7 +254,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 9. `partkeys.py`, then `transfer.py`.
 10. The shared record, with `docs/design/SYNC.md` open: `syncids.py`, `syncstate.py`, `syncsteps.py`, `syncpack.py`, `syncsave.py`, `syncload.py`, `sync.py`, `synccmds.py`, `syncjoin.py`, `replayaside.py`, `replay.py`.
 
-The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. From `claude-plugin/`, `python3 -B tools/check.py` runs every file, each in a process of its own and a few at a time, prints a line for each and exits 1 if any failed; it takes a few minutes. `python3 -B tools/check.py --fast` leaves out the slow files (the `SLOW` list in that tool) and takes under a minute. `.github/workflows/plugin.yml` at the top of the repository runs the whole check on every push and pull request, on Python 3.8 and on a current Python. Which files cover which area:
+The tests are in `tests/` and use `unittest`; run one file from that folder with `python3 -B -m unittest test_store`. From `claude-plugin/`, `python3 -B tools/check.py` runs every file, each in a process of its own and a few at a time, prints a line for each and exits 1 if any failed; it takes a few minutes. `python3 -B tools/check.py --fast` leaves out the slow files (the `SLOW` list in that tool) and takes about a minute. `.github/workflows/plugin.yml` at the top of the repository runs the whole check on every push and pull request, on Python 3.8 and on a current Python. Which files cover which area:
 
 | Area | Test files |
 |---|---|
