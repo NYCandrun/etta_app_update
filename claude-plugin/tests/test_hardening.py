@@ -524,10 +524,11 @@ class EngineNotesMatchTheConstants(unittest.TestCase):
     def test_the_teaching_numbers_kept_beside_their_code_are_the_constants(self):
         # C349: a number that decides what is taught or asked is defined once, in constants.py;
         # the module that uses it keeps its old name for the same object.
-        from ettalib import brief, quizflow, session, store
+        from ettalib import brief, mastery, quizflow, session, store
         for module, names in ((brief, ("QUIZ_MIX", "WARM_START_TESTOUT_SHARE", "HARD_EASE",
                                        "RECENT_TRANSFER_QUIZZES")),
                               (quizflow, ("QUIZ_IDS_KEPT", "CAPSTONE_TESTOUT_MODULE_SHARE")),
+                              (mastery, ("REVIEW_TRANSFER", "PRACTICE_TRANSFER")),
                               (session, ("TESTOUT_MINUTES",)),
                               (store, ("QUIZ_LOOKBACK_DAYS",))):
             for name in names:

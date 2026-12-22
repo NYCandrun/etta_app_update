@@ -108,6 +108,8 @@ QUIZ_MIX = {
     # a measurement of a placed concept: nothing above it, at most CHECK_TRANSFER_MAX transfer
     "check": {"at_level": 4, "below": 1, "transfer": CHECK_TRANSFER_MAX},
 }
+REVIEW_TRANSFER = 1         # a review asks one question in a new setting (the brief's plan)
+PRACTICE_TRANSFER = 1       # a retry that cannot complete the concept asks one in a new setting
 QUIZ_IDS_KEPT = 6           # per concept: the newest recorded quizzes on it, for the fresh-questions check
 RECENT_TRANSFER_QUIZZES = 3     # recorded quizzes a brief reads for recent transfer settings, besides the
                                 # last test-out

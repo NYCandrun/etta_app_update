@@ -32,8 +32,8 @@ TRANSFER_BIT = 2
 PERCENT = 100               # a mastery of 1.0 is shown as 100%
 SHOWN_DECIMALS = 2          # mastery shown as a decimal keeps this many places
 PERFECT_QUIZZES_MAX = 5     # outlook counts perfect reviews up to this many, then gives up
-REVIEW_TRANSFER = 1         # a review asks one question in a new setting (the brief's plan)
-PRACTICE_TRANSFER = 1       # a retry that cannot complete the concept asks one in a new setting
+REVIEW_TRANSFER = C.REVIEW_TRANSFER
+PRACTICE_TRANSFER = C.PRACTICE_TRANSFER
 
 
 def entry(correct, transfer):
