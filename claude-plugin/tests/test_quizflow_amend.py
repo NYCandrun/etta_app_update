@@ -11,7 +11,7 @@ import unittest
 
 from test_quizflow_support import (
     CUR, FIRST, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
-    day, free, judgments_for, later, mc, standard_quiz)
+    completed_row, day, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
 
@@ -371,6 +371,33 @@ class AmendAReview(AmendCase):
         self.assertEqual(row["review_xp_date"], day(6))
         self.assertEqual(self.xp(), xp_after_review, "review XP for that day is not given twice")
         self.assertEqual(reply["unlocked"], [], "nothing new opened: it was already complete")
+
+
+    def test_a_lesson_taken_again_after_the_quiz_does_not_bring_the_review_sooner(self):
+        # C081: a review passed 3 days into a 180-day interval keeps its date. The lesson is
+        # finished again the next day, and then the quiz is corrected in the learner's favor:
+        # the lesson came after the quiz, so the date still holds (it used to move to 8 days out).
+        self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
+                                            last_correct=day(-3), lesson_done=day(-40))})
+        review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
+        self.assertEqual(self.row()["due"], day(177))
+        row = self.row()
+        row["lesson_done"] = day(1)
+        store.set_row(self.state, FIRST, row)
+        reply = self.amend(review["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, hours=1))
+        self.assertEqual(reply["score"]["correct"], 5)
+        self.assertEqual((self.row()["due"], self.row()["lesson_done"]), (day(177), day(1)))
+        self.assertEqual(reply["schedule"]["next_review"], day(177))
+
+    def test_a_lesson_taken_again_before_the_quiz_still_brings_the_review_sooner(self):
+        # C081: the deliberate rule is untouched, on first grading and after a correction.
+        self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
+                                            last_correct=day(-3), lesson_done=day(-1))})
+        review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
+        sooner = self.row()["due"]
+        self.assertLess(sooner, day(30))
+        reply = self.amend(review["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, hours=1))
+        self.assertEqual((reply["schedule"]["next_review"], self.row()["due"]), (sooner, sooner))
 
 
 class AmendSpecialKinds(AmendCase):

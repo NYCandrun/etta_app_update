@@ -66,7 +66,7 @@ Each line says what the module owns, checked against the module itself.
 | Module | What it owns |
 |---|---|
 | `mastery.py` | The mastery score of one concept from its window of recent answers (`composite`), the comparison with the gate (`at_gate`), the bands, the fading of mastery once a review is overdue (`decayed`) and how mastery is shown. |
-| `sm2.py` | The review schedule of a row: ease, interval, due date, streak. `apply` is the desktop apps' SM-2 table; `update_etta2` is the one update made for each recorded quiz. Every function is a calculation. |
+| `sm2.py` | The review schedule of a row: ease, interval, due date, streak. `apply` is the desktop apps' SM-2 table; `update_etta2` is the update made for each recorded quiz except a concept's share of a milestone sheet, whose rule is `quizflow._milestone_schedule` (`quizflow._schedule_update` chooses between the two, and applies "under the gate, back tomorrow" to the milestone itself). The first review date of a placed concept is set by `placement.py` and, for a test-out's placements, by the quiz flow. Every function is a calculation. |
 | `placement.py` | Which concepts a placement quiz or a passed test-out on a subject's capstone marks as already known (`apply_result`, `skip`, `credit_subject`), and the one function that writes that mark on a row (`_mark`). It reads `data/placement.json`. |
 | `gamify.py` | XP (`award` is the only way in), levels, badges, the day streak and the weekly rhythm. It never takes XP or a badge back and writes no file. |
 

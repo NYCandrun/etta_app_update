@@ -1835,7 +1835,7 @@ def _milestone_schedule(row, all_right, quiz_day):
     never before tomorrow, since the milestone has just asked about it.
     Attempts and streak are left alone; the dates record the sitting.
 
-    One rule stands above these and is applied by the caller (_update_concept), which knows
+    One rule stands above these and is applied by the caller (_schedule_update), which knows
     the new mastery: when the milestone's answers leave mastery under the gate, the concept
     comes back tomorrow with an interval of INTERVAL_MIN, as after any other quiz.
     """

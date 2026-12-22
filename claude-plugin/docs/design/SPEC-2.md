@@ -185,7 +185,13 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   date never brings the next review sooner than it already was: the interval is at least the days left
   to the old date. Not when the learner said the quiz felt hard or finished the lesson again on a day
   after the last quiz (both say the concept had faded), nor on a placed concept's first quiz (its date
-  is an estimate, not a wait a quiz earned).
+  is an estimate, not a wait a quiz earned). "After the last quiz" means before the quiz being graded:
+  a lesson finished again after the day of that quiz does not count when the quiz is graded again
+  (`quiz amend`). (final, the 1.14 audit) A quiz before the due date that is not a pass never moves
+  the review later: a near miss gives half the days held, or the days left to the old date when that
+  is fewer (20 days before the end of a 180-day interval, half the 160 days held would have been 80).
+  The halving itself stays, the owner's decision: on its due date a near miss on a concept held 180
+  days comes back after 90.
 - (final) Mixed-share pass: a concept's share of a mixed sheet passes with at most `MIXED_SHARE_SLIPS`
   (1) wrong when it has at least `MIXED_SHARE_MIN_QUESTIONS` (3) questions; a shorter share must be all
   right (`sm2.share_passed`). A share that slipped is scheduled "good", never "easy". Its `recent`

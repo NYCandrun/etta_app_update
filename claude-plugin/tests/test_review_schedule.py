@@ -90,6 +90,17 @@ class EarlyPass(unittest.TestCase):
             row = held_row(30, 1, lesson_done=lesson_done)
             self.assertEqual(update(row)["due"], row["due"], lesson_done)
 
+    def test_a_lesson_finished_after_the_day_of_the_quiz_is_not_a_reteach(self):
+        # C081: a quiz graded again later (quiz amend) is worked out for its own day. A lesson
+        # finished again since then came after the quiz, so it says nothing about how the
+        # concept stood when the quiz was taken; it used to bring the review back in 6 days.
+        for lesson_done in (days_from_today(1), days_from_today(30)):
+            row = held_row(30, 1, lesson_done=lesson_done)
+            self.assertEqual(update(row)["due"], row["due"], lesson_done)
+        # finished again on the day of the quiz itself, after an earlier quiz: still a reteach
+        row = held_row(30, 2, lesson_done=days_from_today(0))
+        self.assertEqual(update(row)["due"], days_from_today(5))
+
     def test_a_date_out_of_range_is_held_to_the_longest_interval(self):
         row = held_row(30, 1, due=days_from_today(400))
         self.assertEqual(update(row)["interval"], C.INTERVAL_MAX)
@@ -114,6 +125,28 @@ class EarlyPass(unittest.TestCase):
     def test_a_miss_comes_back_sooner(self):
         self.assertEqual(update(held_row(30, 10), n_correct=1)["interval"], C.INTERVAL_MIN)   # failed
         self.assertEqual(update(held_row(30, 10), n_correct=3)["interval"], 5)                # a near miss: half
+
+    def test_a_near_miss_before_the_due_date_never_moves_the_review_later(self):
+        # C080: 3 of 5 with 20 days left of a 180-day interval used to give 80 days (half of
+        # the 160 held), 60 days later than the date already set.
+        row = held_row(180, 160)
+        fields = update(row, n_correct=3)
+        self.assertEqual((fields["interval"], fields["due"]), (20, row["due"]))
+        self.assertEqual((fields["streak"], fields["ease"]), (0, 2.3))
+        for interval in (2, 6, 15, 30, 84, 180):
+            for days_held in range(1, interval):
+                for n_correct in (0, 1, 2, 3):
+                    row = held_row(interval, days_held)
+                    due = update(row, n_correct=n_correct)["due"]
+                    self.assertLessEqual(due, row["due"], (interval, days_held, n_correct))
+
+    def test_a_near_miss_is_still_half_the_days_held_when_that_is_sooner(self):
+        # C080: the halving stays. 90 days into 180 it is 45 days, sooner than the 90 left; on
+        # the due date itself it is half the interval.
+        self.assertEqual(update(held_row(180, 90), n_correct=3)["interval"], 45)
+        self.assertEqual(update(held_row(180, 120), n_correct=3)["interval"], 60)
+        self.assertEqual(update(held_row(180, 180), n_correct=3)["interval"], 90)
+        self.assertEqual(update(held_row(180, 200), n_correct=3)["interval"], 90)
 
     def test_a_pass_that_leaves_mastery_under_the_gate_comes_back_tomorrow(self):
         fields = update(held_row(30, 1), mastery_after=0.7)
