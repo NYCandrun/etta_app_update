@@ -9,7 +9,8 @@ commands again. What is checked here:
 The promises of the design note
 - a record an earlier engine wrote (stored in fixtures/quiz_before_log.json, made by the engine
   as it stood before the log) is never given a log, and a correction, a relabel, an interrupted
-  correction and the replay of its sitting leave every file as that engine left it;
+  correction and the replay of its sitting leave every file as that engine left it (but for one
+  paragraph of the report, which no longer explains a key that was wrong: AStoredRecord);
 - a record written now is the earlier record with "log" added, and its two change events are
   the earlier events with "log_n" and "changes" added: an engine that does not know those
   fields reads everything it read before;
@@ -317,7 +318,16 @@ class AStoredRecord(OneDevice):
     """fixtures/quiz_before_log.json holds a folder as the earlier engine wrote it: before a
     quiz on alg_008, after quiz record (q3, q7 and q10 wrong), after a correction of q10, after
     a relabel of q7, and the correction's sitting replayed onto the record it started from. The
-    same commands run here with the engine as it is now."""
+    same commands run here with the engine as it is now. One paragraph of the report is
+    written differently now (see STALE_EXPLANATION)."""
+
+    # C036: q10 was credited because its key was wrong. The earlier engine's report still
+    # printed the explanation written with that key; the report now says the key was wrong
+    # instead. That one paragraph is the only place where a file written now differs from the
+    # stored one, so the stored reports are compared with it exchanged, and with nothing else
+    # changed.
+    STALE_EXPLANATION = "**Explanation:** KEY-EXPLANATION for OLD apply 10\n\n**Feedback:** The key was wrong."
+    KEY_WAS_WRONG = quizflow.KEY_WAS_WRONG_LINE + "\n\n**Feedback:** The key was wrong."
 
     def setUp(self):
         OneDevice.setUp(self)
@@ -326,6 +336,13 @@ class AStoredRecord(OneDevice):
         self.quiz_id = self.stored["quiz_id"]
         self.record_path = store.quiz_record_path(self.quiz_id)
         self.history_path = "history/2026-12/2026-12-21.jsonl"
+        report_path = self.record_path[:-len(".json")] + ".md"
+        self.assertNotIn(self.STALE_EXPLANATION, self.stages["recorded"][report_path],
+                         "before the correction q10 was wrong, and its explanation stands")
+        for stage in ("amended", "relabeled", "replayed"):
+            report = self.stages[stage][report_path]
+            self.assertEqual(report.count(self.STALE_EXPLANATION), 1, stage)
+            self.stages[stage][report_path] = report.replace(self.STALE_EXPLANATION, self.KEY_WAS_WRONG)
 
     def at_stage(self, name, stage):
         """A device whose folder is the stored one at `stage`."""
@@ -950,6 +967,31 @@ class AnInterruptedChange(OneDevice):
         self.assertEqual(record_of(self.device, quiz_id)["results"][7]["score"], 0.75)
         self.assertEqual(len(self.amendments()), 1)
         self.assertHealthy()
+
+    def test_the_refusal_names_the_saved_score_in_full_so_that_it_can_be_sent_again(self):
+        # C048: the refusal rounded the saved score to two decimals (0.875 read "0.88"), and
+        # the number it named was then refused as another correction.
+        judgments = {"judgments": {"q8": {"score": 0.2}}}
+        quiz_id = self.sat(judgments=judgments, wrong=("q8",))
+        self.interrupted(at(50), quiz_id, {"q8": {"basis": "regrade", "score": 0.875}})
+        error = self.refused("E_BAD_AMEND", at(60), quiz_id, {"q8": {"basis": "regrade", "score": 0.88}})
+        self.assertIn("(q8, basis regrade, score 0.875; the result became 10 of 10, 100%)", error.message)
+        self.assertEqual(len(self.amendments()), 1)
+        reply = self.device.amend(at(70), quiz_id, {"q8": {"basis": "regrade", "score": 0.875}})
+        self.assertEqual(reply["saved_earlier"], iso(at(50)))
+        self.assertEqual(record_of(self.device, quiz_id)["results"][7]["score"], 0.875)
+        self.assertEqual(len(self.amendments()), 1)
+        self.assertHealthy()
+
+    def test_every_saved_score_is_named_as_a_number_that_reads_back_the_same(self):
+        # C048: whatever the score, the text of the refusal gives that very number again.
+        for score in (0.875, 0.625, 0.125, 0.333, 2 / 3, 0.7, 0.75, 0.8, 1, 1.0, 0.70001):
+            named = quizflow._score_sent({"basis": "regrade", "score": score})
+            self.assertTrue(named.startswith(", score "), named)
+            self.assertEqual(float(named[len(", score "):]), float(score), named)
+        self.assertEqual(quizflow._score_sent({"basis": "regrade", "score": 0.75}), ", score 0.75")
+        self.assertEqual(quizflow._score_sent({"basis": "regrade", "score": 1}), ", score 1")
+        self.assertEqual(quizflow._score_sent({"basis": "key_error", "verdict": "correct"}), "")
 
     def test_sent_again_in_other_words_the_files_get_the_words_that_were_saved(self):
         quiz_id = self.sat()

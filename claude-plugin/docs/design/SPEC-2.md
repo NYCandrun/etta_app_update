@@ -558,6 +558,9 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   and its log entry says so (`"in_record": true`). The engine before that moved the row only: a relabel
   logged without the mark is moved in the copy just before the quiz's next correction
   (`_catch_up_relabels`), unless a correction saved since the relabel already wrote the copy again.
+  When the relabeled question was the example kept for its old label and that label was seen more
+  than once, the label takes another of the quiz's mistakes on the concept that still carry it as its
+  example, or keeps its pattern, date and count with no example (`_move_mistake`).
 - The files of a recorded quiz: the report (`.md`) is written first and the record (`.json`) last
   (`_save_files`). The record is what says a question was amended or relabeled, so whichever write
   fails, the record on file is still the earlier one and the repeated command writes both again.

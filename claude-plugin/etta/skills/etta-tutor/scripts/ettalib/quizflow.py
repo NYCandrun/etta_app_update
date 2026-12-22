@@ -212,6 +212,7 @@ _amend_results, _restore, _take_back_placements and _relabel.
 """
 
 import copy
+import json
 import math
 import re
 
@@ -232,6 +233,9 @@ AMEND_BASES = {"key_error": "the answer key was wrong",
 # apply to them), and the basis that changes a mistake's label and nothing else.
 LOWERING_BASES = ("repeat", "not_transfer")
 RELABEL = "relabel"
+# The report's line in place of the explanation of a question credited for a wrong key.
+KEY_WAS_WRONG_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation "
+                      "is left out; your answer was counted as right.")
 SEE_RUBRIC = "(see rubric)"
 ELLIPSIS = "\u2026"
 QUIZ_IDS_KEPT = 6            # per concept: the newest recorded quizzes on it, for the fresh-questions check
@@ -1529,8 +1533,9 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     quiz["badges"] = quiz.get("badges", []) + [badge["id"] for badge in badges]
     quiz["review"] = _review(quiz)
 
-    # For a record the files go first: if the commit below fails, a stray quiz
-    # record is harmless and the pending quiz is still there to be recorded again.
+    # For a record the files go first: if the commit below fails, the pending quiz is
+    # still there to be recorded again, and until it is, `amend` leaves the stray quiz
+    # record alone (_refuse_unrecorded).
     # An amend is the other way round: the record file is what says a question was
     # amended, so it is written only once the commit has succeeded. When that write
     # fails, the repeated amend finds its event in the history and only writes the
@@ -2558,7 +2563,8 @@ def _report_question(quiz, number, q, result, to_home):
     """The report's paragraphs for one question, in order: heading with the verdict, prompt,
     figure, options, the learner's answer, then whatever applies of the right answer, the
     explanation, the tutor's feedback, the pattern to watch, and how the result was counted,
-    amended or relabeled."""
+    amended or relabeled. The explanation was written with the answer key, so for an answer
+    credited because that key was wrong (_key_was_wrong) a line saying so stands in its place."""
     parts = []
     correct = result["verdict"] == "correct"
     heading = "## Question %d - %s" % (number, "Correct" if correct else "Incorrect")
@@ -2576,7 +2582,9 @@ def _report_question(quiz, number, q, result, to_home):
     parts.append("**Your answer:** " + result["learner_answer"])
     if not correct and result["correct_answer"]:
         parts.append("**Correct answer:** " + result["correct_answer"])
-    if q["explanation"]:
+    if correct and _key_was_wrong(quiz, q["id"]):
+        parts.append(KEY_WAS_WRONG_LINE)
+    elif q["explanation"]:
         parts.append("**Explanation:** " + q["explanation"])
     if result["feedback"]:
         parts.append("**Feedback:** " + result["feedback"])
@@ -2597,6 +2605,18 @@ def _report_question(quiz, number, q, result, to_home):
         parts.append("**Relabeled:** the mistake was first labeled %s; %s." % (
             (relabel["was"].get("pattern") or "without a pattern").replace("_", " "), relabel["reason"]))
     return parts
+
+
+def _key_was_wrong(quiz, qid):
+    """Whether the tutor credited this question's answer with the basis "key_error": by a
+    correction ("amended"), or by an override at first grading, whose basis only the
+    record's log keeps (quizlog.override_basis). The tutor gives that basis for a wrong key
+    and for an ambiguous question alike. An override in a record without a log does not
+    count: its basis was never stored."""
+    change = (quiz.get("amended") or {}).get(qid)
+    if change and change["basis"] == "key_error":
+        return True
+    return quizlog.override_basis(quiz, qid) == "key_error"
 
 
 def _counted_note(result):
@@ -2640,15 +2660,22 @@ def amend(home, state, cur, quiz_id, changes, now):
     A relabel (basis "relabel") changes only the error pattern of a wrong
     answer, on any recorded quiz still on file, once per question: see _relabel.
 
+    A placement check takes neither: its credit is provisional, and what it got
+    wrong is put right by a test-out, or by teaching and quizzing the concept.
+
     Either way the change is kept as it was sent, in the record's log, and its
     event says which log entry it committed (quizlog.add, quizlog.event_fields).
     """
     quiz = store.load_quiz_record(home, quiz_id)
+    _refuse_unrecorded(home, state, quiz_id)
     if quiz.get("kind") == "placement" or not _touched(quiz):
-        raise EttaError("E_AMEND_TOO_LATE", "A placement check cannot be amended.",
+        raise EttaError("E_AMEND_TOO_LATE", "A placement check cannot be corrected or relabeled.",
                         "If the learner knows a concept placement did not credit, offer a test-out: "
-                        "quiz new CONCEPT --kind testout.")
+                        "quiz new CONCEPT --kind testout. If placement credited a concept they do not "
+                        "know, teach that concept and quiz it (lesson start CONCEPT, then quiz new CONCEPT "
+                        "--kind standard): that quiz's result replaces the placement. Nothing was changed.")
     named = _by_question(changes, quiz["questions"], "changes")
+    _refuse_unsaveable(named)
     relabels = [qid for qid, change in named.items()
                 if isinstance(change, dict) and change.get("basis") == RELABEL]
     if relabels and len(relabels) != len(named):
@@ -2699,6 +2726,40 @@ def amend(home, state, cur, quiz_id, changes, now):
     out = _grade_and_save(home, state, cur, quiz, was, "quiz_amend", now, cids, owed)
     out["amended"] = amended
     return out
+
+
+def _refuse_unrecorded(home, state, quiz_id):
+    """E_BAD_AMEND when this quiz is still the quiz in progress and is not in the learner's
+    record: `quiz record` wrote its record file and then could not save (_grade_and_save
+    writes a recording's files first). That file is a grading the history never took, so it
+    is not corrected or relabeled; `quiz record`, sent again, writes it anew. A copy in
+    progress left over from a quiz that did reach the record (_in_record) is no obstacle."""
+    pending = _pending(home)
+    if pending is not None and pending.get("quiz_id") == quiz_id and not _in_record(home, state, pending):
+        raise EttaError("E_BAD_AMEND",
+                        "The first grading of %s was not saved: the quiz is still waiting to be recorded, "
+                        "so there is nothing to correct yet." % quiz_id,
+                        "Run quiz record again first (quiz submit with no file shows the judging lists "
+                        "again). Then send this change. Nothing was changed.")
+
+
+def _refuse_unsaveable(changes):
+    """E_BAD_AMEND when the changes hold a value that cannot be written as JSON: in a file,
+    a number that is not finite (1e999, NaN), in any field, used or not.
+
+    The changes are kept as they were sent, in the event and in the quiz's record. The
+    record file is written after the save and takes no such number, so the change would be
+    saved and its file never written: every later change to the quiz would then be refused
+    for good. Checked before anything is worked out."""
+    for qid, change in changes.items():
+        try:
+            json.dumps(change, allow_nan=False)
+        except (TypeError, ValueError):
+            raise EttaError("E_BAD_AMEND",
+                            "The change to %s holds a number that cannot be saved: NaN, or one too large "
+                            "to be a number (such as 1e999)." % qid,
+                            "Write every number in the changes file as an ordinary number and send it "
+                            "again. Nothing was changed.")
 
 
 def _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=False):
@@ -2820,9 +2881,13 @@ def _owed_first(quiz, owed):
 
 def _score_sent(change):
     """", score 0.75" for a saved correction that gave a written answer a score, so the
-    refusal says what to send again; nothing for any other change."""
+    refusal says what to send again; nothing for any other change. The score is named in
+    full (0.875, not 0.88): only that very number is taken for the saved correction."""
     score = change.get("score") if isinstance(change, dict) else None
-    return ", score %s" % _decimal(score) if grading.usable_score(score) else ""
+    if not grading.usable_score(score):
+        return ""
+    short = _decimal(score)
+    return ", score %s" % (short if float(short) == float(score) else repr(float(score)))
 
 
 def _take_back_placements(state, quiz, cids):
@@ -2899,9 +2964,11 @@ def _unplace(row):
 
 
 def _amend_results(quiz, changes, now):
-    """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional}} to the
-    stored results. Returns the ids changed. A result only ever moves up, except under
-    the bases that lower what a right answer counts for (LOWERING_BASES)."""
+    """Apply {question id: {"verdict": "correct", "basis": ..., "score": optional,
+    "feedback": optional}} to the stored results. Returns the ids changed. A result only
+    ever moves up, except under the bases that lower what a right answer counts for
+    (LOWERING_BASES). A change that turns a wrong answer into a right one replaces the
+    feedback of the first grading with its own, or with none when it carries none."""
     changes = _by_question(changes, quiz["questions"], "changes")
     if not changes:
         raise _bad_amend("There is nothing to amend: the changes file names no question.")
@@ -2941,6 +3008,10 @@ def _amend_results(quiz, changes, now):
                              % (qid, result["verdict"], result["score"]))
         log[qid] = {"basis": change["basis"], "at": clock.iso(now),
                     "was": {"verdict": result["verdict"], "score": result["score"]}}
+        if verdict != result["verdict"]:
+            # The feedback of the first grading explained a wrong answer. It is not left
+            # beside "Correct"; the record's log keeps it (entry 1).
+            result["feedback"] = None
         result.update({"verdict": verdict, "score": new_score, "overridden": True})
         if verdict == "correct":
             result["pattern"] = result["note"] = None
@@ -2972,10 +3043,11 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
 
     `changes` is {question id: {"basis": "relabel", "error_pattern", "note" (optional),
     "reason"}}. No verdict, score, mastery or schedule changes. Allowed on any recorded
-    quiz still on file, once per question, and only for an answer that was wrong (not
-    blank). The record and report are rewritten; on the concept's kept mistakes one count
-    moves from the old pattern to the new (the old entry goes at zero; nothing moves when
-    the old one is no longer kept); the history keeps the old label, the new and the reason.
+    quiz still on file (`amend` has already refused a placement check), once per question,
+    and only for an answer that was wrong (not blank). The record and report are rewritten;
+    on the concept's kept mistakes one count moves from the old pattern to the new (the old
+    entry goes at zero; nothing moves when the old one is no longer kept); the history keeps
+    the old label, the new and the reason.
 
     `owed`: this relabel is already in the history and on the concept's row, and only the
     quiz's files were never written (quizlog.owed): they are written, and nothing is saved.
@@ -3036,15 +3108,23 @@ def _move_relabeled(state, cur, quiz, moves, owed):
     record's own copy of them (_move_in_record). `moves` holds (concept id, question, the
     result as it was, the result as relabeled). A question whose concept the curriculum no
     longer has moves nothing. With `owed` the row is left alone: it was moved, and saved,
-    the first time."""
+    the first time.
+
+    The old label may have kept the relabeled question as its example. It then takes
+    another of this quiz's mistakes on the concept that still carry the label (`others`),
+    or gives no example (_move_mistake)."""
     for cid, q, old, new in moves:
         if cid and cur.has(cid):
             was, now_labeled = _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, new)])[0]
+            others = [mistake for mistake in _mistakes(quiz, [
+                pair for pair in _pairs(quiz)
+                if pair[0]["id"] != q["id"] and (pair[0].get("concept_id") or quiz.get("concept")) == cid])
+                if _mistake_key(mistake) == _mistake_key(was)]
             if owed is None:
                 row = store.row(state, cid)
-                row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled)
+                row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled, others)
                 store.set_row(state, cid, row)
-            _move_in_record(quiz, cid, was, now_labeled)
+            _move_in_record(quiz, cid, was, now_labeled, others)
 
 
 def _same_relabel(payload, owed):
@@ -3089,34 +3169,57 @@ def _catch_up_relabels(quiz):
         _move_in_record(quiz, cid, _mistakes(quiz, [(q, old)])[0], _mistakes(quiz, [(q, result)])[0])
 
 
-def _move_in_record(quiz, cid, old, new):
+def _move_in_record(quiz, cid, old, new, others=None):
     """A relabel moves the mistake in the quiz record's own copy of the concept's mistakes as
     the quiz left them, as it does on the row: a later amendment takes the quiz's mistakes
     off the row by that copy (_without_the_quiz), so the copy has to name them as the row does."""
     if quiz["kind"] in SHEET_KINDS or cid == quiz.get("concept"):
         after = _part(quiz, cid).get("after")
         if isinstance(after, dict) and isinstance(after.get("mistakes"), list):
-            after["mistakes"] = _move_mistake(after["mistakes"], old, new)
+            after["mistakes"] = _move_mistake(after["mistakes"], old, new, others)
         return
     # A question of a capstone's test-out that names another concept.
     tagged = (quiz.get("tagged") or {}).get(cid)
     if isinstance(tagged, dict) and isinstance(tagged.get("after"), list):
-        tagged["after"] = _move_mistake(tagged["after"], old, new)
+        tagged["after"] = _move_mistake(tagged["after"], old, new, others)
 
 
-def _move_mistake(kept, old, new):
+def _move_mistake(kept, old, new, others=None):
     """A row's kept mistakes with one sighting moved from `old`'s pattern to `new`'s: the old
     entry loses one count (and goes at zero), and `new` is merged in. Unchanged when the
-    old one is no longer kept."""
+    old one is no longer kept.
+
+    `others`: the mistakes that may stand as the old entry's example when its example is
+    `old` itself, the question that no longer has the label. The first of them is shown;
+    with none, the entry keeps its pattern, date and count and shows no example. None (a
+    relabel an earlier engine made: _catch_up_relabels) leaves the example as it is."""
     kept = [dict(mistake) for mistake in kept]
     for index, mistake in enumerate(kept):
         if _mistake_key(mistake) == _mistake_key(old):
-            if _times_seen(mistake) > 1:
-                kept[index] = _seen_times(mistake, _times_seen(mistake) - 1)
-            else:
+            left = _times_seen(mistake) - 1
+            if left < 1:
                 del kept[index]
+            else:
+                if others is not None and _same_example(mistake, old):
+                    mistake = others[0] if others else _without_example(mistake)
+                kept[index] = _seen_times(mistake, left)
             return store.merge_mistakes([new], kept)
     return kept
+
+
+# What a kept mistake says of the one answer shown as its example.
+_EXAMPLE_FIELDS = ("q", "a", "correct", "note", "transfer")
+
+
+def _same_example(mistake, other):
+    """Whether two kept mistakes show the same answer: the same question, answer and day."""
+    return all(mistake.get(field) == other.get(field) for field in ("q", "a", "date"))
+
+
+def _without_example(mistake):
+    """A copy of a kept mistake that shows no example (every reader takes those fields
+    with .get)."""
+    return {key: value for key, value in mistake.items() if key not in _EXAMPLE_FIELDS}
 
 
 def _times_seen(mistake):
@@ -3195,8 +3298,8 @@ def _unit_score(qid, value):
 def _bad_amend(message):
     """An E_BAD_AMEND error with the usual advice (returned, for the caller to raise)."""
     return EttaError("E_BAD_AMEND", message,
-                     'Send {"q4": {"verdict": "correct", "basis": "key_error"}}; for a free response '
-                     'add "score". Nothing was changed.')
+                     'Send {"q4": {"verdict": "correct", "basis": "key_error", "feedback": "..."}}; for a '
+                     'free response add "score". Nothing was changed.')
 
 
 def _restore_mistakes(state, quiz, cid):

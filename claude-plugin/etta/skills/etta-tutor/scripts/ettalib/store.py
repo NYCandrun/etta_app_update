@@ -1442,13 +1442,13 @@ def _refuse_if_logged(home, seq):
 def _save_held(home, state, event_type, payload, now):
     """_save, for a caller that holds the save lock.
 
-    Everything that can refuse the save comes before the first write: a state that cannot be
-    written as JSON (E_WRITE_FAILED), a load of the shared record that is half moved into the
-    folder (E_SYNC_LOAD_UNFINISHED), and another command having saved first (E_BUSY). Then the
-    writes, in this order: the event's line is appended to the history; the safety copies are
-    kept (best effort); state.json is replaced, and read back. The appended line is the point
-    of no return: from then on the change is saved, and if a later write fails the next load
-    replays the line onto the older snapshot."""
+    Everything that can refuse the save comes before the first write: a state or an event
+    that cannot be written as JSON (E_WRITE_FAILED), a load of the shared record that is half
+    moved into the folder (E_SYNC_LOAD_UNFINISHED), and another command having saved first
+    (E_BUSY). Then the writes, in this order: the event's line is appended to the history;
+    the safety copies are kept (best effort); state.json is replaced, and read back. The
+    appended line is the point of no return: from then on the change is saved, and if a
+    later write fails the next load replays the line onto the older snapshot."""
     snapshot = copy.deepcopy(_without_transient(state))
     try:
         snapshot["checksum"] = checksum(snapshot)
@@ -1473,7 +1473,12 @@ def _save_held(home, state, event_type, payload, now):
     if full:
         event["full"] = True
 
-    line = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+    try:
+        line = json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except ValueError as exc:
+        # A number that is not finite in the event's own fields: not JSON, so not history.
+        raise EttaError("E_WRITE_FAILED", "The event holds a value that cannot be saved: %s" % exc,
+                        "This is a bug in the skill's scripts. Nothing was written.")
     data = _pretty_json(snapshot)
 
     history_rel = _day_file(home, local_date)

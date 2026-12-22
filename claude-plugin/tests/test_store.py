@@ -265,6 +265,22 @@ class Commit(StoreCase):
         self.assertEqual(len(read_events(self.home)), 1)
         self.assertEqual(store.load(self.home)["seq"], 0)
 
+    def test_unsaveable_value_in_the_event_stops_before_anything_is_written(self):
+        # C040: a number that is not finite never reaches the history through an event's
+        # own fields either (Infinity and NaN are not JSON).
+        self.init()
+        for value in (float("inf"), float("-inf"), float("nan")):
+            state = store.load(self.home)
+            state["xp"]["total"] = 5
+            with self.assertRaises(EttaError) as caught:
+                store.commit(self.home, state, "test", {"changes": {"q1": {"score": value}}})
+            self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
+            self.assertEqual(len(read_events(self.home)), 1)
+            self.assertEqual(store.load(self.home)["seq"], 0)
+        state = store.load(self.home)
+        state["xp"]["total"] = 5
+        self.assertEqual(store.commit(self.home, state, "test", {"changes": {"q1": {"score": 0.5}}})["seq"], 1)
+
     def test_several_commits_on_one_loaded_state(self):
         self.init()
         state = store.load(self.home)

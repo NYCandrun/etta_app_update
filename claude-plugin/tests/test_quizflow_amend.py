@@ -10,7 +10,7 @@ options and answer, so without it the fresh-questions check would see a reworded
 import unittest
 
 from test_quizflow_support import (
-    CUR, FIRST, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
+    CUR, FIRST, KEY_EXPLANATION, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
     day, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
 from ettalib import placement, quizflow, sm2, store
@@ -183,6 +183,26 @@ class AmendRules(AmendCase):
         self.assertUnchangedAfter("E_BAD_AMEND", {})
         self.assertRaisesCode("E_UNKNOWN_QUIZ", self.amend, "q-20200101-000000-alg_001", {"q1": KEY_ERROR})
 
+    def test_a_number_that_is_not_finite_anywhere_in_the_changes_is_refused(self):
+        # C040: such a number (1e999 or NaN in the file) was saved to the history, could
+        # not be written to the quiz's record, and blocked every later change to the quiz.
+        relabel = {"basis": "relabel", "error_pattern": "misreads_the_question", "reason": "the work shows it"}
+        for value in (float("inf"), float("-inf"), float("nan")):
+            for changes in ({"q1": dict(KEY_ERROR, score=value)},
+                            {"q1": dict(KEY_ERROR, extra={"deep": [1, value]})},
+                            {"q1": KEY_ERROR, "q2": dict(KEY_ERROR, weight=value)},
+                            {"q1": dict(relabel, weight=value)}):
+                error = self.assertUnchangedAfter("E_BAD_AMEND", changes)
+                self.assertIn("cannot be saved", error.message)
+                self.assertIn("Nothing was changed", error.fix)
+        self.assertEqual(self.events("quiz_relabel"), [])
+        self.assertNotIn("Infinity", self.history_text())
+        self.assertNotIn("NaN", self.history_text())
+        self.assertNotIn("amended", store.load_quiz_record(self.home, self.quiz_id))
+        self.assertEqual(self.amend(self.quiz_id, {"q1": KEY_ERROR})["score"]["correct"], 7)
+        self.assertEqual(self.amend(self.quiz_id, {"q2": relabel})["relabeled"], ["q2"])
+        self.assertEqual(quizflow.records_behind(self.home), [])
+
     def test_one_bad_change_stops_them_all(self):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": KEY_ERROR, "q4": KEY_ERROR})
         self.assertNotIn("amended", store.load_quiz_record(self.home, self.quiz_id))
@@ -235,6 +255,156 @@ class AmendRules(AmendCase):
         self.assertEqual(reply["xp"], [])
         self.assertEqual(self.xp(), xp_before)
         self.assertNotIn("level", reply)
+
+
+class AmendFeedback(AmendCase):
+    """C172, C043: the feedback written at first grading explains a wrong verdict. A
+    correction that makes the answer right does not leave it beside the word "Correct"."""
+
+    FIRST_WORDS = {"q1": "Not quite: (b) is right because of the sign.",
+                   "q8": "Incorrect: you did not say it is a ratio of integers."}
+
+    def setUp(self):
+        super().setUp()
+        self.quiz = standard_quiz()
+        self.new(quiz=self.quiz)
+        self.submit(answers_for(self.quiz, wrong=("q1", "q2")))
+        self.first = self.record({"q1": {"feedback": self.FIRST_WORDS["q1"]},
+                                  "q8": {"score": 0.4, "error_pattern": "no_reasoning",
+                                         "feedback": self.FIRST_WORDS["q8"]}})
+        self.quiz_id = self.first["quiz_id"]
+
+    def views(self, reply, number):
+        """What the correction's reply, `quiz review`, the record and the report hold for
+        one question: (the two review entries, the stored result, the report's section)."""
+        report = self.read("quizzes/2026-12/%s.md" % self.quiz_id)
+        section = report.split("## Question %d - " % number)[1].split("## Question")[0]
+        return ([reply["review"][number - 1], quizflow.review(self.home, self.quiz_id)["review"][number - 1]],
+                store.load_quiz_record(self.home, self.quiz_id)["results"][number - 1], section)
+
+    def test_the_first_grading_shows_its_feedback(self):
+        self.assertEqual(self.first["review"][0]["feedback"], self.FIRST_WORDS["q1"])
+        self.assertEqual(self.first["review"][7]["feedback"], self.FIRST_WORDS["q8"])
+
+    def test_a_score_only_regrade_over_the_bar_drops_the_words_for_the_wrong_verdict(self):
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.8}})
+        entries, result, section = self.views(reply, 8)
+        for entry in entries:
+            self.assertEqual(entry["verdict"], "correct")
+            self.assertNotIn("feedback", entry)
+        self.assertIsNone(result["feedback"])
+        self.assertTrue(section.startswith("Correct"), section)
+        self.assertNotIn("Incorrect", section)
+        self.assertNotIn("**Feedback:**", section)
+        self.assertIn("**Amended:** result raised after a second look (regraded).", section)
+        first = store.load_quiz_record(self.home, self.quiz_id)["log"][0]["results"]["q8"]
+        self.assertEqual(first["feedback"], self.FIRST_WORDS["q8"], "the first wording stays in the log")
+
+    def test_a_verdict_only_key_error_drops_them_too(self):
+        reply = self.amend(self.quiz_id, {"q1": KEY_ERROR})
+        entries, result, section = self.views(reply, 1)
+        for entry in entries:
+            self.assertEqual(entry["verdict"], "correct")
+            self.assertNotIn("feedback", entry)
+        self.assertIsNone(result["feedback"])
+        self.assertNotIn("Not quite", section)
+
+    def test_feedback_sent_with_the_correction_replaces_the_first(self):
+        words = "You were right: a ratio of integers is what you described."
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.8, "feedback": words}})
+        entries, result, section = self.views(reply, 8)
+        self.assertEqual([entry["feedback"] for entry in entries], [words, words])
+        self.assertEqual(result["feedback"], words)
+        self.assertIn("**Feedback:** " + words, section)
+        self.assertNotIn(self.FIRST_WORDS["q8"], section)
+
+    def test_a_regrade_that_leaves_the_answer_wrong_keeps_its_feedback(self):
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.6}})
+        entries, result, section = self.views(reply, 8)
+        self.assertEqual([entry["verdict"] for entry in entries], ["incorrect", "incorrect"])
+        self.assertEqual([entry["feedback"] for entry in entries], [self.FIRST_WORDS["q8"]] * 2)
+        self.assertEqual(result["feedback"], self.FIRST_WORDS["q8"])
+        self.assertIn("**Feedback:** " + self.FIRST_WORDS["q8"], section)
+
+    def test_the_advice_of_a_refused_correction_names_feedback(self):
+        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, self.quiz_id, {"q1": {"verdict": "correct"}})
+        self.assertIn('"feedback"', error.fix)
+
+
+class ReportOfAWrongKey(AmendCase):
+    """C036: a question's explanation was written with its key. When the answer is credited
+    because that key was wrong, at first grading or by a correction, the report does not
+    print the explanation beside "Correct"; a line says the key was wrong or unclear."""
+
+    KEY_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation is left "
+                "out; your answer was counted as right.")
+
+    def sat(self, judgments):
+        """A quiz with q6 and q7 (fill-ins) answered against the key. Returns its id."""
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q6", "q7")))
+        return self.record(dict({"q8": {"score": 1.0}}, **judgments))["quiz_id"]
+
+    def section(self, quiz_id, number):
+        report = self.read("quizzes/2026-12/%s.md" % quiz_id)
+        return report.split("## Question %d - " % number)[1].split("## Question")[0]
+
+    def test_an_override_at_first_grading_for_a_wrong_key_leaves_the_explanation_out(self):
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"},
+                            "q7": {"override": "correct", "basis": "key_error",
+                                   "feedback": "The answer is 5; my key was wrong."}})
+        for number in (6, 7):
+            section = self.section(quiz_id, number)
+            self.assertTrue(section.startswith("Correct"), section)
+            self.assertNotIn("**Explanation:**", section)
+            self.assertNotIn(KEY_EXPLANATION, section)
+            self.assertIn(self.KEY_LINE, section)
+        self.assertNotIn("**Feedback:**", self.section(quiz_id, 6))
+        self.assertTrue(self.section(quiz_id, 7).rstrip().endswith(
+            self.KEY_LINE + "\n\n**Feedback:** The answer is 5; my key was wrong."))
+        self.assertIn("**Explanation:** %s for A choose 1" % KEY_EXPLANATION, self.section(quiz_id, 1),
+                      "every other question keeps its explanation")
+
+    def test_a_correction_for_a_wrong_key_leaves_the_explanation_out(self):
+        quiz_id = self.sat({})
+        self.assertIn("**Explanation:** %s for A fill 7" % KEY_EXPLANATION, self.section(quiz_id, 7))
+        self.amend(quiz_id, {"q7": dict(KEY_ERROR, feedback="The midpoint is -4, as you wrote.")})
+        section = self.section(quiz_id, 7)
+        self.assertNotIn("**Explanation:**", section)
+        self.assertTrue(section.rstrip().endswith(
+            self.KEY_LINE + "\n\n**Feedback:** The midpoint is -4, as you wrote.\n\n"
+            "**Amended:** result raised after a second look (the answer key was wrong)."), section)
+        self.assertIn("**Explanation:** %s for A fill 6" % KEY_EXPLANATION, self.section(quiz_id, 6),
+                      "the question still wrong keeps its explanation")
+
+    def test_an_equivalent_answer_keeps_the_explanation(self):
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "equivalent_answer"}})
+        self.amend(quiz_id, {"q7": {"verdict": "correct", "basis": "equivalent_answer"}})
+        for number in (6, 7):
+            section = self.section(quiz_id, number)
+            self.assertTrue(section.startswith("Correct"), section)
+            self.assertIn("**Explanation:** %s for A fill %d" % (KEY_EXPLANATION, number), section)
+            self.assertNotIn("**Answer key:**", section)
+
+    def test_a_record_without_a_log_keeps_the_explanation_of_an_override(self):
+        # An earlier engine did not store the basis of an override, and it is not made up.
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"},
+                            "q7": {"error_pattern": "sign_slip"}})
+        record = store.load_quiz_record(self.home, quiz_id)
+        del record["log"]
+        store.save_quiz_record(self.home, record)
+        self.amend(quiz_id, {"q7": {"basis": "relabel", "error_pattern": "order_of_operations",
+                                    "reason": "the work shows the order"}})
+        section = self.section(quiz_id, 6)
+        self.assertIn("**Explanation:** %s for A fill 6" % KEY_EXPLANATION, section)
+        self.assertNotIn("**Answer key:**", section)
+
+    def test_the_review_never_held_the_explanation_of_a_credited_answer(self):
+        quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"}})
+        reply = self.amend(quiz_id, {"q7": KEY_ERROR})
+        for review in (reply["review"], quizflow.review(self.home, quiz_id)["review"]):
+            self.assertNoKey([review[5], review[6]])
 
 
 class AmendWrittenAnswers(AmendCase):
@@ -343,6 +513,54 @@ class Relabel(AmendCase):
         error = self.assertRaisesCode("E_ALREADY_AMENDED", self.amend, first["quiz_id"], {"q1": self.CHANGE})
         self.assertIn("relabeled once", error.message)
 
+    def test_the_old_label_takes_another_of_the_quizs_mistakes_as_its_example(self):
+        # C046: q1 was the example kept for the label q1 and q2 shared. Relabeled, q1 stayed
+        # the question, answer and right answer shown under the label it no longer has.
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q1", "q2")))
+        judgments = judgments_for(quiz)
+        judgments["judgments"]["q1"] = {"note": "what q1 showed"}
+        judgments["judgments"]["q2"] = {"note": "what q2 showed"}
+        first = self.record(judgments)
+        shared = self.row()["mistakes"][0]
+        self.assertEqual((shared["q"], shared["note"], shared["count"]), ("A choose 1", "what q1 showed", 2))
+        self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(hours=1))
+        by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
+        self.assertEqual(by_pattern["misreads_the_question"]["q"], "A choose 1")
+        self.assertEqual(by_pattern[KEY_MISCONCEPTION],
+                         {"date": TODAY, "q": "A choose 2", "a": "first choice", "correct": "second choice",
+                          "pattern": KEY_MISCONCEPTION, "note": "what q2 showed", "transfer": False})
+        record = store.load_quiz_record(self.home, first["quiz_id"])
+        self.assertEqual(record["after"]["mistakes"], self.row()["mistakes"],
+                         "the record's own copy names the same example")
+        self.assertEqual(self.saved()["concepts"], self.state["concepts"])
+        # A correction afterward still takes each of the quiz's mistakes off once.
+        self.amend(first["quiz_id"], {"q2": KEY_ERROR}, now=later(hours=2))
+        self.assertEqual([mistake["pattern"] for mistake in self.row()["mistakes"]], ["misreads_the_question"])
+
+    def test_with_no_other_example_in_the_quiz_the_old_label_shows_none(self):
+        # C046: the label was seen in an earlier quiz too, whose example the newer one
+        # replaced. Nothing of the relabeled question is left under it.
+        self.sit(wrong=("q1",))
+        second = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
+        kept = self.row()["mistakes"][0]
+        self.assertEqual((kept["q"], kept["count"]), ("B 102 item 1", 2))
+        self.amend(second["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
+        by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
+        self.assertEqual(by_pattern["misreads_the_question"]["q"], "B 102 item 1")
+        self.assertEqual(by_pattern[KEY_MISCONCEPTION], {"date": day(1), "pattern": KEY_MISCONCEPTION})
+        self.assertEqual(self.saved()["concepts"], self.state["concepts"])
+
+    def test_an_example_from_another_quiz_stays_when_an_older_mistake_is_relabeled(self):
+        first = self.sit(wrong=("q1",))
+        self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
+        self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
+        by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
+        self.assertEqual(by_pattern[KEY_MISCONCEPTION],
+                         {"date": day(1), "q": "B 102 item 1", "a": "first choice", "correct": "second choice",
+                          "pattern": KEY_MISCONCEPTION, "transfer": False})
+
     def test_a_relabel_is_refused_on_a_right_answer(self):
         first = self.sit(wrong=("q1",))
         before = self.saved()
@@ -430,6 +648,23 @@ class AmendPlacement(AmendCase):
         reply = self.record(None)
         error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], {"q2": KEY_ERROR})
         self.assertIn("testout", error.fix)
+
+    def test_the_refusal_covers_credit_given_too_generously_and_a_relabel(self):
+        # C041: the refusal named only what to do about missing credit, and the
+        # instructions said a relabel works on any recorded quiz.
+        quiz = [dict(mc("Probe %s" % probe["id"]), concept_id=probe["id"]) for probe in placement.probes(CUR)]
+        self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q2",)))
+        reply = self.record(None)
+        before = self.saved()
+        for changes in ({"q2": KEY_ERROR}, {"q1": {"basis": "repeat"}}, {"q2": Relabel.CHANGE}):
+            error = self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, reply["quiz_id"], changes)
+            self.assertIn("corrected or relabeled", error.message)
+            self.assertIn("did not credit", error.fix)
+            self.assertIn("quiz new CONCEPT --kind testout", error.fix)
+            self.assertIn("credited a concept they do not know", error.fix)
+            self.assertIn("quiz new CONCEPT --kind standard", error.fix)
+        self.assertEqual(self.saved(), before)
 
 
 if __name__ == "__main__":
