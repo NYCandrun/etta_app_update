@@ -20,7 +20,7 @@ Two devices (replay.py, syncstate.py, synccmds.py):
 - a regrade both devices made differently is named as not carried;
 - a setting changed twice in one sitting ends at its last value;
 - `sync status` lists a file whose name cannot be carried, with its reason;
-- the reference says what a replay carries of a relabel.
+- the reference says what a replay carries of a relabel (all of it, since the quiz log).
 
 Quizzes (mathq.py, quizschema.py, quizflow.py):
 - two whole numbers too large for a float to tell apart are compared exactly;
@@ -1079,11 +1079,15 @@ class UnlinkKeepsDamagedSetAsideWorkThroughTheCommandLine(unittest.TestCase):
 
 class WhatAReplayCarriesOfARelabel(unittest.TestCase):
 
-    def test_the_tutor_is_told_the_label_is_kept_and_the_relabel_is_not(self):
+    def test_the_tutor_is_told_that_a_relabel_is_added_as_a_step_of_its_own(self):
+        # Since the quiz log, a replay sends the relabel again (tests/test_review_corrections.py
+        # shows what it leaves), so the reference no longer warns that it is not carried.
         sync = instructions(REFERENCES, "sync.md")
-        self.assertIn("keeps its new label, but the relabel itself is not carried", sync)
-        self.assertIn("do not relabel that question again", sync)
-        self.assertIn("a relabel of a quiz from before the sitting is not added", sync)
+        self.assertIn("A correction or a relabel made in the sitting is added as a step of its own, to a quiz "
+                      "from before the sitting as well", sync)
+        self.assertIn("corrected or relabeled in another way keeps that device's change", sync)
+        self.assertNotIn("the relabel itself is not carried", sync)
+        self.assertNotIn("do not relabel that question again", sync)
 
 
 if __name__ == "__main__":

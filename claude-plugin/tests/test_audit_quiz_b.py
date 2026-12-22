@@ -581,17 +581,23 @@ class FailedTestOutAmendedIntoAPass(TwoFolders):
         self.assertTrue(out["healthy"], out)
         self.assertNotIn("quiz_files_behind", out["home"])
 
-    def test_a_working_copy_with_part_of_the_history_grades_again_as_before(self):
+    def test_a_working_copy_with_part_of_the_history_writes_the_files_and_saves_nothing_twice(self):
         # The history does not reach back to the amendment's starting point, so the state as
-        # it stood before it cannot be rebuilt: the old behavior remains (a second event).
+        # it stood before it cannot be rebuilt. The state as it stands already holds the
+        # amendment: the files are worked out from a copy of it, and nothing is saved again.
         self.fails(self.CHANGE, self.quiz_id + ".json")
+        state_then, row_then = self.saved(), self.row(TESTOUT_TARGET)
         with mock.patch.object(store, "state_before", lambda home, seq: None):
             reply = self.again(self.CHANGE)
-        self.assertNotIn("saved_earlier", reply)
-        self.assertEqual(len(self.events("quiz_amend")), 2)
-        self.assertEqual(self.record_of(self.quiz_id)["score"]["correct"], 7)
-        self.assertEqual(seen(self.row(TESTOUT_TARGET)["mistakes"]), [("sign_slip", 1)],
-                         "and even then the shared mistake is counted once")
+        self.assertEqual(reply["saved_earlier"], clock.iso(self.AMEND_AT))
+        self.assertEqual(len(self.events("quiz_amend")), 1)
+        self.assertEqual(self.saved(), state_then)
+        record = self.record_of(self.quiz_id)
+        self.assertEqual(record["score"]["correct"], 7)
+        self.assertEqual(sorted(record["amended"]), ["q7"])
+        self.assertEqual(record["after"], row_then, "the record's copy of the row is the row as it was saved")
+        self.assertEqual(seen(self.row(TESTOUT_TARGET)["mistakes"]), [("sign_slip", 1)])
+        self.assertTrue(self.doctor()["healthy"])
 
 
 class FailedSubjectTestOutAmendedIntoAPass(TwoFolders):

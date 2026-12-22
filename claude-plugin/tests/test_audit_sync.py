@@ -157,10 +157,24 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz"])
 
     def test_a_record_whose_marks_cannot_be_given_again_is_named_and_not_replayed_without_them(self):
+        # A record from an earlier engine (it has no log of what the tutor sent), changed by
+        # hand: the wrong answer carries a mark only a right answer can have.
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",), marks={"q1": {"set_aside": "repeat"}})
-        # A record changed by hand: the wrong answer carries a mark only a right answer can have.
         record = store.load_quiz_record(self.mine.home, quiz_id)
+        del record["log"]
         [result for result in record["results"] if result["id"] == "q2"][0]["set_aside"] = "repeat"
+        self.assertNotCarriedAsChanged(quiz_id, record)
+
+    def test_a_logged_first_result_that_cannot_be_given_again_is_named_the_same_way(self):
+        # The same hand change made where a record with a log keeps its first results.
+        quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",), marks={"q1": {"set_aside": "repeat"}})
+        record = store.load_quiz_record(self.mine.home, quiz_id)
+        record["log"][0]["results"]["q2"]["set_aside"] = "repeat"
+        self.assertNotCarriedAsChanged(quiz_id, record)
+
+    def assertNotCarriedAsChanged(self, quiz_id, record):
+        """Save the hand-changed `record` on this device, set the sitting aside and replay it:
+        the quiz is named as one whose grading could not be repeated, and is not added."""
         self.mine.stamp(store.save_quiz_record(self.mine.home, record), at(43))
         aside = self.set_aside()
         reply = self.replay(aside)

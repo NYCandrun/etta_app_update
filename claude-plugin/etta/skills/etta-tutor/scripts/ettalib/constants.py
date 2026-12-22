@@ -10,7 +10,7 @@ values; a test checks the two agree).
 # The plugin's manifest (.claude-plugin/plugin.json) must say the same; tools/package.py
 # refuses to build when the two differ. A record names the version of the engine that created
 # it, for a person to read: nothing compares it (SCHEMA_VERSION decides what can be opened).
-SKILL_VERSION = "1.13.0"
+SKILL_VERSION = "1.14.0"
 SCHEMA_VERSION = 1
 CURRICULUM_ID = "etta-unified"
 CURRICULUM_VERSION = 4

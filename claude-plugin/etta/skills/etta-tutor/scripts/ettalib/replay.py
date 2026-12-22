@@ -10,33 +10,42 @@ of the newer record, through the engine's own functions in this process:
 The engine cannot merge two states: spaced repetition depends on order, and two logs share
 sequence numbers. So nothing is merged and nothing is invented. A recorded quiz goes through
 quiz new, submit and record again with the same questions, the learner's own answers and the
-tutor's own judgments, and the engine works out mastery, schedules and XP from the combined
-order. Every XP grant is guarded by the engine itself (once per concept, once per day for a
-review, once per project), so nothing is ever granted twice.
+tutor's own judgments, and each later correction or relabel of it through quiz amend with the
+change the tutor sent (quizlog.py keeps both and reads them back), and the engine works out
+mastery, schedules and XP from the combined order. Every XP grant is guarded by the engine
+itself (once per concept, once per day for a review, once per project), so nothing is ever
+granted twice.
 
 Dropped first. Every set-aside event the newer record already holds is dropped before
 anything is replayed, so a sitting that did land is never replayed onto itself: quizzes by
 quiz id and original time (a quiz replayed earlier has a new quiz id, so a replayed event of
-the same type, original time, kind and concept counts too), lessons by concept, type and
-time, notes by text, project reviews by project and time, and settings by name and value
-when that is still the newer record's value (or by name, value and original time, for the
-very same change). A value the newer record held and has since changed is not a match: that
+the same type, original time, kind and concept counts too), a correction or a relabel of a
+quiz also by the change it made, lessons by concept, type and time, notes by text, project
+reviews by project, time and score, and settings by name and value when that is still the
+newer record's value (or by name, value and original time, for the very same change). Two
+devices can correct one quiz, or review one project, in the same second: those are two
+actions, and both are kept. One event the record holds is not dropped: a correction or a
+relabel whose event was saved while its quiz's record file could not be written. Its step is
+planned, and quiz amend, sent the same change again, writes the file and saves nothing twice.
+A value the newer record held and has since changed is not a match: that
 setting was changed on both devices, and the later change stands. Only the newer record's
 events after the common point are compared.
 
 What each event becomes (the table of section 7.1):
 
   quiz_record, testout_failed   quiz new, submit and record (quiz plan first for a mixed or
-                                milestone sheet), with the marks the first grading gave a right
-                                answer ("set_aside", "not_transfer"), so the score and the credit
-                                come out as they did. Not carried when the engine refuses it: a
+                                milestone sheet), with the judgments of the first grading, so
+                                the score, the credit and each mistake's first label come out as
+                                they did. Not carried when the engine refuses it: a
                                 sheet whose reviews the other device already took, a test-out
                                 over its daily limit, a question the other device already asked
   the quiz in progress          quiz new with the same questions, then submit if the answers
                                 were in; it is left open, as it was
-  quiz_amend                    quiz amend on the replayed quiz, for the questions it does not
-                                already hold as amended (the event lists every question amended
-                                so far, not only its own)
+  quiz_amend, quiz_relabel      quiz amend on the same quiz in the newer record (the replayed
+                                one, or one recorded before the sitting), with the changes the
+                                event committed, for the questions the record there does not
+                                already hold changed. A question it holds changed in another
+                                way is left as it is and named
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
   note, preference              note (a preference with --preference)
   setting                       set with the same value. A setting both devices changed is
@@ -47,8 +56,6 @@ What each event becomes (the table of section 7.1):
   quiz_new, quiz_submit,        parts of a quiz (above); a discarded or expired quiz carries
   quiz_save, quiz_discard,      nothing, so nothing is said about it. Answers saved partway are
   quiz_expired                  carried with the quiz in progress
-  quiz_relabel                  carried with its quiz when that quiz is replayed (the replayed
-                                grading uses the corrected label); named when the quiz is older
   request, requests_cleared,    not replayed, and nothing is said: what the learner asked to do
   request_met                   next is a short list they can ask for again
   charts and other files        copied where the newer record lacks them, with their own
@@ -65,9 +72,14 @@ Resumable. The progress is kept in <aside_dir>/replay.json, written before each 
 replayed (marked "running", with the record's sequence number at that moment) and after it.
 When a call is interrupted, the next call looks for the running event's own line in the
 history (it carries "replayed_from" with that event's original time): if it is there, the
-event landed; if not, it is replayed. Planning afresh is safe as well, because the events
+event landed; if not, it is replayed. A correction or a relabel has landed only when the
+quiz's record file shows it as well: quiz amend saves the event first and writes the file
+after, so when the call stopped between the two the step is run again, and quiz amend then
+only writes the file (_change_landed). Planning afresh is safe as well, because the events
 replayed so far are then found in the record and dropped, so a damaged replay.json loses only
-the descriptions of what was carried earlier.
+the descriptions of what was carried earlier. A correction carried in part is then known
+again by the questions its replayed event does hold (_carried_before), and nothing is said
+of it a second time.
 
 This module also re-exports common_point, set_aside, write_sitting_file and read_sitting_file
 (and the other readers of a set-aside copy) from replayaside.py, so the interface fixed in
@@ -82,14 +94,23 @@ events; this module reads them back. No shared schema ties the two together, so 
 reader's side is written down here, from the code below as it stands. A change to what
 quizflow writes has to be checked against this list.
 
+One part of the reading is not done here. What the tutor sent for a quiz (the judgments of
+its first grading, the changes of each correction and relabel) is kept and read by
+quizlog.py, for records with a log and for those an earlier engine wrote without one. This
+module hands quizlog the quiz record and the event's payload whole, and names no field of
+the record's "results", "amended", "relabeled" or "log", nor of an event's "amended",
+"relabeled", "log_n" or "changes".
+
 From a history event (set aside in events.jsonl, or in this folder's history):
   "seq"                a whole number; a line without one is not an event (_lines).
   "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES and NAMED_TYPES,
-                       and with lesson_start, lesson_done, note, preference, setting,
-                       project_record and quiz_relabel. An event of any other type is named
-                       to the learner as one this version does not know.
+                       and with lesson_start, lesson_done, note, preference, setting and
+                       project_record. An event of any other type is named to the learner as
+                       one this version does not know.
   "at"                 ISO time text: the time of the action, unless the payload holds
-                       "replayed_from", which then is (_original_text).
+                       "replayed_from", which then is (_original_text). The event's own "at"
+                       is also what a quiz record stamps on the questions a correction or a
+                       relabel changed, so it is given to quizlog with the event's change.
   "payload"            an object; anything else is read as an empty one (_payload).
     "replayed_from"    the original time of a replayed action. store.commit adds it inside
                        store.replay_origin and nothing else does. It is how a replayed event
@@ -99,33 +120,36 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        has the form of _QUIZ_ID.
     "kind", "concept"  on quiz events. "kind": "placement" marks a placement check. On a
                        replayed quiz event the two stand in for the quiz id, which is new.
-    "questions"        on quiz_record and testout_failed: [{"id", "pattern", ...}], the
-                       error patterns as first recorded. Read only for the pattern of a
-                       question amended since (_recorded_patterns).
+    "questions"        on quiz_record and testout_failed: the error patterns as first
+                       recorded, read by quizlog.patterns_in for a record without a log
+                       (_recorded_patterns).
     "n_correct", "total"
                        on quiz_record and testout_failed: the score, read only to word the
                        item of a step that landed in an interrupted call.
-    "amended"          on quiz_amend: an object keyed by question id. It lists every
-                       question amended on that quiz so far, not only this amendment's.
+    (the whole payload)
+                       on quiz_amend and quiz_relabel: given to quizlog.event_ref when the
+                       step is planned, to quizlog.same_as_event to tell two changes of
+                       one second apart, and to quizlog.event_holds to know a change that
+                       an earlier replay carried in part.
     "concept", "rungs", "worked"
                        on lesson_start and lesson_done.
     "text"             on note and preference.
     "key", "value"     on setting.
     "project", "evaluation", "score"
-                       on project_record; "evaluation" is the name of the evaluation file.
+                       on project_record; "evaluation" is the name of the evaluation file, and
+                       "score" tells two reviews of one project in one second apart.
 
 From a quiz record (quizzes/YYYY-MM/<quiz id>.json, in the copy set aside):
   "questions"          a list of objects, each with "id" and "type". They are given to quiz
                        new again without "id" and "figure", which quiz new makes itself.
   "answers"            {question id: answer}, as the learner submitted them.
-  "results"            [{"id", "verdict", "score", "pattern", "note", "overridden",
-                       "feedback", "set_aside", "not_transfer"}], one for each question.
-  "amended"            {question id: {"basis", "was": {"verdict", "score"}}} once the quiz
-                       has been amended; "was" is the result before the amendment.
   "kind", "concept", "concepts", "title"
                        what the quiz is ("concepts" on a mixed or milestone sheet).
   "hash"               the fingerprint of the questions.
   "felt"               how the quiz felt to the learner, passed to quiz record again.
+The whole record also goes to quizlog: first_judgments for the judgments of its first
+grading, changes_of for the changes of a correction or relabel from an earlier engine, and
+(this folder's record of the quiz) held_changes for what is already changed here.
 
 From the quiz in progress (pending-quiz.json in the copy set aside): "quiz_id", "sealed"
 (the questions, opened with store.unseal), "answers" (None until submitted),
@@ -139,21 +163,17 @@ Taken for granted about the writer. These hold only as long as quizflow keeps to
     question ids, fit the quiz started again; the folder's quiz in progress is known to be
     the one being replayed by its "hash" and "kind" (_quiz_open); and a quiz the other
     device finished is known by its quiz id and "hash" (_home_recorded).
-  - A result can be reached again from the record alone: grading.grade_objective on the
-    question and the answer, then grading.apply_judgment with a judgment made from the
-    result's own fields, gives the same verdict, score, error pattern and lowering marks.
-    This one is not trusted: _rebuilt_judgments checks it for every question before the
-    quiz is started, and a record that fails is not carried.
-  - An amended result keeps only the verdict and score it had before ("was"). Its first
-    error pattern is therefore taken from the quiz_record event, and its first note, and
-    whether the tutor had overridden the key, are not recovered (_first_result).
-  - An amendment does one of three things: it raises a free response's score, it makes
-    any other question correct, or it adds a lowering mark (basis "repeat" or
-    "not_transfer"). So an amendment is repeated by sending, for each question, the basis
-    the record holds with the record's present score (a free response) or the verdict
-    "correct" (any other question) (_amend_changes), and a lowering mark that an amendment
-    added is left out of the first grading and put back by the replayed amendment
-    (_first_marks).
+  - The judgments quizlog gives for a recorded quiz give its first results again under
+    the checker as it is now. This one is not trusted: quizlog.first_judgments checks it
+    for every question before the quiz is started, and a record that fails is not carried.
+    What quizlog takes for granted about a record without a log is written in its own
+    docstring.
+  - quiz amend takes a correction or a relabel in the form the tutor sent it, and refuses
+    a question already corrected, or a mistake already relabeled (E_ALREADY_AMENDED).
+  - quiz amend saves its event before it writes the quiz's record file. Sent again the
+    change whose file could not be written, it writes the file and saves nothing; sent any
+    other change to that quiz meanwhile, it refuses with E_BAD_AMEND (quizlog.owed says
+    which change waits).
   - Each command's reply lists the files it wrote and deleted as "dirty" and "removed"
     (_note_files). Beyond that, quiz new replies with "quiz_id"; quiz record with "quiz_id"
     and "score": {"correct", "total"}; quiz plan with "concepts": [{"id"}]; project record
@@ -187,8 +207,13 @@ Invariants to hold it to.
   - Each replayed event carries "replayed_from" with the action's original time, and is
     stamped no earlier than REPLAY_GAP_SECONDS after the newest event the record knows of
     (_stamp).
-  - A quiz is graded with judgments that were checked to give its recorded result again,
+  - A quiz is graded with judgments that were checked to give its first result again,
     or not at all (_judgments).
+  - A correction or a relabel is sent as its event committed it, to the questions the
+    record does not hold changed; what the record holds changed in another way is never
+    overwritten, and the learner is told which question it was, once (_change_quiz).
+  - A correction or a relabel counts as replayed only when the quiz's record file shows
+    it, not when its event alone is in the history (_change_landed, _files_wait).
   - A quiz this replay started and could not carry is taken back (_give_up,
     _drop_started), so it leaves no quiz in progress of its own making behind. The one
     exception is a failure of the folder itself: the quiz then stays open, and the next
@@ -205,18 +230,17 @@ The best order to read it in.
      picked up after an interruption.
   4. The _do_ methods, one for each "action", with _source, _quiz_open and _give_up for
      the quizzes.
-  5. _rebuilt_judgments and its helpers, then _amend_left and _amend_changes: how a
-     recorded grading and a correction are repeated.
+  5. _judgments and _change_quiz, with quizlog.py beside them: how a recorded grading, a
+     correction and a relabel are repeated.
   6. _copy_files, then result and _say: the files, and what is said.
 """
 
-import collections
 import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
 
-from . import clock, curriculum, grading, lessons, partkeys, projects, quizflow, replayaside, store, syncids
+from . import clock, curriculum, lessons, partkeys, projects, quizflow, quizlog, replayaside, store, syncids
 from . import constants as C
 from .errors import EttaError
 
@@ -235,7 +259,9 @@ aside_files_dir = replayaside.aside_files_dir
 
 REPLAY_FILE = syncids.REPLAY_FILE      # <aside_dir>/replay.json: the replay's progress
 REPLAY_KIND = "sitting-replay"         # replay.json's "kind"
-REPLAY_FORMAT = 1                      # replay.json's "format"; a progress file of another format is planned afresh
+# replay.json's "format"; a progress file of another format is planned afresh. 2 since a step
+# that changes a recorded quiz keeps the change itself ("change") and a relabel is a step.
+REPLAY_FORMAT = 2
 
 # What became of one step (a step's "outcome").
 CARRIED = "carried"            # replayed onto the newer record
@@ -244,10 +270,26 @@ ALREADY = "already there"      # the newer record already held it; dropped befor
 SKIPPED = "nothing to carry"   # carries no learning (a discarded quiz, an engine-only event), or is part of
                                # another step (the start of a quiz whose record step describes it)
 
-# The events of a quiz, and those of them that record one.
-QUIZ_TYPES = ("quiz_new", "quiz_submit", "quiz_record", "testout_failed", "quiz_amend",
+# The events of a quiz, those of them that record one, and those that change a recorded one.
+QUIZ_TYPES = ("quiz_new", "quiz_submit", "quiz_record", "testout_failed", "quiz_amend", "quiz_relabel",
               "quiz_discard", "quiz_expired")
 RECORD_TYPES = ("quiz_record", "testout_failed")
+CHANGE_TYPES = ("quiz_amend", "quiz_relabel")
+# How a change to a recorded quiz is put to the learner, by the step's action: what it is, and
+# what the other device did when it had already changed the same question in another way.
+CHANGE_WORDS = {
+    "quiz_amend": {"what": "the correction to the %s", "done": "corrected",
+                   "once": "a question can be corrected once", "kept": "that correction is kept",
+                   "lost": "the corrected answers were not found in its saved copy"},
+    "quiz_relabel": {"what": "the new label for a mistake on the %s", "done": "relabeled",
+                     "once": "a mistake can be relabeled once", "kept": "that label is kept",
+                     "lost": "the relabeled answers were not found in its saved copy"},
+}
+# Why a change to a quiz is not added while an earlier change to that quiz still waits for the
+# quiz's record file (quiz amend refuses it). The engine's own message for that names the quiz
+# id, the time and what to send again; it is written for the tutor and goes in the item's
+# "detail".
+CHANGE_WAITS = "an earlier change to that quiz was not fully saved on this record, and has to be finished first"
 # Carry nothing a learner did that the newer record lacks: nothing is said about them.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
                 "request", "requests_cleared", "request_met")
@@ -256,7 +298,7 @@ NAMED_TYPES = ("placement", "placement_skip", "import", "rebuild")
 
 # Which event a step writes, to tell on a later call whether an interrupted step landed.
 _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
-             "quiz_record": RECORD_TYPES, "quiz_amend": ("quiz_amend",),
+             "quiz_record": RECORD_TYPES, "quiz_amend": ("quiz_amend",), "quiz_relabel": ("quiz_relabel",),
              "lesson_start": ("lesson_start",), "lesson_done": ("lesson_done",),
              "note": ("note", "preference"),
              "setting": ("setting",), "project_record": ("project_record",)}
@@ -305,12 +347,15 @@ QUIZ_REFUSALS = {
 
 
 class _NotCarried(Exception):
-    """An event that cannot be replayed, for a reason worked out here (not the engine's)."""
+    """An event that cannot be replayed, for a reason worked out here (not the engine's).
+    `detail` is the engine's own message, when a refusal of the engine is behind it and is
+    put to the learner in other words here; it is kept in the item for the tutor."""
 
-    def __init__(self, reason, code=None):
+    def __init__(self, reason, code=None, detail=None):
         Exception.__init__(self, reason)
         self.reason = reason
         self.code = code
+        self.detail = detail
 
 
 # --- the replay ----------------------------------------------------------------------------------
@@ -472,7 +517,8 @@ class _Replay(object):
         """The step for one set-aside event.
 
         A step is settled here, with nothing left to run, when the newer record already holds the
-        event (ALREADY), when the event carries nothing (SKIPPED), and when it is only named to the
+        event (ALREADY; but see _files_wait for a correction or a relabel whose record file was
+        never written), when the event carries nothing (SKIPPED), and when it is only named to the
         learner (NOT_CARRIED). Every other step is given the "action" to run and the fields of the
         event that action needs, so running it never goes back to the event.
 
@@ -487,6 +533,12 @@ class _Replay(object):
         if quiz_id is not None and not _is_quiz_id(quiz_id):
             quiz_id = None
         same = known.match(event, quizzes)
+        if same is not None and kind in CHANGE_TYPES and self._files_wait(same):
+            # The record holds this change's event, but the quiz's record file does not show
+            # it: an earlier call saved the event and was stopped before the file was written.
+            # The step is planned like any other, and quiz amend finishes the file when it is
+            # sent the same change again (_change_quiz).
+            same = None
         if same is not None:
             if quiz_id:
                 info = quizzes.setdefault(quiz_id, _quiz_info())
@@ -495,7 +547,12 @@ class _Replay(object):
                     info.update(now=now_id, state="present")
             return _settled(step, ALREADY)
         if kind in QUIZ_TYPES:
-            return self._quiz_step(step, payload, quiz_id, quizzes, recorded, pending_id, last_submit)
+            step = self._quiz_step(step, payload, quiz_id, quizzes, recorded, pending_id, last_submit)
+            if step["action"] in CHANGE_TYPES:
+                # The change itself, as quizlog reads it from the event, with the event's own
+                # time: the time the quiz record stamps on the questions that command changed.
+                step["change"] = quizlog.event_ref(kind, payload, event.get("at"))
+            return step
         if kind in ("lesson_start", "lesson_done"):
             step.update(action=kind, concept=payload.get("concept"))
             if kind == "lesson_done":
@@ -504,10 +561,6 @@ class _Replay(object):
         if kind in ("note", "preference"):
             step.update(action="note", text=payload.get("text"), preference=kind == "preference")
             return step
-        if kind == "quiz_relabel":
-            if payload.get("quiz_id") in recorded:
-                return _settled(step, SKIPPED)      # its quiz is replayed with the corrected label
-            return _settled(step, NOT_CARRIED, self._named(step, kind))
         if kind == "setting":
             key, value = payload.get("key"), payload.get("value")
             step.update(action="setting", key=key, value=value, other=known.other_setting(key, value))
@@ -532,17 +585,17 @@ class _Replay(object):
 
         A quiz is replayed only when the sitting recorded it or left it in progress. Of its events,
         the quiz_new starts it, only the last quiz_submit puts answers in, and the record grades
-        it. An amendment is planned whatever became of its quiz, because it may correct a quiz
-        recorded before the sitting. A placement is never replayed: once an event of a quiz says it
-        is one, every later step of that quiz is passed over (the placement event itself is named)."""
+        it. A correction or a relabel is planned whatever became of its quiz, because it may change
+        a quiz recorded before the sitting (_step_for adds the change itself to the step). A
+        placement is never replayed: once an event of a quiz says it is one, every later step of
+        that quiz is passed over (the placement event itself is named)."""
         kind = step["type"]
         if quiz_id is None or kind in ("quiz_discard", "quiz_expired"):
             return _settled(step, SKIPPED)
         info = quizzes.setdefault(quiz_id, _quiz_info())
         step["quiz"] = quiz_id
-        if kind == "quiz_amend":
-            step.update(action="quiz_amend", amended=sorted((payload.get("amended") or {}).keys())
-                        if isinstance(payload.get("amended"), dict) else [])
+        if kind in CHANGE_TYPES:
+            step["action"] = kind
             return step
         if quiz_id in recorded:
             info.setdefault("source", "record")
@@ -661,7 +714,7 @@ class _Replay(object):
             if what == "lesson" and step["action"] == "lesson_done":
                 step["notes"] = True          # the notes file holds the last lesson's notes
         for step in steps:
-            step.setdefault("describe", step["action"] in ("quiz_amend", "note", "setting", "project_record"))
+            step.setdefault("describe", step["action"] in CHANGE_TYPES + ("note", "setting", "project_record"))
 
     def _named(self, step, kind):
         """The item naming an event that is not replayed (placement, import and the like)."""
@@ -676,8 +729,6 @@ class _Replay(object):
                        "folder if you still need it." % day),
             "rebuild": ("rebuild", "The repair of the record made on %s was not repeated; this record is checked "
                         "on its own." % day),
-            "quiz_relabel": ("quiz", "A correction made on %s to the kind of mistake noted on an earlier quiz "
-                             "was not added; it can be made again here if it still matters." % day),
         }
         if kind in texts:
             what, text = texts[kind]
@@ -730,7 +781,7 @@ class _Replay(object):
             with store.replay_origin(origin):
                 outcome, item = getattr(self, "_do_" + step["action"])(step, state, stamp)
         except _NotCarried as refusal:
-            outcome, item = NOT_CARRIED, self._refused(step, refusal.reason, refusal.code)
+            outcome, item = NOT_CARRIED, self._refused(step, refusal.reason, refusal.code, detail=refusal.detail)
         except EttaError as exc:
             if exc.code in _STOP_CODES:
                 raise
@@ -764,7 +815,8 @@ class _Replay(object):
 
     def _landed(self, step):
         """For a step left running by an interrupted call: whether its own event is in the record
-        (then the step is finished from that event) or not (then it is replayed)."""
+        (then the step is finished from that event) or not (then it is replayed). For a
+        correction or a relabel the event alone is not enough: see _change_landed."""
         kinds = _LANDS_AS.get(step["action"])
         if not kinds or type(step.get("seq_before")) is not int:
             return False
@@ -775,6 +827,8 @@ class _Replay(object):
                 found = event
         if found is None:
             return False
+        if step["action"] in CHANGE_TYPES:
+            return self._change_landed(step, found)
         payload = _payload(found)
         quiz_id = step.get("quiz")
         item = None
@@ -793,6 +847,46 @@ class _Replay(object):
             item = self._landed_item(step, payload)
         self._finish(step, CARRIED, item)
         return True
+
+    def _change_landed(self, step, found):
+        """Settle a correction or a relabel whose own event (`found`) an interrupted call left
+        in this record. Returns whether the step is finished.
+
+        quiz amend saves the event first and writes the quiz's record file after. When the
+        call was stopped between the two (the write failed), the file does not show the
+        change yet. The step is then not finished: it is run again, and quiz amend, finding
+        its own change waiting, writes the file and saves nothing a second time
+        (_change_quiz). Counting the step as done there would leave the file behind the
+        record, and have the sitting's next change to the same quiz refused for it.
+
+        When the file shows the change, the step is finished as carried, with the item it
+        would have been given: by now every question of the change is held here, and the
+        ones held in another way are the ones the other device had changed first. The
+        quiz's entry in the plan is left as it is: the change did not record or open it."""
+        if self._files_wait(found):
+            return False
+        quiz_id = step["quiz"]
+        target = _payload(found).get("quiz_id")
+        try:
+            record = store.load_quiz_record(self.files_dir, quiz_id)
+        except EttaError:
+            record = {}
+        changes = quizlog.changes_of(step.get("change"), record)
+        held = quizlog.held_changes(self._record_here(target), changes)
+        differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
+        self._finish(step, CARRIED, self._change_item(step, record, target, differ))
+        return True
+
+    def _files_wait(self, event):
+        """Whether a quiz_amend or quiz_relabel event of this record still waits for its
+        quiz's record file: the event was saved and the file could not be written just
+        after (quizlog.owed)."""
+        target = _payload(event).get("quiz_id")
+        if not _is_quiz_id(target):
+            return False
+        record = self._record_here(target)
+        waiting = quizlog.owed(self.home, record) if record else None
+        return waiting is not None and waiting["event"]["seq"] == event["seq"]
 
     # --- quizzes ------------------------------------------------------------------------------------
 
@@ -980,65 +1074,124 @@ class _Replay(object):
         self._drop_started(step["quiz"], stamp)
 
     def _do_quiz_amend(self, step, state, stamp):
-        """Repeat a correction on the replayed quiz, for the questions this record does not
-        already hold as corrected (see _amend_left)."""
+        """Repeat a correction on the quiz as this record holds it (see _change_quiz)."""
+        return self._change_quiz(step, state, stamp)
+
+    def _do_quiz_relabel(self, step, state, stamp):
+        """Repeat a relabel of a mistake on the quiz as this record holds it (see _change_quiz).
+        The quiz was recorded here under the mistake's first label, so this step leaves what
+        the relabel left on the first device: its event, the first label and the reason in the
+        quiz record and its report, and the rule that a mistake is relabeled once."""
+        return self._change_quiz(step, state, stamp)
+
+    def _change_quiz(self, step, state, stamp):
+        """Send a correction or a relabel again, with the changes its event committed, for
+        the questions this record does not already hold changed.
+
+        The changes are the event's own (quizlog.changes_of). A question this record already
+        holds changed the same way, by an earlier step of this replay or from before the two
+        devices parted, is left out: sending it again would have the engine refuse the whole
+        command, the new questions with it (a question is corrected once, a mistake relabeled
+        once). A question it holds changed in another way is left as it is, and named.
+
+        Named once. When nothing is left to send and a question is held in another way, the
+        whole change is named as not carried, unless an earlier replay of this sitting
+        already carried the rest of it (_carried_before): then the question was named with
+        what was added, and this step finds everything already there.
+
+        A change this record holds in its history while the quiz's record file does not show
+        it (an earlier call was stopped between the two) is among the questions left, since
+        the file is what is read here. quiz amend, sent the same change again, writes the
+        file and saves nothing a second time. Any other change to that quiz is refused until
+        then, and is named with CHANGE_WAITS."""
         quiz_id = step["quiz"]
         info = self.progress["quizzes"].get(quiz_id) or {}
         if info.get("state") == "not carried":
             return SKIPPED, None
         target = info.get("now") or quiz_id
+        words = CHANGE_WORDS[step["action"]]
         try:
             record = store.load_quiz_record(self.files_dir, quiz_id)
         except EttaError:
             raise _NotCarried("its saved copy was not found among the work set aside")
-        left, differ = self._amend_left(record, target, step.get("amended") or [])
-        if differ and not left:
-            raise _NotCarried("your other device had already corrected %s of it in another way, and a "
-                              "question can be corrected once" % _join(differ), "E_ALREADY_AMENDED")
-        if step.get("amended") and not left:
-            return ALREADY, None                    # every question it names is corrected here already
-        changes = _amend_changes(record, left)
+        changes = quizlog.changes_of(step.get("change"), record)
         if not changes:
-            raise _NotCarried("the corrected answers were not found in its saved copy")
-        out = quizflow.amend(self.home, state, self.cur, target, changes, stamp)
-        self._note_files(out)
-        words = self._words_of(quiz_id, record)
-        text = "The correction to the %s from %s was added." % (words, self._date_of(step))
-        if differ:
-            text += (" Your other device had already corrected %s of it in another way; that correction is kept."
-                     % _join(differ))
-        return CARRIED, self._item("quiz", step, text, part="the correction to the %s" % words, quiz_id=quiz_id,
-                                   now=target)
-
-    def _amend_left(self, record, target, names):
-        """(the questions of a set-aside amendment still to correct on this record, those this
-        record already holds corrected in another way: on another basis, or on the same basis
-        to another outcome, as when both devices regraded one answer to different scores).
-
-        A quiz_amend event lists every question amended on its quiz so far, not only the ones
-        that amendment changed. So the questions the quiz in this record already holds as amended,
-        by an earlier step of this replay or from before the two devices parted, are left out:
-        sending them again would have the engine refuse the whole correction, the new questions
-        with it (a question is amended once)."""
+            raise _NotCarried(words["lost"])
+        here = self._record_here(target)
+        held = quizlog.held_changes(here, changes)
+        differ = [qid for qid in changes if held.get(qid) == quizlog.OTHER]
+        left = {qid: change for qid, change in changes.items() if qid not in held}
+        if differ and not left and not self._carried_before(step, target, changes):
+            raise _NotCarried("your other device had already %s %s of it in another way, and %s"
+                              % (words["done"], _join(differ), words["once"]), "E_ALREADY_AMENDED")
+        if not left:
+            return ALREADY, None                    # every question it names is changed here already
         try:
-            theirs = store.load_quiz_record(self.home, target)
+            out = quizflow.amend(self.home, state, self.cur, target, left, stamp)
+        except EttaError as exc:
+            if exc.code == "E_BAD_AMEND" and here and quizlog.owed(self.home, here) is not None:
+                raise _NotCarried(CHANGE_WAITS, exc.code, detail=exc.message)
+            raise
+        self._note_files(out)
+        return CARRIED, self._change_item(step, record, target, differ)
+
+    def _change_item(self, step, record, target, differ):
+        """The item for a correction or a relabel that was added to the quiz `target`.
+        `record` is the quiz's record as set aside, for the words that name the quiz, and
+        `differ` the questions the other device had already changed in another way: they
+        were left as they are, and the item says so."""
+        words = CHANGE_WORDS[step["action"]]
+        what = words["what"] % self._words_of(step["quiz"], record)
+        text = "%s from %s was added." % (what[:1].upper() + what[1:], self._date_of(step))
+        part = what
+        if differ:
+            # Said in the part as well, because the account for the learner is made of the parts.
+            text += (" Your other device had already %s %s of it in another way; %s."
+                     % (words["done"], _join(differ), words["kept"]))
+            part += (" (except %s, which your other device had already %s in another way; %s)"
+                     % (_join(differ), words["done"], words["kept"]))
+        return self._item("quiz", step, text, part=part, quiz_id=step["quiz"], now=target)
+
+    def _carried_before(self, step, target, changes):
+        """Whether an earlier replay of this same sitting already carried part of this step's
+        change onto the quiz `target`: this record holds a replayed event of the step's type
+        and original time on that quiz, which committed at least one of `changes` the same
+        way (quizlog.event_holds).
+
+        It matters for a change carried in part, when the sitting is replayed a second time
+        (from its sitting file, or after the progress file was lost). The replayed event
+        holds only the questions that were sent, so planning does not take it for the
+        set-aside event, which holds them all (quizlog.same_as_event), and the step comes
+        here again with nothing left to send."""
+        origin = _time_key(step["at"])
+        if not origin:
+            return False
+        _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
+        for event in newer:
+            payload = _payload(event)
+            if (event.get("type") == step["type"] and payload.get("quiz_id") == target
+                    and _time_key(payload.get("replayed_from")) == origin
+                    and quizlog.event_holds(step["type"], payload, changes)):
+                return True
+        return False
+
+    def _record_here(self, quiz_id):
+        """This folder's record of a quiz, or an empty one when it cannot be read (quiz amend
+        itself then says what is wrong with the quiz)."""
+        try:
+            return store.load_quiz_record(self.home, quiz_id)
         except EttaError:
-            theirs = {}                             # quiz amend itself says what is wrong with the quiz
-        here = theirs.get("amended") if isinstance(theirs.get("amended"), dict) else {}
-        mine = record.get("amended") if isinstance(record.get("amended"), dict) else {}
-        left = [qid for qid in names if qid not in here]
-        differ = [qid for qid in names if qid in here and qid in mine
-                  and (_basis_of(here[qid]) != _basis_of(mine[qid])
-                       or _outcome_of(theirs, qid) != _outcome_of(record, qid))]
-        return left, differ
+            return {}
 
     def _judgments(self, quiz_id, source):
-        """The tutor's judgments of a recorded quiz, worked out again from its record, checked to
-        give the very same result for every question. Raises _NotCarried when they cannot."""
+        """The tutor's judgments of a recorded quiz as quizlog gives them: the ones the tutor
+        sent, or for a record from an earlier engine the ones worked out from it; either way
+        checked to give the first result again for every question. Raises _NotCarried when
+        they cannot."""
         record = source["record"]
         if record is None:
             raise _NotCarried("it was never marked")
-        found = _rebuilt_judgments(record, self._recorded_patterns(quiz_id))
+        found = quizlog.first_judgments(record, self._recorded_patterns(quiz_id))
         if found is None:
             raise _NotCarried("its grading could not be repeated exactly")
         return found
@@ -1048,8 +1201,7 @@ class _Replay(object):
         for event in replayaside.aside_events(self.aside_dir):
             payload = _payload(event)
             if event.get("type") in RECORD_TYPES and payload.get("quiz_id") == quiz_id:
-                return {entry.get("id"): entry.get("pattern") for entry in payload.get("questions") or []
-                        if isinstance(entry, dict)}
+                return quizlog.patterns_in(payload)
         return {}
 
     # --- lessons, notes, settings, projects --------------------------------------------------------
@@ -1255,8 +1407,9 @@ class _Replay(object):
         when = self._date_of(step)
         if quiz_id:
             words = self._words_of(quiz_id)
-            if step["action"] == "quiz_amend":
-                text = "The correction to the %s from %s could not be added: %s." % (words, when, reason)
+            if step["action"] in CHANGE_TYPES:
+                what = CHANGE_WORDS[step["action"]]["what"] % words
+                text = "%s from %s could not be added: %s." % (what[:1].upper() + what[1:], when, reason)
             elif step["type"] == "pending quiz" or (self.progress["quizzes"].get(quiz_id) or {}).get("source") == "pending":
                 text = ("The %s you were in the middle of could not be opened again: %s. You can take a fresh "
                         "one." % (words, reason))
@@ -1495,13 +1648,27 @@ class _Known(object):
 def _same_action(kind, mine, theirs, quizzes):
     """Whether two events of one type and one original time (their payloads given) are the same
     action: the same quiz, the same lesson concept, the same project. For every other type
-    the type and the time are enough."""
+    the type and the time are enough.
+
+    Two devices can change one quiz, or review one project, in the same second. So a
+    correction or a relabel is the same action only when it also holds the same change
+    (quizlog.same_as_event), and a project review only when it also gave the same score.
+    Anything else is a second action, and is replayed in its turn.
+
+    For the events that are matched by type and time, this is the one place that decides
+    whether the newer record already holds a set-aside event (_Known.match asks it; notes
+    and settings are matched there by their text and value). One case is decided later,
+    because it needs the quiz record: a correction that an earlier replay carried in part
+    is not the same action here, since its replayed event holds fewer questions, and is
+    recognized when its step runs (_Replay._carried_before)."""
     if kind in QUIZ_TYPES:
-        return _same_quiz(mine, theirs, quizzes, "replayed_from" in theirs)
+        if not _same_quiz(mine, theirs, quizzes, "replayed_from" in theirs):
+            return False
+        return kind not in CHANGE_TYPES or quizlog.same_as_event(kind, mine, theirs)
     if kind in ("lesson_start", "lesson_done"):
         return theirs.get("concept") == mine.get("concept")
     if kind == "project_record":
-        return theirs.get("project") == mine.get("project")
+        return theirs.get("project") == mine.get("project") and theirs.get("score") == mine.get("score")
     return True
 
 
@@ -1785,168 +1952,6 @@ def _engine_reason(exc):
         return QUIZ_REFUSALS[exc.code]
     message = " ".join(str(exc.message).split()).rstrip(".")
     return message[:1].lower() + message[1:] if message else "Etta could not add it"
-
-
-def _rebuilt_judgments(record, recorded_patterns):
-    """{"judgments": {question id: judgment}} that give, question by question, the result the
-    record holds as it was first recorded (an amended question as it stood before the amendment),
-    or None when they cannot be made to (a record changed by hand, or from another engine).
-    The result includes the two marks that lower what a right answer counts for ("set_aside"
-    and "not_transfer"): they decide the score and the credit as much as the verdict does.
-
-    Nothing is taken on trust: each judgment is run through grading.apply_judgment here, and
-    the record is refused unless that gives the recorded result again. A record of a shape
-    this code does not expect (a question that is not an object, a result without a verdict)
-    is refused the same way, by the exceptions caught below."""
-    questions = record.get("questions")
-    answers = record.get("answers")
-    results = {result.get("id"): result for result in record.get("results") or [] if isinstance(result, dict)}
-    amended = record.get("amended") if isinstance(record.get("amended"), dict) else {}
-    if not isinstance(questions, list) or not isinstance(answers, dict):
-        return None
-    out = {}
-    try:
-        for question in questions:
-            qid = question.get("id")
-            result = results.get(qid)
-            if result is None or qid not in answers:
-                return None
-            first = _first_result(qid, result, amended, recorded_patterns)
-            if first is None:
-                return None
-            judgment = _judgment_repeating(question, answers[qid], result, first)
-            if judgment is None:
-                return None
-            if judgment:
-                out[qid] = judgment
-    except (EttaError, KeyError, TypeError, ValueError, AttributeError):
-        return None
-    return {"judgments": out}
-
-
-# What a quiz's first record held for one question: the result the replayed grading must give
-# again. `overridden` is whether the tutor then overrode the answer key.
-_FirstResult = collections.namedtuple(
-    "_FirstResult", ("verdict", "score", "pattern", "note", "overridden", "set_aside", "not_transfer"))
-
-
-def _first_result(qid, result, amended, recorded_patterns):
-    """The _FirstResult of one question, from its result in the record. For a question amended
-    since, the verdict and score are the ones the amendment kept as "was", the pattern is the
-    one the quiz_record event logged, and the note and the override are gone (an amended
-    result no longer holds them). None when the amendment did not keep what the result was."""
-    verdict, score = result.get("verdict"), result.get("score")
-    pattern, note = result.get("pattern"), result.get("note")
-    overridden = bool(result.get("overridden"))
-    if qid in amended:
-        was = amended[qid].get("was") if isinstance(amended[qid], dict) else None
-        if not isinstance(was, dict):
-            return None
-        verdict, score, overridden = was.get("verdict"), was.get("score"), False
-        pattern, note = recorded_patterns.get(qid), None
-    set_aside, not_transfer = _first_marks(result, amended.get(qid))
-    return _FirstResult(verdict, score, pattern, note, overridden, set_aside, not_transfer)
-
-
-def _judgment_repeating(question, answer, result, first):
-    """The judgment that makes the engine give one question's first result again: a dict (empty
-    when the answer key alone gives it), or None when no judgment does."""
-    objective = grading.grade_objective(question, answer)
-    overridden = first.overridden
-    if overridden and objective is not None and objective["verdict"] != "incorrect":
-        # The checker reads this answer better than when it was recorded (a mixed
-        # number, an option typed in its own letter case): what the tutor had to
-        # override then, the key now credits or leaves to the tutor's verdict.
-        overridden = False
-    judgment = _judgment_for(objective, result, first)
-    again = grading.apply_judgment(question, objective, judgment)
-    if not _gives_again(again, first, overridden):
-        return None
-    return judgment
-
-
-def _judgment_for(objective, result, first):
-    """What the tutor has to say for the engine to reach a question's first result, given what
-    the answer key says of the answer now (`objective`; None for a free response): the score,
-    the verdict the key left open, or an override of a key that marks a right answer wrong;
-    then the mistake noted on a wrong answer, the feedback, and the two lowering marks."""
-    judgment = {}
-    if objective is None:
-        judgment["score"] = first.score
-    elif objective["verdict"] == "uncertain":
-        judgment["verdict"] = first.verdict
-    elif objective["verdict"] == "incorrect" and first.verdict == "correct":
-        judgment.update(override="correct", basis="key_error")
-    if first.verdict == "incorrect":
-        if first.pattern:
-            judgment["error_pattern"] = first.pattern
-        if first.note:
-            judgment["note"] = first.note
-    if result.get("feedback"):
-        judgment["feedback"] = result["feedback"]
-    if first.set_aside is not None:
-        judgment["set_aside"] = first.set_aside
-    if first.not_transfer:
-        judgment["not_transfer"] = True
-    return judgment
-
-
-def _gives_again(again, first, overridden):
-    """Whether a result graded again is the first result: the same verdict, score and pattern,
-    still an override where one is still needed, and the same two lowering marks."""
-    return ((again["verdict"], again["score"], again["pattern"]) == (first.verdict, first.score, first.pattern)
-            and (not overridden or again["overridden"])
-            and (again.get("set_aside"), bool(again.get("not_transfer"))) == (first.set_aside, first.not_transfer))
-
-
-def _first_marks(result, change):
-    """(set_aside, not_transfer): the marks that lower what a right answer counts for, as the
-    quiz's first record held them. A mark a later amendment added (basis "repeat" or
-    "not_transfer") is left out here: the replayed amendment puts it back."""
-    set_aside = result.get("set_aside") or None
-    not_transfer = bool(result.get("not_transfer"))
-    basis = change.get("basis") if isinstance(change, dict) else None
-    if basis == "repeat":
-        set_aside = None
-    elif basis == "not_transfer":
-        not_transfer = False
-    return set_aside, not_transfer
-
-
-def _amend_changes(record, names):
-    """The changes quiz amend needs to repeat an amendment of these questions, from the record."""
-    amended = record.get("amended") if isinstance(record.get("amended"), dict) else {}
-    results = {result.get("id"): result for result in record.get("results") or [] if isinstance(result, dict)}
-    kinds = {question.get("id"): question.get("type") for question in record.get("questions") or []
-             if isinstance(question, dict)}
-    changes = {}
-    for qid in names:
-        change, result = amended.get(qid), results.get(qid)
-        if not isinstance(change, dict) or not isinstance(result, dict):
-            continue
-        entry = {"basis": change.get("basis")}
-        if kinds.get(qid) == "free_response":
-            entry["score"] = result.get("score")
-        else:
-            entry["verdict"] = "correct"
-        if result.get("feedback"):
-            entry["feedback"] = result["feedback"]
-        changes[qid] = entry
-    return changes
-
-
-def _basis_of(change):
-    """The basis of one amendment as the record holds it ("key_error", "repeat" and so on), or
-    None when the entry is not an object."""
-    return change.get("basis") if isinstance(change, dict) else None
-
-
-def _outcome_of(record, qid):
-    """(verdict, score) a quiz record holds for one question: what a correction left it at."""
-    for result in record.get("results") or []:
-        if isinstance(result, dict) and result.get("id") == qid:
-            return result.get("verdict"), result.get("score")
-    return None
 
 
 def _setting_value(value):

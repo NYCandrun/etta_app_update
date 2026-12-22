@@ -413,6 +413,10 @@ class PassAmendedIntoAFail(AuditCase):
         kept = self.row("alg_008")
         reply = self.lower()
         self.assertEqual(reply["taken_back"], {"n": 6, "kept": 1})
+        # Its own result stays as it was. The row no longer names the test-out that placed it,
+        # which has failed: should the check be taken off the row later, the placement under
+        # it is known to be gone.
+        self.assertEqual(kept.pop("seeded_by"), self.quiz_id)
         self.assertEqual(self.row("alg_008"), kept)
         self.assertEqual(self.placed_ids(), ["alg_008"])
         self.assertIn("the 6 concepts it had marked as placed are no longer placed. 1 placed concept quizzed "

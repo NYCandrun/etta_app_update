@@ -53,7 +53,16 @@ WHAT A REVIEWER SHOULD HOLD IT TO
   failure on the way leaves the quiz in progress to be recorded again.
 - `amend` commits, then writes the files. When the write fails, the same command sent
   again finds its event in the history and only writes the files (`owed`): nothing is
-  graded or logged twice, and any other change is refused until that is done.
+  graded or logged twice, and any other change is refused until that is done. The
+  event is found by its quiz and its place in the quiz's log (quizlog.owed), whatever
+  the dates, and a command that decides something else (another score, another label)
+  is not taken for it.
+- What the tutor sent is kept as it was sent, in the record's "log", and only quizlog
+  writes or reads it. This module tells quizlog when a command has been applied
+  (quizlog.begin in `record`, quizlog.add in `amend` and _relabel) and goes on writing
+  "results", "amended" and "relabeled" as before.
+- A placement stands while at least one passed test-out that granted it still stands
+  (_stand_behind, _take_back_placements, _restore).
 - `record` and `amend` fold a result into the state through one function,
   _grade_and_save. An amendment first puts the rows back as they stood before the quiz
   (from the record's "before" and "after"), so every grading starts from the same rows.
@@ -117,13 +126,19 @@ file is JSON with sorted keys. Its fields, with who sets each:
   "relabeled"             {question id: {"at", "was": {"pattern", "note"}, "reason",
                           "in_record": True}} (_relabel; _catch_up_relabels adds
                           "in_record" to an entry an earlier engine wrote).
+  "log"                   what the tutor sent, in order: the judgments of `record`, then
+                          the changes of each correction and relabel. Written and read by
+                          quizlog alone (its docstring gives the shape). A record an
+                          earlier engine wrote has none, and is never given one.
 
 Who reads it:
 
   this module     _refuse_stale ("hash", "questions", "concept", "concepts", "title",
                   "kind", "date"); `review`; `amend` and _relabel (all of it);
-                  _owed_among ("amended", "relabeled"); _in_record and _new_quiz_id
-                  (only that a record exists).
+                  _in_record and _new_quiz_id (only that a record exists).
+  quizlog.py      "log"; and, for a record without one or a change the log misses,
+                  "results", "amended", "relabeled", "questions", "answers",
+                  "recorded_at" and "felt".
   store.py        quiz_ids_on: "date".
   brief.py        "title", "concept", "kind", "date", "questions", "results", "score",
                   "passed".
@@ -131,9 +146,8 @@ Who reads it:
                   mastery in "before" (its own, or each one under "per_concept").
   replay.py       to sit a quiz again on another device's record: "questions",
                   "answers", "kind", "concept", "concepts", "title", "hash", "felt"
-                  (_source); the judgments are rebuilt from "results" and "amended"
-                  (_rebuilt_judgments, _first_marks), and a correction's changes from
-                  "amended", "results" and "questions" (_amend_changes, _amend_left).
+                  (_source). The judgments and the changes it sends again come from
+                  quizlog.
   transfer.py     carries whole records in an export.
 
 THE HISTORY EVENTS OF A RECORDED QUIZ
@@ -161,22 +175,28 @@ quiz_relabel carries the payload _relabel builds: "quiz_id", "kind", "concept" a
 "relabeled": [{"id", "was": the old pattern, "now": the new one, "reason"}], for the
 questions of this relabel only.
 
+Both events of a change also carry, for a quiz whose record has a log, the two fields
+quizlog.event_fields gives: "log_n", the number of the log entry the event committed,
+and "changes", that entry's changes as the tutor sent them.
+
 Who reads the two events of a change:
 
-  this module     _logged_changes and _owed_among find a change the history holds and
-                  the record file does not show (the event's "type", "compact", "seq"
-                  and "at"; the payload's "quiz_id", the keys of "amended", the ids in
-                  "relabeled"). _same_amendment and _same_relabel compare the command
-                  sent again with the event; _owed_first quotes the event in its refusal.
+  quizlog.py      logged_changes and owed find a change the history holds and the
+                  record file does not show (the event's "type", "compact", "seq" and
+                  "at"; the payload's "quiz_id", "log_n" and "changes", and for an
+                  earlier engine's event the keys of "amended" and the ids in
+                  "relabeled"). same_command and same_amendment compare the command
+                  sent again with the event; event_ref, changes_of and same_as_event
+                  read an event's change for the replay.
+  this module     _same_relabel compares a relabel sent again with its event;
+                  _owed_first quotes the event in its refusal; _as_saved reads the
+                  event's patch when the state before it cannot be rebuilt.
   store.py        state_before rebuilds, from the patches, the state as it stood before
                   an owed quiz_amend.
-  replay.py       a quiz_amend becomes `quiz amend` on the replayed quiz, for the keys of
-                  "amended" that the record there does not already hold; a quiz_relabel
-                  is not replayed, since its quiz is replayed with the corrected label
-                  (the label is in the record's "results"), and is named when its quiz
-                  is not replayed. It also reads the "questions" of a quiz_record or
-                  testout_failed for the patterns as first recorded
-                  (_recorded_patterns).
+  replay.py       a quiz_amend or a quiz_relabel becomes `quiz amend` on the same quiz
+                  in the newer record, with the changes quizlog reads from the event.
+                  The "questions" of a quiz_record or testout_failed go to quizlog for
+                  the patterns as first recorded (_recorded_patterns).
   syncjoin.py,    name or count events by their type, and read "quiz_id" and "concept"
   synccmds.py,    from the payload of any quiz event.
   replayaside.py
@@ -187,8 +207,8 @@ READING ORDER
 (`status`, `discard`, _open, _expired); `save` and `submit` with _judging_lists;
 `record` with _results and _set_score; _grade_and_save and what it calls
 (_update_concept, _credit, _award_xp); the reply (_reply, _outcome, _say); what the
-learner sees (`review`, _report, _save_files); and last `amend`, with _owed_files,
-_concepts_to_amend, _amend_results, _restore, _take_back_placements and _relabel.
+learner sees (`review`, _report, _save_files); and last `amend`, with _concepts_to_amend,
+_amend_results, _restore, _take_back_placements and _relabel.
 """
 
 import copy
@@ -197,7 +217,7 @@ import re
 
 from . import chart, clock
 from . import constants as C
-from . import gamify, grading, mastery, placement, projects, quizschema, session, sm2, store
+from . import gamify, grading, mastery, placement, projects, quizlog, quizschema, session, sm2, store
 from .errors import EttaError
 
 FELT = (None, "ok", "hard")
@@ -1192,6 +1212,8 @@ def record(home, state, cur, judgments, felt, now):
         quiz["concepts"] = list(pending["concepts"])
     _refuse_empty(quiz, "E_BAD_JUDGMENT")
     _set_score(quiz)
+    # The judgments as they were sent, kept with the first results they gave.
+    quizlog.begin(quiz, _by_question(judgments, questions, "judgments"), felt)
     if quiz["kind"] == "placement":
         out = _record_placement(home, state, cur, quiz, now)
     else:
@@ -1423,7 +1445,8 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     snapshot the reply is compared against. Shared by `record` and `amend`.
 
     `owed`: this amendment is already in the history, and only the quiz's files were never
-    written (_owed_files). `state` is then the state as it stood before that amendment, and
+    written (quizlog.owed). `state` is then the state as it stood before that amendment (or,
+    when the history cannot tell it, a copy of the state as it stands: see `amend`), and
     nothing is saved: the files are written, and the reply is the one the amendment earned.
     """
     today = clock.today(state.get("settings"), now)
@@ -1440,6 +1463,7 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
         _update_concepts(state, cur, quiz, cids, quiz_day, left, first)
         if kind == "testout":
             credited = _credit(state, cur, quiz, was["seeds"], quiz_day)
+            _stand_behind(state, cur, quiz)
             _finish_onboarding(state, quiz, credited)
         if kind == "milestone" and first:
             _count_milestone(state, quiz_day)
@@ -1466,8 +1490,10 @@ def _grade_and_save(home, state, cur, quiz, was, event_type, now, cids, owed=Non
     # files (`owed`), so nothing is graded or logged a second time.
     dirty = _save_files(home, quiz) if first else []
     payload = _graded_payload(quiz, cids, first)
+    if not first:
+        payload.update(quizlog.event_fields(quiz))      # which log entry this event commits
     if owed is not None:
-        if not _same_amendment(payload, owed):
+        if not quizlog.same_amendment(payload, owed):
             raise _owed_first(quiz, owed)       # before any file is written
         saved = {"dirty": [], "removed": []}    # saved then, and not to be saved twice
     else:
@@ -1629,7 +1655,8 @@ def _left_for_later(cur, quiz):
 
 def _seed(state, seeds, quiz_day, quiz_id):
     """A passed test-out vouches for the prerequisites never started: mark them as placed,
-    by this test-out (`seeded_by` is its quiz id)."""
+    by this test-out (`seeded_by` is its quiz id). A concept another test-out had already
+    placed is not among `seeds`; _stand_behind notes this test-out on it."""
     due = clock.add_days(quiz_day, C.SEED_REVIEW_DAYS).isoformat()
     for cid in seeds:
         row = store.row(state, cid)
@@ -1666,6 +1693,37 @@ def _credit(state, cur, quiz, seeds, quiz_day):
         for domain, n in got["by_domain"].items():
             kept["by_domain"][domain] = kept["by_domain"].get(domain, 0) + n
     return got
+
+
+def _stand_behind(state, cur, quiz):
+    """A passed test-out vouches for a set of concepts, and places those of them never
+    started (_seed, _credit). One of them that an earlier test-out had already placed
+    changes in nothing but this: the row's `seeded_also` gains this quiz's id, after the
+    `seeded_by` that names the test-out that placed it.
+
+    The two fields together name every passed test-out the placement rests on. That is what
+    lets a correction take one of them back soundly: a placement stands while at least one
+    passed test-out that granted it still stands (_take_back_placements). A row the
+    placement check placed is left alone: a placement check is never taken back."""
+    cid, quiz_id = quiz["concept"], quiz["quiz_id"]
+    if cur.kind(cid) == "capstone":
+        # Everything the pass would place on a record with nothing in it yet.
+        vouched = placement.subject_credit_ids({}, cur, cid)
+    else:
+        vouched = [aid for aid in cur.ancestors(cid) if cur.domain(aid) == cur.domain(cid)]
+    for aid in vouched:
+        row = store.row(state, aid)
+        also = list(row.get("seeded_also") or [])
+        if (row["seeded"] and _by_a_testout(row.get("seeded_by")) and row["seeded_by"] != quiz_id
+                and quiz_id not in also):
+            row["seeded_also"] = also + [quiz_id]
+            store.set_row(state, aid, row)
+
+
+def _by_a_testout(seeded_by):
+    """Does a row's `seeded_by` name a test-out's quiz record (a quiz id), and not the
+    placement check or a subject credit that names none?"""
+    return isinstance(seeded_by, str) and seeded_by.startswith("q-")
 
 
 def _update_concept(state, cur, quiz, cid, quiz_day):
@@ -2109,6 +2167,10 @@ def _say_taken_back(said, title, needed, taken_back):
     if kept:
         text += " %d placed %s quizzed since %s own result." % (
             kept, "concept" if kept == 1 else "concepts", "keeps its" if kept == 1 else "keep their")
+    backed = taken_back.get("backed") or 0
+    if backed:
+        text += " %d %s placed, because another test-out that was passed also covers %s." % (
+            backed, "concept stays" if backed == 1 else "concepts stay", "it" if backed == 1 else "them")
     return text
 
 
@@ -2530,6 +2592,9 @@ def amend(home, state, cur, quiz_id, changes, now):
 
     A relabel (basis "relabel") changes only the error pattern of a wrong
     answer, on any recorded quiz still on file, once per question: see _relabel.
+
+    Either way the change is kept as it was sent, in the record's log, and its
+    event says which log entry it committed (quizlog.add, quizlog.event_fields).
     """
     quiz = store.load_quiz_record(home, quiz_id)
     if quiz.get("kind") == "placement" or not _touched(quiz):
@@ -2543,26 +2608,37 @@ def amend(home, state, cur, quiz_id, changes, now):
         raise _bad_amend("A relabel changes no result, so it is sent on its own, not with a correction.")
     # A change that was saved while the quiz's files could not be written is finished first,
     # by the same command sent again: it writes the files and saves nothing a second time.
-    owed = _owed_files(home, quiz)
-    if owed is not None and (owed["key"] != ("relabeled" if relabels else "amended")
-                             or sorted(named) != sorted(owed["ids"])):
-        raise _owed_first(quiz, owed)
+    # A command that decides anything else, another score for the same question included,
+    # is another change, and waits its turn.
+    owed = quizlog.owed(home, quiz)
+    if owed is not None:
+        if not quizlog.same_command(quiz, owed, "relabeled" if relabels else "amended", named):
+            raise _owed_first(quiz, owed)
+        if owed["changes"]:
+            # The words that went with the change then (a feedback, a note, a reason) are
+            # the ones the history holds, so they are the ones the files are given.
+            named = copy.deepcopy(owed["changes"])
     if relabels:
         return _relabel(home, state, cur, quiz, named, now, owed)
     if owed is not None:
         earlier = store.state_before(home, owed["event"]["seq"])
+        now = clock.parse_iso(owed["event"].get("at")) or now
         if earlier is None:
-            # The history here does not reach back far enough to work the amendment out as
-            # it was (a working copy that holds part of it): it is graded and saved again.
-            owed = None
+            # The history here does not reach back far enough to rebuild the state as it
+            # stood before the amendment (a working copy that holds part of it). The state
+            # as it stands already holds the amendment, so the files are worked out from a
+            # copy of it, which is thrown away: saving again would log the amendment twice.
+            state = copy.deepcopy(state)
+            _as_saved(quiz, owed["event"])
         else:
-            state, now = earlier, clock.parse_iso(owed["event"].get("at")) or now
-    cids, untouched = _concepts_to_amend(state, cur, quiz, quiz_id, named)
+            state = earlier
+    cids, untouched = _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=owed is not None)
     _catch_up_relabels(quiz)
     was_a_pass = quiz["kind"] == "testout" and bool(quiz.get("passed"))
-    amended = _amend_results(quiz, changes, now)
+    amended = _amend_results(quiz, named, now)
     _refuse_empty(quiz, "E_BAD_AMEND")
     _set_score(quiz)
+    quizlog.add(quiz, quizlog.AMEND, named, clock.iso(now))
     today = clock.today(state.get("settings"), now)
     was = _snapshot(state, cur, quiz, today, cids)
     _take_back_tagged_mistakes(state, quiz)
@@ -2578,19 +2654,22 @@ def amend(home, state, cur, quiz_id, changes, now):
     return out
 
 
-def _concepts_to_amend(state, cur, quiz, quiz_id, named):
+def _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=False):
     """(the concepts a correction to the questions `named` grades again, whether the quiz
     left its concept's row untouched), or E_AMEND_TOO_LATE when a later quiz stands in the way.
 
     On a sheet: the planned concepts whose questions change, each of which must still have
     this quiz as its last. Otherwise the quiz's own concept, which must still have this quiz
     as its last, or have been left untouched by it (_left_row_untouched): then only the
-    mistakes it added are taken back before it is graded again."""
+    mistakes it added are taken back before it is graded again.
+
+    `in_time`: the correction is already in the history and only its files are owed, so it
+    was in time when it was saved, and nothing that happened since refuses it."""
     if quiz["kind"] in SHEET_KINDS:
         concept_of = {q["id"]: q.get("concept_id") for q in quiz["questions"]}
         cids = [cid for cid in _touched(quiz) if any(concept_of[qid] == cid for qid in named)]
         late = [cid for cid in cids if store.row(state, cid).get("last_quiz") != quiz_id]
-        if late:
+        if late and not in_time:
             raise EttaError("E_AMEND_TOO_LATE",
                             "%s %s been quizzed since %s, so %s part can no longer be amended."
                             % (_names(["%s (%s)" % (cur.meta(cid)["title"], cid) for cid in late]),
@@ -2602,7 +2681,7 @@ def _concepts_to_amend(state, cur, quiz, quiz_id, named):
     cids = _touched(quiz)
     row = store.row(state, cids[0])
     untouched = _left_row_untouched(quiz, quiz_id, row)
-    if row.get("last_quiz") != quiz_id and not untouched:
+    if row.get("last_quiz") != quiz_id and not untouched and not in_time:
         raise EttaError("E_AMEND_TOO_LATE",
                         "%s is not the most recent quiz on its concept, so it can no longer be amended."
                         % quiz_id,
@@ -2626,68 +2705,40 @@ def _left_row_untouched(quiz, quiz_id, row):
             and row.get("last_testout") in (None, quiz_id))
 
 
-def _owed_files(home, quiz):
-    """The oldest change to a recorded quiz that the history holds and the quiz's record file
-    does not show, or None: {"event", "key": "amended" or "relabeled", "ids": question ids}.
+def _as_saved(quiz, event):
+    """Bring the record's copies of the rows after the quiz up to how a saved correction left
+    them, from the patch of its event (a patch holds each changed row whole).
 
-    That is what `amend` leaves when the change was saved and the record file could not be
-    written just after (or the save itself was cut short after the history line). The record
-    file is then behind the learner's record: grading from it again would count the change
-    twice. Instead the same command, sent again, finishes the file step.
-
-    Read from this folder's own history, from the quiz's date on. An amendment's event names
-    every question amended so far, so only the newest one counts; a relabel's event names its
-    own questions."""
-    events = _logged_changes(home, quiz.get("date")).get(quiz["quiz_id"]) or []
-    return _owed_among(quiz, events)
-
-
-def _logged_changes(home, since=None):
-    """{quiz id: its quiz_amend and quiz_relabel events, oldest first} from this folder's own
-    history (events an import brought from another device are summaries, and are left out)."""
-    found = {}
-    since = since if clock.parse_date(since) is not None else None
-    for event in store.iter_events(home, since=since):
-        payload = event.get("payload")
-        if (event.get("type") in ("quiz_amend", "quiz_relabel") and not event.get("compact")
-                and isinstance(payload, dict) and isinstance(payload.get("quiz_id"), str)):
-            found.setdefault(payload["quiz_id"], []).append(event)
-    return found
-
-
-def _owed_among(quiz, events):
-    """_owed_files, given the quiz's quiz_amend and quiz_relabel events, oldest first."""
-    amended = quiz.get("amended") if isinstance(quiz.get("amended"), dict) else {}
-    relabeled = quiz.get("relabeled") if isinstance(quiz.get("relabeled"), dict) else {}
-    owed, newest_amend = [], None
-    for event in events:
-        payload = event["payload"]
-        if event["type"] == "quiz_amend":
-            logged = payload.get("amended") if isinstance(payload.get("amended"), dict) else {}
-            newest_amend = {"event": event, "key": "amended",
-                            "ids": [qid for qid in logged if qid not in amended]}
-        else:
-            logged = [item.get("id") for item in payload.get("relabeled") or [] if isinstance(item, dict)]
-            ids = [qid for qid in logged if isinstance(qid, str) and qid not in relabeled]
-            if ids:
-                owed.append({"event": event, "key": "relabeled", "ids": ids})
-    if newest_amend is not None and newest_amend["ids"]:
-        owed.append(newest_amend)
-    return min(owed, key=lambda item: item["event"]["seq"]) if owed else None
+    Only for an owed correction whose state before it cannot be rebuilt (see `amend`): the
+    correction is then worked out from the state as it stands, which already holds it. Taking
+    the quiz off a row (_restore) subtracts the mistakes the record's "after" copy says the
+    quiz put there, so that copy has to say what the row holds now, not what the quiz first
+    left. What that pass cannot work out again, since the state already holds it, is what
+    the correction earned and placed: the record's "xp", "badges", "seeded" and "credited"
+    stay as they were before it."""
+    patch = event.get("patch") if isinstance(event.get("patch"), dict) else {}
+    rows = patch.get("concepts") if isinstance(patch.get("concepts"), dict) else {}
+    for cid in _touched(quiz):
+        part = _part(quiz, cid)
+        if isinstance(rows.get(cid), dict) and isinstance(part.get("after"), dict):
+            part["after"] = store.row({"concepts": rows}, cid)
+    for cid, kept in (quiz.get("tagged") or {}).items():
+        if isinstance(rows.get(cid), dict) and isinstance(kept, dict) and isinstance(kept.get("after"), list):
+            kept["after"] = store.row({"concepts": rows}, cid)["mistakes"]
 
 
 def records_behind(home):
-    """The recorded quizzes whose record file is behind the history (_owed_files), for
+    """The recorded quizzes whose record file is behind the history (quizlog.owed), for
     `doctor`: [{"quiz_id", "questions", "change", "saved_at"}], oldest change first. A quiz
     whose record file is not in this folder is left out: a working copy holds only the
     quiz records it needs, and that is no fault."""
     behind = []
-    for quiz_id, events in _logged_changes(home).items():
+    for quiz_id, events in quizlog.logged_changes(home).items():
         try:
             quiz = store.load_quiz_record(home, quiz_id)
         except EttaError:
             continue
-        owed = _owed_among(quiz, events)
+        owed = quizlog.owed_among(quiz, events)
         if owed is not None:
             behind.append({"quiz_id": quiz_id, "questions": owed["ids"],
                            "change": "relabel" if owed["key"] == "relabeled" else "correction",
@@ -2705,7 +2756,9 @@ def _owed_first(quiz, owed):
         kind = "relabel"
     else:
         bases = payload.get("amended") or {}
-        what = "; ".join("%s, basis %s" % (qid, (bases.get(qid) or {}).get("basis")) for qid in owed["ids"])
+        sent = owed.get("changes") or {}
+        what = "; ".join("%s, basis %s%s" % (qid, (bases.get(qid) or {}).get("basis"), _score_sent(sent.get(qid)))
+                         for qid in owed["ids"])
         what += "; the result became %s of %s, %s%%" % (payload.get("n_correct"), payload.get("total"),
                                                        payload.get("percent"))
         kind = "correction"
@@ -2718,19 +2771,11 @@ def _owed_first(quiz, owed):
                      "any other change. Nothing was changed." % kind)
 
 
-def _same_amendment(payload, owed):
-    """Is the amendment just worked out again the one the history holds? Compared on what the
-    command asked for: each owed question's basis and new result, and the score they give."""
-    def said(source):
-        """What one payload says of the owed questions: each one's basis and its result
-        (its pattern left out), then the score."""
-        by_id = {entry.get("id"): entry for entry in source.get("questions") or [] if isinstance(entry, dict)}
-        bases = source.get("amended") if isinstance(source.get("amended"), dict) else {}
-        return ([(qid, (bases.get(qid) or {}).get("basis"),
-                  {key: value for key, value in (by_id.get(qid) or {}).items() if key != "pattern"})
-                 for qid in sorted(owed["ids"])],
-                source.get("n_correct"), source.get("total"), source.get("percent"))
-    return said(payload) == said(owed["event"]["payload"])
+def _score_sent(change):
+    """", score 0.75" for a saved correction that gave a written answer a score, so the
+    refusal says what to send again; nothing for any other change."""
+    score = change.get("score") if isinstance(change, dict) else None
+    return ", score %s" % _decimal(score) if grading.usable_score(score) else ""
 
 
 def _take_back_placements(state, quiz, cids):
@@ -2738,8 +2783,15 @@ def _take_back_placements(state, quiz, cids):
     repeat): take back what the pass did beyond its own concept's row, which the caller has
     already put back as it stood before the quiz. Changes `state` and `quiz` only.
 
-    - Every concept this test-out placed that has not been quizzed since goes back to not
-      placed; one quizzed since keeps its own result.
+    - A placement stands while at least one passed test-out that granted it still stands.
+      So this test-out is struck from every row that names it (`seeded_by`, the test-out
+      that placed the row, and `seeded_also`, the passed test-outs that vouched for it
+      afterward: _stand_behind). A concept another of them still stands behind stays
+      placed, and `seeded_by` names that one from now on. A concept left with none goes
+      back to not placed, unless it has been quizzed since: that one keeps its own result,
+      and its row names no test-out any more, which is how _restore knows, should that
+      quiz be taken off the row later, that the placement under it is gone
+      (_placement_is_gone).
     - The quiz record drops what the pass credited, so it reads as the failed test-out it
       now is, and a later correction that makes it a pass again counts afresh.
     - If this test-out finished onboarding, onboarding stays finished, as after
@@ -2749,22 +2801,31 @@ def _take_back_placements(state, quiz, cids):
       fresh-questions check.
 
     XP and badges already given stay, as after any amendment. Returns {"n": how many
-    placements were taken back, "kept": how many placed concepts were quizzed since}.
+    placements were taken back, "kept": how many placed concepts were quizzed since}, and
+    "backed": how many stay placed because another passed test-out stands behind them,
+    when there are any.
     """
     quiz_id = quiz["quiz_id"]
-    taken = kept = 0
+    taken = kept = backed = 0
     for cid in list(state.get("concepts") or {}):
         row = store.row(state, cid)
-        if not row["seeded"] or row.get("seeded_by") != quiz_id:
-            continue
-        if row["attempts"] > 0:
-            kept += 1
-            continue
-        for field in ("seeded", "mastery", "last_correct", "due"):     # what _seed and a subject credit set
-            row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
-        row.pop("seeded_by", None)
+        placed_it = bool(row["seeded"]) and row.get("seeded_by") == quiz_id
+        also = list(row.get("seeded_also") or [])
+        others = [other for other in also if other != quiz_id]
+        if not placed_it and others == also:
+            continue                            # this test-out has no part in the row
+        if placed_it:
+            if row["attempts"] > 0:
+                kept += 1
+            elif others:
+                backed += 1
+            else:
+                taken += 1
+                _unplace(row)
+            # The test-out the placement rests on from now on, when one is left.
+            row["seeded_by"] = others.pop(0) if others else None
+        row["seeded_also"] = others or None     # store.set_row leaves out what is None
         store.set_row(state, cid, row)
-        taken += 1
     for key in ("seeded", "credited", "subject_credit", "left_for_later", "quality"):
         quiz.pop(key, None)
     placed = (state.get("onboarding") or {}).get("placement")
@@ -2776,7 +2837,18 @@ def _take_back_placements(state, quiz, cids):
             row["last_quiz"] = (_part(quiz, cid).get("before") or {}).get("last_quiz")
         _note_testout_sat(row, quiz)
         store.set_row(state, cid, row)
-    return {"n": taken, "kept": kept}
+    out = {"n": taken, "kept": kept}
+    if backed:
+        out["backed"] = backed
+    return out
+
+
+def _unplace(row):
+    """Take a placement off a row that was never quizzed: the four fields _seed and a subject
+    credit set go back to what a new row holds, and the row names no test-out."""
+    for field in ("seeded", "mastery", "last_correct", "due"):
+        row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
+    row["seeded_by"] = row["seeded_also"] = None
 
 
 def _amend_results(quiz, changes, now):
@@ -2859,7 +2931,7 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
     the old one is no longer kept); the history keeps the old label, the new and the reason.
 
     `owed`: this relabel is already in the history and on the concept's row, and only the
-    quiz's files were never written (_owed_files): they are written, and nothing is saved.
+    quiz's files were never written (quizlog.owed): they are written, and nothing is saved.
     """
     if owed is not None:
         now = clock.parse_iso(owed["event"].get("at")) or now
@@ -2892,9 +2964,11 @@ def _relabel(home, state, cur, quiz, changes, now, owed=None):
         moves.append((q.get("concept_id") or quiz.get("concept"), q, old, result))
     _move_relabeled(state, cur, quiz, moves, owed)
     quiz["review"] = _review(quiz)
+    quizlog.add(quiz, quizlog.RELABEL, changes, clock.iso(now))
     payload = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": quiz.get("concept"),
                "relabeled": [{"id": qid, "was": log[qid]["was"]["pattern"], "now": results[qid]["pattern"],
                                "reason": log[qid]["reason"]} for qid in changes]}
+    payload.update(quizlog.event_fields(quiz))          # which log entry this event commits
     if owed is not None:
         if not _same_relabel(payload, owed):
             raise _owed_first(quiz, owed)       # before any file is written
@@ -2928,7 +3002,7 @@ def _move_relabeled(state, cur, quiz, moves, owed):
 
 def _same_relabel(payload, owed):
     """Is the relabel just worked out again the one the history holds? Compared on each
-    question's old and new label (as _same_amendment compares a correction)."""
+    question's old and new label (as quizlog.same_amendment compares a correction)."""
     def labels(source):
         return sorted((item.get("id"), item.get("was"), item.get("now"))
                       for item in source.get("relabeled") or [] if isinstance(item, dict))
@@ -3102,6 +3176,9 @@ def _restore(state, quiz, cid):
 
     Kept as they are now, because they are not the quiz's to undo: lesson
     fields, XP award flags and dates, and mistakes noted since (by a project review).
+
+    One thing the row stood on before the quiz may be gone since: the placement a test-out
+    gave it (_placement_is_gone). That placement is not put back.
     """
     part = _part(quiz, cid)
     row = store.row(state, cid)
@@ -3111,7 +3188,24 @@ def _restore(state, quiz, cid):
     for field in TRACKING_FIELDS:
         row[field] = copy.deepcopy(part["before"].get(field))
     row["mistakes"] = mistakes
+    if _placement_is_gone(row, part["before"]):
+        _unplace(row)
     store.set_row(state, cid, row)
+
+
+def _placement_is_gone(row, before):
+    """Whether a row just put back as it stood before a quiz (`before`) would stand placed
+    by a test-out that has been corrected to a fail since.
+
+    Before the quiz, the row was placed by a test-out and never quizzed. While the quiz
+    stood on the row, that test-out was corrected to a fail: the row kept its own result
+    and stopped naming the test-out (_take_back_placements). So a row that is placed and
+    never quizzed again, that names no test-out now, and that named one before the quiz,
+    is placed on the strength of that failed test-out alone. A row another passed test-out
+    still stands behind names that one, and a row placed by the placement check or a
+    subject credit never named a test-out, so neither is touched."""
+    return bool(row["seeded"] and row["attempts"] == 0 and not row.get("seeded_by")
+                and _by_a_testout(before.get("seeded_by")))
 
 
 # --- small helpers -----------------------------------------------------------------------

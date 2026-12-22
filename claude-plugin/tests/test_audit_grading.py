@@ -33,7 +33,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import ettalib  # noqa: E402
-from ettalib import grading, mathq, quizschema, replay  # noqa: E402
+from ettalib import grading, mathq, quizlog, quizschema  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_cli import FIRST, CliCase, at  # noqa: E402
@@ -665,11 +665,13 @@ def record_of(question, answer, verdict, overridden=False, pattern=None):
 
 
 class Replay(SheetCase):
-    """replay._rebuilt_judgments makes the judgments that give a stored record's results again
-    under the current checker, or None when it cannot (the quiz is then named as not carried)."""
+    """quizlog.first_judgments makes, for the replay, the judgments that give a stored record's
+    results again under the current checker, or None when it cannot (the quiz is then named
+    as not carried). A record without a log, as an earlier engine wrote it, has them worked
+    out from its results; a record with one has the judgments the tutor sent."""
 
     def assertRebuilt(self, record, expected):
-        rebuilt = replay._rebuilt_judgments(record, {})
+        rebuilt = quizlog.first_judgments(record, {})
         self.assertEqual(rebuilt, {"judgments": expected})
         for question in record["questions"]:
             qid = question["id"]
@@ -714,7 +716,7 @@ class Replay(SheetCase):
     def test_a_credited_blank_cannot_be_made_again(self):
         # The old checker matched a blank to the key "=". Nothing can credit a blank now, so
         # the quiz is named as not carried, never replayed with a different result.
-        self.assertIsNone(replay._rebuilt_judgments(record_of(fill("Enter <, = or >.", "="), "", "correct"), {}))
+        self.assertIsNone(quizlog.first_judgments(record_of(fill("Enter <, = or >.", "="), "", "correct"), {}))
 
     def test_a_record_written_after_the_fixes_is_rebuilt_exactly(self):
         self.open_quiz(AUDIT_SHEET)
@@ -726,11 +728,19 @@ class Replay(SheetCase):
         self.assertEqual(result["score"], {"correct": 4, "total": 6, "percent": 67})
         record = self.stored(result["quiz_id"])
         patterns = {entry["id"]: entry.get("pattern") for entry in record["results"]}
-        self.assertEqual(replay._rebuilt_judgments(record, patterns), {"judgments": {
+        # The record keeps what the tutor sent, so that is what is given back: the override
+        # with the basis it had.
+        self.assertEqual(quizlog.first_judgments(record, patterns), {"judgments": judgments})
+        self.assertRebuilt(record, judgments)
+        # The same record as an earlier engine would have written it, without the log: the
+        # judgments are worked out from the results, and an override's basis, which was
+        # never stored, is taken to be a wrong key.
+        del record["log"]
+        self.assertEqual(quizlog.first_judgments(record, patterns), {"judgments": {
             "q1": {"override": "correct", "basis": "key_error"},
             "q4": {"verdict": "incorrect", "error_pattern": "divides_by_zero"},
             "q5": {"verdict": "correct"}}})
-        self.assertRebuilt(record, replay._rebuilt_judgments(record, patterns)["judgments"])
+        self.assertRebuilt(record, quizlog.first_judgments(record, patterns)["judgments"])
 
 
 if __name__ == "__main__":
