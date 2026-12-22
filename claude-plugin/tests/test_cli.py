@@ -1636,6 +1636,28 @@ class Requests(CliCase):
         self.sit("alg_010", "testout", choice_quiz("T", 8, 2), 10)
         self.assertEqual(self.state()["requests"], [{"id": "alg_012", "kind": "lesson", "date": "2026-12-21"}])
 
+    def test_a_request_a_quiz_meets_leaves_in_the_quizs_own_save(self):
+        # C300: a request a recorded quiz met another way left the list in a second save, made
+        # by the command line alone (a "request_met" event after the quiz's own): one command
+        # was two events, and a quiz recorded any other way (a replay) left the request behind.
+        self.placed()
+        self.etta("next", FIRST, "--testout")
+        self.etta("next", "alg_010")
+        self.etta("lesson", "start", FIRST, now=at(1))
+        self.etta("lesson", "done", FIRST, now=at(2))
+
+        def events():
+            return [event["type"] for event in store.iter_events(self.home)]
+        before = events()
+        self.sit(FIRST, "standard", standard_quiz(), 5)
+        self.assertEqual(self.state()["requests"], [{"id": "alg_010", "kind": "lesson", "date": "2026-12-21"}])
+        self.assertEqual(events()[len(before):], ["quiz_new", "quiz_submit", "quiz_record"])
+        before = events()
+        self.sit("alg_010", "testout", choice_quiz("T", 8, 2), 30)
+        self.assertEqual(self.state()["requests"], [])
+        self.assertEqual(events()[len(before):], ["quiz_new", "quiz_submit", "quiz_record"])
+        self.assertNotIn("request_met", events())
+
     def test_a_request_to_be_taught_a_quizzed_topic_again_is_kept_and_not_called_open(self):
         # C093: the refusal of a test-out on a quizzed topic advises asking for its lesson.
         # That request is not removed by a later quiz, and its standing no longer says
