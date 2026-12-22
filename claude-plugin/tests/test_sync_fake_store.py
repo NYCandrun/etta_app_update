@@ -706,5 +706,22 @@ class StandsAlone(unittest.TestCase):
         return folder
 
 
+class TheBehaviorLockCopy(unittest.TestCase):
+    """C319: tools/behavior_lock keeps its own copy of the stand-in store, so that the tool
+    runs without the tests folder. The two must stay the same file, or the tests and the
+    tool would try the engine against stores with different rules."""
+
+    def test_the_behavior_lock_copy_is_the_same_bytes(self):
+        copy = os.path.join(_paths.TOOLS_DIR, "behavior_lock", "lockkit", "sim_store.py")
+        with open(os.path.join(HERE, "sync_fake_store.py"), "rb") as handle:
+            ours = handle.read()
+        with open(copy, "rb") as handle:
+            theirs = handle.read()
+        self.assertTrue(ours == theirs,
+                        "tests/sync_fake_store.py and tools/behavior_lock/lockkit/sim_store.py differ: "
+                        "copy tests/sync_fake_store.py over lockkit/sim_store.py and record the "
+                        "behavior lock again")
+
+
 if __name__ == "__main__":
     unittest.main()
