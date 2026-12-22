@@ -10,7 +10,9 @@ outcome back here:
     sync next --start [--surface code|chat] [--slug S] [--root DIR] [--record R]
                                    begin a sitting: settle, load, save, then ready
     sync next --saved <file> [--cursor C]   the file a read saved ("none" when it saved none)
-    sync next --wrote <version>             the version a write's reply gave
+    sync next --wrote <version> [--call <mark>]
+                                            the version a write's reply gave (and, in a save
+                                            of several calls, the call the step named)
     sync next --refused '<first line>'      the store refused the write
     sync next --lost                        the write's reply never came
     sync next --check                       settle a save whose outcome is not known
@@ -40,7 +42,7 @@ stages, run in order; a stage either prints a step (and waits for its outcome) o
   cleanup   set-aside sittings whose replay was saved are removed
   ready     words for the learner (what was carried and what not, a part that failed its
             check, a save that could not be made), the presence question of section 7.3,
-            then "ready"
+            then "ready"; after a save of several calls, "ready" asks for `sync verify`
 
 The jobs:
 
@@ -199,6 +201,7 @@ JOIN_SYNC_DETAIL = "sync"           # the key complete_join reads in the details
 
 PRESENCE_QUESTION = ("Are you still in the middle of a session on your other device? If so, it's best to finish "
                      "there first.")
+THEN_VERIFY = "sync verify"         # the "next" of a ready step after a save of several calls
 _ADDED_ON_TOP = ("Your other device saved some work since this one last saved, so I've added the work from here on "
                  "top of it.")
 _NOT_SAVED_YET = "It's in this copy, but not saved to your shared record yet."
@@ -209,7 +212,7 @@ _REPLAY_NOT_SAVED = ("Your other device saved some work since this one last save
 # --- the command ----------------------------------------------------------------------------------
 
 def next_step(home=None, start=False, surface=None, slug=None, root=None, record=None, saved=None, cursor=None,
-              wrote=None, refused=None, lost=False, check=False, closing=False, now=None, cur=None):
+              wrote=None, refused=None, lost=False, check=False, closing=False, now=None, cur=None, call=None):
     """`sync next`: take the outcome of the step printed last (if any), work out what comes next,
     and return the reply to print: the step itself ({"step": "read" | "write" | "wait" | "say" |
     "ready", ...}), with "home" (the folder the next calls name with --home) and, after a read,
@@ -217,12 +220,13 @@ def next_step(home=None, start=False, surface=None, slug=None, root=None, record
 
     At most one outcome is given: `saved` (the path of the file a read saved, or "none"), with
     `cursor` when the reply gave a next page; `wrote` (the version a write's reply gave, as a
-    whole number or its text); `refused` (the first line of the store's error); `lost`; or
-    none of them. `start`, `check` and `closing` begin a job; `surface` ("code" or "chat") is
-    kept for the sitting. `slug`, `root` and `record` belong to `start` only.
+    whole number or its text), with `call` when the write step named its call; `refused` (the
+    first line of the store's error); `lost`; or none of them. `start`, `check` and `closing`
+    begin a job; `surface` ("code" or "chat") is kept for the sitting. `slug`, `root` and
+    `record` belong to `start` only.
     """
     now = now or clock.now()
-    event = _event(saved, cursor, wrote, refused, lost)
+    event = _event(saved, cursor, wrote, refused, lost, call)
     begins = [name for name, given in (("--start", start), ("--check", check), ("--closing", closing)) if given]
     if len(begins) > 1:
         raise _usage("%s cannot be given together" % " and ".join(begins))
@@ -292,7 +296,7 @@ def _go_on(machine, event):
     return machine.run(event)
 
 
-def _event(saved, cursor, wrote, refused, lost):
+def _event(saved, cursor, wrote, refused, lost, call=None):
     """(kind, value...) of the outcome given, or None. More than one is a usage error."""
     given = [name for name, value in (("--saved", saved), ("--wrote", wrote), ("--refused", refused))
              if value is not None]
@@ -304,13 +308,17 @@ def _event(saved, cursor, wrote, refused, lost):
         raise _usage("--cursor goes with --saved, naming the next page of the same read")
     if cursor is not None and (not isinstance(cursor, str) or not cursor.strip()):
         raise _usage("--cursor needs the nextCursor text the reply gave")
+    if call is not None and wrote is None:
+        raise _usage("--call goes with --wrote, naming the call the write step printed")
+    if call is not None and (not isinstance(call, str) or not call.strip()):
+        raise _usage("--call needs the call's name, as the write step printed it")
     if saved is not None:
         if not isinstance(saved, str) or not saved.strip():
             raise _usage("--saved needs the path of the file the read saved, or none")
         path = None if saved.strip().lower() == NOTHING_SAVED else saved
         return (EVENT_SAVED, path, cursor.strip() if cursor else None)
     if wrote is not None:
-        return (EVENT_WROTE, wrote)
+        return (EVENT_WROTE, wrote, call.strip() if call else None)
     if refused is not None:
         if not isinstance(refused, str) or not refused.strip():
             raise _usage("--refused needs the first line of the store's error, in single quotes")
@@ -777,7 +785,7 @@ def _save_event(machine, stage, event):
     closing = bool(stage.get("closing"))
     if waits == WAITS_WROTE:
         if kind == EVENT_WROTE:
-            return _save_result(machine, stage, syncsave.confirm(home, event[1], now=now))
+            return _save_result(machine, stage, syncsave.confirm(home, event[1], now=now, call=event[2]))
         if kind == EVENT_REFUSED:
             return _save_result(machine, stage, syncsave.refused(home, event[1], now=now, closed=closing,
                                                                  force=closing))
@@ -832,6 +840,9 @@ def _save_result(machine, stage, result):
         return result["step"]
     if action == syncsave.CONFIRMED:
         ctx["saved_ok"] = True
+        if result.get("calls", 1) > 1:
+            # The head shows that the last call landed, and nothing shows that the others did.
+            ctx["check_record"] = True
         _said_after_save(machine, saved=True)
         if result.get("behind"):
             machine.insert_after_current([STAGE_LOAD])
@@ -1144,7 +1155,9 @@ def _stage_cleanup(machine, stage, event):
 def _stage_ready(machine, stage, event):
     """The ready stage, one step a call: first everything there is to say, as one say step (with
     the sitting file, if one was written); then the presence question, once; then "ready",
-    marked unsaved when the save could not be made or the folder could not take the record."""
+    marked unsaved when the save could not be made or the folder could not take the record.
+    After a save that took several write calls, "ready" names `sync verify` as the command to
+    run next: only a listing of the record shows that every one of those calls reached it."""
     ctx = machine.ctx
     if ctx.get("says"):
         text = " ".join(ctx["says"])
@@ -1165,6 +1178,8 @@ def _stage_ready(machine, stage, event):
     if ctx.get("blocked"):
         fields["unsaved"] = True
         fields["next"] = ctx["blocked"]
+    elif ctx.get("check_record"):
+        fields["next"] = THEN_VERIFY
     return syncsteps.ready_step(**fields)
 
 

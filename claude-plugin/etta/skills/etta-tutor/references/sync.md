@@ -49,7 +49,7 @@ Every sync command prints one step. Carry it out, then run the command it names,
 
 **`write`**: write every document in `documents` in one call that succeeds or fails as a whole: each one whole, from its file `from_file` (give the tool the path; never type the contents), at its `path`, and only if its version now is `expect_version` (`new`: only if it does not exist yet). Give `retry_key` as the call's retry key where the tool takes one. In Claude Code, call `code_tool` with `code_args` exactly as printed. Then:
 
-- it worked: `then`, with `<the version the reply gives for ...>` the version the reply gives for the document named there;
+- it worked: `then`, with `<the version the reply gives for ...>` the version the reply gives for the document named there, and the rest as printed (a save of several calls names each call with `--call`). Run it once, and only after the write was made;
 - it was refused: `if_refused`, with `<the first line of the error>` inside the quotes (leave out any single quote in it);
 - no reply came (the call failed without an answer, or the turn was cut off): `if_no_reply`. Whenever you cannot tell whether a write was made, `ETTA sync next --check` settles it from the store.
 
@@ -61,7 +61,7 @@ Every sync command prints one step. Carry it out, then run the command it names,
 
 - `ask` and `choices` (from `sync link` or `sync adopt`): nothing has changed yet. Give `say` (it asks), offer the choices by their `words`, the `recommended` one first, and run the chosen one's `then`.
 - `unsaved: true`: the save could not be made, and the `say` before it said what was and was not saved. Offer `sitting_file`, if given, for download.
-- `next`: a command to run next; it explains and asks.
+- `next`: a command to run next, before `after_ready` and before the sitting goes on. `sync link ...` explains and asks. `sync verify` follows a save that took several write calls: run it and its loop to `ready` (again if that `ready` asks again), since only that check shows that every call reached the record, and it repairs what did not while this folder or working copy still holds it.
 - `found: 0`: the page holds no Etta record.
 - `verify`: the report of `sync verify`; give its `say`.
 

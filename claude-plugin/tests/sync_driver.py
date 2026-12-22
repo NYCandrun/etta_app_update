@@ -48,7 +48,8 @@ MOST_STEPS = 400            # more steps than any sitting needs: a loop is a fai
 
 # The flags `sync next` takes: those with a value, and those without.
 _VALUE_FLAGS = {"--surface": "surface", "--slug": "slug", "--root": "root", "--record": "record",
-                "--saved": "saved", "--cursor": "cursor", "--wrote": "wrote", "--refused": "refused"}
+                "--saved": "saved", "--cursor": "cursor", "--wrote": "wrote", "--call": "call",
+                "--refused": "refused"}
 _SWITCHES = {"--start": "start", "--lost": "lost", "--check": "check", "--closing": "closing"}
 _PLACEHOLDER = re.compile(r"""["']?<([^<>]+)>["']?""")     # with the quotes a step prints around it
 

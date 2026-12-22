@@ -135,7 +135,9 @@ class SaveTest(unittest.TestCase):
                     continue
                 except SittingStopped:
                     return {"action": "stopped"}
-                result = syncsave.confirm(home, version_of(reply, self.confirm_path(step)), now=now)
+                # C356: a step of a save of several calls names its call, and the report repeats it.
+                result = syncsave.confirm(home, version_of(reply, self.confirm_path(step)), now=now,
+                                          call=self.call_of(step))
             elif action == syncsave.READ_HEAD:
                 try:
                     head, version = self.read_head(result["step"], surface)
@@ -145,6 +147,12 @@ class SaveTest(unittest.TestCase):
             else:
                 return result
         self.fail("the save never ended")
+
+    @staticmethod
+    def call_of(step):
+        """The call a write step names in the command for its reply (`--call`), or None."""
+        words = step["then"].split()
+        return words[words.index("--call") + 1] if "--call" in words else None
 
     @staticmethod
     def confirm_path(step):
@@ -502,7 +510,9 @@ class Confirmation(SaveTest):
             self.assertEqual(call["confirm_path"], self.head_path if call["commit"] else call["documents"][-1]["path"])
         step = result["step"]
         self.surface.run_code_step(step)
-        self.assertEqual(syncsave.confirm(self.home, 2)["action"], syncsave.READ_HEAD, "a new slot is at version 1")
+        # C356: the report names its call, as the step printed it; the wrong number still reads the head.
+        self.assertEqual(syncsave.confirm(self.home, 2, call=self.call_of(step))["action"], syncsave.READ_HEAD,
+                         "a new slot is at version 1")
         self.assertEqual(self.drive(syncsave.check(self.home))["action"], syncsave.CONFIRMED)
         self.assertEqual(self.read_record(), carried(self.home))
 

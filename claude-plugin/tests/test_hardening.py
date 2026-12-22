@@ -65,6 +65,8 @@ ARGV_TEXT = {
     "saved", "cursor",    # the file a read saved, and the next page's cursor the read's reply gave
     "wrote",          # the version a write's reply gave (text: a value that is not a whole number is
                       # settled by reading the record's head, never refused)
+    "call",           # with --wrote: which call of a save of several calls the report is for, copied
+                      # from the write step (the end of the call's retry key)
     "refused",        # the first line of the store's error, as the write's reply gave it
 }
 

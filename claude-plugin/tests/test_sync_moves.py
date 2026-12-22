@@ -8,8 +8,10 @@ holds what afterward, that nothing is lost or combined across learners, that a f
 kept before a folder with history changes, and what the learner is told.
 """
 
+import copy
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -28,7 +30,7 @@ from ettalib import partkeys, store, sync, syncids, syncjoin, syncload, syncpack
 from ettalib import synccmds, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
-from sync_fake_store import FakeStore  # noqa: E402
+from sync_fake_store import FakeStore, version_of  # noqa: E402
 
 _PARSE_SYNC_NEXT = D.parse_command
 
@@ -53,6 +55,35 @@ class Tutor(D.Tutor):
 
     def verify(self):
         return self.follow(synccmds.verify(self.home, surface=self.kind, now=self.now))
+
+
+class Careless(Tutor):
+    """A tutor that slips once during a save (C356). `skip` is the number of the write step,
+    counted from 1 as they are printed, that it reports as made without making it, with the
+    version any new document has. `repeat` is the number of the write step it makes honestly
+    and then reports twice, so that the step printed in between is never carried out."""
+
+    def __init__(self, *args, **kwargs):
+        self.skip = kwargs.pop("skip", None)
+        self.repeat = kwargs.pop("repeat", None)
+        Tutor.__init__(self, *args, **kwargs)
+        self.printed = 0
+        self.slipped = False
+
+    def _write(self, step):
+        self.printed += 1
+        if self.printed == self.skip:
+            self.slipped = True
+            return self.call(D.parse_command(step["then"], lambda words: "1"))
+        if self.printed == self.repeat:
+            self.slipped = True
+            answer = self.surface.call(step["code_tool"], copy.deepcopy(step["code_args"]))
+            self.writes += 1
+            report = D.parse_command(
+                step["then"], lambda words: str(version_of(answer, re.search(r"for (\S+)$", words).group(1))))
+            self.call(report)               # prints the next step, which this tutor never carries out
+            return self.call(report)        # the same report, run again
+        return Tutor._write(self, step)
 
 
 def carried(home):
@@ -941,6 +972,100 @@ class Verifying(MovesTest):
         self.assertEqual(last["verify"]["rounds"], 2)
         self.assertEqual(last["verify"]["parts"]["failed"], [])
         self.assertIsNone(last["verify"]["repair"])
+
+
+# --- a save of several calls, and a tutor that slips during it (C356) -------------------------------------
+
+class SeveralCalls(MovesTest):
+    """A save too large for one call is made of several, each reported by a number that is the same
+    for every new document. One write skipped, or one report run twice, must not leave the shared
+    record short of what the folder holds."""
+
+    def charts(self, home, when):
+        for name in ("growth", "decay", "orbit"):
+            D.chart(home, name, "a chart of " + name, when)
+        store.write_raw(home, "projects/demo/brief.md", b"# a demo", D.ns(when))
+        store.write_raw(home, "lessons/algebra/notes.md", b"# notes", D.ns(when))
+
+    def one_document_a_call(self, home):
+        limit = dict(syncstate.read_link(home).get("call_limit") or {})
+        limit["documents"] = 1
+        syncstate.set_call_limit(home, limit)
+
+    def ben(self, **slips):
+        """Ben's folder, linked and never saved: its first save takes several calls."""
+        home = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
+        D.link_new(home, self.fake.slug, "computer", self.at(2))
+        self.charts(home, self.at(3))
+        self.one_document_a_call(home)
+        return Careless(self.fake, self.fake.surface("ben"), home=home, now=self.at(4), **slips)
+
+    def ada(self, **slips):
+        """Ada's folder, saved before: a later save of several calls."""
+        self.charts(self.home, self.at(3))
+        self.one_document_a_call(self.home)
+        return Careless(self.fake, self.fake.default, home=self.home, now=self.at(4), **slips)
+
+    def save_then_check(self, tutor, name):
+        """The save to "ready", then the check the ready step asks for, as a tutor follows it."""
+        last = tutor.next()
+        self.assertEqual(last["step"], "ready", tutor.steps[-3:])
+        self.assertGreater(tutor.printed, 3)
+        self.assertEqual(last.get("next"), "sync verify")
+        checked = tutor.verify()
+        self.assertEqual(checked["step"], "ready")
+        if checked.get("next") == "sync verify":
+            # The check repaired a part with a save of several calls, which asks to be checked too.
+            again = tutor.verify()
+            self.assertEqual(again["say"], "Every part of your shared record passed its check.")
+            self.assertNotIn("next", again)
+        return checked
+
+    def assertWholeRecord(self, tutor, name):
+        reader = self.assertStoreHolds(tutor.home, name=name)
+        self.assertNotIn("pass", reader.said_text(), "a fresh chat was told that something did not load")
+        self.assertIn("charts/orbit.svg", carried(reader.home))
+
+    def test_an_honest_save_of_several_calls_asks_for_a_check_which_passes(self):
+        tutor = self.ada()
+        checked = self.save_then_check(tutor, "Ada")
+        self.assertEqual(checked["say"], "Every part of your shared record passed its check.")
+        self.assertIsNone(checked["verify"]["repair"])
+        self.assertNotIn("next", checked)
+        self.assertWholeRecord(tutor, "Ada")
+
+    def test_a_save_of_one_call_asks_for_no_check(self):
+        last = self.note_and_save(self.computer, "One call.", self.at(5))
+        self.assertNotIn("next", last)
+        self.assertNotIn("--call", " ".join(step.get("then", "") for step in self.computer.steps))
+
+    def test_a_report_run_twice_on_a_first_save_does_not_pass_over_the_next_call(self):
+        tutor = self.ben(repeat=2)
+        checked = self.save_then_check(tutor, "Ben")
+        self.assertTrue(tutor.slipped)
+        self.assertEqual(checked["verify"]["parts"]["failed"], [], "the record was whole before any repair")
+        self.assertWholeRecord(tutor, "Ben")
+
+    def test_a_report_run_twice_on_a_later_save_does_not_pass_over_the_next_call(self):
+        tutor = self.ada(repeat=1)
+        checked = self.save_then_check(tutor, "Ada")
+        self.assertTrue(tutor.slipped)
+        self.assertEqual(checked["verify"]["parts"]["failed"], [], "the record was whole before any repair")
+        self.assertWholeRecord(tutor, "Ada")
+
+    def test_a_write_never_made_on_a_first_save_is_found_and_repaired_by_the_check_asked_for(self):
+        tutor = self.ben(skip=2)
+        self.save_then_check(tutor, "Ben")
+        self.assertTrue(tutor.slipped)
+        self.assertTrue([step for step in tutor.steps if (step.get("verify") or {}).get("repair")])
+        self.assertWholeRecord(tutor, "Ben")
+
+    def test_a_write_never_made_on_a_later_save_is_found_and_repaired_by_the_check_asked_for(self):
+        tutor = self.ada(skip=2)
+        self.save_then_check(tutor, "Ada")
+        self.assertTrue(tutor.slipped)
+        self.assertTrue([step for step in tutor.steps if (step.get("verify") or {}).get("repair")])
+        self.assertWholeRecord(tutor, "Ada")
 
 
 # --- sync status and sync page ------------------------------------------------------------------------
