@@ -30,7 +30,7 @@
           ],
           "error_patterns": [
             "confuses_thermal_equilibrium_with_equal_heat_content",
-            "makes_errors_converting_celsius_to_fahrenheit",
+            "adds_32_before_multiplying_by_nine_fifths_when_converting_celsius_to_fahrenheit",
             "forgets_kelvin_scale_has_no_negative_values",
             "thinks_zeroth_law_implies_objects_must_be_in_contact"
           ],
@@ -427,7 +427,7 @@
             "forgets_logarithm_in_boltzmann_entropy_formula",
             "uses_log_base_10_instead_of_natural_log_in_entropy",
             "miscounts_microstates_by_treating_identical_particles_as_distinguishable",
-            "writes_temperature_as_dS_dU_instead_of_its_reciprocal"
+            "writes_temperature_as_the_energy_derivative_of_entropy_instead_of_its_reciprocal"
           ],
           "difficulty_tier": 2
         },
@@ -466,7 +466,7 @@
           "error_patterns": [
             "forgets_n_factorial_for_indistinguishable_particles_in_ideal_gas",
             "confuses_single_particle_and_system_partition_functions",
-            "makes_errors_in_energy_level_spacing_for_two_state_system",
+            "takes_the_two_state_paramagnet_level_spacing_as_mu_b_instead_of_two_mu_b",
             "omits_h_cubed_factor_leaving_partition_function_with_dimensions",
             "applies_equipartition_to_energy_terms_that_are_not_quadratic"
           ],

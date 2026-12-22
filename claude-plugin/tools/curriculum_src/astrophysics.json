@@ -172,7 +172,7 @@
           "error_patterns": [
             "confuses_wien_peak_wavelength_with_peak_frequency",
             "forgets_radius_squared_in_luminosity_formula",
-            "uses_T_instead_of_T_to_the_fourth_in_stefan_boltzmann_law",
+            "uses_temperature_to_the_first_power_instead_of_the_fourth_in_stefan_boltzmann_law",
             "assumes_all_stars_are_perfect_blackbodies"
           ],
           "difficulty_tier": 1
@@ -233,7 +233,7 @@
           ],
           "error_patterns": [
             "forgets_statistical_weights_in_boltzmann_ratio",
-            "expects_ionization_only_when_kT_approaches_the_ionization_energy",
+            "expects_ionization_only_when_the_thermal_energy_kt_approaches_the_ionization_energy",
             "ignores_electron_density_dependence_of_saha_ionization",
             "uses_boltzmann_excitation_alone_ignoring_ionization_for_balmer_strength"
           ],

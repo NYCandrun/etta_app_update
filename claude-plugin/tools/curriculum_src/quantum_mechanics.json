@@ -486,7 +486,7 @@
           ],
           "error_patterns": [
             "forgets_jacobian_factor_in_spherical_coordinate_integration",
-            "confuses_radial_wavefunction_R_with_reduced_u_equals_rR",
+            "confuses_the_radial_wavefunction_with_the_reduced_one_that_is_r_times_it",
             "misapplies_separation_constant_between_radial_and_angular_parts",
             "drops_centrifugal_term_in_radial_equation"
           ],
@@ -508,9 +508,9 @@
           ],
           "error_patterns": [
             "allows_m_to_exceed_l_in_angular_momentum_quantum_numbers",
-            "confuses_L_squared_eigenvalue_l_squared_with_l_times_l_plus_one",
+            "takes_the_angular_momentum_squared_eigenvalue_as_l_squared_instead_of_l_times_l_plus_one",
             "applies_ladder_operators_without_normalization_factor",
-            "thinks_all_components_of_L_can_be_simultaneously_determined"
+            "thinks_all_components_of_angular_momentum_can_be_simultaneously_determined"
           ],
           "difficulty_tier": 2
         },

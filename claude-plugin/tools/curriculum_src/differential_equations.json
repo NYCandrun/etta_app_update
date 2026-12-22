@@ -462,7 +462,7 @@
             "Handle transforms involving s-shifting and t-shifting"
           ],
           "error_patterns": [
-            "performs_partial_fractions_incorrectly_in_s_domain",
+            "uses_a_constant_numerator_over_an_irreducible_quadratic_factor_in_partial_fractions",
             "confuses_convolution_integral_bounds",
             "misidentifies_table_entry_for_inverse_transform",
             "forgets_unit_step_factor_when_applying_t_shifting"
@@ -482,8 +482,8 @@
           ],
           "error_patterns": [
             "forgets_initial_condition_terms_when_transforming_derivatives",
-            "makes_algebraic_error_solving_for_y_of_s",
-            "incorrectly_expresses_piecewise_function_in_terms_of_unit_steps",
+            "moves_initial_condition_terms_across_without_changing_sign_when_solving_for_y_of_s",
+            "adds_each_new_piece_with_its_unit_step_without_subtracting_the_piece_it_replaces",
             "forgets_to_shift_t_to_t_minus_a_when_inverting_a_term_with_e_to_the_minus_as"
           ],
           "difficulty_tier": 2

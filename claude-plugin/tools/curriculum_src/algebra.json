@@ -509,7 +509,7 @@
           "error_patterns": [
             "misreads_intersection_point_coordinates_from_graph",
             "confuses_parallel_lines_no_solution_with_same_line_infinite_solutions",
-            "graphs_one_equation_incorrectly_leading_to_wrong_intersection",
+            "plots_the_slope_as_run_over_rise_when_graphing_one_of_the_lines",
             "assumes_non_integer_intersection_means_no_solution"
           ],
           "difficulty_tier": 1
@@ -757,7 +757,7 @@
           "error_patterns": [
             "finds_factors_of_c_instead_of_ac_in_ac_method",
             "splits_middle_term_with_wrong_factor_pair",
-            "groups_incorrectly_after_splitting_middle_term",
+            "keeps_the_signs_inside_the_second_group_when_factoring_out_a_negative",
             "forgets_to_check_by_multiplying_factored_result_back_out"
           ],
           "difficulty_tier": 2
@@ -843,7 +843,7 @@
             "cancels_additive_terms_across_numerator_and_denominator",
             "treats_a_minus_b_over_b_minus_a_as_1_instead_of_negative_1",
             "forgets_to_state_domain_restrictions_after_canceling",
-            "factors_incorrectly_before_canceling"
+            "factors_a_difference_of_squares_as_a_squared_binomial_before_canceling"
           ],
           "difficulty_tier": 2
         },

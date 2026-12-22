@@ -571,7 +571,7 @@
           "error_patterns": [
             "uses_included_angle_between_wrong_pair_of_sides_in_area_formula",
             "forgets_one_half_factor_in_area_equals_half_ab_sin_c",
-            "computes_semi_perimeter_incorrectly_in_herons_formula",
+            "uses_the_full_perimeter_instead_of_half_of_it_in_herons_formula",
             "forgets_the_square_root_in_herons_formula"
           ],
           "difficulty_tier": 2
