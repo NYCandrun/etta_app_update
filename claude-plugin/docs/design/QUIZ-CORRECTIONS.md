@@ -111,7 +111,7 @@ Rules that are written twice, so a change to one must be mirrored by hand:
 4. "The event names every question corrected so far": undone in `_Replay._amend_left` and again in `quizflow._owed_among`.
 5. When two kept mistakes are one entry and how sightings are counted: `store._mistake_key` and `store._seen`, copied as `quizflow._mistake_key` and `quizflow._times_seen`.
 6. The four row fields a placement sets: written by `quizflow._seed` and `placement._mark`, listed again by hand in `quizflow._take_back_placements`. (Since the 1.14 audit there is one writer, `placement.mark`, which the quiz flow calls, and its undo, `placement.unplace`, sits beside it.)
-7. What a quiz changes on a row: `quizflow._update_concept` writes it, and `SCHEDULE_FIELDS` and `TRACKING_FIELDS` list what `_restore` puts back. A new row field must be added to both (`checked_on` was, in the fix round).
+7. What a quiz changes on a row: `quizflow._update_concept` writes it, and `SCHEDULE_FIELDS` and `TRACKING_FIELDS` list what `_restore` puts back. A new row field must be added to both (`checked_on` was, in the fix round). (Since the 1.14 audit a test reads the source and fails for a field that is written and is on neither list: `tests/test_hardening.py`, class `ACorrectionAccountsForWhatAQuizWrites`. The fields a correction handles by a rule of their own, `mistakes` and `last_quiz`, are listed in that file with the rule. The lists themselves are still kept by hand.)
 8. Where a sheet keeps one concept's part of the record: `quizflow._part`, and by hand in `etta.done_today`.
 
 ## 6. The proposed fix
