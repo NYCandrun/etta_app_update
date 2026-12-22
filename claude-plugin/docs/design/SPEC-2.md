@@ -611,8 +611,9 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
 ## 5. Dashboard
 `dashboard.html` and `PROGRESS.md` gain: a "pick up where you left off" line (`session.resume`);
 mastery % beside every started concept (also in `outline`); markers for bridge and capstone concepts;
-"builds on: ..." per subject; a twelve-node subject map as inline SVG (dependency arrows from
-`domain_prereqs`, completed/total per node, status by shape/word as well as color); progress over time
+"builds on: ..." per subject; a twelve-node subject map as inline SVG (an arrow for each direct step of
+`domain_prereqs`: a prerequisite that another listed one already builds on gets no arrow of its own, and the
+table and the description still list them all; completed/total per node, status by shape/word as well as color); progress over time
 (weekly series of concepts completed and average mastery of started concepts per subject, rebuilt from
 the history files by the script - Claude never reads them); badges (earned with date, locked with
 requirement); XP today against the 7-day average (study minutes are estimated from the gaps between script calls:

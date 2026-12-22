@@ -1034,8 +1034,8 @@ def _html_subjects(view):
     domains = view["domains"]
     out = ['<section class="card">', "<h2>Subjects</h2>",
            '<p class="muted small">How the subjects build on each other: each arrow points from a subject '
-           "to one that builds on it. Each box gives the subject's status in words and how many of its "
-           "concepts are completed.</p>",
+           "to the next one that builds on it. The table lists everything a subject builds on. Each box "
+           "gives the subject's status in words and how many of its concepts are completed.</p>",
            '<div class="chart map">%s</div>' % _map_svg(view),
            '<p class="key"><span>Filled box, thick edge: completed</span><span>Solid edge: in progress</span>'
            "<span>Thin edge: available</span><span>Dashed edge: locked</span></p>",
@@ -1101,6 +1101,33 @@ def _map_layout(domains):
     return place, width, height, layer, prereqs
 
 
+def _direct_steps(prereqs, layer):
+    """{subject: the subjects an arrow is drawn from}: `prereqs` without each subject that another
+    of the listed ones already builds on, at any number of steps.
+
+    The curriculum lists everything a subject builds on (Calculus lists Algebra, Trigonometry
+    and Pre-Calculus), and one arrow for each made the map a tangle: most ran down the same
+    few lines past the boxes between. The arrow from Pre-Calculus says the same, since
+    Pre-Calculus builds on the other two. Only steps to a higher row are followed, so
+    subjects that list one another (faulty data) take no arrow from each other this way.
+    """
+    above = {}   # subject -> every subject reached from it by steps to a higher row
+
+    def reach(name):
+        """Everything `name` builds on, directly or through another subject."""
+        if name not in above:
+            above[name] = set()
+            for source in prereqs[name]:
+                if layer[source] < layer[name]:
+                    above[name] |= {source} | reach(source)
+        return above[name]
+
+    return {target: [source for source in sources
+                     if not any(other != source and layer[other] < layer[target] and source in reach(other)
+                                for other in sources)]
+            for target, sources in prereqs.items()}
+
+
 def _map_edges(place, width, layer, prereqs):
     """Each arrow as a list of waypoints' x (start, lane or None, end), with ports spread along the box edges."""
     center = {name: x + MAP_NODE_W / 2.0 for name, (x, _) in place.items()}
@@ -1160,11 +1187,12 @@ def _free_lane(x0, x1, width, place, layers_between):
 
 
 def _map_svg(view):
-    """The subject map as one SVG: every arrow first, then the boxes drawn over them."""
+    """The subject map as one SVG: an arrow for every direct step (_direct_steps) first, then the
+    boxes drawn over them. The description for screen readers lists everything a subject builds on."""
     domains = view["domains"]
     names = view["names"]
     place, width, height, layer, prereqs = _map_layout(domains)
-    edges = _map_edges(place, width, layer, prereqs)
+    edges = _map_edges(place, width, layer, _direct_steps(prereqs, layer))
     described = " ".join(_map_sentence(d, names) for d in domains)
     out = ['<svg viewBox="0 0 %d %d" role="img" aria-labelledby="map-title map-desc">' % (width, height),
            '<title id="map-title">How the subjects build on each other</title>',

@@ -614,12 +614,22 @@ class SubjectMapTest(SmallCase):
         self.assertIn(".map .s-completed .box{fill:var(--track)", css)
         self.assertIn("stroke-width:2.5", css[css.index(".map .s-completed .box"):])
 
-    def test_one_arrow_per_subject_prerequisite(self):
+    def test_one_arrow_per_direct_step(self):
+        # C337: this counted one arrow per listed prerequisite. An arrow that another path
+        # already implies (algebra > precalculus, beside algebra > trigonometry > precalculus)
+        # is no longer drawn; the sentences under the map still list everything.
         self.mixed_learner()
         svg = self.map_svg(self.generate()[1])
-        expected = sum(len(self.cur.domain_prereqs(d["domain"])) for d in self.cur.domains())
-        self.assertEqual(svg.count('class="edge"'), expected)
-        self.assertEqual(svg.count('class="head"'), expected)
+        listed = sum(len(self.cur.domain_prereqs(d["domain"])) for d in self.cur.domains())
+        expected = [("algebra", "trigonometry"), ("trigonometry", "precalculus"),
+                    ("precalculus", "single_variable_calculus"),
+                    ("single_variable_calculus", "multivariable_calculus"),
+                    ("single_variable_calculus", "linear_algebra")]
+        self.assertGreater(listed, len(expected))
+        self.assertEqual(svg.count('class="edge"'), len(expected))
+        self.assertEqual(svg.count('class="head"'), len(expected))
+        self.assertEqual(sorted(drawn_arrows(dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)["domains"])),
+                         sorted(expected))
         self.assertIn("Pre-Calculus: locked, 0 of 2 completed; builds on Algebra and Trigonometry.", svg)
         self.assertIn("Algebra: in progress, 4 of 10 completed (2 placed, not yet checked); "
                       "builds on nothing earlier: a starting point.", svg)
@@ -630,10 +640,35 @@ class SubjectMapTest(SmallCase):
         place, width, height, layer, prereqs = dashboard._map_layout(view["domains"])
         self.assertEqual([layer[d] for d in ("algebra", "trigonometry", "precalculus", "single_variable_calculus",
                                              "multivariable_calculus", "linear_algebra")], [0, 1, 2, 3, 4, 4])
+        # C337: algebra > precalculus skipped a layer and was led round the box between; it is
+        # implied by algebra > trigonometry > precalculus and no longer drawn. Given the full
+        # list, the detour is still found.
         edges = dashboard._map_edges(place, width, layer, prereqs)
         skipping = [e for e in edges if e["lane"] is not None]
         self.assertEqual([(e["from"], e["to"]) for e in skipping], [("algebra", "precalculus")])
+        direct = dashboard._direct_steps(prereqs, layer)
+        self.assertEqual(direct["precalculus"], ["trigonometry"])
+        self.assertEqual([e for e in dashboard._map_edges(place, width, layer, direct) if e["lane"] is not None], [])
         assert_sound_map(self, view["domains"])
+
+    def test_an_arrow_is_dropped_only_when_another_path_says_the_same(self):
+        def steps(listed):
+            domains = [{"domain": name, "builds_on": builds_on} for name, builds_on in listed]
+            _, _, _, layer, prereqs = dashboard._map_layout(domains)
+            return dashboard._direct_steps(prereqs, layer)
+
+        # A diamond keeps its four sides and loses the diagonal; a real skip of a layer stays.
+        self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["a"]), ("d", ["a", "b", "c"])]),
+                         {"a": [], "b": ["a"], "c": ["a"], "d": ["b", "c"]})
+        self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["b"]), ("x", []), ("d", ["c", "x", "a"])]),
+                         {"a": [], "b": ["a"], "c": ["b"], "x": [], "d": ["c", "x"]})
+        self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["b"]), ("d", ["a"])])["d"], ["a"])
+        # The order given is kept, and a subject listed twice is drawn once per listing as before.
+        self.assertEqual(steps([("a", []), ("b", []), ("c", ["b", "a"])])["c"], ["b", "a"])
+        # Subjects that list one another (faulty data) keep an arrow: none is implied by a circle.
+        circle = steps([("a", ["b", "c"]), ("b", ["a", "c"]), ("c", ["a", "b"])])
+        self.assertTrue(all(circle[name] for name in "abc"), circle)
+        self.assertEqual(steps([("a", ["b"]), ("b", ["a"])]), {"a": ["b"], "b": ["a"]})
 
     def test_table_view_and_builds_on(self):
         self.mixed_learner()
@@ -665,6 +700,13 @@ class SubjectMapTest(SmallCase):
         place, width, height, layer, prereqs = dashboard._map_layout(domains)
         self.assertEqual(set(place), {"a", "b", "c"})
         self.assertEqual(prereqs["c"], [])
+
+
+def drawn_arrows(domains):
+    """[(from, to)] for the arrows the subject map draws."""
+    place, width, _, layer, prereqs = dashboard._map_layout(domains)
+    edges = dashboard._map_edges(place, width, layer, dashboard._direct_steps(prereqs, layer))
+    return [(edge["from"], edge["to"]) for edge in edges]
 
 
 def assert_sound_map(case, domains):
@@ -1220,8 +1262,9 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.assertEqual(section(page, "Curriculum").count('<li><span class="mark'), len(self.cur.ids()))
         svg = svg_with_title(page, "map-title")
         self.assertEqual(svg.count("<g class=\"s-"), len(self.cur.domains()))
-        self.assertEqual(svg.count('class="edge"'),
-                         sum(len(self.cur.domain_prereqs(d["domain"])) for d in self.cur.domains()))
+        # C337: this counted one arrow per listed prerequisite (58). Only the direct steps are
+        # drawn; test_the_subject_map_draws_the_direct_steps_only says which.
+        self.assertEqual(svg.count('class="edge"'), 12)
         for entry in self.cur.domains():
             self.assertIn(dashboard._e(entry["display_name"].split()[0]), svg)
 
@@ -1234,6 +1277,40 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
     def test_the_subject_map_is_sound(self):
         view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
         assert_sound_map(self, view["domains"])
+
+    def test_the_subject_map_draws_the_direct_steps_only(self):
+        """C337: 58 arrows were drawn where 12 say the same, 46 of them down three shared lines."""
+        view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
+        listed = {d["domain"]: list(self.cur.domain_prereqs(d["domain"])) for d in self.cur.domains()}
+        self.assertEqual(sum(len(sources) for sources in listed.values()), 58)
+        arrows = drawn_arrows(view["domains"])
+        self.assertEqual(len(arrows), 12)
+        self.assertEqual(len(set(arrows)), 12)
+        place, width, _, layer, prereqs = dashboard._map_layout(view["domains"])
+        direct = dashboard._direct_steps(prereqs, layer)
+        self.assertEqual([e for e in dashboard._map_edges(place, width, layer, direct) if e["lane"] is not None],
+                         [], "no arrow has to be led round a box")
+        self.assertTrue(all(layer[target] - layer[source] == 1 for source, target in arrows))
+
+        # Nothing is lost: every listed prerequisite is still reached along the arrows, and no
+        # arrow joins two subjects the curriculum does not.
+        def reached(name):
+            found = set()
+            for source, target in arrows:
+                if target == name:
+                    found |= {source} | reached(source)
+            return found
+
+        for name, sources in listed.items():
+            self.assertTrue(set(sources) <= reached(name), name)
+            self.assertTrue(set(direct[name]) <= set(sources), name)
+        # The words beside the map still list everything a subject builds on.
+        page = self.generate()[1]
+        self.assertEqual(svg_with_title(page, "map-title").count('class="edge"'), 12)
+        astro = [d for d in view["domains"] if d["domain"] == "astrophysics"][0]
+        self.assertEqual(len(astro["builds_on"]), len(listed["astrophysics"]))
+        self.assertIn(dashboard._e(dashboard._builds_on(astro, view["names"])), section(page, "Subjects"))
+        self.assertIn("The table lists everything a subject builds on", section(page, "Subjects"))
 
     def test_all_concepts_touched_stays_small(self):
         self.everything_touched()
