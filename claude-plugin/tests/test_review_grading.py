@@ -346,6 +346,24 @@ class CommasTest(unittest.TestCase):
         self.assertEqual(mathq.compare("(2,100)", ["(2, 100)"]), "correct")
         self.assertEqual(mathq.compare("(2,101)", ["(2,100)"]), "uncertain")
 
+    def test_a_point_whose_second_part_has_decimals_may_be_a_point_too(self):
+        # C055. Failed before the fix: "(2,100.5)" was read as 2100.5 and credited, while
+        # "(2,100)" already went to the tutor.
+        for key, answer in (("(2,100.5)", "2100.5"), ("(1,234.5)", "1234.5"), ("(-2,100.5)", "-2100.5"),
+                            ("(2,100.50)", "2100.5"), ("( 2,100.5 )", "2100.5"), ("(12,345.5)", "12345.5"),
+                            ("(2,100.)", "2100"), ("x = (2,100.5)", "2100.5")):
+            with self.subTest(key=key):
+                self.assertIsNone(mathq.numeric_value(key))
+                self.assertEqual(mathq.compare(answer, [key]), "uncertain")
+                self.assertEqual(mathq.compare(key, [answer]), "uncertain")
+        self.assertEqual(mathq.compare("(2,100.5)", ["(2, 100.5)"]), "correct")
+        self.assertEqual(mathq.compare("(2, 100.5)", ["(2,100.5)"]), "correct")
+        self.assertEqual(verdict(blank("What is 2000 + 100.5?", "2100.5"), "(2,100.5)"), "uncertain")
+        for text, value in (("(2,000.5)", 2000.5), ("$1,250.50", 1250.5), ("(1,234,567.5)", 1234567.5),
+                            ("(2100.5)", 2100.5), ("2,100.5", 2100.5), ("(12,000.5)*2", 24001), ("($2,100.5)", 2100.5)):
+            with self.subTest(text=text):
+                self.assertEqual(mathq.numeric_value(text), value)
+
     def test_thousands_separators_are_still_read(self):
         for text, value in (("1,000", 1000), ("12,345,678", 12345678), ("$1,250.50", 1250.5),
                             ("-2,100", -2100), ("2,100", 2100), ("(1,000)", 1000), ("(12,000)*2", 24000),

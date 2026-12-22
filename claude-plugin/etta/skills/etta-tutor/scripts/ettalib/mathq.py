@@ -84,9 +84,10 @@ _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRS
 # (.5). A number with separators does not start with 0: "0,125" is a decimal comma or two
 # numbers, never 125.
 _WRITTEN_NUMBER = re.compile(r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+")
-# "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell.
-# "(2,000)" can only be the number: nobody writes a coordinate as 000.
-_PAIR_OR_NUMBER = re.compile(r"\(\s*-?\d{1,3},[1-9]\d{2}\s*\)")
+# "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell,
+# and the same goes for "(2,100.5)". "(2,000)" can only be the number: nobody writes a
+# coordinate as 000.
+_PAIR_OR_NUMBER = re.compile(r"\(\s*-?\d{1,3},[1-9]\d{2}(?:\.\d*)?\s*\)")
 # White space between two numbers, as a token: "1 1/2" is the tokens 1, this, 1, "/" and 2.
 _GAP = " "
 # The most digits a whole number is kept exactly for. A finite float has at most 309 digits
@@ -184,8 +185,8 @@ def _tokenize(text):
       token _GAP, which the grammar has no place for, so two numbers side by side are not a
       number ("3 4" is not 34); `evaluate` reads the one exception, a mixed number.
     - A comma is read only inside a number, as a thousands separator ("1,000", never "0,125"
-      or "1,0000"), so the point "(1, 2)" is not the number 12. One such number alone in
-      parentheses is not read either: "(2,100)" may be the point (2, 100)."""
+      or "1,0000"), so the point "(1, 2)" is not the number 12. A number with one separator,
+      alone in parentheses, is not read either: "(2,100)" and "(2,100.5)" may be points."""
     tokens = []
     spaced = False  # white space since the last token
     i = 0
