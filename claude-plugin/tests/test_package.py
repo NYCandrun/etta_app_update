@@ -493,6 +493,14 @@ class TheDefaultValidator(unittest.TestCase):
         code, said, stderr = run_package(named, validator="none", env=without_validator_setting())
         self.assertEqual(code, 0, stderr)
         self.assertIn("built-in check only (--validator none)", said)
+        # Set in the environment instead (as the automatic check does), the line names the
+        # setting, not an option that was not given.
+        by_setting = os.path.join(self.tmp, "by-setting")
+        env = dict(without_validator_setting(), ETTA_SKILL_VALIDATOR="none")
+        code, said, stderr = run_package(by_setting, validator=None, env=env)
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("built-in check only (ETTA_SKILL_VALIDATOR is none)", said)
+        self.assertNotIn("--validator none", said)
         for name in ("etta.plugin", "etta-plugin.zip", "etta-tutor.skill"):
             with open(os.path.join(self.out, name), "rb") as one, \
                     open(os.path.join(named, name), "rb") as two:

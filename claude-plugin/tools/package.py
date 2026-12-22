@@ -316,10 +316,10 @@ def builtin_validate(skill_dir):
     return problems
 
 
-def validate_skill(skill_dir, validator):
+def validate_skill(skill_dir, validator, by_option=True):
     """Run the built-in check, then the outside validator when one is named (`validator`
-    is its path, "none", or None when nothing was named). Returns a line for the report;
-    raises Refused on failure."""
+    is its path, "none", or None when nothing was named; `by_option` is False when the
+    environment named it). Returns a line for the report; raises Refused on failure."""
     problems = builtin_validate(skill_dir)
     if problems:
         raise Refused(["SKILL.md fails validation: " + p for p in problems])
@@ -327,7 +327,8 @@ def validate_skill(skill_dir, validator):
         return ("built-in check only; no outside validator was named (--validator PATH or "
                 "ETTA_SKILL_VALIDATOR), so quick_validate.py was not run")
     if validator == "none":
-        return "built-in check only (--validator none); quick_validate.py was not run"
+        return ("built-in check only (%s); quick_validate.py was not run"
+                % ("--validator none" if by_option else "ETTA_SKILL_VALIDATOR is none"))
     if not os.path.isfile(validator):
         raise Refused(["the skill validator %s was not found; pass --validator PATH to "
                        "skill-creator's scripts/quick_validate.py (or set ETTA_SKILL_VALIDATOR), or "
@@ -406,6 +407,7 @@ def build(plugin_dir=DEFAULT_PLUGIN_DIR, out_dir=DEFAULT_OUT, validator=None, sa
     """Check, then write the packages. Returns {file name: (size, entries, sha256)}."""
     plugin_dir = os.path.abspath(plugin_dir)
     out_dir = os.path.abspath(out_dir)
+    by_option = bool(validator)
     validator = validator or os.environ.get("ETTA_SKILL_VALIDATOR") or None
     problems = []                    # the layout checks all run, so one build names every problem
     try:
@@ -421,7 +423,7 @@ def build(plugin_dir=DEFAULT_PLUGIN_DIR, out_dir=DEFAULT_OUT, validator=None, sa
         raise Refused(problems)
     skill_dir = os.path.join(plugin_dir, *SKILL_REL.split("/"))
     say("plugin %s %s" % (manifest["name"], manifest.get("version", "(no version)")))
-    say("validator: " + validate_skill(skill_dir, validator))
+    say("validator: " + validate_skill(skill_dir, validator, by_option))
     say("curriculum: %d data files match a fresh build of tools/curriculum_src"
         % check_curriculum(skill_dir))
 
