@@ -688,15 +688,21 @@ def _letter(position):
     return "abcdefghijklmnopqrstuvwxyz"[position] if position < 26 else "opt%d" % (position + 1)
 
 
+def number_text(value):
+    """A bare JSON number as the text that is kept, for an accepted answer and for a learner's
+    answer alike (quizflow stores an answer through here). str() writes a very small or very
+    large number in e-notation ("6.67e-11"), which the checker does not read and no learner
+    typed, so it is stored as "6.67*10^(-11)"."""
+    mantissa, e_notation, exponent = str(value).partition("e")
+    return "%s*10^(%d)" % (mantissa, int(exponent)) if e_notation else mantissa
+
+
 def _answer_text(value):
     """An accepted answer as text. A bare JSON number is repaired to its text."""
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        # str() writes a very small or very large number in e-notation ("6.67e-11"), which
-        # the checker does not read, so it is stored as "6.67*10^(-11)".
-        mantissa, e_notation, exponent = str(value).partition("e")
-        return "%s*10^(%d)" % (mantissa, int(exponent)) if e_notation else mantissa
+        return number_text(value)
     return ""
 
 

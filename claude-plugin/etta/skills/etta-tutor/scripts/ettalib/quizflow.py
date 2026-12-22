@@ -1275,14 +1275,15 @@ def _answers(obj, questions, blank_rest, saved=None):
 
 
 def _answer_text(qid, value):
-    """One answer as the text that is kept: trimmed, a number made text, None made "".
+    """One answer as the text that is kept: trimmed, a number made text as an accepted answer
+    is (quizschema.number_text, so 0.00001 is kept as "1*10^(-5)", never "1e-05"), None made "".
     Refused (E_BAD_ANSWERS): any other value, and an answer over ANSWER_MAX_CHARS."""
     if value is None:
         return ""
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         raise EttaError("E_BAD_ANSWERS", "The answer to %s must be text or a number." % qid,
                         'Write each answer as a string, for example {"%s": "x = 4"}.' % qid)
-    text = str(value).strip()
+    text = value.strip() if isinstance(value, str) else quizschema.number_text(value)
     if len(text) > C.ANSWER_MAX_CHARS:
         # Refused, never cut: a cut answer loses its conclusion, and the tutor would judge
         # (and the record would keep) something the learner did not write.
