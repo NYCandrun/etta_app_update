@@ -30,6 +30,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import lessons, partkeys, store, syncids, syncpack, syncsave, syncstate, syncsteps  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
+import sync_retired  # noqa: E402
 from sync_fake_store import FakeStore, ReplyLost, SittingStopped, StoreRefused, version_of  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 21, 10, 0, tzinfo=datetime.timezone.utc)
@@ -188,7 +189,7 @@ class SaveTest(unittest.TestCase):
             head, _ = self.store_head()
         docs = dict((path.rsplit("/", 1)[1], doc["data"])
                     for path, doc in self.store.documents(syncids.parts_collection(self.rec) + "/").items())
-        found = syncpack.unpack_record(head, docs)
+        found = sync_retired.unpack_record(head, docs)
         self.assertEqual(found["failed"], {})
         return dict((path, (item["sha256"], item["mtime_ns"])) for path, item in found["files"].items())
 
