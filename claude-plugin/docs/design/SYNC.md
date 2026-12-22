@@ -342,7 +342,7 @@ This works in Claude Code today. Whether a phone chat can create and declare a p
 
 1. **Load** (shared only, or both): `ETTA sync next --start ...`, then follow the steps until `ready`. A fresh chat may say "Loading your record…" when the load takes more than a few calls.
 2. `open` and teach as today.
-3. **Save:** when a reply carries a `sync` step, first give the learner the result (the score, the feedback), then, in the same turn, make the write and run its `then`. Save nothing when the reply says `later`.
+3. **Save:** when a reply carries a `sync` step, make the write and run its `then` in the same turn, then give the learner the result (the score, the feedback) in the message that ends the turn. On some hosts text written between tool calls never reaches the learner, so a result given before the save could be lost. Save nothing when the reply says `later`.
 4. At the end of a sitting, if `open`'s status shows unsaved work, `sync next --closing`.
 5. Say nothing about saving when it works.
 

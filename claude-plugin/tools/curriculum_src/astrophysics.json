@@ -366,7 +366,7 @@
           "learning_objectives": [
             "Derive the equation of hydrostatic equilibrium dP/dr = −ρg from force balance",
             "Estimate central pressure and temperature using the virial theorem",
-            "Explain the interplay between gravity and pressure that determines stellar structure"
+            "Explain the interplay between gravity and pressure that determines stellar structure, including radiation pressure P = aT⁴/3 in massive stars"
           ],
           "error_patterns": [
             "omits_negative_sign_in_hydrostatic_equilibrium_equation",
@@ -821,7 +821,7 @@
           "learning_objectives": [
             "Derive the Eddington luminosity as the maximum luminosity supported by radiation pressure",
             "Describe accretion disk structure and the conversion of gravitational energy to radiation",
-            "Use the mass function and the presence or absence of X-ray bursts to decide whether an X-ray binary hosts a neutron star or a black hole"
+            "Use the mass function and Type I X-ray bursts or pulsations to decide whether an X-ray binary hosts a neutron star or a black hole: a burst or a pulse proves a neutron star, their absence proves nothing, and only a compact mass above about 3 solar masses indicates a black hole"
           ],
           "error_patterns": [
             "thinks_eddington_limit_is_absolute_maximum_luminosity",
@@ -1205,8 +1205,8 @@
             "qm_046"
           ],
           "learning_objectives": [
-            "Describe the synthesis of light elements (H, He, Li) in the first few minutes after the Big Bang",
-            "Relate the predicted helium mass fraction (~25%) to the baryon-to-photon ratio",
+            "Describe the synthesis of the light nuclei (deuterium, helium-3, helium-4, and lithium-7) in the first few minutes after the Big Bang, including the deuterium bottleneck",
+            "Explain the helium mass fraction (~25%) from the neutron-to-proton ratio at freeze-out, and why the deuterium abundance is the sensitive measure of the baryon-to-photon ratio",
             "Compare BBN predictions to observed primordial abundances as a test of cosmology"
           ],
           "error_patterns": [

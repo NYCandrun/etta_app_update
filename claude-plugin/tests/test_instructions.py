@@ -475,10 +475,15 @@ class SharedRecord(unittest.TestCase):
         for words in ("`ETTA export`", "`ETTA sync status`", "`last_whole_export`", "`offer_due`"):
             self.assertIn(words, section)
 
-    def test_saving_gives_the_result_first_and_says_nothing_when_it_works(self):
+    def test_saving_comes_before_the_result_and_says_nothing_when_it_works(self):
+        # The result goes in the message that ends the turn, after the save: on some hosts text
+        # written between tool calls never reaches the learner, so a score given before the
+        # save could be lost.
         for name, text in (("SKILL.md", self.skill), ("sync.md", self.sync)):
-            self.assertTrue(re.search(r"(?i)give the (learner the )?result first|first give the (learner the )?result",
-                                      text), "%s does not say to give the result first" % name)
+            self.assertTrue(re.search(r"(?i)then give the (learner the )?result", text),
+                            "%s does not say to save and then give the result" % name)
+            self.assertIsNone(re.search(r"(?i)give the (learner the )?result first|first give the (learner the )?result",
+                                        text), "%s still says to give the result before saving" % name)
             self.assertTrue(re.search(r"(?i)say nothing (about saving )?when (saving|it) works", text),
                             "%s does not say to stay silent when saving works" % name)
 

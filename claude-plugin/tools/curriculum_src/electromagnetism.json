@@ -43,7 +43,8 @@
           "title": "Continuous Charge Distributions",
           "prerequisites": [
             "em_001",
-            "mvc_016"
+            "mvc_016",
+            "mvc_020"
           ],
           "learning_objectives": [
             "Compute the electric field from continuous line, surface, and volume charge distributions using integration",
@@ -242,7 +243,7 @@
           "learning_objectives": [
             "Define current density J and relate it to charge carrier drift velocity",
             "State Ohm's law in microscopic form J = σE and macroscopic form V = IR",
-            "Calculate resistance from resistivity and geometry"
+            "Calculate resistance from resistivity and geometry, and the power a resistor dissipates as heat, P = IV = I²R = V²/R (Joule heating)"
           ],
           "error_patterns": [
             "confuses_drift_velocity_with_signal_speed",
@@ -262,7 +263,7 @@
             "diffeq_005"
           ],
           "learning_objectives": [
-            "Apply Kirchhoff's junction and loop rules to analyze multi-loop circuits",
+            "Apply Kirchhoff's junction and loop rules to analyze multi-loop circuits, treating a real battery as an emf in series with an internal resistance",
             "Analyze series and parallel combinations of resistors and capacitors",
             "Solve RC circuit transient problems using first-order ODEs"
           ],

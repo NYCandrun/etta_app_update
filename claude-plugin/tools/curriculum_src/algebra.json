@@ -253,7 +253,7 @@
             "Apply formula rearrangement to unit-conversion and rate problems"
           ],
           "error_patterns": [
-            "treats_other_variables_as_constants_incorrectly",
+            "fails_to_treat_other_variables_as_constants",
             "fails_to_factor_target_variable_when_it_appears_in_multiple_terms",
             "inverts_operation_order_when_isolating_variable",
             "drops_coefficient_attached_to_target_variable"
@@ -1155,7 +1155,8 @@
           "title": "Completing the Square",
           "prerequisites": [
             "alg_033",
-            "alg_047"
+            "alg_047",
+            "alg_043"
           ],
           "learning_objectives": [
             "Transform a quadratic expression into the form (x + p)² + q",

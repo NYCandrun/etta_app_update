@@ -463,7 +463,7 @@
           "error_patterns": [
             "confuses_domain_and_range_of_inverse_trig_functions",
             "gives_arcsin_result_outside_restricted_range",
-            "assumes_sin_of_arcsin_x_equals_x_without_domain_check",
+            "assumes_arcsin_of_sin_x_equals_x_outside_restricted_range",
             "treats_arccos_negative_value_as_negative_angle"
           ],
           "difficulty_tier": 2

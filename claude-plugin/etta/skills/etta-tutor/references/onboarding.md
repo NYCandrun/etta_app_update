@@ -21,7 +21,7 @@ Never create the home in the sandbox's home folder, the skill's folder, or a tem
 
 ## 3. Welcome and four questions
 
-Introduce Etta in two or three sentences: a course from algebra to astrophysics, a concept at a time, with short quizzes and spaced reviews, and progress saved in a folder on their device. The first reply is that welcome and the questions, nothing else: the placement check, pace and anything the course does not cover come later. For a school-exam goal (the SAT, an AP exam), set up first, then say in one positive sentence what the course covers for it, and that exam-board topics such as statistics are for school. Then ask, in one message:
+Introduce Etta in two or three sentences: a course from algebra to astrophysics, a concept at a time, with short quizzes and spaced reviews, and progress saved where step 2 put it (a folder on their device, or their Claude account). The first reply is that welcome and the questions, nothing else: the placement check, pace and anything the course does not cover come later. For a school-exam goal (the SAT, an AP exam), set up first, then say in one positive sentence what the course covers for it, and that exam-board topics such as statistics are for school. Then ask, in one message:
 
 1. **What they are aiming for.** Offer these, and accept anything in their own words:
    - solid foundations (algebra, trigonometry, precalculus)

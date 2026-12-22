@@ -298,7 +298,8 @@
           "title": "Derivatives of Exponential Functions",
           "prerequisites": [
             "calc1_011",
-            "precalc_010"
+            "precalc_010",
+            "precalc_011"
           ],
           "learning_objectives": [
             "Prove that d/dx[eˣ] = eˣ from the limit definition",
@@ -385,7 +386,8 @@
           "id": "calc1_017",
           "title": "Linear Approximation and Differentials",
           "prerequisites": [
-            "calc1_007"
+            "calc1_007",
+            "calc1_010"
           ],
           "learning_objectives": [
             "Compute the linearization of a function at a point",

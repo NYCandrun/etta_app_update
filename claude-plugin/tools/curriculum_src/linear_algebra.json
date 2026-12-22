@@ -232,7 +232,7 @@
           ],
           "learning_objectives": [
             "Determine the dimension of a vector space from a basis",
-            "Compute the rank (dimension of column space) and nullity (dimension of null space) of a matrix",
+            "Define the column space and null space of a matrix, and compute its rank (the dimension of the column space) and nullity (the dimension of the null space) by row reduction",
             "Apply the Rank-Nullity Theorem: rank(A) + nullity(A) = n"
           ],
           "error_patterns": [
@@ -459,7 +459,7 @@
           "error_patterns": [
             "confuses_orthogonal_complement_with_perpendicular_component",
             "forgets_to_normalize_when_computing_projection_onto_vector",
-            "assumes_orthogonality_implies_linear_independence_in_general",
+            "forgets_zero_vector_when_claiming_orthogonal_set_is_independent",
             "computes_dot_product_of_vectors_with_mismatched_dimensions"
           ],
           "difficulty_tier": 2

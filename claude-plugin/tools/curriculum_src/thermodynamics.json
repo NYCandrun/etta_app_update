@@ -217,7 +217,7 @@
             "calc1_028"
           ],
           "learning_objectives": [
-            "Define entropy via the Clausius inequality: dS ≥ δQ/T",
+            "Define entropy by dS = δQ_rev/T for a reversible process and derive the Clausius inequality dS ≥ δQ/T",
             "Compute entropy changes for reversible and irreversible processes",
             "State the entropy form of the second law: ΔS_universe ≥ 0"
           ],

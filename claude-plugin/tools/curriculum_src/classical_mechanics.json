@@ -48,7 +48,7 @@
             "trig_026"
           ],
           "learning_objectives": [
-            "Define position, displacement, velocity, and acceleration as derivatives of position with respect to time",
+            "Define position and displacement, and define velocity and acceleration as the first and second derivatives of position with respect to time",
             "Derive kinematic equations for constant acceleration from integration",
             "Interpret position-time, velocity-time, and acceleration-time graphs"
           ],
