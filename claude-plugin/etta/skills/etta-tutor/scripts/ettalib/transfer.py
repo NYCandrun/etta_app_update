@@ -882,7 +882,8 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
      run that can be applied to a home holding a quiz in progress ({"quiz_id", "kind", "say"}:
      applying discards that quiz and its answers, so the learner is told first) and
      "discarded_quiz" once it has been, and once applied "seq", "files_written", "dirty",
-     "removed", and "times_not_kept" when a recorded time could not be restored}
+     "removed" (which names the mark of an import cut short, when this import finished one),
+     and "times_not_kept" when a recorded time could not be restored}
     """
     from . import curriculum   # only needed here; keeps export usable on its own
 
@@ -921,6 +922,11 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
         report["unknown_note"] = _UNKNOWN_NOTE
     saved = _commit_zip_import(home, loaded, zip_path, checked, len(kept_rows), len(unknown), now)
     store.end_import(home)          # only now does a command load this folder again
+    if cut_short:
+        # The mark was in the folder before this import began. It is named as removed, so that a
+        # tutor finishing the import in a working copy deletes it in the learner's own folder too,
+        # which no command would load otherwise.
+        removed.append(store.IMPORT_MARK_FILE)
     dirty = written + [rel for rel in saved["dirty"] if rel not in written]
     # Only what is really gone: the import's own save writes the day's backup again, for one.
     gone = [rel for rel in removed + saved["removed"]

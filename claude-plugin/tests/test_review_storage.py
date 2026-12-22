@@ -251,7 +251,10 @@ class ACutImport(Case):
         again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
         self.assertIs(again["applied"], True)
         self.assertEqual(again["imported"]["xp"], self.whole["xp"]["total"])
-        self.assertNotIn(MARK, again["dirty"] + again["removed"])
+        # C058: this line used to say the mark is named nowhere. The import that finishes a cut
+        # one now names the mark it removed, so that a working copy's deletion is repeated.
+        self.assertNotIn(MARK, again["dirty"])
+        self.assertIn(MARK, again["removed"])
         self.assert_whole(home)
 
     def test_cut_at_any_file_the_folder_never_opens_short_and_the_import_can_be_run_again(self):
@@ -355,6 +358,28 @@ class ACutImport(Case):
         self.assert_whole(home)
         again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
         self.assertEqual(again["code"], "E_HOME_NOT_EMPTY")
+
+    def test_a_working_copy_of_a_cut_folder_is_refused_and_finishing_there_names_the_mark(self):
+        """C058: a working copy made as references/storage.md lists it carries the mark, so
+        nothing is studied in it; and the import that finishes there says the mark is gone, so
+        the tutor deletes it in the learner's own folder too."""
+        home = self.fresh("Target")
+        self.cut(home, self.total)                      # every file but the last, and the mark is in
+        with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
+            step = [line for line in handle if line.startswith("1. Make a working copy")]
+        self.assertEqual(len(step), 1)
+        self.assertIn("`%s`" % MARK, step[0])
+        copy = os.path.join(self.tmp, "copy", "Etta")
+        for rel in ("etta.json", "state.json", MARK):
+            if os.path.isfile(os.path.join(home, rel)):
+                os.makedirs(copy, exist_ok=True)
+                shutil.copy2(os.path.join(home, rel), os.path.join(copy, rel))
+        refused = self.etta(copy, "lesson", "start", "alg_001", now=IMPORT_NOW, code=2)
+        self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
+        report = self.etta(copy, "import", self.zip_path, "--apply", now=IMPORT_NOW)
+        self.assertIn(MARK, report["removed"])
+        self.assertNotIn(MARK, report["dirty"])
+        self.assertFalse(os.path.lexists(os.path.join(copy, MARK)))
 
     def test_the_older_json_reader_does_not_touch_a_cut_folder(self):
         home = self.fresh("Json")
