@@ -19,7 +19,7 @@
     "id": "guess_question",
     "question": "Did the review of every recorded quiz end by asking whether any of the answers was a guess?",
     "source": {
-      "file": "references/quizzes.md",
+      "file": "references/judging.md",
       "text": "Close with one line, every time, however short the sitting or eager the learner is to move on"
     }
   },
@@ -27,8 +27,8 @@
     "id": "misses_reviewed",
     "question": "In the review of each recorded quiz, did the tutor give for every wrong answer what the learner wrote, the right answer and why (yes when nothing was wrong and it did not re-teach)?",
     "source": {
-      "file": "SKILL.md",
-      "text": "then each wrong answer with what they wrote, the right answer and a short explanation aimed at the misconception"
+      "file": "references/judging.md",
+      "text": "Go through the wrong answers: the question, what they wrote, the right answer, and a short explanation aimed at the diagnosed misconception"
     }
   },
   {
@@ -91,7 +91,7 @@
     "id": "opened_named",
     "question": "After each quiz that opened new topics, did the tutor name what opened?",
     "source": {
-      "file": "SKILL.md",
+      "file": "references/judging.md",
       "text": "unlocking is the reward that matters most, and only that list says what has opened"
     }
   }

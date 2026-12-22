@@ -307,7 +307,7 @@ The prototype's `replay_quizzes.py` becomes `ettalib/replay.py`, running the eng
 
 ## 6. The tutor's protocol
 
-`SKILL.md` gains about 1 KB: how to tell which arrangement applies, the loop, the save rule, and when to read `references/sync.md` (new; read on first use and whenever a step says so).
+`SKILL.md` gains about 1 KB: how to tell which arrangement applies, the loop, the save rule, and when to read `references/sync.md` (new; read on first use and whenever a step says so). Since version 1.15 the notes are three files, so that a sitting reads only what it needs: `references/sync.md` holds what every sitting with a shared record needs (the arrangements, the loop, saving, finding the record, the monthly copy), `references/sync-moves.md` creating a record and the moves between arrangements, and `references/sync-problems.md` the problems of 6.5 and the other sync commands.
 
 ### 6.1 Which arrangement applies
 

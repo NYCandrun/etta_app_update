@@ -529,7 +529,8 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(json.loads(done.stdout.decode("utf-8")), [2, UNFINISHED, []])
 
     def test_the_tutors_notes_say_which_commands_run_and_what_to_do(self):
-        with open(os.path.join(SKILL_DIR, "references", "sync.md"), encoding="utf-8") as handle:
+        # the table of problems moved to sync-problems.md (C102)
+        with open(os.path.join(SKILL_DIR, "references", "sync-problems.md"), encoding="utf-8") as handle:
             notes = handle.read()
         row = [line for line in notes.splitlines() if "`%s`" % UNFINISHED in line]
         self.assertEqual(len(row), 1)

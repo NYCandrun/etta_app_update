@@ -1043,7 +1043,7 @@ class TheMixedSheetThatIsPlanned(CliCase):
         offered, planned = self.offered_and_planned(goal=30, due=4, minutes=60)
         self.assertEqual((len(offered), len(planned)), (4, 3))
         self.assertEqual(planned, offered[:3], "the concept left off stays due as a review of its own")
-        sentence = instructions(REFERENCES, "quizzes.md")
+        sentence = instructions(REFERENCES, "quiz-kinds.md")    # the sheets moved there (C102)
         self.assertIn("one concept more or one fewer than the offer named", sentence)
         self.assertNotIn("may hold one concept more than the offer named", sentence)
         self.assertIn("a concept left off stays due as a review of its own", sentence)
@@ -1310,7 +1310,7 @@ class WhatAReplayCarriesOfARelabel(unittest.TestCase):
     def test_the_tutor_is_told_that_a_relabel_is_added_as_a_step_of_its_own(self):
         # Since the quiz log, a replay sends the relabel again (tests/test_review_corrections.py
         # shows what it leaves), so the reference no longer warns that it is not carried.
-        sync = instructions(REFERENCES, "sync.md")
+        sync = instructions(REFERENCES, "sync-problems.md")    # the table of problems moved there (C102)
         self.assertIn("A correction or a relabel made in the sitting is added as a step of its own, to a quiz "
                       "from before the sitting as well", sync)
         self.assertIn("corrected or relabeled in another way keeps that device's change", sync)

@@ -577,7 +577,7 @@ class Unlinking(MovesTest):
 
     def test_both_to_shared_only_says_the_folder_is_a_snapshot(self):
         # C366: the sentence is given only once `sync verify` has checked the head this folder is
-        # based on, so the move is played as references/sync.md now tells it: the closing save,
+        # based on, so the move is played as references/sync-moves.md now tells it: the closing save,
         # the check, then the unlink. (This test used to unlink with no check at all.)
         self.computer.now = self.at(10)
         self.assertEqual(self.computer.closing()["step"], "ready")

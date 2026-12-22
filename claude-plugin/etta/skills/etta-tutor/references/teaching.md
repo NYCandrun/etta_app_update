@@ -95,7 +95,7 @@ A review refreshes; it does not re-teach. Send the refresher as its own message,
 
 Then write the quiz. Before sealing it, check that no question repeats an example, number pair, option or exact case from the refresher, and replace any that does. High ease: straight to edge cases. Low ease: an extra recall question and simpler numbers. A streak of zero means they just missed this: rebuild confidence before testing.
 
-When `session` shows `mixed_option` (three or more plain reviews due), a mixed sheet is usually better than separate quizzes: interleaving makes the learner decide which idea each question needs, and the plan's minutes already assume the sheet (see `quizzes.md`).
+When `session` shows `mixed_option` (three or more plain reviews due), offer the mixed sheet first: "Mixed and milestone sheets" in `quiz-kinds.md`.
 
 ## Bridges
 
@@ -108,7 +108,7 @@ A bridge is a short concept that carries a method from one subject into another:
 
 ## Capstones
 
-A subject's capstone is a synthesis: nothing new, everything connected. It opens when the subject's final concepts are held, or with the subject's capstone test-out (thermodynamics' leaves its quantum-statistics topics and the capstone itself for later). Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quizzes.md`. Afterward, `project list` shows the subject's projects: offer one, because a project is where the synthesis becomes the learner's own.
+A subject's capstone is a synthesis: nothing new, everything connected. It opens when the subject's final concepts are held, or with the subject's capstone test-out. Its lesson brief has `plan.capstone` and `plan.modules` (the subject's module titles). Teach it through two or three problems that each need several modules at once, chosen so that deciding which tools to use is part of the problem, and make the joins explicit ("this is where the substitution from module 6 meets the factoring from module 8"). Its quizzes are in `quiz-kinds.md`. When a quiz completes it, a project is offered ("Reviewing results" in `judging.md`), because a project is where the synthesis becomes the learner's own.
 
 ## The subject you leave and come back to
 
@@ -134,7 +134,7 @@ Say it plainly and kindly: this concept leans on an earlier one that may not be 
 
 **A plateau** (`struggle.reason` is `plateau`, with `quizzes`): the concept has been quizzed 6 or more times and has never been completed, though mastery is not low. The plan does not change for it: the same review keeps coming, so the change has to come from you. Name it kindly, as a fact about the record and not about the learner ("this one has had six quizzes and is not there yet, so let's come at it differently"). If there is a `detour`, check or review its first concept. Re-teach from a rung of the explanation ladder you have not used on this concept, starting from the mistakes that are not `settled`. Offer another open topic for a while as well, and record the choice with `ETTA next <id>`. Never promise that the concept will be skipped or counted as complete: it completes at 80% mastery like any other.
 
-**Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try right away rarely helps: the explanation is not landing. Suggest re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while, and let the learner choose; if they want another quiz now, give it, with fresh questions.
+**Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try right away rarely helps: the explanation is not landing. Name the choices the result's `say` gives, even when time is nearly up: re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while. You may recommend one, but the learner picks; if they want another quiz now, give it, with fresh questions.
 
 ## Math formatting
 
