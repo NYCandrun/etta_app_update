@@ -9,6 +9,7 @@ learner: every device ends up holding the same record, nothing recorded is lost,
 never left damaged, and the learner is told plainly what was and was not saved.
 """
 
+import copy
 import hashlib
 import os
 import shutil
@@ -28,6 +29,8 @@ from ettalib import partkeys, replayaside, store, sync, syncids, syncjoin, syncl
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
+from ettalib import quizflow  # noqa: E402
+from test_quizflow_support import CUR, answers_for, standard_quiz  # noqa: E402
 
 
 def carried(home):
@@ -509,6 +512,74 @@ class TwoDevices(FlowTest):
         self.assertSameRecord(self.home, phone.home)
         quizzes = [event for event in D.events(self.home) if event["type"] == "quiz_record"]
         self.assertEqual(len(quizzes), 1)
+
+    def command(self, home, when, call):
+        """One quiz command on a folder, its files given the command's time."""
+        out = call(store.load(home))
+        D.stamp(home, out.get("dirty"), when)
+        return out
+
+    def open_quiz(self, when, wrong=None, saved=None):
+        """The computer starts a quiz, submits it (wrong in `wrong`) or saves the answers `saved`,
+        and its next save carries the quiz in progress to the store. Returns the questions."""
+        home, quiz = self.home, standard_quiz("open")
+        self.command(home, when, lambda state: quizflow.new(home, state, CUR, "alg_001", "standard",
+                                                            copy.deepcopy(quiz), when))
+        if wrong is not None:
+            self.command(home, when, lambda state: quizflow.submit(home, state, CUR, answers_for(quiz, wrong), when))
+        if saved is not None:
+            self.command(home, when, lambda state: quizflow.save(home, state, {"answers": saved}, when))
+        self.note_and_save(self.computer, "Stopped partway through a quiz.", when)
+        return quiz
+
+    def test_a_device_that_never_touched_the_open_quiz_does_not_put_its_older_answers_back(self):
+        # C001: both devices hold the quiz in progress. The computer answers it again and saves;
+        # the phone, which only wrote a note, saves second and is replayed on top.
+        quiz = self.open_quiz(self.at(10), wrong=("q1",))
+        phone = self.loaded_phone()
+        home = self.home
+        self.command(home, self.at(62), lambda state: quizflow.submit(home, state, CUR, answers_for(quiz),
+                                                                      self.at(62)))
+        later = store.read_pending(home)["answers"]
+        self.assertNotEqual(store.read_pending(phone.home)["answers"], later)
+        self.note_and_save(self.computer, "From the computer.", self.at(64))
+        D.note(phone.home, "From the phone.", self.at(66))
+        phone.now = self.at(67)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        said = phone.said_text()
+        self.assertIn('Added to your record: the note "From the phone."', said)
+        self.assertNotIn("in the middle of", said)
+        self.assertEqual(store.read_pending(phone.home)["answers"], later)
+        self.computer.now = self.at(120)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        self.assertEqual(store.read_pending(self.home)["answers"], later, "the later answers are still the record's")
+
+    def test_a_quiz_dropped_and_replaced_on_the_device_that_saves_second_is_carried_once(self):
+        # C004: both devices hold the quiz in progress. The phone drops it and records another
+        # quiz; the computer, which only wrote a note, saves first.
+        self.open_quiz(self.at(10), saved={"q1": "b"})
+        phone = self.loaded_phone()
+        home = phone.home
+        self.command(home, self.at(61), lambda state: quizflow.discard(home, state, self.at(61)))
+        D.quiz(home, self.at(62), cid="alg_001", tag="second")
+        earned = store.load(home)["xp"]["total"]
+        self.assertGreater(earned, 0)
+        self.note_and_save(self.computer, "From the computer.", self.at(63))
+        phone.now = self.at(67)
+        field, last = phone.save_recorded()
+        self.assertEqual(last["step"], "ready")
+        said = phone.said_text()
+        self.assertIn("(10 of 10)", said)
+        self.assertNotIn("could not be added", said)
+        self.computer.now = self.at(120)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        self.assertIsNone(store.read_pending(self.home), "the dropped quiz is dropped on the record as well")
+        quizzes = [event for event in D.events(self.home) if event["type"] == "quiz_record"]
+        self.assertEqual(len(quizzes), 1)
+        self.assertEqual(store.load(self.home)["xp"]["total"], earned)
 
     def test_a_first_save_is_refused_whole_when_the_record_already_has_a_head(self):
         twin = os.path.join(self.tmp, "Twin")
