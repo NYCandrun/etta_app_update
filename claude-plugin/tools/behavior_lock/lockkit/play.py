@@ -28,6 +28,12 @@ written for. `record` counts them, and the base engine gives none.
 
 By default every command is `--home <the current folder> --now <the clock> <command ...>`,
 and the clock moves on one minute before each command.
+
+`quiz new` holds a quiz back when its questions draw a warning (E_QUIZ_WARNINGS, nothing
+sealed, the file kept). The quizzes of these scenarios are sealed as they are written, so
+the Tutor does what a tutor who has read the warnings and keeps the quiz does: it runs the
+same command again with --accept-warnings, at the same time on the clock. Both commands
+are recorded. `accept=False` leaves the refusal as the reply.
 """
 
 import hashlib
@@ -239,11 +245,14 @@ class Tutor(object):
         late     True to put --home and --now after the command instead of before it
         env      extra environment variables;  stdin  text for standard input;  cwd, tz, scripts
         carry    False to leave a reply's "sync" field alone on a linked folder
+        accept   False to keep the refusal of a `quiz new` whose quiz draws a warning (default:
+                 the command is run again with --accept-warnings, see the top of this file)
         """
         home = options.pop("home", None)
         now = options.pop("now", True)
         late = options.pop("late", False)
         carry = options.pop("carry", True)
+        accept = options.pop("accept", True)
         self.clock += timedelta(seconds=self.pace)
         common = []
         if home is not False and (home or self.home):
@@ -253,7 +262,17 @@ class Tutor(object):
         elif now is not False:
             common += ["--now", now]
         words = [str(arg) for arg in args]
-        argv = words + common if late else common + words
+        reply = self._engine(words + common if late else common + words, options)
+        if accept and words[:2] == ["quiz", "new"] and reply.get("code") == "E_QUIZ_WARNINGS":
+            words = words[:2] + ["--accept-warnings"] + words[2:]
+            reply = self._engine(words + common if late else common + words, options)
+        self.last = reply
+        if carry and self.device is not None and reply.exit == 0 and isinstance(reply.get("sync"), dict):
+            self.device.carry(reply)
+        return reply
+
+    def _engine(self, argv, options):
+        """One engine command as a Reply."""
         exit_code, text = self.box.engine(argv, self.clock, **options)
         reply = Reply()
         try:
@@ -263,9 +282,6 @@ class Tutor(object):
         except ValueError:
             pass
         reply.exit, reply.text = exit_code, text
-        self.last = reply
-        if carry and self.device is not None and exit_code == 0 and isinstance(reply.get("sync"), dict):
-            self.device.carry(reply)
         return reply
 
     def ok(self, *args, **options):
