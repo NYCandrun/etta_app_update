@@ -137,6 +137,35 @@ class TailWithAHole(HomeCase):
         self.assertEqual(saved_part(loaded), saved_part(final))
         self.assertNotIn("_log_gap", loaded)
 
+    def test_a_second_hole_after_a_whole_state_event_does_not_throw_that_event_away(self):
+        # C069: with a hole on each side of a whole-state event, the load fell back to the
+        # events before the first hole, and the next save made that smaller record the current
+        # one, although the whole-state event alone holds everything up to its own change.
+        self.build_six_days()
+        with open(self.path("backups", "state-%s.json" % day(2)[:10]), "rb") as handle:
+            old_snapshot = handle.read()
+        before_hole = store.load(self.home)
+        before_hole["_history_behind"] = True          # day 7's event records the whole state
+        store.set_row(before_hole, "alg_007", dict(store.row(before_hole, "alg_007"), attempts=7))
+        store.commit(self.home, before_hole, "test", {}, now=at(day(7)))
+        for n in range(8, 11):
+            self.commit_row(day(n), cid="alg_%03d" % n, attempts=n)
+        with open(self.path("state.json"), "wb") as handle:
+            handle.write(old_snapshot)                 # seq 2
+        future = time.time() + 3600
+        os.utime(self.path("state.json"), (future, future))
+        for lost in (3, 9):
+            os.remove([path for path in self.day_files() if path.endswith(day(lost)[:10] + ".jsonl")][0])
+        loaded = store.load(self.home)
+        self.assertEqual(loaded["_log_gap"], {"after_seq": 8, "unapplied": 2})
+        self.assertEqual(sorted(loaded["concepts"]),
+                         ["alg_%03d" % n for n in range(1, 9)], "everything up to the second hole")
+        self.assertEqual(loaded["seq"], 10, "the next save continues after the highest seq")
+        # The next save records what the history can vouch for, the whole-state event included.
+        self.commit_row(day(10, 19), cid="alg_011", attempts=1)
+        self.assertEqual(store.load(self.home)["concepts"]["alg_007"]["attempts"], 7)
+        self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
+
 
 class OneCommandAtATime(HomeCase):
     """A save that would overwrite another command's change is refused."""

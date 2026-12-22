@@ -692,14 +692,19 @@ def _first_gap(events, after):
 
 def _replayable(state, events):
     """The events that can be folded onto the snapshot at state["seq"]: those up to the first
-    hole, or, past a hole, from the last whole-state ("full") event on, when one comes after it."""
+    hole, or, when a whole-state ("full") event comes after that hole, the last such event and
+    the events that follow it up to the next hole. A whole-state event holds everything up to
+    its own change, so a hole before it loses nothing, and one after it is no reason to throw
+    it away."""
     gap = _first_gap(events, state["seq"])
     if gap is None:
         return events
     fulls = [index for index, event in enumerate(events) if event.get("full") and event["seq"] > gap]
-    if fulls and _first_gap(events[fulls[-1] + 1:], events[fulls[-1]]["seq"]) is None:
-        return events[fulls[-1]:]
-    return [event for event in events if event["seq"] <= gap]
+    if not fulls:
+        return [event for event in events if event["seq"] <= gap]
+    start, later = events[fulls[-1]], events[fulls[-1] + 1:]
+    gap = _first_gap(later, start["seq"])
+    return [start] + [event for event in later if gap is None or event["seq"] <= gap]
 
 
 def _current_curriculum():
