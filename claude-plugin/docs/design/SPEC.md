@@ -414,7 +414,7 @@ forecast [--days N]
 project list | project brief PID | project record PID --file R.json
 set KEY VALUE                            keys: daily_goal_minutes (15|30|45|60), new_concepts_per_session (1..10), days_per_week (1..7), quiz_style (sheet|one), math_style (latex|plain), engine_profile (etta2|exact), tz, utc_offset_minutes, name, goal, target ; event "setting"   # REMOVED (final): desktop-app import / exact profile
 export | import FILE [--apply] | import-astrolabe DB [--apply]   # REMOVED (final): desktop-app import / exact profile
-rebuild [--apply]                        rebuild state from history; reports differences against the current snapshot
+rebuild [--apply]                        rebuild state from history; reports differences against the current snapshot; with --apply, a log that skips changes between entries it holds is mended instead: the state is kept and saved as one whole-state `rebuild` event, and the reply's `history_mended` names the lost changes
 doctor                                   environment + data health: python version, zoneinfo/sqlite3/zlib availability, home writable, state checksum, curriculum validate, the history's events with its missing changes and holes, quiz records missing or unreadable (the export's own rule, transfer.record_check), pending quiz age (a damaged one is not healthy), quiz record files behind the history (SPEC-2 3.7)
 curriculum validate
 ```

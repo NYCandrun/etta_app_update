@@ -967,7 +967,28 @@ def check_history(home, seq):
 
     Only each event's number, and whether it is a whole-state event, is kept while the files
     are read: the export runs this check every time, on a history of any length."""
-    events, unreadable = [], 0     # events: (seq, whether a whole-state event)
+    events, unreadable = _event_numbers(home)
+    last = seq if type(seq) is int else -1
+    held = set(number for number, _ in events if 0 <= number <= last)
+    holes = sum(end - first + 1 for first, end in _holes_in(events))
+    return {"events": len(events), "unreadable_lines": unreadable, "missing": last + 1 - len(held),
+            "holes": holes}
+
+
+def history_holes(home):
+    """The holes check_history counts, each as [the first number skipped, the last]: the
+    changes whose entries are lost between two events the history holds, from its last
+    whole-state event on, in order. An empty list when there is none.
+
+    For `rebuild --apply`, which mends such a history by saving the record as it stands with
+    "_history_behind" set (the save then writes a whole-state event) and names these numbers."""
+    return _holes_in(_event_numbers(home)[0])
+
+
+def _event_numbers(home):
+    """([(seq, whether a whole-state event)] of every history line that reads as an event, in
+    seq order, how many lines do not read)."""
+    events, unreadable = [], 0
     for path in _history_files(home):
         for event in _lines_in(path):
             if event is None:
@@ -975,13 +996,15 @@ def check_history(home, seq):
             else:
                 events.append((event["seq"], bool(event.get("full"))))
     events.sort(key=lambda event: event[0])
-    last = seq if type(seq) is int else -1
-    held = set(number for number, _ in events if 0 <= number <= last)
+    return events, unreadable
+
+
+def _holes_in(events):
+    """[[first number skipped, last]] between each two neighbors of `events` (_event_numbers),
+    from the last whole-state event on."""
     start = max([index for index, (_, full) in enumerate(events) if full], default=0)
-    holes = sum(max(0, after[0] - before[0] - 1)
-                for before, after in zip(events[start:], events[start + 1:]))
-    return {"events": len(events), "unreadable_lines": unreadable, "missing": last + 1 - len(held),
-            "holes": holes}
+    return [[before[0] + 1, after[0] - 1] for before, after in zip(events[start:], events[start + 1:])
+            if after[0] - before[0] > 1]
 
 
 def _read_history(home):

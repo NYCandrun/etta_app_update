@@ -1021,8 +1021,14 @@ class OtherCommands(CliCase):
         self.write(os.path.join(self.home, "state.json"), json.dumps(snapshot))
         report = self.etta("rebuild", now=at(14))
         self.assertEqual(report["log_incomplete"], {"snapshot_ahead_by": 0, "missing_events": 1})
-        self.fails("E_LOG_INCOMPLETE", "rebuild", "--apply", now=at(15))
+        # C016, carried over: this was refused with E_LOG_INCOMPLETE, and with no fuller copy of
+        # history/ nothing ever closed the hole. The snapshot is still never swapped for the
+        # log: the record is kept as it stands and written to the log as one whole entry.
+        mended = self.etta("rebuild", "--apply", now=at(15))
+        self.assertEqual((mended["applied"], mended["history_mended"]["lost_changes"]), (True, 1))
         self.assertEqual(self.state()["xp"]["total"], earned)
+        self.assertEqual(self.state()["concepts"]["alg_001"]["attempts"], 1)
+        self.assertEqual(self.etta("rebuild", now=at(16)), healthy)
 
     def test_rebuild_in_a_working_copy_that_holds_no_history(self):
         # references/storage.md: a tutor that cannot write to the learner's folder works on a

@@ -1129,7 +1129,11 @@ def cmd_import(call):
 
 
 def cmd_rebuild(call):
-    """Work the state out again from the history log and compare it with the snapshot."""
+    """Work the state out again from the history log and compare it with the snapshot.
+
+    With --apply the snapshot is replaced by what the log gives, when the log holds everything
+    the snapshot does. A log with a hole in it (doctor's history_holes) is mended instead: the
+    record is kept as it stands and saved to the log as one whole-state event (_mend_history)."""
     current = call.state
     try:
         rebuilt = store.rebuild(call.home)
@@ -1159,6 +1163,14 @@ def cmd_rebuild(call):
         out["note"] = "The history log here holds less than the snapshot, so the snapshot is the copy to trust."
         if ahead:
             out["note"] += " The next saved change records the whole state in the log."
+    holes = _holes_to_mend(call.home, current)
+    if holes:
+        if call.args.apply:
+            return _mend_history(call, out, holes)
+        out["note"] = (out.get("note", "") + " The log skips changes between entries it holds. If no fuller copy "
+                       "of history/ exists to put back, rebuild --apply keeps the record as it stands and writes "
+                       "the whole of it to the log as one entry.").strip()
+    if ahead or missing:
         if call.args.apply and not out["identical"]:
             raise EttaError("E_LOG_INCOMPLETE",
                             "The history log here is missing %d change(s) the snapshot holds, so "
@@ -1172,6 +1184,50 @@ def cmd_rebuild(call):
         out["applied"] = True
         with_sync(call, out)
     return out
+
+
+def _holes_to_mend(home, state):
+    """The holes in this folder's history that `rebuild --apply` mends (store.history_holes),
+    or an empty list: there are none, or the folder's link marks a week of the history as not
+    held, which explains them, and bringing that week in is what fills them."""
+    from ettalib import transfer
+    holes = store.history_holes(home)
+    if holes and transfer.record_check(home, state)["history_not_held"]:
+        return []
+    return holes
+
+
+def _mend_history(call, out, holes):
+    """`rebuild --apply` in a folder whose history has holes: the reply `out` with what was done.
+
+    Nothing can bring the lost entries back, and rebuilding from such a log would lose what
+    they changed. So the record is kept as it stands and saved once more, as a "rebuild" event
+    that holds the whole state: from that entry on the history can rebuild the record again,
+    and doctor finds no hole. "history_mended" says which changes' entries are lost
+    ("lost_changes", and "numbers": each run as [first, last], the first ROWS_SHOWN of them)
+    and, under "say", what that means for the record, in words to relay."""
+    state = call.state
+    lost = sum(last - first + 1 for first, last in holes)
+    say = ("The history has lost its entries for %d change%s, and they cannot be recovered from this folder."
+           % (lost, "" if lost == 1 else "s"))
+    gap = state.get("_log_gap")
+    if gap:
+        say += (" The record was recovered at the hole, so what the %d change(s) after it did is not in the "
+                "record." % gap["unapplied"])
+    elif state.get("_log_missing") or state.get("_recovered_from") == "history":
+        say += (" The record was rebuilt from that history, so what those changes did is not in the record, "
+                "and it may show less than the learner did.")
+    else:
+        say += " The record itself was not affected and holds what they did; only the history's account of them is gone."
+    say += (" The whole record as it stands is now written to the history as one entry, so the history can "
+            "rebuild it from here on.")
+    state["_history_behind"] = True         # the save writes a whole-state event
+    # The event is the one a rebuild that replaces nothing would write: no section of the record changed.
+    saved = store.commit(call.home, state, "rebuild", {"sections": [], "concepts": 0}, call.now)
+    out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
+    out["applied"] = True
+    out["history_mended"] = {"lost_changes": lost, "numbers": holes[:ROWS_SHOWN], "say": say}
+    return with_sync(call, out)
 
 
 # --- the shared learner record (docs/design/SYNC.md) ----------------------------------------
@@ -1432,7 +1488,9 @@ def _report_history(report, check, state_known):
                     "or damaged. The learner's record itself (state.json) is not affected; the history is "
                     "its last fallback. If a fuller copy of history/ exists (another device, a cloud "
                     "drive's copy, an earlier complete export), put the missing day file back and run "
-                    "doctor again. Otherwise carry on: nothing more is lost."}
+                    "doctor again. Otherwise run rebuild --apply: it keeps the record as it stands, writes "
+                    "the whole of it to the history as one entry so that the history is whole from there "
+                    "on, and names the changes whose entries are lost. Nothing more is lost."}
 
 
 def _report_quiz_records(report, check):

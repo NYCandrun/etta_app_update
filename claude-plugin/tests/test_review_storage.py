@@ -1046,6 +1046,97 @@ class DoctorAndTheExportAgree(Case):
         self.assertEqual((export["complete"], self.missing(export)), (False, {"history_events": 2}))
         self.assertEqual(self.etta(self.home, "rebuild", now=day(10, "13:40:00"))["log_incomplete"]["missing_events"], 2)
 
+    def last_event(self, home=None):
+        files = sorted(name for name in hashes(home or self.home) if name.startswith("history/"))
+        return json.loads(self.lines(os.path.join(home or self.home, *files[-1].split("/")))[-1])
+
+    def test_a_hole_with_no_fuller_copy_is_mended_by_rebuild_apply(self):
+        """C016, carried over: nothing ever wrote a whole-state entry past a hole, so with no
+        fuller copy of history/ the folder stayed unhealthy for good."""
+        lines = self.lines(self.day_file(4))
+        lost = json.loads(lines[1])["seq"]
+        self.rewrite(self.day_file(4), lines[:1] + lines[2:])
+        before = store.load(self.home)
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], False)
+        self.assertIn("rebuild --apply", report["history_holes"]["note"])
+        looked = self.etta(self.home, "rebuild", now=day(10, "13:35:00"))
+        self.assertEqual((looked["applied"], looked["log_incomplete"]["missing_events"]), (False, 1))
+        self.assertIn("rebuild --apply", looked["note"])
+
+        mended = self.etta(self.home, "rebuild", "--apply", now=day(10, "13:40:00"))
+        self.assertIs(mended["applied"], True)
+        self.assertEqual({key: mended["history_mended"][key] for key in ("lost_changes", "numbers")},
+                         {"lost_changes": 1, "numbers": [[lost, lost]]})
+        self.assertIn("cannot be recovered", mended["history_mended"]["say"])
+        self.assertIn("holds what they did", mended["history_mended"]["say"])
+        self.assertIn("history/2026-05/2026-05-10.jsonl", mended["dirty"])
+        after = store.load(self.home)
+        self.assertEqual((after["seq"], after["concepts"], after["xp"]), (before["seq"] + 1, before["concepts"], before["xp"]))
+        self.assertNotIn("_recovered_from", after)
+        event = self.last_event()
+        self.assertEqual((event["type"], event["full"], event["seq"]), ("rebuild", True, after["seq"]))
+        self.assertEqual(event["payload"], {"sections": [], "concepts": 0}, "the event a rebuild already writes")
+
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], True, out)
+        self.assertNotIn("history_holes", report)
+        self.assertEqual(report["history_missing"], 1, "the lost entry is still counted, for information")
+        again = self.etta(self.home, "rebuild", now=day(10, "13:45:00"))
+        self.assertEqual((again["identical"], "log_incomplete" in again), (True, False))
+        nothing = self.etta(self.home, "rebuild", "--apply", now=day(10, "13:50:00"))
+        self.assertEqual((nothing["applied"], "history_mended" in nothing), (False, False))
+        self.assertEqual(store.load(self.home)["seq"], after["seq"], "nothing more was saved")
+        # The history alone brings the whole record back from here on.
+        for name in ("state.json", "state.json.bak"):
+            os.remove(os.path.join(self.home, name))
+        shutil.rmtree(os.path.join(self.home, "backups"))
+        alone = store.load(self.home)
+        self.assertEqual((alone["_recovered_from"], alone["concepts"], alone["xp"]), ("history", before["concepts"], before["xp"]))
+        self.assertNotIn("_log_missing", alone)
+
+    def test_the_mending_names_every_run_of_lost_changes(self):
+        lines = self.lines(self.day_file(4))
+        first = json.loads(lines[0])["seq"]
+        self.rewrite(self.day_file(4), lines[:1])                      # the rest of the day is gone
+        gone = len(lines) - 1
+        lines = self.lines(self.day_file(6))
+        single = json.loads(lines[1])["seq"]
+        self.rewrite(self.day_file(6), lines[:1] + lines[2:])
+        mended = self.etta(self.home, "rebuild", "--apply", now=day(10, "13:40:00"))
+        self.assertEqual({key: mended["history_mended"][key] for key in ("lost_changes", "numbers")},
+                         {"lost_changes": gone + 1, "numbers": [[first + 1, first + gone], [single, single]]})
+        self.assertIn("%d changes" % (gone + 1), mended["history_mended"]["say"])
+        self.assertIs(self.doctor()[0]["healthy"], True)
+
+    def test_a_record_recovered_at_the_hole_is_told_what_is_not_in_it(self):
+        lines = self.lines(self.day_file(5))
+        self.rewrite(self.day_file(5), lines[:1] + lines[2:])
+        # The snapshot and its copies are older than the hole.
+        for name in ("state.json", "state.json.bak"):
+            os.remove(os.path.join(self.home, name))
+        shutil.rmtree(os.path.join(self.home, "backups"))
+        status = self.etta(self.home, "status", now=day(10, "13:30:00"))
+        self.assertIn("log_missing", status)
+        mended = self.etta(self.home, "rebuild", "--apply", now=day(10, "13:40:00"))
+        self.assertIs(mended["applied"], True)
+        self.assertIn("is not in the record", mended["history_mended"]["say"])
+        self.assertNotIn("holds what they did", mended["history_mended"]["say"])
+        self.assertIs(self.doctor()[0]["healthy"], True)
+        self.assertNotIn("log_missing", self.etta(self.home, "status", now=day(10, "13:50:00")))
+
+    def test_a_hole_that_a_week_not_held_explains_is_not_mended(self):
+        lines = self.lines(self.day_file(4))
+        self.rewrite(self.day_file(4), lines[:1] + lines[2:])
+        week = partkeys.part_key("history/2026-05/2026-05-04.jsonl")
+        os.makedirs(os.path.join(self.home, ".etta-sync"))
+        with open(syncids.sync_path(self.home, syncids.BASE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({syncids.BASE_NOT_HELD: [week]}, handle)
+        before = hashes(self.home)
+        _code, out = etta.run(["--home", self.home, "--now", day(10, "13:40:00"), "rebuild", "--apply"])
+        self.assertNotIn("history_mended", out)
+        self.assertEqual(hashes(self.home), before, "bringing that week in is what fills this hole")
+
     def test_a_line_left_by_a_save_that_was_cut_off_raises_no_alarm(self):
         newest = self.day_file(6)
         with open(newest, "ab") as handle:
