@@ -33,10 +33,11 @@ import _paths  # noqa: E402
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
-from ettalib import grading, quizflow, quizlog, quizschema, store, typed  # noqa: E402
+from ettalib import grading, quizflow, quizlog, quizschema, replay, store, typed  # noqa: E402
 
-# The modules whose functions declare their arguments with the classes of typed.py.
-ANNOTATED = (quizflow, quizlog, quizschema, grading, store)
+# The modules whose functions declare their arguments with the classes of typed.py. replay.py
+# is the reader among them (C433): it declares what it reads of a quiz, and no more.
+ANNOTATED = (quizflow, quizlog, quizschema, grading, store, replay)
 
 # The events of a quiz that typed.py does not declare, each with where its payload is
 # declared instead. Nothing else is left out: quiz_problems reports a quiz event that is
@@ -245,6 +246,10 @@ class ArgumentWatch:
     - a table a function changes after it was called and before it returns;
     - a function no watched command reaches, a value no watched command gives it, and an
       argument left to its default;
+    - a method of a class: only the functions of a module are put behind the wrapper. The
+      five modules of the quiz have none that declares a class of typed.py; replay.py has
+      most of its declarations on the methods of its _Replay class, so of the replay only
+      `_quiz_payload` and `_same_questions` are watched;
     - a call made through a reference to the function that was taken before the watch began
       (a table of functions, a default argument, `from module import name`). The engine
       holds none to these functions today: they are called by name, through their module;

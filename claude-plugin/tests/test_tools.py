@@ -9,7 +9,7 @@ the public repository and checks the copy. It is tried only on temporary git rep
 made for the test: a small development repository (a copy of the plugin and the tools, a
 tests folder with one quick file, and short pages in public/) and an empty public one.
 
-tools/typecheck.py: runs mypy over the engine's five annotated modules for whoever has
+tools/typecheck.py: runs mypy over the engine's six annotated modules for whoever has
 mypy. It is tried here with a stand-in for mypy, so these tests need none.
 """
 
@@ -871,15 +871,18 @@ TYPECHECK = os.path.join(_paths.TOOLS_DIR, "typecheck.py")
 
 
 class TheStaticCheck(unittest.TestCase):
-    """C428: tools/typecheck.py runs mypy over the five annotated modules of the engine, for
-    whoever has mypy. None of these tests needs it: mypy is stood in for."""
+    """C428: tools/typecheck.py runs mypy over the annotated modules of the engine, for
+    whoever has mypy. None of these tests needs it: mypy is stood in for.
 
-    CLEAN = "Success: no issues found in 5 source files\n"
+    C433: there are six of them since replay.py declares what it reads of a quiz, so the
+    tests below that said "five" say "six", and the totals name replay.py last."""
+
+    CLEAN = "Success: no issues found in 6 source files\n"
     FOUND = ("ettalib/quizflow.py:1524: error: TypedDict \"Result\" has no key \"verdit\"  [typeddict-item]\n"
              "ettalib/quizflow.py:1524: note: Did you mean \"verdict\"?\n"
              "ettalib/quizlog.py:104: error: Something else  [misc]\n"
              "ettalib/quizlog.py:118: error: And another  [arg-type]\n"
-             "Found 3 errors in 2 files (checked 5 source files)\n")
+             "Found 3 errors in 2 files (checked 6 source files)\n")
 
     def setUp(self):
         self.tool = load(TYPECHECK, "etta_typecheck_tool")
@@ -893,7 +896,7 @@ class TheStaticCheck(unittest.TestCase):
         return self.tool.main([], scripts_dir=_paths.SCRIPTS_DIR, run=run, installed=lambda: installed,
                               say=self.said.append)
 
-    def test_it_checks_the_five_annotated_modules_and_no_other(self):
+    def test_it_checks_the_six_annotated_modules_and_no_other(self):
         from test_typed_support import ANNOTATED
         self.assertEqual(sorted(self.tool.MODULES),
                          sorted(module.__name__.split(".")[-1] + ".py" for module in ANNOTATED))
@@ -901,25 +904,26 @@ class TheStaticCheck(unittest.TestCase):
         (command, cwd), = self.ran
         self.assertEqual(cwd, _paths.SCRIPTS_DIR)
         self.assertEqual(command[:4], [sys.executable, "-B", "-m", "mypy"])
-        self.assertEqual(command[-5:], ["ettalib/" + name for name in self.tool.MODULES])
+        self.assertEqual(len(self.tool.MODULES), 6)
+        self.assertEqual(command[-6:], ["ettalib/" + name for name in self.tool.MODULES])
         for name in self.tool.MODULES:
             self.assertTrue(os.path.isfile(os.path.join(_paths.SCRIPTS_DIR, "ettalib", name)), name)
-        # Nothing is left behind in the repository (mypy's cache), and a module that the five
+        # Nothing is left behind in the repository (mypy's cache), and a module that the six
         # import is read for what it declares but is not itself reported on.
         self.assertIn("--cache-dir=" + os.devnull, command)
         self.assertIn("--follow-imports=silent", command)
 
     def test_nothing_found_exits_0_and_says_so(self):
         self.assertEqual(self.main(self.CLEAN, 0), 0)
-        self.assertEqual(self.said[-1], "0 diagnostics in the five modules.")
+        self.assertEqual(self.said[-1], "0 diagnostics in the six modules.")
 
     def test_what_is_found_is_counted_by_module_and_shown_and_exits_1(self):
         self.assertEqual(self.main(self.FOUND, 1), 1)
         text = "\n".join(self.said)
         for line in self.FOUND.splitlines()[:4]:
             self.assertIn(line, text)                   # every message, and the notes under them
-        self.assertEqual(self.said[-1], "3 diagnostics in the five modules: quizflow.py 1, quizlog.py 2, "
-                                        "quizschema.py 0, grading.py 0, store.py 0.")
+        self.assertEqual(self.said[-1], "3 diagnostics in the six modules: quizflow.py 1, quizlog.py 2, "
+                                        "quizschema.py 0, grading.py 0, store.py 0, replay.py 0.")
 
     def test_without_mypy_it_says_so_and_how_to_install_it_and_exits_2(self):
         self.assertEqual(self.main(installed=False), 2)

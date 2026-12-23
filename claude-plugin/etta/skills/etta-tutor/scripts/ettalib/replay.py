@@ -159,9 +159,21 @@ What the replay reads, and what it takes for granted
 ----------------------------------------------------
 
 The quiz commands (quizflow.py) write the quiz record, the quiz in progress and the quiz
-events; this module reads them back. No shared schema ties the two together, so the
-reader's side is written down here, from the code below as it stands. A change to what
-quizflow writes has to be checked against this list.
+events; this module reads them back. What they write is declared in typed.py, and the
+functions here that read the payload of a quiz's event (_quiz_payload), a quiz record or
+the quiz in progress declare it with the same classes. A field read from one of those
+that its declaration does not have fails a test, which reads this module's source
+(tests/test_typed.py, WhatTheReplayReadsOfAQuiz; its description says what that reading
+cannot see), and tools/typecheck.py runs mypy over this module with the quiz's own.
+
+The rest is read by field names that nothing but this list holds: the payloads of the
+events that are not a quiz's (typed.py declares none of them), a quiz's id and
+"replayed_quiz" where they are looked for in events of every type (_payload), and what a
+quiz's payload is read as when its event's type is one of several (the declaration is
+then "one of the quiz's events", so "kind" read from a quiz_submit, which has none, is
+not found by anything). So the reader's side is still written down here, from the code
+below as it stands, and a change to what a command writes has to be checked against this
+list wherever no declaration covers it.
 
 One part of the reading is not done here. What the tutor sent for a quiz (the judgments of
 its first grading, the changes of each correction and relabel) is kept and read by
@@ -345,9 +357,10 @@ import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional, Union, cast
 
 from . import clock, curriculum, gamify, lessons, partkeys, projects, quizflow, quizlog, replayaside, settings, store
-from . import syncids
+from . import syncids, typed
 from . import constants as C
 from .errors import EttaError
 
@@ -438,6 +451,20 @@ VALUE_WORDS = {("quiz_style", "sheet"): "all questions at once", ("quiz_style", 
 
 # A quiz id, as the engine makes them: q-YYYYMMDD-HHMMSS-<concept or kind>[-n].
 _QUIZ_ID = partkeys.QUIZ_ID
+
+# What this module reads of a quiz, by the classes that declare it (typed.py):
+#   the payload of a quiz's event, whichever of them it is (_quiz_payload);
+#   the quiz in progress set aside, or what stands for one whose file cannot be read
+#   ({"damaged": True}: _aside_pending);
+#   a quiz record, or the empty table where the folder holds none that can be read
+#   (_record_here).
+# The folder's own quiz in progress is typed.PendingQuiz where it is read. (Its file can
+# hold a stored plan for a sheet instead, which typed.py does not declare: it is told from
+# a quiz by having no "sealed", and nothing else of it is read here.)
+_QuizPayload = Union[typed.QuizNewPayload, typed.QuizSubmitPayload, typed.QuizSavePayload,
+                     typed.QuizDroppedPayload, typed.GradedPayload, typed.RelabelPayload]
+_AsidePending = Union[typed.PendingQuiz, typed.DamagedQuiz]
+_Record = Union[typed.QuizRecord, typed.PartialRecord]
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
@@ -678,7 +705,7 @@ class _Replay(object):
         payload = _payload(event)
         step = {"seq": event["seq"], "type": kind, "at": _original_text(event), "origin": _origin(event),
                 "status": "todo", "outcome": None, "action": None}
-        quiz_id = payload.get("quiz_id") if kind in QUIZ_TYPES else None
+        quiz_id = _quiz_payload(event).get("quiz_id") if kind in QUIZ_TYPES else None
         if quiz_id is not None and not _is_quiz_id(quiz_id):
             quiz_id = None
         same = known.match(event)
@@ -691,7 +718,7 @@ class _Replay(object):
         if same is not None:
             if quiz_id:
                 info = quizzes.setdefault(quiz_id, _quiz_info())
-                now_id = _payload(same).get("quiz_id")
+                now_id = _quiz_payload(same).get("quiz_id")
                 if _is_quiz_id(now_id) and info["state"] in ("todo", "present"):
                     info.update(now=now_id, state="present")
             return _settled(step, ALREADY)
@@ -702,7 +729,7 @@ class _Replay(object):
             step.update(action="quiz_discard", drop=quiz_id)
             return step
         if kind in QUIZ_TYPES:
-            step = self._quiz_step(step, payload, quiz_id, quizzes, recorded, pending_id, last_submit)
+            step = self._quiz_step(step, _quiz_payload(event), quiz_id, quizzes, recorded, pending_id, last_submit)
             if step["action"] in CHANGE_TYPES:
                 # The change itself, as quizlog reads it from the event.
                 step["change"] = quizlog.event_ref(payload)
@@ -743,7 +770,7 @@ class _Replay(object):
             return _settled(step, SKIPPED)
         return _settled(step, NOT_CARRIED, self._named(step, kind))
 
-    def _quiz_step(self, step, payload, quiz_id, quizzes, recorded, pending_id, last_submit):
+    def _quiz_step(self, step, payload: _QuizPayload, quiz_id, quizzes, recorded, pending_id, last_submit):
         """The step for one event of a quiz that the newer record does not hold.
 
         `recorded` holds the ids of the quizzes the sitting recorded, `pending_id` is the id of the
@@ -785,7 +812,7 @@ class _Replay(object):
             step["action"] = "quiz_record"
         return step
 
-    def _aside_pending(self):
+    def _aside_pending(self) -> Optional[_AsidePending]:
         """The quiz in progress set aside: {"quiz_id", ...the pending file...}, {"damaged": True},
         or None (no quiz in progress, or only a stored plan for a sheet, which holds no work)."""
         if self.manifest.get("pending") is None:
@@ -801,7 +828,7 @@ class _Replay(object):
             return None
         return pending
 
-    def _pending_steps(self, pending, quizzes, steps, events, known):
+    def _pending_steps(self, pending: Optional[_AsidePending], quizzes, steps, events, known):
         """The steps that open the quiz in progress again, when none of its own events did, or
         a named step when it cannot be (damaged, a placement, or expired unanswered).
 
@@ -821,12 +848,13 @@ class _Replay(object):
         if pending is None:
             return []
         at = pending.get("submitted_at") or pending.get("created_at")
-        step = {"seq": None, "type": "pending quiz", "at": at if clock.parse_iso(at) else None,
-                "status": "todo", "outcome": None, "action": None}
+        step: Dict[str, Any] = {"seq": None, "type": "pending quiz", "at": at if clock.parse_iso(at) else None,
+                                "status": "todo", "outcome": None, "action": None}
         if pending.get("damaged"):
             return [_settled(step, NOT_CARRIED, self._item(
                 "quiz", step, "The quiz you were in the middle of could not be read, so it was not opened "
                 "again; its questions and any answers are lost."))]
+        pending = cast(typed.PendingQuiz, pending)      # not the stand-in: _aside_pending read the file
         quiz_id = pending["quiz_id"]
         info = quizzes.setdefault(quiz_id, _quiz_info())
         info["source"] = "pending"
@@ -851,7 +879,7 @@ class _Replay(object):
                     "there." % words, quiz_id=quiz_id))]
             _settle_waiting(steps, quiz_id, ALREADY)
             return [_settled(step, ALREADY)]
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         open_here = isinstance(mine, dict) and mine.get("quiz_id") == quiz_id
         if (not whole and not did & set(("quiz_new", "quiz_submit", "quiz_save"))
                 and (open_here or quiz_id in known.quiz_ids)):
@@ -882,7 +910,7 @@ class _Replay(object):
                                        for qid in _saved_ids(event)))
         return [step]
 
-    def _home_recorded(self, pending):
+    def _home_recorded(self, pending: typed.PendingQuiz):
         """Whether the newer record holds the quiz in progress as a recorded quiz: the same id and
         the same questions, taken to its end on the other device."""
         try:
@@ -891,7 +919,7 @@ class _Replay(object):
             return False
         return bool(pending.get("hash")) and record.get("hash") == pending.get("hash")
 
-    def _unlike_recorded(self, pending, own, whole):
+    def _unlike_recorded(self, pending: typed.PendingQuiz, own, whole):
         """Whether the sitting did something, since the common point, to a quiz in progress that
         the other device has finished, which the record of that quiz does not show: it put in
         answers other than the ones graded, or saved an answer to a question that was graded
@@ -905,25 +933,26 @@ class _Replay(object):
         kinds = set(event.get("type") for event in own)
         if pending.get("answers") is not None:
             return (whole or "quiz_submit" in kinds) and pending["answers"] != graded
-        saved = pending.get("saved_answers") if isinstance(pending.get("saved_answers"), dict) else {}
+        saved = pending.get("saved_answers")
+        saved = saved if isinstance(saved, dict) else {}
         since = set(saved) if whole else set(qid for event in own if event.get("type") == "quiz_save"
                                              for qid in _saved_ids(event))
         return any(qid in saved and saved[qid] != graded.get(qid) for qid in since)
 
-    def _holds_open(self, quiz_id):
+    def _holds_open(self, quiz_id) -> bool:
         """Whether this folder's quiz in progress is the quiz `quiz_id`, still waiting for its
         answers (quiz discard refuses a quiz whose answers are in)."""
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         return (isinstance(mine, dict) and bool(mine.get("sealed")) and mine.get("quiz_id") == quiz_id
                 and mine.get("answers") is None)
 
-    def _home_holds_pending(self, pending, now_id):
+    def _home_holds_pending(self, pending: typed.PendingQuiz, now_id):
         """Whether this folder's quiz in progress is the one set aside, answers and all: the
         quiz `now_id`, which is the id the plan knows the set-aside quiz by in this record (an
         event of the quiz was found here by its origin), with the same submitted answers and
         the same answers saved partway. Another quiz that happens to hold the same questions
         and answers is not it (C005)."""
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         return (isinstance(mine, dict) and bool(now_id) and mine.get("quiz_id") == now_id
                 and mine.get("answers") == pending.get("answers")
                 and (mine.get("saved_answers") or {}) == (pending.get("saved_answers") or {}))
@@ -1064,7 +1093,7 @@ class _Replay(object):
             step["moved"] = [was.isoformat(), now.isoformat()] if was != now else None
         return stamp
 
-    def _landed(self, step):
+    def _landed(self, step) -> bool:
         """For a step left running by an interrupted call: whether its own event is in the record
         (then the step is finished from that event) or not (then it is replayed). The event
         is known by the step's origin (_wrote), whatever else was written in the same second.
@@ -1082,14 +1111,14 @@ class _Replay(object):
             return False
         if step["action"] in CHANGE_TYPES:
             return self._change_landed(step, found)
-        payload = _payload(found)
         quiz_id = step.get("quiz")
         item = None
         if quiz_id:
+            payload = _quiz_payload(found)
             info = self.progress["quizzes"].setdefault(quiz_id, _quiz_info())
             info.update(now=payload.get("quiz_id"), state="recorded" if found["type"] in RECORD_TYPES else "open")
             if found["type"] in RECORD_TYPES:
-                mine = store.read_pending(self.home)
+                mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
                 if isinstance(mine, dict) and mine.get("quiz_id") == payload.get("quiz_id"):
                     self._note_files({"removed": store.clear_pending(self.home)})
                 item = self._quiz_item(step, payload.get("quiz_id"),
@@ -1099,7 +1128,7 @@ class _Replay(object):
             elif step.get("describe"):
                 item = self._open_item(step, payload.get("quiz_id"))
         else:
-            item = self._landed_item(step, payload)
+            item = self._landed_item(step, _payload(found))
         self._finish(step, CARRIED, item)
         return True
 
@@ -1121,7 +1150,7 @@ class _Replay(object):
         if self._files_wait(found):
             return False
         quiz_id = step["quiz"]
-        target = _payload(found).get("quiz_id")
+        target = _quiz_payload(found).get("quiz_id")
         try:
             record = store.load_quiz_record(self.files_dir, quiz_id)
         except EttaError:
@@ -1138,7 +1167,7 @@ class _Replay(object):
         """Whether a quiz_amend or quiz_relabel event of this record still waits for its
         quiz's record file: the event was saved and the file could not be written just
         after (quizlog.owed)."""
-        target = _payload(event).get("quiz_id")
+        target = _quiz_payload(event).get("quiz_id")
         if not _is_quiz_id(target):
             return False
         record = self._record_here(target)
@@ -1162,7 +1191,7 @@ class _Replay(object):
         self._sources[quiz_id] = source
         return source
 
-    def _pending_source(self, quiz_id):
+    def _pending_source(self, quiz_id) -> Dict[str, Any]:
         """The source of the quiz in progress, from the set-aside pending file: its questions
         unsealed, the answers submitted (None when they were not in) and those saved partway.
         It has no record, so "record" and "felt" are None."""
@@ -1179,7 +1208,7 @@ class _Replay(object):
                 "concepts": pending.get("concepts"), "title": pending.get("title"),
                 "hash": pending.get("hash"), "felt": None}
 
-    def _record_source(self, quiz_id):
+    def _record_source(self, quiz_id) -> Dict[str, Any]:
         """The source of a recorded quiz, from its quiz record: the copy set aside with the
         sitting or, when that cannot be read, the record of that id in this folder."""
         try:
@@ -1194,14 +1223,14 @@ class _Replay(object):
                 "concepts": record.get("concepts"), "title": record.get("title"),
                 "hash": record.get("hash"), "felt": record.get("felt")}
 
-    def _quiz_open(self, step, state, stamp, source):
+    def _quiz_open(self, step, state, stamp, source) -> typed.PendingQuiz:
         """The quiz in the record now: the folder's quiz in progress when it is this very quiz
         (_is_this_quiz: a quiz the newer record already held, or one an interrupted call or an
         earlier replay started), otherwise a new one started from the same questions. Returns
         the pending quiz."""
         quiz_id = step["quiz"]
         info = self.progress["quizzes"].setdefault(quiz_id, _quiz_info())
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         if isinstance(mine, dict) and mine.get("sealed") and self._is_this_quiz(mine, quiz_id, info, source):
             info.update(now=mine["quiz_id"], state="open")
             return mine
@@ -1229,7 +1258,7 @@ class _Replay(object):
         info.update(now=out["quiz_id"], state="open", started_here=True)
         return store.read_pending(self.home)
 
-    def _is_this_quiz(self, mine, quiz_id, info, source):
+    def _is_this_quiz(self, mine: typed.PendingQuiz, quiz_id, info, source):
         """Whether the folder's quiz in progress (`mine`) is the set-aside quiz `quiz_id`.
 
         It is when it has the id that quiz is known by in this record: the plan's "now" (an
@@ -1258,9 +1287,8 @@ class _Replay(object):
         The quiz in progress is then the one started last."""
         _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
         for event in reversed(newer):
-            payload = _payload(event)
-            if event.get("type") == "quiz_new" and payload.get("quiz_id") == quiz_id:
-                return payload.get("replayed_quiz")
+            if event.get("type") == "quiz_new" and _quiz_payload(event).get("quiz_id") == quiz_id:
+                return _quiz_payload(event).get("replayed_quiz")
         return None
 
     def _put_back_plan(self, before):
@@ -1271,11 +1299,11 @@ class _Replay(object):
         else:
             self._note_files({"removed": store.clear_pending(self.home)})
 
-    def _drop_started(self, quiz_id, stamp):
+    def _drop_started(self, quiz_id, stamp) -> None:
         """Take back a quiz this replay started and could not finish: its figures and its file go,
         and a quiz_discard event says so, as quiz discard would (whether or not answers were in)."""
         info = self.progress["quizzes"].get(quiz_id) or {}
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         if not info.get("started_here") or not isinstance(mine, dict) or mine.get("quiz_id") != info.get("now"):
             return
         state = store.load(self.home)
@@ -1324,7 +1352,7 @@ class _Replay(object):
             raise
         return CARRIED, self._open_item(step, mine.get("quiz_id"))
 
-    def _saved_to_put(self, step, source, mine):
+    def _saved_to_put(self, step, source, mine: typed.PendingQuiz):
         """{question id: answer}: the answers saved partway in the sitting that are to be saved
         to the quiz `mine` of this record, or {} when it already holds every one of them or
         its answers are in. For a quiz begun before the common point that this record holds
@@ -1333,23 +1361,24 @@ class _Replay(object):
         only = step.get("saved")
         if isinstance(saved, dict) and isinstance(only, list) and mine.get("quiz_id") == step["quiz"]:
             saved = {qid: saved[qid] for qid in only if qid in saved}
-        held = mine.get("saved_answers") if isinstance(mine.get("saved_answers"), dict) else {}
+        held = mine.get("saved_answers")
+        held = held if isinstance(held, dict) else {}
         if (isinstance(saved, dict) and mine.get("answers") is None
                 and any(held.get(qid) != answer for qid, answer in saved.items())):
             return saved
         return {}
 
-    def _answers_wait(self, step):
+    def _answers_wait(self, step) -> bool:
         """Whether a quiz this step opened again in a call that was cut short still lacks
         answers the sitting saved partway (_landed)."""
         try:
             source = self._source(step["quiz"])
         except _NotCarried:
             return False
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         return isinstance(mine, dict) and bool(self._saved_to_put(step, source, mine))
 
-    def _note_replaced(self, step, mine, answers):
+    def _note_replaced(self, step, mine: typed.PendingQuiz, answers):
         """Keep, for what is said of the quiz, that this step is about to put the sitting's
         `answers` (saved partway, or submitted) over what the other device did to the
         record's quiz `mine` since the common point: over the answers it put in ("replaced"),
@@ -1368,7 +1397,8 @@ class _Replay(object):
                 return
             info["replaced"] = True
         else:
-            held = mine.get("saved_answers") if isinstance(mine.get("saved_answers"), dict) else {}
+            held = mine.get("saved_answers")
+            held = held if isinstance(held, dict) else {}
             over = sorted(qid for qid in saved_there if qid in held and qid in answers and held[qid] != answers[qid])
             if not over:
                 return
@@ -1531,7 +1561,7 @@ class _Replay(object):
         self._note_files(out)
         return CARRIED, self._change_item(step, record, target, differ, gone)
 
-    def _no_mistake(self, step, here, qids):
+    def _no_mistake(self, step, here: _Record, qids):
         """{question id: why} for the questions of `qids` that a relabel step cannot relabel
         in this record's copy of the quiz (`here`), by the engine's own rule
         (quizflow.relabel_blocked). Empty for a correction, and when the record cannot be
@@ -1545,7 +1575,7 @@ class _Replay(object):
                 found[qid] = why
         return found
 
-    def _change_item(self, step, record, target, differ, gone=None):
+    def _change_item(self, step, record: _Record, target, differ, gone=None):
         """The item for a correction or a relabel that was added to the quiz `target`.
         `record` is the quiz's record as set aside, for the words that name the quiz, and
         `differ` the questions the other device had already changed in another way: they
@@ -1567,7 +1597,7 @@ class _Replay(object):
             part += " (except %s)" % _gone_words(gone, which=True)
         return self._item("quiz", step, text, part=part, quiz_id=step["quiz"], now=target)
 
-    def _record_here(self, quiz_id):
+    def _record_here(self, quiz_id) -> _Record:
         """This folder's record of a quiz, or an empty one when it cannot be read (quiz amend
         itself then says what is wrong with the quiz)."""
         try:
@@ -1914,7 +1944,7 @@ class _Replay(object):
                               project=step.get("project"), code=code)
         return self._item("other", step, "Work from %s could not be added: %s." % (when, reason), code=code)
 
-    def _open_item(self, step, now_id):
+    def _open_item(self, step, now_id) -> Optional[Dict[str, Any]]:
         """The item for the quiz in progress opened again (only from the step that describes it).
         `now_id` is the quiz's id in this record."""
         if not step.get("describe"):
@@ -1926,7 +1956,7 @@ class _Replay(object):
         words = self._words_of(step["quiz"])
         # The words go by the quiz as this record holds it now. The sitting's own copy can say
         # less: answers the other device put in stand, and a quiz holding them is not waiting.
-        mine = store.read_pending(self.home)
+        mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         theirs = mine.get("answers") if isinstance(mine, dict) and mine.get("quiz_id") == now_id else None
         if source.get("answers") is not None:
             text = "The %s you were in the middle of is open again, with your answers in, ready to be graded." % words
@@ -2164,12 +2194,12 @@ class _Replay(object):
             return "your streak restarts, and stands at 1 day"
         return "your streak is counted from the days in this record alone, and stands at %d days" % current
 
-    def _pending_result(self):
+    def _pending_result(self) -> Optional[Dict[str, Any]]:
         """The reply's "pending_quiz": the quiz in progress that this replay opened again, as long
         as the folder's quiz in progress is still that quiz; otherwise None."""
         for quiz_id, info in self.progress["quizzes"].items():
             if info.get("source") == "pending" and info.get("state") == "open" and info.get("now"):
-                mine = store.read_pending(self.home)
+                mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
                 if isinstance(mine, dict) and mine.get("quiz_id") == info["now"]:
                     return {"quiz_id": info["now"], "answered": mine.get("answers") is not None,
                             "kind": mine.get("kind"), "concept": mine.get("concept"), "was": quiz_id}
@@ -2271,7 +2301,7 @@ def _wrote(step, event):
     return bool(step.get("quiz")) and _payload(event).get("replayed_quiz") == step["quiz"]
 
 
-def _same_questions(mine, source):
+def _same_questions(mine: typed.PendingQuiz, source):
     """Whether the folder's quiz in progress (`mine`) holds the questions of `source` exactly:
     the same prompts, options, keys and marks, in the same order. The ids and the figures,
     which quiz new makes itself, are left out."""
@@ -2400,6 +2430,15 @@ def _payload(event):
     return payload if isinstance(payload, dict) else {}
 
 
+def _quiz_payload(event) -> _QuizPayload:
+    """The payload (_payload) of an event whose type is one of a quiz's (QUIZ_TYPES,
+    "quiz_save"), to be read under its declaration in typed.py. A field that only a quiz's
+    event has is read from what this returns. Where a quiz's id or "replayed_quiz" is
+    looked for in events of every type, _payload is asked: an event that is not a quiz's
+    has neither."""
+    return cast(_QuizPayload, _payload(event))
+
+
 def _requests_left(event):
     """The (id, kind) of every request on the list as this event's save left it, or None when
     the save did not change the list. store writes the list whole into the patch of every
@@ -2444,7 +2483,7 @@ def _value_key(value):
 
 def _saved_ids(event):
     """The question ids a quiz_save event says were saved ([] when it holds no such list)."""
-    saved = _payload(event).get("saved")
+    saved = _quiz_payload(event).get("saved")
     return [qid for qid in saved if isinstance(qid, str)] if isinstance(saved, list) else []
 
 

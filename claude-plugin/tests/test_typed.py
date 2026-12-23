@@ -17,6 +17,12 @@ no watched command reaches is not checked at all, and on Python 3.8 a missing fi
 not found (there the watch finds only an undeclared field or a value of the wrong kind).
 The check itself (`problems`) reads a tuple since C426, so the (question, result) pairs
 the grading passes around are held too.
+
+C433: the replay (ettalib/replay.py) is the other reader of what the quiz commands write.
+Its functions declare a quiz event's payload, a quiz record and the quiz in progress with
+the same classes, and WhatTheReplayReadsOfAQuiz reads the module's source and fails when a
+field is read from one of them that its declaration does not have. What that reading does
+not cover is listed in the class's description.
 """
 
 import ast
@@ -35,7 +41,7 @@ from test_typed_support import (
     quiz_problems)
 from _paths import DESIGN_DIR, SCRIPTS_DIR
 from ettalib import constants as C
-from ettalib import grading, placement, quizflow, quizlog, quizschema, store, typed
+from ettalib import grading, placement, quizflow, quizlog, quizschema, replay, store, typed
 
 # The fields a class declares that the lists of test_quizflow_record.py do not pin for a quiz
 # just recorded, each with what writes it. A field typed.py declares must be pinned there or
@@ -181,15 +187,16 @@ class TheWatchOnArguments(unittest.TestCase):
     """C426: ArgumentWatch is what holds a declared argument to its declaration while the
     engine runs, so it is shown to see a call, to find each kind of fault, and to stop."""
 
-    def test_it_watches_the_five_annotated_modules(self):
+    def test_it_watches_the_six_annotated_modules(self):
+        # C433: replay.py is the sixth; of it, the watch reaches the module's own functions only.
         self.assertEqual([module.__name__ for module in ANNOTATED],
                          ["ettalib.quizflow", "ettalib.quizlog", "ettalib.quizschema", "ettalib.grading",
-                          "ettalib.store"])
+                          "ettalib.store", "ettalib.replay"])
         names = {"%s.%s" % (module.__name__, name) for module, name, _function, _declared in declared_arguments()}
         self.assertGreater(len(names), 100)
         for name in ("quizflow._set_score", "quizflow._by_question", "quizflow._whole", "quizlog.begin",
                      "quizschema.redact", "grading.apply_judgment", "store.save_quiz_record",
-                     "store.load_quiz_record"):
+                     "store.load_quiz_record", "replay._quiz_payload", "replay._same_questions"):
             self.assertIn("ettalib." + name, names)
 
     def test_an_argument_that_fits_and_one_of_the_wrong_kind(self):
@@ -540,6 +547,311 @@ class APlacementCheck(WatchedQuizCase):
         self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
         self.record(None)
         self.assertEqual(quiz_problems(self.home), [])
+
+
+# --- what the replay reads of a quiz (C433) --------------------------------------------------
+
+REPLAY_FILE = os.path.join(SCRIPTS_DIR, "ettalib", "replay.py")
+
+# The fields replay.py reads from the payload of an event without a declaration (through
+# replay._payload), each with the event it is read from. typed.py declares the payload of a
+# quiz's event only, so these are still checked by hand, against the list in the module's
+# description. A field read this way must be listed here: a field of a quiz's event belongs
+# under its declaration instead (replay._quiz_payload).
+READ_BY_HAND = {
+    "quiz_id": "any event: looked for in events of every type, and an event that is not a quiz's has none",
+    "replayed_quiz": "any event: the same, for the events a replay of a quiz wrote",
+    "replayed_from": "any event: the original time of a replayed action",
+    "concept": "lesson_start, lesson_done, lesson_notes",
+    "rungs": "lesson_start, lesson_done",
+    "worked": "lesson_start, lesson_done",
+    "was": "lesson_notes",
+    "now": "lesson_notes",
+    "text": "note, preference",
+    "key": "setting",
+    "value": "setting",
+    "id": "request",
+    "kind": "request (never a quiz's: _requests_to_name, _request_item)",
+    "project": "project_record",
+    "evaluation": "project_record",
+    "score": "project_record",
+}
+
+
+def _field_reads(function):
+    """[(the expression a field is read from, the field, the line)] for every read of a
+    field by its name in a function's source: x["k"], x.get("k") and "k" in x."""
+    found = []
+    for node in ast.walk(function):
+        if isinstance(node, ast.Subscript):
+            index = node.slice.value if isinstance(node.slice, ast.Index) else node.slice      # Index: Python 3.8
+            if isinstance(index, ast.Constant) and isinstance(index.value, str):
+                found.append((node.value, index.value, node.lineno))
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get"
+              and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+            found.append((node.func.value, node.args[0].value, node.lineno))
+        elif (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn))
+              and isinstance(node.left, ast.Constant) and isinstance(node.left.value, str)):
+            found.append((node.comparators[0], node.left.value, node.lineno))
+    return found
+
+
+class ReplaySource:
+    """replay.py's source, read for the names it declares with a class of typed.py.
+
+    A name is declared when it is an argument or a local with such an annotation, or is
+    given what a call returns whose function declares that (a function of replay.py, a
+    function of another engine module such as store.load_quiz_record, or typing.cast). A
+    name declared more than once in a function has every one of its declarations."""
+
+    def __init__(self, source):
+        self.tree = ast.parse(source)
+        self.functions = [node for node in ast.walk(self.tree) if isinstance(node, ast.FunctionDef)]
+        self.aliases = set()        # the module's own names for a declaration (_QuizPayload and the like)
+        for node in self.tree.body:
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                    and self._names_typed(node.value)):
+                self.aliases.add(node.targets[0].id)
+        self.returns = {function.name: function.returns for function in self.functions
+                        if function.returns is not None and self._names_typed(function.returns)}
+
+    def _names_typed(self, node):
+        """Whether an annotation names typed.py: `typed.X`, or one of the module's aliases."""
+        return any(isinstance(part, ast.Attribute) and isinstance(part.value, ast.Name) and part.value.id == "typed"
+                   or isinstance(part, ast.Name) and part.id in self.aliases for part in ast.walk(node))
+
+    @staticmethod
+    def _value(node):
+        return eval(compile(ast.Expression(body=node), "<replay.py>", "eval"), vars(replay))
+
+    def of_call(self, node):
+        """The declaration of what a call returns, or None when it declares none of typed.py."""
+        if not isinstance(node, ast.Call):
+            return None
+        called = node.func
+        if isinstance(called, ast.Name):
+            if called.id == "cast" and node.args and self._names_typed(node.args[0]):
+                return self._value(node.args[0])
+            if called.id in self.returns:
+                return self._value(self.returns[called.id])
+        elif isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name):
+            if called.value.id == "self":
+                return self._value(self.returns[called.attr]) if called.attr in self.returns else None
+            module = getattr(replay, called.value.id, None)
+            function = getattr(module, called.attr, None) if isinstance(module, type(ast)) else None
+            if callable(function):
+                kind = typing.get_type_hints(function).get("return")
+                if kind is not None and typed.__name__ + "." in str(kind):
+                    return kind
+        return None
+
+    def declared(self, function):
+        """{name: [its declarations]} for the names a function declares with typed.py."""
+        found = {}
+        arguments = function.args
+        for argument in arguments.args + arguments.kwonlyargs + getattr(arguments, "posonlyargs", []):
+            if argument.annotation is not None and self._names_typed(argument.annotation):
+                found.setdefault(argument.arg, []).append(self._value(argument.annotation))
+        for node in ast.walk(function):
+            if (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                    and self._names_typed(node.annotation)):
+                found.setdefault(node.target.id, []).append(self._value(node.annotation))
+            elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                kind = self.of_call(node.value)
+                if kind is not None:
+                    found.setdefault(node.targets[0].id, []).append(kind)
+        return found
+
+    def declared_reads(self):
+        """[(function, the field, the line, the fields its declaration has, the classes'
+        names)] for every field read from a declared name or straight from a declaring call."""
+        found = set()
+        for function in self.functions:
+            declared = self.declared(function)
+            for target, field, line in _field_reads(function):
+                if isinstance(target, ast.Name) and target.id in declared:
+                    kinds = declared[target.id]
+                elif self.of_call(target) is not None:
+                    kinds = [self.of_call(target)]
+                else:
+                    continue
+                names, classes = _declared_fields(kinds)
+                found.add((function.name, field, line, frozenset(names), tuple(classes)))
+        return sorted(found, key=lambda read: (read[2], read[1]))
+
+    def hand_reads(self):
+        """{field: the functions that read it} for the fields read from an undeclared event
+        payload: a name given what replay._payload returns, such a call itself, or an
+        argument called `payload` with no declaration."""
+        def plain(node):
+            return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_payload"
+        found = {}
+        for function in self.functions:
+            names = set(argument.arg for argument in function.args.args
+                        if argument.arg == "payload" and argument.annotation is None)
+            for node in ast.walk(function):
+                if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                    continue
+                target, value = node.targets[0], node.value
+                if isinstance(target, ast.Name) and plain(value):
+                    names.add(target.id)
+                if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
+                    names.update(one.id for one, given in zip(target.elts, value.elts)
+                                 if isinstance(one, ast.Name) and plain(given))
+            for target, field, _line in _field_reads(function):
+                if isinstance(target, ast.Name) and target.id in names or plain(target):
+                    found.setdefault(field, set()).add(function.name)
+        return found
+
+
+def _declared_fields(kinds):
+    """(the fields, the classes' names) of what some declarations stand for. The stand-in
+    for a quiz in progress that cannot be read (typed.DamagedQuiz) has the fields of
+    quizflow.DAMAGED_OLD; "any table" (typed.PartialRecord) and None add nothing."""
+    names, classes, todo = set(), set(), list(kinds)
+    while todo:
+        kind = todo.pop()
+        if typing.get_origin(kind) is typing.Union:
+            todo += typing.get_args(kind)
+        elif is_typed_dict(kind):
+            names |= fields(kind)
+            classes.add(kind.__name__)
+        elif kind == typed.DamagedQuiz:
+            names |= set(quizflow.DAMAGED_OLD)
+            classes.add("DamagedQuiz")
+    return names, sorted(classes)
+
+
+def undeclared_reads(source):
+    """A sentence for every field replay.py's source reads from a declared name that none of
+    the name's declared classes has: [] when every such read is of a declared field."""
+    return ["%s (line %d) reads \"%s\", a field %s does not declare"
+            % (function, line, field, " or ".join(classes) or "no class of typed.py")
+            for function, field, line, names, classes in ReplaySource(source).declared_reads() if field not in names]
+
+
+class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
+    """C433: replay.py read the payload of a quiz's event, a quiz record and the quiz in
+    progress by field names checked by hand against a list in its description. Its functions
+    now declare them with the classes of typed.py, and these tests read the module's source:
+    a field read from a declared name must be a field of its declaration.
+
+    WHAT THIS DOES NOT COVER:
+
+    - which event a payload is of. A payload of a quiz's event is declared as "one of the
+      quiz's events" (replay._QuizPayload), so a field passes when any of those classes has
+      it: "kind" read from a quiz_submit, which has none, is not found;
+    - a read from a name with no declaration: the replay's own tables (a step, the plan's
+      entry for a quiz, the "source" a quiz is sat again from, which is built from the
+      declared record or quiz and then read by its own names), `_words_of`'s record, and
+      the folder's quiz in progress or stored plan in `_put_back_plan`;
+    - a field whose name is not written out where it is read (a variable, a loop over the
+      table), and a table handed on whole to another module (quizlog.event_ref);
+    - the events that are not a quiz's (a lesson, a note, a setting, a project, a request):
+      typed.py does not declare their payloads. What is read of them is pinned by name in
+      READ_BY_HAND and nothing holds it to what the commands write;
+    - the kind of value a field holds, and whether a field that may be missing is there:
+      tools/typecheck.py (mypy) checks the first where mypy is installed, and no test does;
+    - the order of the lines: a name declared anywhere in a function is declared in all of it.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        with open(REPLAY_FILE, encoding="utf-8") as handle:
+            cls.source = handle.read()
+        cls.reads = ReplaySource(cls.source)
+
+    def spoiled(self, old, new):
+        self.assertEqual(self.source.count(old), 1, old)
+        return undeclared_reads(self.source.replace(old, new))
+
+    def test_every_field_the_replay_reads_from_a_declared_quiz_table_is_a_field_of_its_declaration(self):
+        self.assertEqual(undeclared_reads(self.source), [])
+
+    def test_the_reads_it_holds_are_the_replay_s_reads_of_a_quiz_event_a_record_and_the_quiz_in_progress(self):
+        # The check is only as good as what it finds to check, so what it finds is pinned: the
+        # fields of the module's description, each read under a declaration somewhere.
+        by_class = {}
+        for _function, field, _line, _names, classes in self.reads.declared_reads():
+            by_class.setdefault(classes, set()).add(field)
+        payload = tuple(sorted(kind.__name__ for kind in set(PAYLOADS.values())))
+        self.assertEqual(by_class.pop(payload),
+                         {"quiz_id", "kind", "n_correct", "total", "saved", "replayed_quiz"})
+        self.assertEqual(by_class.pop(("QuizRecord",)),
+                         {"questions", "answers", "kind", "concept", "concepts", "title", "hash", "felt"})
+        pending = set()
+        for classes in [classes for classes in by_class if "PendingQuiz" in classes]:
+            pending |= by_class.pop(classes)
+        self.assertEqual(pending, {"quiz_id", "sealed", "answers", "saved_answers", "kind", "concept", "concepts",
+                                   "title", "hash", "created_at", "submitted_at", "public", "damaged"})
+        self.assertEqual(by_class, {})
+        functions = {function for function, _field, _line, _names, _classes in self.reads.declared_reads()}
+        for name in ("_step_for", "_quiz_step", "_pending_steps", "_home_recorded", "_unlike_recorded", "_landed",
+                     "_pending_source", "_record_source", "_quiz_open", "_repeats", "_drop_started",
+                     "_saved_to_put", "_note_replaced", "_open_item", "_pending_result", "_same_questions",
+                     "_saved_ids"):
+            self.assertIn(name, functions)
+
+    def test_the_replay_declares_a_quiz_s_payload_as_every_quiz_event_the_engine_declares(self):
+        self.assertEqual(set(typing.get_args(replay._QuizPayload)), set(PAYLOADS.values()))
+        for kind in replay.QUIZ_TYPES + ("quiz_save",):
+            self.assertIn(kind, PAYLOADS)
+
+    def test_a_field_no_quiz_event_declares_read_from_a_payload_is_found(self):
+        self.assertEqual(self.spoiled('{"correct": payload.get("n_correct"),', '{"correct": payload.get("n_right"),'),
+                         ['_landed (line %d) reads "n_right", a field GradedPayload or QuizDroppedPayload or '
+                          'QuizNewPayload or QuizSavePayload or QuizSubmitPayload or RelabelPayload does not declare'
+                          % self.line_of('{"correct": payload.get("n_correct"),')])
+        found = self.spoiled('saved = _quiz_payload(event).get("saved")', 'saved = _quiz_payload(event).get("kept")')
+        self.assertEqual(len(found), 1)
+        self.assertIn('_saved_ids (line %d) reads "kept"' % self.line_of('saved = _quiz_payload(event).get("saved")'),
+                      found[0])
+
+    def test_a_field_the_quiz_in_progress_or_a_quiz_record_does_not_declare_is_found_however_it_is_read(self):
+        found = self.spoiled('        quiz_id = pending["quiz_id"]\n        info = quizzes.setdefault',
+                             '        quiz_id = pending["quiz"]\n        info = quizzes.setdefault')
+        self.assertEqual(len(found), 1)
+        self.assertIn('_pending_steps (line', found[0])
+        self.assertIn('reads "quiz", a field DamagedQuiz or PendingQuiz does not declare', found[0])
+        found = self.spoiled('"hash": record.get("hash"), "felt": record.get("felt")}',
+                             '"hash": record.get("hash"), "felt": record.get("feeling")}')
+        self.assertEqual(len(found), 1)
+        self.assertIn('_record_source (line', found[0])
+        self.assertIn('reads "feeling", a field QuizRecord does not declare', found[0])
+        # A read straight from the call that loads the record, and one written as `in`.
+        found = self.spoiled('store.load_quiz_record(self.home, pending["quiz_id"]).get("answers")',
+                             'store.load_quiz_record(self.home, pending["quiz_id"]).get("answered")')
+        self.assertEqual(len(found), 1)
+        self.assertIn('reads "answered", a field QuizRecord does not declare', found[0])
+        found = self.spoiled('        if pending.get("damaged"):', '        if "unreadable" in pending:')
+        self.assertEqual(len(found), 1)
+        self.assertIn('reads "unreadable"', found[0])
+
+    def test_a_field_read_from_an_undeclared_payload_is_one_of_those_listed_as_read_by_hand(self):
+        found = self.reads.hand_reads()
+        self.assertEqual(sorted(found), sorted(READ_BY_HAND),
+                         "replay.py reads a field of an event's payload through _payload that READ_BY_HAND does "
+                         "not list (or no longer reads one it lists). A field of a quiz's event is read from "
+                         "what replay._quiz_payload returns; any other is listed there with its event.")
+        # The two a quiz's event also has are read by hand only where events of every type are
+        # gone through: nowhere else is a quiz's field read from an undeclared payload.
+        self.assertEqual(sorted(found["quiz_id"]), ["__init__", "_done_there", "_pending_steps", "_quiz_ends"])
+        self.assertEqual(sorted(found["replayed_quiz"]), ["_done_there", "_wrote"])
+        self.assertEqual(sorted(found["kind"]), ["_request_item", "_requests_to_name"])
+        quiz_only = set()
+        for kind in set(PAYLOADS.values()):
+            quiz_only |= fields(kind)
+        self.assertEqual(sorted(quiz_only & set(READ_BY_HAND)),
+                         ["concept", "kind", "quiz_id", "replayed_from", "replayed_quiz"],
+                         "the listed fields a quiz's event has as well: each is accounted for here or is "
+                         "another event's field of the same name")
+        self.assertEqual(sorted(found["concept"]), ["_step_for"])       # a lesson's, where a step is planned
+        spoiled = ReplaySource(self.source.replace('_quiz_payload(event).get("saved")',
+                                                   '_payload(event).get("saved")')).hand_reads()
+        self.assertEqual(sorted(set(spoiled) - set(READ_BY_HAND)), ["saved"])
+
+    def line_of(self, text):
+        return self.source[:self.source.index(text)].count("\n") + 1
 
 
 if __name__ == "__main__":

@@ -60,6 +60,7 @@ from ettalib import constants as C  # noqa: E402
 from ettalib import clock, lessons, projects, quizflow, replay, replayaside, requestlist, store, syncids  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
+from test_typed_support import ArgumentWatch  # noqa: E402
 from test_quizflow_support import (CUR, answers_for, choice_quiz, completed_row,  # noqa: E402
                                    judgments_for, sheet, standard_quiz, with_set)
 
@@ -1905,6 +1906,23 @@ class ResumeTest(ReplayCase):
         self.assertFalse(replies[0]["done"])
         self.assertIn("The rest is still being added.", replies[0]["say"])
         self.assertSameAsWhole(replies[-1])
+
+    def test_what_the_replay_reads_as_a_quiz_s_event_and_as_the_quiz_in_progress_fits_its_declaration(self):
+        # C433: replay._quiz_payload says "this is the payload of a quiz's event" and nothing
+        # checks that while the engine runs. Here a sitting with every kind of step is replayed
+        # in pieces under the watch on declared values: each payload that function returned
+        # fits a declared quiz event, and each quiz in progress compared with the sitting's
+        # (_same_questions) fits typed.PendingQuiz. The watch does not reach the methods of
+        # _Replay; tests/test_typed.py (WhatTheReplayReadsOfAQuiz) holds the fields they read.
+        with ArgumentWatch() as watch:
+            replies = []
+            while not replies or not replies[-1]["done"]:
+                replies.append(self.replay(self.aside, limit=2))
+                self.assertLess(len(replies), 40)
+        self.assertSameAsWhole(replies[-1])
+        self.assertEqual(watch.found, [])
+        for name in ("replay._quiz_payload", "replay._same_questions"):
+            self.assertIn(name, watch.functions)
 
     def test_an_event_that_landed_before_its_progress_was_kept_is_not_replayed_twice(self):
         real = replay._Replay._finish

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Run mypy over the engine's five annotated modules, for whoever has mypy installed.
+"""Run mypy over the engine's six annotated modules, for whoever has mypy installed.
 
     python3 -B tools/typecheck.py
 
-The quiz's tables are declared in ettalib/typed.py, and five modules annotate their
-functions with those declarations: quizflow.py, quizlog.py, quizschema.py, grading.py and
-store.py. The tests hold the tables the engine writes to the declarations
-(tests/test_typed.py). They cannot find a misspelled field on a line that no test runs; a
-static checker can. This runs one, mypy, over the five modules, prints what it found and
-one line of totals, and exits
+The quiz's tables are declared in ettalib/typed.py, and six modules annotate their
+functions with those declarations: quizflow.py, quizlog.py, quizschema.py, grading.py,
+store.py and, for what it reads of a quiz, replay.py. The tests hold the tables the engine
+writes to the declarations (tests/test_typed.py). They cannot find a misspelled field on a
+line that no test runs; a static checker can. This runs one, mypy, over the six modules,
+prints what it found and one line of totals, and exits
 
     0   mypy found nothing
     1   mypy found something: every message is shown, then the count for each module
@@ -21,11 +21,16 @@ nothing but the standard library itself: it starts mypy as a separate program wh
 there (python3 -m pip install mypy). No file of settings is kept for it, so that nothing
 is added to what the engine ships: what it asks of mypy is all in COMMAND below.
 
-Only the five modules are reported on. mypy reads the modules they import for what those
+Only the six modules are reported on. mypy reads the modules they import for what those
 declare and is told to keep quiet about them (--follow-imports=silent): they are not
-annotated. Inside the five, mypy checks the functions that are annotated and passes over
-the body of one that is not (`record` and `amend` in quizflow.py are two); a diagnostic is
-what mypy says, and another version of mypy may say more or less.
+annotated. Inside the six, mypy checks the functions that are annotated and passes over
+the body of one that is not (`record` and `amend` in quizflow.py are two, and most of
+replay.py, which is annotated only where it reads a quiz); a diagnostic is what mypy says,
+and another version of mypy may say more or less. One thing mypy does not report at all: a
+field it does not know that is read with `.get("...")` or asked for with `in`. It reports
+one read as `table["..."]`. replay.py reads nearly every field with `.get`, so for it the
+names of the fields are held by a test that reads its source instead
+(tests/test_typed.py, WhatTheReplayReadsOfAQuiz).
 
 Standard library only; run as python3 -B.
 """
@@ -43,8 +48,8 @@ BASE_DIR = os.path.dirname(TOOLS_DIR)
 SCRIPTS_DIR = os.path.join(BASE_DIR, "etta", "skills", "etta-tutor", "scripts")
 
 # The modules whose functions are annotated with the declarations of ettalib/typed.py
-# (ANNOTATED in tests/test_typed_support.py is the same five).
-MODULES = ("quizflow.py", "quizlog.py", "quizschema.py", "grading.py", "store.py")
+# (ANNOTATED in tests/test_typed_support.py is the same six).
+MODULES = ("quizflow.py", "quizlog.py", "quizschema.py", "grading.py", "store.py", "replay.py")
 # No cache is written: it would land in the engine's folder.
 COMMAND = ("-B", "-m", "mypy", "--no-incremental", "--cache-dir=" + os.devnull, "--follow-imports=silent")
 _DIAGNOSTIC = re.compile(r"(?:.*[\\/])?(?P<module>[^\\/:]+\.py):\d+(?::\d+)?: error: ")
@@ -91,15 +96,15 @@ def main(argv=None, scripts_dir=SCRIPTS_DIR, run=_run, installed=_installed, say
         say(line)
     # mypy exits 0 with a line that says it found nothing, and 1 with the diagnostics it
     # found. Anything else (no such file, a crash, no word at all, a diagnostic on no module
-    # of the five) is not a result.
+    # of the six) is not a result.
     clean = code == 0 and total == 0 and any(line.startswith("Success:") for line in lines)
     if code not in (0, 1) or elsewhere or not (clean or (code == 1 and total)):
-        say("mypy did not run to the end (exit status %s). Nothing can be said of the five modules." % code)
+        say("mypy did not run to the end (exit status %s). Nothing can be said of the six modules." % code)
         return NOT_RUN
     if clean:
-        say("0 diagnostics in the five modules.")
+        say("0 diagnostics in the six modules.")
         return 0
-    say("%d diagnostic%s in the five modules: %s." % (
+    say("%d diagnostic%s in the six modules: %s." % (
         total, "" if total == 1 else "s", ", ".join("%s %d" % (name, counts[name]) for name in MODULES)))
     return FOUND
 
