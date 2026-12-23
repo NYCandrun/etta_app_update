@@ -22,7 +22,7 @@ A refusal holds these keys, in this order, and no others:
 | `message` | What is wrong, in plain words. |
 | `fix` | What the tutor should do next. Every error the engine raises gives one. |
 | `say` | Only on some errors: words the tutor can give the learner as they are. |
-| `saved`, `saved_seq` | Only when the command had already saved a change to the learner's record before it failed: `true`, and the number of that save. The record holds the change, whatever the message says went wrong afterward. |
+| `saved`, `saved_seq` | Only when the command had already saved a change to the learner's record before it failed: `true`, and the number of that save. That includes a save the folder stopped after its history line was written (`state.json` refused, say): the next load restores the change from that line. The record holds the change, whatever the message says went wrong afterward. |
 
 An unexpected error has the code `E_INTERNAL` and exit code 1, and holds four more keys between `message` and `fix`:
 

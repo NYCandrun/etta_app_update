@@ -1120,6 +1120,123 @@ class AnErrorAfterTheSave(AnsweredQuiz):
         self.assertIn("`saved: true`", busy)
 
 
+class ASaveStoppedAtOneOfItsOwnWrites(unittest.TestCase):
+    """C417: the history line is the point of no return, so a save that the folder stops after
+    that line has saved the change, and its error says so; one stopped at the line itself has
+    saved nothing, and says nothing of the kind. Before, the mark was set after state.json
+    had been read back, and a refused state.json answered as though nothing was in the record."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-audit-receipt-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = os.path.join(self.tmp, "Etta")
+        previous = os.environ.get("ETTA_NOW")
+        self.addCleanup(HomeCase._restore_now, previous)
+        self.assertEqual(self.command("init", minute=0)[0], 0)
+        self.before = store.load(self.home)["settings"]["days_per_week"]
+        self.assertNotEqual(self.before, 5)
+
+    def command(self, *args, minute=10):
+        return etta.run(["--home", self.home, "--now", "2026-12-21T15:%02d:00Z" % minute] + list(args))
+
+    def set_days(self):
+        return self.command("set", "days_per_week", "5")
+
+    def last_line(self):
+        with open(store.history_paths(self.home)[-1], "rb") as handle:
+            return handle.read().splitlines()[-1]
+
+    def test_a_refused_state_file_says_the_change_is_saved(self):
+        real = store._write_file
+
+        def refuse_the_snapshot(path, data):
+            if os.path.basename(path) == store.STATE_FILE:
+                raise OSError(28, "No space left on device")
+            return real(path, data)
+        with mock.patch.object(store, "_write_file", side_effect=refuse_the_snapshot):
+            code, out = self.set_days()
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertIs(out.get("saved"), True, out)
+        self.assertEqual(out.get("saved_seq"), json.loads(self.last_line())["seq"])
+        self.assertEqual(list(out), ["ok", "code", "message", "fix", "saved", "saved_seq"])
+        # The words fit the receipt: nothing here says the change could not be saved.
+        self.assertNotIn("Could not save", out["message"])
+        self.assertIn("state.json", out["message"])
+        self.assertIn("No space left on device", out["message"])
+        self.assertIn("`status`", out["fix"])
+        self.assertIn("\"saved\": true", out["fix"])
+        with open(os.path.join(self.home, store.STATE_FILE), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["settings"]["days_per_week"], self.before, "the file is behind")
+        loaded = store.load(self.home)
+        self.assertEqual((loaded["settings"]["days_per_week"], loaded["seq"]), (5, out["saved_seq"]))
+
+    def test_a_state_file_that_does_not_read_back_says_the_change_is_saved(self):
+        real = store._write_file
+
+        def write_it_damaged(path, data):
+            return real(path, data[:len(data) // 2] if os.path.basename(path) == store.STATE_FILE else data)
+        with mock.patch.object(store, "_write_file", side_effect=write_it_damaged):
+            code, out = self.set_days()
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertIs(out.get("saved"), True, out)
+        self.assertIn("did not read back", out["message"])
+        loaded = store.load(self.home)
+        self.assertEqual((loaded["settings"]["days_per_week"], loaded["seq"]), (5, out["saved_seq"]))
+
+    def test_a_refused_history_line_says_nothing_is_saved(self):
+        with mock.patch.object(store, "_append_line", side_effect=OSError(28, "No space left on device")):
+            code, out = self.set_days()
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertNotIn("saved", out)
+        self.assertNotIn("saved_seq", out)
+        self.assertIn("Could not save", out["message"])
+        self.assertIn("`status`", out["fix"])
+        loaded = store.load(self.home)
+        self.assertEqual((loaded["settings"]["days_per_week"], loaded["seq"]), (self.before, 0))
+
+    def test_a_history_line_cut_short_is_not_called_saved_and_the_step_can_be_repeated(self):
+        # The folder took part of the line and then refused: no load reads a cut line as an
+        # event, so nothing is saved, and the next save starts a new line after it.
+        def cut_short(path, line):
+            with open(path, "ab") as handle:
+                handle.write(line.encode("utf-8")[:len(line) // 2])
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(store, "_append_line", side_effect=cut_short):
+            code, out = self.set_days()
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertNotIn("saved", out)
+        self.assertEqual(self.command("status", minute=11)[0], 0)
+        loaded = store.load(self.home)
+        self.assertEqual((loaded["settings"]["days_per_week"], loaded["seq"]), (self.before, 0))
+        code, again = self.set_days()
+        self.assertEqual(code, 0, again)
+        self.assertEqual(store.load(self.home)["settings"]["days_per_week"], 5)
+        self.assertIs(self.command("doctor", minute=12)[1]["healthy"], True)
+
+    def test_a_history_line_that_is_whole_in_the_file_is_saved_whatever_the_folder_then_said(self):
+        # The folder reported a failure after it had taken the whole line (a share that drops
+        # as the file is closed). The engine reads the day file back: the line is there, so the
+        # next load holds the change, and the error must not send the tutor to record it again.
+        real = store._append_line
+
+        def fail_after_writing(path, line):
+            real(path, line)
+            raise OSError(5, "Input/output error")
+        with mock.patch.object(store, "_append_line", side_effect=fail_after_writing):
+            code, out = self.set_days()
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertIs(out.get("saved"), True, out)
+        self.assertEqual(out.get("saved_seq"), 1)
+        self.assertNotIn("Could not save", out["message"])
+        loaded = store.load(self.home)
+        self.assertEqual((loaded["settings"]["days_per_week"], loaded["seq"]), (5, 1))
+
+    def test_the_rule_and_the_reference_say_when_the_mark_is_set(self):
+        with open(os.path.join(os.path.dirname(_paths.DESIGN_DIR), "ARCHITECTURE.md"), encoding="utf-8") as handle:
+            (row,) = [line for line in handle if line.startswith("| An error that comes after a command's save")]
+        self.assertIn("as soon as the history line is written", row)
+
+
 # --- an unexpected error keeps its traceback (C401), and says when a file may be the cause (C405) --
 
 def not_json(*args, **kwargs):
@@ -1462,6 +1579,10 @@ class EveryStopPoint(unittest.TestCase):
                                                   "badges", "streak", "milestones")}
         return record, files
 
+    def newest_seq(self, home):
+        """The number of the newest event in the folder's history."""
+        return max(event["seq"] for path in store.history_paths(home) for event in store.events_in(path))
+
     def stopped(self, home, args, stop):
         """Run the command with its `stop`th low-level write refused. Returns (exit code, reply,
         the writes it reached, in order, as "write <path>", "append <path>" or "delete <path>")."""
@@ -1513,6 +1634,16 @@ class EveryStopPoint(unittest.TestCase):
                 else:
                     self.assertEqual((code, first.get("code")), (2, "E_WRITE_FAILED"), first)
                     self.assertTrue(first.get("fix"))
+                    # C417: the receipt itself, at every stop point. Sending the command again
+                    # (rule 3) leaves the same record whether or not the first run saved, so the
+                    # rules below cannot show a receipt that is missing or one that is untrue.
+                    logged = [write for write in reached[:stop - 1] if write.startswith("append history/")]
+                    if logged:
+                        self.assertIs(first.get("saved"), True, "stopped after the history line: %s" % (first,))
+                        self.assertEqual(first.get("saved_seq"), self.newest_seq(home))
+                    else:
+                        self.assertNotIn("saved", first, "stopped before the history line")
+                        self.assertNotIn("saved_seq", first)
                 self.assertEqual(self.run_etta(home, "status", now="2026-12-21T10:06:00Z")[0], 0, "rule 2")
                 if code != 0:
                     again_code, again = self.run_etta(home, *args)

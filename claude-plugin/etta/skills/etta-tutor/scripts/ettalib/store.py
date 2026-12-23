@@ -1883,7 +1883,10 @@ def _save_held(home, state, event_type, payload, now, origin=None):
     writes, in this order: the event's line is appended to the history; the safety copies are
     kept (best effort); state.json is replaced, and read back. The appended line is the point
     of no return: from then on the change is saved, and if a later write fails the next load
-    replays the line onto the older snapshot."""
+    replays the line onto the older snapshot. The state is marked as saved ("_saved_seq") as
+    soon as the line is written, so an error from a later step says so (_failed_after_save).
+    A line the folder refuses has saved nothing; when the folder reports a failure, the day
+    file is read back, and the line counts as written only if it is there whole (_holds_event)."""
     snapshot = copy.deepcopy(_without_transient(state))
     try:
         snapshot["checksum"] = checksum(snapshot)
@@ -1924,12 +1927,27 @@ def _save_held(home, state, event_type, payload, now, origin=None):
     _warn_if_day_file_is_new(home, state, snapshot, history_rel)
     _refuse_if_logged(home, snapshot["seq"])
     # Nothing has been written so far. The history line goes first and is the point of no return.
+    history_path = os.path.join(home, history_rel)
     try:
-        _append_line(os.path.join(home, history_rel), line)
+        _append_line(history_path, line)
+    except OSError as exc:
+        # The folder may have taken none of the line, part of it, or all of it before it
+        # reported the failure, so the day file is read back. Only a line that is there whole
+        # is an event to the next load; anything less has saved nothing.
+        if not _holds_event(history_path, event):
+            raise _write_failed(exc)
+        state["_saved_seq"] = snapshot["seq"]
+        raise _failed_after_save("the folder reported an error as its line was written to %s (%s), and the "
+                                 "line is there whole" % (history_rel, exc))
+    # A working key, never saved: this command has saved a change, and which one. It is set
+    # here, as soon as the line is written, so that an error from any later step of this save
+    # or of the command can say that the work itself is in the record.
+    state["_saved_seq"] = snapshot["seq"]
+    try:
         not_kept = _keep_safety_copies(home, local_date, data)
         _write_file(state_path, data)
     except OSError as exc:
-        raise _write_failed(exc)
+        raise _failed_after_save("state.json could not be written: %s" % exc)
     if not_kept:
         # The save stands without them, but nobody should rely on a copy that is not there.
         state.setdefault("_warnings", []).append(
@@ -1938,13 +1956,10 @@ def _save_held(home, state, event_type, payload, now, origin=None):
             % "; ".join("%s (%s)" % item for item in not_kept))
     written = _read_snapshot(state_path)
     if written is None or written["checksum"] != snapshot["checksum"]:
-        raise _write_failed("state.json did not read back as it was written")
+        raise _failed_after_save("state.json did not read back as it was written")
 
     state["_base"] = snapshot
     state.pop("_history_behind", None)
-    # A working key, never saved: this command has saved a change, and which one. If the
-    # command fails later on, its error can then say that the work itself is in the record.
-    state["_saved_seq"] = snapshot["seq"]
     written = [history_rel, STATE_FILE]
     if state.pop("_format_raised", None):
         # This save wrote what the steps of UPGRADES changed: the marker follows the state.
@@ -2031,6 +2046,25 @@ def _write_failed(detail):
     return EttaError("E_WRITE_FAILED", "Could not save to the learner's folder: %s" % detail,
                      "Check the folder is still connected and writable, then run `status` before "
                      "repeating the last step: a change already in the history log is restored on the next load.")
+
+
+def _failed_after_save(what):
+    """The E_WRITE_FAILED error for a save that the folder stopped after its history line was
+    written (_save_held). The change is saved then, and the caller has marked it
+    ("_saved_seq"), so the reply carries "saved": true; `what` says which later step failed."""
+    return EttaError("E_WRITE_FAILED", "The change is saved, in the history log, but %s." % what,
+                     "The learner's record holds this change (\"saved\": true): the next load restores it "
+                     "from the history log. Check the folder is still connected and writable, then run "
+                     "`status` and read back what was saved before you repeat anything.")
+
+
+def _holds_event(path, event):
+    """Whether the day file at `path` holds `event` as a whole line: one that reads as an event
+    with its seq and its origin. Asked only when the folder reported a failure while that line
+    was being appended. A file that cannot be read gives no: the error then does not say
+    saved, and its advice (run `status`) shows what the next load finds."""
+    return any(found["seq"] == event["seq"] and found.get("origin") == event["origin"]
+               for found in _events_in(path))
 
 
 def _keep_safety_copies(home, local_date, new_data):
