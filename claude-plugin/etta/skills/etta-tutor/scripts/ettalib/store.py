@@ -150,7 +150,7 @@ import unicodedata
 import zlib
 from datetime import timedelta, timezone
 
-from . import clock, constants, partkeys, shape
+from . import clock, constants, partkeys, shape, typed
 from .errors import EttaError
 
 STATE_FILE = "state.json"
@@ -2326,13 +2326,13 @@ def unseal(text):
                         "Discard it with `quiz discard` and write a fresh quiz.")
 
 
-def quiz_record_bytes(record):
+def quiz_record_bytes(record: typed.QuizRecord) -> bytes:
     """The bytes save_quiz_record writes for this record: for telling, before anything is
     written, whether a file already in the folder holds the same record."""
     return _pretty_json(record)
 
 
-def save_quiz_record(home, record):
+def save_quiz_record(home, record: typed.QuizRecord):
     """Write quizzes/YYYY-MM/<quiz_id>.json. Returns the relative paths written."""
     rel = _quiz_record_path(record.get("quiz_id"))
     try:
@@ -2430,7 +2430,7 @@ def _names_in(folder):
         return []
 
 
-def load_quiz_record(home, quiz_id):
+def load_quiz_record(home, quiz_id) -> typed.QuizRecord:
     """A recorded quiz by its id, or E_UNKNOWN_QUIZ when this folder holds no readable record of it."""
     record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
     if not isinstance(record, dict):

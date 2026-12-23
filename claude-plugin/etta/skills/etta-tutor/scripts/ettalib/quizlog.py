@@ -68,8 +68,9 @@ that decide whether a command sent again is the one that was saved.
 
 import collections
 import copy
+from typing import Dict, List, Optional
 
-from . import grading, store
+from . import grading, store, typed
 from .errors import EttaError
 
 RECORD = "record"
@@ -89,7 +90,7 @@ _VIEW_OF = {"quiz_amend": "amended", "quiz_relabel": "relabeled"}
 
 # --- writing -----------------------------------------------------------------------------
 
-def begin(quiz, judgments, felt):
+def begin(quiz: typed.QuizRecord, judgments: Dict[str, typed.Judgment], felt) -> None:
     """Start the log of a quiz that `quiz record` has just graded: entry 1, the recording.
 
     `quiz` holds its "recorded_at" and its "results" as first graded; `judgments` is
@@ -105,7 +106,7 @@ def begin(quiz, judgments, felt):
                     for result in quiz["results"]}}]
 
 
-def add(quiz, command, changes, at):
+def add(quiz: typed.QuizRecord, command, changes: Dict[str, typed.Change], at) -> int:
     """Add the entry of a correction (AMEND) or a relabel (RELABEL) that has just been
     applied to `quiz`, and return its number.
 
@@ -118,14 +119,14 @@ def add(quiz, command, changes, at):
     return entry["n"]
 
 
-def event_fields(quiz):
+def event_fields(quiz: typed.QuizRecord):
     """The payload fields for the event that commits the entry `add` has just made:
     {"log_n", "changes"}."""
     log = _log_of(quiz)
     return {"log_n": log[-1]["n"], "changes": copy.deepcopy(log[-1]["changes"])}
 
 
-def _log_of(record):
+def _log_of(record: typed.QuizRecord) -> Optional[List[typed.LogEntry]]:
     """The record's log when it has one that starts with the recording, else None."""
     log = record.get("log")
     if (isinstance(log, list) and log and all(isinstance(entry, dict) for entry in log)
@@ -136,14 +137,14 @@ def _log_of(record):
 
 # --- reading: the entries of a record ------------------------------------------------------
 
-def has_log(record):
+def has_log(record: typed.QuizRecord) -> bool:
     """Whether a quiz record holds its log: a list of entries that starts with the
     recording. Every record this engine writes does; one that does not was changed by hand
     or damaged, and no command is worked out for it."""
     return _log_of(record) is not None
 
 
-def entries(record):
+def entries(record: typed.QuizRecord) -> List[typed.LogEntry]:
     """The entries of a quiz record's log, oldest first: copies, for reading. Empty for a
     record without a log (has_log)."""
     log = _log_of(record)
@@ -152,7 +153,7 @@ def entries(record):
 
 # --- reading: the first grading ------------------------------------------------------------
 
-def first_judgments(record):
+def first_judgments(record: typed.QuizRecord):
     """{"judgments": {question id: judgment}} that give, question by question, the result the
     record held when it was first recorded, or None when they cannot be made to.
 
@@ -190,7 +191,7 @@ def first_judgments(record):
     return {"judgments": out}
 
 
-def override_basis(record, qid):
+def override_basis(record: typed.QuizRecord, qid):
     """The basis the tutor gave when it overrode the answer key for one question at first
     grading ("key_error" or "equivalent_answer"), from entry 1 of the log. None when the key
     was not overridden then, and for a record without a log."""
@@ -262,7 +263,7 @@ def changes_of(ref):
     return copy.deepcopy(ref["changes"]) if isinstance(ref.get("changes"), dict) else {}
 
 
-def held_changes(record, changes):
+def held_changes(record: typed.QuizRecord, changes: Dict[str, typed.Change]):
     """{question id: SAME or OTHER} for each of `changes` that `record` already holds a change
     of the same kind for (a correction for a correction, a relabel for a relabel): SAME when
     it decides the same thing (_decides), OTHER when it does not. A question the record
@@ -287,7 +288,7 @@ def held_changes(record, changes):
     return found
 
 
-def _decides(record, qid, change):
+def _decides(record: typed.QuizRecord, qid, change: typed.Change):
     """(basis, outcome) of one change to one question of `record`: what it decides, whatever
     words went with it. The outcome is the new label for a relabel, nothing for a basis that
     only adds a mark (a reason of grading.SET_ASIDE, or "not_transfer"), and otherwise the score the question is
@@ -306,7 +307,7 @@ def _decides(record, qid, change):
     return basis, 1.0
 
 
-def _basis(change):
+def _basis(change: typed.Change):
     """The basis of one change ("key_error", "repeat", "relabel" and so on), or None when
     the change is not an object."""
     return change.get("basis") if isinstance(change, dict) else None
@@ -329,7 +330,7 @@ def logged_changes(home):
     return found
 
 
-def owed(home, quiz):
+def owed(home, quiz: typed.QuizRecord):
     """The oldest change to a recorded quiz that the history holds and the quiz's record file
     does not show, or None: {"event", "key": "amended" or "relabeled", "ids": question ids,
     "changes": the changes as sent}.
@@ -344,7 +345,7 @@ def owed(home, quiz):
     return owed_among(quiz, logged_changes(home).get(quiz["quiz_id"]) or [])
 
 
-def owed_among(quiz, events):
+def owed_among(quiz: typed.QuizRecord, events):
     """`owed`, given the quiz's quiz_amend and quiz_relabel events, oldest first.
 
     Each event names the log entry it committed ("log_n", with the changes of that entry
@@ -368,7 +369,7 @@ def _names_its_entry(payload):
     return bool(_dict(payload.get("changes"))) and isinstance(number, int) and not isinstance(number, bool)
 
 
-def same_command(quiz, waiting, key, named):
+def same_command(quiz: typed.QuizRecord, waiting, key, named):
     """Is the command just sent the change that waits for its files (`waiting`, from owed)?
 
     `key` is "amended" or "relabeled" and `named` {question id: change} as sent now. It must

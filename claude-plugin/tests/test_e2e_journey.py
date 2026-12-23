@@ -58,6 +58,7 @@ if SCRIPTS not in sys.path:
 
 from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, session, shape  # noqa: E402
+from test_typed_support import quiz_problems  # noqa: E402
 
 CUR = curriculum.default()
 DAY_ZERO = date(2026, 12, 20)            # day 1 is Monday, December 21, 2026
@@ -500,6 +501,10 @@ class Journey(unittest.TestCase):
             self.assertRegex(event["origin"], r"^[df][A-Za-z0-9]+-%d-\d{8}T\d{6}Z$" % event["seq"])
             self.assertEqual((shape.undeclared(event, shape.EVENT), shape.problems(event, shape.EVENT)), ([], []),
                              "an event holds a field that ettalib/shape.py does not declare\n" + context)
+        # And what shape.py does not declare, ettalib/typed.py does: every quiz record, the quiz
+        # in progress and the payload of every quiz event fit their class there.
+        self.assertEqual(quiz_problems(home), [],
+                         "a quiz file or a quiz event does not fit ettalib/typed.py\n" + context)
         leftovers = [os.path.join(base, name) for base, _, names in os.walk(home)
                      for name in names if name.endswith(".tmp") or name.startswith(".etta-probe")]
         self.assertEqual(leftovers, [], context)

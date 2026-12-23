@@ -44,8 +44,9 @@ Reading order: `grade_objective` and its two graders; `judgment_problem`, then
 """
 
 import re
+from typing import Optional
 
-from . import constants, mathq
+from . import constants, mathq, typed
 from .errors import EttaError
 
 BLANK = "(blank)"
@@ -68,7 +69,7 @@ NOT_TRANSFER_NOTE = "counted as an ordinary question"
 
 # --- step 1: the answer key --------------------------------------------------
 
-def grade_objective(question, answer):
+def grade_objective(question: typed.Question, answer) -> Optional[typed.KeyedResult]:
     """Grade one answer against the key.
 
     Returns {"verdict", "score", "correct_answer", "learner_answer",
@@ -90,7 +91,7 @@ def grade_objective(question, answer):
     return result
 
 
-def _result(verdict, correct_answer, learner_answer, misconception=None):
+def _result(verdict, correct_answer, learner_answer, misconception=None) -> typed.KeyedResult:
     """The key's result for one answer, in the shape `grade_objective` returns. The score
     follows the verdict: 1.0, 0.0, or None while the verdict is "uncertain"."""
     score = {"correct": 1.0, "incorrect": 0.0}.get(verdict)  # None while uncertain
@@ -103,7 +104,7 @@ def _result(verdict, correct_answer, learner_answer, misconception=None):
     }
 
 
-def _grade_multiple_choice(question, text):
+def _grade_multiple_choice(question: typed.Question, text) -> typed.KeyedResult:
     """Right only when the option the learner chose is the one option marked correct. A
     wrong option's misconception travels with the result; an answer that names no option
     is incorrect and is shown as typed."""
@@ -123,7 +124,7 @@ def _grade_multiple_choice(question, text):
     )
 
 
-def names_no_option(question, text):
+def names_no_option(question: typed.Question, text):
     """Whether a typed multiple-choice answer names none of the options ("I think b", "b?"):
     the key marks it incorrect as typed, and the tutor decides which option was meant."""
     return bool(text) and _chosen_option(question.get("options") or [], text) is None
@@ -174,7 +175,7 @@ def option_text(text):
     return " ".join(str(text).split())
 
 
-def _grade_fill_in_blank(question, text):
+def _grade_fill_in_blank(question: typed.Question, text) -> typed.KeyedResult:
     """mathq.compare's verdict on a typed answer ("correct", "incorrect" or "uncertain"),
     with the misconception of a known wrong answer when the answer is one. An answer equal
     to the key that only writes back the prompt's own expression is "uncertain" too."""
@@ -195,7 +196,7 @@ def _grade_fill_in_blank(question, text):
     return _result(verdict, accepted_text(question), text, misconception)
 
 
-def restates_prompt(question, text):
+def restates_prompt(question: typed.Question, text):
     """Whether a fill-in answer is an expression still to be worked out that the prompt
     itself shows ("3*4+2^3" for "Compute 3*4+2^3", "3/8" for "Write 3/8 as a decimal").
     Its value equals the key's, so the checker would credit a question typed back; the
@@ -218,7 +219,7 @@ def _plain_signs(text):
     return re.sub(r"[\s$]", "", text)
 
 
-def accepted_text(question):
+def accepted_text(question: typed.Question):
     """The accepted answers of a fill-in question as the learner will read them:
     "4 or 4.0", with the tolerance spelled out when there is one ("9.81 (within 1%)")."""
     blanks = question.get("blanks") or []
@@ -236,7 +237,7 @@ def tolerance_text(tolerance):
     return "%g%%" % (float(tolerance) * 100)
 
 
-def explanation_feedback(question):
+def explanation_feedback(question: typed.Question):
     """The question's explanation, or None when it is empty. Only safe to show
     after grading: it usually spells out the answer."""
     return _clean(question.get("explanation"))
@@ -244,7 +245,7 @@ def explanation_feedback(question):
 
 # --- step 2: the tutor's judgment -------------------------------------------
 
-def judgment_problem(question, objective, judgment):
+def judgment_problem(question: typed.Question, objective: Optional[typed.KeyedResult], judgment):
     """Why `judgment` cannot settle this question, or None when it can.
 
     A free response needs {"score": 0..1}; an "uncertain" fill-in-the-blank
@@ -271,7 +272,7 @@ def judgment_problem(question, objective, judgment):
     return None
 
 
-def apply_judgment(question, objective, judgment):
+def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResult], judgment) -> typed.Graded:
     """Final result for one question: {"verdict", "score", "feedback",
     "pattern", "note", "overridden"}, plus "set_aside": a reason in SET_ASIDE (a
     right answer only) or "not_transfer": True when the judgment asks for them.
@@ -313,7 +314,7 @@ def apply_judgment(question, objective, judgment):
     return out
 
 
-def lowering_marks(question, verdict, judgment):
+def lowering_marks(question: typed.Question, verdict, judgment):
     """{"set_aside": a reason in SET_ASIDE} and/or {"not_transfer": True} from a judgment,
     checked.
 
@@ -381,7 +382,7 @@ def _adjudicated_verdict(judgment):
     return None
 
 
-def _override_to_correct(question, objective, judgment):
+def _override_to_correct(question: typed.Question, objective: typed.KeyedResult, judgment):
     """True when the tutor validly overrides a keyed "incorrect" to "correct".
 
     Overrides only ever help the learner: an answer the key marked correct

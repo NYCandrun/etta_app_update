@@ -45,6 +45,7 @@ import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, session, shape, store  # noqa: E402
 from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz  # noqa: E402
+from test_typed_support import quiz_problems  # noqa: E402
 
 CUR = curriculum.default()
 START = datetime(2027, 1, 4, 15, 0, tzinfo=timezone.utc)      # a Monday
@@ -270,6 +271,7 @@ class Scenario(unittest.TestCase):
         for event in store.iter_events(home):
             self.assertEqual((shape.undeclared(event, shape.EVENT), shape.problems(event, shape.EVENT)), ([], []),
                              (home, event.get("seq"), event.get("type")))
+        self.assertEqual(quiz_problems(home), [], home)     # the quiz files and events: ettalib/typed.py
 
     def begin(self, name, target=None, place=False):
         """init; placement skipped unless `place`."""
