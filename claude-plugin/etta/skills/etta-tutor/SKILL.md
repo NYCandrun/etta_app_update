@@ -182,7 +182,7 @@ Write mathematics in LaTeX with dollar delimiters, never in code formatting; if 
 | `E_NO_HOME`, `E_NO_FOLDER` | No Etta home there, or not a folder: `open`, as in "Finding the record" |
 | `E_BUSY` | Another command saved while this one ran; nothing of this one was kept: `status`, then repeat the last step, one command at a time |
 | `E_NEWER_SCHEMA`, `E_SYNC_NEWER_FORMAT` | Written by a newer Etta: do not write; ask the learner to update the skill (a shared record: `references/sync-problems.md`) |
-| `E_SYNC_WRONG_RECORD` | Another learner's shared record; nothing was touched: stop, and offer what the fix offers |
+| `E_SYNC_WRONG_RECORD` | Another learner's record, or maybe one; nothing was touched: stop, do what the fix says |
 | `E_SYNC_TOO_LARGE` | Too large for a listing, or to save: do what the fix says |
 | `E_STATE_UNRECOVERABLE` | The record, its backups and its history are all unusable here: never `init` over it; "Folder modes" (on a working copy) or "Backup and recovery" in `references/storage.md` |
 | `E_UNKNOWN_QUIZ` | No record of that quiz in this folder: use the `quiz_id` from `quiz record`; on a working copy, first copy in the record the fix names from the learner's folder |

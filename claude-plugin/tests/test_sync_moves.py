@@ -857,6 +857,142 @@ class BringingBack(MovesTest):
         self.assertEqual(syncstate.aside_dirs(self.home), [])
         self.assertFalse(os.path.exists(syncstate.incoming_dir(self.home)))
 
+    # --- C019: whose sitting file it is ---------------------------------------------------------------
+
+    def someone_with_a_record(self, name, started):
+        """Another person's Etta folder, linked to a record in a page of their own (another Claude
+        account) and saved once. Returns (the folder, their tutor)."""
+        page = FakeStore()
+        self.addCleanup(page.close)
+        home = D.new_learner(os.path.join(self.tmp, name), name, started)
+        D.link_new(home, page.slug, "computer", started)
+        tutor = Tutor(page, page.default, home=home, now=started + timedelta(minutes=1))
+        self.assertEqual(tutor.next()["step"], "ready")
+        return home, tutor
+
+    def sitting_file_of(self, home, text, when):
+        """A note the folder's shared record lacks, in a sitting file kept outside the folder."""
+        D.note(home, text, when)
+        out = synccmds.sitting_file(home, now=when + timedelta(minutes=1))
+        self.assertEqual(out["kind"], "sitting")
+        kept = os.path.join(self.tmp, "%s-%s" % (os.path.basename(home), out["path"].split("/")[-1]))
+        shutil.copyfile(out["file"], kept)
+        return kept
+
+    def test_the_same_learner_s_sitting_file_from_another_device_is_adopted_without_a_question(self):
+        # A laptop holding the same record makes the file; the computer has studied and saved
+        # since. The computer's history still holds the line the file goes on from.
+        laptop = self.laptop(os.path.join(self.tmp, "Laptop"), self.at(2))
+        self.assertEqual(laptop.start(slug=self.fake.slug, record=self.rec)["step"], "ready")
+        kept = self.sitting_file_of(laptop.home, "Studied on the laptop.", self.at(3))
+        self.note_and_save(self.computer, "Studied on the computer.", self.at(5))
+        reply = synccmds.adopt(self.home, kept, now=self.at(6))
+        self.computer.now = self.at(6)
+        self.assertEqual(self.computer.follow(reply)["step"], "ready")
+        self.assertEqual(notes_of(self.home), ["Studied on the computer.", "Studied on the laptop."])
+        self.assertStoreHolds(self.home)
+
+    def test_a_folder_that_has_not_loaded_the_newest_work_is_sent_to_load_first_and_is_then_asked_nothing(self):
+        # The phone saved once and was then refused. Its file goes on from the save the computer
+        # has not loaded yet, so the computer's folder lacks that event for an ordinary reason,
+        # which the engine cannot see without the store: the fix sends the tutor to load first.
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))
+        self.note_and_save(phone, "Saved from the bus.", self.at(62))
+        D.note(phone.home, "Studied on the bus.", self.at(65))
+        phone.surface.refuse("quota", times=5)
+        phone.now = self.at(66)
+        field, last = phone.save_recorded()
+        self.assertTrue(last.get("unsaved"))
+        kept = os.path.join(self.tmp, os.path.basename(last["sitting_file"]))
+        shutil.copyfile(last["sitting_file"], kept)
+        with self.assertRaises(EttaError) as caught:
+            synccmds.adopt(self.home, kept, now=self.at(120))
+        self.assertEqual(caught.exception.code, syncpack.WRONG_RECORD)
+        self.assertIn("Load the record again first, as at the start of a sitting (`sync next --start` and its steps "
+                      "to \"ready\"), and run the same `sync adopt` command again", caught.exception.fix)
+        self.assertEqual(syncstate.aside_dirs(self.home), [])
+        self.computer.now = self.at(121)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        reply = synccmds.adopt(self.home, kept, now=self.at(122))
+        self.computer.now = self.at(122)
+        self.assertEqual(self.computer.follow(reply)["step"], "ready")
+        self.assertEqual(notes_of(self.home), ["Saved from the bus.", "Studied on the bus."])
+        self.assertStoreHolds(self.home)
+
+    def test_a_sitting_file_of_a_learner_who_started_in_the_same_second_is_stopped_until_the_learner_says(self):
+        # Ben started his own record, in his own account, in the very second Ada started hers,
+        # so both have one record id. His file is offered in Ada's folder by mistake.
+        ben, _tutor = self.someone_with_a_record("Ben", self.start)
+        self.assertEqual(store.load(ben)["created_at"], store.load(self.home)["created_at"])
+        kept = self.sitting_file_of(ben, "Ben prefers accounting examples.", self.at(3))
+        self.note_and_save(self.computer, "Ada likes diagrams.", self.at(5))
+        before = carried(self.home)
+        head = head_of(self.fake, self.rec)
+        step = syncstate.read_step(self.home)
+        with self.assertRaises(EttaError) as caught:
+            synccmds.adopt(self.home, kept, now=self.at(6))
+        refusal = caught.exception.to_dict()
+        self.assertEqual(list(refusal), ["ok", "code", "message", "fix", "say"])
+        self.assertEqual(refusal["code"], syncpack.WRONG_RECORD)
+        self.assertIn("may belong to a different learner", refusal["message"])
+        self.assertTrue(refusal["fix"].startswith("Nothing was changed. Load the record again first"), refusal["fix"])
+        self.assertIn("ask the learner the question under `say`, and wait for their own answer", refusal["fix"])
+        self.assertIn("run the same `sync adopt` command again with `--same-learner` added", refusal["fix"])
+        self.assertIn("Is this file from your own Etta sessions?", refusal["say"])
+        self.assertNotIn("Ben", json.dumps(refusal), "nothing of the other learner's is quoted")
+        # nothing was written, in the folder or in the record
+        self.assertEqual(carried(self.home), before)
+        self.assertEqual(syncstate.aside_dirs(self.home), [])
+        self.assertEqual(syncstate.read_step(self.home), step)
+        self.assertEqual(head_of(self.fake, self.rec), head)
+        self.assertEqual(notes_of(self.home), ["Ada likes diagrams."])
+
+    def test_a_sitting_file_the_learner_says_is_theirs_is_adopted(self):
+        # The same two folders. Whether the file is Ada's own (her record replaced since by one
+        # that went another way) or Ben's cannot be told from the files, so her yes decides.
+        ben, _tutor = self.someone_with_a_record("Ben", self.start)
+        kept = self.sitting_file_of(ben, "Wants more word problems.", self.at(3))
+        with self.assertRaises(EttaError):
+            synccmds.adopt(self.home, kept, now=self.at(6))
+        reply = synccmds.adopt(self.home, kept, same_learner=True, now=self.at(7))
+        self.assertEqual(reply["adopted"], {"kind": "sitting", "file": kept, "events": 1})
+        self.computer.now = self.at(7)
+        self.assertEqual(self.computer.follow(reply)["step"], "ready")
+        self.assertEqual(notes_of(self.home), ["Wants more word problems."])
+        self.assertIn("Added to your record", self.computer.said_text())
+        self.assertStoreHolds(self.home)
+
+    def test_a_sitting_file_of_a_learner_who_started_a_second_later_is_refused_whatever_is_said(self):
+        ben, _tutor = self.someone_with_a_record("Ben", self.start + timedelta(seconds=1))
+        kept = self.sitting_file_of(ben, "Ben's.", self.at(3))
+        before = carried(self.home)
+        for said in (False, True):
+            with self.assertRaises(EttaError) as caught:
+                synccmds.adopt(self.home, kept, same_learner=said, now=self.at(6))
+            refusal = caught.exception.to_dict()
+            self.assertEqual(refusal["code"], syncpack.WRONG_RECORD)
+            self.assertEqual(list(refusal), ["ok", "code", "message", "fix"], "nothing to ask the learner")
+            self.assertIn("belongs to a different learner's record", refusal["message"])
+            self.assertNotIn("--same-learner", refusal["fix"])
+        self.assertEqual(carried(self.home), before)
+        self.assertEqual(syncstate.aside_dirs(self.home), [])
+
+    def test_the_learner_s_word_is_not_taken_for_an_export(self):
+        # An export carries its whole history, so the engine compares the two itself: one that
+        # shares no line with this folder already stops and asks which to keep, and offers no
+        # combining (test_no_shared_history_offers_no_combine).
+        twin = self.twin()
+        zip_path = os.path.join(self.tmp, "ada.zip")
+        transfer.export_zip(twin, zip_path, now=self.at(6))
+        before = carried(self.home)
+        with self.assertRaises(EttaError) as caught:
+            synccmds.adopt(self.home, zip_path, same_learner=True, now=self.at(7))
+        self.assertEqual(caught.exception.code, "E_USAGE")
+        self.assertIn("--same-learner is for a sitting file", caught.exception.message)
+        self.assertTrue(caught.exception.fix.endswith("Nothing was changed."), caught.exception.fix)
+        self.assertEqual(carried(self.home), before)
+
 
 # --- sync verify ------------------------------------------------------------------------------------------
 

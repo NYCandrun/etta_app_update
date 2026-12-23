@@ -927,7 +927,7 @@ def cmd_sync_adopt(call):
     from ettalib import synccmds
     args = call.args
     return synccmds.adopt(call.home, args.file, choose=args.choose, surface=args.surface, now=call.now,
-                          cur=call.cur)
+                          cur=call.cur, same_learner=args.same_learner)
 
 
 def cmd_sync_verify(call):
@@ -1376,6 +1376,8 @@ def build_parser():
     sub = add(sync_group, "adopt", cmd_sync_adopt, "bring a sitting file or an export onto the shared record")
     sub.add_argument("--file", help="the sitting file or export")
     sub.add_argument("--choose", choices=SYNC_CHOICES)
+    sub.add_argument("--same-learner", action="store_true",
+                     help="only after the learner has said the sitting file is from their own record")
     sub.add_argument("--surface", choices=SYNC_SURFACES)
     sub = add(sync_group, "verify", cmd_sync_verify, "check every part of the shared record")
     sub.add_argument("--saved", help="the file a read saved, or none")

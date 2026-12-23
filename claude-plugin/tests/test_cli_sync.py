@@ -307,7 +307,8 @@ class TheSyncCommandLine(unittest.TestCase):
                      "L", "--surface", "code"],
             "unlink": ["sync", "unlink", "--keep", "shared", "--surface", "chat"],
             "sitting-file": ["sync", "sitting-file"],
-            "adopt": ["sync", "adopt", "--file", "F", "--choose", "keep-folder", "--surface", "code"],
+            "adopt": ["sync", "adopt", "--file", "F", "--choose", "keep-folder", "--same-learner", "--surface",
+                      "code"],
             "verify": ["sync", "verify", "--saved", "F", "--cursor", "C", "--surface", "chat"],
         }
         handlers = {"next": etta.cmd_sync_next, "status": etta.cmd_sync_status, "page": etta.cmd_sync_page,
@@ -396,6 +397,10 @@ class TheSyncCommandLine(unittest.TestCase):
         self.cli.ok(["sync", "adopt", "--home", home, "--file", "/x/etta-sitting.zip", "--choose", "combine"])
         args, kwargs = seen.pop("adopt")
         self.assertEqual((args, kwargs["choose"]), ((home, "/x/etta-sitting.zip"), "combine"))
+        # C019: the learner's word that a sitting file is theirs is given only when it is said.
+        self.assertIs(kwargs["same_learner"], False)
+        self.cli.ok(["sync", "adopt", "--home", home, "--file", "/x/etta-sitting.zip", "--same-learner"])
+        self.assertIs(seen.pop("adopt")[1]["same_learner"], True)
         self.cli.ok(["sync", "verify", "--home", home])
         self.assertEqual(seen["verify"][1]["saved"], None)
         self.cli.ok(["sync", "verify", "--home", home, "--saved", "none"])

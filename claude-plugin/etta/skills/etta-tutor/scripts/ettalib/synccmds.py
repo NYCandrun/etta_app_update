@@ -12,7 +12,8 @@
                                      save first if possible, then stop keeping the two in step
                                      (moves 4, 5 and 6)
     sync sitting-file                the work the record lacks, as a file to download (8.2)
-    sync adopt --file F [--choose C] bring a sitting file or an export back onto the record (7.4)
+    sync adopt --file F [--choose C] [--same-learner]
+                                     bring a sitting file or an export back onto the record (7.4)
     sync verify                      check every part of the record and its directory entry, list
                                      stray documents, and repair a damaged part this folder holds
                                      intact or a directory entry that is missing
@@ -47,7 +48,9 @@ Invariants to hold it to:
   - a command that needs the store returns a step, and the step says which command takes its
     outcome;
   - `sync link --record` and `sync adopt` join only after a comparison, and where the
-    comparison asks, only with the learner's choice; another learner's record is refused first;
+    comparison asks, only with the learner's choice; another learner's record is refused first,
+    and a sitting file that may be another learner's is taken only with `--same-learner`, which
+    this module never sets itself;
   - `sync unlink` removes .etta-sync/ only when every set-aside sitting is a sitting file in
     exports/ or has been moved there whole (_keep_set_aside), on a folder that is not linked
     as much as on a linked one; otherwise it stops with nothing removed and a linked folder
@@ -1276,11 +1279,16 @@ def sitting_file(home, now=None):
 
 # --- sync adopt (section 7.4) ------------------------------------------------------------------------------
 
-def adopt(home, file, choose=None, surface=None, now=None, cur=None):
-    """`sync adopt --file F [--choose C]`: bring work back onto the shared record.
+def adopt(home, file, choose=None, surface=None, now=None, cur=None, same_learner=False):
+    """`sync adopt --file F [--choose C] [--same-learner]`: bring work back onto the shared record.
 
       a sitting file  its work is set aside and replayed on top of the record, then saved: the
-                      first step of `sync next --check` is returned
+                      first step of `sync next --check` is returned. A file that goes on from
+                      an event this folder's history does not hold may be another learner's
+                      (two records started in the same second have one record id): it is
+                      refused with E_SYNC_WRONG_RECORD and a question for the learner under
+                      "say", with nothing written, until the command is run again with
+                      `--same-learner`, which is the learner's own word that the file is theirs
       an export zip   of the same learner: compared and joined as section 1.4 says, with the
                       export in the place of the shared record. Where the learner must choose,
                       the choices are printed, each with the command to run, and nothing changes
@@ -1303,9 +1311,13 @@ def adopt(home, file, choose=None, surface=None, now=None, cur=None):
     if kind == KIND_SITTING:
         if choose is not None:
             raise _usage("--choose is for an export; a sitting file is always added on top of the record")
-        return _adopt_sitting(home, path, surface, now, cur)
+        return _adopt_sitting(home, path, same_learner, surface, now, cur)
     if kind != KIND_EXPORT:
         raise _not_adoptable(path)
+    if same_learner:
+        raise _usage("--same-learner is for a sitting file; an export holds its whole history, which is compared "
+                     "with this folder's",
+                     "Run the command again without --same-learner. Nothing was changed.")
     return _adopt_export(home, path, choose, surface, now, cur)
 
 
@@ -1325,11 +1337,12 @@ def _check_nothing_under_way(home):
                      "changed.")
 
 
-def _adopt_sitting(home, path, surface, now, cur):
+def _adopt_sitting(home, path, same_learner, surface, now, cur):
     """Bring a sitting file back: unpack it as a set-aside sitting, then begin `sync next
-    --check`, which replays it on top of the record and saves."""
+    --check`, which replays it on top of the record and saves. `same_learner` is passed on as
+    it was given: only the learner's answer makes it true (replayaside.read_sitting_file)."""
     aside = syncstate.new_aside_dir(home, now)
-    brought = replayaside.read_sitting_file(path, aside, home=home, now=now)
+    brought = replayaside.read_sitting_file(path, aside, home=home, now=now, same_learner=bool(same_learner))
     reply = sync.next_step(home=home, check=True, surface=surface, now=now, cur=cur)
     reply["adopted"] = {"kind": KIND_SITTING, "file": path, "events": brought.get("events")}
     return reply

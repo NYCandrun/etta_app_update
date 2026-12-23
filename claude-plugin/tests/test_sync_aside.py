@@ -798,9 +798,9 @@ class SittingFileTest(AsideCase):
         with self.assertRaises(ValueError):
             replayaside.read_sitting_file(self.zip_path, os.path.join(self.tmp, "elsewhere", "third"))
 
-    def test_the_point_is_reported_missing_from_a_folder_whose_history_went_another_way(self):
-        """The same learner, but this copy holds a different event at the common point (its
-        record was replaced after the sitting was set aside, say)."""
+    def went_another_way(self):
+        """A copy of the phone's folder that holds a different event at the common point: the
+        same learner, whose record was replaced after the sitting was set aside, say."""
         early = self.phone.copy_to(os.path.join(self.tmp, "early", "Etta"))
         point_line = line_at(self.phone.home, self.point)
         changed = json.loads(point_line.decode("utf-8"))
@@ -810,8 +810,78 @@ class SittingFileTest(AsideCase):
                 data = handle.read()
             with open(path, "wb") as handle:
                 handle.write(data.replace(point_line, json.dumps(changed).encode("utf-8")))
-        out = replayaside.read_sitting_file(self.zip_path, self.aside_path(early, "adopted"))
+        return early
+
+    def started_in_the_same_second(self, name="Grace"):
+        """Another learner, whose record was started in the very second Ada's was: the same
+        created_at, and so the same record id (C019)."""
+        other = Device(os.path.join(self.tmp, name, "Etta"))
+        state = store.init_home(other.home, SETTINGS, {"name": name}, at(0))
+        other.stamp(state["_dirty"], at(0))
+        other.ready(at(1))
+        other.quiz(at(2), "alg_001", "G")
+        other.note(at(60), "Likes word problems")
+        other.note(at(95), "Asked about the unit circle")
+        self.assertEqual(other.created_at(), self.computer.created_at())
+        return other
+
+    def test_the_point_is_reported_missing_from_a_folder_whose_history_went_another_way(self):
+        """The same learner, but this copy holds a different event at the common point (its
+        record was replaced after the sitting was set aside, say)."""
+        early = self.went_another_way()
+        # C019: until 1.16 the file was unpacked here without a word, although nothing but the
+        # second the record was started in said it was this learner's. It now stops first, and
+        # is taken, and the point reported missing as before, once the learner has confirmed.
+        self.assert_refused_untouched("E_SYNC_WRONG_RECORD", self.zip_path, aside=self.aside_path(early, "adopted"))
+        out = replayaside.read_sitting_file(self.zip_path, self.aside_path(early, "adopted"), same_learner=True)
         self.assertIs(out["point_in_folder"], False)
+
+    def test_the_same_learner_on_another_device_is_asked_nothing(self):
+        # C019: the phone went on from the common point with work of its own. Its history still
+        # holds the line the file says both copies shared, and that line is the evidence.
+        self.assertGreater(self.phone.last_seq(), self.point)
+        out = replayaside.read_sitting_file(self.zip_path, self.aside_path(self.phone, "adopted"))
+        self.assertIs(out["point_in_folder"], True)
+        self.assertEqual(out["events"], self.written["events"])
+
+    def test_a_learner_whose_record_was_started_in_the_same_second_is_stopped_with_nothing_written(self):
+        # C019: the record id is made from the second the record was started in, so the file
+        # passes both checks of whose it is. This folder's history does not hold the line the
+        # file says both copies shared, and that is what stops it.
+        other = self.started_in_the_same_second()
+        before = every_file(other.home)
+        error = self.assert_refused_untouched("E_SYNC_WRONG_RECORD", self.zip_path,
+                                              aside=self.aside_path(other, "adopted"))
+        self.assertEqual(every_file(other.home), before, "nothing written in that learner's folder")
+        self.assertFalse(os.path.exists(syncids.sync_path(other.home)))
+        self.assertIn("may belong to a different learner", error.message)
+        self.assertIn("does not hold", error.message)
+        self.assertIn("--same-learner", error.fix)
+        self.assertIn("ask the learner the question under `say`, and wait for their own answer", error.fix)
+        self.assertIn("Load the record again first", error.fix)
+        self.assertIn("Is this file from your own Etta sessions?", error.say)
+        self.assertIn("December 21, 2026", error.say, "the day the file was made, in the learner's own time")
+
+    def test_once_the_learner_has_said_the_file_is_theirs_it_is_taken(self):
+        # C019: a folder whose history went another way is still the same learner's, and only
+        # the learner can say so.
+        for device in (self.went_another_way(), self.started_in_the_same_second()):
+            aside = self.aside_path(device, "adopted")
+            out = replayaside.read_sitting_file(self.zip_path, aside, same_learner=True)
+            self.assertIs(out["point_in_folder"], False)
+            self.assertEqual(out["events"], self.written["events"])
+            self.assertEqual(replayaside.aside_events(aside), replayaside.aside_events(self.aside_path()))
+
+    def test_a_record_started_a_second_later_is_another_learners_whatever_anyone_says(self):
+        other = Device(os.path.join(self.tmp, "later", "Etta"))
+        other.init(START + timedelta(seconds=1))
+        for said in (False, True):
+            error = self.assert_refused_untouched("E_SYNC_WRONG_RECORD", self.zip_path,
+                                                  aside=self.aside_path(other, "adopted"), same_learner=said)
+            self.assertIn("belongs to a different learner", error.message)
+            self.assertNotIn("--same-learner", error.fix)
+            self.assertEqual(error.say, "", "nothing to ask: the two records were started at different times")
+        self.assertFalse(os.path.exists(syncids.sync_path(other.home)))
 
     def test_another_learners_sitting_file_is_refused(self):
         other = Device(os.path.join(self.tmp, "other", "Etta"))

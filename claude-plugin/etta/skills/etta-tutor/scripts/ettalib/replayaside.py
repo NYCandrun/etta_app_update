@@ -32,7 +32,9 @@ The replay keeps its progress beside these, in replay.json.
 The sitting file (sections 7.4 and 8.2). exports/etta-sitting-<date>.zip: the set-aside
 content without the old state, with the record id, the learner's created_at and the common
 point. It is small, so a learner on a phone can download it when the shared record cannot
-take the work, and bring it back later; another learner's sitting file is refused.
+take the work, and bring it back later; another learner's sitting file is refused, and one
+that goes on from an event line the learner's folder does not hold is refused until the
+learner has said it is theirs (read_sitting_file).
 
 Nothing here touches the store, and nothing writes in the learner's folder except a
 sitting file, and a set-aside copy kept inside the folder's .etta-sync/. The learner's
@@ -58,7 +60,10 @@ What it must never do.
   - Use a set-aside copy or a sitting file before it is checked, or write anything when a
     check fails.
   - Take one learner's sitting for another's: the record id and created_at are compared
-    before a sitting file is unpacked into a copy.
+    before a sitting file is unpacked into a copy, and so is the common point's event line
+    with the folder's history. A created_at is one second, which two learners can share, so
+    a file whose line the folder does not hold is unpacked only on the learner's own word
+    (`same_learner`), never on the engine's guess.
 
 Invariants to hold it to.
   - History lines are copied as bytes, never parsed and written again: events.jsonl holds
@@ -144,6 +149,8 @@ _PARTIAL_SUFFIX = ".partial"               # where a set-aside copy is written b
 _PARTIAL_MARKER = ".etta-partial"          # ... marked as Etta's, so a leftover can be cleared
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 _QUIZ_ID = partkeys.QUIZ_ID
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
 _FEEDBACK_FROM_EVALUATION = re.compile(r"evaluation-(.+)\.json")
 _NANOSECONDS = 1000000000
 
@@ -1070,13 +1077,21 @@ def _zip_date_time(when):
     return (when.year, when.month, when.day, when.hour, when.minute, when.second)
 
 
-def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None):
+def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None, same_learner=False):
     """Bring a sitting file back as a set-aside copy in `aside_dir`, ready for the replay.
 
     The learner is the one whose created_at is given, or else the learner of `home`, or else
     of the folder `aside_dir` is in (<home>/.etta-sync/aside/<name>). Everything is checked
     before anything is written, and nothing is written when a check fails:
-      - E_SYNC_WRONG_RECORD: the file belongs to another learner;
+      - E_SYNC_WRONG_RECORD: the file belongs to another learner; or it may (C019): its
+        created_at is the learner's, but the learner's folder does not hold the event line
+        the file says both copies shared (its common point). A created_at is the second a
+        record was started in, which two learners can share, so that line is the only
+        evidence in the file that it goes on from this record. The refusal carries the
+        question for the learner under "say"; `same_learner` (true only once the learner
+        has said the file is from their own record) lets the file through. The check needs
+        the folder: given only a created_at, there is no history to look in, and it is not
+        made;
       - E_SYNC_NEWER_FORMAT: a newer version of Etta wrote it;
       - E_BAD_FILE: it is not a sitting file, or is damaged: a member that is not one of its
         own (a path outside files/, or into the engine's own files), a missing or extra
@@ -1085,7 +1100,8 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None):
         that is not an event after its common point.
     Then the copy is written and checked as set_aside does (it holds no old state.json).
     Returns summary_of's summary, with "point_in_folder": whether the learner's folder still
-    holds the common point's event line (None when the folder was not given or found).
+    holds the common point's event line (None when the folder was not given or found; false
+    only for a file the learner has vouched for).
     """
     if home is None and created_at is None:
         home = _home_of_aside(aside_dir)
@@ -1097,6 +1113,13 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None):
     aside_dir = _checked_aside_dir(home, aside_dir)
     now = now or clock.now()
     sitting, contents = _open_sitting_file(path, expected)
+    point = sitting["common_point"]
+    held = None
+    if home is not None:
+        lines = [line.tip for line in _read_history(home)[0] if line.seq == point["seq"]]
+        held = bool(lines) and point.get("tip") in lines
+        if not held and not same_learner:
+            raise _may_be_another_learners(path, sitting, _learner_of(home)["settings"], now)
 
     blobs = [(EVENTS_FILE, contents[EVENTS_FILE], None)]
     pending = sitting.get("pending")
@@ -1110,7 +1133,6 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None):
                       else WHY_CHANGED})
         blobs.append((rel, contents[rel], entry.get("mtime_ns")))
     events = [_Line(event["seq"], raw, event, EVENTS_FILE) for raw, event in contents["events"]]
-    point = sitting["common_point"]
     manifest = {
         "app": "Etta", "kind": ASIDE_KIND, "format": ASIDE_FORMAT, "source": SOURCE_SITTING_FILE,
         "sitting_file": os.path.basename(path), "record": sitting["record"], "created_at": sitting["created_at"],
@@ -1123,11 +1145,49 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None):
     }
     _write_aside(aside_dir, manifest, blobs)
     out = summary_of(aside_dir, read_aside(aside_dir))
-    out["point_in_folder"] = None
-    if home is not None:
-        held = [line.tip for line in _read_history(home)[0] if line.seq == point["seq"]]
-        out["point_in_folder"] = bool(held) and point.get("tip") in held
+    out["point_in_folder"] = held
     return out
+
+
+def _may_be_another_learners(path, sitting, settings, now):
+    """The E_SYNC_WRONG_RECORD error (returned, for the caller to raise) for a sitting file
+    that names this learner's created_at but goes on from an event line this learner's folder
+    does not hold (C019). Nothing in the file then says it was made from this record rather
+    than from another one started in the same second, and the folder may as well be the same
+    learner's: one that has not loaded the newest work of its record yet (the fix has the
+    tutor load first, which settles that case with nothing asked), or one whose history went
+    another way since (a record replaced by a join or an import). Past the load only the
+    learner can say which, so "say" asks them, in the folder's own dates."""
+    point = sitting["common_point"]
+    written = clock.parse_iso(point.get("at")) if isinstance(point.get("at"), str) else None
+    saved = " (saved on %s)" % _day_words(clock.today(settings, written)) if written else ""
+    made = None
+    for name in ("set_aside_at", "written_at"):
+        made = made or (clock.parse_iso(sitting[name]) if isinstance(sitting.get(name), str) else None)
+    when = " was made on %s, and it" % _day_words(clock.today(settings, made)) if made else ""
+    return EttaError(
+        "E_SYNC_WRONG_RECORD",
+        "This sitting file may belong to a different learner's record, so nothing was brought back: its work "
+        "goes on from event %d of the record it was made from%s, and this folder's history does not hold that "
+        "event. The file and this folder name the same starting time (%s), but that is one second, which two "
+        "learners' records can share." % (point["seq"], saved, sitting["created_at"]),
+        "Nothing was changed. Load the record again first, as at the start of a sitting (`sync next --start` and "
+        "its steps to \"ready\"), and run the same `sync adopt` command again: a folder that has not loaded its "
+        "record's newest work lacks the event too, and then nothing needs asking. If the record cannot be loaded "
+        "now, or the command is refused like this again right after that load, ask the learner the question "
+        "under `say`, and wait for their own answer. If they say the file is theirs, run the same `sync adopt` "
+        "command again with `--same-learner` added. If they say it is not, or are not sure, do not use the file "
+        "here: bring it back only in the Etta folder of the learner who made it.",
+        "Before I add this file, I need to check something with you. This file%s carries on from work that "
+        "your record here doesn't hold, so I can't tell from the record that the file is yours. That can "
+        "happen when a record was replaced or restored after the file was made, and also when the file comes "
+        "from someone else's Etta. Is this file from your own Etta sessions? If it is, I'll add its work to "
+        "your record. If you're not sure, I'll leave it out, and nothing changes." % when)
+
+
+def _day_words(day):
+    """A date in words, with its year: "December 21, 2026"."""
+    return "%s %d, %d" % (_MONTHS[day.month - 1], day.day, day.year)
 
 
 def _home_of_aside(aside_dir):
