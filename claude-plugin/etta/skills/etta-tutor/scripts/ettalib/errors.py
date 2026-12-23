@@ -1,12 +1,11 @@
 """The error type shared by every Etta module.
 
-Every failure the tutor can act on is raised as EttaError, with a stable code, a plain message
-and a `fix` line telling Claude what to do next. The CLI prints it as {"ok": false, "code": ...,
-"message": ..., "fix": ...} and exits 2. A few errors also carry `say`: words the tutor can give
+Every failure the tutor can act on is raised as EttaError. The command line prints it (to_dict) and
+exits 2: `fix` tells Claude what to do next, and `say`, on a few errors, is words the tutor can give
 the learner as they are.
 
-A wrong argument handed from one part of the engine to another is a bug, not something the tutor
-can act on: it raises a plain ValueError, which the command line reports as E_INTERNAL.
+A wrong argument handed from one part of the engine to another is a bug: it raises a plain
+ValueError, which the command line reports as E_INTERNAL.
 """
 
 

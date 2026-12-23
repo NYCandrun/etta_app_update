@@ -1,7 +1,8 @@
 """Moving a learner's record in and out of an Etta home: the export zip and its import.
 
 An export is a zip of the Etta folder: every file the shared learner record would carry
-(partkeys.carried_files), byte for byte. Inside it:
+(partkeys.carried_files), byte for byte, except that a recovered state is carried in place of the
+state.json on disk (_carry_recovered_state). Inside it:
 
   etta-export.json   always the first member: app, kind, export_version, exported_at, the
                      learner (created_at and name), counts, and for every other member its
@@ -9,27 +10,23 @@ An export is a zip of the Etta folder: every file the shared learner record woul
                      left_out (what stayed behind, each with its reason) and complete
   <path>             every carried file, under its own path in the Etta folder
 
-One file may differ from the disk: when the state was recovered from a copy or the history, the
-export carries the recovered state as state.json (_carry_recovered_state).
+An import goes only into a FRESH home, where nothing has been learned yet, and never overwrites a
+file of the learner's own that differs from the export's. A fresh home's own record, a quiz in
+progress included, is replaced.
 
-An import goes only into a FRESH home, where nothing has been learned yet, so it can never
-overwrite progress; and it never overwrites a file of the learner's own that differs from the
-export's. A fresh home's own record, a quiz in progress included, is replaced.
+An import whose process is killed partway never leaves a record that opens as if it were whole. Two
+files keep that so: the list of the learner's files it is putting in the folder, and the mark that
+the folder's own record is being replaced (_replace_record gives the order of the writes,
+_cut_import what each file allows afterward). While the mark is there no command loads the folder,
+and running the import again with the same export file finishes it.
 
-An import whose process is killed partway never leaves a record that opens as if it were whole.
-Two files keep that so: the list of the learner's files it is putting in the folder, and the mark
-that the folder's own record is being replaced (_replace_record gives the order of the writes,
-_cut_import what each file allows afterward). While the mark is there no command loads the
-folder, and running the import again with the same export file finishes it.
+Rules that must always hold:
 
-What a reviewer should hold this module to:
-
-  - It writes to a home through store alone.
-  - An export is one write. Everything before it happens in memory, and an export that an import
-    would refuse is not written, so any earlier export stays as it was.
+  - Everything before an export's one write happens in memory, and an export that an import would
+    refuse is not written, so any earlier export stays as it was.
   - Export and import run the same check, _check. There is no second validator.
   - An export says it is complete only when the folder holds every quiz record, history event,
-    lesson page and project review the record names. record_check decides that, for `doctor` too.
+    lesson page and project review the record names (record_check).
   - An import checks everything before it writes any of the export's files, and a dry run stops
     there. (Loading the home may still restore a missing marker.)
   - A note or a list of a cut import that cannot be read never permits an import, and an export is
@@ -37,7 +34,7 @@ What a reviewer should hold this module to:
   - Every path read from an export is data: it is checked before it is used (_unsafe).
 
 Reading order: export_zip and the helpers down to _write_export; check_zip and _check; then
-import_zip, _cut_import and _replace_record. The _say functions only choose words.
+import_zip, _cut_import and _replace_record.
 """
 
 import calendar
@@ -58,18 +55,15 @@ from .errors import EttaError
 EXPORT_KIND = "skill-export"
 EXPORTS_DIR = "exports"
 EXPORT_NAME = "etta-export-%s.zip"         # %s: the learner's local date
-# The `export` command's name for every export that is not complete. No complete export has it,
-# so an incomplete one never takes the place of a complete one (export_zip, `if_incomplete`).
+# No complete export has this name, so an incomplete one never takes the place of a complete one.
 INCOMPLETE_NAME = "etta-export-%s-incomplete.zip"
-MANIFEST_NAME = "etta-export.json"         # the export zip's first member: its list of contents
-READ_CHUNK_BYTES = 1024 * 1024             # how much of a file is read at a time while hashing it
+MANIFEST_NAME = "etta-export.json"
+READ_CHUNK_BYTES = 1024 * 1024
 UNKNOWN_IDS_SHOWN = 20
-# The dry run names at most this many of the files of no kind Etta keeps, each name cut to this
-# many characters (_other_files).
 OTHER_FILES_SHOWN = 20
 OTHER_FILE_NAME_SHOWN = 120
-# Names (in lower case) under which an assistant reads a file as its instructions. Hidden files
-# need no entry here: the learner is asked about every one (_asked_about).
+# Names under which an assistant reads a file as its instructions. Hidden files need no entry here:
+# the learner is asked about every one (_asked_about).
 _INSTRUCTION_FILES = ("claude.md", "claude.local.md", "agents.md", "gemini.md")
 _UNKNOWN_NOTE = ("Rows for concepts this version of the curriculum does not have are kept unused; a newer "
                  "version of the skill will use them.")
@@ -79,27 +73,24 @@ _QUIZ_ID = partkeys.QUIZ_ID
 _PLACEMENT_QUIZ_ID = re.compile(r"^q-\d{8}-\d{6}-placement(-\d+)?$")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _WHOLE_NUMBER = re.compile(r"-?[0-9]+")
-_ZIP_START = b"PK"                         # every zip file starts with these two bytes
+_ZIP_START = b"PK"
 _ZIP_EARLIEST = (1980, 1, 1, 0, 0, 0)      # a zip's own time stamps run from 1980 ...
 _ZIP_LATEST = (2107, 12, 31, 23, 59, 58)   # ... to 2107, in local time, to two seconds
 _MEMBER_ATTRIBUTES = 0o100644 << 16        # an ordinary file, readable by everyone, as zip tools expect
 _LATEST_MTIME_NS = 32503680000 * 10 ** 9   # January 1, 3000: a later recorded time is not restored
-# Everything the standard library raises for a zip that cannot be opened or unpacked (damaged
-# compressed bytes raise zlib.error). For every reader of a zip, here and in other modules.
+# Everything the standard library raises for a zip that cannot be opened or unpacked.
 ZIP_READ_ERRORS = (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, zlib.error, RuntimeError,
                    NotImplementedError, ValueError)
 
-# The files that make up the record itself, as opposed to the learner's files: these five
-# (compared in lower case) and the history's day files. Any other file under pending/ or archive/
-# is the learner's own. The engine writes no ARCHIVE_FILE, but an older record may hold one.
+# The files that make up the record itself, with the history's day files. Any other file under
+# pending/ or archive/ is the learner's own.
 _RECORD_FILES = (C.MARKER_FILE, store.STATE_FILE, store.BAK_FILE, store.PENDING_FILE, store.ARCHIVE_FILE)
 _BACKUP_NAME = re.compile(r"state-\d{4}-\d{2}-\d{2}\.json")
-# The order the record's files are written in on import. The state comes before the history: a
-# folder whose writing is cut short then holds the whole exported state or none, never a history
-# that stops early and rebuilds a shortened record. (The mark of the import already keeps such a
-# folder from loading; the order still protects one whose mark was deleted by hand.) state.json
-# comes before its copy, which may be one change behind. The marker comes last: a folder counts
-# as a home only once its data is in.
+# The order the record's files are written in on import. The mark of the import keeps a folder that
+# was cut short from loading; the order protects one whose mark was deleted by hand. The state comes
+# before the history, so that such a folder holds the whole exported state or none, never a history
+# that stops early and rebuilds a shortened record. state.json comes before its copy, which may be
+# one change behind. The marker comes last: a folder counts as a home only once its data is in.
 _RECORD_ORDER = (store.STATE_FILE, store.BAK_FILE, store.ARCHIVE_DIR, partkeys.PENDING_DIR, store.HISTORY_DIR,
                  C.MARKER_FILE)
 
@@ -110,7 +101,7 @@ _ALWAYS_LEFT_OUT = (partkeys.REASON_BACKUPS, partkeys.REASON_EXPORTS, partkeys.R
 # Kept on this device only: named, and the export is not complete.
 _UNCARRIED_NAME = (partkeys.REASON_NAME_NOT_CARRIED, partkeys.REASON_NOT_A_PATH)
 _KEPT_HERE = (partkeys.REASON_LINK, partkeys.REASON_NOT_A_FILE) + _UNCARRIED_NAME
-# What an import would refuse for its size, so the export leaves it out and names it.
+# What an import would refuse for its size.
 REASON_IMPORT_FILE_TOO_LARGE = ("larger than %d MB, the most an import takes for one file"
                                 % (C.IMPORT_FILE_MAX_BYTES // 1000000))
 REASON_IMPORT_FULL = ("the files before it already come to the %d GB an import takes in all"
@@ -124,7 +115,6 @@ REASON_MISSING_QUIZZES = ("this folder lacks quiz records the learner's record r
                           "copy made without them does")
 REASON_MISSING_HISTORY = ("this folder's history lacks changes the learner's record holds, as a working "
                           "copy made without them does")
-# The same entry's reason when some of the records it counts are in the folder and cannot be read.
 REASON_UNREADABLE_QUIZZES = ("this folder holds quiz records that cannot be read (each damaged file is carried "
                              "as it is), or lacks quiz records the learner's record refers to")
 REASON_MISSING_LESSON_PAGES = ("this folder lacks lesson pages the learner's record names, as a working "
@@ -135,7 +125,6 @@ MISSING_QUIZ_RECORDS = "quiz_records"
 MISSING_HISTORY_EVENTS = "history_events"
 MISSING_LESSON_PAGES = "lesson_pages"
 MISSING_PROJECT_FILES = "project_files"
-# How many of the lesson pages or project files a left_out entry counts it names under "paths".
 MISSING_PATHS_SHOWN = 20
 
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -147,49 +136,35 @@ _DATED_WHAT = {"log": "the history", "quiz": "the quiz records", "report": "the 
 # --- export ------------------------------------------------------------------------------
 
 def export_bundle(home, state, now):
-    """The `export` command: write exports/etta-export-<the learner's local date>.zip, or, when
-    the export is not complete, exports/etta-export-<date>-incomplete.zip. Returns export_zip's
-    reply."""
+    """The `export` command: write an export into exports/, under INCOMPLETE_NAME when it is not
+    complete."""
     date = clock.today(state.get("settings"), now).isoformat()
     return export_zip(home, "%s/%s" % (EXPORTS_DIR, EXPORT_NAME % date), now=now, state=state,
                       if_incomplete="%s/%s" % (EXPORTS_DIR, INCOMPLETE_NAME % date))
 
 
 def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomplete=None):
-    """Write an export zip of the Etta folder `home` to `out_path`, a path relative to `home` or
-    an absolute path, which may be outside it. Returns the reply. E_BAD_EXPORT, with nothing
-    written, when an import would refuse the export or it does not fit in memory.
+    """Write an export zip of the Etta folder `home` to `out_path`, relative to `home` or absolute.
+    Returns the reply. E_BAD_EXPORT, with nothing written, when an import would refuse the export or
+    it does not fit in memory.
 
-    `state` is the learner's state when the caller has loaded it. A recovered state is carried as
-    state.json (_carry_recovered_state), unless `verbatim` asks for every file as it is on disk:
-    for a copy that will be compared with the folder file by file, as a join does.
+    A recovered state is carried as state.json, unless `verbatim` asks for every file as it is on
+    disk: a join compares its copy with the folder file by file.
 
-    `if_incomplete` is a second path relative to `home`, used in place of `out_path` when this
-    export is not complete, whether or not a file is at `out_path`. A complete export made earlier
-    then stays. So does one in the learner's own folder, which a working copy does not show, when
-    this export is copied there.
+    `if_incomplete` is used in place of `out_path` when this export is not complete, whether or not
+    a file is at `out_path`: a working copy does not show a complete export in the learner's own
+    folder, where this one will be copied.
 
-    {"path": where the zip was written, relative to home (absolute when outside it),
-     "dirty": [that path] when it is inside home, else [],
-     "bytes": size of the zip, "files": how many files it carries,
-     "carried": counts by kind (_counts; "bytes" is before compression),
-     "complete": true when nothing of the learner's record stayed behind,
-     "left_out": [{"path", "reason"}, {"key", "what", "reason"}, {"missing", "count", "reason"}, and
-                  for "missing" "lesson_pages" or "project_files" also "paths", the first
-                  MISSING_PATHS_SHOWN of them],
-     "say": one paragraph to relay to the learner,
-     and only when there is something to say:
-     "quiz_records_unreadable": the paths of the quiz records that cannot be read. Each is carried
-                       as it is, and left_out counts them with the missing ones,
-     "recovered_from": where the state carried as state.json came from,
-     "kept_complete": the complete export at `out_path` that stays, when this one went to
-                       `if_incomplete`,
-     "warnings": [...],
-     "lesson_pages_not_recorded": how many finished lessons have no page here and a row that says
-                       nothing of one (finished before 1.16). It is not held against "complete",
-                       and "say" mentions it only when the export is incomplete anyway: such
-                       lessons may never have had a page}
-    """
+    Of the reply:
+    "path": relative to home, or absolute when outside it; "dirty" is then empty,
+    "complete": true when nothing of the learner's record stayed behind,
+    "left_out": [{"path", "reason"}, {"key", "what", "reason"}, {"missing", "count", "reason"}, and
+                 for lesson pages and project files also "paths", the first few],
+    "quiz_records_unreadable": each is carried as it is, and left_out counts them as missing,
+    "kept_complete": the complete export at `out_path` that stays, when this one went elsewhere,
+    "lesson_pages_not_recorded": how many finished lessons have no page here and a row that says
+                 nothing of one (finished before 1.16). It is not held against "complete", since
+                 such lessons may never have had a page."""
     now = now or clock.now()
     if state is None:
         state = store.load(home)
@@ -211,8 +186,6 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
                         "beside the record) out of the Etta folder first and keep them yourself.")
     kept_complete = None
     if not complete and if_incomplete:
-        # Whether or not a complete export is in sight: a working copy does not hold the
-        # learner's exports/, and this export is copied into that folder.
         if _is_complete_export(home, out_path):
             kept_complete = out_path
         out_path = if_incomplete
@@ -238,8 +211,6 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
 
 
 def _is_complete_export(home, rel):
-    """Whether the file at `rel` in the home is an export whose own list of contents says it is
-    complete. Only that list is read."""
     path = os.path.join(home, *str(rel).split("/"))
     if not os.path.isfile(path):
         return False
@@ -253,7 +224,6 @@ def _is_complete_export(home, rel):
 
 
 def _manifest(state, now, files, counts, complete, left_out):
-    """The export's list of contents (etta-export.json), which check_zip reads back."""
     learner = _as_dict(state.get("learner"))
     return {
         "app": "Etta", "kind": EXPORT_KIND, "export_version": C.EXPORT_VERSION,
@@ -267,9 +237,6 @@ def _manifest(state, now, files, counts, complete, left_out):
 
 
 def _export_warnings(size, left_out, unreadable=(), cannot_tell=0):
-    """The warnings an export's reply carries for the tutor. `size` is the zip's in bytes,
-    `unreadable` the paths of the quiz records that cannot be read, and `cannot_tell` how many
-    lessons may lack a page."""
     warnings = []
     if size > C.EXPORT_WARN_BYTES:
         warnings.append("This export is %s, close to or over the %s a chat accepts as an attachment, so in "
@@ -304,8 +271,8 @@ _WHOLE_FOLDER_ADVICE = ("If this is a working copy, an export meant as a backup 
 
 
 def _lacking(left_out, unreadable):
-    """{kind: count} of what left_out says the folder lacks. The `unreadable` quiz records are
-    taken off the quiz records' count, since they are spoken of in their own words."""
+    """{kind: count} of what left_out says the folder lacks, less the `unreadable` quiz records,
+    which are spoken of in their own words."""
     missing = {item["missing"]: item.get("count", 0) for item in left_out if "missing" in item}
     if unreadable and MISSING_QUIZ_RECORDS in missing:
         missing[MISSING_QUIZ_RECORDS] = max(0, missing[MISSING_QUIZ_RECORDS] - unreadable)
@@ -313,9 +280,8 @@ def _lacking(left_out, unreadable):
 
 
 def _choose(home, state):
-    """What to carry: (relative paths, in path order; [left_out entries]; the paths of the quiz
-    records that are carried and cannot be read; how many finished lessons have no page here and
-    none the record names)."""
+    """(relative paths to carry, in path order; [left_out entries]; the paths of the quiz records
+    that are carried and cannot be read; how many finished lessons may lack a page)."""
     walk = partkeys.carried_files(home)
     not_held = _not_held(home)
     carried, named = [], []
@@ -336,8 +302,6 @@ def _choose(home, state):
     left_out = sorted(named, key=lambda item: item["path"])
     left_out.extend({"key": key, "what": describe_key(key), "reason": REASON_NOT_HELD} for key in not_held)
 
-    # What the record refers to but this folder does not hold, and what it holds but cannot read,
-    # is named, so that the export never claims to be whole (record_check).
     present = set(item["path"] for items in walk["parts"].values() for item in items)
     present.update(item["path"] for item in walk["left_out"])
     check = record_check(home, state, present)
@@ -360,31 +324,25 @@ def _choose(home, state):
 
 
 def record_check(home, state, present=None):
-    """What this folder lacks of the record `state` describes, and what it holds of that record
-    but cannot read. It changes nothing. The export's "complete" and `doctor` both go by it, so
-    they cannot disagree about one folder.
+    """What this folder lacks of the record `state` describes, and what it holds of that record but
+    cannot read. The export's "complete" and `doctor` both go by it, so they cannot disagree about
+    one folder.
 
     {"history": store.check_history's counts for the state's last change,
-     "history_not_held": true when the folder's link marks a week of the history as not held,
-                which already explains changes missing from the history,
-     "quiz_records_missing": the ids of the quizzes the concept rows or the folder's own history
-                name that have no record file here,
-     "quiz_records_unreadable": the ids of the quiz records that are here and cannot be read,
-                whether or not anything refers to them,
+     "history_not_held": a week of the history is marked as not held, which already explains
+                changes missing from the history,
+     "quiz_records_missing": the ids of the quizzes the record names that have no record file here,
+     "quiz_records_unreadable": the ids of the records here that cannot be read, named or not,
      "lesson_pages_missing", "lesson_pages_not_recorded": as _lesson_pages gives them,
-     "project_files_missing": the feedback and evaluation files of the project reviews the
-                projects' journals or the folder's own history name that are not here}
+     "project_files_missing": the files of the project reviews the record names}
 
-    Every list is in order. The rows and the journals name only the newest quizzes and reviews, and
-    find them where the history is not here; the history names every one it recorded.
-
-    A file in a part that is not held is not asked for. `present` is for the export: the paths
-    it found to carry. A file that is not among them (a link, say) is missing from the export,
-    whatever the folder holds.
+    The rows and the journals name only the newest quizzes and reviews; the folder's own history
+    names every one it recorded. A file in a part that is not held is not asked for. `present` is
+    the paths the export found to carry: a file that is not among them (a link, say) is missing from
+    the export, whatever the folder holds.
 
     Something missing, or a history that starts late or stops early, is what a working copy looks
-    like, so it makes an export incomplete and is no damage. An unreadable record, and a hole in
-    the history, are damage."""
+    like, so it is no damage. An unreadable record, and a hole in the history, are damage."""
     state = state if isinstance(state, dict) else {}
     not_held = _not_held(home)
     named = _named_by_history(home)
@@ -417,13 +375,12 @@ def _is_here(home, rel, present):
 
 
 def _lesson_pages(home, state, present, not_held):
-    """(the lesson pages the concept rows name that this folder lacks, in path order; the ids of
-    the concepts with a finished lesson, no page named and no page here, in order).
+    """(the lesson pages the concept rows name that this folder lacks; the ids of the concepts with
+    a finished lesson, no page named and no page here).
 
-    From 1.16 a row names its page under "notes", or says there that the lesson has none ("").
-    For a lesson finished before that, a page is looked for by the concept's id in its name
-    (lessons/<subject>/<id>-<title>.md), and where none is found nothing says whether one is
-    missing. While any subject's lesson notes are not held, such a page may be among them."""
+    From 1.16 a row names its page under "notes", or says there that the lesson has none (""). For a
+    lesson finished before that, a page is looked for by the concept's id in its name. While any
+    subject's lesson notes are not held, such a page may be among them."""
     missing, not_recorded, held = [], [], None
     notes_not_held = any(key.startswith(partkeys.LESSONS_PREFIX) for key in not_held)
     for cid, row in sorted(_as_dict(state.get("concepts")).items()):
@@ -445,8 +402,6 @@ def _lesson_pages(home, state, present, not_held):
 
 
 def _lesson_file_names(home, present):
-    """The names of the pages (.md files) in the subject folders of lessons/: of the paths the
-    export found to carry (`present`), or of the folder."""
     if present is not None:
         paths = present
     else:
@@ -467,8 +422,6 @@ def _names_in(folder):
 
 
 def _reviews_in_journals(state):
-    """The paths of the feedback and evaluation files of the reviews the projects' journals name
-    (the newest of each project)."""
     files = set()
     for pid, record in _as_dict(state.get("projects")).items():
         journal = record.get("submissions") if isinstance(record, dict) else None
@@ -480,9 +433,8 @@ def _reviews_in_journals(state):
 
 
 def _review_files(pid, stem):
-    """The paths of a project review's two files, feedback-<stem>.md and evaluation-<stem>.json.
-    An empty list for a project id or a stem that is not a plain name: both come from the record
-    and are data."""
+    """The paths of a project review's two files. An empty list for a project id or a stem that is
+    not a plain name: both come from the record and are data."""
     found = []
     for name in ("feedback-%s.md" % stem, "evaluation-%s.json" % stem):
         rel = "%s/%s/%s" % (partkeys.PROJECTS_DIR, pid, name)
@@ -493,9 +445,8 @@ def _review_files(pid, stem):
 
 
 def _not_held(home):
-    """The part keys this folder's link marks as not held (a part of the shared record that failed
-    its check when it was loaded). The core is never among them: the folder runs on the core it
-    holds."""
+    """The part keys this folder's link marks as not held: parts of the shared record that failed
+    their check when they were loaded. The folder runs on the core it holds, whatever the link says."""
     return [key for key in syncids.read_not_held(home) if key != partkeys.CORE]
 
 
@@ -509,10 +460,9 @@ def _last_seq(state):
 
 
 def _within_import_limits(carried, named):
-    """The paths of the carried files an import takes, in the order given. A file larger than
-    IMPORT_FILE_MAX_BYTES, and each one that would take the export past IMPORT_TOTAL_MAX_BYTES,
-    is added to `named` with its reason. The record's own files are counted first, so that the
-    total falls on the learner's files."""
+    """The paths of the carried files an import takes. The others are added to `named` with the
+    reason. The record's own files are counted first, so that the total falls on the learner's
+    files."""
     total, taken = 0, set()
     for item in sorted(carried, key=lambda item: not _is_record_file(item["path"])):
         size = int(item["size"])
@@ -527,8 +477,7 @@ def _within_import_limits(carried, named):
 
 
 def _quizzes_referred_to(state):
-    """The ids of the recorded quizzes the concept rows name. A row keeps only its newest few, so
-    these are not all the quiz records the folder should hold (_named_by_history)."""
+    """The ids of the quizzes the concept rows name. A row keeps only its newest few."""
     ids = set()
     for row in _as_dict(state.get("concepts")).values():
         if not isinstance(row, dict):
@@ -549,16 +498,12 @@ def _recorded_quizzes(home):
 
 
 def _named_by_history(home):
-    """{"quizzes": the ids of the quizzes this home's history shows were recorded,
-        "reviews": the paths of the files of the project reviews it shows were recorded}.
-
-    The record file is written before the event that names it, so each one named should be in the
-    folder. Where a day of the history is not here, its quizzes and reviews are not asked for: the
-    missing history is counted instead.
+    """{"quizzes": the ids of the quizzes this home's history shows were recorded, "reviews": the
+    paths of the files of its project reviews}. A record file is written before the event that names
+    it, so each one named should be in the folder.
 
     A "placement" event does not name its quiz: it records the quiz whose answers were handed in
-    last before it. A quiz that was started and then discarded has no record, and is not counted.
-    A "project_record" event names the evaluation file, which gives the feedback file's name."""
+    last before it."""
     steps, recorded, reviews = [], set(), set()
     for path in store.history_paths(home):
         for event in store.events_in(path):
@@ -583,10 +528,10 @@ def _named_by_history(home):
 
 
 def _carry_recovered_state(files, state, now):
-    """When the state was recovered (state.json was damaged, missing or behind), make the export
-    carry it as state.json, in the bytes the next save would write: `files` is changed in place.
-    An import could not read the damaged file, or would start from one that is behind. Returns
-    where the state was recovered from, or None when the file on disk is carried as it is."""
+    """When the state was recovered (state.json was damaged, missing or behind), change `files` so
+    that the export carries the bytes the next save would write: an import could not read the
+    damaged file, or would start from one that is behind. Returns where the state was recovered
+    from, or None when the file on disk is carried."""
     source = state.get("_recovered_from")
     if not source:
         return None
@@ -605,8 +550,8 @@ def _carry_recovered_state(files, state, now):
 
 
 def _check_before_writing(data):
-    """Check an export just built as an import would, before it is written: one that would be
-    refused must never replace an earlier export that does import."""
+    """Check an export just built as an import would: one that would be refused must never replace
+    an earlier export that does import."""
     try:
         _check("this export", data)
     except EttaError as exc:
@@ -620,7 +565,7 @@ def _check_before_writing(data):
 
 
 def _hash_file(home, rel):
-    """{"path", "size", "sha256", "mtime_ns"} of one file as it is now, or None when it has gone."""
+    """One file as the export's list names it, or None when it has gone since the folder was read."""
     digest = hashlib.sha256()
     size = 0
     try:
@@ -630,14 +575,13 @@ def _hash_file(home, rel):
                 digest.update(chunk)
                 size += len(chunk)
     except FileNotFoundError:
-        return None         # removed since the folder was read: it is not there to carry
+        return None
     except OSError as exc:
         raise _unreadable(rel, exc)
     return {"path": rel, "size": size, "sha256": digest.hexdigest(), "mtime_ns": mtime_ns}
 
 
 def _read_again(home, entry):
-    """A file's bytes for the zip. E_BUSY when they changed since they were hashed."""
     try:
         with open(os.path.join(home, *entry["path"].split("/")), "rb") as handle:
             data = handle.read()
@@ -659,7 +603,6 @@ def _unreadable(rel, exc):
 
 
 def _zip_bytes(home, manifest, files, now):
-    """The whole export zip, built in memory: the manifest first, then each file in path order."""
     buffer = io.BytesIO()
     listed = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=1) + "\n").encode("utf-8")
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
@@ -672,8 +615,8 @@ def _zip_bytes(home, manifest, files, now):
 
 
 def _member(name, mtime_ns):
-    """The zip's own entry for one member. Its time stamp is only for zip tools to show: an
-    import restores each file's time from the manifest, to the nanosecond."""
+    """The zip's own entry for one member. Its time stamp is only for zip tools to show: an import
+    restores each file's time from the manifest."""
     try:
         stamp = tuple(time.localtime(mtime_ns // 10 ** 9)[:6])
     except (OverflowError, OSError, ValueError):
@@ -685,7 +628,7 @@ def _member(name, mtime_ns):
 
 
 def _write_export(home, out_path, data):
-    """Write the zip. Returns (the path to show, [it] when inside home else [], inside home?)."""
+    """Returns (the path to show, [it] when inside home else [], inside home?)."""
     text = str(out_path)
     if os.path.isabs(text):
         full = os.path.normpath(text)
@@ -700,10 +643,8 @@ def _write_export(home, out_path, data):
 
 
 def _export_say(shown, inside, size, complete, left_out, unreadable=0, cannot_tell=0):
-    """What the tutor tells the learner about the export: where it was saved, then one sentence
-    for each kind of thing that is not in it, and a note when it is too large to attach to a chat.
-    `unreadable` and `cannot_tell` count the quiz records that cannot be read and the lessons
-    whose page may be missing."""
+    """What the tutor tells the learner about the export: where it was saved, then one sentence for
+    each kind of thing that is not in it."""
     where = _say_where(shown, inside, size)
     if complete:
         text = ["Your whole Etta record is saved in %s." % where]
@@ -726,8 +667,6 @@ def _say_where(shown, inside, size):
 
 
 def _stays_here_kind(reason):
-    """Which group of _say_stays_here a left_out entry with this reason is counted in, or None
-    for an entry that sentence does not mention."""
     if reason in _TOO_LARGE:
         return "large"
     if reason == partkeys.REASON_LINK:
@@ -742,7 +681,6 @@ def _stays_here_kind(reason):
 
 
 def _say_stays_here(left_out):
-    """The sentence naming, by kind, the files and links that stay on this device only, or None."""
     kinds = collections.Counter()
     for item in left_out:
         kind = _stays_here_kind(item.get("reason"))
@@ -787,9 +725,6 @@ def _say_unreadable(unreadable):
 
 
 def _say_lacking(left_out, unreadable=0):
-    """The sentence counting what the record refers to but this folder lacks, or None. Of lesson
-    pages and project files the first is named. The `unreadable` quiz records have a sentence of
-    their own (_say_unreadable)."""
     missing = _lacking(left_out, unreadable)
     named = {item["missing"]: item.get("paths") for item in left_out if "missing" in item}
     lacking = []
@@ -854,15 +789,13 @@ def describe_key(key):
 # --- import -----------------------------------------------------------------------------------
 
 def import_bundle(home, path, apply=False, now=None, cur=None):
-    """The `import` command: restore an export file into this home. A dry run unless `apply`.
-    A file that does not start as a zip does is refused (E_BAD_IMPORT) before the home is read."""
     _refuse_unless_zip(path)
     return import_zip(home, path, apply=apply, now=now, cur=cur)
 
 
 def _rows_and_unknown(record, cur):
     """(the concept rows of a learner state, by concept id; the ids among them that the curriculum
-    `cur` does not have, sorted). Rows for unknown concepts are kept, for a newer skill to use."""
+    `cur` does not have). Rows for unknown concepts are kept, for a newer skill to use."""
     rows = _as_dict(record.get("concepts"))
     kept_rows = {cid: row for cid, row in rows.items() if isinstance(row, dict)}
     unknown = sorted(cid for cid in kept_rows if not cur.has(cid))
@@ -873,32 +806,23 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     """Bring an export zip into the fresh home `home`. Returns the report. With `apply` false
     nothing of the export is written, and the report says what would happen.
 
-    The zip is checked whole first (check_zip). E_HOME_NOT_EMPTY when the home is not fresh, is
-    linked to a shared record, or holds a file of its own that differs from the export's file at
-    the same path, and when an import cut short here does not allow this one (_why_zip_blocked).
-    The files then go in in _replace_record's order, an "import" event is committed after the
-    exported history's last sequence number, and the list and the mark are removed.
+    Applying is refused (E_HOME_NOT_EMPTY) when the home is not fresh, is linked to a shared record,
+    or holds a file of its own that differs from the export's file at the same path, and when an
+    import cut short here does not allow this one. The files go in in _replace_record's order, an
+    "import" event is committed after the exported history's last seq, and the list and the mark are
+    removed.
 
     A home that holds the mark of a cut import is not loaded: it was fresh when that import began,
-    so it counts as fresh, and the import starts over in it. Its own quiz in progress is not
-    named then; the dry run before that import named it.
+    so it counts as fresh, and the import starts over in it.
 
-    {"applied", "exported_at", "export_version", "carried": counts by kind, "complete_at_export",
-     "left_out_at_export" when the export was not complete, "unknown_ids", "unknown_count", and
-     "unknown_note" when that is not 0;
-     in a dry run: "can_apply", and "blocked" (why not) when it is false,
-     "would_import": what the export's state.json holds,
-     "other_files" when the export holds files of no kind Etta keeps (_other_files),
-     "would_discard_quiz": the home's quiz in progress ({"quiz_id", "kind", "say"}), which applying
-     discards with its answers, so the learner is told first,
-     "would_remove": what the cut import of another export left, which applying removes
-     ({"file": that export's name, "count", "paths": the first WOULD_REMOVE_SHOWN});
-     once applied: "imported": what the record holds as it loads, with any changes the exported
-     history holds beyond its state.json, "seq", "files_written", "dirty", "removed" (which
-     also names a cut import's list and mark, and the files it left), "discarded_quiz",
-     "times_not_kept" when a recorded time could not be restored, and "warnings"}
-    """
-    from . import curriculum   # only needed here; keeps export usable on its own
+    Of the report:
+    "would_import": what the export's state.json holds; once applied, "imported": what the record
+        holds as it loads, with any changes the exported history holds beyond that file,
+    "would_discard_quiz": the home's quiz in progress, which applying discards with its answers, so
+        the learner is told first,
+    "would_remove": what the cut import of another export left, which applying removes,
+    "removed": also names a cut import's list and mark, and the files it left."""
+    from . import curriculum
 
     now = now or clock.now()
     cur = cur or curriculum.default()
@@ -918,17 +842,15 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
         report["would_remove"] = {"file": cut["file"], "count": len(cut["left"]),
                                   "paths": cut["left"][:WOULD_REMOVE_SHOWN]}
     if not apply:
-        return report               # the dry run ends here
+        return report
     if blocked:
         raise EttaError("E_HOME_NOT_EMPTY", blocked[0], blocked[1])
 
     written, removed, untimed = _replace_record(home, zip_path, checked, cut)
     loaded = store.load(home, finishing_import=True)
-    # Counted from the record as it loads now: the exported history may hold changes that the
-    # exported state.json lacks (a save cut short, or a state read from its copy).
     kept_rows, unknown = _rows_and_unknown(loaded, cur)
     report.pop("would_import")
-    report.pop("other_files", None)     # `dirty` now names every file written
+    report.pop("other_files", None)
     report.pop("unknown_note", None)
     report.update({"imported": _bundle_counts(loaded, kept_rows), "unknown_ids": unknown[:UNKNOWN_IDS_SHOWN],
                    "unknown_count": len(unknown)})
@@ -936,8 +858,8 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
         report["unknown_note"] = _UNKNOWN_NOTE
     try:
         saved = _commit_zip_import(home, loaded, zip_path, checked, len(kept_rows), len(unknown), now)
-        store.end_import_journal(home)  # the list first: a folder never holds it without its import
-        store.end_import(home)          # only now does a command load this folder again
+        store.end_import_journal(home)  # before the mark: a list left alone would say that an import is unfinished
+        store.end_import(home)
     except EttaError as exc:
         raise _not_finished(exc, zip_path, loaded)
     if cut["listed"]:
@@ -948,7 +870,7 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     if cut_short:
         removed.append(store.IMPORT_MARK_FILE)
     dirty = written + [rel for rel in saved["dirty"] if rel not in written]
-    # Only what is really gone: the import's own save writes the day's backup again, for one.
+    # The import's own save writes the day's backup again, for one.
     gone = [rel for rel in removed + saved["removed"]
             if rel not in dirty and not os.path.lexists(os.path.join(home, *rel.split("/")))]
     report.update({"applied": True, "seq": saved["seq"],
@@ -965,15 +887,12 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
 
 
 def _not_finished(exc, zip_path, loaded):
-    """The error of an import whose last step failed: its own closing save, or the removal of its
-    list or its mark. Every file of the export is in the folder then, and the mark still is.
-
-    The save's own error does not fit: it may say that the change is saved and to run `status`,
-    which is refused here. What works is the import run again with the same file, which passes
-    over what this closing save wrote (_closing_events)."""
+    """The error of an import whose closing save, or the removal of its list or its mark, failed.
+    The save's own error does not fit: it may say to run `status`, which the mark refuses. What
+    works is the import run again with the same file (_closing_events)."""
     detail = exc.message
     if loaded.get("_saved_seq") is not None and ", but " in detail:
-        detail = detail.split(", but ", 1)[1]      # without "The change is saved, in the history log"
+        detail = detail.split(", but ", 1)[1]
     return EttaError(exc.code,
                      "The import of %s did not finish: its files are in the folder, but its last step failed (%s)."
                      % (os.path.basename(str(zip_path)), detail.rstrip(".")),
@@ -992,9 +911,8 @@ def _removed_note(cut):
 
 def _why_zip_blocked(home, state, checked, cut):
     """(message, fix) for the first thing that stops a checked export zip being applied to this
-    home, else None. A home that holds progress or is linked is told so first, whatever a cut
-    import left there, since no import can finish in it. The files that applying would remove
-    first (`cut["left"]`) are not in the way."""
+    home, else None. A home that holds progress or is linked is told so first, since no import can
+    finish in it."""
     leaving = set(cut["left"])
     return (_why_blocked(home, state) or cut["blocked"]
             or _in_the_way(home, [entry["path"] for entry in checked["files"]])
@@ -1008,33 +926,29 @@ _DIGEST = re.compile(r"[0-9a-f]{64}", re.A)
 
 
 def _cut_import(home, zip_path, checked):
-    """What an import cut short in this folder left, and what that allows the import of the
-    checked export `checked` to do. Nothing is written.
-
-    Two files say that an import was cut short: the list (store.IMPORT_JOURNAL_FILE) and the mark
-    (store.IMPORT_MARK_FILE). Both name the export by the digest of its list of contents: the
+    """What an import cut short in this folder left, and what that allows the import of the checked
+    export `checked` to do. Nothing is written. Both the list (store.IMPORT_JOURNAL_FILE) and the
+    mark (store.IMPORT_MARK_FILE) name their export by the digest of its list of contents: the
     learner or the file name would not tell two exports of one learner apart.
 
-      {"marked": whether the mark is there (the folder holds part of a record and is not loaded),
-       "listed": whether the list is there,
+      {"marked", "listed": whether the mark, and the list, are there,
        "resumes": whether the import that was cut was of this same export, and goes on,
-       "left": the paths the list of ANOTHER export names, where the folder's own record is
-               still whole (no mark). Applying removes those that are here, and names every one as
-               removed, so that a tutor working on a copy deletes them in the learner's folder,
+       "left": the paths the list of ANOTHER export names, where the folder's own record is still
+               whole (no mark). Applying removes those that are here, and names every one as removed,
+               so that a tutor working on a copy deletes them in the learner's folder,
        "file": the name of the export that was cut, when the list or the mark gives it,
        "blocked": (message, fix) when this export may not be applied here, else None}
 
     What is refused, the safer way in each case:
       - a mark that cannot be read or names no digest (one written before 1.16 names none), and a
-        list that cannot be read or is of another export than the mark's: nothing says whose
-        files the folder holds;
+        list that cannot be read or is of another export than the mark's: nothing says whose files
+        the folder holds;
       - with the mark in, any export but the one that was cut, a later one of the same learner
         included: what is in the folder is part of that export;
       - with the mark in and the same export, a folder that was studied in since the cut
         (_studied_since): importing again would erase that work;
-      - with only the list in and another export, a listed file that was changed since the cut
-        import wrote it: it is not removed, and it is not left for the other learner. (A changed
-        view is the folder's own, and stays.)"""
+      - with only the list in and another export, a listed file that was changed since the cut import
+        wrote it: it is not removed, and it is not left for the other learner."""
     note, journal = store.unfinished_import(home), store.import_journal(home)
     out = {"marked": note is not None, "listed": journal is not None, "resumes": False, "left": [],
            "file": None, "blocked": None}
@@ -1077,7 +991,8 @@ def _cut_import(home, zip_path, checked):
     elif journal.get("archive") == mine:
         out["resumes"] = True
     else:
-        # A view that import did not write is the folder's own, and is no reason to refuse.
+        # A view that import did not write is the folder's own: it stays, and is no reason to
+        # refuse.
         own_views = [rel for rel, digest in listed
                      if partkeys.part_key(rel) == partkeys.VIEWS and _differs(home, rel, digest)]
         changed = [rel for rel, digest in listed if rel not in own_views and _differs(home, rel, digest)]
@@ -1095,18 +1010,16 @@ def _cut_import(home, zip_path, checked):
 
 def beside_cut_import(home, state):
     """What a FRESH folder that holds the list of a cut import and no mark is told, as (message,
-    advice), or None for every other folder. `state` is the folder's state.
+    advice), or None for every other folder.
 
     The folder's record is its own, with nothing learned in it, and files of the export may lie
     beside it. Study, an export or a link there would take those files for the record's own, and
     outside `import` the engine deletes no file a list names: it cannot know that the file at a
-    listed path is still the import's and not one the learner put there. So every command that
-    would change such a folder, except `import`, is refused with this message
-    (etta.beside_a_cut_import), and `open` gives it as a warning.
+    listed path is still the import's and not one the learner put there. So every command that would
+    change such a folder, except `import`, is refused with this message (etta.beside_a_cut_import).
 
-    The advice is only what works in this folder. It offers to run the import again only where
-    the checks `import` itself runs would pass, as far as the folder shows; otherwise it is to use
-    a new folder, and the message says why."""
+    The advice offers to run the import again only where the checks `import` itself runs would pass,
+    as far as the folder shows."""
     journal = store.import_journal(home)
     if journal is None or store.unfinished_import(home) is not None or not _is_fresh(_as_dict(state)):
         return None
@@ -1131,23 +1044,21 @@ def beside_cut_import(home, state):
 
 
 def end_cut_import(home, state):
-    """Remove the list of a cut import from a folder that holds progress and no mark, once a
-    command has worked there. Returns ([the list's name] when it was removed, else []; a warning
-    for the reply, or None).
+    """Remove the list of a cut import from a folder that holds progress and no mark, where no
+    import can finish. Returns ([the list's name] when it was removed, else []; a warning for the
+    reply, or None).
 
-    No import can finish in a folder that holds progress, so the list is of no more use. It can be
-    there because version 1.15.0 finished the import, a synced drive brought the list back, or the
-    folder's own record went on in a working copy made without it. The files it names all stay
-    (beside_cut_import says why), and the warning says which of them the record does not name
-    (_left_note). A folder that refuses the deletion keeps the list: the next command tries again,
-    and none fails for it. A fresh folder keeps the list for the import that can still finish."""
+    The list can be there because version 1.15.0 finished the import, a synced drive brought the
+    list back, or the folder's own record went on in a working copy made without it. The files it
+    names all stay (beside_cut_import says why). A folder that refuses the deletion keeps the list,
+    and no command fails for it."""
     journal = store.import_journal(home)
     if journal is None or store.unfinished_import(home) is not None or _is_fresh(_as_dict(state)):
         return [], None
     try:
         note = _left_note(home, state, journal)
     except (EttaError, OSError, ValueError):
-        note = None                     # what cannot be looked at is not reported on
+        note = None
     try:
         gone = store.end_import_journal(home)
     except EttaError:
@@ -1156,11 +1067,10 @@ def end_cut_import(home, state):
 
 
 def _left_note(home, state, journal):
-    """The warning of the command that removed a cut import's list, or None when there is nothing
-    to say. It names the listed files that are in the folder as the export holds them and that the
-    record does not name, but only beside a record that is not the export's (they began at
-    different moments). The two views are the folder's own and are not counted. The warning does
-    not say who put a file where it is: that is not known."""
+    """The warning of the command that removed a cut import's list, or None. Beside a record that is
+    not the export's (they began at different moments), it names the listed files that are here as
+    the export holds them and that the record does not name. It does not say who put a file where it
+    is: that is not known."""
     listed = _journal_files(journal)
     if listed is None or _as_dict(state).get("created_at") == _as_dict(journal.get("learner")).get("created_at"):
         return None
@@ -1186,10 +1096,9 @@ def _left_note(home, state, journal):
 
 
 def _record_names(state, names, rel):
-    """Whether the record names the learner's file at `rel` as its own: a lesson page a concept
-    row names (or, for a lesson finished before 1.16, one with that concept's id in its name), a
-    file under quizzes/ whose name begins with a quiz id in `names["quizzes"]` (its record, report
-    or figure), or any file of a project the record has begun."""
+    """Whether the record names the learner's file at `rel` as its own: a lesson page of a concept
+    row (by the concept's id, for a lesson finished before 1.16), a file of a quiz in
+    `names["quizzes"]`, or any file of a project the record has begun."""
     parts = rel.split("/")
     if parts[0] == partkeys.LESSONS_DIR:
         for cid, row in _as_dict(_as_dict(state).get("concepts")).items():
@@ -1238,31 +1147,28 @@ def _journal_files(journal):
 
 
 def _differs(home, rel, digest):
-    """Whether the folder holds, at `rel`, something other than the file with this SHA-256.
-    Nothing there is no difference."""
+    """Whether the folder holds, at `rel`, something other than the file with this SHA-256. Nothing
+    there is no difference; an unreadable file is one."""
     target = os.path.join(home, *rel.split("/"))
     if not os.path.lexists(target):
         return False
     try:
         return not os.path.isfile(target) or os.path.islink(target) or _hash_file(home, rel)["sha256"] != digest
     except (EttaError, TypeError):
-        return True                     # unreadable: not known to be the file that import wrote
+        return True
 
 
 def _studied_since(home, zip_path, checked, note):
     """(message, fix) when the folder, which holds the mark of a cut import of this same export,
-    holds history the export does not, else None.
-
-    From the mark on no command loads the folder, so it holds more only when the
-    learner studied there without the mark, in a working copy made without it, say. Importing
-    again would erase that work. A folder kept as it is may lack part of the export's history,
-    which the cut import had not written yet, so the fix says how to put it there: a day file the
-    folder lacks is copied in, and one that both hold gains the export's lines and is never replaced.
+    holds history the export does not, else None. From the mark on no command loads the folder, so
+    that is study done without the mark, in a working copy made without it, say. Importing again
+    would erase it. The folder may lack history the cut import had not written yet, so the fix says
+    how to put it there.
 
     Three kinds of line are not study: a line the export holds too; what the cut import's own
     closing save wrote (_closing_events); and the fresh folder's own history, where the import was
-    cut before it removed that. The mark names those files with their SHA-256 ("own_history"),
-    and one that is unchanged is passed over."""
+    cut before it removed that. The mark names those files with their SHA-256 ("own_history"), and
+    one that is unchanged is passed over."""
     theirs, last = _export_history(zip_path, checked)
     own = note.get("own_history") if isinstance(note.get("own_history"), dict) else {}
     beyond = []
@@ -1292,10 +1198,10 @@ def _studied_since(home, zip_path, checked, note):
 
 
 def _closing_events(beyond, last):
-    """Of the events `beyond` (the folder's history lines the export does not hold), the ones the
-    cut import's own closing save wrote: an "import" event numbered just after the export's last
-    change (`last`), or a "curriculum_upgrade" event there and the "import" event after it. Each
-    counts only where it is the one event with its number."""
+    """Of the history lines `beyond` that the export does not hold, the ones the cut import's own
+    closing save wrote: an "import" event numbered just after the export's last change (`last`), or
+    a "curriculum_upgrade" event there and the "import" event after it. Each counts only where it is
+    the one event with its number."""
     def only(seq, kind):
         found = [event for event in beyond if event.get("seq") == seq]
         return found[0] if len(found) == 1 and found[0].get("type") == kind else None
@@ -1308,9 +1214,8 @@ def _closing_events(beyond, last):
 
 
 def _export_history(zip_path, checked):
-    """(every line of the history an export zip carries, as _event_text gives it; the sequence
-    number of the export's last change). Lines and not numbers are compared, because a history may
-    hold one number twice.
+    """(every line of the history an export zip carries, as _event_text; the seq of the export's
+    last change). Lines and not numbers are compared, because a history may hold one number twice.
 
     Lines are split at newlines only: a text the learner gave may hold U+2028 or another character
     that str.splitlines also breaks at."""
@@ -1331,12 +1236,10 @@ def _export_history(zip_path, checked):
 
 
 def _event_text(event):
-    """One history event as text that is the same however its line was written."""
     return json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _zip_dry_report(checked, kept_rows, unknown, blocked):
-    """What a dry run of a zip's import reports. `blocked` is (message, fix) or None."""
     report = {
         "applied": False,
         "can_apply": blocked is None,
@@ -1361,12 +1264,9 @@ def _zip_dry_report(checked, kept_rows, unknown, blocked):
 
 
 def _other_files(paths):
-    """The dry run's list of the export's files that are of no kind Etta keeps, or None when it
-    holds none: {"paths": the first OTHER_FILES_SHOWN of them, "more": how many are not shown}, and
-    "say" when any is one the learner should be asked about (_asked_about; those come first).
-
-    An export carries every file of its folder, so the names are given: nobody should apply a file
-    made by someone else without seeing what it would put in the folder. The names are data."""
+    """The dry run's list of the export's files that are of no kind Etta keeps, or None. Nobody
+    should apply a file made by someone else without seeing what it would put in the folder. The
+    names are data."""
     others = sorted(path for path in paths if _counted_as(path) == "other_files")
     if not others:
         return None
@@ -1385,9 +1285,8 @@ def _other_files(paths):
 
 
 def _asked_about(path):
-    """Whether a carried path is hidden (a part of it begins with a dot) or is named as a file that
-    an assistant reads as its instructions. `.DS_Store`, which macOS writes in every folder, is
-    not asked about."""
+    """Whether a carried path is hidden or is named as a file that an assistant reads as its
+    instructions. macOS writes `.DS_Store` in every folder, so it is not asked about."""
     parts = [part.lower() for part in path.split("/")]
     if parts[-1] == ".ds_store":
         parts = parts[:-1]
@@ -1402,8 +1301,6 @@ def _would_discard(quiz):
 
 
 def _commit_zip_import(home, loaded, zip_path, checked, concepts, unknown_concepts, now):
-    """Commit the "import" event that ends the import of a zip, on the record as it loaded after
-    the files were written (`loaded`). Returns store.commit's reply."""
     _forget_last_event(loaded)
     # The folder the export was made in may go on being used, so this one's events get origins of
     # their own from here on.
@@ -1423,12 +1320,10 @@ def _commit_zip_import(home, loaded, zip_path, checked, concepts, unknown_concep
 
 
 def unpack_zip(zip_path, folder):
-    """Check an export zip whole, then write each of its files into `folder`, verbatim, with its
-    recorded modification time: for comparing an export with another copy of the record, not for
-    importing it. Nothing in the folder is removed and no event is recorded.
-
-    Returns check_zip's result without "state" and "digest", plus "dirty" (the paths written,
-    relative to the folder) and "times_not_kept"."""
+    """Check an export zip whole, then write each of its files into `folder`, verbatim: for
+    comparing an export with another copy of the record, not for importing it. Nothing in the folder
+    is removed and no event is recorded. Returns check_zip's result without "state" and "digest",
+    plus "dirty" and "times_not_kept"."""
     checked = check_zip(zip_path)
     blocked = _in_the_way(folder, [entry["path"] for entry in checked["files"]])
     if blocked:
@@ -1446,26 +1341,19 @@ def unpack_zip(zip_path, folder):
 
 
 def check_zip(zip_path):
-    """Read an export zip and check all of it, writing nothing.
+    """Read an export zip and check all of it, writing nothing: Etta's list of contents first, then
+    exactly the files it lists; plain paths Etta carries; sizes within the import's limits; every
+    size and SHA-256 as listed; and a learner state this version can read.
 
-    Its first member must be Etta's list of contents, and it must hold exactly the files listed.
-    Every path must be a plain path Etta carries, with no file where another needs a folder; every
-    size within the import's limits; every size and SHA-256 as listed; and the learner state one
-    this version can read.
-
-    Raises E_BAD_IMPORT (not an Etta export, damaged, or unsafe), E_NEWER_SCHEMA (written by a
-    newer version of Etta) or E_OLDER_SCHEMA (a data format older than this version reads).
-    Returns {"path", "export_version", "exported_at", "learner": {"created_at", "name"},
-    "files": [{"path", "size", "sha256", "mtime_ns"}] in the list's order, "bytes", "carried":
-    counts by kind, "complete", "left_out", "state", "digest": the SHA-256 of the list of contents,
-    which names every file with its own SHA-256 and so tells this export from every other}.
-    """
+    Raises E_BAD_IMPORT (not an Etta export, damaged, or unsafe), E_NEWER_SCHEMA or E_OLDER_SCHEMA.
+    "digest" in the result is the SHA-256 of the list of contents, which names every file with its
+    own SHA-256 and so tells this export from every other."""
     return _check(str(zip_path), None)
 
 
 def _check(path, data):
-    """check_zip for the zip file at `path`, or, when `data` is given, for a zip held in memory
-    as those bytes; `path` is then only what the messages call it."""
+    """check_zip for the zip file at `path` or, when `data` is given, for a zip held in memory;
+    `path` is then only what the messages call it."""
     with _open_zip(path, data) as archive:
         infos = archive.infolist()
         if not infos or infos[0].filename != MANIFEST_NAME:
@@ -1496,8 +1384,6 @@ def _check(path, data):
 
 
 def _members_by_name(path, infos, entries):
-    """The zip's members after its list of contents, by name. Refuses a name held twice, or one
-    the list does not hold."""
     members = {}
     for info in infos:
         if info.filename in members or info.filename == MANIFEST_NAME:
@@ -1511,8 +1397,8 @@ def _members_by_name(path, infos, entries):
 
 def _check_sizes(path, entries, members):
     """Check from the zip's own directory, before any member is unpacked, that every listed file is
-    there with the size listed, and that all together are within what an import takes. Returns
-    their total size in bytes."""
+    there with the size listed, and that all together are within what an import takes. Returns their
+    total size in bytes."""
     total = 0
     for entry in entries:
         info = members.get(entry["path"])
@@ -1529,8 +1415,8 @@ def _check_sizes(path, entries, members):
 
 
 def _check_hashes(path, archive, entries, members):
-    """Read every listed file from the zip and check its SHA-256. Returns the bytes of state.json,
-    state.json.bak and the marker, by path; no other file's bytes are kept."""
+    """Read every listed file and check its SHA-256. Returns the bytes of state.json, state.json.bak
+    and the marker, by path; no other file's bytes are kept."""
     snapshots = {}
     for entry in entries:
         keep = entry["path"] in (store.STATE_FILE, store.BAK_FILE, C.MARKER_FILE)
@@ -1558,7 +1444,7 @@ class _open_zip(object):
 
     def __init__(self, path, data=None):
         self.path = str(path)
-        self.data = data            # the zip's bytes when it is held in memory, not in a file
+        self.data = data
         self.archive = None
 
     def __enter__(self):
@@ -1577,8 +1463,6 @@ class _open_zip(object):
 
 
 def _read_manifest(path, archive, info):
-    """The export's list of contents, read from the zip's first member. E_NEWER_SCHEMA for a newer
-    export version; E_BAD_IMPORT for anything else that is not an export of this version."""
     _check_member(path, info)
     try:
         data = archive.read(info)
@@ -1597,7 +1481,6 @@ def _read_manifest(path, archive, info):
 
 
 def _listed_files(path, manifest):
-    """The manifest's list of files, checked: [{"path", "size", "sha256", "mtime_ns" (an integer)}]."""
     listed = manifest.get("files")
     if not isinstance(listed, list):
         raise _damaged(path, "its list of contents has no list of files")
@@ -1646,8 +1529,7 @@ def _unsafe(rel):
 
 
 def _check_member(path, info):
-    """Refuse (E_BAD_IMPORT) a zip member Etta's exports never hold: one that is encrypted,
-    compressed in another way than stored or deflated, or larger than an import takes."""
+    """Refuse a zip member Etta's exports never hold, or one larger than an import takes."""
     if info.flag_bits & 0x1:
         raise EttaError("E_BAD_IMPORT", "%s holds a locked (encrypted) file, %s; Etta's exports never do."
                         % (path, info.filename), _fix_another_file())
@@ -1660,7 +1542,6 @@ def _check_member(path, info):
 
 
 def _hash_member(path, archive, info, keep):
-    """(SHA-256 of a member's bytes, the bytes themselves when `keep`, else None)."""
     digest = hashlib.sha256()
     kept = [] if keep else None
     try:
@@ -1702,14 +1583,13 @@ def _zip_state(path, manifest, snapshots):
     return state
 
 
-WRONG_KINDS_NAMED = 3       # of the wrong values an export's state holds, in the refusal
+WRONG_KINDS_NAMED = 3
 
 
 def _refuse_wrong_kinds(path, state):
-    """E_BAD_IMPORT when the export's learner state holds the wrong kind of value of the sort that
-    stops commands (store.wrong_kinds with `breaking`). It passes every checksum and would become
-    a record that does not open. Other wrong values are let through, since the export may be the
-    learner's only copy; `doctor` reports them in the new folder."""
+    """E_BAD_IMPORT when the export's state holds a wrong value of the sort that stops commands: it
+    passes every checksum and would become a record that does not open. Other wrong values are let
+    through, since the export may be the learner's only copy."""
     found = store.wrong_kinds(state, breaking=True)
     if not found:
         return
@@ -1723,7 +1603,6 @@ def _refuse_wrong_kinds(path, state):
 
 
 def _snapshot(data, checked=True):
-    """A state file's content when it parses (and, if `checked`, its checksum matches), else None."""
     if data is None:
         return None
     try:
@@ -1759,7 +1638,6 @@ def _why_blocked(home, state):
 
 
 def _in_the_way(home, paths):
-    """(message, fix) when something in `home` stops a file being written at one of `paths`, else None."""
     base = os.path.realpath(home)
     for rel in paths:
         problem = _obstacle(home, base, rel)
@@ -1770,9 +1648,8 @@ def _in_the_way(home, paths):
 
 
 def _obstacle(home, base, rel):
-    """What in `home` stops a file being written at `rel`, in words, or None: a link that would take
-    the file outside the home, a folder where the file should be, or a file where one of its
-    folders should be. `base` is the home's real path."""
+    """What in `home` stops a file being written at `rel`, in words, or None. `base` is the home's
+    real path."""
     parts = rel.split("/")
     target = os.path.join(home, *parts)
     if os.path.commonpath([base, os.path.realpath(target)]) != base:
@@ -1787,15 +1664,14 @@ def _obstacle(home, base, rel):
 
 
 def _replaced_by_design(rel):
-    """Whether an import may write over whatever the fresh home holds at this path: the record's
-    own files, which it replaces whole, and the two views, which the engine draws again."""
+    """Whether an import may write over whatever the fresh home holds at this path: the record's own
+    files, and the two views, which the engine draws again."""
     return _is_record_file(rel) or partkeys.part_key(rel) == partkeys.VIEWS
 
 
 def _would_overwrite(home, files):
-    """(message, fix) when `home` holds a file that differs from the export's at the same path,
-    else None. `files` is [(relative path, SHA-256 of the export's file)]. An identical file is no
-    obstacle, so an import that stopped part-way can be run again."""
+    """(message, fix) when `home` holds a file that differs from the export's at the same path, else
+    None. An identical file is no obstacle, so an import that stopped part-way can be run again."""
     differ = []
     for rel, digest in files:
         target = os.path.join(home, *rel.split("/"))
@@ -1804,7 +1680,7 @@ def _would_overwrite(home, files):
         try:
             same = _hash_file(home, rel)["sha256"] == digest
         except (EttaError, TypeError):
-            same = False                # unreadable, or gone this instant: not known to be the same
+            same = False
         if not same:
             differ.append(rel)
     if not differ:
@@ -1817,8 +1693,6 @@ def _would_overwrite(home, files):
 
 
 def _quiz_in_progress(home):
-    """{"quiz_id", "kind"} of the quiz in progress in `home` (both None when its file is damaged),
-    or None when there is none."""
     pending = store.read_pending(home)
     if pending is None:
         return {"quiz_id": None, "kind": None} if store.pending_damaged(home) else None
@@ -1827,9 +1701,8 @@ def _quiz_in_progress(home):
 
 
 def _is_record_file(rel):
-    """Whether a carried file is part of the record itself rather than one of the learner's files.
-    Only the exact files of _RECORD_FILES and the history's day files count: an import neither
-    removes nor replaces a file of the learner's own under pending/ or archive/."""
+    """Whether a carried file is part of the record itself. Only exact names count: an import
+    neither removes nor replaces a file of the learner's own under pending/ or archive/."""
     return rel.lower() in _RECORD_FILES or (partkeys.part_key(rel) or "").startswith(partkeys.LOG + "-")
 
 
@@ -1859,17 +1732,16 @@ def _replace_record(home, zip_path, checked, cut):
 
     The order is fixed, and each step leaves the home in a state the next command can deal with:
 
-      0. The files another export's cut import left are removed (`cut["left"]`), and then this
-         import's own list is written, before its first file arrives (store.begin_import_journal).
-         An import that goes on after a cut of its own keeps the list it has. A failure here or in
-         step 1 leaves the home's own fresh record whole, with a list that says which files are
-         not its own.
+      0. The files another export's cut import left are removed (`cut["left"]`), and then this import's
+         own list is written, before its first file arrives. An import that goes on after a cut of its
+         own keeps the list it has. A failure here or in step 1 leaves the home's own fresh record
+         whole, with a list that says which files are not its own.
       1. The learner's files (notes, reports, charts, project files).
-      2. The folder is marked (store.begin_import), and then the home's own record files are
-         removed. This is the point of no return: from the mark on, a failure or a killed process
-         leaves part of a record, which no command loads until the import is run again with the
-         same file. An import that goes on after a cut keeps the mark it has, which says what the
-         folder held when it was written.
+      2. The folder is marked (store.begin_import), and then the home's own record files are removed.
+         This is the point of no return: from the mark on, a failure or a killed process leaves part
+         of a record, which no command loads until the import is run again with the same file. An
+         import that goes on after a cut keeps the mark it has, which says what the folder held when
+         it was written.
       3. The exported record files, the state first and the marker last (_RECORD_ORDER says why).
 
     The caller removes the list and the mark once the import's own event is saved."""
@@ -1922,10 +1794,8 @@ def _replace_record(home, zip_path, checked, cut):
 
 
 def _journal_for(home, zip_path, checked, learner_files):
-    """The list an import keeps from before its first file arrives (store.begin_import_journal):
-    the export's file name and digest, its learner, and the learner's files this import is the one
-    to put in the folder, each with its SHA-256. A file the folder already holds is its own and is
-    not listed, except the two views, which an import writes over."""
+    """The list an import keeps from before its first file arrives. A file the folder already holds
+    is its own and is not listed, except the two views, which an import writes over."""
     files = [{"path": entry["path"], "sha256": entry["sha256"]} for entry in learner_files
              if partkeys.part_key(entry["path"]) == partkeys.VIEWS
              or not os.path.lexists(os.path.join(home, *entry["path"].split("/")))]
@@ -1935,8 +1805,7 @@ def _journal_for(home, zip_path, checked, learner_files):
 
 
 def _own_history(home, own):
-    """{path: SHA-256} of the history files among the fresh home's own record files `own`, for the
-    mark (_studied_since passes over those that stay unchanged)."""
+    """{path: SHA-256} of the history files in `own`, for the mark (_studied_since)."""
     found = {}
     for rel in own:
         if (partkeys.part_key(rel) or "").startswith(partkeys.LOG + "-"):
@@ -1971,13 +1840,13 @@ def _fix_another_file():
 
 
 def _fix_import_again():
-    """What to do when an import stopped while the home's own record was still whole."""
+    """For an import that stopped while the home's own record was still whole."""
     return ("Nothing of the learner's record was replaced: this folder still holds its own fresh record. "
             "Check the folder is still connected and has room, then run the import again.")
 
 
 def _fix_new_folder():
-    """What to do when an import stopped after the home's own record began to be replaced."""
+    """For an import that stopped after the home's own record began to be replaced."""
     return ("The import stopped part-way, so this folder holds only part of the record: do not study in it. "
             "Check the folder is still connected and has room, then run the import again in this folder, or "
             "run init on a new, empty folder and import the file there. The export file itself is unchanged.")
@@ -1992,8 +1861,7 @@ def _older_export(path, state):
 
 
 def older_export(what, version):
-    """The E_OLDER_SCHEMA error (returned, for the caller to raise) for an export in data format
-    `version`. `what` names the export at the start of a sentence."""
+    """The E_OLDER_SCHEMA error for an export. `what` names it at the start of a sentence."""
     return store.older_schema_error(
         what, version,
         "To go on, the learner starts a new record: in the new folder this import was meant for, or after "
@@ -2021,7 +1889,6 @@ def _forget_last_event(state):
 
 
 def _counts(entries):
-    """How many files of each kind a list of carried files holds, and their bytes."""
     counts = collections.OrderedDict([("files", len(entries)), ("bytes", sum(entry["size"] for entry in entries))])
     for name in ("history_days", "quiz_records", "quiz_reports", "quiz_figures", "lesson_files", "charts",
                  "project_files", "record_files", "views", "archive_files", "other_files"):
@@ -2032,7 +1899,6 @@ def _counts(entries):
 
 
 def _counted_as(rel):
-    """The name of the count (in _counts) that a carried file at this path adds to."""
     key = partkeys.part_key(rel) or partkeys.OTHER
     if key.startswith(partkeys.LOG + "-"):
         return "history_days"
@@ -2058,8 +1924,6 @@ def _is_fresh(state):
 
 
 def _bundle_counts(incoming, rows):
-    """What a learner state holds, in the counts an import reports under "would_import" and
-    "imported". `rows` is its concept rows (_rows_and_unknown)."""
     onboarding = _as_dict(incoming.get("onboarding"))
     return {
         "learner": _as_dict(incoming.get("learner")).get("name"),
@@ -2084,7 +1948,6 @@ def _note_import(state, source, today, path, concepts, xp):
 # --- small helpers --------------------------------------------------------------------------
 
 def _size_words(n):
-    """A size for people: 480 KB, 13.2 MB (thousands and millions of bytes)."""
     kilobytes = max(1, (n + 999) // 1000)
     if kilobytes < 1000:
         return "%d KB" % kilobytes
@@ -2096,7 +1959,6 @@ def _count(n, one, many):
 
 
 def _join_words(items):
-    """"a", "a and b", "a, b and c": a list as a sentence names it."""
     items = list(items)
     if len(items) <= 1:
         return "".join(items)
