@@ -519,6 +519,12 @@ class PendingQuiz(QuizCase):
         self.assertNotIn("verdict", json.dumps(status))
 
 
+# The fix line of an answers file in both of its forms at once (C442, C444).
+ANSWERS_IN_ONE_FORM = ('Put every answer inside "answers", and remove a key that is not a question id; or write '
+                       'the bare {"q1": ..., "q2": ...} with no "answers" key. Then run the command again. '
+                       "Nothing was changed.")
+
+
 class Submit(QuizCase):
 
     def setUp(self):
@@ -660,10 +666,27 @@ class Submit(QuizCase):
             self.assertEqual(error.message,
                              'The answers file holds "answers" and, beside it, "Q9" and "q10": beside '
                              '"answers" nothing is read, so "Q9" and "q10" would be dropped.')
-            self.assertEqual(error.fix,
-                             'Put every answer inside "answers", or write the bare {"q1": ..., "q2": ...} '
-                             'with no "answers" key, and run the command again. Nothing was changed.')
+            # C444: the fix line once said only to put what stands beside "answers" inside it
+            # ("Put every answer inside "answers", or write the bare ... with no "answers" key,
+            # and run the command again."), which is wrong for a key that is no answer.
+            self.assertEqual(error.fix, ANSWERS_IN_ONE_FORM)
         self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_answers")
+        self.assertEqual(self.events("quiz_submit"), [])
+        self.assertEqual(self.submit(answers)["auto_correct"],
+                         ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
+
+    def test_what_stands_beside_the_answers_and_is_no_answer_is_to_be_removed(self):
+        # C444: a tutor wrote the quiz id, or a note, beside "answers". The refusal said to put
+        # it inside "answers", where it is refused again as a question the quiz does not have.
+        answers = answers_for(self.quiz)
+        beside = {"quiz_id": "q-20261221-150000-alg_001", "notes": "typed on the phone"}
+        error = self.assertRaisesCode("E_BAD_FILE", self.submit, dict(answers, **beside))
+        self.assertEqual(error.message,
+                         'The answers file holds "answers" and, beside it, "quiz_id" and "notes": beside '
+                         '"answers" nothing is read, so "quiz_id" and "notes" would be dropped.')
+        self.assertEqual(error.fix, ANSWERS_IN_ONE_FORM)
+        self.assertIn("remove a key that is not a question id", error.fix)
+        self.assertRaisesCode("E_UNKNOWN_QUESTION", self.submit, {"answers": dict(answers["answers"], **beside)})
         self.assertEqual(self.events("quiz_submit"), [])
         self.assertEqual(self.submit(answers)["auto_correct"],
                          ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])

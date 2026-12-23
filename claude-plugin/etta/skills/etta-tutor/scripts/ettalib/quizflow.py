@@ -1290,8 +1290,9 @@ def _answers_given(obj):
         raise EttaError("E_BAD_FILE",
                         'The answers file holds "answers" and, beside it, %s: beside "answers" nothing '
                         "is read, so %s would be dropped." % (_names(beside), _names(beside)),
-                        'Put every answer inside "answers", or write the bare {"q1": ..., "q2": ...} '
-                        'with no "answers" key, and run the command again. Nothing was changed.')
+                        'Put every answer inside "answers", and remove a key that is not a question '
+                        'id; or write the bare {"q1": ..., "q2": ...} with no "answers" key. Then run '
+                        "the command again. Nothing was changed.")
     return inner
 
 
@@ -1496,9 +1497,9 @@ def _refuse_two_forms(obj):
         raise EttaError("E_BAD_JUDGMENT",
                         'The judgments file holds "judgments" and, beside it, %s: beside "judgments" only '
                         '"felt" is read, so %s would be dropped.' % (_names(beside), _names(beside)),
-                        'Put every question\'s judgment inside "judgments", or write the bare {"q1": {...}, '
-                        '"q2": {...}} with no "judgments" key, and call quiz record again. Nothing was '
-                        "recorded.")
+                        'Put every question\'s judgment inside "judgments", and remove a key that is '
+                        'not a question id; or write the bare {"q1": {...}, "q2": {...}} with no '
+                        '"judgments" key. Then call quiz record again. Nothing was recorded.')
 
 
 def _judgments(obj, felt):

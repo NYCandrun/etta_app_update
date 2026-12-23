@@ -115,10 +115,31 @@ class RecordRefusals(QuizCase):
 
     Q1_CREDITED = {"override": "correct", "basis": "key_error", "feedback": "My key was wrong."}
 
+    JUDGMENTS_IN_ONE_FORM = ('Put every question\'s judgment inside "judgments", and remove a key that is not a '
+                             'question id; or write the bare {"q1": {...}, "q2": {...}} with no "judgments" key. '
+                             "Then call quiz record again. Nothing was recorded.")
+
     def assertNothingRecorded(self):
         self.assertEqual(self.state["concepts"], {})
         self.assertEqual(self.events("quiz_record"), [])
         self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_judgment")
+
+    def test_what_stands_beside_the_judgments_and_is_no_judgment_is_to_be_removed(self):
+        # C444: a tutor wrote the quiz id, or a note, beside "judgments". The refusal said to
+        # put it inside "judgments", where it is refused again as a question the quiz does
+        # not have.
+        self.submit(answers_for(self.quiz, wrong=("q1", "q2")))
+        inner = {"q2": {"note": "chose the first"}, "q8": {"score": 1}}
+        beside = {"quiz_id": "q-20261221-150000-alg_001", "notes": "judged on the phone"}
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, dict({"judgments": inner}, **beside))
+        self.assertEqual(error.message, 'The judgments file holds "judgments" and, beside it, "quiz_id" and '
+                                        '"notes": beside "judgments" only "felt" is read, so "quiz_id" and '
+                                        '"notes" would be dropped.')
+        self.assertEqual(error.fix, self.JUDGMENTS_IN_ONE_FORM)
+        self.assertIn("remove a key that is not a question id", error.fix)
+        self.assertRaisesCode("E_UNKNOWN_QUESTION", self.record, {"judgments": dict(inner, **beside)})
+        self.assertNothingRecorded()
+        self.assertEqual(self.record({"judgments": inner})["score"]["correct"], 8)
 
     def test_a_file_in_both_forms_at_once_is_refused_and_names_what_it_would_drop(self):
         self.submit(answers_for(self.quiz, wrong=("q1", "q2")))
@@ -126,9 +147,11 @@ class RecordRefusals(QuizCase):
         error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, {"judgments": inner, "q1": self.Q1_CREDITED})
         self.assertEqual(error.message, 'The judgments file holds "judgments" and, beside it, "q1": beside '
                                         '"judgments" only "felt" is read, so "q1" would be dropped.')
-        self.assertEqual(error.fix, 'Put every question\'s judgment inside "judgments", or write the bare '
-                                    '{"q1": {...}, "q2": {...}} with no "judgments" key, and call quiz record '
-                                    "again. Nothing was recorded.")
+        # C444: the fix line once said only to put what stands beside "judgments" inside it
+        # ("Put every question's judgment inside "judgments", or write the bare ... with no
+        # "judgments" key, and call quiz record again."), which is wrong for a key that is no
+        # question's judgment.
+        self.assertEqual(error.fix, self.JUDGMENTS_IN_ONE_FORM)
         self.assertNothingRecorded()
         error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record,
                                       {"judgments": inner, "felt": "hard", "Q1": self.Q1_CREDITED, "notes": "x"})

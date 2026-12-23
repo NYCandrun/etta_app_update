@@ -735,7 +735,13 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertIs(grading.restates_prompt(q, answer), True)
 
     def test_parentheses_do_not_hold_back_a_worked_answer_or_the_keys_own_form(self):
-        # C412: what was credited before the parentheses were looked through still is.
+        # C412: what was credited before the parentheses were looked through still is, and
+        # two of these are credited that 1.15.0 left to the tutor (C444 corrected this
+        # comment, which said all ten were credited before): "3/4" where the key writes
+        # "(3/4)", and "(-3)" for "Compute 5 + (-3) - 5.". Each is the key's own answer with
+        # or without the parentheses around the whole of it, and neither is an expression
+        # still to be worked out, so the checker credits both, as it always credited "-3"
+        # and, for the key "3/4", "3/4".
         for prompt, blanks, answer in (
                 ("Compute 3*4+2^3.", ["20"], "(20)"),
                 ("Compute 3*4+2^3.", ["20"], "(12+8)"),            # a step of the learner's own

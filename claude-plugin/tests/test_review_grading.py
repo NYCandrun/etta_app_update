@@ -567,6 +567,8 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
         return submitted, self.record(judgments)
 
     def test_it_goes_to_the_tutor_as_the_plain_restatement_does(self):
+        # The first answer went to the tutor in 1.15.0 already; the other three were credited
+        # there, and fail this test on that engine.
         for answer in ("3*4+2^3", "(3*4+2^3)", "((3*4+2^3))", "( 3*4 + 2^3 )"):
             with self.subTest(answer=answer):
                 submitted, reply = self.sat(answer)
@@ -577,6 +579,8 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
                                  ({"correct": 6, "total": 8, "percent": 75}, False))
 
     def test_the_computed_answer_is_credited_with_or_without_parentheses(self):
+        # A control: 1.15.0 credited these too, so this test passes with or without the fix.
+        # It holds the fix to the question typed back, and fails if it reaches further.
         for answer in ("20", "(20)", "(12+8)"):
             with self.subTest(answer=answer):
                 submitted, reply = self.sat(answer)
