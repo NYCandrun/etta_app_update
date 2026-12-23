@@ -16,7 +16,8 @@ Layout of an Etta home:
 
 How a change is saved (`commit`): the event is appended to history first, then
 the snapshot is replaced. Every event carries a patch, so the history alone can
-rebuild the state. That gives `load` four places to recover from, tried in
+rebuild the state (a line that has lost its patch is a hole in it: `_tells_its_change`).
+That gives `load` four places to recover from, tried in
 order: state.json, state.json.bak, the newest backup, the history. Whatever it
 starts from, `load` then replays any history events newer than the snapshot,
 which heals a crash that happened between the two writes.
@@ -863,7 +864,7 @@ def rebuild(home):
 def _rebuilt(home):
     """rebuild, in the data format the history itself is in: for `load`, which takes the
     starting point of the next save's patch before it runs the steps of UPGRADES."""
-    events, _ = _read_history(home)
+    events, highest = _read_history(home)
     if not events:
         raise EttaError("E_STATE_UNRECOVERABLE",
                         "state.json, its backups and the history log are all missing or damaged.",
@@ -871,7 +872,13 @@ def _rebuilt(home):
                         "state.json.bak and backups/ if present) into it and run the command again; "
                         "never init over an existing record. Otherwise restore the Etta folder from "
                         "the learner's own backup or an export file.")
-    return _state_from(events)
+    state = _state_from(events)
+    if highest > state["seq"]:
+        # The newest lines carry a number and no patch (_tells_its_change): what they changed is
+        # lost to the history, and their numbers are taken, so the next save goes after them.
+        state["_log_missing"] = int(state.get("_log_missing") or 0) + highest - state["seq"]
+        state["seq"] = highest
+    return state
 
 
 def _state_from(events):
@@ -1124,19 +1131,33 @@ def line_events(lines):
         yield event if isinstance(event, dict) and type(event.get("seq")) is int else None
 
 
+def _tells_its_change(event):
+    """Whether a history event says what it changed: it carries a patch. Every event the
+    engine writes does, one that changes no section too (_save_held, _log_curriculum_upgrade;
+    shape.EVENT). A line that reads, carries its number and has no patch is damage: its number
+    is taken (no save uses it again), and the change it recorded is lost to the history.
+
+    The one rule for it. Whatever folds events into a state leaves such a line out
+    (_read_history, _read_tail), so it is a hole to `load`, to a rebuild and to state_before;
+    check_history counts it as a hole; and what goes by an event's number alone still sees it
+    (_last_logged_seq, repeated_seqs)."""
+    return isinstance(event.get("patch"), dict)
+
+
 def check_history(home, seq):
     """What this folder's history log holds, set against the record's last change `seq`
     (state["seq"]). It reads every day file and changes nothing.
 
-    {"events": the lines that read as events,
-     "unreadable_lines": the lines that do not. A save cut off while it wrote its line leaves
-                         one, and the next save uses the number again, so such a line alone
-                         does not mean that anything is missing,
+    {"events": the lines that read as events and say what they changed (_tells_its_change),
+     "unreadable_lines": the lines that do not read. A save cut off while it wrote its line
+                         leaves one, and the next save uses the number again, so such a line
+                         alone does not mean that anything is missing,
      "missing": how many of the changes 0 to `seq` have no event here: a history that starts
                 late or stops early (a working copy holds part of it), and holes,
-     "holes": how many numbers are skipped between two events that are both here, from the
-              last whole-state ("full") event on. That is damage, not a partial copy: a line
-              was lost or cut from the middle of the log.}
+     "holes": how many changes are lost between lines that are here, from the last whole-state
+              ("full") event on: the numbers skipped between two events, and the numbers of
+              the lines that carry a number and no patch, the newest line included. That is
+              damage, not a partial copy: a line was lost, cut or changed.}
 
     `rebuild` asks another question (can this history rebuild the record: _missing_events),
     and so ignores everything before the last whole-state event; "missing" does not.
@@ -1161,24 +1182,32 @@ def history_holes(home):
 
 def _event_numbers(home):
     """([(seq, whether a whole-state event)] of every history line that reads as an event, in
-    seq order, how many lines do not read)."""
+    seq order, how many lines do not read). A line that carries its number and no patch
+    (_tells_its_change) is in the list with None in place of the flag: the number is taken,
+    and it is not an event."""
     events, unreadable = [], 0
     for path in _history_files(home):
         for event in _lines_in(path):
             if event is None:
                 unreadable += 1
             else:
-                events.append((event["seq"], bool(event.get("full"))))
+                events.append((event["seq"], bool(event.get("full")) if _tells_its_change(event) else None))
     events.sort(key=lambda event: event[0])
     return events, unreadable
 
 
 def _holes_in(events):
-    """[[first number skipped, last]] between each two neighbors of `events` (_event_numbers),
-    from the last whole-state event on."""
+    """[[first number lost, last]] of each run of changes that `events` (_event_numbers, in seq
+    order) does not tell, from the last whole-state event on: the numbers skipped between two
+    neighbors, and the numbers of the lines that carry a number and no patch (None for the
+    flag), the newest line included."""
     start = max([index for index, (_, full) in enumerate(events) if full], default=0)
-    return [[before[0] + 1, after[0] - 1] for before, after in zip(events[start:], events[start + 1:])
-            if after[0] - before[0] > 1]
+    span = events[start:]
+    if not span:
+        return []
+    told = sorted(set(number for number, full in span if full is not None))
+    edges = [span[0][0] - 1] + told + [span[-1][0] + 1]
+    return [[before + 1, after - 1] for before, after in zip(edges, edges[1:]) if after - before > 1]
 
 
 def history_counts(events, seq):
@@ -1188,24 +1217,31 @@ def history_counts(events, seq):
     The same counting serves a folder's day files and the history parts of the shared record."""
     events = sorted(events, key=lambda event: event[0])
     last = seq if type(seq) is int else -1
-    held = set(number for number, _ in events if 0 <= number <= last)
+    # A line without its patch (None for the flag: _event_numbers) is no event: its change is missing.
+    told = [number for number, full in events if full is not None]
+    held = set(number for number in told if 0 <= number <= last)
     holes = sum(end - first + 1 for first, end in _holes_in(events))
-    return {"events": len(events), "missing": last + 1 - len(held), "holes": holes,
+    return {"events": len(told), "missing": last + 1 - len(held), "holes": holes,
             "newest": events[-1][0] if events else -1}
 
 
 def _read_history(home):
-    """Returns (every event in seq order, highest seq seen; -1 if there are none)."""
-    events = []
+    """Returns (every event that says what it changed, in seq order; the highest seq any line
+    carries, -1 if there are none). A line without its patch is left out of the events
+    (_tells_its_change), and its number still counts toward the highest."""
+    events, highest = [], -1
     for path in _history_files(home):
-        events.extend(_events_in(path))
-    highest = max([e["seq"] for e in events], default=-1)
+        for event in _events_in(path):
+            highest = max(highest, event["seq"])
+            if _tells_its_change(event):
+                events.append(event)
     events.sort(key=lambda e: e["seq"])
     return events, highest
 
 
 def _read_tail(home, newer_than, snapshot_mtime):
-    """Events after seq `newer_than` that a snapshot may lack: (events in seq order, highest seq seen).
+    """Events after seq `newer_than` that a snapshot may lack: (events in seq order, highest seq
+    seen, on any line that carries one).
 
     Reads the newest TAIL_SCAN_DAY_FILES day files and any day file modified after
     the snapshot was written (`snapshot_mtime`; None reads them all). Events are
@@ -1226,7 +1262,8 @@ def _read_tail(home, newer_than, snapshot_mtime):
             continue
         for event in _events_in(path):
             highest = max(highest, event["seq"])
-            if event["seq"] > newer_than:
+            # A line without its patch is no event to fold in: it leaves a hole (_tells_its_change).
+            if event["seq"] > newer_than and _tells_its_change(event):
                 events.append(event)
     events.sort(key=lambda e: e["seq"])
     return events, highest

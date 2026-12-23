@@ -1064,8 +1064,9 @@ def _report_history(report, check, state_known):
     """Add to doctor's `report` what transfer.record_check (`check`) found of the history:
     "history_events", the lines that read as events, and, each only when there is something
     to say, "history_unreadable_lines", "history_missing" and "history_holes". Only holes make
-    the folder unhealthy: an unreadable line is what a save that was cut off leaves behind,
-    and a history that starts late or stops early is what a working copy holds. A week of
+    the folder unhealthy (a change skipped between two entries, or an entry that has lost its
+    patch): an unreadable line is what a save that was cut off leaves behind, and a history
+    that starts late or stops early is what a working copy holds. A week of
     history that the folder's link marks as not held explains a hole, so none is reported.
     `state_known` False (no state could be loaded): what is missing cannot be counted."""
     history = check.get("history")
@@ -1079,13 +1080,14 @@ def _report_history(report, check, state_known):
     if history["holes"] and not check.get("history_not_held"):
         report["history_holes"] = {
             "count": history["holes"],
-            "note": "The history log skips this many changes between entries it does hold: a line was lost "
-                    "or damaged. The learner's record itself (state.json) is not affected; the history is "
-                    "its last fallback. If a fuller copy of history/ exists (another device, a cloud "
-                    "drive's copy, an earlier complete export), put the missing day file back and run "
-                    "doctor again. Otherwise run rebuild --apply: it keeps the record as it stands, writes "
-                    "the whole of it to the history as one entry so that the history is whole from there "
-                    "on, and names the changes whose entries are lost. Nothing more is lost."}
+            "note": "The history log has lost this many changes among the entries it holds: a line was lost "
+                    "or damaged, or an entry is there without what it changed. The learner's record itself "
+                    "(state.json) is not affected; the history is its last fallback. If a fuller copy of "
+                    "history/ exists (another device, a cloud drive's copy, an earlier complete export), "
+                    "put the missing day file back and run doctor again. Otherwise run rebuild --apply: it "
+                    "keeps the record as it stands, writes the whole of it to the history as one entry so "
+                    "that the history is whole from there on, and names the changes whose entries are "
+                    "lost. Nothing more is lost."}
 
 
 def _report_quiz_records(report, check):

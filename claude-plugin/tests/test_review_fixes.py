@@ -166,6 +166,128 @@ class TailWithAHole(HomeCase):
         self.assertEqual(store.load(self.home)["concepts"]["alg_007"]["attempts"], 7)
         self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
 
+    # C416: an event whose line still reads and still carries its number, and has lost its
+    # patch, was folded in as a change of nothing: the load moved past it and said nothing.
+
+    def drop_patch(self, n):
+        """Take the patch out of the one event of day n's file. Returns the event's number."""
+        (path,) = [path for path in self.day_files() if path.endswith(day(n)[:10] + ".jsonl")]
+        with open(path, encoding="utf-8") as handle:
+            (line,) = handle.read().splitlines()
+        event = json.loads(line)
+        del event["patch"]
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, separators=(",", ":")) + "\n")
+        return event["seq"]
+
+    def test_an_event_without_its_patch_is_a_hole_the_load_never_folds_over(self):
+        self.build_six_days()
+        self.restore_old_snapshot(2)
+        self.assertEqual(self.drop_patch(4), 4)
+        loaded = store.load(self.home)
+        self.assertEqual(loaded["_log_gap"], {"after_seq": 3, "unapplied": 3})
+        self.assertEqual(sorted(loaded["concepts"]), ["alg_001", "alg_002", "alg_003"])
+        self.assertEqual(loaded["seq"], 6, "the next save continues after the highest seq")
+        code, doctor = self.etta("doctor", now=day(6, 18))
+        self.assertIn("hole", doctor["home"]["state"])
+        self.assertIs(doctor["healthy"], False)
+
+    def test_past_an_event_without_its_patch_a_whole_state_event_is_a_new_start(self):
+        # C069's rule holds for this kind of hole as for a lost line: what comes after a later
+        # whole-state event can be replayed, and nothing is reported as lost.
+        self.build_six_days()
+        before_hole = store.load(self.home)
+        before_hole["_history_behind"] = True          # day 7's event records the whole state
+        store.set_row(before_hole, "alg_007", dict(store.row(before_hole, "alg_007"), attempts=7))
+        store.commit(self.home, before_hole, "test", {}, now=at(day(7)))
+        self.commit_row(day(8), cid="alg_008", attempts=8)
+        final = store.load(self.home)
+        self.restore_old_snapshot(2)
+        self.drop_patch(4)
+        loaded = store.load(self.home)
+        self.assertEqual(saved_part(loaded), saved_part(final))
+        self.assertNotIn("_log_gap", loaded)
+        self.assertEqual(store.history_holes(self.home), [])
+
+
+class ARepairNeverRestsOnAnEventWithoutItsPatch(HomeCase):
+    """C416: with the patch of the newest lesson's event gone, `doctor` said healthy, the
+    export said complete, a dry `rebuild` named no missing event, and `rebuild --apply`
+    replaced the snapshot with a record in which the lesson had never been done."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.etta("placement", "skip", now=day(0, 16))[0], 0)
+        self.assertEqual(self.etta("lesson", "start", "alg_001", now=day(1))[0], 0)
+        self.assertEqual(self.etta("lesson", "done", "alg_001", now=day(1, 16))[0], 0)
+        self.before = store.load(self.home)
+        self.assertEqual(self.before["concepts"]["alg_001"]["lesson_done"], day(1)[:10])
+        self.assertGreater(self.before["xp"]["total"], 0)
+        path = self.day_files()[-1]
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        event = json.loads(lines[-1])
+        self.assertEqual(event["type"], "lesson_done")
+        del event["patch"]
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines[:-1] + [json.dumps(event, separators=(",", ":"))]) + "\n")
+        self.lost = event["seq"]
+
+    def kept(self, state):
+        return (state["concepts"]["alg_001"].get("lesson_done"), state["xp"]["total"])
+
+    def test_doctor_finds_the_hole_and_the_export_is_not_complete(self):
+        code, doctor = self.etta("doctor", now=day(2))
+        self.assertIs(doctor["healthy"], False, doctor)
+        self.assertEqual(doctor["home"]["state"], "ok", "the record itself is not affected")
+        self.assertEqual(doctor["home"]["history_holes"]["count"], 1)
+        self.assertIn("rebuild --apply", doctor["home"]["history_holes"]["note"])
+        code, export = self.etta("export", now=day(2))
+        self.assertEqual(code, 0, export)
+        self.assertIs(export["complete"], False)
+        self.assertIn({"missing": "history_events", "count": 1, "reason": transfer.REASON_MISSING_HISTORY},
+                      export["left_out"])
+
+    def test_a_dry_rebuild_says_the_history_holds_less_than_the_snapshot(self):
+        code, looked = self.etta("rebuild", now=day(2))
+        self.assertEqual((code, looked["identical"], looked["applied"]), (0, False, False), looked)
+        self.assertEqual(looked["log_incomplete"], {"snapshot_ahead_by": 0, "missing_events": 1})
+        self.assertIn("snapshot is the copy to trust", looked["note"])
+        self.assertIn("rebuild --apply keeps the record as it stands", looked["note"])
+        self.assertEqual(self.kept(store.load(self.home)), self.kept(self.before))
+
+    def test_rebuild_apply_keeps_the_record_and_mends_the_history(self):
+        code, mended = self.etta("rebuild", "--apply", now=day(2))
+        self.assertEqual((code, mended["applied"]), (0, True), mended)
+        self.assertEqual({key: mended["history_mended"][key] for key in ("lost_changes", "numbers")},
+                         {"lost_changes": 1, "numbers": [[self.lost, self.lost]]})
+        self.assertIn("holds what they did", mended["history_mended"]["say"])
+        after = store.load(self.home)
+        self.assertEqual(self.kept(after), self.kept(self.before), "the lesson is still done")
+        self.assertEqual((after["seq"], after["concepts"], after["xp"]),
+                         (self.before["seq"] + 1, self.before["concepts"], self.before["xp"]))
+        self.assertIs(self.etta("doctor", now=day(2, 16))[1]["healthy"], True)
+        code, again = self.etta("rebuild", now=day(2, 17))
+        self.assertEqual((again["identical"], "log_incomplete" in again), (True, False))
+        # The history alone now brings the whole record back.
+        for name in ("state.json", "state.json.bak"):
+            os.remove(self.path(name))
+        shutil.rmtree(self.path("backups"))
+        self.assertEqual(self.kept(store.load(self.home)), self.kept(self.before))
+
+    def test_where_the_hole_is_not_mended_the_snapshot_is_still_never_replaced(self):
+        # A week the folder's link marks as not held explains a hole, so nothing is mended
+        # (bringing that week in fills it); the rebuild is refused as for a line cut short.
+        from ettalib import partkeys, syncids
+        week = partkeys.part_key(os.path.relpath(self.day_files()[-1], self.home).replace(os.sep, "/"))
+        os.makedirs(self.path(".etta-sync"))
+        with open(syncids.sync_path(self.home, syncids.BASE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({syncids.BASE_NOT_HELD: [week]}, handle)
+        code, refused = self.etta("rebuild", "--apply", now=day(2))
+        self.assertEqual((code, refused["code"]), (2, "E_LOG_INCOMPLETE"), refused)
+        self.assertIn("Nothing was changed", refused["fix"])
+        self.assertEqual(self.kept(store.load(self.home)), self.kept(self.before))
+
 
 class OneCommandAtATime(HomeCase):
     """A save that would overwrite another command's change is refused."""

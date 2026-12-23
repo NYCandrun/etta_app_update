@@ -1933,6 +1933,87 @@ class HistoryCheck(StoreCase):
         rebuilt = store.rebuild(self.home)
         self.assertEqual((rebuilt["_log_missing"], rebuilt.get("_log_headless")), (2, True))
 
+    # C416: a line that still reads as JSON and still carries its number, and has lost its
+    # patch, was taken for an event that changed nothing. The history then looked whole, and a
+    # rebuild from it left that change out without a word.
+
+    def drop_patch(self, path):
+        """Rewrite the one event of a day file without its patch. Returns the event's number."""
+        (line,) = self.lines(path)
+        event = json.loads(line.decode("utf-8"))
+        del event["patch"]
+        with open(path, "wb") as handle:
+            handle.write(json.dumps(event, separators=(",", ":")).encode("utf-8") + b"\n")
+        return event["seq"]
+
+    def test_an_event_without_its_patch_in_the_middle_is_a_hole(self):
+        lost = self.drop_patch(self.files[2])
+        self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 1})
+        self.assertEqual(store.history_holes(self.home), [[lost, lost]])
+
+    def test_the_newest_event_without_its_patch_is_a_hole_although_no_event_follows_it(self):
+        lost = self.drop_patch(self.files[-1])
+        self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 1})
+        self.assertEqual(store.history_holes(self.home), [[lost, lost]])
+
+    def test_a_patch_that_is_not_a_table_is_no_patch(self):
+        (line,) = self.lines(self.files[3])
+        event = dict(json.loads(line.decode("utf-8")), patch="lost")
+        with open(self.files[3], "wb") as handle:
+            handle.write(json.dumps(event).encode("utf-8") + b"\n")
+        self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 1})
+
+    def test_an_event_that_changed_nothing_carries_a_patch_and_is_no_hole(self):
+        # Every event the engine writes has a patch, the ones that change no section too.
+        state = store.load(self.home)
+        store.commit(self.home, state, "test", {}, now=at(START) + timedelta(days=5, minutes=5))
+        with open(store.history_paths(self.home)[-1], "rb") as handle:
+            newest = json.loads(handle.read().splitlines()[-1].decode("utf-8"))
+        self.assertIsInstance(newest["patch"], dict)
+        self.assertEqual(self.check(), {"events": 7, "unreadable_lines": 0, "missing": 0, "holes": 0})
+
+    def test_an_event_without_its_patch_before_a_whole_state_event_is_missing_but_no_longer_a_hole(self):
+        self.drop_patch(self.files[2])
+        state = store.load(self.home)
+        state["_history_behind"] = True         # as a save after a recovery records the whole state
+        store.commit(self.home, state, "test", {}, now=at(START) + timedelta(days=6))
+        self.assertEqual(self.check(), {"events": 6, "unreadable_lines": 0, "missing": 1, "holes": 0})
+        self.assertEqual(store.history_holes(self.home), [])
+
+    def test_the_number_of_an_event_without_its_patch_stays_taken(self):
+        lost = self.drop_patch(self.files[-1])
+        _state, saved = self.commit_row((at(START) + timedelta(days=5, minutes=5)).isoformat(), attempts=6)
+        self.assertEqual(saved["seq"], lost + 1)
+        self.assertEqual(store.repeated_seqs(self.home), [])
+
+    def test_the_rebuild_counts_an_event_without_its_patch_as_missing_and_folds_nothing_for_it(self):
+        lost = self.drop_patch(self.files[-1])
+        rebuilt = store.rebuild(self.home)
+        self.assertEqual(rebuilt["_log_missing"], 1)
+        self.assertEqual(rebuilt["concepts"]["alg_001"]["attempts"], 4, "the change before it")
+        self.assertEqual(rebuilt["seq"], lost, "its number is taken: the next save goes after it")
+        self.drop_patch(self.files[2])
+        self.assertEqual(store.rebuild(self.home)["_log_missing"], 2)
+
+    def test_a_whole_state_event_without_its_patch_is_no_starting_point(self):
+        # Before, the event emptied the state being rebuilt and put nothing in its place.
+        self.drop_patch(self.files[0])          # "init", the home's only whole-state event
+        rebuilt = store.rebuild(self.home)
+        self.assertEqual((rebuilt["_log_missing"], rebuilt.get("_log_headless")), (1, True))
+        self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 1})
+
+    def test_a_record_whose_only_copy_is_such_a_history_opens_and_says_what_is_lost(self):
+        lost = self.drop_patch(self.files[-1])
+        for name in ("state.json", "state.json.bak"):
+            os.remove(self.path(name))
+        shutil.rmtree(self.path("backups"))
+        loaded = store.load(self.home)
+        self.assertEqual((loaded["_recovered_from"], loaded["_log_missing"], loaded["seq"]), ("history", 1, lost))
+        self.assertIs(loaded["_history_behind"], True, "the next save records the whole state")
+        self.assertEqual(loaded["concepts"]["alg_001"]["attempts"], 4)
+        store.commit(self.home, loaded, "test", {}, now=at(START) + timedelta(days=6))
+        self.assertEqual(store.history_holes(self.home), [])
+
 
 class FilesThatUsedToStopEveryLoad(StoreCase):
     """C406: one odd entry in the folder made every command fail with an internal error."""

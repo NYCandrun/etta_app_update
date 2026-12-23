@@ -12,7 +12,9 @@ What a reviewer should hold this module to:
     never applied over a snapshot that differs (E_LOG_INCOMPLETE), since replaying it would
     throw the learner's progress away;
   - a history with a hole in it is never rebuilt from: with `apply` the record is kept as it
-    stands and written to the history as one whole-state event;
+    stands and written to the history as one whole-state event. A hole is a change skipped
+    between two entries, or an entry that has lost its patch (store._tells_its_change): such
+    an entry is never folded in as a change of nothing, so it is counted as missing here too;
   - one `rebuild --apply` is at most one store.commit, of the type "rebuild".
 
 Reading order: `run`, then `_holes_to_mend` and `_mend_history`.
@@ -63,9 +65,9 @@ def run(home, state, cur, apply, now):
     if holes:
         if apply:
             return _mend_history(home, current, out, holes, now)
-        out["note"] = (out.get("note", "") + " The log skips changes between entries it holds. If no fuller copy "
-                       "of history/ exists to put back, rebuild --apply keeps the record as it stands and writes "
-                       "the whole of it to the log as one entry.").strip()
+        out["note"] = (out.get("note", "") + " The log has lost changes among the entries it holds. If no fuller "
+                       "copy of history/ exists to put back, rebuild --apply keeps the record as it stands and "
+                       "writes the whole of it to the log as one entry.").strip()
     if ahead or missing:
         if apply and not out["identical"]:
             raise EttaError("E_LOG_INCOMPLETE",
