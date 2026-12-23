@@ -287,6 +287,7 @@ SUBMISSION = (
     Field("score", NUMBER),
     Field("headline", TEXT),
     Field("feedback", TEXT),
+    Field("digest", TEXT),          # of the review's cleaned result (projects.result_digest); absent before 1.16
 )
 
 PROJECT = (

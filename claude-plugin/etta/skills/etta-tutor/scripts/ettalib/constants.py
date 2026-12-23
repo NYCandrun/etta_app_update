@@ -252,7 +252,7 @@ BACKUPS_KEPT = 7
 HOME_DIR_NAME = "Etta"
 MARKER_FILE = "etta.json"
 PROJECT_PASS_SCORE = 70
-SUBMISSIONS_KEPT = 10       # per project: {"date","score","status","feedback","headline"}, newest first
+SUBMISSIONS_KEPT = 10       # per project: {"date","score","status","feedback","headline","digest"}, newest first
 DEFAULT_HOME_ENV = "ETTA_HOME"
 
 DOMAIN_ORDER = (

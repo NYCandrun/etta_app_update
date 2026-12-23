@@ -18,7 +18,9 @@ other command has saved meanwhile (so that a review that is going to be refused
 leaves no files), writes the feedback file and the evaluation file beside it,
 then saves the state in one commit. Each project keeps a short journal of its submissions
 (state["projects"][pid]["submissions"], newest first): date, score, "pass" or
-"revise", and a headline (the first strength).
+"revise", a headline (the first strength), the feedback file's name and a digest of the
+result (result_digest), which is how the same result, sent again, is known for the review
+already saved, in a folder that holds the project's files or not.
 
 Every review gets its own pair of files, named for its date (with a number
 after it when that date is already taken), and never writes over an earlier
@@ -51,6 +53,7 @@ _checked_result with the functions that check one part of a result each; the sma
 helpers at the end.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -335,7 +338,11 @@ def record(home, state, cur, pid, result, now):
 
 def _same_as_newest(home, pid, previous, result):
     """The feedback file's name of the project's newest review when `result` (checked and
-    cleaned) is that review's own result, as its evaluation file keeps it; else None.
+    cleaned) is that review's own result; else None. The journal entry says so by the digest
+    it keeps of its result (result_digest), saved with the review, so the answer is the same
+    in a folder that does not hold the project's files (a working copy, or a folder imported
+    from an export of one). An entry without a digest (a review saved before 1.16) is known
+    by its evaluation file, where the folder holds it.
 
     A review whose save failed after its line reached the history is recorded all the same,
     and the tutor, told that the save failed, sends it again; so does a tutor that kept a
@@ -349,8 +356,18 @@ def _same_as_newest(home, pid, previous, result):
     name = journal[0].get("feedback") if journal else None
     if not isinstance(name, str) or not (name.startswith("feedback-") and name.endswith(".md")):
         return None
+    digest = journal[0].get("digest")
+    if isinstance(digest, str) and digest:
+        return name if digest == result_digest(result) else None
     kept = read_evaluation(home, pid, "evaluation-%s.json" % name[len("feedback-"):-len(".md")])
     return name if kept is not None and kept == result else None
+
+
+def result_digest(result):
+    """The SHA-256, as hex text, of a result as _checked_result cleaned it: what a journal
+    entry keeps under "digest", and what says that a result sent again is that review's own."""
+    text = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _already_recorded(project, previous, result, feedback_name, cut):
@@ -394,11 +411,13 @@ def _take_back(home, paths):
 
 def _journal_entry(result, date, passed_now, feedback_name):
     """One line of a project's journal: the date, score, "pass" or "revise", the feedback
-    file's name and, when the review named a strength, the first one as the headline."""
+    file's name, when the review named a strength, the first one as the headline, and the
+    digest of the result (result_digest), by which the same result sent again is known."""
     submission = {"date": date, "score": result["score"], "status": PASS if passed_now else REVISE,
                   "feedback": feedback_name}
     if result["strengths"]:
         submission["headline"] = _clip(result["strengths"][0], HEADLINE_MAX_CHARS)
+    submission["digest"] = result_digest(result)
     return submission
 
 

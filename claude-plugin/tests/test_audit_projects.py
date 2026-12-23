@@ -294,6 +294,135 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual(len(project_events(self.home)), 2)
 
 
+class AReviewSentAgainWhereItsFilesAreNot(CliCase):
+    """C415: the guard of C126 knew the newest review by rereading its evaluation file. In a
+    working copy made as references/storage.md lists it (no projects/ folder), and in a folder
+    imported from an export of such a copy, that file is not there: the same review sent again
+    was counted as a second attempt, with a second journal entry, a second event and its
+    patterns counted twice. The journal entry now keeps a digest of the review's result, saved
+    with it, and the guard compares that first."""
+
+    PID = ReviewFilesOnTheCommandLine.PID
+    open_project = ReviewFilesOnTheCommandLine.open_project
+    BODY = {"score": 82, "summary": "Careful model and fit.", "strengths": ["Reasonable assumptions."],
+            "patterns": [{"concept_id": "alg_001", "pattern": "sign_error", "note": "Dropped a minus sign."}]}
+    WHEN = "2026-01-02T10:00:00Z"
+    LATER = "2026-01-02T10:05:00Z"
+
+    def setUp(self):
+        super().setUp()
+        self.open_project()
+        self.result = self.write("result.json", self.BODY)
+        self.first = self.etta("project", "record", self.PID, "--file", self.result, now=self.WHEN)
+
+    def working_copy(self, name, also=()):
+        """A copy of the folder as references/storage.md lists it for a folder the scripts
+        cannot reach: the marker, the state, the newest day of the history, and `also`."""
+        copy = os.path.join(self.tmp, name, "Etta")
+        newest = os.path.relpath(store.history_paths(self.home)[-1], self.home)
+        for rel in ("etta.json", "state.json", newest) + tuple(also):
+            os.makedirs(os.path.dirname(os.path.join(copy, rel)), exist_ok=True)
+            shutil.copy2(os.path.join(self.home, rel), os.path.join(copy, rel))
+        return copy
+
+    @staticmethod
+    def files_of(home):
+        """Every file of a folder with its bytes."""
+        found = {}
+        for folder, _, names in os.walk(home):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    found[os.path.relpath(os.path.join(folder, name), home)] = handle.read()
+        return found
+
+    def send_again(self, home, now=LATER, body=None):
+        path = self.result if body is None else self.write("other.json", body)
+        return self.etta("project", "record", self.PID, "--file", path, now=now, home=home)
+
+    def assert_recorded_once(self, home, again):
+        self.assertIs(again.get("already_recorded"), True, again)
+        self.assertEqual((again["attempts"], again["xp"], again["dirty"]), (1, [], []))
+        self.assertEqual((again["feedback_path"], again["evaluation_path"]),
+                         (self.first["feedback_path"], self.first["evaluation_path"]))
+        state = store.load(home)
+        self.assertEqual(state["projects"][self.PID]["attempts"], 1)
+        self.assertEqual(len(state["projects"][self.PID]["submissions"]), 1)
+        self.assertEqual(len(project_events(home)), 1)
+        self.assertEqual([mistake.get("count") for mistake in state["concepts"]["alg_001"]["mistakes"]], [None],
+                         "the pattern is counted once")
+
+    def test_the_journal_entry_keeps_a_digest_of_the_result_saved_with_the_review(self):
+        entry = self.state()["projects"][self.PID]["submissions"][0]
+        kept = projects.read_evaluation(self.home, self.PID, os.path.basename(self.first["evaluation_path"]))
+        self.assertEqual(entry["digest"], projects.result_digest(kept))
+        self.assertRegex(entry["digest"], r"^[0-9a-f]{64}$")
+        self.assertEqual(sorted(entry), ["date", "digest", "feedback", "headline", "score", "status"])
+        event = project_events(self.home)[0]
+        self.assertEqual(event["patch"]["projects"][self.PID]["submissions"][0]["digest"], entry["digest"],
+                         "in the same save as the review")
+
+    def test_in_the_whole_folder_the_review_sent_again_is_the_one_already_saved(self):
+        self.assert_recorded_once(self.home, self.send_again(self.home))
+
+    def test_as_reported_in_a_working_copy_without_the_projects_folder(self):
+        copy = self.working_copy("minimal")
+        before = self.files_of(copy)
+        again = self.send_again(copy)
+        self.assert_recorded_once(copy, again)
+        self.assertEqual(self.files_of(copy), before, "nothing was written")
+        self.assertIs(self.etta("doctor", home=copy, now=self.LATER)["healthy"], True)
+
+    def test_in_a_working_copy_that_holds_the_evaluation_file(self):
+        copy = self.working_copy("plus-evaluation", also=(self.first["evaluation_path"],))
+        self.assert_recorded_once(copy, self.send_again(copy))
+
+    def test_as_reported_in_a_folder_imported_from_an_export_that_lacked_the_project_files(self):
+        copy = self.working_copy("for-export")
+        shutil.rmtree(os.path.join(copy, "history"))
+        shutil.copytree(os.path.join(self.home, "history"), os.path.join(copy, "history"))     # the whole history
+        exported = self.etta("export", home=copy, now=self.LATER)
+        self.assertEqual(exported["carried"]["project_files"], 0)
+        restored = os.path.join(self.tmp, "restored", "Etta")
+        self.etta("init", home=restored, now="2026-01-02T10:06:00Z")
+        self.etta("import", os.path.join(copy, exported["path"]), "--apply", home=restored,
+                  now="2026-01-02T10:07:00Z")
+        self.assert_recorded_once(restored, self.send_again(restored, now="2026-01-02T10:08:00Z"))
+
+    def test_a_revised_submission_still_counts_wherever_it_is_sent(self):
+        for name, home in (("whole", self.home), ("copy", self.working_copy("revised"))):
+            with self.subTest(folder=name):
+                revised = self.send_again(home, body=dict(self.BODY, score=90))
+                self.assertEqual((revised["attempts"], revised.get("already_recorded")), (2, None))
+                self.assertEqual(len(project_events(home)), 2)
+                # The same words with another summary are another review too.
+                reworded = self.send_again(home, now="2026-01-02T10:09:00Z",
+                                           body=dict(self.BODY, score=90, summary="A second look."))
+                self.assertEqual((reworded["attempts"], reworded.get("already_recorded")), (3, None))
+
+    def test_a_review_saved_by_1_15_has_no_digest_and_is_still_known_by_its_file(self):
+        """A record written before the digest was kept opens and works unchanged: the guard
+        falls back to the evaluation file, as it did, and nothing is added to the old entry."""
+        state = self.state()
+        del state["projects"][self.PID]["submissions"][0]["digest"]
+        store.commit(self.home, state, "test_setup", {}, datetime(2026, 1, 2, 10, 1, tzinfo=timezone.utc))
+        again = self.send_again(self.home)
+        self.assertIs(again.get("already_recorded"), True, again)
+        self.assertNotIn("digest", self.state()["projects"][self.PID]["submissions"][0])
+        # Where neither the digest nor the file is there, nothing says it is the same review.
+        copy = self.working_copy("old-entry")
+        counted = self.send_again(copy)
+        self.assertEqual((counted["attempts"], counted.get("already_recorded")), (2, None))
+
+    def test_a_replay_of_another_devices_review_is_never_taken_for_the_one_saved_here(self):
+        state = store.load(self.home)
+        with open(self.result, encoding="utf-8") as handle:
+            body = json.load(handle)
+        with store.replay_origin("2026-01-02T09:00:00Z", origin="d-other-7-20260102T090000Z"):
+            replayed = projects.record(self.home, state, CUR, self.PID, body,
+                                       datetime(2026, 1, 2, 10, 5, tzinfo=timezone.utc))
+        self.assertEqual((replayed["attempts"], replayed.get("already_recorded")), (2, None))
+
+
 class ReviewFileNames(RecordCase):
     """projects.record on the small curriculum: the names it may not take."""
 

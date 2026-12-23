@@ -455,11 +455,16 @@ class SubmissionsJournalTest(RecordCase):
         self.record(score=55)
         self.record(score=82, strengths=[])
         journal = self.state["projects"][PID]["submissions"]
-        self.assertEqual(journal, [
+        # C415: this test once required these four or five fields and no other. An entry now
+        # also keeps the digest of its review's result, by which the review sent again is known.
+        self.assertEqual([{key: value for key, value in entry.items() if key != "digest"} for entry in journal], [
             {"date": day(0), "score": 82, "status": "pass", "feedback": "feedback-%s-2.md" % day(0)},
             {"date": day(0), "score": 55, "status": "revise", "feedback": "feedback-%s.md" % day(0),
              "headline": "Every step is justified"},
         ])
+        for entry in journal:
+            self.assertRegex(entry["digest"], r"^[0-9a-f]{64}$")
+        self.assertNotEqual(journal[0]["digest"], journal[1]["digest"])
         self.assertEqual(self.saved_state()["projects"][PID]["submissions"], journal)
 
     def test_the_journal_is_capped(self):
