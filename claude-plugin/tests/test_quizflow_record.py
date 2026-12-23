@@ -1565,6 +1565,28 @@ class WhatAQuizRecordAndItsEventsHold(ShapeCase):
                 self.assertEqual(self.assertRecord(reply["quiz_id"], RECORD_FIELDS[kind])["kind"], kind)
                 self.assertEvents(reply["quiz_id"], ("quiz_new", "quiz_submit", "quiz_record"))
 
+    def test_a_result_is_made_with_its_fields_in_the_order_they_always_had(self):
+        # C428: quizflow._results now makes each result in one step, from what the grading
+        # returns and the three fields it adds. The order is as it was: the grading's
+        # fields, with its marks when there are any, and then the three. (A file is written
+        # with its keys sorted, so this is the order in memory, which whatever prints a
+        # result without sorting it shows.)
+        quiz = standard_quiz()
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz, ("q2",)))
+        judgments = judgments_for(quiz, ("q2",))
+        judgments["judgments"].update({"q1": {"set_aside": "repeat"}, "q9": {"not_transfer": True},
+                                       "q10": {"set_aside": "invalid", "not_transfer": True}})
+        with mock.patch.object(store, "save_quiz_record", wraps=store.save_quiz_record) as saved:
+            self.record(judgments)
+        (_home, record), _named = saved.call_args
+        graded = ["verdict", "score", "feedback", "pattern", "note", "overridden"]
+        added = ["id", "learner_answer", "correct_answer"]
+        self.assertEqual({row["id"]: list(row) for row in record["results"]},
+                         dict({"q%d" % n: graded + added for n in range(2, 9)},
+                              q1=graded + ["set_aside"] + added, q9=graded + ["not_transfer"] + added,
+                              q10=graded + ["set_aside", "not_transfer"] + added))
+
     def test_a_test_out_that_passed_and_one_that_failed(self):
         failed = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2", "q3", "q4"))
         self.assertIs(failed["passed"], False)

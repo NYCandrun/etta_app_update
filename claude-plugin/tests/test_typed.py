@@ -82,7 +82,8 @@ class TheModuleItself(unittest.TestCase):
     def test_every_class_says_what_it_is(self):
         # A class a reader meets by name has a line of its own; the "Always" halves and the
         # small pieces named only inside another class are explained there.
-        for name in ("Question", "PublicQuestion", "PendingQuiz", "Judgment", "Change", "KeyedResult", "Graded",
+        for name in ("Question", "PublicQuestion", "PendingQuiz", "Judgment", "Change", "KeyedResult", "LoweringMarks",
+                     "Graded",
                      "Result", "Score", "LogEntry", "QuizRecord", "QuizBeingGraded", "QuizNewPayload",
                      "QuizSavePayload", "QuizSubmitPayload", "QuizDroppedPayload",
                      "GradedPayload", "RelabelPayload"):
@@ -315,6 +316,12 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
 
     def test_a_graded_result_names_the_fields_the_log_keeps(self):
         self.assertEqual(sorted(fields(typed.Graded)), sorted(quizlog._RESULT_FIELDS))
+
+    def test_the_marks_that_lower_a_result_are_the_two_a_judgment_may_give(self):
+        # C428: what grading.lowering_marks returns has a class of its own, which a Graded
+        # takes in whole. Neither is ever always there.
+        self.assertDeclares(typed.LoweringMarks, (), ("set_aside", "not_transfer"))
+        self.assertLessEqual(fields(typed.LoweringMarks), fields(typed.Graded) - always(typed.Graded))
 
 
 class WatchedQuizCase(QuizCase):

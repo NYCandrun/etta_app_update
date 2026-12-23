@@ -152,7 +152,7 @@ import time
 import unicodedata
 import zlib
 from datetime import timedelta, timezone
-from typing import cast
+from typing import Callable, Dict, List, Optional, Set, Tuple, cast
 
 from . import clock, constants, partkeys, shape, typed
 from .errors import EttaError
@@ -222,7 +222,7 @@ ROW_DEFAULTS = shape.row_defaults(shape.SPARSE)
 # the records already written: a load that finds no step fails. A step changes the state
 # only. A change to the history's or a quiz record's own form needs more than a step here.
 # Empty for now: format 2 is the oldest this skill reads, and the one it writes.
-UPGRADES = {}
+UPGRADES: Dict[int, Callable[[dict], None]] = {}
 
 # These three are carried by the event itself (seq, at) or derived, so they
 # never appear in a patch.
@@ -1426,7 +1426,7 @@ def commit(home, state, event_type, payload, now=None):
 
 # The replays under way, innermost last: (the original time, the original event's origin
 # or None, the original quiz id or None) of each (see replay_origin).
-_REPLAY_ORIGIN = []
+_REPLAY_ORIGIN: List[Tuple[str, Optional[str], Optional[str]]] = []
 
 
 @contextlib.contextmanager
@@ -1655,7 +1655,7 @@ def _save(home, state, event_type, payload, now):
 
 
 # What this process wrote in the lock file of each folder it holds for a whole command (writer).
-_HELD_LOCKS = set()
+_HELD_LOCKS: Set[bytes] = set()
 
 
 @contextlib.contextmanager

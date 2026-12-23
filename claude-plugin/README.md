@@ -2,7 +2,7 @@
 
 This folder is where the Etta plugin is developed: the plugin itself, its tests, and the tools that build and publish it. The public repository holds only the finished plugin, the three files people install from and a few pages of its own; nothing is edited there by hand, those pages included: they are kept here, in `public/`.
 
-Everything here needs Python 3.8 or later and nothing else. There is nothing to install. Run every command below from this folder (`claude-plugin/`), with `python3 -B` so that Python writes no cache into the plugin.
+Everything here needs Python 3.8 or later and nothing else. There is nothing to install. (One check is optional and uses mypy if you have it: "Checking the annotations" below.) Run every command below from this folder (`claude-plugin/`), with `python3 -B` so that Python writes no cache into the plugin.
 
 ## What is where
 
@@ -10,7 +10,7 @@ Everything here needs Python 3.8 or later and nothing else. There is nothing to 
 |---|---|
 | `etta/` | The plugin, exactly as it is shipped: the manifest, the commands, the agents, and the skill in `etta/skills/etta-tutor/` (the tutor's instructions, the engine in `scripts/`, the curriculum data in `data/`). |
 | `tests/` | The tests (`unittest`, about 3,200 of them) and their stored records in `tests/fixtures/`. |
-| `tools/` | `check.py` (run the tests), `package.py` (build the three files), `release.py` (publish a build), `build_curriculum.py` with `curriculum_src/` (the curriculum's source), `american_english.py` (the wording check), `behavior_lock/` (compare the engine's behavior before and after a change), `teaching_check/` (play whole conversations between a tutor and a simulated learner, and check them). |
+| `tools/` | `check.py` (run the tests), `package.py` (build the three files), `release.py` (publish a build), `build_curriculum.py` with `curriculum_src/` (the curriculum's source), `american_english.py` (the wording check), `typecheck.py` (run mypy over the engine's annotated modules, for whoever has mypy), `behavior_lock/` (compare the engine's behavior before and after a change), `teaching_check/` (play whole conversations between a tutor and a simulated learner, and check them). |
 | `public/` | The public repository's own pages, as they are published: `README.md`, `CLAUDE-page.md` (its `CLAUDE.md`, kept under another name so that a Claude session working here does not take it for its own instructions), `index.md`, `gitignore` (its `.gitignore`, kept without the dot so that it ignores nothing here) and `marketplace.json` (its `.claude-plugin/marketplace.json`). "Publishing a release" below says how they get there. |
 | `docs/` | `ARCHITECTURE.md`: how the engine is built, the rules the code is held to (section 5) and which test files cover which area (section 6). `CURRICULUM-AUTHORING.md`: how a concept is written, changed and reviewed. `docs/design/`: the design documents. |
 
@@ -26,6 +26,14 @@ cd tests && python3 -B -m unittest test_store      # one file by hand, with unit
 `check.py` runs each test file in a process of its own, a few at a time, prints one line for each and exits 1 if any failed, with the whole output of each failed file. Run the fast set while you work and the files that cover what you touched (`docs/ARCHITECTURE.md`, section 6, has the table). Run the whole suite before a change is handed over. The files `--fast` leaves out are the `SLOW` list at the top of `tools/check.py`.
 
 Every push and pull request runs the whole suite on Python 3.8 and on a current Python (`.github/workflows/plugin.yml` at the top of the repository). From the top of the repository, `make plugin-test` and `make plugin-test-fast` run the same two commands.
+
+## Checking the annotations
+
+```
+python3 -B tools/typecheck.py
+```
+
+Five modules of the engine (`quizflow.py`, `quizlog.py`, `quizschema.py`, `grading.py`, `store.py`) annotate their functions with the quiz's tables as `ettalib/typed.py` declares them. The tests hold what the engine writes to those declarations; they cannot find a misspelled field name on a line that no test runs. `typecheck.py` runs mypy over the five modules, which can: it prints what mypy found and the count for each module, and exits 0 when mypy found nothing, 1 when it found something, and 2 when mypy is not installed (`python3 -m pip install mypy`), in which case nothing was checked. It is the one command here that uses something from outside the standard library, so it is no part of `check.py` or of the check that runs on every push: run it yourself after a change to those modules or to `typed.py`. mypy reads only the functions that are annotated, and another version of mypy may find more or less.
 
 ## Changing the engine
 

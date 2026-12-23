@@ -44,7 +44,7 @@ Reading order: `grade_objective` and its two graders; `judgment_problem`, then
 """
 
 import re
-from typing import Optional
+from typing import Optional, cast
 
 from . import constants, mathq, typed
 from .errors import EttaError
@@ -293,16 +293,17 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
         verdict = _adjudicated_verdict(judgment)
         score = 1.0 if verdict == "correct" else 0.0
     else:
-        verdict, score = objective["verdict"], objective["score"]
+        # The key gave a verdict, so it gave the score with it (None only while "uncertain").
+        verdict, score = objective["verdict"], cast(float, objective["score"])
         if _override_to_correct(question, objective, judgment):
             verdict, score, overridden = "correct", 1.0, True
 
     pattern = note = None
     if verdict == "incorrect":
         pattern = (sanitize_pattern(judgment.get("error_pattern"))
-                   or sanitize_pattern((objective or {}).get("misconception")))
+                   or sanitize_pattern(objective.get("misconception") if objective else None))
         note = _clean(judgment.get("note"), one_line=True)
-    out = {
+    out: typed.Graded = {
         "verdict": verdict,
         "score": score,
         "feedback": _clean(judgment.get("feedback")),
@@ -314,7 +315,7 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
     return out
 
 
-def lowering_marks(question: typed.Question, verdict, judgment):
+def lowering_marks(question: typed.Question, verdict, judgment) -> typed.LoweringMarks:
     """{"set_aside": a reason in SET_ASIDE} and/or {"not_transfer": True} from a judgment,
     checked.
 
@@ -326,7 +327,7 @@ def lowering_marks(question: typed.Question, verdict, judgment):
     """
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
-    out = {}
+    out: typed.LoweringMarks = {}
     reason = judgment.get("set_aside")
     if reason is not None:
         if not isinstance(reason, str) or reason not in SET_ASIDE:

@@ -1080,7 +1080,7 @@ DAMAGED_WARNING = ("the quiz in progress could not be read (its file was damaged
 DAMAGED_OLD: typed.DamagedQuiz = {"quiz_id": None, "kind": None, "concept": None, "damaged": True}
 
 
-def _log_dropped(home, state, pending, event_type, now):
+def _log_dropped(home: str, state, pending, event_type, now):
     """A quiz that will not be recorded (discarded, or expired and replaced): its figures
     are deleted, and so is its file unless something new is about to replace it.
     Returns the commit's {"dirty", "removed"}.
@@ -1225,7 +1225,14 @@ def _checked_now(pending: typed.PendingQuiz,
     once credited "5 mW" for the option "5 MW", and a blank for the key "="), so `record` and
     the lists `quiz submit` shows again never read a verdict from the file: they check the
     answers again. For answers submitted by this engine the two are the same."""
-    return {q["id"]: grading.grade_objective(q, pending["answers"][q["id"]]) for q in questions}
+    return {q["id"]: grading.grade_objective(q, _given(pending)[q["id"]]) for q in questions}
+
+
+def _given(pending: typed.PendingQuiz) -> Dict[str, str]:
+    """The answers of a quiz in progress that has been submitted, {question id: the answer
+    as text}. They are None until `quiz submit`, and nothing is checked here: the functions
+    that call this are reached only after it (_submitted)."""
+    return cast(Dict[str, str], pending["answers"])
 
 
 def _credited_then(pending: typed.PendingQuiz):
@@ -1280,7 +1287,10 @@ def _by_question(mapping, questions: Union[List[typed.Question], List[typed.Publ
         raise EttaError("E_BAD_FILE", "The %s must be a JSON object keyed by question id." % what,
                         'For example {"q1": ..., "q2": ...}.')
     known = set(q["id"] for q in questions)
-    out, written, unknown, twice = {}, {}, [], []
+    out: Dict[str, object] = {}         # {question id: its entry, whatever the file held}
+    written: Dict[str, str] = {}        # {question id: the key as the file spelled it}
+    unknown: List[str] = []
+    twice: List[str] = []
     for key, value in mapping.items():
         qid = str(key).strip().lower()
         if qid.isascii() and qid.isdigit():     # "3" and "03"; not other digit characters
@@ -1311,12 +1321,12 @@ def _judging_lists(pending: typed.PendingQuiz, questions: List[typed.Question],
     for q in questions:
         qid = q["id"]
         keyed = objective[qid]
-        answer = pending["answers"][qid]
+        answer = _given(pending)[qid]
         if not answer:
             blank.append(qid)                    # wrong, and nothing to verify or diagnose
         elif keyed is None or keyed["verdict"] == "uncertain":
-            item = {"id": qid, "type": q["type"], "concept_id": q.get("concept_id"),
-                    "prompt": q["prompt"], "learner_answer": answer}
+            item: Dict[str, object] = {"id": qid, "type": q["type"], "concept_id": q.get("concept_id"),
+                                       "prompt": q["prompt"], "learner_answer": answer}
             if keyed is None:
                 item["rubric"] = q["rubric"]
             else:
@@ -1348,7 +1358,7 @@ def _judging_lists(pending: typed.PendingQuiz, questions: List[typed.Question],
 
 # --- record ----------------------------------------------------------------------------
 
-def record(home, state, cur, judgments, felt, now):
+def record(home: str, state, cur, judgments, felt, now):
     """Grade the submitted quiz for good and save everything it changes, in one commit."""
     pending = _submitted(home, now)
     judgments, felt = _judgments(judgments, felt)
@@ -1365,8 +1375,8 @@ def record(home, state, cur, judgments, felt, now):
         "title": pending["title"], "date": today.isoformat(),
         "created_at": pending["created_at"], "recorded_at": clock.iso(now),
         "hash": pending["hash"], "felt": felt, "questions": questions,
-        "answers": pending["answers"],
-        "results": _results(questions, pending["answers"], _checked_now(pending, questions),
+        "answers": _given(pending),
+        "results": _results(questions, _given(pending), _checked_now(pending, questions),
                             judgments, credited_then=_credited_then(pending)),
     }
     if pending.get("concepts"):
@@ -1466,13 +1476,16 @@ def _results(questions: List[typed.Question], answers: Dict[str, str],
     if problems:
         raise EttaError("E_MISSING_JUDGMENT", "; ".join(problems) + ".",
                         "Add these to the judgments file and call quiz record again.")
-    results = []
+    results: List[typed.Result] = []
     for q in questions:
         keyed = objective[q["id"]]          # None for a free response that was answered
-        result = grading.apply_judgment(q, keyed, judged.get(q["id"]))
-        result["id"] = q["id"]
-        result["learner_answer"] = keyed["learner_answer"] if keyed else answers[q["id"]]
-        result["correct_answer"] = keyed["correct_answer"] if keyed else None
+        graded = grading.apply_judgment(q, keyed, judged.get(q["id"]))
+        # The fields in the order they always had: the grading's, then these three.
+        result: typed.Result = {
+            **graded,
+            "id": q["id"],
+            "learner_answer": keyed["learner_answer"] if keyed else answers[q["id"]],
+            "correct_answer": keyed["correct_answer"] if keyed else None}
         results.append(result)
     return results
 
@@ -1540,11 +1553,12 @@ def _score(pairs: List[Tuple[typed.Question, typed.Result]]) -> typed.Score:
     {"question": its number in the quiz, "score", "counted": "right" or "wrong"}."""
     total = len(pairs)
     correct = sum(1 for _q, result in pairs if result["verdict"] == "correct")
-    out = {"correct": correct, "total": total,
-           "percent": int(math.floor(100.0 * correct / total + 0.5)) if total else 0}
-    part = [{"question": _number(result["id"]), "score": result["score"],
-             "counted": "right" if result["verdict"] == "correct" else "wrong"}
-            for _q, result in pairs if result["score"] is not None and 0 < result["score"] < 1]
+    out: typed.Score = {"correct": correct, "total": total,
+                        "percent": int(math.floor(100.0 * correct / total + 0.5)) if total else 0}
+    part: List[typed.PartialCredit] = [
+        {"question": _number(result["id"]), "score": result["score"],
+         "counted": "right" if result["verdict"] == "correct" else "wrong"}
+        for _q, result in pairs if result["score"] is not None and 0 < result["score"] < 1]
     if part:
         out["partial_credit"] = part
     return out
@@ -1750,17 +1764,19 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
     if owed is not None:
         if not quizlog.same_amendment(payload, owed):
             raise _owed_first(quiz, owed)       # before any file is written
-        saved = {"dirty": [], "removed": []}    # saved then, and not to be saved twice
+        written: List[str] = []                 # saved then, and not to be saved twice
+        removed: List[str] = []
     else:
         saved = store.commit(home, state, event_type, payload, now)
+        written, removed = saved["dirty"], saved["removed"]
     if not first:
         dirty = _save_files(home, cur, quiz)
 
     reply = _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today)
     if owed is not None:
         reply["saved_earlier"] = owed["event"].get("at")
-    reply["dirty"] = dirty + saved["dirty"]
-    reply["removed"] = saved["removed"]
+    reply["dirty"] = dirty + written
+    reply["removed"] = removed
     return reply
 
 
@@ -1787,14 +1803,15 @@ def _graded_payload(quiz: typed.QuizRecord, cids, first) -> typed.GradedPayload:
     or quiz_amend event (the module docstring lists its fields and who reads them). `first`
     is False for an amendment, whose payload also says which questions were amended, and why."""
     kind, score = quiz["kind"], quiz["score"]
-    payload = {"quiz_id": quiz["quiz_id"], "kind": kind, "concept": quiz.get("concept"),
-               "n_correct": score["correct"], "total": score["total"], "percent": score["percent"],
-               "quality": quiz.get("quality"),
-               "questions": [_without_empty({"id": result["id"], "verdict": result["verdict"],
-                                             "pattern": result["pattern"],
-                                             "set_aside": result.get("set_aside"),
-                                             "not_transfer": result.get("not_transfer")})
-                             for result in quiz["results"]]}
+    payload: typed.GradedPayload = {
+        "quiz_id": quiz["quiz_id"], "kind": kind, "concept": quiz.get("concept"),
+        "n_correct": score["correct"], "total": score["total"], "percent": score["percent"],
+        "quality": quiz.get("quality"),
+        "questions": [_without_empty({"id": result["id"], "verdict": result["verdict"],
+                                      "pattern": result["pattern"],
+                                      "set_aside": result.get("set_aside"),
+                                      "not_transfer": result.get("not_transfer")})
+                      for result in quiz["results"]]}
     if kind in SHEET_KINDS:
         payload["concepts"] = cids
         payload["quality"] = {cid: _part(quiz, cid).get("quality") for cid in cids}
@@ -1865,7 +1882,7 @@ def _keep_tagged_mistakes(state, quiz: typed.EitherQuiz):
     if quiz["kind"] in SHEET_KINDS:
         return
     own = quiz.get("concept")
-    by_concept = {}
+    by_concept: Dict[str, List[Tuple[typed.Question, typed.Result]]] = {}
     for q, result in _pairs(quiz):
         tagged = q.get("concept_id")
         if tagged and tagged != own:
@@ -1928,7 +1945,7 @@ def _credit(state, cur, quiz: typed.EitherQuiz, seeds, quiz_day):
         if left["ids"]:
             quiz["left_for_later"] = left
     else:
-        by_domain = {}
+        by_domain: Dict[str, int] = {}
         for sid in seeds:
             by_domain[cur.domain(sid)] = by_domain.get(cur.domain(sid), 0) + 1
         got = {"n": len(seeds), "by_domain": by_domain}
@@ -2895,7 +2912,7 @@ def _decimal(value):
 
 # --- amend -------------------------------------------------------------------------------
 
-def amend(home, state, cur, quiz_id, changes, now):
+def amend(home: str, state, cur, quiz_id, changes, now):
     """Correct a recorded quiz and work its effect out again, or relabel a mistake.
 
     A correction raises a result the key or the first judging got wrong
@@ -3124,7 +3141,8 @@ def _as_saved(quiz: typed.QuizRecord, event):
     holds it, is what the correction earned and placed: the record's "xp", "badges",
     "seeded" and "credited" stay as they were before it."""
     patch = event.get("patch") if isinstance(event.get("patch"), dict) else {}
-    rows = patch.get("concepts") if isinstance(patch.get("concepts"), dict) else {}
+    concepts = patch.get("concepts")
+    rows = concepts if isinstance(concepts, dict) else {}
     for cid in _touched(quiz):
         part = _part(quiz, cid)
         if isinstance(rows.get(cid), dict) and isinstance(part.get("after"), dict):
@@ -3186,8 +3204,9 @@ def _score_sent(change: Optional[typed.Change]):
     score = change.get("score") if isinstance(change, dict) else None
     if not grading.usable_score(score):
         return ""
-    short = _decimal(score)
-    return ", score %s" % (short if float(short) == float(score) else repr(float(score)))
+    number = cast(float, score)         # usable_score: a number, and not a bool
+    short = _decimal(number)
+    return ", score %s" % (short if float(short) == float(number) else repr(float(number)))
 
 
 def _take_back_placements(state, quiz: typed.QuizRecord, cids):
@@ -3239,8 +3258,11 @@ def _take_back_placements(state, quiz: typed.QuizRecord, cids):
             row["seeded_by"] = others.pop(0) if others else None
         row["seeded_also"] = others or None     # store.set_row leaves out what is None
         store.set_row(state, cid, row)
-    for key in ("seeded", "credited", "subject_credit", "left_for_later", "quality"):
-        quiz.pop(key, None)
+    quiz.pop("seeded", None)
+    quiz.pop("credited", None)
+    quiz.pop("subject_credit", None)
+    quiz.pop("left_for_later", None)
+    quiz.pop("quality", None)
     placed = (state.get("onboarding") or {}).get("placement")
     if isinstance(placed, dict) and placed.get("by_testout") == quiz_id:
         placed["seeded"] = 0
@@ -3423,13 +3445,15 @@ def _relabel(home, state, cur, quiz: typed.QuizRecord, changes: Dict[str, typed.
     if owed is not None:
         if not _same_relabel(payload, owed):
             raise _owed_first(quiz, owed)       # before any file is written
-        saved = {"dirty": [], "removed": []}    # saved then, and not to be saved twice
+        written: List[str] = []                 # saved then, and not to be saved twice
+        removed: List[str] = []
     else:
         saved = store.commit(home, state, "quiz_relabel", payload, now)
+        written, removed = saved["dirty"], saved["removed"]
     dirty = _save_files(home, cur, quiz)
     out = {"quiz_id": quiz["quiz_id"], "relabeled": list(changes),
            "review": [entry for entry in quiz["review"] if entry["id"] in changes],
-           "dirty": dirty + saved["dirty"], "removed": saved["removed"]}
+           "dirty": dirty + written, "removed": removed}
     if owed is not None:
         out["saved_earlier"] = owed["event"].get("at")
     return out

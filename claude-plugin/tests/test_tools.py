@@ -8,6 +8,9 @@ tools/release.py: copies a build and the public repository's own pages into a ch
 the public repository and checks the copy. It is tried only on temporary git repositories
 made for the test: a small development repository (a copy of the plugin and the tools, a
 tests folder with one quick file, and short pages in public/) and an empty public one.
+
+tools/typecheck.py: runs mypy over the engine's five annotated modules for whoever has
+mypy. It is tried here with a stand-in for mypy, so these tests need none.
 """
 
 import ast
@@ -851,10 +854,96 @@ class TheAutomaticCheck(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(top, "claude-plugin", "tools", "check.py")))
 
 
+TYPECHECK = os.path.join(_paths.TOOLS_DIR, "typecheck.py")
+
+
+class TheStaticCheck(unittest.TestCase):
+    """C428: tools/typecheck.py runs mypy over the five annotated modules of the engine, for
+    whoever has mypy. None of these tests needs it: mypy is stood in for."""
+
+    CLEAN = "Success: no issues found in 5 source files\n"
+    FOUND = ("ettalib/quizflow.py:1524: error: TypedDict \"Result\" has no key \"verdit\"  [typeddict-item]\n"
+             "ettalib/quizflow.py:1524: note: Did you mean \"verdict\"?\n"
+             "ettalib/quizlog.py:104: error: Something else  [misc]\n"
+             "ettalib/quizlog.py:118: error: And another  [arg-type]\n"
+             "Found 3 errors in 2 files (checked 5 source files)\n")
+
+    def setUp(self):
+        self.tool = load(TYPECHECK, "etta_typecheck_tool")
+        self.said, self.ran = [], []
+
+    def main(self, output="", code=0, installed=True):
+        def run(command, cwd):
+            self.ran.append((command, cwd))
+            return code, output
+        self.said = []
+        return self.tool.main([], scripts_dir=_paths.SCRIPTS_DIR, run=run, installed=lambda: installed,
+                              say=self.said.append)
+
+    def test_it_checks_the_five_annotated_modules_and_no_other(self):
+        from test_typed_support import ANNOTATED
+        self.assertEqual(sorted(self.tool.MODULES),
+                         sorted(module.__name__.split(".")[-1] + ".py" for module in ANNOTATED))
+        self.assertEqual(self.main(self.CLEAN), 0)
+        (command, cwd), = self.ran
+        self.assertEqual(cwd, _paths.SCRIPTS_DIR)
+        self.assertEqual(command[:4], [sys.executable, "-B", "-m", "mypy"])
+        self.assertEqual(command[-5:], ["ettalib/" + name for name in self.tool.MODULES])
+        for name in self.tool.MODULES:
+            self.assertTrue(os.path.isfile(os.path.join(_paths.SCRIPTS_DIR, "ettalib", name)), name)
+        # Nothing is left behind in the repository (mypy's cache), and a module that the five
+        # import is read for what it declares but is not itself reported on.
+        self.assertIn("--cache-dir=" + os.devnull, command)
+        self.assertIn("--follow-imports=silent", command)
+
+    def test_nothing_found_exits_0_and_says_so(self):
+        self.assertEqual(self.main(self.CLEAN, 0), 0)
+        self.assertEqual(self.said[-1], "0 diagnostics in the five modules.")
+
+    def test_what_is_found_is_counted_by_module_and_shown_and_exits_1(self):
+        self.assertEqual(self.main(self.FOUND, 1), 1)
+        text = "\n".join(self.said)
+        for line in self.FOUND.splitlines()[:4]:
+            self.assertIn(line, text)                   # every message, and the notes under them
+        self.assertEqual(self.said[-1], "3 diagnostics in the five modules: quizflow.py 1, quizlog.py 2, "
+                                        "quizschema.py 0, grading.py 0, store.py 0.")
+
+    def test_without_mypy_it_says_so_and_how_to_install_it_and_exits_2(self):
+        self.assertEqual(self.main(installed=False), 2)
+        self.assertEqual(self.ran, [])
+        text = "\n".join(self.said)
+        self.assertIn("mypy is not installed", text)
+        self.assertIn("-m pip install mypy", text)
+        self.assertIn("Nothing was checked", text)
+
+    def test_a_mypy_that_could_not_run_is_not_taken_for_a_clean_result(self):
+        self.assertEqual(self.main("ettalib/nowhere.py: error: cannot read file\n", 2), 3)
+        self.assertEqual(self.main("", 0), 3)           # it said nothing at all
+        self.assertIn("Nothing can be said", "\n".join(self.said))
+
+    def test_it_is_no_part_of_the_tests_or_of_the_automatic_check(self):
+        # mypy is not a part of Etta: the engine and its tests need the standard library only.
+        base = os.path.dirname(TESTS_DIR)
+        top = os.path.dirname(base)
+        for path in (CHECK, RELEASE, os.path.join(top, ".github", "workflows", "plugin.yml")):
+            with open(path, encoding="utf-8") as handle:
+                self.assertNotIn("typecheck", handle.read(), path)
+        # And no file of settings for it that the engine's folders would then carry.
+        for name in ("mypy.ini", ".mypy.ini", "setup.cfg", "pyproject.toml"):
+            for folder in (top, base, _paths.PLUGIN_DIR, _paths.SKILL_DIR, _paths.SCRIPTS_DIR):
+                self.assertFalse(os.path.exists(os.path.join(folder, name)), os.path.join(folder, name))
+
+    def test_the_readme_says_how_to_run_it(self):
+        with open(os.path.join(os.path.dirname(TESTS_DIR), "README.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        self.assertIn("python3 -B tools/typecheck.py", text)
+        self.assertIn("`typecheck.py`", text)
+
+
 class TheToolsKeepTheEngineRules(unittest.TestCase):
     """The tools are run by the automatic check on the oldest Python Etta supports."""
 
-    TOOLS = ("check.py", "release.py", "package.py")
+    TOOLS = ("check.py", "release.py", "package.py", "typecheck.py")
 
     def test_python_3_8_syntax_and_standard_library_only(self):
         standard = set(getattr(sys, "stdlib_module_names", ())) or None

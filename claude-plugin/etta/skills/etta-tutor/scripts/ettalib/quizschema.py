@@ -51,7 +51,7 @@ import hashlib
 import json
 import math
 import re
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple, cast
 
 from . import american, chart, constants, grading, mathq, typed
 from .errors import EttaError
@@ -145,7 +145,9 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
                         "Use one of: %s." % ", ".join(constants.QUIZ_KINDS))
-    problems, warnings, questions = [], [], []
+    problems: List[str] = []
+    warnings: List[str] = []
+    questions: List[typed.Question] = []
     items = _question_list(raw, problems)
     if items is not None:
         for number, item in enumerate(items, start=1):
@@ -170,13 +172,14 @@ def redact(questions: List[typed.Question]) -> List[typed.PublicQuestion]:
     ({"path", "table"}) once `quiz new` has added one. Nothing from the key."""
     safe = []
     for question in questions:
-        item = {"id": question["id"], "type": question["type"], "prompt": question["prompt"]}
+        item: typed.PublicQuestion = {"id": question["id"], "type": question["type"], "prompt": question["prompt"]}
         if question.get("options") is not None:
             item["options"] = [{"id": option["id"], "text": option["text"]}
                                for option in question["options"]]
         if isinstance(question.get("figure"), dict):
-            item["figure"] = {key: question["figure"][key] for key in ("path", "table")
-                              if key in question["figure"]}
+            # A drawn figure holds both (chart.figure); nothing else it may hold is shown.
+            item["figure"] = cast(typed.Figure, {key: question["figure"][key] for key in ("path", "table")
+                                                 if key in question["figure"]})
         safe.append(item)
     return safe
 
@@ -220,7 +223,7 @@ def loose_fingerprints(questions: List[typed.Question]):
     little to tell a copy from a new question, and so are options made only of words
     ("yes" and "no", or the names of four laws) under a prompt without numbers, which many
     different questions share."""
-    out = []
+    out: List[Optional[str]] = []
     for question in questions:
         numbers = sorted(_number_key(found) for found in _PROMPT_NUMBER.findall(str(question.get("prompt", ""))))
         options = [option for option in question.get("options") or [] if isinstance(option, dict)]
@@ -858,7 +861,7 @@ def _check_repeats(questions: List[typed.Question], found):
     well share their numbers. Letter case counts here: a symbol's case can be the whole
     difference between two questions (f and F, g and G, v and V), and "word for word" must
     be true of what is refused."""
-    first = {}
+    first: Dict[str, str] = {}
     for question, mark in zip(questions, question_fingerprints(questions, keep_case=True)):
         if mark in first:
             found.append("%s repeats %s word for word: every question of a quiz must be a different "

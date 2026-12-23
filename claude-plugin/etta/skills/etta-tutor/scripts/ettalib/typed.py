@@ -3,9 +3,10 @@ quiz record, an entry of its log and the payload of each quiz event hold.
 
 These are annotations and nothing else. No value is built from a class here, nothing is
 checked with one while the engine runs, and the engine behaves the same with every line of
-this file removed. They are for a reader, and for a type checker run by hand; the tests hold
-them to what the engine really writes (tests/test_typed.py, and the quiz records of the
-end-to-end journeys).
+this file removed. They are for a reader, and for a type checker run by hand (in the
+development repository, tools/typecheck.py runs mypy over the modules annotated with them);
+the tests hold them to what the engine really writes (tests/test_typed.py, and the quiz
+records of the end-to-end journeys).
 
 WHAT IS DECLARED WHERE
 
@@ -179,11 +180,17 @@ class _GradedAlways(TypedDict):
     overridden: bool                    # the tutor counted right what the key marked wrong
 
 
-class Graded(_GradedAlways, total=False):
-    """The final result of one answer as grading.apply_judgment returns it. The quiz log keeps
-    these same fields of each question's first result."""
+class LoweringMarks(TypedDict, total=False):
+    """What a judgment may add to a result that lowers what the answer counts for
+    (grading.lowering_marks)."""
     set_aside: str                      # a right answer left out of the count, and why
     not_transfer: bool                  # a right answer counted as an ordinary question
+
+
+class Graded(_GradedAlways, LoweringMarks, total=False):
+    """The final result of one answer as grading.apply_judgment returns it: what is always
+    there, and the lowering marks the judgment asked for. The quiz log keeps these same
+    fields of each question's first result."""
 
 
 class Result(Graded):

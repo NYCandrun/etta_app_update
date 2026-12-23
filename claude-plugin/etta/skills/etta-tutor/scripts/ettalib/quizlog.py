@@ -68,7 +68,7 @@ that decide whether a command sent again is the one that was saved.
 
 import collections
 import copy
-from typing import Dict, List, Optional, Union
+from typing import Dict, Final, List, Optional, Union, cast
 
 from . import grading, store, typed
 from .errors import EttaError
@@ -82,8 +82,8 @@ SAME = "same"
 OTHER = "other"
 
 # The fields of a question's first result that entry 1 keeps (the two marks only when set).
-_RESULT_FIELDS = ("verdict", "score", "pattern", "note", "feedback", "overridden",
-                  "set_aside", "not_transfer")
+_RESULT_FIELDS: Final = ("verdict", "score", "pattern", "note", "feedback", "overridden",
+                         "set_aside", "not_transfer")
 # The event types that commit a change, and where the record keeps each one's questions.
 _VIEW_OF = {"quiz_amend": "amended", "quiz_relabel": "relabeled"}
 
@@ -101,9 +101,13 @@ def begin(quiz: typed.QuizBeingGraded, judgments: Dict[str, typed.Judgment], fel
         "judgments": {qid: copy.deepcopy(judgment) for qid, judgment in judgments.items()
                       if isinstance(judgment, dict)},
         "felt": felt,
-        "results": {result["id"]: {name: copy.deepcopy(result[name]) for name in _RESULT_FIELDS
-                                   if name in result}
-                    for result in quiz["results"]}}]
+        "results": {result["id"]: _as_first_graded(result) for result in quiz["results"]}}]
+
+
+def _as_first_graded(result: typed.Result) -> typed.Graded:
+    """What the log keeps of a result as first graded: a copy of the fields a correction or
+    a relabel may change (_RESULT_FIELDS), in that order."""
+    return cast(typed.Graded, {name: copy.deepcopy(result[name]) for name in _RESULT_FIELDS if name in result})
 
 
 def add(quiz: typed.QuizRecord, command, changes: Dict[str, typed.Change], at) -> int:
@@ -112,9 +116,9 @@ def add(quiz: typed.QuizRecord, command, changes: Dict[str, typed.Change], at) -
 
     `changes` is {question id: the change as sent}, and `at` the time the command is saved
     (ISO text). The record has a log: quizflow.amend refuses one that has none (has_log)."""
-    log = _log_of(quiz)
-    entry = {"n": len(log) + 1, "command": command, "at": at,
-             "changes": {qid: copy.deepcopy(change) for qid, change in changes.items()}}
+    log = _own_log(quiz)
+    entry: typed.LogEntry = {"n": len(log) + 1, "command": command, "at": at,
+                             "changes": {qid: copy.deepcopy(change) for qid, change in changes.items()}}
     log.append(entry)
     return entry["n"]
 
@@ -122,8 +126,14 @@ def add(quiz: typed.QuizRecord, command, changes: Dict[str, typed.Change], at) -
 def event_fields(quiz: typed.QuizRecord):
     """The payload fields for the event that commits the entry `add` has just made:
     {"log_n", "changes"}."""
-    log = _log_of(quiz)
+    log = _own_log(quiz)
     return {"log_n": log[-1]["n"], "changes": copy.deepcopy(log[-1]["changes"])}
+
+
+def _own_log(quiz: typed.QuizRecord) -> List[typed.LogEntry]:
+    """The log of a record that is being changed. It has one: quizflow refuses to change a
+    record without (has_log) before it calls `add`, so nothing is checked again here."""
+    return cast(List[typed.LogEntry], _log_of(quiz))
 
 
 def _log_of(record: Union[typed.QuizRecord, typed.PartialRecord]) -> Optional[List[typed.LogEntry]]:
