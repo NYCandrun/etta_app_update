@@ -2857,7 +2857,8 @@ def begin_import(home, note):
     it (the export's file name under "file", which the refusal then names; the moment its
     learner's record began under "created_at"; from 1.16 the digest that tells this export
     from every other under "archive", by which the import run again is known to be of the
-    same file). The import calls this just before
+    same file, and under "own_history" the SHA-256 of each history file the fresh folder held
+    of its own when the mark was written). The import calls this just before
     it removes the folder's own record, and end_import once its own event is saved. Until
     then load refuses the folder."""
     try:

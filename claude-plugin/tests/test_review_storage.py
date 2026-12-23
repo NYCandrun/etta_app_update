@@ -17,7 +17,7 @@ What is promised:
     (.etta-import-journal), so that another export imported there later takes them out first,
     and no file of one learner stays in another learner's record or export. Where the folder's
     own record has already been replaced (the mark), another export is refused, and so is a
-    mark or a list that cannot be read.
+    mark or a list that cannot be read, and a folder that was studied in since the cut.
   - An older JSON export imports under the rules of the zip: a quiz in progress in the fresh
     folder is named in the dry run and discarded when applied, in the same words, and a quiz
     record of the folder's own that differs is never overwritten.
@@ -859,6 +859,56 @@ class ACutImport(Case):
         # the tutor deletes them in the learner's own folder with the rest of `removed`.
         self.assertEqual(sorted(set(mine) - set(report["removed"])), [])
         self.assertIn(JOURNAL, report["removed"])
+
+    # --- C058: a cut folder that was studied in since ---------------------------------------------
+
+    def studied_in_since(self, home):
+        """Do what a working copy made without the import's two files, or an engine that did
+        not know them, did: study in the cut folder, the files still in it afterward."""
+        aside = os.path.join(self.tmp, "aside")
+        os.makedirs(aside)
+        for name in (MARK, JOURNAL):
+            shutil.move(os.path.join(home, name), os.path.join(aside, name))
+        self.etta(home, "note", now=day(12, "13:00:00"), data={"text": "Prefers worked examples."})
+        for name in (MARK, JOURNAL):
+            shutil.move(os.path.join(aside, name), os.path.join(home, name))
+
+    def test_a_cut_folder_studied_in_since_is_not_imported_over(self):
+        """C058: the retry of a cut import removed the folder's record and wrote the export's
+        again, and with it erased whatever had been studied there since the cut."""
+        home = self.fresh("Studied")
+        self.cut(home, self.total)                      # every file but the marker, which a load restores
+        self.studied_in_since(home)
+        before = hashes(home)
+        dry = transfer.import_bundle(home, self.zip_path)
+        self.assertIs(dry["can_apply"], False)
+        self.assertIn("has been used since the import of etta-export-2026-05-10.zip", dry["blocked"])
+        self.assertIn("1 change that the export does not hold", dry["blocked"])
+        refused = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
+        self.assertEqual(refused["code"], "E_HOME_NOT_EMPTY")
+        for words in ("To keep that work", MARK, JOURNAL, "doctor", "new, empty folder", "Nothing was changed"):
+            self.assertIn(words, refused["fix"])
+        self.assertEqual(hashes(home), before)
+        # What the fix says to do keeps the work.
+        os.remove(os.path.join(home, MARK))
+        os.remove(os.path.join(home, JOURNAL))
+        self.assertIs(self.etta(home, "doctor", now=day(12, "13:10:00"))["healthy"], True)
+        state = store.load(home)
+        self.assertEqual(state["learner"]["notes"][0]["text"], "Prefers worked examples.")
+        self.assertEqual(state["xp"], self.whole["xp"])
+
+    def test_a_cut_folder_that_holds_only_its_own_fresh_history_is_finished_as_before(self):
+        """The control for C058: killed between the mark and the removal of the fresh folder's
+        own record, the folder holds a history the export does not, and it is no study."""
+        home = self.fresh("Window")
+        self.etta(home, "set", "daily_goal_minutes", "45", now=IMPORT_NOW)      # its own history is longer
+        with mock.patch.object(store, "remove_raw", side_effect=Killed()):
+            with self.assertRaises(Killed):
+                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+        store._release_lock(home, None)
+        self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
+        self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+        self.assert_whole(home)
 
     def open_root(self, root, code=0):
         got, out = etta.run(["--now", IMPORT_NOW, "open", "--root", root])
