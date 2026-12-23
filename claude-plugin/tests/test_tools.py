@@ -725,6 +725,13 @@ class ThePublicPagesAsTheyAre(unittest.TestCase):
         self.assertGreater(len(wanted), 70)
         self.assertEqual([name for name in wanted if name not in index], [])
 
+    def test_one_chat_at_a_time_is_said_on_the_public_page(self):
+        # C100: the plugin's own guide says it (test_instructions); the public page, which
+        # also says one record can be used from a phone, the web and a computer, did not.
+        text = " ".join(self.page("README.md").split())
+        self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
+                      "starting another", text)
+
 
 class TheAutomaticCheck(unittest.TestCase):
     """C130: the whole suite runs on every push and pull request, on the oldest Python Etta
