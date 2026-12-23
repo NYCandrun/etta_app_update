@@ -1440,6 +1440,50 @@ class WhatMasteryNeeds(QuizCase):
             self.assertNoDecimal(reply["mastery"]["why"])
             self.assertNoDecimal(reply["say"])
 
+    # C429: a first quiz of 6 of 8 whose two questions in a new setting were both right puts
+    # mastery at 81%: under the passing score for one quiz, and the topic is complete, for the
+    # first time (First Mastery, lessons unlocked). The sentence said it "stays complete": the
+    # branch for a quiz that was not passed took a cleared gate for one cleared before.
+    # Eight questions, q7 and q8 in a new setting: the wrong answers, the score, the pass, the
+    # gate (cleared, newly) and the sentence about the topic.
+    FIRST_QUIZZES = (
+        ((), 8, True, (True, True),
+         "8 of 8 right - a pass, and Real Number System is now complete. Real Number System comes back for "
+         "review on Sunday, December 27."),
+        (("q1", "q2"), 6, False, (True, True),
+         "6 of 8 right, under the 80% passing score for one quiz. Real Number System is now complete: its "
+         "mastery is 81%, and 80% completes the topic. Real Number System comes back for review tomorrow."),
+        (("q7",), 7, True, (False, False),
+         "7 of 8 right - a pass, but Real Number System is not complete yet. Mastery is 78%, and 80% completes "
+         "the topic:"),
+        (("q7", "q8"), 6, False, (False, False),
+         "6 of 8 right, under the 80% passing score for one quiz. The topic completes when its mastery reaches "
+         "80%; it is 56% now."),
+        (("q1", "q2", "q3"), 5, False, (False, False),
+         "5 of 8 right, under the 80% passing score for one quiz. The topic completes when its mastery reaches "
+         "80%; it is 72% now."))
+
+    def test_a_quiz_under_the_passing_score_that_completes_the_topic_says_it_is_now_complete(self):
+        for wrong, right, passed, (cleared, newly), says in self.FIRST_QUIZZES:
+            with self.subTest(wrong=wrong):
+                QuizCase.setUp(self)            # a fresh learner for each row
+                reply = self.sit(quiz=choice_quiz("A", 8, 2), wrong=wrong)
+                self.assertEqual((reply["score"]["correct"], reply["passed"]), (right, passed))
+                self.assertEqual((reply["gate"]["cleared"], reply["gate"]["newly"]), (cleared, newly))
+                self.assertTrue(reply["say"].startswith(says), reply["say"])
+                self.assertEqual("stays complete" in reply["say"], False, reply["say"])
+                self.assertEqual("mastered:alg_001" in [grant["reason"] for grant in reply["xp"]], newly)
+                self.assertEqual(bool(reply["unlocked"]), newly)
+
+    def test_a_quiz_under_the_passing_score_on_a_topic_that_was_complete_says_it_stays_complete(self):
+        self.set_rows({FIRST: completed_row(due=day(0))})
+        reply = self.sit(kind="review", quiz=choice_quiz("V", 5), wrong=("q1", "q2"))
+        self.assertEqual((reply["score"]["correct"], reply["passed"]), (3, False))
+        self.assertEqual(reply["gate"], {"cleared": True, "newly": False, "mastery": 0.9})
+        self.assertTrue(reply["say"].startswith(
+            "3 of 5 right, under the 80% passing score for one quiz. Real Number System stays complete: its "
+            "mastery is 90%. Real Number System comes back for review on Thursday, December 24."), reply["say"])
+
     def test_after_seven_of_ten_a_five_question_retry_can_still_complete_it(self):
         # 0.65 now. Four right answers cannot reach the gate in any mix (at best 0.7976); five,
         # three of them in a new setting, reach exactly 0.80.

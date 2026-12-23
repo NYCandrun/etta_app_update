@@ -2397,10 +2397,17 @@ def _say(state, cur, quiz: typed.QuizRecord, outcome, counted, credited, relocke
 def _say_not_passed(title, said, needed, outcome, back, later, today):
     """A quiz under the passing score: where mastery stands against the gate, then the way
     on. `back` says when the review comes (_comes_back) and `later` offers the retry
-    (_retry_offer); after two misses on one day the advice of _two_misses_advice replaces both."""
+    (_retry_offer); after two misses on one day the advice of _two_misses_advice replaces both.
+
+    Such a quiz can still complete the topic (6 of 8 with both questions in a new setting
+    right is 81%), so a cleared gate says "is now complete" or "stays complete" by the
+    gate's "newly", as a pass does in _say, and the first of the two gives the reason."""
     gate = outcome["gate"]
     text = "%s, under the %d%% passing score for one quiz." % (said, needed)
-    if gate["cleared"]:
+    if gate["cleared"] and gate["newly"]:
+        text += " %s is now complete: its mastery is %d%%, and %d%% completes the topic." % (
+            title, mastery.percent_shown(gate["mastery"], True), _percent(C.GATE))
+    elif gate["cleared"]:
         text += " %s stays complete: its mastery is %d%%." % (
             title, mastery.percent_shown(gate["mastery"], True))
     else:
