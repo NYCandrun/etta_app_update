@@ -23,6 +23,12 @@ promises, worked out here independently of the engine:
   - the pending quiz file is open exactly when a quiz is in progress
   - every path a command lists under "dirty" exists
 
+The story is one test on purpose: the totals above, and the check at the end that every
+command and flag was used and that nothing was written outside the learner's folder, only
+mean something over one unbroken run. A check that fails therefore stops the steps after
+it, except a check on the wording of a reply (assertSays), which is reported while the
+story goes on.
+
 The days: 1 arrive, placement, first lesson and quiz. 2 review, retry, chart,
 note. 3 a failed quiz, a failed and a passed test-out. 5 projects and a
 placed concept verified. 9 back after a gap. 10 amend, export and import,
@@ -415,6 +421,14 @@ class Journey(unittest.TestCase):
         self.assertEqual(reply["code"], expected_code, reply)
         return reply
 
+    def assertSays(self, words, said):
+        """The sentence the engine gave (`said`) holds `words`. A sentence that has changed fails
+        the test without stopping the story, so the steps after it still run and report what
+        they find (C383). Only the wording of a reply is checked this way: a number, a date or
+        a stored row that is wrong stops the story where it is, because later steps rest on it."""
+        with self.subTest(says=words):
+            self.assertIn(words, said)
+
     def write(self, name, content):
         """A file in the tutor's scratch folder (JSON unless `content` is text)."""
         path = os.path.join(self.scratch, name)
@@ -636,7 +650,7 @@ class Journey(unittest.TestCase):
         self.assertLearnerSafe(self.etta("status")["pending_quiz"])
         if unjudged_first:
             self.fails("E_MISSING_JUDGMENT", "quiz", "record")
-            self.assertIn("quiz record", self.fails("E_ANSWERS_IN", "quiz", "discard")["fix"])
+            self.assertSays("quiz record", self.fails("E_ANSWERS_IN", "quiz", "discard")["fix"])
 
         row_before = self.row(cid)
         statuses_before = self.statuses()
@@ -681,7 +695,7 @@ class Journey(unittest.TestCase):
             wrong_objective = entry["verdict"] != "correct" and question["type"] != "free_response"
             self.assertEqual("correct_answer" in entry, wrong_objective, entry)
         self.assertEqual(reply["concept"], {"id": cid, "title": CUR.meta(cid)["title"]})
-        self.assertIn("%d of %d" % (sum(right), len(quiz)), reply["say"])
+        self.assertSays("%d of %d" % (sum(right), len(quiz)), reply["say"])
         self.assertEqual(reply["removed"], ["pending/quiz.json"])
         self.assertEqual(self.etta("quiz", "status"), {"ok": True, "pending": False})
         self.assertIsNone(self.etta("status")["pending_quiz"])
@@ -810,7 +824,7 @@ class Journey(unittest.TestCase):
         self.assertEqual((created["first_run"], created["today"]), (True, day(1)))
         self.assertEqual(created["learner"], {"name": "Zo\u00eb", "goal": "understand how stars work",
                                               "target": "astrophysics", "interests": ["cycling", "sourdough"]})
-        self.assertIn("Etta. Open dashboard.html there", created["say"])
+        self.assertSays("Etta. Open dashboard.html there", created["say"])
         self.assertEqual(created["pace"]["target"], "astrophysics")
         self.assertIs(created["first_quiz"], True)
         self.assertEqual(created["session"]["mode"], "first_run")
@@ -837,8 +851,8 @@ class Journey(unittest.TestCase):
         self.assertEqual(sheet["n"], 6)
         self.assertLearnerSafe(sheet)
         answers = {"q1": "b", "q2": "B.", "q3": "a", "q4": "(b)", "q6": "right"}
-        self.assertIn("q5", self.fails("E_INCOMPLETE", "quiz", "submit", "--file",
-                                        self.write("answers.json", {"answers": answers}))["message"])
+        self.assertSays("q5", self.fails("E_INCOMPLETE", "quiz", "submit", "--file",
+                                          self.write("answers.json", {"answers": answers}))["message"])
         submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", answers), "--blank-rest")
         self.assertEqual((submitted["auto_correct"], submitted["blank"]), (["q1", "q2", "q4", "q6"], ["q5"]))
         self.assertEqual([item["id"] for item in submitted["to_verify"]], ["q3"])
@@ -862,7 +876,7 @@ class Journey(unittest.TestCase):
             "date": day(1), "correct": 4, "total": 6, "passed": ["alg_010", "alg_025", "alg_051", "trig_007"],
             "rung": 2, "seeded": len(seeds), "skipped": False}})
         self.assertEqual(placed["start"]["id"], "alg_026")
-        self.assertIn("4 of 6", placed["say"])
+        self.assertSays("4 of 6", placed["say"])
         self.fails("E_ALREADY_PLACED", "placement", "skip")
         self.fails("E_ALREADY_PLACED", "quiz", "new", "--kind", "placement", "--file",
                    self.write("placement.json", quiz))
@@ -879,7 +893,7 @@ class Journey(unittest.TestCase):
         self.assertEqual([(item["id"], item["kind"], item.get("for")) for item in plan["queue"]],
                          [("alg_025", "check", "alg_026"), ("alg_026", "new", None)])
         self.assertEqual(placed["check"]["id"], "alg_025")
-        self.assertIn("check of Solving Systems by Substitution", placed["say"])
+        self.assertSays("check of Solving Systems by Substitution", placed["say"])
         counts = self.etta("progress")["counts"]
         self.assertEqual((counts["completed"], counts["unverified"], counts["held"], counts["total"]),
                          (len(seeds), len(seeds), len(seeds), len(CUR.ids())))
@@ -952,9 +966,9 @@ class Journey(unittest.TestCase):
         self.assertEqual(result["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(2)})
         self.assertEqual(result["unlocked"], [])
         # SPEC-2: a pass that does not complete says so, and offers the short retry now.
-        self.assertTrue(result["say"].startswith("8 of 10 right"), result["say"])
-        self.assertIn("a pass, but Solving Systems by Elimination is not complete yet.", result["say"])
-        self.assertIn("retry", result["say"])
+        self.assertSays("8 of 10 right", result["say"][:len("8 of 10 right")])     # the sentence opens with the score
+        self.assertSays("a pass, but Solving Systems by Elimination is not complete yet.", result["say"])
+        self.assertSays("retry", result["say"])
         self.assertEqual(result["gate"]["cleared"], False)
         self.assertEqual((result["retry"]["available"], result["retry"]["needs_transfer"]), (True, True))
         review = {entry["id"]: entry for entry in result["review"]}
@@ -1002,8 +1016,8 @@ class Journey(unittest.TestCase):
         self.assertEqual((reviewed["mastery"]["after"], reviewed["mastery"]["status_after"]), (0.82, "completed"))
         self.assertEqual([grant["reason"] for grant in reviewed["xp"]], ["review:" + cid, "mastered:" + cid])
         self.assertEqual(sorted(item["id"] for item in reviewed["unlocked"]), ["alg_027", "linalg_001"])
-        self.assertIn("5 of 5 right - a pass, and Solving Systems by Elimination is now complete.", reviewed["say"])
-        self.assertIn("Badge earned: First Mastery", reviewed["say"])
+        self.assertSays("5 of 5 right - a pass, and Solving Systems by Elimination is now complete.", reviewed["say"])
+        self.assertSays("Badge earned: First Mastery", reviewed["say"])
 
         # A short practice on yesterday's two mistakes, the same day: it may not push
         # the next review further out than the review just did.
@@ -1070,7 +1084,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(failed["schedule"], {"quality": "failed", "interval_days": 1, "next_review": day(4)})
         self.assertMastery(failed, {"before": 0.0, "after": 0.38, "status_before": "in_progress",
                                              "status_after": "in_progress"})
-        self.assertIn("under the 80% passing score", failed["say"])
+        self.assertSays("under the 80% passing score", failed["say"])
         row = self.row(cid)
         self.assertEqual((row["ease"], row["last_correct"]), (C.EASE_DEFAULT - C.EASE_DOWN, None))
         # five wrong answers, three distinct mistakes: the slip made on q2, q9 and q10 is kept
@@ -1087,7 +1101,7 @@ class Journey(unittest.TestCase):
         missed = self.sit("trig_008", "testout", quiz, answers_to(quiz, blank=("q6", "q7", "q8")),
                           wrong=("q6", "q7", "q8"), blank_rest=True)
         self.assertEqual((missed["passed"], missed["score"]["percent"]), (False, 63))
-        self.assertIn("Nothing has changed", missed["say"])
+        self.assertSays("Nothing has changed", missed["say"])
         self.assertEqual(self.row("trig_008")["attempts"], 0, "a failed test-out is not an attempt")
         self.assertEqual(self.state()["xp"]["total"], xp)
 
@@ -1101,7 +1115,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(passed["schedule"], {"quality": "good", "interval_days": 6, "next_review": day(9)})
         self.assertEqual((passed["mastery"]["after"], passed["mastery"]["status_after"]), (0.91, "completed"))
         self.assertEqual([grant["reason"] for grant in passed["xp"]][:2], ["quiz:alg_051", "mastered:alg_051"])
-        self.assertIn("%d earlier concepts are now marked as placed" % passed["seeded"], passed["say"])
+        self.assertSays("%d earlier concepts are now marked as placed" % passed["seeded"], passed["say"])
         self.fails("E_ALREADY_ATTEMPTED", "quiz", "new", "alg_051", "--kind", "testout",
                    "--file", self.write("testout.json", quiz_of("Again", 8, 2)))
         status = self.etta("status")
@@ -1549,6 +1563,41 @@ class Journey(unittest.TestCase):
         self.assertEqual(sorted(after), sorted(self.skill_before), "files appeared in or vanished from the skill")
         self.assertEqual(after, self.skill_before, "something inside the skill folder was written or touched")
         self.assertFalse([name for name in after if "__pycache__" in name or name.endswith(".pyc")])
+
+
+class AChangedSentence(unittest.TestCase):
+    """C383: the journey is one story on purpose, so a check that fails stops every later step.
+    A check on the wording of a sentence (Journey.assertSays) is the exception: it is reported
+    and the story goes on."""
+
+    def told(self, words, said):
+        reached = []
+
+        class Story(Journey):
+            def setUp(self):                # the helper alone: no copy of the skill is needed
+                pass
+
+            def test_ten_days(self):
+                self.assertSays(words, said)
+                reached.append("the next step")
+
+        result = unittest.TestResult()
+        Story("test_ten_days").run(result)
+        return reached, result
+
+    def test_a_sentence_that_changed_is_reported_and_does_not_stop_the_story(self):
+        reached, result = self.told("is not complete yet", "8 of 10 right - a pass, with more to do.")
+        self.assertEqual(reached, ["the next step"])
+        self.assertFalse(result.wasSuccessful())
+        self.assertEqual((len(result.failures), len(result.errors)), (1, 0))
+        self.assertIn("'is not complete yet' not found in '8 of 10 right - a pass, with more to do.'",
+                      result.failures[0][1])
+
+    def test_a_sentence_that_holds_is_no_failure(self):
+        reached, result = self.told("is not complete yet", "A pass, but it is not complete yet.")
+        self.assertEqual(reached, ["the next step"])
+        self.assertTrue(result.wasSuccessful())
+        self.assertEqual(result.testsRun, 1)
 
 
 if __name__ == "__main__":
