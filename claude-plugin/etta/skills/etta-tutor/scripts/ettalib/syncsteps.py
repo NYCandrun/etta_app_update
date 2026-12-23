@@ -1,66 +1,38 @@
-"""How the shared learner record talks to the store: the steps `sync next` prints, the files
-a read saves, the retry key of each write, how a save is split into calls, and what a
-refusal means.
+"""How the shared learner record talks to the store: the exact form of each step `sync next` prints,
+the files a read saves, the retry key and the limits of each write call, and what a refusal means.
 
-From docs/design/SYNC.md:
+A step asks the tutor to do one thing:
 
-  2.5  Calls and retry keys. The commit call holds the head (and, on a record's first save,
-       its directory entry), every reused slot, and as many new slots as fit: at most 49
-       documents and 900 KiB a call, or a smaller limit learned from a refusal. Earlier
-       calls, only when the rest does not fit, hold new slots only. Every call carries a
-       retry key: "etta_" and the first 40 hexadecimal characters of the SHA-256 of its
-       paths, expected versions and file hashes, so the same key always means the same
-       content.
-  5.1  The steps, each in its generic form (an operation any artifact tool can make) and
-       with Claude Code's exact tool (code_tool) and arguments (code_args):
-         read   a listing, a query or a get, saved to a file
-         write  documents from files, each with its expected version or "new"
-         wait   a pause, after the store asked for one
-         say    words for the tutor to give the learner
-         ready  nothing more to do
-       and the classes a refusal falls into: version conflict, too large, too many
-       documents, rate, store full, no access, or unknown. A step is built with both
-       forms and printed with one: for_surface leaves out the form the surface does not use.
-  5.3  The files a read saves: one JSON object a line with id, data, version and updatedAt.
-       Once a file is fully used it is removed, as best the surface allows, but only when
-       every line in it belonged to this record.
-  10   The smaller limit a surface's refusal teaches, down to one document a call.
+    read   a listing, a query or a get, saved to a file
+    write  documents from files, each with its expected version or "new"
+    wait   a pause, after the store asked for one
+    say    words for the tutor to give the learner
+    ready  nothing more to do
 
-Everything here is worked out from its arguments alone: nothing reads the learner's folder
-or its sync state, and nothing calls the store. Two functions touch files they are given:
-read_saved reads a file a read saved, and remove_used removes saved files once they are
-fully used, as best it can.
+A read or a write is built in two forms, a generic operation that any artifact tool can make and
+Claude Code's exact tool and arguments (code_tool, code_args), and printed in one of them
+(for_surface).
 
-Functions given bad input by the code that calls them raise ValueError, as the other
-engine modules do for a mistake in the calling code. A saved file that cannot be read, or
-a document the store would not send back, is EttaError: the tutor acts on those.
+Everything here is worked out from its arguments alone: nothing reads the learner's folder or its
+sync state, and nothing calls the store. Two functions touch files they are given: read_saved reads
+a file a read saved, and remove_used removes such files once they are fully used. Which documents go
+in which call is worked out in syncpack.plan_save.
 
-For the reviewer
-----------------
-What this module owns: the exact form of every step the tutor is handed (and so the
-arguments Claude Code's tools are called with), the retry key, the limit each write call
-keeps to, the reading of saved files, and the meaning of a refusal's first line. (Which
-documents go in which call is worked out with the slots themselves, in syncpack.plan_save.)
-
-What it must never do: read the learner's folder or its sync state; call the store; say in
-a write step which version the reply should give (the engine checks that number against
-its plan); remove a file other than a saved read that was fully used.
-
-Hold it to these:
+Rules that must hold:
 
   - A write step writes all of its documents or none, and each document carries the version
-    it expects, or "new": no document is ever written without one.
+    it expects, or "new": no document is ever written without one. The step never says which
+    version the reply should give: the engine checks that number against its plan.
   - The same retry key always means the same paths, expected versions and file contents.
   - A call limit is never above the engine's budget, and never below one document or the
     bytes of one whole document a call.
-  - classify_refusal reads the first line only: an error code decides, then an HTTP status,
-    then the words, and anything else is UNKNOWN.
-  - remove_used never raises for a file it cannot remove, and never removes anything inside
-    a folder it was told to keep or inside the skill's own folder.
+  - remove_used removes nothing but a saved read that was fully used.
 
-The best order to read it in: the step makers, list_step to for_surface; compute_retry_key;
-call_limit and learn_limit; classify_refusal and the tables above it;
-parse_saved; remove_used and _reason_to_keep.
+Bad input from the calling code raises ValueError. A saved file that cannot be read, or a document
+the store would not send back, is an EttaError: the tutor acts on those.
+
+Reading order: the step makers, list_step to for_surface; compute_retry_key; call_limit and
+learn_limit; the refusal tables and classify_refusal; parse_saved; remove_used.
 """
 
 import hashlib
@@ -72,7 +44,7 @@ from . import constants as C
 from . import syncids
 from .errors import EttaError
 
-# --- the step format (section 5.1) -------------------------------------------------------------
+# --- the step format ------------------------------------------------------------------------------
 
 STEP_READ = "read"
 STEP_WRITE = "write"
@@ -97,7 +69,7 @@ TOOL_QUERY = "db_query"
 TOOL_GET = "db_get"
 TOOL_WRITE_FILES = "db_write_files"
 _READ_TOOL = {OP_LIST: TOOL_LIST, OP_QUERY: TOOL_QUERY, OP_GET: TOOL_GET}
-WRITE_OP = "set"        # every document is written whole, from a file (section 2.5)
+WRITE_OP = "set"        # every document is written whole, from a file
 
 # The operators the query tool takes, as its schema lists them.
 QUERY_OPERATORS = ("==", "!=", "<", "<=", ">", ">=", "in", "not-in", "array-contains",
@@ -130,10 +102,10 @@ def list_step(artifact, collection, cursor=None, then=THEN_SAVED, if_more=IF_MOR
 
 def query_step(artifact, collection, where, cursor=None, then=THEN_SAVED, if_more=IF_MORE,
                if_nothing=IF_NOTHING_SAVED):
-    """A read of the documents in `collection` that match every filter in `where`, saved to a
-    file. `where` is a list of [field, operator, value]; an "in" or "not-in" filter takes a
-    list of at most STORE_IN_FILTER_MAX_VALUES values (use query_steps to split a longer one).
-    A page after the first must repeat the same `where`, with the cursor the page before gave."""
+    """A read of the documents in `collection` that match every filter in `where`, saved to a file.
+    `where` is a list of [field, operator, value]; an "in" or "not-in" filter takes a list of at
+    most STORE_IN_FILTER_MAX_VALUES values (query_steps splits a longer one). A page after the first
+    must repeat the same `where`, with the cursor the page before gave."""
     _check_artifact(artifact)
     _check_collection(collection)
     filters = _checked_where(where)
@@ -149,11 +121,9 @@ def query_step(artifact, collection, where, cursor=None, then=THEN_SAVED, if_mor
 
 def query_steps(artifact, collection, field, values, also=(), then=THEN_SAVED, if_more=IF_MORE,
                 if_nothing=IF_NOTHING_SAVED):
-    """The queries that read every document whose `field` is one of `values` (for example
-    every slot of a list of part ids): one query for each group of at most
-    STORE_IN_FILTER_MAX_VALUES values, because the store's "in" filter takes no more.
-    Repeated values are asked for once. `also` holds further filters every query keeps.
-    No values, no queries."""
+    """The queries that read every document whose `field` is one of `values`: one query for each group
+    of at most STORE_IN_FILTER_MAX_VALUES values, because the store's "in" filter takes no more.
+    `also` holds further filters every query keeps. No values, no queries."""
     _check_field(field)
     return [query_step(artifact, collection, [[field, "in", group]] + [list(item) for item in also],
                        then=then, if_more=if_more, if_nothing=if_nothing)
@@ -162,7 +132,7 @@ def query_steps(artifact, collection, field, values, also=(), then=THEN_SAVED, i
 
 def split_values(values, size=None):
     """`values` without repeats, in their first order, in groups of at most `size` (by default
-    STORE_IN_FILTER_MAX_VALUES, the most an "in" filter takes)."""
+    STORE_IN_FILTER_MAX_VALUES)."""
     size = C.STORE_IN_FILTER_MAX_VALUES if size is None else size
     if isinstance(size, bool) or not isinstance(size, int) or size < 1:
         raise ValueError("a group holds at least one value, not %r" % (size,))
@@ -191,19 +161,16 @@ def get_step(artifact, path, cursor=None, then=THEN_SAVED, if_more=IF_MORE, if_n
 
 
 def write_step(artifact, documents, retry_key=None, then=None, if_refused=IF_REFUSED, if_no_reply=IF_NO_REPLY):
-    """One write call: every document in `documents` is written whole from its file, all of
-    them or none.
+    """One write call: every document in `documents` is written whole from its file, all of them or
+    none.
 
-    Each document is a dict with "path" (the store path), "from_file" (the absolute path of
-    the file holding it as one JSON object), "expect_version" (the version the document must
-    have, or NEW for one that must not exist yet) and, unless `retry_key` is given, "sha256"
-    (of the file's bytes) for the call's retry key. Extra fields (such as "bytes") are not
-    printed.
+    Each document is a dict with "path" (the store path), "from_file" (the absolute path of the file
+    holding it as one JSON object), "expect_version" (the version the document must have, or NEW for
+    one that must not exist yet) and, unless `retry_key` is given, "sha256" (of the file's bytes)
+    for the call's retry key. Extra fields are not printed.
 
-    The tutor confirms the call with the version the reply gives for the head, or, in a call
-    without the head, for the call's last document. The step never says which number to
-    expect: the engine checks the number against its plan.
-    """
+    The tutor confirms the call with the version the reply gives for the head, or, in a call without
+    the head, for the call's last document."""
     _check_artifact(artifact)
     if not isinstance(documents, (list, tuple)) or not documents:
         raise ValueError("a write holds at least one document")
@@ -236,7 +203,6 @@ def write_step(artifact, documents, retry_key=None, then=None, if_refused=IF_REF
 
 
 def wait_step(seconds=None, then=THEN_NEXT):
-    """A pause the store asked for (by default RATE_WAIT_SECONDS), then the next step."""
     seconds = C.RATE_WAIT_SECONDS if seconds is None else seconds
     if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1:
         raise ValueError("a wait lasts a whole number of seconds from 1, not %r" % (seconds,))
@@ -244,14 +210,13 @@ def wait_step(seconds=None, then=THEN_NEXT):
 
 
 def say_step(text, then=THEN_NEXT):
-    """Words for the tutor to give the learner, then the next step."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("a say step needs the words to say")
     return {"step": STEP_SAY, "text": text, "then": _checked_then(then)}
 
 
 def ready_step(**fields):
-    """Nothing more to do. Any fields given (for example what was loaded) are printed with it."""
+    """Nothing more to do. Any fields given are printed with it."""
     if "step" in fields:
         raise ValueError("a ready step's kind is fixed")
     out = {"step": STEP_READY}
@@ -259,22 +224,18 @@ def ready_step(**fields):
     return out
 
 
-# The fields of a read or a write step that say in the generic form what "code_args" says for
-# Claude Code's tool: the documents of a write and its retry key; where a read looks, how far,
-# and that its result goes to a file.
+# The fields of a step that say in the generic form what "code_args" says for Claude Code's tool.
 GENERIC_FIELDS = ("documents", "retry_key", "collection", "where", "limit", "path", "cursor", "save_to_file")
 CODE_FIELDS = ("code_tool", "code_args")
 
 
 def for_surface(step, surface):
-    """The step as printed for one surface: each gets one form of the operation, not both.
+    """The step as printed for one surface: a new dict with one form of the operation, not both.
 
     In a chat the tutor makes the generic operation with the chat's own artifact tool, so
-    Claude Code's tool and arguments are left out. In Claude Code the tutor calls the tool with
-    the arguments exactly as printed, so the generic form of the same thing is left out
-    (GENERIC_FIELDS; on a save it was about two fifths of the step). A step with no tool to
-    call (wait, say, ready) is the same on both. The step itself is not changed: what the
-    engine keeps of it (step.json) is the whole step."""
+    CODE_FIELDS are left out. In Claude Code the tutor calls the tool with the arguments exactly as
+    printed, so GENERIC_FIELDS are left out. A step with no tool to call (wait, say, ready) is the
+    same on both. What the engine keeps in step.json is the whole step."""
     if surface not in SURFACES:
         raise ValueError("a surface is one of %s, not %r" % (", ".join(SURFACES), surface))
     if not isinstance(step, dict):
@@ -287,14 +248,12 @@ def for_surface(step, surface):
 
 
 def _read_head(op, artifact):
-    """The fields every read step begins with."""
     return {"step": STEP_READ, "op": op, "artifact": artifact}
 
 
 def _read_tail(step, cursor, args, then, if_more, if_nothing):
-    """Finish a read step and return it: the cursor of the page before (if there was one), that
-    the reply is saved to a file, Claude Code's tool with its arguments (`args`, which is
-    completed here), and what to run afterward."""
+    """Finish a read step and return it: the cursor of the page before, that the reply is saved to a
+    file, Claude Code's tool with its arguments (`args`, completed here), and what to run afterward."""
     if cursor is not None:
         if not isinstance(cursor, str) or not cursor:
             raise ValueError("a cursor is the text a reply gave as its nextCursor, not %r" % (cursor,))
@@ -311,16 +270,13 @@ def _read_tail(step, cursor, args, then, if_more, if_nothing):
 
 
 def _checked_then(text):
-    """The command to run next, checked to be text that says something."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("what to run next is a command, not %r" % (text,))
     return text
 
 
 def _checked_where(where):
-    """The filters of a query as (field, operator, value), each checked: a top-level field, an
-    operator the query tool takes and a value that can be sent as JSON. An "in" or "not-in"
-    filter takes 1 to STORE_IN_FILTER_MAX_VALUES values, which are copied into a new list."""
+    """The filters of a query as [(field, operator, value)], each checked."""
     if not isinstance(where, (list, tuple)) or not where:
         raise ValueError("a query needs at least one filter, each [field, operator, value]")
     out = []
@@ -344,13 +300,11 @@ def _checked_where(where):
 
 
 def _check_field(field):
-    """ValueError unless `field` names a top-level field: text without "." or "/"."""
     if not isinstance(field, str) or not field or "." in field or "/" in field:
         raise ValueError("a filter names a top-level field of the document, not %r" % (field,))
 
 
 def _check_json(value):
-    """ValueError unless `value` can be written as JSON (a NaN or an infinity cannot)."""
     try:
         json.dumps(value, allow_nan=False)
     except (TypeError, ValueError):
@@ -358,7 +312,7 @@ def _check_json(value):
 
 
 def _copy(value):
-    """A deep copy of a JSON value, made by writing and reading it, so a tuple comes back as a list."""
+    """A deep copy of a JSON value; a tuple comes back as a list."""
     return json.loads(json.dumps(value))
 
 
@@ -376,8 +330,8 @@ def _segments(path):
 
 
 def _check_document_path(path):
-    """The parts of a document's path (collection and id pairs, so an even number); ValueError
-    for anything else."""
+    """The parts of a document's path (collection and id pairs, so an even number); ValueError for
+    anything else."""
     parts = _segments(path)
     if parts is None or len(parts) % 2:
         raise ValueError("%r is not a document's path (collection/id, an even number of parts)" % (path,))
@@ -385,21 +339,18 @@ def _check_document_path(path):
 
 
 def _check_collection(path):
-    """ValueError unless `path` is a collection's path (an odd number of parts)."""
     parts = _segments(path)
     if parts is None or not len(parts) % 2:
         raise ValueError("%r is not a collection's path (an odd number of parts)" % (path,))
 
 
 def _check_artifact(artifact):
-    """ValueError unless `artifact` is a slug: text with no white space anywhere in it."""
     if not isinstance(artifact, str) or not artifact or artifact != artifact.strip() or any(
             ch.isspace() for ch in artifact):
         raise ValueError("an artifact is named by its slug, not %r" % (artifact,))
 
 
 def _is_head_path(path):
-    """Whether a store path is a record's head: etta/<record id>/p/head."""
     parts = _segments(path)
     return parts is not None and len(parts) == 4 and parts[0] == syncids.STORE_ROOT \
         and parts[2] == syncids.PARTS_COLLECTION and parts[3] == syncids.HEAD_NAME
@@ -408,8 +359,8 @@ def _is_head_path(path):
 # --- the documents of a save ------------------------------------------------------------------------
 
 def planned_document(path, from_file, expect_version, content):
-    """A document a save will send, described for write_step, from the bytes
-    the engine wrote to `from_file`: {"path", "from_file", "expect_version", "bytes", "sha256"}."""
+    """A document a save will send, as write_step takes it, from the bytes the engine wrote to
+    `from_file`: {"path", "from_file", "expect_version", "bytes", "sha256"}."""
     if isinstance(content, str):
         content = content.encode("utf-8")
     if not isinstance(content, (bytes, bytearray)):
@@ -420,9 +371,8 @@ def planned_document(path, from_file, expect_version, content):
 
 
 def _checked_document(item, need_file, need_hash, need_bytes):
-    """A document to write, checked and returned as it was given. Its path and expected version
-    are always checked; its file (an absolute path), its SHA-256 and its size (at most
-    STORE_DOCUMENT_MAX_BYTES) only when the caller needs them."""
+    """A document to write, returned as it was given. Its path and expected version are always checked;
+    its file, its SHA-256 and its size only when the caller needs them."""
     if not isinstance(item, dict):
         raise ValueError("a document to write is a dict with path, from_file and expect_version")
     _check_document_path(item.get("path"))
@@ -450,7 +400,6 @@ def _checked_document(item, need_file, need_hash, need_bytes):
 
 
 def _check_unique_paths(documents):
-    """ValueError when two of the documents have the same store path."""
     seen = set()
     for item in documents:
         if item["path"] in seen:
@@ -458,7 +407,7 @@ def _check_unique_paths(documents):
         seen.add(item["path"])
 
 
-# --- retry keys (section 2.5) ------------------------------------------------------------------------
+# --- retry keys -----------------------------------------------------------------------------------
 
 RETRY_KEY_PREFIX = "etta_"
 RETRY_KEY_HEX_CHARS = 40
@@ -466,11 +415,9 @@ _RETRY_KEY = re.compile(r"%s[0-9a-f]{%d}" % (re.escape(RETRY_KEY_PREFIX), RETRY_
 
 
 def compute_retry_key(documents):
-    """The retry key of a write call: "etta_" and the first 40 hexadecimal characters of the
-    SHA-256 of the call's content, which is each document's path, expected version and file
-    SHA-256. The order of the documents does not matter. The same key therefore only ever
-    goes with the same content; a plan made afresh has new part ids, so new files, so a new
-    key."""
+    """The retry key of a write call: "etta_" and the first 40 hexadecimal characters of the SHA-256 of
+    each document's path, expected version and file SHA-256. The order of the documents does not
+    matter. A plan made afresh has new part ids, so new files and a new key."""
     if not isinstance(documents, (list, tuple)) or not documents:
         raise ValueError("a retry key is for a call of at least one document")
     checked = [_checked_document(item, need_file=False, need_hash=True, need_bytes=False) for item in documents]
@@ -481,22 +428,21 @@ def compute_retry_key(documents):
 
 
 def is_retry_key(text):
-    """Whether `text` has the form of a retry key, as compute_retry_key makes one."""
     return isinstance(text, str) and _RETRY_KEY.fullmatch(text) is not None
 
 
-# --- the call budget (sections 2.5 and 10) --------------------------------------------------------------
+# --- the call budget ------------------------------------------------------------------------------
 
 LIMIT_DOCUMENTS = "documents"   # the fields of a per-call limit, as link.json keeps one learned from a refusal
 LIMIT_BYTES = "bytes"
 
 
 def call_limit(learned=None):
-    """The limit each write call keeps to: CALL_BUDGET_DOCUMENTS and CALL_BUDGET_BYTES, or a
-    smaller limit learned from a refusal on this surface ({"documents": n, "bytes": n}, either
-    or both, as link.json keeps it). A learned value that is not a whole number from 1 is
-    ignored. The byte limit never falls below STORE_DOCUMENT_MAX_BYTES, so any document the
-    store takes can always be sent on its own."""
+    """The limit each write call keeps to: CALL_BUDGET_DOCUMENTS and CALL_BUDGET_BYTES, or a smaller
+    limit learned from a refusal on this surface ({"documents": n, "bytes": n}, either or both, as
+    link.json keeps it). A learned value that is not a whole number from 1 is ignored. The byte
+    limit never falls below STORE_DOCUMENT_MAX_BYTES, so any document the store takes can always be
+    sent on its own."""
     documents, size = C.CALL_BUDGET_DOCUMENTS, C.CALL_BUDGET_BYTES
     if isinstance(learned, dict):
         wanted = _whole_number(learned.get(LIMIT_DOCUMENTS))
@@ -509,19 +455,16 @@ def call_limit(learned=None):
 
 
 def learn_limit(kind, sent_documents, sent_bytes, current=None, first_line=""):
-    """The smaller per-call limit a refusal teaches (section 10), to keep in link.json and use
-    for the rest of the sitting (the next `sync next --start` forgets it: the kind of a refusal
-    is read from its wording, and a limit learned from a line misread must not last); None when
-    nothing smaller can be tried.
+    """The smaller per-call limit a refusal teaches, to keep in link.json for the rest of the sitting;
+    None when the refused call held one document, so nothing smaller can be tried. (The next `sync
+    next --start` forgets it: the kind of a refusal is read from its wording, and a limit learned
+    from a line misread must not last.)
 
-    `kind` is TOO_MANY_DOCUMENTS or TOO_LARGE (from classify_refusal); `sent_documents` and
-    `sent_bytes` describe the refused call; `current` is the limit it was planned with. The
-    limit the refusal states ("over 10 a call", "over 600,000 bytes a call") is taken when it
-    is below what was sent; otherwise the refused call's size is halved. Every learned limit is
-    below the refused call in documents or in bytes, so the same call is never planned again,
-    and repeated refusals end at one document a call. A call of one document that is still
-    refused has nothing smaller to try: the save cannot be made on this surface.
-    """
+    `kind` is TOO_MANY_DOCUMENTS or TOO_LARGE; `sent_documents` and `sent_bytes` describe the
+    refused call; `current` is the limit it was planned with. The limit the refusal states ("over 10
+    a call") is taken when it is below what was sent; otherwise the refused call's size is halved.
+    Every learned limit is below the refused call in documents or in bytes, so the same call is
+    never planned again, and repeated refusals end at one document a call."""
     if kind not in (TOO_MANY_DOCUMENTS, TOO_LARGE):
         raise ValueError("only a refusal for too many documents or too large a call teaches a limit, not %r"
                          % (kind,))
@@ -576,8 +519,8 @@ def stated_call_limit(first_line):
 
 
 def _whole_number(value):
-    """An integer from an integer or a whole double (JSON may give either), else None. True and
-    false are not numbers."""
+    """An integer from an integer or a whole double (JSON may give either), else None. True and false
+    are not numbers."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -588,7 +531,7 @@ def _whole_number(value):
     return None
 
 
-# --- what a refusal means (section 5.1) ----------------------------------------------------------------
+# --- what a refusal means -------------------------------------------------------------------------
 
 VERSION_CONFLICT = "version_conflict"       # another device saved first: a version is not the one expected
 TOO_LARGE = "too_large"                     # a document or the call is larger than this surface takes
@@ -599,7 +542,6 @@ NO_ACCESS = "no_access"                     # this surface may not use the artif
 UNKNOWN = "unknown"                         # anything else: read the head and tell the learner plainly
 REFUSAL_KINDS = (VERSION_CONFLICT, TOO_LARGE, TOO_MANY_DOCUMENTS, RATE, STORE_FULL, NO_ACCESS, UNKNOWN)
 
-# Each kind in plain words, for the engine's messages.
 REFUSAL_WORDS = {
     VERSION_CONFLICT: "another device saved first",
     TOO_LARGE: "the save was larger than this surface takes in one call",
@@ -610,7 +552,7 @@ REFUSAL_WORDS = {
     UNKNOWN: "the store refused the save for a reason Etta does not recognize",
 }
 
-# Error codes a store or a tool may start its message with, and what each means.
+# Error codes a store or a tool may start its message with.
 _CODES = {
     "version_mismatch": VERSION_CONFLICT, "version_conflict": VERSION_CONFLICT,
     "precondition_failed": VERSION_CONFLICT, "failed_precondition": VERSION_CONFLICT,
@@ -635,12 +577,11 @@ _CODE_TOKEN = re.compile(r"(?<![a-z0-9_./\\-])[a-z]+(?:_[a-z]+)+(?![a-z0-9_/\\-]
 _HTTP_STATUS = re.compile(r"\b(?:status|http|error|code)\b\D{0,10}\b([45]\d\d)\b")
 _STATUS_KINDS = {"409": VERSION_CONFLICT, "412": VERSION_CONFLICT, "413": TOO_LARGE, "429": RATE,
                  "401": NO_ACCESS, "403": NO_ACCESS, "507": STORE_FULL}
-# Words that give the kind away when there is no code, checked in this order. Nearly all of
-# these are guesses at what a store might say (two real lines are on record), so a word that
-# is common in other senses decides only with its context: "conflict" with "version", "rate"
-# with "limit" or "quota", "quota" with the store it is a quota of. A line that names none of
-# them is UNKNOWN, which reads the head and tells the learner plainly. A wrong guess costs
-# more than that: a wrong reason given to the learner, or a smaller call limit learned.
+# Words that give the kind away when there is no code, checked in this order. They are guesses at
+# what a store might say, so a word that is common in other senses decides only with its context:
+# "conflict" with "version", "rate" with "limit" or "quota", "quota" with the store it is a quota
+# of. A wrong guess costs more than UNKNOWN does: a wrong reason given to the learner, or a smaller
+# call limit learned.
 _KEYWORDS = (
     (VERSION_CONFLICT, (r"version[ _-]?(?:mismatch|conflict)", r"\bprecondition",
                         r"\balready exists\b", r"\bexpected version\b", r"\bifversion\b")),
@@ -664,10 +605,9 @@ _KEYWORDS = (
 def classify_refusal(first_line):
     """Which kind of refusal the first line of a store's error is: one of REFUSAL_KINDS.
 
-    An error code in the line (such as version_mismatch or quota_exceeded) decides first, then
-    an HTTP status (409, 413, 429, 403 and the like), then the words used. Anything else, an
-    empty line included, is UNKNOWN: the engine then reads the head and tells the learner
-    plainly."""
+    An error code in the line (such as version_mismatch) decides first, then an HTTP status, then
+    the words used. Anything else, an empty line included, is UNKNOWN: the engine then reads the
+    head and tells the learner plainly."""
     line = _first_line(first_line).lower()
     if not line:
         return UNKNOWN
@@ -684,8 +624,8 @@ def classify_refusal(first_line):
 
 
 def refusal_code(first_line):
-    """The first error code the line names that this module knows (for example
-    "file_not_found", which classify_refusal counts as UNKNOWN), or None."""
+    """The first error code the line names that is in _CODES, or None. Some of them (such as
+    "file_not_found") classify_refusal counts as UNKNOWN."""
     line = _first_line(first_line).lower()
     for match in _CODE_TOKEN.finditer(line):
         if match.group(0) in _CODES:
@@ -694,8 +634,8 @@ def refusal_code(first_line):
 
 
 def _first_line(text):
-    """The first line of a store's error that holds anything, without quotes around it; "" when
-    there is none or the error is not text."""
+    """The first line of a store's error that holds anything, without quotes around it; "" when there
+    is none or the error is not text."""
     if not isinstance(text, str):
         return ""
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -705,7 +645,7 @@ def _first_line(text):
     return ""
 
 
-# --- saved files (section 5.3) -------------------------------------------------------------------------
+# --- saved files ----------------------------------------------------------------------------------
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 # The fields of the summary line some tools put in a saved file: neither a document nor a
@@ -715,10 +655,8 @@ _UNREADABLE = object()
 
 
 def read_saved(path, collection=None, allow_too_large=False):
-    """The documents in a file an artifact tool saved (a listing, a query or a get).
-
-    Returns what parse_saved returns, with "file", the file's absolute path, for remove_used.
-    A file that cannot be read raises E_BAD_FILE."""
+    """The documents in a file an artifact tool saved: what parse_saved returns, with "file", the
+    file's absolute path, for remove_used. A file that cannot be read raises E_BAD_FILE."""
     if not isinstance(path, str) or not path:
         raise ValueError("a saved file is given by its path, not %r" % (path,))
     try:
@@ -734,26 +672,23 @@ def read_saved(path, collection=None, allow_too_large=False):
 
 
 def parse_saved(raw, name="the saved file", collection=None, allow_too_large=False):
-    """The documents in the bytes of a saved file, as both surfaces were seen to write them:
-    one JSON object a line with id, data, version and updatedAt (and a notice, ignored).
+    """The documents in the bytes of a saved file: one JSON object a line with id, data, version and
+    updatedAt.
 
-    - A line counts as a document when it is an object with "id" (text; its last segment, after
-      the last "/", is the document's id) and "data" (an object).
-    - Other lines are skipped and counted; blank lines are not counted. A line that is only a
-      tool's summary (count, nextCursor and the like) is skipped too, and counted as well in
-      "summaries".
-    - A file that is a single JSON object (written over several lines) is accepted, and so is
-      one JSON list of such objects.
-    - A byte-order mark at the start and Windows line endings are tolerated.
-    - A line with tooLarge and no data is a document the store would not send back in a
-      listing. That raises E_SYNC_TOO_LARGE naming every such document (the error's
-      `documents` lists their paths), unless `allow_too_large`, when they are returned in
-      "too_large" instead. `collection`, if given, completes a bare id into a path.
+    - A line counts as a document when it is an object with "id" (text; what follows its last "/"
+      is the document's id) and "data" (an object). Other lines are skipped and counted; one that is
+      only a tool's summary (count, nextCursor and the like) is counted in "summaries" as well.
+      Blank lines are not counted.
+    - A file that is a single JSON object written over several lines, or one JSON list of such
+      objects, is accepted. So are a byte-order mark and Windows line endings.
+    - A line with tooLarge and no data is a document the store would not send back in a listing.
+      That raises E_SYNC_TOO_LARGE, whose `documents` lists the paths, unless `allow_too_large`:
+      then they are returned in "too_large".
 
-    Returns {"documents": [{"id", "path", "data", "version", "updatedAt"}], "skipped",
-    "summaries", "too_large", "bytes"}, documents in the file's order. "path" is the id as the
-    tool gave it when that was a path, or the collection and id, or None; "version" is the
-    whole number the store gave, or None."""
+    Returns {"documents": [{"id", "path", "data", "version", "updatedAt"}], "skipped", "summaries",
+    "too_large", "bytes"}, documents in the file's order. "path" is the id when the tool gave a
+    path, else `collection` and the id, or None when no collection is given; "version" is a whole
+    number from 1, or None."""
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
     if not isinstance(raw, (bytes, bytearray)):
@@ -782,9 +717,8 @@ def parse_saved(raw, name="the saved file", collection=None, allow_too_large=Fal
 
 
 def _line_items(body):
-    """The JSON value of each line of a saved file that is not blank, in order; _UNREADABLE for
-    a line that is not JSON. A line ending of a Windows file and a byte-order mark at the
-    start of a line are passed over."""
+    """The JSON value of each line of a saved file that is not blank, in order; _UNREADABLE for a line
+    that is not JSON."""
     items = []
     for line in body.split(b"\n"):
         if line.endswith(b"\r"):
@@ -799,8 +733,8 @@ def _line_items(body):
 
 
 def _left_out(too_large, name):
-    """The E_SYNC_TOO_LARGE error for the documents a listing left out of the saved file
-    `name`; its `documents` lists their paths."""
+    """The E_SYNC_TOO_LARGE error for the documents a listing left out of the saved file `name`; its
+    `documents` lists their paths."""
     error = EttaError(
         "E_SYNC_TOO_LARGE",
         "The store left %s out of %s: %s too large to come back in a listing."
@@ -841,9 +775,8 @@ def _whole_file_items(body):
 
 
 def _line_kind(item):
-    """What one line of a saved file is: "document" (an id, and data that is an object),
-    "too_large" (tooLarge with an id and no data), "summary" (nothing but a tool's summary
-    fields) or "other". A line whose data is not an object is "other", never a document."""
+    """What one line of a saved file is: "document", "too_large", "summary" (nothing but a tool's
+    summary fields) or "other". A line whose data is not an object is "other", never a document."""
     if not isinstance(item, dict):
         return "other"
     if item.get("data") is not None:
@@ -856,8 +789,8 @@ def _line_kind(item):
 
 
 def _last_segment(raw_id):
-    """The document id at the end of an id or a path (what follows the last "/"), or None when
-    the id is not text or that part is blank."""
+    """The document id at the end of an id or a path, or None when the id is not text or that part is
+    blank."""
     if not isinstance(raw_id, str):
         return None
     last = raw_id.rsplit("/", 1)[-1]
@@ -865,15 +798,12 @@ def _last_segment(raw_id):
 
 
 def _named(raw_id, collection):
-    """A document's path for a message: the id when the tool gave a path, else the collection and
-    the id, else the bare id."""
     if "/" in raw_id:
         return raw_id
     return "%s/%s" % (collection, raw_id) if collection else raw_id
 
 
 def _document(item, collection):
-    """A document line as parse_saved returns it: {"id", "path", "data", "version", "updatedAt"}."""
     raw_id = item["id"]
     version = _whole_number(item.get("version"))
     updated = item.get("updatedAt")
@@ -885,13 +815,12 @@ def _document(item, collection):
 
 
 def _join(names):
-    """Names joined in words: "a", "a and b", "a, b and c"."""
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + " and " + names[-1]
 
 
-# --- removing saved files once used (section 5.3) -------------------------------------------------------
+# --- removing saved files once used ---------------------------------------------------------------
 
 # The skill's own folder: nothing in it is ever removed.
 _SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -900,15 +829,14 @@ _SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 def remove_used(reads, rec, keep_inside=()):
     """Remove saved files that have been fully used, as best this surface allows.
 
-    `reads` is one result of read_saved, or a list of them; call this only once everything in
-    them has been used. A file is removed only when every line in it was a document of record
-    `rec` (its data's "rec") or a tool's summary line, the store left nothing out of it, and it
-    has not changed since it was read. Nothing inside a folder in `keep_inside` (pass the
-    learner's folder) or inside the skill's own folder is ever removed.
+    `reads` is one result of read_saved, or a list of them; call this only once everything in them
+    has been used. A file is removed only when every line in it was a document of record `rec` (its
+    data's "rec") or a tool's summary line, the store left nothing out of it, and it has not changed
+    since it was read. Nothing inside a folder in `keep_inside` (pass the learner's folder) or
+    inside the skill's own folder is ever removed.
 
     Never raises for a file it cannot remove (a desktop sandbox may forbid it): returns
-    {"inputs_removed": [paths], "inputs_kept": [{"file", "reason"}]}, each reason in plain
-    words."""
+    {"inputs_removed": [paths], "inputs_kept": [{"file", "reason"}]}."""
     if isinstance(reads, dict):
         reads = [reads]
     if not isinstance(reads, (list, tuple)):
@@ -941,7 +869,6 @@ def remove_used(reads, rec, keep_inside=()):
 
 
 def _reason_to_keep(read, path, rec, protected):
-    """Why a saved file must stay, or None when it may be removed."""
     where = _real(path)
     for folder in protected:
         if where == folder or where.startswith(folder.rstrip(os.sep) + os.sep):
