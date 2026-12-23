@@ -1219,6 +1219,44 @@ class ACutImport(Case):
         self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
         self.assert_whole(home)
 
+    def test_an_export_whose_history_holds_one_number_twice_can_be_finished_after_a_cut(self):
+        """C058, second round: two commands saved at once leave two history lines with one
+        number (`doctor`: duplicate_seqs). Such an export is complete and imports. Cut and run
+        again, it was compared one line per number, so its own second line counted as study
+        done since, and the import could not be finished."""
+        source, _ = self.studied_home("Twice", days=3)
+        path = store.history_paths(source)[-1]
+        with open(path, encoding="utf-8") as handle:
+            twin = json.loads(handle.read().splitlines()[-1])
+        twin["at"], twin["origin"] = day(5, "12:07:01"), twin["origin"] + "x"
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(twin, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self.assertEqual(self.etta(source, "doctor", now=day(10, "13:00:00"))["home"]["duplicate_seqs"], [twin["seq"]])
+        out, zip_path = self.export(source)
+        self.assertIs(out["complete"], True)
+        for name, target in (("event", "commit"), ("mark", "end_import")):
+            with self.subTest(killed_before=target):
+                home = self.fresh("Twice-" + name)
+                with mock.patch.object(store, target, side_effect=Killed()):
+                    with self.assertRaises(Killed):
+                        transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
+                store._release_lock(home, None)
+                self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
+                self.assertIs(transfer.import_bundle(home, zip_path)["can_apply"], True)
+                self.assertIs(transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))["applied"], True)
+                self.assertEqual(hashes(home)[os.path.relpath(path, source).replace(os.sep, "/")],
+                                 hashes(source)[os.path.relpath(path, source).replace(os.sep, "/")])
+        # A line with a number the export holds, and not a line of the export, is still study.
+        home = self.fresh("Twice-studied")
+        with mock.patch.object(store, "end_import", side_effect=Killed()):
+            with self.assertRaises(Killed):
+                transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
+        store._release_lock(home, None)
+        other = dict(twin, at=day(5, "12:07:02"), origin=twin["origin"] + "y")
+        with open(os.path.join(home, os.path.relpath(path, source)), "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(other, ensure_ascii=False, separators=(",", ":")) + "\n")
+        self.assertIn("1 change that the export does not hold", transfer.import_bundle(home, zip_path)["blocked"])
+
     def open_root(self, root, code=0):
         got, out = etta.run(["--now", IMPORT_NOW, "open", "--root", root])
         self.assertEqual(got, code, out)

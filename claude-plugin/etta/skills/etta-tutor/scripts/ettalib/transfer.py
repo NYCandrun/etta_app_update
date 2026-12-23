@@ -1511,7 +1511,7 @@ def _studied_since(home, zip_path, checked, note):
         rel = os.path.relpath(path, home).replace(os.sep, "/")
         if isinstance(own.get(rel), str) and not _differs(home, rel, own[rel]):
             continue
-        beyond.extend(event for event in store.events_in(path) if theirs.get(event.get("seq")) != event)
+        beyond.extend(event for event in store.events_in(path) if _event_text(event) not in theirs)
     closing = _closing_events(beyond, last)
     extra = [event for event in beyond if not any(event is own_event for own_event in closing)]
     if not extra:
@@ -1546,9 +1546,11 @@ def _closing_events(beyond, last):
 
 
 def _export_history(zip_path, checked):
-    """({seq: event} of the history an export zip carries, the sequence number of its last
-    change: the state's own, or the history's last when that is later)."""
-    events = {}
+    """(every line of the history an export zip carries, each as _event_text gives it; the
+    sequence number of the export's last change: the state's own, or the history's last when
+    that is later). Every line, and not one for each number: a history may hold one number
+    twice (two commands saved at once), and each of those lines is the export's."""
+    lines_held, numbers = set(), []
     with _open_zip(zip_path) as archive:
         for entry in checked["files"]:
             if not (partkeys.part_key(entry["path"]) or "").startswith(partkeys.LOG + "-"):
@@ -1563,8 +1565,15 @@ def _export_history(zip_path, checked):
                 except (ValueError, RecursionError):
                     continue
                 if isinstance(event, dict) and type(event.get("seq")) is int:
-                    events[event["seq"]] = event
-    return events, max([_last_seq(checked["state"])] + list(events))
+                    lines_held.add(_event_text(event))
+                    numbers.append(event["seq"])
+    return lines_held, max([_last_seq(checked["state"])] + numbers)
+
+
+def _event_text(event):
+    """One history event as text that is the same for the same event however its line was
+    written: its keys in order."""
+    return json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _zip_dry_report(checked, kept_rows, unknown, blocked):
