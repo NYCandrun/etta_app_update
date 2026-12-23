@@ -1694,6 +1694,40 @@ class CommandLines(MovesTest):
             self.assertEqual(caught.exception.code, syncstate.NOT_LINKED)
         self.assertFalse(os.path.exists(os.path.join(ben, syncids.SYNC_DIR)))
 
+    def test_a_fix_that_names_an_instruction_file_names_the_one_that_holds_what_it_points_to(self):
+        # End review: creating a record, the moves and the table of problems left sync.md for
+        # sync-moves.md and sync-problems.md (C102), and three fixes still sent the tutor to
+        # sync.md for them. Each fix is held to the file it names: that file has the words.
+        ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
+        self.fake.remove_document(syncids.head_path(self.rec))
+        cases = [
+            # a folder that is not linked: creating a record and `sync link`
+            (lambda: synccmds.verify(ben), "ETTA sync link --slug <slug> --new"),
+            # a working copy that is gone: what to re-enter after a reset
+            (lambda: sync.next_step(home=os.path.join(self.tmp, "gone")), "re-enter a quiz recorded after the last save"),
+            # a learner the page lists whose record is not in it: starting again from an export
+            (lambda: self.phone().start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox")),
+             "An export file into the shared record"),
+            # a wrong command line of a move, and of one of the other sync commands
+            (lambda: synccmds.unlink(self.home, keep="both"), "ETTA sync unlink --keep folder"),
+            (lambda: synccmds.verify(self.home, cursor="c1"), "| `ETTA sync verify` |"),
+            # a wrong `sync next`, and a command given no folder: the loop
+            (lambda: sync.next_step(home=self.home, wrote="1", lost=True), "**`write`**"),
+            (lambda: synccmds.status(None), "with `--home` set to the reply's `home`"),
+        ]
+        for case, words in cases:
+            with self.assertRaises(EttaError) as caught:
+                case()
+            fix = caught.exception.fix
+            named = re.findall(r"references/([a-z-]+\.md)", fix)
+            self.assertTrue(named, fix)
+            held = ""
+            for name in named:
+                with open(os.path.join(_paths.SKILL_DIR, "references", name), encoding="utf-8") as handle:
+                    held += handle.read()
+            self.assertTrue(words in held, "%s does not hold %r, which this fix sends the tutor there for: %s"
+                            % (" and ".join(named), words, fix))
+
     def test_what_the_learner_is_told_is_plain_english(self):
         texts = [synccmds._MOVE_ONE_SAY, synccmds._NEW_IN_CHAT_SAY, synccmds._MOVE_THREE_SAY,
                  synccmds._SAY_KEEP_FOLDER, synccmds._SAY_KEEP_SHARED, synccmds._SAY_NEUTRAL,

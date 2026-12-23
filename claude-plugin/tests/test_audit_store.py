@@ -475,7 +475,9 @@ LOCKING = {
     "project list": READS, "project brief": WRITES, "project record": WRITES,
     "set": WRITES, "export": WRITES, "import": WRITES, "rebuild": WRITES,
     "doctor": READS, "selfcheck": READS, "curriculum validate": READS,
-    "sync next": WRITES, "sync status": READS, "sync page": WRITES, "sync link": WRITES, "sync unlink": WRITES,
+    # C067, end review: `sync status` was listed as reading, but it writes link.json (which files
+    # kept on this device only it has reported), so it holds the lock like the other sync commands.
+    "sync next": WRITES, "sync status": WRITES, "sync page": WRITES, "sync link": WRITES, "sync unlink": WRITES,
     "sync sitting-file": WRITES, "sync adopt": WRITES, "sync verify": WRITES,
 }
 

@@ -418,8 +418,8 @@ def _existing_home(home):
                         "reset." % home,
                         "Load the record again with `sync next --start --slug <the record page's slug, as earlier "
                         "steps named it> --root <the same folder as before>`. The shared record is safe up to its "
-                        "last save; re-enter anything since then from the conversation, as references/sync.md "
-                        "says.")
+                        "last save; re-enter anything since then from the conversation, as "
+                        "references/sync-problems.md says.")
     return home
 
 
@@ -597,9 +597,14 @@ def _linked_to(folder, slug, rec):
     return link is not None and link["slug"] == slug and link["rec"] == rec
 
 
+@store.as_writer
 def _linked_start(home, surface, now, cur):
     """Begin a sitting in a linked folder: finish a load that was interrupted, then run the start
-    job (settle, replay, load, save, cleanup, ready). The sitting begins now."""
+    job (settle, replay, load, save, cleanup, ready). The sitting begins now.
+
+    It holds the folder's lock itself (store.as_writer): a chat begins its sitting with --root
+    and no --home, so the command line holds no lock for it, and this call may settle a save
+    and replay a sitting set aside in the working copy it finds."""
     step = syncstate.read_step(home, damaged_as_missing=True)
     machine = _Machine(home, step, surface, now, cur)
     machine.began = clock.iso(now)
@@ -647,15 +652,20 @@ def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=No
         return _printed(_which_learner_step(learners, slug, surface, root, saved), surface, home)
     else:
         learner = learners[0]
-    if read is not None:
-        inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
     if home is None:
         home = os.path.join(records, learner["record"])
         _finish_first_apply(home, surface, now, cur)
     if _linked_to(home, slug, learner["record"]):
-        reply = _linked_start(home, surface, now, cur)
+        # The folder's lock is taken before the listing is removed: a start refused for the lock
+        # (E_BUSY) has changed nothing, so the same command, with the same listing, runs again.
+        with store.writer(home):
+            if read is not None:
+                inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
+            reply = _linked_start(home, surface, now, cur)
         reply.update(inputs)
         return reply
+    if read is not None:
+        inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
     if os.path.isdir(home) and syncstate.read_link(home) is not None:
         raise syncpack.wrong_record("the folder %s is linked to another record" % home)
     if not _only_sync_state(home):
@@ -1154,7 +1164,7 @@ def _loaded(machine, stage):
             raise EttaError(syncpack.DAMAGED,
                             "The record page lists this learner, but their saved record is not in it.",
                             "Nothing was loaded. Check the record page's link with the learner; if the record was "
-                            "deleted, start again from an export file (references/sync.md).")
+                            "deleted, start again from an export file (references/sync-moves.md).")
         return None             # a linked folder whose record has no head yet: the save makes the first
     link = None
     fresh = machine.ctx.get("fresh")

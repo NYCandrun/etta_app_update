@@ -249,6 +249,31 @@ class Loading(FlowTest):
         self.assertSameRecord(self.home, phone.home)
         self.assertEqual(notes_of(phone.home), ["First.", "Second."])
 
+    def test_a_start_refused_for_the_lock_keeps_the_listing_it_was_given_to_run_again(self):
+        # End review (C067): a chat's start that finds its working copy takes the folder's lock
+        # before it removes the listing of learners it was given, so a start refused for the
+        # lock (E_BUSY) has changed nothing and the very same command can be run again.
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        phone.now = self.at(120)
+        listing = phone.call({"start": True, "slug": self.fake.slug, "root": self.sandbox})
+        self.assertEqual((listing["step"], listing["op"]), ("read", "list"))
+        lock = os.path.join(phone.home, store.LOCK_FILE)
+        with open(lock, "wb") as handle:
+            handle.write(b"4242 another-command\n")
+        saved = []
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1), mock.patch.object(
+                D.Tutor, "call", lambda tutor, kwargs: saved.append(kwargs) or {"stopped": True}):
+            phone._read(listing)
+        self.assertTrue(saved[0].get("saved") and os.path.exists(saved[0]["saved"]))
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1), self.assertRaises(EttaError) as refused:
+            phone.call(saved[0])
+        self.assertEqual(refused.exception.code, "E_BUSY")
+        self.assertTrue(os.path.exists(saved[0]["saved"]), "the listing is still there for the command to read again")
+        os.remove(lock)
+        self.assertEqual(phone.follow(phone.call(saved[0]))["step"], "ready")
+        self.assertFalse(os.path.exists(saved[0]["saved"]))
+
 # --- saving ---------------------------------------------------------------------------------------------
 
 class Saving(FlowTest):
