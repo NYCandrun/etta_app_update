@@ -14,7 +14,7 @@ values; a test checks the two agree).
 # refuses to build when the two differ. A record's state names the version of the engine that
 # created it, and each event in its history the version that wrote that event ("engine"), for
 # a person to read: nothing compares either (SCHEMA_VERSION decides what can be opened).
-SKILL_VERSION = "1.16.0"
+SKILL_VERSION = "1.17.0"
 # The number of the data format this engine writes: what the state, the history and the quiz
 # records hold and how it is read. It goes up by one whenever an engine that does not know a
 # change would read a record wrongly or lose something by saving it (a field that changes its
