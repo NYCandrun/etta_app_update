@@ -1473,29 +1473,54 @@ WRITERS = (
 )
 
 
-def refuse_beside_a_cut_import(call):
-    """E_IMPORT_UNFINISHED for every command that writes, but `import`, in a folder where an
-    import was cut short before it replaced the folder's record (it holds the import's list,
-    .etta-import-journal, and no mark). Such a folder still holds its own record, and opens;
-    beside it are files of the export that was being brought in. A record studied there, an
-    export made there or a shared record linked there would take those files for its own, so
-    nothing is changed in it until an import finishes there: the same file goes on, and
-    another export has those files removed first (transfer._cut_import). A command that only
-    reads still answers. (With the mark in the folder, store.load refuses every command.)"""
-    if not call.has_home or call.args.handler not in WRITERS or call.args.handler is cmd_import:
-        return
-    journal = store.import_journal(call._home)
-    if journal is None or store.unfinished_import(call._home) is not None:
-        return
-    name = journal.get("file")
-    raise EttaError("E_IMPORT_UNFINISHED",
-                    "%s into this folder was cut short before it replaced the folder's record, so the folder "
-                    "holds files of that export beside its own record."
-                    % ("The import of %s" % name if isinstance(name, str) and name else "An import"),
-                    "Nothing was changed, and nothing is until an import finishes here. Run the import again in "
-                    "this folder (import <file> --apply): the same file goes on where it stopped, and another "
-                    "export file has the first one's files removed before it is brought in. Or run init on a "
-                    "new, empty folder and use that one.")
+def clear_what_a_cut_import_left(call):
+    """Before a command changes a folder that holds the list of an import cut short and no
+    mark (.etta-import-journal without .etta-importing): take out the files that import left
+    beside a record that is not the export's (transfer.clear_cut_import says which, and why
+    the list alone never stops a command). Returns what with_cleared then adds to the
+    command's reply, or None when there was nothing to do.
+
+    Every command that holds the folder's lock does this, but three: `import`, which deals
+    with the list itself (the same export goes on, another has those files removed first);
+    `rebuild` without --apply, which changes nothing; and any command while a shared record
+    is being loaded into the folder. A command that only reads changes nothing either. Where
+    one of the two views went, both are drawn again from the folder's own record."""
+    home = folder_to_lock(call)
+    if (home is None or os.path.abspath(home) != os.path.abspath(call._home) or call.args.handler is cmd_import
+            or (call.args.handler is cmd_rebuild and not call.args.apply)
+            or store.import_journal(home) is None or store.unfinished_import(home) is not None
+            or os.path.lexists(os.path.join(home, store.SYNC_DIR, SYNC_APPLY_FILE))):
+        return None
+    try:
+        state = call.state
+    except EttaError:
+        return None                     # the command itself says why the folder does not load
+    from ettalib import transfer
+    cleared = transfer.clear_cut_import(home, state)
+    if cleared and cleared["views"]:
+        cleared["drawn"] = {}
+        refresh_views(call, cleared["drawn"])
+    return cleared
+
+
+def with_cleared(call, out, cleared):
+    """A command's reply with what clear_what_a_cut_import_left did before it: the views
+    drawn again under `dirty`, the files taken out and the import's list under `removed`, and
+    the warning that says so. The list is removed here, after the command has worked
+    (transfer.end_cut_import)."""
+    if not cleared:
+        return out
+    from ettalib import transfer
+    drawn = cleared.get("drawn") or {}
+    dirty = list(out.get("dirty") or [])
+    dirty.extend(rel for rel in drawn.get("dirty") or [] if rel not in dirty)
+    removed, warning = transfer.end_cut_import(call._home, cleared, dirty)
+    out["dirty"] = dirty
+    out["removed"] = list(out.get("removed") or []) + [rel for rel in removed if rel not in (out.get("removed") or [])]
+    notes = list(drawn.get("warnings") or []) + ([warning] if warning else [])
+    if notes:
+        out["warnings"] = list(out.get("warnings") or []) + notes
+    return out
 
 
 def folder_to_lock(call):
@@ -1577,8 +1602,8 @@ def run(argv):
         # loaded with the lock held (call.state loads on first use, inside the handler).
         with store.writer(folder_to_lock(call)):
             refuse_while_load_unfinished(call)
-            refuse_beside_a_cut_import(call)
-            out = finish(call, dict({"ok": True}, **args.handler(call)))
+            cleared = clear_what_a_cut_import_left(call)
+            out = with_cleared(call, finish(call, dict({"ok": True}, **args.handler(call))), cleared)
             as_text(out)        # a reply that cannot be printed is a bug, and is reported as one
             return 0, out
     except EttaError as exc:

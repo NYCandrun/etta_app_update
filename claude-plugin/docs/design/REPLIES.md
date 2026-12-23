@@ -72,7 +72,7 @@ These commands write and never give `removed` (C338); none of them deletes a fil
 
 `chart`, `dashboard`, `export`, `init`, `lesson done`, `lesson notes`, `lesson start`, `note`, `placement skip`, `project brief`, `project record`, `quiz submit`.
 
-So do `sync unlink` and `sync sitting-file`, which write copies into `exports/` in a linked folder. Any command's reply may also carry `marker_restored` with `etta.json` added to `dirty`, when the folder's marker had to be written again.
+So do `sync unlink` and `sync sitting-file`, which write copies into `exports/` in a linked folder. Any command's reply may also carry `marker_restored` with `etta.json` added to `dirty`, when the folder's marker had to be written again. And the reply of any command that changes the folder, these included, may carry `removed` with a warning when the command first took out what an import that was cut short had left in the folder: the files that import's list names, and the list itself (`.etta-import-journal`).
 
 The report an unexpected error leaves (`report` in section 2) is in neither list: it is no part of the record and is never carried anywhere.
 
