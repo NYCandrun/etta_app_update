@@ -177,6 +177,10 @@ class AmendRules(AmendCase):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct"}})
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct", "basis": "learner_insisted"}})
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": "correct"})
+        # A basis of the wrong kind is refused like any other that is not known (it stopped the engine).
+        for basis in (["key_error"], {"key_error": True}, 5, None):
+            error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct", "basis": basis}})
+            self.assertIn("q1 needs a basis", error.message)
 
     def test_unknown_question_quiz_or_empty_changes(self):
         self.assertUnchangedAfter("E_UNKNOWN_QUESTION", {"q11": KEY_ERROR})
@@ -202,6 +206,34 @@ class AmendRules(AmendCase):
         self.assertEqual(self.amend(self.quiz_id, {"q1": KEY_ERROR})["score"]["correct"], 7)
         self.assertEqual(self.amend(self.quiz_id, {"q2": relabel})["relabeled"], ["q2"])
         self.assertEqual(quizflow.records_behind(self.home), [])
+
+    def test_a_key_that_is_not_read_is_refused_by_name(self):
+        # C031: a misspelled "feedback" or "note" was dropped without a word, and a question
+        # is corrected or relabeled only once, so the words were lost for good.
+        relabel = {"basis": "relabel", "error_pattern": "misreads_the_question", "reason": "the work shows it"}
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, feedbak="You were right."),
+                                                          "q2": dict(KEY_ERROR, override="correct")})
+        self.assertEqual(error.message, 'These changes hold keys that are not read: q1 "feedbak", '
+                                        'q2 "override" (write "verdict").')
+        self.assertEqual(error.fix, "A correction holds only: basis, verdict, score, feedback. A relabel holds "
+                                    "only: basis, error_pattern, note, reason. Correct the names and send the "
+                                    "changes again. Nothing was changed.")
+        # Each kind of change has its own keys: a relabel takes no feedback, a correction no note.
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q2": dict(relabel, notes="read + as x", feedback="x")})
+        self.assertEqual(error.message, 'These changes hold keys that are not read: q2 "notes" (write "note"), '
+                                        'q2 "feedback".')
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, note="a slip", reason="r")})
+        self.assertIn('q1 "note", q1 "reason"', error.message)
+        self.assertEqual(self.events("quiz_relabel"), [])
+        # Every key that is read is still taken.
+        self.assertEqual(self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.75, "verdict": "correct",
+                                                          "feedback": "The reasoning is there."}})["amended"], ["q8"])
+        self.assertEqual(self.amend(self.quiz_id, {"q2": dict(relabel, note="read + as x")})["relabeled"], ["q2"])
+
+    def test_a_change_brought_in_from_another_copy_of_the_record_keeps_its_keys(self):
+        # C031: the check is for a change that is new. One an engine already accepted is replayed as it is.
+        with store.replay_origin("2026-12-20T15:00:00Z"):
+            self.assertEqual(self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, feedbak="x")})["amended"], ["q1"])
 
     def test_one_bad_change_stops_them_all(self):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": KEY_ERROR, "q4": KEY_ERROR})

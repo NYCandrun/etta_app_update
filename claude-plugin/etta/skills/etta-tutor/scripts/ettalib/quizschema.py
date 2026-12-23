@@ -545,7 +545,9 @@ def _rounded_key_warning(prompt, blanks):
         rounded = exact.quantize(decimal.Decimal(1).scaleb(last_place), rounding=decimal.ROUND_HALF_UP)
     except decimal.InvalidOperation:      # more digits than the context holds: nothing to say
         return None
-    text = format(rounded.quantize(decimal.Decimal(1)) if last_place > 0 else rounded, "f")
+    # "f" writes every digit ("1400" for 1.4E+3), whatever their number: a mass of 10^30 kg has
+    # more of them than the context could hold in a second quantize.
+    text = format(rounded, "f")
     if mathq.compare(text, blanks) == "correct":
         return None
     return ('the prompt asks for %s, but %s would be marked wrong for "%s": add "%s" to blanks'

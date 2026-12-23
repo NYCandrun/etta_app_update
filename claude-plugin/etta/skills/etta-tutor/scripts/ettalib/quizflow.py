@@ -255,6 +255,11 @@ SEE_RUBRIC = "(see rubric)"
 JUDGMENT_KEYS = ("score", "verdict", "override", "basis", "feedback", "error_pattern", "note",
                  "set_aside", "not_transfer")
 JUDGMENT_KEY_MEANT = {"pattern": "error_pattern", "misconception": "error_pattern", "notes": "note"}
+# The keys a change of `quiz amend` may hold: a correction (_amend_results reads these and no
+# others) and a relabel (_relabel), and what a name that is not one of them most likely meant.
+CORRECTION_KEYS = ("basis", "verdict", "score", "feedback")
+RELABEL_KEYS = ("basis", "error_pattern", "note", "reason")
+CHANGE_KEY_MEANT = dict(JUDGMENT_KEY_MEANT, override="verdict")
 ELLIPSIS = "\u2026"
 QUIZ_IDS_KEPT = C.QUIZ_IDS_KEPT
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -2952,6 +2957,10 @@ def amend(home, state, cur, quiz_id, changes, now):
         # The words that went with the change then (a feedback, a note, a reason) are
         # the ones the history holds, so they are the ones the files are given.
         named = copy.deepcopy(owed["changes"])
+    elif not store.replaying():
+        # A change that is new. One that was already accepted (an owed one, or one brought
+        # in from another copy of the record) is taken as it was sent then.
+        _refuse_unread_change_keys(named)
     if relabels:
         return _relabel(home, state, cur, quiz, named, now, owed)
     if owed is not None:
@@ -3032,6 +3041,34 @@ def _refuse_unsaveable(changes):
                             "to be a number (such as 1e999)." % qid,
                             "Write every number in the changes file as an ordinary number and send it "
                             "again. Nothing was changed.")
+
+
+def _known_basis(basis):
+    """True when `basis` is one of AMEND_BASES. A value that is not text (a list, where a
+    changes file was written wrongly) is none of them, and is not looked up."""
+    return isinstance(basis, str) and basis in AMEND_BASES
+
+
+def _refuse_unread_change_keys(changes):
+    """Refuse (E_BAD_AMEND) changes that hold a key `quiz amend` does not read, naming every
+    one: a misspelled "feedback" or "note" would otherwise be dropped without a word, and a
+    question is corrected or relabeled only once, so the words could not be sent again.
+    `changes` is {question id: change}. A change with no basis that is known is left to
+    the refusal that asks for one."""
+    unread = []
+    for qid, change in changes.items():
+        if not isinstance(change, dict) or not _known_basis(change.get("basis")):
+            continue
+        for key in change:
+            if key not in (RELABEL_KEYS if change["basis"] == RELABEL else CORRECTION_KEYS):
+                meant = CHANGE_KEY_MEANT.get(key)
+                unread.append('%s "%s"%s' % (qid, key, ' (write "%s")' % meant if meant else ""))
+    if unread:
+        raise EttaError("E_BAD_AMEND",
+                        "These changes hold keys that are not read: %s." % ", ".join(unread),
+                        "A correction holds only: %s. A relabel holds only: %s. Correct the names and "
+                        "send the changes again. Nothing was changed."
+                        % (", ".join(CORRECTION_KEYS), ", ".join(RELABEL_KEYS)))
 
 
 def _concepts_to_amend(state, cur, quiz, quiz_id, named, in_time=False):
@@ -3248,7 +3285,7 @@ def _amend_results(quiz, changes, now):
         if qid in log:
             raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been amended once." % qid,
                             "A question can be amended once. Nothing was changed.")
-        if change.get("basis") not in AMEND_BASES or change.get("basis") == RELABEL:
+        if not _known_basis(change.get("basis")) or change.get("basis") == RELABEL:
             raise _bad_amend("%s needs a basis: %s." % (qid, ", ".join(AMEND_BASES)))
         if change["basis"] in LOWERING_BASES:
             _lower_result(by_id[qid], result, change["basis"])
