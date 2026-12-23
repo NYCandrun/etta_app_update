@@ -240,6 +240,14 @@ class CheckOnTheRealTests(unittest.TestCase):
         for name in ("test_store", "test_hardening", "test_instructions", "test_quizflow"):
             self.assertIn(name, fast)
 
+    def test_the_files_that_take_minutes_are_left_out_of_the_fast_set(self):
+        # NEW-4 (end review of 1.15): test_tools_teaching takes more than two and a half
+        # minutes alone, and the whole run's own note asked for it to be listed; --fast is
+        # said to take about a minute.
+        check = load(CHECK, "etta_check_tool")
+        for name in ("test_cli", "test_tools", "test_tools_teaching"):
+            self.assertIn(name, check.SLOW)
+
 
 def git(repo, *args):
     """Run git in a repository made for the test; returns what it printed."""
