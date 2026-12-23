@@ -503,6 +503,27 @@ class ACutImport(Case):
                 self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
                 self.assertIn("new, empty folder", caught.exception.fix)
                 self.assertEqual(hashes(home), before, "nothing was written")
+                # C062, second round: every command's refusal there once said to run the
+                # import again in this folder with the same file, which the import refuses.
+                # Only the advice that works is given.
+                refused = self.etta(home, "status", now=IMPORT_NOW, code=2)
+                self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
+                self.assertNotIn("Run the import again in this folder", refused["fix"])
+                self.assertEqual(refused["fix"], (
+                    "Run init on a new, empty folder and import the export file there. The import cannot be "
+                    "finished in this folder: the note it left (.etta-importing) does not say which export file "
+                    "it was (a version of Etta before 1.16 wrote it, or it cannot be read). Do not study in "
+                    "this folder. The export file itself is unchanged."))
+                self.assertEqual(hashes(home), before)
+
+    def test_a_mark_that_names_its_export_is_told_to_run_the_import_again_there(self):
+        home = self.fresh("Mark-1-16")
+        self.cut(home, self.total)
+        refused = self.etta(home, "status", now=IMPORT_NOW, code=2)
+        self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
+        self.assertIn("Run the import again in this folder with the same export file (import <file> --apply)",
+                      refused["fix"])
+        self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
 
     # --- C062: what a cut import leaves is never taken for another learner's --------------------
 
