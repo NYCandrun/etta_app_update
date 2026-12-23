@@ -1499,23 +1499,21 @@ def _studied_since(home, zip_path, checked, note):
     made without the mark, or a version of Etta that did not know the mark. The import run
     again removes the folder's record and writes the export's, and that work would be gone.
 
-    Three kinds of line are not study: a line the export holds too; the cut import's own
-    closing event, when it was cut after that (an "import" event that follows the export's
-    last change); and the fresh folder's own history, where the import was cut between
-    writing the mark and removing that history. The mark names those files with their
-    SHA-256 ("own_history"), so a file that still is as it was then is passed over."""
+    Three kinds of line are not study: a line the export holds too; what the cut import's own
+    closing save wrote, when it was cut after that (_closing_events); and the fresh folder's
+    own history, where the import was cut between writing the mark and removing that history.
+    The mark names those files with their SHA-256 ("own_history"), so a file that still is as
+    it was then is passed over."""
     theirs, last = _export_history(zip_path, checked)
     own = note.get("own_history") if isinstance(note.get("own_history"), dict) else {}
-    extra = []
+    beyond = []
     for path in store.history_paths(home):
         rel = os.path.relpath(path, home).replace(os.sep, "/")
         if isinstance(own.get(rel), str) and not _differs(home, rel, own[rel]):
             continue
-        for event in store.events_in(path):
-            seq = event.get("seq")
-            if theirs.get(seq) == event or (event.get("type") == "import" and seq == last + 1):
-                continue
-            extra.append(event)
+        beyond.extend(event for event in store.events_in(path) if theirs.get(event.get("seq")) != event)
+    closing = _closing_events(beyond, last)
+    extra = [event for event in beyond if not any(event is own_event for own_event in closing)]
     if not extra:
         return None
     first = min((str(event.get("date")) for event in extra if isinstance(event.get("date"), str)), default=None)
@@ -1527,6 +1525,24 @@ def _studied_since(home, zip_path, checked, note):
             "doctor there, and rebuild --apply if doctor asks for it. To give that work up instead, run init "
             "on a new, empty folder and import the file there. Nothing was changed."
             % (store.IMPORT_MARK_FILE, store.IMPORT_JOURNAL_FILE))
+
+
+def _closing_events(beyond, last):
+    """Of the events `beyond` (the folder's history lines the export does not hold), the ones
+    the cut import's own closing save wrote (_commit_zip_import), where `last` is the number
+    of the export's last change: an "import" event that is the next change, or, where this
+    engine's curriculum is later than the export's, the "curriculum_upgrade" event a save
+    writes first (store.commit) as the next change and the "import" event after it. Each
+    only where it is the one event with that number."""
+    def only(seq, kind):
+        found = [event for event in beyond if event.get("seq") == seq]
+        return found[0] if len(found) == 1 and found[0].get("type") == kind else None
+    upgrade = only(last + 1, "curriculum_upgrade")
+    if upgrade is None:
+        ending = only(last + 1, "import")
+        return [ending] if ending is not None else []
+    ending = only(last + 2, "import")
+    return [upgrade] + ([ending] if ending is not None else [])
 
 
 def _export_history(zip_path, checked):

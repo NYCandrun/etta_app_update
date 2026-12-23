@@ -46,7 +46,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import etta  # noqa: E402
-from ettalib import curriculum, partkeys, store, synccmds, syncids, transfer  # noqa: E402
+from ettalib import constants, curriculum, partkeys, store, synccmds, syncids, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_surfaces_transfer import json_export  # noqa: E402
@@ -1109,13 +1109,78 @@ class ACutImport(Case):
     def studied_in_since(self, home):
         """Do what a working copy made without the import's two files, or an engine that did
         not know them, did: study in the cut folder, the files still in it afterward."""
-        aside = os.path.join(self.tmp, "aside")
-        os.makedirs(aside)
-        for name in (MARK, JOURNAL):
+        aside = tempfile.mkdtemp(dir=self.tmp)
+        left = [name for name in (MARK, JOURNAL) if os.path.lexists(os.path.join(home, name))]
+        for name in left:
             shutil.move(os.path.join(home, name), os.path.join(aside, name))
         self.etta(home, "note", now=day(12, "13:00:00"), data={"text": "Prefers worked examples."})
-        for name in (MARK, JOURNAL):
+        for name in left:
             shutil.move(os.path.join(aside, name), os.path.join(home, name))
+
+    def killed_at(self, home, stop, zip_path=None):
+        """Run the applied import, killed just before its `stop`th write to the folder (a file
+        written, a line appended or a file deleted, counted together; 0 for never). Returns
+        the writes it reached, each as "<kind> <path>"."""
+        reached = []
+
+        def gate(kind, path):
+            reached.append("%s %s" % (kind, os.path.relpath(path, home).replace(os.sep, "/")))
+            if len(reached) == stop:
+                raise Killed()
+        real_write, real_append, real_delete = store._write_file_at, store._append_line, store._delete
+
+        def write(path, data, mtime_ns):
+            gate("write", path)
+            return real_write(path, data, mtime_ns)
+
+        def append(path, line):
+            gate("append", path)
+            return real_append(path, line)
+
+        def delete(folder, rel, state):
+            gate("delete", os.path.join(folder, *rel.split("/")))
+            return real_delete(folder, rel, state)
+        with mock.patch.object(store, "_write_file_at", side_effect=write), \
+                mock.patch.object(store, "_append_line", side_effect=append), \
+                mock.patch.object(store, "_delete", side_effect=delete):
+            try:
+                transfer.import_zip(home, zip_path or self.zip_path, now=moment(IMPORT_NOW))
+            except Killed:
+                pass
+        store._release_lock(home, None)     # a killed process leaves no one to release it
+        return reached
+
+    def history_types(self, home):
+        return [event["type"] for path in store.history_paths(home) for event in store.events_in(path)]
+
+    def test_a_cut_after_the_imports_own_curriculum_upgrade_is_finished_as_before(self):
+        """C058, second round: an engine whose curriculum is later than the export's saves a
+        "curriculum_upgrade" event ahead of the import's own, so the import's own event is the
+        second change after the export's last. An import cut at one of its last writes was then
+        refused when it was run again, and told that the folder had been used since."""
+        later = constants.CURRICULUM_VERSION + 1
+        with mock.patch.object(constants, "CURRICULUM_VERSION", later):
+            control = self.fresh("Later-control")
+            writes = self.killed_at(control, 0)
+            self.assertEqual(self.history_types(control)[-2:], ["curriculum_upgrade", "import"])
+            marked = 0
+            for stop in range(len(writes) - 8, len(writes) + 1):
+                with self.subTest(killed_before=writes[stop - 1]):
+                    home = self.fresh("Later-%d" % stop)
+                    self.killed_at(home, stop)
+                    marked += os.path.lexists(os.path.join(home, MARK))
+                    self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+                    state = store.load(home)
+                    self.assertEqual(state["seq"], self.whole["seq"] + 2)
+                    self.assertEqual(state["curriculum"]["version"], later)
+                    self.assertEqual(self.history_types(home)[-2:], ["curriculum_upgrade", "import"])
+            self.assertEqual(marked, 9, "every one of these stops left the mark")
+            # Study after those two events is still study.
+            home = self.fresh("Later-studied")
+            self.killed_at(home, len(writes))
+            self.studied_in_since(home)
+            dry = transfer.import_bundle(home, self.zip_path)
+            self.assertIn("1 change that the export does not hold", dry["blocked"])
 
     def test_a_cut_folder_studied_in_since_is_not_imported_over(self):
         """C058: the retry of a cut import removed the folder's record and wrote the export's
