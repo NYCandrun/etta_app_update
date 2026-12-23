@@ -652,15 +652,20 @@ def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=No
         return _printed(_which_learner_step(learners, slug, surface, root, saved), surface, home)
     else:
         learner = learners[0]
-    if read is not None:
-        inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
     if home is None:
         home = os.path.join(records, learner["record"])
         _finish_first_apply(home, surface, now, cur)
     if _linked_to(home, slug, learner["record"]):
-        reply = _linked_start(home, surface, now, cur)
+        # The folder's lock is taken before the listing is removed: a start refused for the lock
+        # (E_BUSY) has changed nothing, so the same command, with the same listing, runs again.
+        with store.writer(home):
+            if read is not None:
+                inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
+            reply = _linked_start(home, surface, now, cur)
         reply.update(inputs)
         return reply
+    if read is not None:
+        inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
     if os.path.isdir(home) and syncstate.read_link(home) is not None:
         raise syncpack.wrong_record("the folder %s is linked to another record" % home)
     if not _only_sync_state(home):
