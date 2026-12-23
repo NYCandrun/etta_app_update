@@ -6,13 +6,14 @@ Runs on the small curriculum of test_quizflow_support (known shape)."""
 
 import json
 import unittest
+from unittest import mock
 
 from test_quizflow_support import (
     CAPSTONE, CUR, FIRST, FIRST_TITLE, KEY_NUMBER, PHYSICS, SECOND, START, TODAY,
     QuizCase, answers_for, apart_from_same_place, choice_quiz, completed_row, day, fib, judgments_for,
     later, mc, same_place, sheet, standard_quiz, varied)
 from ettalib import constants as C
-from ettalib import gamify, mastery, placement, quizflow, quizschema, session, sm2, store
+from ettalib import brief, gamify, mastery, placement, quizflow, quizschema, session, sm2, store
 
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 LINE = {"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]}
@@ -653,6 +654,117 @@ class CapstoneTestOut(QuizCase):
         self.assertEqual(reply["credited"], {"n": 7, "by_domain": {"algebra": 7}})
         self.assertEqual(reply["seeded"], 7)
 
+    def test_the_brief_counts_what_a_pass_places_as_the_quiz_flow_places_it(self):
+        # C028: what a pass on one concept's test-out places was worked out twice, by the
+        # brief and by the quiz flow. Both ask placement.concept_credit_ids: a lesson begun
+        # and a concept already quizzed are left alone by both.
+        self.sit(quiz=standard_quiz("A"))                          # alg_001 quizzed
+        self.set_rows({"alg_003": {"lesson_started": day(-1)}})    # a lesson begun
+        expected = placement.concept_credit_ids(self.state, CUR, "alg_010")
+        self.assertEqual(sorted(expected), ["alg_002", "alg_005", "alg_006", "alg_007", "alg_008"])
+        notes = brief.build(self.state, CUR, "alg_010", "testout", START.date(), home=self.home)["plan"]["notes"]
+        self.assertIn("A pass (80% or more) also marks 5 unstarted prerequisites as placed, unverified.", notes)
+        reply = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2))
+        self.assertEqual(reply["credited"]["n"], len(expected))
+        self.assertEqual(sorted(cid for cid in CUR.ids() if self.row(cid)["seeded"]), sorted(expected))
+        self.assertIs(self.row("alg_003")["seeded"], False)
+
+
+class OneStatementOfAPass(QuizCase):
+    """C028: what a pass is was compared with the passing score in the schedule and again in
+    the quiz flow. Both ask sm2.is_pass, so every account of one quiz gives the same answer."""
+
+    def accounts(self, reply):
+        record = store.load_quiz_record(self.home, reply["quiz_id"])
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        row = self.row()
+        return {"reply": reply["passed"], "record": record["passed"],
+                "review": quizflow.review(self.home, reply["quiz_id"], CUR)["passed"],
+                "recent": session.quiz_passed(row["recent"][0]), "last": session.last_quiz_passed(row),
+                "streak": row["streak"] > 0, "report": " - Pass\n" in report}
+
+    def test_every_account_of_a_quiz_at_the_passing_score_says_a_pass(self):
+        reply = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2"))
+        self.assertEqual(reply["score"]["percent"], 80)
+        self.assertEqual(set(self.accounts(reply).values()), {True}, self.accounts(reply))
+
+    def test_every_account_of_a_quiz_under_the_passing_score_says_no_pass(self):
+        reply = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3"))
+        self.assertEqual(reply["score"]["percent"], 70)
+        self.assertEqual(set(self.accounts(reply).values()), {False}, self.accounts(reply))
+
+    def test_every_account_follows_the_one_function(self):
+        # Ten of ten, with the one function answering "not a pass": no account says a pass.
+        with mock.patch.object(sm2, "is_pass", return_value=False):
+            reply = self.sit(quiz=standard_quiz("A"))
+            accounts = self.accounts(reply)
+        self.assertEqual(reply["score"]["percent"], 100)
+        self.assertEqual(set(accounts.values()), {False}, accounts)
+
+
+class TestOutsCountedOnce(QuizCase):
+    """C028: how many test-outs a concept has had today was counted twice. The plan read the
+    row's `testouts` counter or its `recent` quizzes, whichever said more; `quiz new` read the
+    counter alone. Both ask session.counted_today, so the plan never leaves out a test-out
+    that `quiz new` would take, nor offers one it would refuse."""
+
+    CID = "alg_010"
+
+    def ask(self):
+        self.state["requests"] = [{"id": self.CID, "kind": "testout", "date": TODAY}]
+        store.commit(self.home, self.state, "test_setup", {}, START)
+
+    def planned_testouts(self, now=START):
+        built = session.build(self.state, CUR, now.date())
+        return [item["id"] for item in built["queue"] if item["kind"] == "testout"]
+
+    def test_the_plan_and_quiz_new_agree_when_only_the_rows_quizzes_remember_the_test_out(self):
+        self.ask()
+        self.assertEqual(self.planned_testouts(), [self.CID], "open before any test-out")
+        self.set_rows({self.CID: {"recent": [{"date": TODAY, "kind": "testout", "percent": 50, "passed": False}]}})
+        row = self.row(self.CID)
+        self.assertIsNone(row.get("testouts"), "no counter: only `recent` remembers it")
+        self.assertEqual(session.counted_today(row, session.TESTOUT_KIND, START.date()), C.TESTOUTS_PER_DAY)
+        self.assertEqual(self.planned_testouts(), [], "the plan holds no test-out on it today")
+        error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.CID, kind="testout",
+                                      quiz=choice_quiz("T", 8, 2))
+        self.assertIn("was already tested out of today", error.message)
+        # The next day both count none.
+        self.assertEqual(session.counted_today(row, session.TESTOUT_KIND, later(days=1).date()), 0)
+        self.assertEqual(self.planned_testouts(later(days=1)), [self.CID])
+        self.new(cid=self.CID, kind="testout", quiz=choice_quiz("T", 8, 2), now=later(days=1))
+
+    def test_the_plan_and_quiz_new_agree_when_only_the_counter_remembers_it(self):
+        self.ask()
+        self.set_rows({self.CID: {"testouts": {"date": TODAY, "n": 1}, "quiz_ids": ["q-20261221-140000-alg_010"]}})
+        self.assertEqual(session.counted_today(self.row(self.CID), session.TESTOUT_KIND, START.date()), 1)
+        self.assertEqual(self.planned_testouts(), [])
+        self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.CID, kind="testout",
+                              quiz=choice_quiz("T", 8, 2))
+
+    def test_quiz_new_and_the_plan_follow_the_one_count(self):
+        # With the one function saying the day's test-outs are used, both refuse a concept
+        # whose row remembers none; with it saying none, both take one the row remembers.
+        self.ask()
+        with mock.patch.object(session, "counted_today", return_value=C.TESTOUTS_PER_DAY):
+            self.assertEqual(self.planned_testouts(), [])
+            self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.CID, kind="testout",
+                                  quiz=choice_quiz("T", 8, 2))
+        self.set_rows({self.CID: {"recent": [{"date": TODAY, "kind": "testout", "percent": 50, "passed": False}]}})
+        with mock.patch.object(session, "counted_today", return_value=0):
+            self.assertEqual(self.planned_testouts(), [self.CID])
+            self.new(cid=self.CID, kind="testout", quiz=choice_quiz("T", 8, 2))
+
+    def test_a_test_out_that_was_sat_counts_once_for_both(self):
+        self.ask()
+        self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2", "q3"))
+        row = self.row(self.CID)
+        self.assertEqual(row["testouts"], {"date": TODAY, "n": 1})
+        self.assertEqual(session.counted_today(row, session.TESTOUT_KIND, START.date()), 1)
+        self.assertEqual(self.planned_testouts(), [])
+        self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, cid=self.CID, kind="testout",
+                              quiz=choice_quiz("U 119", 8, 2))
+
 
 class TestOutBeforePlacement(QuizCase):
     placed = False
@@ -788,6 +900,98 @@ class Mixed(SheetCase):
         self.assertNotIn("Pass", report)
         self.assertNotIn("Not a pass", report)
         self.assertIn("Needs another look", reply["say"])
+        # C028: the report gave no outcome for a topic, so it could not be checked against
+        # what the learner was told. It has one line per topic, in the sheet's order, straight
+        # after that sentence and before the first question.
+        lines = ["- %s: %s" % (CUR.meta(cid)["title"], words) for cid, words in zip(concepts, (
+            "1 of 3 right - not passed yet", "2 of 3 right - passed", "3 of 3 right - passed",
+            "3 of 3 right - passed"))]
+        self.assertIn("is judged on its own questions.\n\n%s\n\n## Question 1 - Incorrect\n" % "\n".join(lines),
+                      report)
+        self.assertEqual(self.topic_lines(report), lines)
+
+    @staticmethod
+    def topic_lines(report):
+        """The report's lines before its first question that begin a list item."""
+        return [line for line in report.split("\n## Question 1")[0].split("\n") if line.startswith("- ")]
+
+    def test_quiz_review_of_a_mixed_sheet_gives_each_topics_outcome(self):
+        # C028: `quiz review` gave only the whole sheet's "passed", which decides nothing and
+        # could say the opposite of what the learner was told about a topic. Here the sheet
+        # is over the passing score (10 of 12) while the first topic did not pass (1 of 3).
+        concepts = self.planned()
+        _, _, reply = self.sit_sheet("mixed", concepts, 3, wrong=("q1", "q2"))
+        review = quizflow.review(self.home, reply["quiz_id"], CUR)
+        self.assertIs(review["passed"], True, "the whole sheet against the passing score")
+        self.assertEqual(review["concepts"], [
+            {"id": concepts[0], "title": CUR.meta(concepts[0])["title"],
+             "score": {"correct": 1, "total": 3, "percent": 33}, "passed": False}] + [
+            {"id": cid, "title": CUR.meta(cid)["title"],
+             "score": {"correct": 3, "total": 3, "percent": 100}, "passed": True} for cid in concepts[1:]])
+        for share in review["concepts"]:
+            self.assertEqual(list(share), ["id", "title", "score", "passed"])
+        # Each account of a topic says the same: the record reply, the row and the review.
+        told = [{key: item[key] for key in ("id", "title", "score", "passed")} for item in reply["concepts"]]
+        self.assertEqual(review["concepts"], told)
+        self.assertEqual([self.row(cid)["recent"][0]["passed"] for cid in concepts],
+                         [share["passed"] for share in review["concepts"]])
+        self.assertEqual(list(review), ["quiz_id", "kind", "title", "concepts", "date", "score", "passed", "review"])
+        # Without the curriculum the topics are there by id alone.
+        self.assertEqual(quizflow.review(self.home, reply["quiz_id"])["concepts"],
+                         [{key: share[key] for key in ("id", "score", "passed")} for share in review["concepts"]])
+
+    def test_one_slip_in_a_topics_three_questions_is_a_pass_in_every_account(self):
+        # The share rule (sm2.is_pass with `share`): 2 of 3 is 67%, under the passing score,
+        # and still a pass for a topic of a mixed sheet. The reply, the row, the review and
+        # the report all say so.
+        concepts = self.planned()
+        _, _, reply = self.sit_sheet("mixed", concepts, 3, wrong=("q1",))
+        review = quizflow.review(self.home, reply["quiz_id"], CUR)
+        self.assertEqual((review["concepts"][0]["score"]["percent"], review["concepts"][0]["passed"]), (67, True))
+        self.assertIs(reply["concepts"][0]["passed"], True)
+        self.assertIs(self.row(concepts[0])["recent"][0]["passed"], True)
+        self.assertIn("- %s: 2 of 3 right - passed\n" % CUR.meta(concepts[0])["title"],
+                      self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]))
+
+    def test_the_review_and_the_report_follow_a_correction(self):
+        concepts = self.planned()
+        title = CUR.meta(concepts[0])["title"]
+        _, _, reply = self.sit_sheet("mixed", concepts, 3, wrong=("q1", "q2"))
+        path = "quizzes/2026-12/%s.md" % reply["quiz_id"]
+        self.assertIn("- %s: 1 of 3 right - not passed yet\n" % title, self.read(path))
+        amended = self.amend(reply["quiz_id"], {"q1": KEY_ERROR})
+        self.assertIs(amended["concepts"][0]["passed"], True)
+        share = quizflow.review(self.home, reply["quiz_id"], CUR)["concepts"][0]
+        self.assertEqual((share["score"]["correct"], share["score"]["total"], share["passed"]), (2, 3, True))
+        report = self.read(path)
+        self.assertIn("- %s: 2 of 3 right - passed\n" % title, report)
+        self.assertNotIn("not passed yet", report)
+        self.assertEqual(len(self.topic_lines(report)), len(concepts))
+
+    def test_every_account_of_a_topic_asks_the_one_function(self):
+        # C028: the rule is stated once (quizflow._passed_on), so an account that worked the
+        # outcome out for itself would not follow it. With the function answering the
+        # opposite of the rule, every account says the opposite.
+        concepts = self.planned()
+        real = quizflow._passed_on
+        with mock.patch.object(quizflow, "_passed_on", side_effect=lambda quiz, cid: not real(quiz, cid)):
+            _, _, reply = self.sit_sheet("mixed", concepts, 3, wrong=("q1", "q2"))
+            review = quizflow.review(self.home, reply["quiz_id"], CUR)
+        expected = [True, False, False, False]
+        self.assertEqual([item["passed"] for item in reply["concepts"]], expected)
+        self.assertEqual([self.row(cid)["recent"][0]["passed"] for cid in concepts], expected)
+        self.assertEqual([share["passed"] for share in review["concepts"]], expected)
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertEqual([line.endswith(" - passed") for line in self.topic_lines(report)], expected)
+        self.assertIn("Needs another look: %s" % CUR.meta(concepts[1])["title"], reply["say"])
+
+    def test_a_quiz_on_one_concept_has_no_topics_in_its_review_or_report(self):
+        reply = self.sit(kind="review", quiz=choice_quiz("V 131", 5), wrong=("q1", "q2"))
+        review = quizflow.review(self.home, reply["quiz_id"], CUR)
+        self.assertNotIn("concepts", review)
+        self.assertIs(review["passed"], False)
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Score: 3 of 5 right (60%)** - Not a pass yet\n\n## Question 1", report)
 
     def test_the_plan_is_todays_plain_reviews(self):
         built = session.build(self.state, CUR, START.date())
@@ -1046,6 +1250,30 @@ class Milestone(SheetCase):
         self.assertIn("**Score: %d of %d right (100%%)**\n\nA milestone review has no passing score.\n"
                       % (len(quiz), len(quiz)), report)
         self.assertNotIn("Pass", report)
+        # C028: one line per topic, with no word about passing (a milestone has no passing score).
+        lines = ["- %s: 2 of 2 right" % CUR.meta(cid)["title"] for cid in chosen]
+        self.assertIn("has no passing score.\n\n%s\n\n## Question 1 - Correct\n" % "\n".join(lines), report)
+        self.assertNotIn("passed", report)
+
+    def test_quiz_review_of_a_milestone_gives_each_topics_score_and_no_pass(self):
+        # C028: each topic with its own score, as the record reply told it. A milestone's two
+        # questions are not a pass or a fail, so no topic carries "passed".
+        chosen = [item["id"] for item in self.plan("milestone")["concepts"]]
+        _, quiz, reply = self.sit_sheet("milestone", chosen, 2, wrong=("q1",))
+        review = quizflow.review(self.home, reply["quiz_id"], CUR)
+        self.assertEqual(review["concepts"], [
+            {"id": chosen[0], "title": CUR.meta(chosen[0])["title"],
+             "score": {"correct": 1, "total": 2, "percent": 50}}] + [
+            {"id": cid, "title": CUR.meta(cid)["title"],
+             "score": {"correct": 2, "total": 2, "percent": 100}} for cid in chosen[1:]])
+        for share in review["concepts"]:
+            self.assertEqual(list(share), ["id", "title", "score"])
+        self.assertEqual([share["score"] for share in review["concepts"]],
+                         [item["score"] for item in reply["concepts"]])
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("\n- %s: 1 of 2 right\n- %s: 2 of 2 right\n"
+                      % (CUR.meta(chosen[0])["title"], CUR.meta(chosen[1])["title"]), report)
+        self.assertNotIn("passed", report)
 
     def test_the_plan_picks_the_longest_unseen_of_each_subject_then_overall(self):
         out = self.plan("milestone")

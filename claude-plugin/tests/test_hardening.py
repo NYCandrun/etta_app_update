@@ -8,7 +8,8 @@
     is on a short reviewed list, and whatever the learner typed goes in a file
   - every number references/engine.md states is a value in constants.py
   - the engine's modules do not import one another in a circle, use another module's
-    private names only where listed, and leave writing files to store.py
+    private names only where listed, and leave writing files to store.py; etta.py saves no
+    change to the record itself
   - every error the tutor can act on gives a fix line, and a fix line is whole sentences
   - every field a quiz writes on a concept's row is one a correction puts back, or is
     listed here with the rule that stands in for that
@@ -503,6 +504,34 @@ class ArchitectureRules(unittest.TestCase):
                          "this module creates, moves or removes files itself; go through store")
         self.assertLessEqual(MODULES_THAT_MAY_CHANGE_FILES, set(self.modules))
 
+    def commit_calls(self, name):
+        """The calls of store.commit in one module, as a list of 'line N'. A call counts
+        however the name was brought in: store.commit, or commit taken from store."""
+        bound, taken = self.imports[name]
+        direct = {"commit"} if ("store", "commit") in taken else set()
+        found = []
+        for node in ast.walk(self.modules[name]):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == "commit" \
+                    and isinstance(func.value, ast.Name) and bound.get(func.value.id) == "store":
+                found.append("line %d" % node.lineno)
+            elif isinstance(func, ast.Name) and func.id in direct:
+                found.append("line %d" % node.lineno)
+        return found
+
+    def test_the_command_line_file_saves_no_change_itself(self):
+        # C300: etta.py made five saves of its own (a setting, a request, the list cleared, a
+        # request a quiz had met, a rebuild), so a caller other than the command line (the
+        # replay) got only part of each rule, and one `quiz record` was two events.
+        for owner in ("requestlist", "settings", "quizflow", "lessons"):
+            self.assertTrue(self.commit_calls(owner), "%s.py saves through store.commit; the check sees no call" % owner)
+        self.assertEqual(self.commit_calls("etta"), [],
+                         "etta.py calls store.commit; the save belongs in the ettalib function that "
+                         "owns the rule, so that every caller gets the whole rule")
+        self.assertNotIn(("store", "commit"), self.imports["etta"][1])
+
 
 class ErrorLines(unittest.TestCase):
     """C372: a fix line is what the tutor acts on, so every error gives one and each is whole
@@ -860,6 +889,33 @@ class TestsFindTheSkillOneWay(unittest.TestCase):
         for _ in names:                 # support modules that import _paths count as well
             through |= {name for name in names if imports[name] & through}
         self.assertEqual([name for name in names if name not in through], [])
+
+    def test_no_test_file_carries_on_when_the_engine_cannot_be_imported(self):
+        # C387: guards left from the time the engine was being written turned tests into skips
+        # when gamify.py or store.py could not be imported. An engine module that cannot be
+        # imported has to fail the tests that need it.
+        here = os.path.dirname(os.path.abspath(__file__))
+        guarded = []
+        for name in sorted(os.listdir(here)):
+            if not name.endswith(".py"):
+                continue
+            for node in ast.walk(parse(os.path.join(here, name))):
+                if not isinstance(node, ast.Try):
+                    continue
+                caught = set()
+                for handler in node.handlers:
+                    kinds = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+                    caught |= {kind.id if isinstance(kind, ast.Name) else None for kind in kinds}
+                if not caught & {None, "ImportError", "ModuleNotFoundError", "Exception", "BaseException"}:
+                    continue
+                for inner in node.body:
+                    if isinstance(inner, (ast.Import, ast.ImportFrom)):
+                        tops = ([alias.name.split(".")[0] for alias in inner.names] if isinstance(inner, ast.Import)
+                                else [(inner.module or "").split(".")[0]])
+                        if set(tops) & {"etta", "ettalib"}:
+                            guarded.append("%s line %d" % (name, node.lineno))
+        self.assertEqual(guarded, [], "an import of the engine inside try/except: a module that cannot be "
+                                      "imported must fail its tests, not skip them")
 
 
 class LearnerTextStaysOffTheCommandLine(unittest.TestCase):

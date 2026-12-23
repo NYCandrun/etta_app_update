@@ -12,7 +12,7 @@ import os
 import unittest
 
 import _paths  # noqa: F401  (every test finds the skill through _paths; the support module uses it)
-from test_surfaces_support import NOW, SmallHomeCase, TODAY, day, needs_gamify
+from test_surfaces_support import NOW, SmallHomeCase, TODAY, day
 
 from ettalib import constants as C
 from ettalib import projects, session, store
@@ -189,7 +189,6 @@ class RecordCase(SmallHomeCase):
         return self.read(*out["feedback_path"].split("/"))
 
 
-@needs_gamify
 class RecordTest(RecordCase):
     def test_end_to_end_fail_then_pass(self):
         """A project goes from locked to available, then its brief, a failed attempt, and a pass
@@ -413,7 +412,6 @@ class RecordTest(RecordCase):
         self.assertTrue(self.record(score=80)["passed"])   # work already under way can still be resubmitted
 
 
-@needs_gamify
 class CorrectionsAndNextStepsTest(RecordCase):
     def test_corrections_and_next_steps_are_written_to_the_feedback(self):
         out = self.record(
@@ -452,7 +450,6 @@ class CorrectionsAndNextStepsTest(RecordCase):
         self.assertNotIn("x" * projects.LINE_MAX_CHARS, text)
 
 
-@needs_gamify
 class SubmissionsJournalTest(RecordCase):
     def test_each_submission_is_kept_newest_first(self):
         self.record(score=55)
@@ -489,7 +486,6 @@ class SubmissionsJournalTest(RecordCase):
         self.assertEqual([s["score"] for s in record["submissions"]], [75])
 
 
-@needs_gamify
 class ProjectBadgeTest(RecordCase):
     def setUp(self):
         super().setUp()

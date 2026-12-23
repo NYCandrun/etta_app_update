@@ -18,6 +18,10 @@ agree with the engine and with the decisions taken after review.
 - each rule has one home: a rule that used to be written out in several files is stated in
   one, the few repeated on purpose are listed with their files, every pointer from one file
   to a section of another finds that section, and what a sitting reads stays inside a budget.
+- the pages of the public repository (public/) and the reviewer's map (docs/ARCHITECTURE.md)
+  name what is there: every section of the skill the public CLAUDE page quotes is a heading,
+  the descriptions agree on where the record is kept, every packaged file is in the public
+  index, and every engine module and test file is in the map.
 
 These tests show that the words are there, not that a tutor acts on them: tools/teaching_check
 plays whole conversations with a model for that.
@@ -28,6 +32,7 @@ Standard library only.
 import ast
 import glob
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -1252,6 +1257,289 @@ class WhatASittingReads(unittest.TestCase):
         for words in ("Read `references/quizzes.md` before writing your first quiz of a sitting",
                       "`references/judging.md` before judging it", "`references/quiz-kinds.md`"):
             self.assertIn(words, protocol)
+
+
+PUBLIC_DIR = os.path.join(os.path.dirname(PLUGIN_DIR), "public")
+SMALL_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                 "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+
+
+def _release_tool():
+    if _paths.TOOLS_DIR not in sys.path:
+        sys.path.insert(0, _paths.TOOLS_DIR)
+    spec = importlib.util.spec_from_file_location("etta_release_for_docs",
+                                                  os.path.join(_paths.TOOLS_DIR, "release.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def headings(text):
+    """The headings of a page, without their marks."""
+    return re.findall(r"(?m)^#{1,6} (.+?)\s*$", text)
+
+
+class ThePublicClaudePage(unittest.TestCase):
+    """C323: public/CLAUDE-page.md becomes the public repository's CLAUDE.md, the first thing a
+    session opened there reads. It sends the reader to sections of the skill by name, and it
+    was written where no test read it: a section renamed in the skill left the page pointing
+    at nothing."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.page = " ".join(read(os.path.join(PUBLIC_DIR, "CLAUDE-page.md")).split())
+        cls.skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
+
+    # Every quoted phrase in the page, and what it is. A new one fails the test below until it
+    # is put here, so a section name cannot be quoted without being checked.
+    IN_THE_SKILL = ("Voice", "First, every time", "Finding the record")     # headings of SKILL.md
+    IN_A_REFERENCE = {"Folder modes": "storage.md"}                         # heading: its file
+    OF_THE_PAGE = ("When the person wants something else",)                 # the page's own heading
+    SAID_BY_THE_TUTOR = ("Have you used Etta before?",)                     # words SKILL.md gives
+    SAID_BY_A_PERSON = ("What is this?",)
+
+    def test_every_quoted_phrase_is_accounted_for(self):
+        quoted = re.findall(r'"([^"]+)"', self.page)
+        known = (self.IN_THE_SKILL + tuple(self.IN_A_REFERENCE) + self.OF_THE_PAGE + self.SAID_BY_THE_TUTOR
+                 + self.SAID_BY_A_PERSON)
+        self.assertEqual(sorted(set(quoted)), sorted(known))
+
+    def test_each_section_of_the_skill_it_quotes_is_a_heading_of_skill_md(self):
+        found = headings(self.skill)
+        for name in self.IN_THE_SKILL:
+            self.assertIn(name, found, "the public CLAUDE page quotes a section SKILL.md does not have")
+        # The page says where each is: in the skill.
+        self.assertIn('as the skill\'s "Voice" section says', self.page)
+        self.assertIn('as "First, every time" and "Finding the record" in the skill say', self.page)
+
+    def test_each_section_of_a_reference_it_quotes_is_a_heading_of_that_file(self):
+        for name, where in self.IN_A_REFERENCE.items():
+            self.assertIn('"%s" in `references/%s`' % (name, where), self.page)
+            self.assertIn(name, headings(read(os.path.join(SKILL_DIR, "references", where))),
+                          "the public CLAUDE page quotes a section references/%s does not have" % where)
+
+    def test_its_own_section_and_the_tutors_words_are_there(self):
+        for name in self.OF_THE_PAGE:
+            self.assertIn(name, headings(read(os.path.join(PUBLIC_DIR, "CLAUDE-page.md"))))
+        for words in self.SAID_BY_THE_TUTOR:
+            self.assertIn('"%s"' % words, " ".join(self.skill.split()))
+
+    def test_every_file_it_names_is_shipped_or_is_a_page_of_the_public_repository(self):
+        tool = _release_tool()
+        pages = {there for _here, there in tool.PAGES}
+        packaged = {"etta/" + rel for rel, _path in _package_tool().collect(PLUGIN_DIR, os.path.join(PUBLIC_DIR, "x"))}
+        folders = {os.path.dirname(name) + "/" for name in packaged} | {tool.DOWNLOADS_FOLDER + "/", "etta/"}
+        named = set(re.findall(r"`([^`\s]+)`", self.page))
+        files = {name for name in named if "/" in name or name.endswith(".md") or name.endswith(".json")}
+        files -= {"NYCandrun/etta_app_update", "~/Etta"}                    # a repository, a learner's folder
+        self.assertGreaterEqual(len(files), 9)
+        for name in sorted(files):
+            with self.subTest(name=name):
+                if name.startswith("references/"):
+                    self.assertIn("etta/skills/etta-tutor/" + name, packaged)
+                elif name.endswith("/") or name == "etta/skills/etta-tutor":
+                    self.assertIn(name.rstrip("/") + "/", folders)
+                else:
+                    self.assertIn(name, pages | packaged)
+
+
+class WhereTheRecordIsKept(unittest.TestCase):
+    """C323: four descriptions tell a person, or the program choosing a skill, where a
+    learner's record is kept: the plugin's, the skill's, and the plugin's line in each of the
+    two marketplace files (this repository's and the public repository's). They were written
+    at different times, and one went on saying "on your own computer" alone after the record
+    could also be kept in the learner's Claude account."""
+
+    PLACES = re.compile(r"\b(?:kept|keeping the learner's record|lives) in a folder on "
+                        r"(?:your own|their) (?:device|computer)\b[^.]*? or in (?:your|their) Claude account\b")
+
+    @classmethod
+    def setUpClass(cls):
+        top = os.path.dirname(os.path.dirname(PLUGIN_DIR))
+        cls.plugin = json.loads(read(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json")))
+        cls.here = json.loads(read(os.path.join(top, ".claude-plugin", "marketplace.json")))
+        cls.public = json.loads(read(os.path.join(PUBLIC_DIR, "marketplace.json")))
+        front = read(os.path.join(SKILL_DIR, "SKILL.md")).split("\n---\n", 1)[0]
+        cls.skill = {key: re.search(r"(?m)^%s: (.*)$" % key, front).group(1)
+                     for key in ("description", "compatibility")}
+
+    def descriptions(self):
+        (here,), (public,) = self.here["plugins"], self.public["plugins"]
+        return {"plugin.json": self.plugin["description"],
+                "the marketplace file of this repository": here["description"],
+                "the marketplace file of the public repository": public["description"],
+                "SKILL.md, description": self.skill["description"],
+                "SKILL.md, compatibility": self.skill["compatibility"]}
+
+    def test_each_description_names_the_folder_and_the_claude_account(self):
+        for where, text in self.descriptions().items():
+            with self.subTest(where=where):
+                self.assertEqual(len(self.PLACES.findall(text)), 1, text)
+
+    def test_none_names_only_one_place_or_another_place(self):
+        for where, text in self.descriptions().items():
+            with self.subTest(where=where):
+                self.assertEqual(text.count("Claude account"), 1, text)
+                self.assertEqual(len(re.findall(r"\bin a folder on\b", text)), 1, text)
+                self.assertNotRegex(text, r"(?i)\b(?:in the cloud|on a server|in this chat|in the conversation)\b")
+                self.assertNotRegex(text, r"(?i)\bonly (?:on|in)\b")
+
+    def test_the_rule_reads_a_description_that_left_one_place_out(self):
+        for text in ("with your progress kept in a folder on your own computer.",
+                     "with your record kept in your Claude account.",
+                     "keeping the learner's record in a folder on their device, in their Claude account or in the chat."):
+            self.assertEqual(self.PLACES.findall(text), [], text)
+
+    def test_the_two_marketplace_files_differ_only_in_where_the_plugin_is(self):
+        (here,), (public,) = self.here["plugins"], self.public["plugins"]
+        self.assertEqual(here["source"], "./claude-plugin/etta")
+        self.assertEqual(public["source"], "./" + _release_tool().PLUGIN_FOLDER)
+        self.assertEqual(dict(here, source=""), dict(public, source=""))
+        self.assertEqual({key: value for key, value in self.here.items() if key != "plugins"},
+                         {key: value for key, value in self.public.items() if key != "plugins"})
+        self.assertEqual(here["name"], self.plugin["name"])
+
+
+class ThePublicIndex(unittest.TestCase):
+    """C323: public/index.md says it lists every folder and file of the public repository. It
+    was kept by hand, and four engine modules added in 1.15 were in no row of it. Every file
+    the package holds is named in it, under the name its table uses, and it names nothing
+    that is not there."""
+
+    SKILL = "skills/etta-tutor/"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = read(os.path.join(PUBLIC_DIR, "index.md"))
+        cls.spans = set(re.findall(r"`([^`\n]+)`", cls.text))
+        cls.packaged = [rel for rel, _path in _package_tool().collect(PLUGIN_DIR, os.path.join(PUBLIC_DIR, "x"))]
+
+    def named_as(self, rel):
+        """How the index names one packaged file, or None when it needs no line of its own."""
+        name = rel.split("/")[-1]
+        if rel in (".claude-plugin/plugin.json", "README.md"):
+            return "etta/" + rel
+        if rel.startswith("commands/"):
+            return "/etta:" + name[:-len(".md")]
+        if rel.startswith("agents/"):
+            return name[:-len(".md")]
+        if rel == self.SKILL + "SKILL.md":
+            return "SKILL.md"
+        if rel.startswith(self.SKILL + "references/"):
+            return "references/" + name
+        if rel == self.SKILL + "scripts/etta.py":
+            return "scripts/etta.py"
+        if rel == self.SKILL + "scripts/ettalib/__init__.py":
+            return None                         # empty: it only makes the folder a package
+        if rel.startswith(self.SKILL + "scripts/ettalib/") or rel.startswith(self.SKILL + "data/curriculum/"):
+            return name
+        if rel == self.SKILL + "data/placement.json":
+            return "data/placement.json"
+        raise AssertionError("%s is packaged, and the index has no table for a file there: add one to "
+                             "public/index.md and say here how it names the file" % rel)
+
+    def test_every_packaged_file_is_named(self):
+        self.assertGreater(len(self.packaged), 70)
+        missing = [rel for rel in self.packaged if self.named_as(rel) and self.named_as(rel) not in self.spans]
+        self.assertEqual(missing, [], "public/index.md does not name these packaged files")
+        self.assertEqual(read(os.path.join(SKILL_DIR, "scripts", "ettalib", "__init__.py")), "",
+                         "ettalib/__init__.py holds something now, so the index should say what")
+
+    def test_every_folder_of_the_package_is_named(self):
+        folders = {os.path.dirname(rel) for rel in self.packaged}
+        named = {"etta/commands/", "etta/agents/", "etta/skills/etta-tutor/", "references/", "scripts/ettalib/",
+                 "data/curriculum/"}
+        self.assertEqual(sorted(named - self.spans), [])
+        # The folders left hold only files the index names one by one (the plugin's README and
+        # plugin.json, SKILL.md, placement.json, etta.py); a new folder is not among them.
+        self.assertEqual(sorted(folder for folder in folders
+                                if not any(("etta/" + folder + "/").endswith(name) for name in named)),
+                         ["", ".claude-plugin", "skills/etta-tutor/data", "skills/etta-tutor/scripts"])
+
+    def test_it_names_no_file_that_is_not_packaged(self):
+        def under(prefix, ending):
+            return sorted(rel[len(prefix):] for rel in self.packaged
+                          if rel.startswith(prefix) and rel.endswith(ending) and "/" not in rel[len(prefix):])
+        commands = [name[:-len(".md")] for name in under("commands/", ".md")]
+        self.assertEqual(sorted(span[len("/etta:"):] for span in self.spans
+                                if span.startswith("/etta:") and span != "/etta:<name>"), commands)
+        self.assertEqual(sorted(span[len("references/"):] for span in self.spans
+                                if re.match(r"^references/[^/]+$", span)), under(self.SKILL + "references/", ".md"))
+        modules = [name for name in under(self.SKILL + "scripts/ettalib/", ".py") if name != "__init__.py"]
+        self.assertEqual(sorted(span for span in self.spans if re.match(r"^\w+\.py$", span)), modules)
+        self.assertEqual(sorted(span for span in self.spans if re.match(r"^\w+\.json$", span)),
+                         under(self.SKILL + "data/curriculum/", ".json"))
+        agents = self.text.split("The helper agents:", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(sorted(re.findall(r"(?m)^\| `([^`]+)` \|", agents)),
+                         [name[:-len(".md")] for name in under("agents/", ".md")])
+
+    def test_a_module_or_a_command_is_named_once(self):
+        for pattern in (r"`(\w+\.py)`", r"`(/etta:[a-z]+)`", r"`(references/[a-z-]+\.md)`"):
+            found = re.findall(pattern, self.text.split("\n## What is not here", 1)[0])
+            self.assertEqual(sorted(name for name in set(found) if found.count(name) > 1), [], pattern)
+
+    def test_the_counts_it_gives_in_words_are_right(self):
+        commands = len([rel for rel in self.packaged if rel.startswith("commands/")])
+        agents = len([rel for rel in self.packaged if rel.startswith("agents/")])
+        said = re.search(r"\| `etta/commands/` \| The (\w+) commands,", self.text)
+        self.assertEqual(SMALL_NUMBERS[said.group(1)], commands)
+        said = re.search(r"\| `etta/agents/` \| (\w+) helpers ", self.text)
+        self.assertEqual(SMALL_NUMBERS[said.group(1).lower()], agents)
+
+    def test_the_pages_and_the_downloads_it_lists_are_the_ones_a_release_writes(self):
+        tool = _release_tool()
+        top = self.text.split("\n## At the top\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(sorted(re.findall(r"(?m)^\| `([^`]+)` \|", top)), sorted(there for _here, there in tool.PAGES))
+        downloads = self.text.split("\n## `downloads/`", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(sorted(re.findall(r"(?m)^\| `([^`]+)` \|", downloads)),
+                         sorted(tuple(tool.package.OUTPUTS) + (tool.SUMS_FILE,)))
+        self.assertEqual(len(tool.package.OUTPUTS), 3)
+        self.assertIn("checks the three files against their checksums", downloads)
+
+
+class TheReviewersMap(unittest.TestCase):
+    """C323: docs/ARCHITECTURE.md is where a reviewer starts: section 2 is a map with a row for
+    every file of the engine, and section 6 says which test files cover what. A module or a
+    test file added without a row is one a first review does not find."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = read(os.path.join(os.path.dirname(_paths.DESIGN_DIR), "ARCHITECTURE.md"))
+        cls.map = cls.text.split("\n## 2. ", 1)[1].split("\n## 3. ", 1)[0]
+        cls.tests = cls.text.split("\n## 6. ", 1)[1].split("\n## 7. ", 1)[0]
+        cls.modules = sorted(name for name in os.listdir(os.path.join(_paths.SCRIPTS_DIR, "ettalib"))
+                             if name.endswith(".py") and name != "__init__.py")
+        here = os.path.dirname(os.path.abspath(__file__))
+        cls.files = sorted(name for name in os.listdir(here) if name.endswith(".py"))
+
+    def test_every_engine_module_has_a_row_in_the_map(self):
+        rows = re.findall(r"(?m)^\| `([^`]+)` \|", self.map)
+        self.assertGreater(len(self.modules), 35)
+        self.assertEqual(sorted(rows), sorted(self.modules + ["etta.py"]))
+
+    def test_every_test_file_is_named_with_the_area_it_covers(self):
+        table = self.tests.split("\n| Area | Test files |\n", 1)[1].split("\n\n", 1)[0]
+        named = set(re.findall(r"`(test_\w+\.py)`", table))
+        holding_tests = [name for name in self.files if name.startswith("test_") and not name.endswith("_support.py")]
+        self.assertGreater(len(holding_tests), 60)
+        self.assertEqual(sorted(named), holding_tests)
+
+    def test_every_other_file_of_the_tests_folder_is_named_as_holding_no_tests(self):
+        (said,) = re.findall(r"(?m)^Files that hold no tests of their own: (.*)$", self.tests)
+        others = [name for name in self.files if not name.startswith("test_")]
+        self.assertEqual(sorted(re.findall(r"`(\w+\.py)`", said)), others)
+        self.assertIn("the `*_support.py` files", said)
+        for name in self.files:
+            if name.endswith("_support.py"):
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as handle:
+                    self.assertNotRegex(handle.read(), r"(?m)^\s+def test_", name)
+
+    def test_no_module_or_test_file_it_names_is_gone(self):
+        known = set(self.modules) | set(self.files) | {"etta.py"}
+        tools = {name for name in os.listdir(_paths.TOOLS_DIR) if name.endswith(".py")}
+        named = set(re.findall(r"`(?:tools/|tests/|ettalib/)?(\w+\.py)`", self.text))
+        self.assertGreater(len(named), 100)
+        self.assertEqual(sorted(named - known - tools), [])
 
 
 class PlainEnglish(unittest.TestCase):

@@ -239,6 +239,9 @@ class CheckOnTheRealTests(unittest.TestCase):
         fast = [name for name in every if name not in check.SLOW]
         for name in ("test_store", "test_hardening", "test_instructions", "test_quizflow"):
             self.assertIn(name, fast)
+        # test_tools_teaching plays whole conversations with a made-up model and takes close
+        # to two minutes, so `--fast` leaves it out.
+        self.assertIn("test_tools_teaching", check.SLOW)
 
     def test_the_files_that_take_minutes_are_left_out_of_the_fast_set(self):
         # NEW-4 (end review of 1.15): test_tools_teaching takes more than two and a half
@@ -678,6 +681,90 @@ class Release(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.work, "aside")), [])
         self.assertFalse(os.path.exists(os.path.join(self.public, "etta")))
 
+    def test_a_page_that_is_a_link_in_the_public_checkout_is_refused(self):
+        # C323: a page is written by path. A link in place of one, or of the folder one is
+        # kept in, would send the page's bytes to whatever the link names.
+        aside = os.path.join(self.work, "aside")
+        os.makedirs(os.path.join(aside, "folder"))
+        kept = os.path.join(aside, "kept.md")
+        with open(kept, "w") as handle:
+            handle.write("Not a page of the public repository.\n")
+        for there in ("CLAUDE.md", "index.md", ".gitignore", "README.md"):
+            path = os.path.join(self.public, there)
+            had = os.path.lexists(path)
+            if had:
+                os.rename(path, path + ".kept")
+            os.symlink(kept, path)
+            stderr = self.refused("%s in the public checkout is a symbolic link" % there)
+            self.assertNotIn("Traceback", stderr)
+            os.remove(path)
+            if had:
+                os.rename(path + ".kept", path)
+        os.symlink(os.path.join(aside, "folder"), os.path.join(self.public, ".claude-plugin"))
+        self.refused(".claude-plugin in the public checkout is a symbolic link")
+        os.remove(os.path.join(self.public, ".claude-plugin"))
+        os.makedirs(os.path.join(self.public, ".claude-plugin"))
+        os.symlink(kept, os.path.join(self.public, ".claude-plugin", "marketplace.json"))
+        self.refused(".claude-plugin/marketplace.json in the public checkout is a symbolic link")
+        os.remove(os.path.join(self.public, ".claude-plugin", "marketplace.json"))
+        os.rmdir(os.path.join(self.public, ".claude-plugin"))
+        # Nothing went through a link, and nothing else was written either.
+        with open(kept) as handle:
+            self.assertEqual(handle.read(), "Not a page of the public repository.\n")
+        self.assertEqual(os.listdir(os.path.join(aside, "folder")), [])
+        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
+        self.assertEqual(git(self.public, "status", "--porcelain"), "")
+        # Every page the release writes is among the names checked, and so is the folder of one
+        # that is kept in a folder.
+        tool = load(RELEASE, "etta_release_tool_links")
+        self.assertEqual(sorted(there for _here, there in tool.PAGES),
+                         sorted(there for there, _text in PAGES.values()))
+
+    def test_the_read_back_does_not_take_a_link_for_a_page(self):
+        # The second guard: a page that became a link after the first check is named by the
+        # read-back, even when what the link leads to holds the right bytes.
+        tool = load(RELEASE, "etta_release_tool_pages")
+        pages = {"CLAUDE.md": b"Start the tutor.\n", ".claude-plugin/marketplace.json": b"{}\n"}
+        tool.write_pages(self.public, pages)
+        self.assertEqual(tool.page_differences(self.public, pages), [])
+        aside = os.path.join(self.work, "aside.md")
+        with open(aside, "wb") as handle:
+            handle.write(pages["CLAUDE.md"])
+        os.remove(os.path.join(self.public, "CLAUDE.md"))
+        os.symlink(aside, os.path.join(self.public, "CLAUDE.md"))
+        os.remove(os.path.join(self.public, ".claude-plugin", "marketplace.json"))
+        self.assertEqual(tool.page_differences(self.public, pages),
+                         [".claude-plugin/marketplace.json is missing or is not a plain file",
+                          "CLAUDE.md is missing or is not a plain file"])
+
+    def test_a_test_run_with_no_line_of_totals_stops_the_release(self):
+        # C323: the pages state how many tests there are, and the number is read from the
+        # last line tools/check.py prints. A run that ends well without that line gives no
+        # number, and a page is not written with a made-up one.
+        with open(os.path.join(self.base, "tools", "check.py"), "w") as handle:
+            handle.write("print('ok      test_quick      2 tests')\nprint('Every file passed.')\n")
+        self.commit(self.dev, "A check that prints no line of totals")
+        stderr = self.refused("the test run did not print its line of totals",
+                              "the number of tests the pages state is not known",
+                              "nothing was written to")
+        self.assertNotIn("Traceback", stderr)
+        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
+        self.assertEqual(git(self.public, "status", "--porcelain"), "")
+        # A line of totals that is not the tool's own wording is no line of totals.
+        with open(os.path.join(self.base, "tools", "check.py"), "w") as handle:
+            handle.write("print('1 file passed. About 2 tests.')\n")
+        self.commit(self.dev, "A check with other words for its totals")
+        self.refused("the test run did not print its line of totals")
+        self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
+        # With the line, the same release goes through and the pages state the number.
+        with open(os.path.join(self.base, "tools", "check.py"), "w") as handle:
+            handle.write("print('1 files: 1 passed, 0 failed, 0 with no tests of their own. 412 tests, "
+                         "0 skipped. 1 seconds of testing in 1 seconds.')\n")
+        self.commit(self.dev, "A check that prints its line of totals")
+        self.released()
+        with open(os.path.join(self.public, "CLAUDE.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "Start the tutor. The tests: about 400 of them.\n")
+
     def test_the_read_back_names_every_difference(self):
         self.released()
         tool = load(os.path.join(self.base, "tools", "release.py"), "etta_release_tool")
@@ -790,6 +877,24 @@ class TheToolsKeepTheEngineRules(unittest.TestCase):
                         self.assertIn(top, standard, "%s imports %s" % (name, module))
                     self.assertNotIn(top, ("socket", "urllib", "http", "requests", "ssl"),
                                      "%s imports %s" % (name, module))
+
+    def test_no_test_or_tool_asks_who_the_user_is_without_asking_whether_it_can(self):
+        # C146: os.geteuid is not there on Windows. One bare call ended the longest test of
+        # the suite on its last lines there.
+        call, guard = "os." + "geteuid()", 'hasattr(os, "geteuid") and '
+        found, bare = 0, []
+        for folder in (TESTS_DIR, _paths.TOOLS_DIR, _paths.SCRIPTS_DIR, os.path.join(_paths.SCRIPTS_DIR, "ettalib")):
+            for name in sorted(os.listdir(folder)):
+                if not name.endswith(".py"):
+                    continue
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    for number, line in enumerate(handle, 1):
+                        if call in line:
+                            found += 1
+                            if guard + call not in line:
+                                bare.append("%s:%d" % (name, number))
+        self.assertGreaterEqual(found, 2)
+        self.assertEqual(bare, [])
 
 
 if __name__ == "__main__":

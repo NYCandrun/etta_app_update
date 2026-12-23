@@ -109,6 +109,108 @@ class Held(unittest.TestCase):
         self.assertTrue(self.held(row))
 
 
+class FactsOfOneRow(unittest.TestCase):
+    """C028: what other modules ask about one concept is a function of its stored row, stated
+    once here, so the plan, the brief and the quiz flow cannot each read the row their own
+    way. The rows are given as they are stored: a field the record does not hold is missing,
+    not filled in."""
+
+    def test_why_a_concept_is_not_held_and_held_itself_are_one_rule(self):
+        cases = (({}, session.NOT_STARTED),
+                 ({"mastery": 0.85, "seeded": True, "due": days_ago(200)}, None),
+                 (done(mastery=C.GATE), None),
+                 (done(mastery=0.79995), None),
+                 (done(mastery=0.79994), session.UNDER_GATE),
+                 (done(mastery=0.5, seeded=True), session.UNDER_GATE),
+                 (done(due_in=-C.OVERDUE_GRACE_DAYS), None),
+                 (done(due_in=-C.OVERDUE_GRACE_DAYS - 1), session.OVERDUE),
+                 (done(mastery=0.5, due_in=-30), session.UNDER_GATE),
+                 (done(due=None), None))
+        for row, why in cases:
+            with self.subTest(row=row):
+                self.assertEqual(session.why_not_held(row, TODAY), why)
+                self.assertEqual(session.why_not_held(row, TODAY.isoformat()), why, "a date as text is read too")
+                held = session.held(make_state({"alg_001": row}), CHAIN, "alg_001", TODAY)
+                self.assertIs(held, why is None)
+
+    def test_overdue_days_counts_whole_days_past_the_review_date(self):
+        self.assertEqual(session.overdue_days(done(due_in=-9), TODAY), 9)
+        self.assertEqual(session.overdue_days(done(due_in=0), TODAY), 0)
+        self.assertEqual(session.overdue_days(done(due_in=4), TODAY), 0)
+        self.assertEqual(session.overdue_days(done(due=None), TODAY), 0)
+        self.assertEqual(session.overdue_days({}, TODAY), 0)
+
+    def test_the_last_quiz_passed_is_read_from_a_row_as_it_is_stored(self):
+        day = days_ago(1)
+        cases = (({}, False),
+                 ({"streak": 2}, True),
+                 ({"streak": 2, "recent": None}, True),
+                 ({"streak": 2, "recent": ["junk"]}, True),
+                 ({"streak": 2, "recent": [{"date": day, "kind": "review", "percent": 100}]}, True),
+                 ({"streak": 2, "recent": [{"date": day, "kind": "review", "percent": 79}]}, False),
+                 ({"streak": 0, "recent": [{"date": day, "kind": "review", "percent": 100}]}, False),
+                 ({"streak": 0, "recent": [{"date": day, "kind": "mixed", "percent": 67, "passed": True}]}, True),
+                 ({"streak": 3, "recent": [{"date": day, "kind": "check", "percent": 100, "passed": False}]}, False),
+                 # only the newest entry is asked
+                 ({"streak": 1, "recent": [{"date": day, "kind": "review", "percent": 100, "passed": True},
+                                           {"date": days_ago(2), "kind": "review", "percent": 20, "passed": False}]},
+                  True))
+        for row, passed in cases:
+            with self.subTest(row=row):
+                self.assertIs(session.last_quiz_passed(row), passed)
+
+    def test_the_days_count_is_the_counter_or_the_rows_quizzes_whichever_says_more(self):
+        today = TODAY.isoformat()
+        for kind, field in (("retry", "retries"), (session.TESTOUT_KIND, "testouts")):
+            with self.subTest(kind=kind):
+                self.assertEqual(session.DAY_COUNTERS[kind], field)
+                quiz = {"date": today, "kind": kind, "percent": 50}
+                other = {"date": today, "kind": "standard", "percent": 50}
+                earlier = {"date": days_ago(1), "kind": kind, "percent": 50}
+                self.assertEqual(session.counted_today({}, kind, TODAY), 0)
+                self.assertEqual(session.counted_today({"recent": [quiz, other, earlier]}, kind, TODAY), 1)
+                self.assertEqual(session.counted_today({field: {"date": today, "n": 2}}, kind, TODAY), 2)
+                self.assertEqual(session.counted_today({"recent": [quiz], field: {"date": today, "n": 3}}, kind,
+                                                       TODAY), 3)
+                self.assertEqual(session.counted_today({"recent": [quiz, quiz], field: {"date": today, "n": 1}},
+                                                       kind, TODAY), 2)
+                # Another day's counter and another day's quizzes count nothing today.
+                self.assertEqual(session.counted_today({"recent": [earlier], field: {"date": days_ago(1), "n": 4}},
+                                                       kind, TODAY), 0)
+                self.assertEqual(session.counted_today({"recent": [earlier]}, kind, days_ago(1)), 1)
+                # A counter that is not one counts nothing, and the day may be given as text.
+                for junk in (None, "junk", {"date": today, "n": True}, {"date": today, "n": -2}, {"n": 3}):
+                    self.assertEqual(session.counted_today({field: junk}, kind, today), 0, junk)
+                self.assertEqual(session.counted_today({"recent": None, field: {"date": today, "n": 1}}, kind,
+                                                       today), 1)
+
+    def test_a_counter_is_read_for_its_own_day_only(self):
+        today = TODAY.isoformat()
+        self.assertEqual(session.counted_on({"date": today, "n": 2}, today), 2)
+        self.assertEqual(session.counted_on({"date": days_ago(1), "n": 2}, today), 0)
+        for junk in (None, "junk", [], {"date": today}, {"date": today, "n": 0}, {"date": today, "n": "2"},
+                     {"date": today, "n": True}):
+            self.assertEqual(session.counted_on(junk, today), 0, junk)
+        # count_one_more is counted_on plus one, for the retry and the test-out counters alike.
+        self.assertEqual(session.count_one_more({"date": today, "n": 2}, today),
+                         {"date": today, "n": session.counted_on({"date": today, "n": 2}, today) + 1})
+
+    def test_the_plan_asks_the_same_functions(self):
+        today = TODAY.isoformat()
+        retry = {"date": today, "kind": "retry", "percent": 75}
+        testout = {"date": today, "kind": session.TESTOUT_KIND, "percent": 40, "passed": False}
+        row = done(mastery=0.7, recent=[retry, testout], retries={"date": today, "n": 2})
+        state = make_state({"alg_001": row})
+        self.assertEqual(session.retries_today(state, "alg_001", TODAY), session.counted_today(row, "retry", TODAY))
+        self.assertEqual(session.retries_today(state, "alg_001", TODAY), 2)
+        with mock.patch.object(session, "counted_today", return_value=7) as asked:
+            self.assertEqual(session.retries_today(state, "alg_001", TODAY), 7)
+            self.assertEqual(session._View(state, CHAIN, TODAY).testouts_today("alg_001"), 7)
+        self.assertEqual([call.args[1] for call in asked.call_args_list], ["retry", session.TESTOUT_KIND])
+        with mock.patch.object(session, "_why_not_held", return_value=session.OVERDUE):
+            self.assertFalse(session.held(make_state({"alg_001": done()}), CHAIN, "alg_001", TODAY))
+
+
 class Status(unittest.TestCase):
 
     def test_fresh_learner(self):

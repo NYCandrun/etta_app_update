@@ -15,7 +15,7 @@ from unittest import mock
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_EXPLANATION, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC,
     OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, completed_row, day, fib,
-    free, judgments_for, later, mc, standard_quiz)
+    free, judgments_for, later, mc, sheet, standard_quiz)
 from ettalib import constants as C
 from ettalib import gamify, mastery, placement, quizflow, session, sm2, store
 
@@ -1474,6 +1474,139 @@ class Report(QuizCase):
         reply = self.sit(wrong=("q1", "q2", "q3", "q4", "q5"))
         report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
         self.assertIn("**Score: 5 of 10 right (50%)** - Not a pass yet", report)
+
+
+# --- what a quiz record and its events hold ------------------------------------------------
+
+# C151: no table says what a quiz record or a quiz event holds (ettalib/shape.py declares the
+# state and an event's own fields, not a payload and not a quiz record). quizflow writes
+# them, and replay, quizlog, the brief and the dashboard read them back by name, so a field
+# that is added, renamed or dropped on the writing side reads as nothing on the other and no
+# test noticed. These lists are that declaration for the tests: the fields each shape holds,
+# no more and no fewer.
+CHECK_THE_READERS = ("this is read back by name. Before changing the list here, check the readers: \"What the "
+                     "replay reads, and what it takes for granted\" at the top of replay.py, and quizlog.py for "
+                     "the log, the results and the changes")
+EVERY_RECORD = ("answers", "concept", "created_at", "date", "felt", "hash", "kind", "log", "passed", "questions",
+                "quiz_id", "recorded_at", "results", "review", "score", "title")
+ONE_CONCEPT = EVERY_RECORD + ("after", "badges", "before", "quality", "seeded", "xp")
+RECORD_FIELDS = {
+    "standard": ONE_CONCEPT,
+    "review": ONE_CONCEPT,
+    "retry": ONE_CONCEPT,
+    "a test-out that passed": ONE_CONCEPT + ("credited",),
+    "a test-out that failed": EVERY_RECORD + ("after", "badges", "before", "xp"),
+    "mixed": EVERY_RECORD + ("badges", "concepts", "per_concept", "seeded", "xp"),
+    "placement": EVERY_RECORD,
+}
+RESULT_FIELDS = ("correct_answer", "feedback", "id", "learner_answer", "note", "overridden", "pattern", "score",
+                 "verdict")
+LOG_FIELDS = {"record": ("at", "command", "felt", "judgments", "n", "results"),
+              "amend": ("at", "changes", "command", "n"),
+              "relabel": ("at", "changes", "command", "n")}
+GRADED = ("concept", "kind", "n_correct", "percent", "quality", "questions", "quiz_id", "total")
+PAYLOAD_FIELDS = {
+    "quiz_new": ("concept", "kind", "n", "quiz_id"),
+    "quiz_submit": ("answered", "blank", "quiz_id"),
+    "quiz_record": GRADED,
+    "testout_failed": GRADED,
+    "quiz_amend": GRADED + ("amended", "changes", "log_n"),
+    "quiz_relabel": ("changes", "concept", "kind", "log_n", "quiz_id", "relabeled"),
+    "placement": ("correct", "date", "passed", "rung", "seeded", "skipped", "total"),
+}
+ON_A_SHEET = ("concepts",)          # what quiz_new and quiz_record hold as well for a mixed sheet
+
+
+class ShapeCase(QuizCase):
+
+    def assertFields(self, held, declared, what):
+        self.assertEqual(sorted(held), sorted(declared), "the fields of %s: %s" % (what, CHECK_THE_READERS))
+
+    def assertRecord(self, quiz_id, shape, log=("record",)):
+        record = store.load_quiz_record(self.home, quiz_id)
+        self.assertFields(record, shape, "the quiz record")
+        self.assertTrue(record["results"])
+        for row in record["results"]:
+            self.assertFields(row, RESULT_FIELDS, "a row of the record's results")
+        self.assertEqual([entry["command"] for entry in record["log"]], list(log))
+        for entry in record["log"]:
+            self.assertFields(entry, LOG_FIELDS[entry["command"]], "an entry of the record's log")
+        return record
+
+    def assertEvents(self, quiz_id, types, adds=()):
+        """The quiz's events are of these types, in order, each with the fields of its type
+        (and with `adds` on the types named there)."""
+        events = [event for event in self.events() if event["payload"].get("quiz_id") == quiz_id]
+        self.assertEqual([event["type"] for event in events], list(types))
+        for event in events:
+            more = ON_A_SHEET if event["type"] in adds else ()
+            self.assertFields(event["payload"], PAYLOAD_FIELDS[event["type"]] + more,
+                              "the payload of a %s event" % event["type"])
+
+
+class WhatAQuizRecordAndItsEventsHold(ShapeCase):
+
+    def test_a_standard_quiz_a_retry_and_a_review(self):
+        first = self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
+        retry = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"), now=later(minutes=10))
+        review = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
+        for kind, reply in (("standard", first), ("retry", retry), ("review", review)):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.assertRecord(reply["quiz_id"], RECORD_FIELDS[kind])["kind"], kind)
+                self.assertEvents(reply["quiz_id"], ("quiz_new", "quiz_submit", "quiz_record"))
+
+    def test_a_test_out_that_passed_and_one_that_failed(self):
+        failed = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q1", "q2", "q3", "q4"))
+        self.assertIs(failed["passed"], False)
+        self.assertRecord(failed["quiz_id"], RECORD_FIELDS["a test-out that failed"])
+        self.assertEvents(failed["quiz_id"], ("quiz_new", "quiz_submit", "testout_failed"))
+        passed = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("U 131", 8, 2), wrong=("q1",),
+                          now=later(days=1))
+        self.assertIs(passed["passed"], True)
+        self.assertRecord(passed["quiz_id"], RECORD_FIELDS["a test-out that passed"])
+        self.assertEvents(passed["quiz_id"], ("quiz_new", "quiz_submit", "quiz_record"))
+
+    def test_a_mixed_sheet(self):
+        self.set_rows({cid: completed_row(due=day(0)) for cid in ("alg_001", "alg_002", "alg_003", "alg_019")})
+        planned = [item["id"] for item in quizflow.plan(self.home, self.state, CUR, "mixed", START)["concepts"]]
+        quiz = sheet("S", planned, 3)
+        started = quizflow.new(self.home, self.state, CUR, None, "mixed", quiz, START)
+        self.submit(answers_for(quiz, ("q1",)))
+        self.record(judgments_for(quiz, ("q1",)))
+        record = self.assertRecord(started["quiz_id"], RECORD_FIELDS["mixed"])
+        self.assertEqual(record["concepts"], planned)
+        self.assertEvents(started["quiz_id"], ("quiz_new", "quiz_submit", "quiz_record"),
+                          adds=("quiz_new", "quiz_record"))
+
+    def test_a_correction_and_a_relabel(self):
+        first = self.sit(wrong=("q1", "q2"))
+        quizflow.amend(self.home, self.state, CUR, first["quiz_id"], {"q1": {"verdict": "correct", "basis": "key_error"}},
+                       later(minutes=10))
+        quizflow.amend(self.home, self.state, CUR, first["quiz_id"],
+                       {"q2": {"basis": "relabel", "error_pattern": "misreads_the_question",
+                               "reason": "the working shows a misreading"}}, later(minutes=20))
+        record = self.assertRecord(first["quiz_id"], ONE_CONCEPT + ("amended", "relabeled"),
+                                   log=("record", "amend", "relabel"))
+        self.assertEqual((sorted(record["amended"]), sorted(record["relabeled"])), (["q1"], ["q2"]))
+        self.assertFields(record["amended"]["q1"], ("at", "basis", "was"), "a correction kept on the record")
+        self.assertFields(record["relabeled"]["q2"], ("at", "reason", "was"), "a relabel kept on the record")
+        self.assertEvents(first["quiz_id"], ("quiz_new", "quiz_submit", "quiz_record", "quiz_amend", "quiz_relabel"))
+
+
+class WhatAPlacementCheckAndItsEventsHold(ShapeCase):
+    placed = False
+
+    def test_a_placement_check(self):
+        quiz = [dict(mc("Probe %s" % probe["id"]), concept_id=probe["id"]) for probe in placement.probes(CUR)]
+        started = self.new(cid=None, kind="placement", quiz=quiz)
+        self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
+        self.record(None)
+        self.assertRecord(started["quiz_id"], RECORD_FIELDS["placement"])
+        # The event that records a placement check carries no quiz id.
+        self.assertEvents(started["quiz_id"], ("quiz_new", "quiz_submit"))
+        placed = self.events("placement")
+        self.assertEqual(len(placed), 1)
+        self.assertFields(placed[0]["payload"], PAYLOAD_FIELDS["placement"], "the payload of a placement event")
 
 
 if __name__ == "__main__":

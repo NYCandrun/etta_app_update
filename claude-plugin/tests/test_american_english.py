@@ -40,6 +40,9 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SKILL_MD = os.path.join(_paths.SKILL_DIR, "SKILL.md")
 AGENTS_DIR = os.path.join(_paths.PLUGIN_DIR, "agents")
 MARKETPLACE = os.path.join(os.path.dirname(os.path.dirname(_paths.PLUGIN_DIR)), ".claude-plugin", "marketplace.json")
+PUBLIC_DIR = os.path.join(os.path.dirname(_paths.PLUGIN_DIR), "public")
+# The pages the public repository has of its own, as they are named in public/.
+PUBLIC_PAGES = ("CLAUDE-page.md", "README.md", "gitignore", "index.md", "marketplace.json")
 
 
 # Correct American mathematics, physics and word problems that the engine once refused in a
@@ -417,6 +420,30 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
         self.assertIn(os.path.join(docs, "CURRICULUM-AUTHORING.md"), guides)
         self.assertIn(os.path.join(docs, "ARCHITECTURE.md"), guides)
         self.check(*guides)
+
+    def test_the_pages_of_the_public_repository(self):
+        """C323: the public repository's own pages (its README, the page that starts the tutor
+        there, its index, its ignore rules and its marketplace file) were kept in that
+        repository alone, where no check read them. They are in public/ now, and each one
+        is read, the ignore rules too, though their name has no ending."""
+        self.assertEqual(sorted(os.listdir(PUBLIC_DIR)), sorted(PUBLIC_PAGES),
+                         "a page was added to public/ or taken from it: bring PUBLIC_PAGES in step")
+        self.check(PUBLIC_DIR)
+        scanned = american_english.text_files(PUBLIC_DIR)
+        self.assertEqual(sorted(os.path.basename(path) for path in scanned), sorted(PUBLIC_PAGES))
+        # The check does read these pages: a British word put into a copy of each is found.
+        folder = tempfile.mkdtemp(prefix="etta-public-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in PUBLIC_PAGES:
+            with open(os.path.join(PUBLIC_DIR, name), encoding="utf-8") as handle:
+                text = handle.read()
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write(text + "\n# the colour of the page\n")
+        report = american_english.scan([folder])
+        self.assertEqual(len(report), len(PUBLIC_PAGES), report)
+        for name in PUBLIC_PAGES:
+            self.assertTrue(any(line.startswith(os.path.join(folder, name) + ":") and "colour -> color" in line
+                                for line in report), (name, report))
 
     def test_file_and_folder_names_are_checked_too(self):
         """A name is read like any other text, so a British word in one counts."""

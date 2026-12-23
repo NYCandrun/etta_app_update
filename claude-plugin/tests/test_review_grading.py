@@ -12,7 +12,8 @@ working beside it:
   3. One visible question passed the check for repeats when its hidden key was spelled
      another way.
   4. A comma was read as a thousands separator where it was not one.
-  5. A key given as a bare number came out in e-notation, which the checker cannot read.
+  5. A key given as a bare number came out in e-notation, which the checker cannot read;
+     and so did a learner's answer given as a bare number in the answers file.
   6. Two different whole numbers too large for a float were called equal, and a number too
      small for a float was called 0.
 """
@@ -32,7 +33,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 import test_american_english as sentences  # noqa: E402  (the sentences only; its tests run from that file)
 from test_quizflow_support import (  # noqa: E402
     CAPSTONE, FIRST, QuizCase, answers_for, choice_quiz, judgments_for, later, standard_quiz)
-from ettalib import grading, mathq, quizschema  # noqa: E402
+from ettalib import grading, mathq, quizflow, quizschema, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 
@@ -459,6 +460,92 @@ class NumberKeysTest(unittest.TestCase):
 
 
 # --- 6: whole numbers a float cannot hold, and numbers too small for one ------------------
+
+class NumberAnswersTest(QuizCase):
+    """C056: the same for a learner's answer. An answers file may hold 0.00001 as a JSON
+    number; it was kept as "1e-05", which no learner typed and the checker does not read, so
+    the answer came back for the tutor to judge although the key held the same number. An
+    answer and an accepted answer are made text by one function (quizschema.number_text)."""
+
+    NUMBERS = ((0.00001, "1*10^(-5)"), (6.67e-11, "6.67*10^(-11)"), (1e20, "1*10^(20)"),
+               (-2.5e-7, "-2.5*10^(-7)"), (1.5e300, "1.5*10^(300)"))
+    PLAIN = ((12, "12"), (-4, "-4"), (0.5, "0.5"), (0, "0"), (123456789012, "123456789012"),
+             (0.0001, "0.0001"), (2.50, "2.5"))
+
+    def test_one_function_makes_a_number_text_for_a_key_and_for_an_answer(self):
+        for value, text in self.NUMBERS + self.PLAIN:
+            with self.subTest(value=value):
+                self.assertEqual(quizschema.number_text(value), text)
+                self.assertEqual(quizflow._answer_text("q1", value), text)
+                questions, warnings = sealed(blank("Give the value.", [value]))
+                self.assertEqual((questions[0]["blanks"], warnings), ([text], []))
+                self.assertNotIn("e", text)
+
+    def test_text_is_kept_as_the_learner_wrote_it(self):
+        # Only a bare number is rewritten: what was typed is trimmed and nothing more, so an
+        # answer in e-notation that the learner did type still comes to the tutor as typed.
+        for typed in ("1e-05", " 6.67e-11 ", "0.00001", "x = 4"):
+            self.assertEqual(quizflow._answer_text("q1", typed), typed.strip())
+        self.assertEqual(quizflow._answer_text("q1", None), "")
+        for other in (True, ["1"], {"a": 1}):
+            with self.assertRaises(EttaError) as caught:
+                quizflow._answer_text("q1", other)
+            self.assertEqual(caught.exception.code, "E_BAD_ANSWERS")
+
+    def sit_numbers(self, given):
+        """A standard quiz whose two fill-in questions are keyed 0.00001 and 6.67e-11, with
+        `given` for the answers to them. Returns (the submit reply, the answers file)."""
+        quiz = standard_quiz("A")
+        quiz[5] = blank("One hundred-thousandth as a decimal?", [0.00001])
+        quiz[6] = blank("G in N m^2/kg^2, to 3 significant figures?", [6.67e-11], tolerance=0.01)
+        self.new(quiz=quiz)
+        answers = answers_for(quiz)
+        answers["answers"].update(given)
+        answers = json.loads(json.dumps(answers))          # as the file holds them
+        return quiz, self.submit(answers)
+
+    def test_a_number_in_the_answers_file_is_stored_as_the_accepted_answer_is(self):
+        # Failed before the fix: q6 was stored "1e-05" and q7 "6.67e-11", and both waited for
+        # the tutor's verdict against keys that held the very same numbers.
+        quiz, submitted = self.sit_numbers({"q6": 0.00001, "q7": 6.67e-11})
+        pending = store.read_pending(self.home)
+        self.assertEqual((pending["answers"]["q6"], pending["answers"]["q7"]), ("1*10^(-5)", "6.67*10^(-11)"))
+        self.assertIn("q6", submitted["auto_correct"])
+        self.assertIn("q7", submitted["auto_correct"])
+        self.assertNotIn("q6", [item["id"] for item in submitted["to_judge"]])
+        self.assertNotIn("q7", [item["id"] for item in submitted["to_judge"]])
+        reply = self.record(judgments_for(quiz))
+        shown = {entry["id"]: entry for entry in quizflow.review(self.home, reply["quiz_id"])["review"]}
+        self.assertEqual((shown["q6"]["your_answer"], shown["q6"]["verdict"]), ("1*10^(-5)", "correct"))
+        self.assertEqual((shown["q7"]["your_answer"], shown["q7"]["verdict"]), ("6.67*10^(-11)", "correct"))
+        record = store.load_quiz_record(self.home, reply["quiz_id"])
+        self.assertEqual((record["answers"]["q6"], record["answers"]["q7"]), ("1*10^(-5)", "6.67*10^(-11)"))
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        self.assertIn("**Your answer:** 1*10^(-5)", report)
+        for text in (json.dumps(record), report, json.dumps(reply)):
+            self.assertNotIn("1e-05", text)
+            self.assertNotIn("6.67e-11", text)
+
+    def test_a_wrong_number_is_marked_wrong_by_the_key_and_kept_readably_as_a_mistake(self):
+        quiz, submitted = self.sit_numbers({"q6": 0.00002, "q7": 6.67e-11})
+        self.assertNotIn("q6", submitted["auto_correct"])
+        reply = self.record(judgments_for(quiz, wrong=("q6",)))
+        shown = {entry["id"]: entry for entry in reply["review"]}
+        self.assertEqual((shown["q6"]["your_answer"], shown["q6"]["verdict"]), ("2*10^(-5)", "incorrect"))
+        self.assertEqual([(mistake["a"], mistake["correct"]) for mistake in self.row()["mistakes"]],
+                         [("2*10^(-5)", "1*10^(-5)")])
+
+    def test_an_answer_saved_partway_is_stored_the_same_way(self):
+        quiz = standard_quiz("A")
+        quiz[5] = blank("One hundred-thousandth as a decimal?", [0.00001])
+        self.new(quiz=quiz)
+        quizflow.save(self.home, self.state, {"answers": {"q6": 0.00001}}, later(minutes=1))
+        self.assertEqual(store.read_pending(self.home)["saved_answers"], {"q6": "1*10^(-5)"})
+        submitted = self.submit({"answers": {key: value for key, value in answers_for(quiz)["answers"].items()
+                                             if key != "q6"}})
+        self.assertEqual(store.read_pending(self.home)["answers"]["q6"], "1*10^(-5)")
+        self.assertIn("q6", submitted["auto_correct"])
+
 
 class WholeNumbersInDigitsTest(unittest.TestCase):
     """Two whole numbers written out in digits are the same number or they are not."""

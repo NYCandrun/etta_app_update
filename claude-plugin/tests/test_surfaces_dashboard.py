@@ -22,7 +22,7 @@ import _paths  # noqa: E402
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
-from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, day, needs_gamify  # noqa: E402
+from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, day  # noqa: E402
 
 from ettalib import clock, dashboard, gamify, quizflow, session, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -110,7 +110,6 @@ class DashboardMixin(object):
         return out, self.read("dashboard.html"), self.read("PROGRESS.md")
 
 
-@needs_gamify
 class SmallCase(DashboardMixin, SmallHomeCase):
     def mixed_learner(self):
         """One concept in each status, a review due, mistakes, a submitted project.
@@ -1270,7 +1269,6 @@ class MasteryWordsTest(unittest.TestCase):
         self.assertEqual(dashboard.concept_label({"status": "locked"}), ("🔒", "Locked"))
 
 
-@needs_gamify
 class ProjectionTest(DashboardMixin, SmallHomeCase):
     """Whole curriculum as the path; home created 49 days before TODAY unless a test says otherwise."""
 
@@ -1377,7 +1375,6 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
 # On the shipped curriculum: properties only
 # =============================================================================
 
-@needs_gamify
 class ShippedCurriculumTest(DashboardMixin, HomeCase):
     created = NOW - timedelta(weeks=90)
 
