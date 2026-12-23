@@ -1110,6 +1110,23 @@ class StartingBandTests(HomeCase):
         self.assertTrue(got["plan"]["after_check"])
         self.assertNotIn("band_from", got["learner"])
 
+    def test_the_lesson_after_a_failed_check_is_told_one_thing(self):
+        # NEW-2 (end review of 1.15): the note said "at standard depth" beside a plan whose
+        # depth was fundamentals, and a second note asked for "a review quiz" where the quiz
+        # that follows this first lesson is the standard one.
+        seeded(self.state, "alg_005")
+        quizzed(self.state, "alg_006", mastery=0.0, attempts=1, seeded=True, window=[0] * 6,
+                recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 0, "passed": False}])
+        plan = self.build("alg_006", "lesson")["plan"]
+        self.assertEqual((plan["after_check"], plan["relearn"], plan["depth"]), (True, True, "fundamentals"))
+        self.assertEqual(plan["notes"][:1],
+                         ["Placed, but its check showed it was never learned: teach it as a first lesson, "
+                          "starting from the mistakes the check recorded, at this plan's depth; then a quiz."])
+        text = " ".join(plan["notes"])
+        self.assertNotIn("standard depth", text)
+        self.assertNotIn("review quiz", text)
+        self.assertEqual(self.build("alg_006", "quiz")["plan"]["kind"], "standard")
+
 
 class CheckFirstTests(PlacedLearnerTests):
     def test_a_lesson_resting_on_an_unchecked_placement_names_the_check(self):

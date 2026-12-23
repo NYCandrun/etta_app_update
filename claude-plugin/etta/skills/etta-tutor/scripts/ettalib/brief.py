@@ -887,11 +887,14 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
     if situation["after_check"]:
         plan["after_check"] = True
         notes.append("Placed, but its check showed it was never learned: teach it as a first lesson, "
-                     "starting from the mistakes the check recorded, at standard depth; then a quiz.")
+                     "starting from the mistakes the check recorded, at this plan's depth; then a quiz.")
     if situation["relearn"]:
         plan["relearn"] = True
-        notes.append("Re-teach from the recorded mistakes first: for each one, show where it goes wrong "
-                     "and the right method, then a fresh example; then a review quiz.")
+        if not situation["after_check"]:
+            # After a failed check the note above is the whole instruction: a first lesson and
+            # its first quiz, not a re-teach and a review.
+            notes.append("Re-teach from the recorded mistakes first: for each one, show where it goes wrong "
+                         "and the right method, then a fresh example; then a review quiz.")
     elif situation["reteach"]:
         plan["reteach"] = True
         notes.append("Already completed: teach it again from the recorded mistakes (a repeat lesson earns "
