@@ -202,15 +202,21 @@ def first_judgments(record: typed.QuizRecord):
 
 
 def override_basis(record: typed.QuizRecord, qid):
-    """The basis the tutor gave when it overrode the answer key for one question at first
-    grading ("key_error" or "equivalent_answer"), from entry 1 of the log. None when the key
-    was not overridden then, and for a record without a log."""
+    """The basis the tutor gave when it credited one question's answer at first grading
+    ("key_error" or "equivalent_answer"), from entry 1 of the log: the result there is
+    correct, and the judgment sent says "correct" and gives the basis. That is an override
+    of the key's "incorrect", and it is as much the tutor's verdict on an answer the checker
+    could not read ("three" where the key holds a number), which nothing marks as an
+    override (C420). None when the tutor credited nothing then or gave no basis, and for a
+    record without a log, which cannot tell."""
     log = _log_of(record)
     if log is None:
         return None
-    if not _dict(_dict(log[0].get("results")).get(qid)).get("overridden"):
+    judgment = _dict(_dict(log[0].get("judgments")).get(qid))
+    if (_dict(_dict(log[0].get("results")).get(qid)).get("verdict") != "correct"
+            or "correct" not in (judgment.get("verdict"), judgment.get("override"))):
         return None
-    return _dict(_dict(log[0].get("judgments")).get(qid)).get("basis")
+    return judgment.get("basis")
 
 
 # What a quiz's first record held for one question: the result the replayed grading must give

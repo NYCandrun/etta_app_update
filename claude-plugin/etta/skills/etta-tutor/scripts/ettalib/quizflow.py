@@ -3037,10 +3037,11 @@ def _report_question(quiz: typed.QuizRecord, number, q: typed.Question, result: 
 
 def _key_was_wrong(quiz: typed.QuizRecord, qid):
     """Whether the tutor credited this question's answer with the basis "key_error": by a
-    correction ("amended"), or by an override at first grading, whose basis only the
-    record's log keeps (quizlog.override_basis). The tutor gives that basis for a wrong key
-    and for an ambiguous question alike. An override in a record whose log is gone does
-    not count: the log alone holds its basis."""
+    correction ("amended"), or at first grading, by an override or by its verdict on an
+    answer the checker could not read, whose basis only the record's log keeps
+    (quizlog.override_basis). The tutor gives that basis for a wrong key and for an
+    ambiguous question alike. A record whose log is gone does not count: the log alone
+    holds the basis."""
     change = (quiz.get("amended") or {}).get(qid)
     if change and change["basis"] == "key_error":
         return True

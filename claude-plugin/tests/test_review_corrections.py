@@ -386,6 +386,107 @@ class ARecordWithoutItsLog(OneDevice):
         self.assertFalse(hasattr(quizflow, "_catch_up_relabels"))
 
 
+# --- a wrong key, credited at first grading by either route -------------------------------------
+
+class AWrongKeyCreditedAtFirstGrading(OneDevice):
+    """C420: a key said 1 + 2 = 2. Crediting "3", which the key marked wrong, takes an
+    override with basis key_error, and the report left the key's explanation out. Crediting
+    "three", which the checker could not read, takes the tutor's verdict with the same
+    basis, and the report printed "1 + 2 = 2" under "Correct", beside the tutor's feedback
+    that says 3: nothing marked that result as an override, and the basis was read for an
+    override alone."""
+
+    EXPLANATION = "WRONG-KEY-EXPLANATION: 1 + 2 = 2."
+    FEEDBACK = "1 plus 2 equals 3. The key was wrong."
+    KEY_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation is left "
+                "out; your answer was counted as right.")
+
+    def sat(self, answer, judgment, then=None):
+        """A quiz whose q6 asks 1 + 2 with the key "2", answered `answer` and judged with
+        `judgment`; `then` is a correction sent afterward. Returns (its id, q6's part of the
+        report)."""
+        self.device = self.new_device("fresh-%d" % len(os.listdir(self.tmp)))
+        quiz = standard_quiz("KEY")
+        quiz[5] = dict(quiz[5], prompt="What is 1 + 2?", blanks=["2"], explanation=self.EXPLANATION)
+        device, when = self.device, at(40)
+        new = device.command(when, lambda state: quizflow.new(device.home, state, CUR, STANDARD, "standard",
+                                                              copy.deepcopy(quiz), when))
+        answers = answers_for(quiz)
+        answers["answers"]["q6"] = answer
+        device.command(at(41), lambda state: quizflow.submit(device.home, state, CUR, answers, at(41)))
+        judgments = {"q8": {"score": 1.0}}
+        if judgment is not None:
+            judgments["q6"] = judgment
+        device.command(at(42), lambda state: quizflow.record(device.home, state, CUR, judgments, None, at(42)))
+        if then:
+            device.amend(at(50), new["quiz_id"], then)
+        report = report_of(device, new["quiz_id"])
+        return new["quiz_id"], report.split("## Question 6 - ")[1].split("## Question")[0]
+
+    def assertExplanationLeftOut(self, section):
+        self.assertTrue(section.startswith("Correct"), section)
+        self.assertNotIn(self.EXPLANATION, section)
+        self.assertNotIn("**Explanation:**", section)
+        self.assertIn(self.KEY_LINE + "\n\n**Feedback:** " + self.FEEDBACK, section)
+
+    def test_the_explanation_is_left_out_by_an_override_and_by_a_verdict_alike(self):
+        for answer, words in (("3", "override"),          # the key marked it wrong: an override
+                              ("three", "verdict"),       # the checker could not read it: a verdict
+                              ("three", "override")):     # ... which may be written as an override too
+            with self.subTest(answer=answer, words=words):
+                quiz_id, section = self.sat(answer, {words: "correct", "basis": "key_error",
+                                                     "feedback": self.FEEDBACK})
+                self.assertExplanationLeftOut(section)
+                record = record_of(self.device, quiz_id)
+                self.assertEqual(quizlog.override_basis(record, "q6"), "key_error")
+                self.assertEqual(record["results"][5]["overridden"], answer == "3",
+                                 "what an override is has not changed")
+                self.assertEqual(record["score"]["correct"], 10)
+                self.assertHealthy()
+
+    def test_an_answer_in_another_form_keeps_the_explanation_by_either_route(self):
+        for answer, words in (("3", "override"), ("three", "verdict"), ("three", "override")):
+            with self.subTest(answer=answer, words=words):
+                quiz_id, section = self.sat(answer, {words: "correct", "basis": "equivalent_answer"})
+                self.assertTrue(section.startswith("Correct"), section)
+                self.assertIn("**Explanation:** " + self.EXPLANATION, section)
+                self.assertNotIn("**Answer key:**", section)
+                self.assertEqual(quizlog.override_basis(record_of(self.device, quiz_id), "q6"),
+                                 "equivalent_answer")
+
+    def test_a_verdict_with_no_basis_keeps_the_explanation(self):
+        # The tutor said the answer is right and did not say the key is wrong.
+        quiz_id, section = self.sat("three", {"verdict": "correct"})
+        self.assertIn("**Explanation:** " + self.EXPLANATION, section)
+        self.assertIsNone(quizlog.override_basis(record_of(self.device, quiz_id), "q6"))
+
+    def test_an_answer_judged_wrong_keeps_the_explanation_and_the_key(self):
+        for answer, judgment in (("three", {"verdict": "incorrect", "basis": "key_error"}),
+                                 ("3", None)):
+            with self.subTest(answer=answer):
+                quiz_id, section = self.sat(answer, judgment)
+                self.assertTrue(section.startswith("Incorrect"), section)
+                self.assertIn("**Correct answer:** 2", section)
+                self.assertIn("**Explanation:** " + self.EXPLANATION, section)
+                self.assertIsNone(quizlog.override_basis(record_of(self.device, quiz_id), "q6"))
+
+    def test_it_stays_left_out_when_the_report_is_written_again(self):
+        # A later correction to another question writes the whole report again, from the record.
+        quiz_id, section = self.sat("three", {"verdict": "correct", "basis": "key_error",
+                                              "feedback": self.FEEDBACK}, then={"q8": REPEAT})
+        self.assertExplanationLeftOut(section)
+        self.assertIn("## Question 8 - Correct (left out", report_of(self.device, quiz_id))
+
+    def test_a_record_without_its_log_cannot_tell_and_keeps_the_explanation(self):
+        quiz_id, section = self.sat("three", {"verdict": "correct", "basis": "key_error",
+                                              "feedback": self.FEEDBACK})
+        self.assertExplanationLeftOut(section)
+        without_its_log(self.device, quiz_id)
+        record = record_of(self.device, quiz_id)
+        self.assertIsNone(quizlog.override_basis(record, "q6"))
+        self.assertIn("**Explanation:** " + self.EXPLANATION, quizflow._report(record))
+
+
 # --- what the log holds ------------------------------------------------------------------------
 
 class WhatTheLogHolds(OneDevice):
