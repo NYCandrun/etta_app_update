@@ -25,17 +25,12 @@ What must always hold:
   - Before apply, not one of the learner's own files is written, so a load can be given up at any
     point (cancel).
   - A file of a key this folder changed is never overwritten, unless the caller passed
-    replace=True after setting the sitting aside (classify, which runs again inside apply
-    against the folder as it is then).
-  - A file of record/ is moved only when its size and SHA-256 are the ones checked.json gives.
-  - The plan of an apply is separate from making it: _moves works it out and changes nothing;
-    it is kept in moves.json; _perform makes exactly those moves and can be run again from the
-    start, which is how finish_pending finishes an interrupted apply the way it began.
+    replace=True after setting the sitting aside (classify).
+  - An apply is planned whole (_moves) and kept in moves.json before anything is moved. _perform
+    makes exactly those moves and can be run again from the start, which is how finish_pending
+    finishes an interrupted apply the way it began.
   - The order in _perform is fixed: the record's files (the core last), the backups, the
     removals, the link, base.json, index.json, strays.json, and only then the end of the apply.
-
-Read start and take first, then _after_head, _plan_changed, _evaluate and _check_part (one
-round), _finish, classify with _key_action, apply, _moves, _perform and finish_pending.
 """
 
 import collections
@@ -111,8 +106,8 @@ _HASH_CHUNK = 1 << 20
 # --- places ---------------------------------------------------------------------------------------
 
 def record_dir(home):
-    """.etta-sync/incoming/record/: the loaded record's checked files, as an ordinary folder. After a
-    whole load it holds every part that passed its check; after a changed load only the parts read."""
+    """The loaded record's checked files, as an ordinary folder: every part that passed its check after a
+    whole load, only the parts read after a changed load."""
     return os.path.join(syncstate.incoming_dir(home), RECORD_DIR)
 
 
@@ -148,7 +143,6 @@ def _write_json(home, rel, obj):
 
 
 def _read_json(path):
-    """The parsed file, or None when it is missing or not readable JSON."""
     try:
         with open(path, "rb") as handle:
             return json.loads(handle.read().decode("utf-8"))
@@ -246,16 +240,14 @@ def _no_load():
 # --- starting a load ------------------------------------------------------------------------------------
 
 def start(home, slug=None, rec=None, created_at=None, whole=False, now=None):
-    """Begin loading the shared record into the folder `home`, and return the first read:
-    {"step": the read step, "mode": "whole" or "changed", "round": 1}.
+    """Begin loading the shared record into the folder `home`, and return the first read step with "mode"
+    and "round".
 
-    A linked folder takes the artifact, the record and the learner from its link.json; `slug`, `rec`
-    and `created_at`, if given, must agree with it. A folder that is not linked (a new working
-    copy, or a folder being joined to a record) must be given all three, and every head read is
-    checked against them. A folder that does not exist yet is created.
+    A folder that is not linked (a new working copy, or a folder being joined to a record) must be
+    given `slug`, `rec` and `created_at`, and every head read is checked against them; it is created
+    when missing. A linked folder with a base loads only what changed, unless `whole`.
 
-    A linked folder with a base loads only what changed, unless `whole`. Anything left of an
-    earlier load in .etta-sync/incoming/ is cleared first; a load that was being moved into place
+    What an earlier load left in .etta-sync/incoming/ is cleared; one that was being moved into place
     must be finished first (E_SYNC_LOAD_UNFINISHED: finish_pending)."""
     if not isinstance(home, str) or not home:
         raise ValueError("an Etta folder is a path, not %r" % (home,))
@@ -325,13 +317,11 @@ def _read_load(home):
 
 
 def in_progress(home):
-    """Whether a load is being read in this folder (started, and not yet checked)."""
     load = _read_load(home)
     return load is not None and load.get("phase") != PHASE_DONE
 
 
 def current_step(home):
-    """The read the load waits for (to print it again), or None when no load is being read."""
     load = _read_load(home)
     if load is None or load.get("phase") == PHASE_DONE:
         return None
@@ -339,29 +329,23 @@ def current_step(home):
 
 
 def cancel(home):
-    """Give up a load that is being read or checked: .etta-sync/incoming/ is cleared. Refused while a
-    load is being moved into place. Returns True when there was something to clear."""
+    """Give up a load: .etta-sync/incoming/ is cleared. Refused while a load is being moved into place."""
     return syncstate.clear_incoming(home)
 
 
 # --- taking a read ---------------------------------------------------------------------------------------
 
 def take(home, saved, cursor=None, now=None):
-    """Use what the last read saved, and say what comes next. `saved` is the path of the file the read
-    saved, or None when the read found nothing. `cursor` is the nextCursor the read's reply gave,
-    when it gave one: the next page of the same read comes next.
+    """Use what the last read saved (`saved`, its path, or None when it found nothing), and say what comes
+    next. `cursor` is the nextCursor the read's reply gave: the next page of the same read is next.
 
-    Returns {"step": the next read, "round", "inputs_removed", "inputs_kept"} while there is more to
-    read, or, once the reads are done and checked, the summary of the checked load (see summary)
-    with "done": True. The file the read saved is removed once its documents are kept in
-    .etta-sync/incoming/, as best this surface allows (syncsteps.remove_used).
+    Returns the next read step, or, once the reads are done and checked, the summary of the checked
+    load with "done": True. The saved file is removed once its documents are kept in incoming/.
 
     Raises E_SYNC_KEPT_CHANGING after LOAD_ROUNDS rounds with the head still moving,
-    E_SYNC_WRONG_RECORD or E_SYNC_NEWER_FORMAT for a head that is not this record's or that this
-    engine cannot read, E_OLDER_SCHEMA for a record last saved in a data format older than this
-    engine reads, and E_SYNC_DAMAGED for a head that keeps failing its check, or for a whole load
-    whose core failed with no sound copy and no history to rebuild it from. Each clears
-    .etta-sync/incoming/; none has written any of the learner's own files."""
+    E_SYNC_WRONG_RECORD, E_SYNC_NEWER_FORMAT or E_OLDER_SCHEMA for a head that is not this record's or
+    that this engine cannot read, and E_SYNC_DAMAGED for a head that keeps failing its check, or for a
+    whole load whose core failed with nothing sound to replace it. Each clears incoming/."""
     load = _read_load(home)
     if load is None or load.get("phase") == PHASE_DONE:
         raise _no_load()
@@ -398,7 +382,7 @@ def take(home, saved, cursor=None, now=None):
     except EttaError as exc:
         if exc.code in (syncpack.WRONG_RECORD, syncpack.NEWER_FORMAT, syncpack.OLDER_DATA, syncpack.DAMAGED,
                         KEPT_CHANGING):
-            # Nothing of this load can be used: start afresh after doing what the error says.
+            # Nothing of this load can be used.
             syncstate.clear_incoming(home)
         raise
     out["inputs_removed"] = removed
@@ -418,9 +402,6 @@ def _next_page(load, current, cursor):
 
 
 def _keep_documents(home, load, saved):
-    """Read a saved file and keep each document of this record's collection (_docs_dir), the newest
-    version of each. Documents too large for a listing are queued to be read alone.
-    Returns what syncsteps.read_saved returned."""
     collection = syncids.parts_collection(load["rec"])
     read = syncsteps.read_saved(saved, collection=collection, allow_too_large=True)
     load["bytes"] += read["bytes"]
@@ -472,8 +453,8 @@ def _version(load, name):
 # --- the head ---------------------------------------------------------------------------------------------
 
 def _checked_head(home, load):
-    """(head, version) as read, checked against the record and learner; (None, None) when no head was
-    read. Damage raises syncpack.Damaged."""
+    """(head, version) as read, checked against the record and learner; (None, None) when none was read.
+    Damage raises syncpack.Damaged."""
     data = _document(home, syncids.HEAD_NAME)
     if data is None:
         return None, None
@@ -522,9 +503,8 @@ def _after_head(home, load, now):
 
 
 def _plan_changed(home, load, head, version):
-    """For a changed load: STATUS_UP_TO_DATE, MODE_WHOLE (with load["why_whole"] set) when what
-    changed cannot be told from the head and this folder's base, or None with load["fetch"] set
-    to the keys to read."""
+    """For a changed load: STATUS_UP_TO_DATE; MODE_WHOLE when what changed cannot be told from the head
+    and this folder's base; or None, with load["fetch"] set to the keys to read."""
     base = syncstate.read_base(home, damaged_as_missing=True)
     if base is None:
         load["why_whole"] = "this folder has no record of what it last loaded or saved"
@@ -615,8 +595,6 @@ def _pids_to_read(load, head):
 
 
 def _next_round(home, load):
-    """Begin another round by reading the head again, noting the version this round saw so that the
-    next one can tell whether the head moved."""
     load["heads"].append(_head_mark(load))
     load["round"] += 1
     step = _begin_head(load)
@@ -687,8 +665,8 @@ def _remove_unpacked(home, key, held):
 
 
 def _slot_problem(load, entry):
-    """What is wrong with the slots of one part as read, in words, or None when every slot the
-    head names was read at the version it records."""
+    """What is wrong with the slots of one part as read, in words; None when every slot was read at the
+    version the head records."""
     slots = entry.get("slots") or []
     for number, item in enumerate(slots, start=1):
         slot, recorded = item[0], item[1]
@@ -728,7 +706,7 @@ def _check_part(home, load, key, entry):
 
 def _check_kept_core(home, load, entry):
     """Unpack one kept core with every check into incoming/kept/<part id>/, keeping only the files a
-    fallback core brings. Records it as good (with the sequence number its state holds) or failed."""
+    fallback core brings."""
     try:
         part = syncpack.unpack_part(load["rec"], partkeys.CORE, entry, _slot_docs(home, entry))
     except syncpack.Damaged as exc:
@@ -793,8 +771,6 @@ def _done(home, load, checked):
 
 
 def _finish(home, load, head, version, now):
-    """Every part needed has been read and checked. Settle the core, find the strays, classify
-    each key against this folder, and write checked.json."""
     checked = _checked_envelope(load, now)
     failed = dict((key, item["problem"]) for key, item in load["failed"].items() if key in head["parts"])
     records = {}
@@ -846,9 +822,8 @@ def _is_date(text):
 
 
 def _base_mark(base):
-    """What tells one base from another: {"gen", "plan", "version"}, or None without a base. A
-    checked load keeps it, and apply moves nothing for a load checked against a base the folder
-    has since left (it answers "stale")."""
+    """What tells one base from another. A checked load keeps it, and apply moves nothing for a load
+    checked against a base the folder has since left ("stale")."""
     if base is None:
         return None
     return {"gen": base["head"]["gen"], "plan": base["head"]["plan"], "version": base["version"]}
@@ -888,11 +863,10 @@ def _fold_loose(home, records, loose):
 
 
 def _fall_back(home, load, head, base, found, records):
-    """The head's core failed its check: choose the newest sound copy, a kept core from the head or
-    this folder's own core when it is unchanged; failing both, a marker file alone, from which the
-    engine rebuilds the state out of the history. Returns (where the core came from, the kept
-    core's date or None), with records["core"] set to its files. A kept core and a marker are written
-    into incoming/record/; this folder's own core is not, since it is already in place."""
+    """The head's core failed its check: take the newest sound copy, a kept core from the head or this
+    folder's own core when it is unchanged; failing both, a marker file alone, from which the engine
+    rebuilds the state out of the history. Sets records["core"] to its files and returns (where the
+    core came from, the kept core's date or None)."""
     candidates = []
     for entry in head.get("keep", []):          # newest first
         kept = load["kept"].get(entry["pid"])
@@ -911,7 +885,7 @@ def _fall_back(home, load, head, base, found, records):
             candidates.append((seq, CORE_OWN, None, own))
     folder = record_dir(home)
     if candidates:
-        # The newest by sequence number; on a tie, this folder's own (nothing to write).
+        # On a tie, this folder's own (nothing to write).
         candidates.sort(key=lambda item: (item[0], item[1] == CORE_OWN), reverse=True)
         seq, source, pid, held = candidates[0]
         if source == CORE_OWN:
@@ -934,13 +908,12 @@ def _fall_back(home, load, head, base, found, records):
 
 
 def _check_history_rebuilds(home):
-    """A whole load whose core is to be rebuilt from the history: make sure the history that was
-    loaded can do it, by opening the staged copy as the engine will (nothing is written).
+    """Make sure the history that was loaded can rebuild the state, by opening the staged copy as the
+    engine will (nothing is written).
 
     When it cannot (no history part passed, or the oldest is missing), applying the load would leave
-    a folder that no command can open. The load stops instead with E_SYNC_DAMAGED and names what
-    does repair it. A history with a later week missing still rebuilds. Any other refusal of the
-    staged copy is left for the command that opens the record to make."""
+    a folder that no command can open, so the load stops with E_SYNC_DAMAGED. Any other refusal of
+    the staged copy is left for the command that opens the record to make."""
     try:
         store.load(record_dir(home))
     except EttaError as exc:
@@ -958,8 +931,8 @@ def _check_history_rebuilds(home):
 
 
 def _marker_bytes(head):
-    """An etta.json for a record whose every core failed its check, from what the head says. Its data
-    format is the one the head says the record was last saved in."""
+    """An etta.json for a record whose every core failed its check, in the data format the head says the
+    record was last saved in."""
     skill = head.get("skill") or {}
     curriculum = {"id": skill.get("curriculum_id") or C.CURRICULUM_ID,
                   "version": _whole(skill.get("curriculum")) or C.CURRICULUM_VERSION}
@@ -971,7 +944,6 @@ def _marker_bytes(head):
 
 # --- classifying each key -------------------------------------------------------------------------------------
 
-# What classify knows before it looks at any one key.
 _Sides = collections.namedtuple("_Sides", (
     "head",             # the checked head
     "head_keys",        # the keys the head names, the reserved "loose" part apart
@@ -989,10 +961,8 @@ _Sides = collections.namedtuple("_Sides", (
 
 
 def classify(checked, base, found):
-    """{key: action} for every key the record or this folder has (ACTIONS).
-
-    `checked` is the checked load, `base` this folder's base.json (or None) and `found` a fresh
-    syncstate.scan of the folder. It reads nothing else, and runs again just before an apply, so a
+    """{key: action} for every key the record or this folder has (ACTIONS), from the checked load, this
+    folder's base.json (or None) and a fresh syncstate.scan. It runs again just before an apply, so a
     change the learner made since the reads counts as this folder's."""
     sides = _sides(checked, base, found)
     keys = sides.head_keys | set(sides.local) | (set(sides.based) - {partkeys.LOOSE})
@@ -1005,7 +975,7 @@ def classify(checked, base, found):
 
 
 def _sides(checked, base, found):
-    """What this folder changed is told only when its base is in the record's history and its list of
+    """What this folder changed can be told only when its base is in the record's history and its list of
     files is trusted. Otherwise every key it has files of counts as changed here, so that a merge
     overwrites none of them."""
     head = checked["head"]
@@ -1063,10 +1033,9 @@ def _unread_key_action(sides, key):
 
 
 def _passes_now_action(sides, key, mine):
-    """A key whose part failed its check before and passes now. The record's files are written
-    where this folder has none, or where its own are still those of an earlier base that the
-    record has since replaced; otherwise whose files are newer cannot be told, and the folder's
-    own are left alone."""
+    """A key whose part failed its check before and passes now. The record's files are written where this
+    folder has none, or where its own are still those of an earlier base that the record has since
+    replaced; otherwise it cannot be told whose files are newer, and the folder's own are left alone."""
     was = sides.based.get(key)
     replaced = was is not None and sides.head["parts"][key]["pid"] != was["pid"]
     if not mine or (replaced and sides.touched is not None and key not in sides.touched):
@@ -1075,8 +1044,8 @@ def _passes_now_action(sides, key, mine):
 
 
 def _store_changed_key(sides, key, in_head):
-    """Whether the store's files of this key are not the ones this folder's base holds. Without a
-    trusted base that cannot be told, so it counts as changed."""
+    """Whether the store's files of this key are not the ones this folder's base holds; True without a
+    trusted base."""
     if sides.trusted_base:
         was = sides.based.get(key)
         if in_head and was is not None:
@@ -1098,7 +1067,6 @@ def _touched_keys(found):
 
 
 def _same_files(mine, theirs):
-    """Whether two lists of files hold the same paths and contents. Modification times are not compared."""
     return (sorted((item["path"], item["sha256"]) for item in mine)
             == sorted((item["path"], item["sha256"]) for item in theirs))
 
@@ -1106,7 +1074,6 @@ def _same_files(mine, theirs):
 # --- the summary ---------------------------------------------------------------------------------------------
 
 def checked(home):
-    """The checked load (incoming/checked.json), or None when there is none."""
     value = _read_own(home, _incoming_rel(CHECKED_FILE), KIND_CHECKED)
     if value is None or value.get("status") not in (STATUS_UP_TO_DATE, STATUS_READY, STATUS_CONFLICT,
                                                      STATUS_NO_RECORD):
@@ -1115,24 +1082,10 @@ def checked(home):
 
 
 def summary(home, checked_load=None):
-    """What a checked load found, for the state machine and the tutor:
-
-      status        up_to_date, ready, conflict or no_record
-      mode          whole or changed; why_whole says why a changed load read everything
-      head          {"gen", "plan", "version", "saved_at", "device", "seq"} of the head read
-      learner       {"created_at", "name"} the head names (for a new working copy's link)
-      keys          {action: [keys]}, for each of ACTIONS
-      failed        [{"key", "what", "problem"}]: parts that failed their checks, in words
-      core          where the core came from (CORE_LOADED and the rest); core_date is a kept
-                    core's date
-      backups       the dates of the kept cores that come back as backups/state-<date>.json
-      strays        how many stray documents the listing found, and how many the next commit
-                    may adopt (None without a full listing)
-      whole         whether every part of the record was read (the mode is whole)
-      record_dir    the absolute path of incoming/record/
-      replace_ready whether apply(replace=True) can make the folder exactly the record
-      rounds, reads, bytes   how many rounds and reads the load took, and the bytes read
-      say           words for the learner when a part failed its check, or None"""
+    """What a checked load found, for the state machine and the tutor. "keys" is {action: [keys]}, "failed"
+    the parts that failed their checks, "backups" the dates of the kept cores that come back as
+    backups/state-<date>.json, "replace_ready" whether apply(replace=True) can make the folder exactly
+    the record, and "say" words for the learner when a part failed its check, or None."""
     if checked_load is None:
         checked_load = checked(home)
     if checked_load is None:
@@ -1169,9 +1122,8 @@ def summary(home, checked_load=None):
     return out
 
 
-# A damaged part stays damaged in the shared record until a folder that holds it intact repairs
-# it (`sync verify`), and no device is told what another one found. So the device that finds
-# the damage says where the repair can be made.
+# A damaged part stays damaged in the shared record until a folder that holds it intact repairs it
+# (`sync verify`), so the device that finds the damage says where the repair can be made.
 SAY_REPAIR_ON_A_COMPUTER = ("If you also keep Etta in a folder on a computer, open Etta there and ask it to check "
                             "your shared record: it can repair this from that folder's own copy.")
 SAY_REPAIR_ON_ANOTHER = ("If you keep Etta in a folder on another computer, open Etta there and ask it to check "
@@ -1185,9 +1137,8 @@ def say_of(home, checked_load):
 
 
 def _say(checked_load, home=None):
-    """Words for the learner about what did not pass its check, or None. With `home`, a chat's working
-    copy and a folder taking its first load are also told where a part that failed can be
-    repaired: neither held the part before, so neither can repair it."""
+    """Words for the learner about what did not pass its check, or None. A chat's working copy and a folder
+    taking its first load are also told where a part can be repaired: neither held it before."""
     sentences = []
     core = checked_load.get("core")
     if core == CORE_KEPT:
@@ -1223,18 +1174,17 @@ def _say(checked_load, home=None):
 
 @store.as_writer
 def apply(home, replace=False, keep=(), link=None, now=None):
-    """Move the checked load into the folder. Returns {"applied": True, "status": "applied",
-    "written", "removed", "backups", "keys", "not_held", "core", "head": {"gen", "plan", "version"},
-    "say"}, or {"applied": False, "status": "conflict" or "stale", ...} when nothing was moved.
+    """Move the checked load into the folder. Returns what _perform does, or {"applied": False, "status":
+    "conflict" or "stale", ...} when nothing was moved.
 
-    Without `replace`, the keys are classified again against the folder as it is now: if anything
-    conflicts, nothing is moved. With `replace` (after the state machine has set the sitting aside,
-    or a join chose the record), the folder's carried files become exactly the record's, except the
-    paths in `keep` (relative paths, never removed), the keys not held (left alone) and, when the
-    record's core is a fallback, this folder's other core files.
+    Without `replace`, nothing is moved if any key conflicts with the folder as it is now. With
+    `replace` (after the state machine has set the sitting aside, or a join chose the record), the
+    folder's carried files become exactly the record's, except the paths in `keep` (never removed),
+    the keys not held (left alone) and, when the record's core is a fallback, this folder's other
+    core files.
 
-    `link` is the link.json of a folder not yet linked (syncstate.make_link for this record): written
-    once the files make the folder an Etta home, and before base.json."""
+    `link` is the link.json of a folder not yet linked: written once the files make the folder an
+    Etta home, and before base.json."""
     checked_load = checked(home)
     if checked_load is None:
         raise _no_load()
@@ -1288,7 +1238,6 @@ def _replace_problem(checked_load, actions):
     return None
 
 
-# What an apply does to the folder's files, key by key, before it is put into moves.json.
 _FileMoves = collections.namedtuple("_FileMoves", (
     "write",        # [[path, key]] to copy from incoming/record/ into the folder, the core last
     "remove",       # paths of the folder to remove
@@ -1299,8 +1248,7 @@ _FileMoves = collections.namedtuple("_FileMoves", (
 
 
 def _moves(home, checked_load, actions, found, replace, keep):
-    """The writes, removals, backups and index entries of an apply, worked out once and kept in
-    moves.json. Nothing is changed here."""
+    """Everything an apply will do, as moves.json keeps it. Nothing is changed here."""
     if not replace:
         keep = keep | _quiz_to_keep(home, checked_load)
     files = _file_moves(checked_load, actions, found, replace, keep)
@@ -1323,9 +1271,8 @@ _QUIZ_ENDS = ("quiz_record", "testout_failed", "quiz_discard", "quiz_expired", "
 
 
 def _quiz_left_open(home):
-    """The id of the quiz the history shows in progress, as the history will stand once this load is in
-    the folder (the loaded copy of a day's file in place of the folder's): the last quiz started,
-    when no event after it ends it. None when there is none."""
+    """The id of the quiz in progress, or None, by the history as it will stand once this load is in the
+    folder (the loaded copy of a day's file in place of the folder's)."""
     files = {}
     for folder in (home, record_dir(home)):
         for path in store.history_paths(folder):
@@ -1344,16 +1291,14 @@ def _quiz_left_open(home):
 
 
 def _quiz_to_keep(home, checked_load):
-    """The paths a merge must not remove for the sake of the folder's quiz in progress: its file
-    (store.PENDING_FILE), when the loaded record holds no quiz in progress of its own and the
-    history, as this load leaves it, still shows the folder's quiz in progress.
+    """The folder's quiz in progress, as a path a merge must not remove, when the loaded record holds none
+    of its own and the history, as this load leaves it, still shows the folder's quiz in progress.
 
     A record's core that another device repaired (a kept core, or one rebuilt from the history)
-    comes without the quiz in progress, which travels in the core and nowhere else. Taking that
-    core as it is would remove a sound quiz here without a word, and no copy of it would be left
-    anywhere. A quiz that another device recorded, dropped or let expire has that event in the
-    history, and is removed; so is one the record replaces with its own. The file kept is new to
-    the folder's index, so the next save carries it."""
+    comes without the quiz in progress, which travels in the core and nowhere else. Taking that core
+    as it is would remove the only copy of a sound quiz without a word. A quiz that another device
+    recorded, dropped or let expire has that event in the history, and is removed. The file kept is
+    new to the folder's index, so the next save carries it."""
     if any(item["path"] == store.PENDING_FILE for item in checked_load["records"].get(partkeys.CORE, [])):
         return set()
     mine = store.read_pending(home)
@@ -1364,8 +1309,7 @@ def _quiz_to_keep(home, checked_load):
 
 
 def _open_quiz_missing(home):
-    """Whether the history shows a quiz in progress that neither the loaded record nor this folder
-    holds (_quiz_to_keep says how a load comes to lack it)."""
+    """Whether the history shows a quiz in progress that neither the loaded record nor this folder holds."""
     open_id = _quiz_left_open(home)
     if open_id is None:
         return False
@@ -1377,7 +1321,6 @@ def _open_quiz_missing(home):
 
 
 def _file_moves(checked_load, actions, found, replace, keep):
-    """What each key's action means for the folder's files (a _FileMoves)."""
     records = checked_load["records"]
     local = found["parts"]
     whole = checked_load["mode"] == MODE_WHOLE
@@ -1391,8 +1334,8 @@ def _file_moves(checked_load, actions, found, replace, keep):
         mine = dict((item["path"], item) for item in local.get(key, []))
         if action == NOT_HELD:
             if whole and untouched is not None and key in untouched:
-                # The new index holds exactly the files given: keep this key's entries, so that a
-                # later load can tell whether the folder's own copy changed.
+                # Keep this key's entries in the new index, so that a later load can tell whether the
+                # folder's own copy changed.
                 out.kept_index[key] = [dict(item) for item in local[key]]
             continue
         if action in (WRITE, SAME, CONFLICT, KEPT_LOCAL, REMOVE) and replace and key not in records \
@@ -1415,10 +1358,8 @@ def _file_moves(checked_load, actions, found, replace, keep):
 
 
 def _take_record_files(out, key, action, mine, theirs, keep, clears_others):
-    """Plan one key whose files become the record's: write each file the folder lacks or holds
-    differently, and, with `clears_others`, remove the folder's files of the key that the record
-    does not list (never a path in `keep`). A key whose files are already the same (SAME) writes and
-    removes nothing, and is still entered in the index."""
+    """Plan one key whose files become the record's. With `clears_others`, the folder's files of the key
+    that the record does not list are removed (never a path in `keep`)."""
     for item in theirs:
         have = mine.get(item["path"])
         if have is None or have["sha256"] != item["sha256"] or have["mtime_ns"] != item["mtime_ns"]:
@@ -1440,8 +1381,8 @@ def _backups_to_bring(home, checked_load):
 
 
 def _index_after(checked_load, actions, files, replace):
-    """(index, from_disk): the files index.json will describe once the moves are made, by key,
-    and the keys whose entries take their modification times from the disk then."""
+    """(index, from_disk): the files index.json will describe once the moves are made, by key, and the
+    keys whose entries take their modification times from the disk then."""
     records = checked_load["records"]
     index, from_disk = dict(files.kept_index), []
     for key in files.index_keys:
@@ -1459,8 +1400,7 @@ def _index_after(checked_load, actions, files, replace):
 
 
 def _verify_sources(home, checked_load, moves):
-    """Check every file about to be moved against its size and SHA-256 as the record gives them,
-    before anything in the folder changes."""
+    """Check every file about to be moved against the record, before anything in the folder changes."""
     folder = record_dir(home)
     want = _source_entries(checked_load)
     for path, _ in moves["write"]:
@@ -1485,8 +1425,8 @@ def _source_entries(checked_load):
 
 
 def _perform(home, checked_load, moves, now):
-    """Make the moves (the apply has been marked begun), then record base.json and index.json, and end
-    the apply. Run again from the start, it finishes an interrupted apply."""
+    """Make the moves (the apply has been marked begun), then record base.json and index.json, and end the
+    apply. Run again from the start, it finishes an interrupted apply."""
     written = _write_record_files(home, checked_load, moves)
     backups = _bring_backups(home, moves)
     removed = []
@@ -1509,9 +1449,9 @@ def _perform(home, checked_load, moves, now):
 
 
 def _write_record_files(home, checked_load, moves):
-    """Copy the files the moves name from incoming/record/ into the folder, each with the record's
-    modification time, and return how many were written. Each is checked once more as it is read. A
-    file already in place is skipped, which is what makes running an interrupted apply again safe."""
+    """Copy the files the moves name into the folder, with the record's modification times, and return how
+    many were written. A file already in place is skipped, which is what makes running an interrupted
+    apply again safe."""
     folder = record_dir(home)
     sources = _source_entries(checked_load)
     written = 0
@@ -1540,9 +1480,8 @@ def _in_place(local, entry):
 
 
 def _bring_backups(home, moves):
-    """Copy each kept core's state.json into the folder as backups/state-<date>.json, where the
-    engine's recovery looks. Returns the paths written; a kept core that cannot be read is passed
-    over."""
+    """Copy each kept core's state.json into the folder as backups/state-<date>.json, where the engine's
+    recovery looks. Returns the paths written; a kept core that cannot be read is passed over."""
     backups = []
     for item in moves["backups"]:
         source = _local_path(_kept_dir(home, item["pid"]), _STATE_FILE)
@@ -1558,8 +1497,8 @@ def _bring_backups(home, moves):
 
 
 def _write_index(home, moves):
-    """Write index.json for the files the folder holds now that the moves are made: the whole index
-    after a whole load, otherwise only the keys this load touched and the keys that are gone."""
+    """Write index.json for the files the folder holds now: the whole index after a whole load, otherwise
+    only the keys this load touched."""
     files_by_key = {}
     from_disk = set(moves["index_from_disk"])
     for key, files in moves["index"].items():
@@ -1573,9 +1512,8 @@ def _write_index(home, moves):
 
 
 def _index_entries(home, files, from_disk):
-    """One key's index entries. With `from_disk` the folder holds exactly these files, so each
-    entry takes the modification time the file has on disk (when its size still agrees), and a
-    file that is not there is left out; otherwise the entries are the record's as given."""
+    """One key's index entries. With `from_disk` each entry takes the modification time the file has on
+    disk, and a file that is not there is left out."""
     entries = []
     for item in files:
         entry = {"path": item["path"], "size": item["size"], "sha256": item["sha256"], "mtime_ns": item["mtime_ns"]}
@@ -1591,8 +1529,8 @@ def _index_entries(home, files, from_disk):
 
 
 def _keep_strays(home, checked_load):
-    """Write .etta-sync/strays.json when this load listed the whole record: the documents no head names
-    and the free list does not list. The next save adopts the ones it may (syncsave.adoptable)."""
+    """Write strays.json when this load listed the whole record: the documents that neither the head nor
+    its free list names. The next save adopts the ones it may (syncsave.adoptable)."""
     strays = checked_load.get("strays")
     if strays is not None:
         out = _envelope(KIND_STRAYS)
@@ -1606,10 +1544,9 @@ def _keep_strays(home, checked_load):
 def finish_pending(home, now=None):
     """Finish a load that was interrupted while being moved into place: None when there is none.
 
-    The moves are made again from the start, exactly as planned. When what the apply needs cannot
-    be read anymore, the half-applied mark is removed and {"applied": False, "status": "abandoned",
-    "reason"} comes back: the next load compares the folder with the record afresh, and keys whose
-    files already match the record count as the same, so nothing is lost."""
+    When what the apply needs cannot be read anymore, the half-applied mark is removed and
+    {"applied": False, "status": "abandoned", "reason"} comes back. Nothing is lost: the next load
+    compares the folder with the record afresh, and files that already match count as the same."""
     pending = syncstate.apply_pending(home)
     if pending is None:
         return None
