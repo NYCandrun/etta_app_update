@@ -412,5 +412,165 @@ class ReadmeCounts(unittest.TestCase):
                 self.assertEqual(self.number(text), actual[kind], "README: %s %s" % (text, kind))
 
 
+PUBLIC_DIR = os.path.join(os.path.dirname(_paths.PLUGIN_DIR), "public")
+
+
+class PublicPageCounts(unittest.TestCase):
+    """C323: the public repository's README and index state how large the course is, in
+    whole and subject by subject. They were written by hand in that repository alone, and one
+    count stayed wrong through two releases. The pages are kept in public/ now, and every
+    number they state about the course is held to the built curriculum."""
+
+    @classmethod
+    def setUpClass(cls):
+        cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))
+        cls.cur = cur
+        cls.subjects = []
+        for item in cur.domains():
+            cls.subjects.append({
+                "domain": item["domain"], "name": item["display_name"], "phase": item["phase"],
+                "concepts": item["n_concepts"],
+                "sections": [(module["title"], module["n"]) for module in item["modules"]],
+                "projects": [project["t"] for project in cur.projects().values() if project["d"] == item["domain"]]})
+        ids = cur.ids()
+        cls.totals = {
+            "concepts": len(ids), "subjects": len(cls.subjects),
+            "sections": sum(len(subject["sections"]) for subject in cls.subjects),
+            "objectives": sum(len(cur.concept(cid)["learning_objectives"]) for cid in ids),
+            "mistakes": sum(len(cur.concept(cid)["error_patterns"]) for cid in ids),
+            "links": sum(len(cur.prereqs(cid)) for cid in ids),
+            "projects": len(cur.projects())}
+        with open(os.path.join(PUBLIC_DIR, "README.md"), encoding="utf-8") as handle:
+            cls.readme = handle.read()
+        with open(os.path.join(PUBLIC_DIR, "index.md"), encoding="utf-8") as handle:
+            cls.index = handle.read()
+
+    @staticmethod
+    def said(number):
+        """A count as the pages write it: 1,650."""
+        return "{:,}".format(number)
+
+    def word(self, number):
+        """A small count as a word, as the pages write the number of subjects."""
+        (word,) = [word for word, value in NUMBER_WORDS.items() if value == number]
+        return word
+
+    def test_the_built_curriculum_was_read(self):
+        self.assertGreater(self.totals["concepts"], 500)
+        self.assertEqual(sum(subject["concepts"] for subject in self.subjects), self.totals["concepts"])
+        self.assertEqual(sum(len(subject["projects"]) for subject in self.subjects), self.totals["projects"])
+        self.assertEqual(sum(count for subject in self.subjects for _title, count in subject["sections"]),
+                         self.totals["concepts"])
+
+    def test_the_readme_states_the_size_of_the_course(self):
+        totals, said = self.totals, self.said
+        for line in (
+                "| **%s** concepts |" % said(totals["concepts"]),
+                "| **%s** subjects in **%s** sections |" % (said(totals["subjects"]), said(totals["sections"])),
+                "| **%s** learning objectives |" % said(totals["objectives"]),
+                "| **%s** named mistakes |" % said(totals["mistakes"]),
+                "| **%s** prerequisite links |" % said(totals["links"]),
+                "| **%s** projects |" % said(totals["projects"]),
+                "%s concepts in %s subjects, from algebra to astrophysics, with %s projects."
+                % (said(totals["concepts"]), self.word(totals["subjects"]), said(totals["projects"])),
+                "### The %s subjects\n" % self.word(totals["subjects"]),
+                "| | **All %s** | **%s** | | **%s** | **%s** |"
+                % (self.word(totals["subjects"]), said(totals["concepts"]), said(totals["sections"]),
+                   said(totals["projects"])),
+                "Every one of the %s concepts is written out the same way." % said(totals["concepts"])):
+            self.assertIn(line, self.readme)
+        # Each count is stated nowhere with another number: every "N concepts in", "N learning
+        # objectives" and the like in the page is the one above.
+        for pattern, key in ((r"\*\*([\d,]+)\*\* concepts \|", "concepts"),
+                             (r"([\d,]+) concepts in ", "concepts"),
+                             (r"one of the ([\d,]+) concepts", "concepts"),
+                             (r"\*\*([\d,]+)\*\* learning objectives", "objectives"),
+                             (r"\*\*([\d,]+)\*\* named mistakes", "mistakes"),
+                             (r"\*\*([\d,]+)\*\* prerequisite links", "links"),
+                             (r"\*\*([\d,]+)\*\* sections", "sections"),
+                             (r"with ([\d,]+) projects\.", "projects")):
+            found = re.findall(pattern, self.readme)
+            self.assertTrue(found, pattern)
+            self.assertEqual(set(found), {said(totals[key])}, pattern)
+
+    def test_the_readme_states_three_objectives_a_concept_only_while_that_is_so(self):
+        self.assertIn("learning objectives | three per concept:", self.readme)
+        self.assertEqual({len(self.cur.concept(cid)["learning_objectives"]) for cid in self.cur.ids()}, {3})
+
+    def test_the_readme_counts_each_stage(self):
+        by_phase = {}
+        for subject in self.subjects:
+            by_phase[subject["phase"]] = by_phase.get(subject["phase"], 0) + subject["concepts"]
+        self.assertEqual(sorted(by_phase), [1, 2, 3, 4])
+        self.assertIn("By stage: foundations %d, calculus and higher math %d, physics %d, astrophysics %d.\n"
+                      % tuple(by_phase[phase] for phase in (1, 2, 3, 4)), self.readme)
+
+    def test_the_readme_states_each_subjects_counts_in_the_path_and_the_table(self):
+        labels = re.findall(r'\["([^"\]]+)<br/>(\d+) concepts"\]', self.readme)
+        self.assertEqual([(name.replace("<br/>", " "), int(count)) for name, count in labels],
+                         [(subject["name"], subject["concepts"]) for subject in self.subjects],
+                         "the path's boxes, in course order")
+        rows = re.findall(r"^\| (\d+) \| \*\*([^*|]+)\*\* \| (\d+) \| `[^`|]*` \| (\d+) \| (\d+) \|$",
+                          self.readme, re.M)
+        self.assertEqual([(int(place), name, int(concepts), int(sections), int(projects))
+                          for place, name, concepts, sections, projects in rows],
+                         [(place, subject["name"], subject["concepts"], len(subject["sections"]),
+                           len(subject["projects"])) for place, subject in enumerate(self.subjects, start=1)])
+
+    def test_the_readme_lays_out_each_subject_as_the_curriculum_has_it(self):
+        opened = re.findall(r"<details>\n<summary><b>([^<]+)</b> · (\d+) concepts · (\d+) sections · (\d+) projects"
+                            r"</summary>\n(.*?)\n</details>", self.readme, re.S)
+        self.assertEqual([name for name, _c, _s, _p, _body in opened], [subject["name"] for subject in self.subjects])
+        for subject, (name, concepts, sections, projects, body) in zip(self.subjects, opened):
+            with self.subTest(subject=name):
+                self.assertEqual((int(concepts), int(sections), int(projects)),
+                                 (subject["concepts"], len(subject["sections"]), len(subject["projects"])))
+                listed = re.findall(r"^\| (\d+) \| ([^|]+) \| `[^`|]*` (\d+) \|$", body, re.M)
+                self.assertEqual([(int(place), title, int(count)) for place, title, count in listed],
+                                 [(place, title, count)
+                                  for place, (title, count) in enumerate(subject["sections"], start=1)])
+                named = body.split("\nProjects:\n", 1)[1]
+                self.assertEqual(re.findall(r"^- (.+)$", named, re.M), subject["projects"])
+
+    def test_the_index_states_the_shipped_counts(self):
+        self.assertIn("The curriculum, %s concepts and %s projects:\n"
+                      % (self.said(self.totals["concepts"]), self.said(self.totals["projects"])), self.index)
+        table = self.index.split("The curriculum, ", 1)[1].split("\n\n", 2)[1]
+        rows = re.findall(r"^\| `([a-z_]+)\.json` \| (\d+) \| (\d+) \|$", table, re.M)
+        self.assertEqual([(name, int(concepts), int(projects)) for name, concepts, projects in rows],
+                         [(self.file_of(subject["domain"]), subject["concepts"], len(subject["projects"]))
+                          for subject in self.subjects])
+
+    def test_the_version_and_the_number_of_tests_are_left_for_the_release_to_fill_in(self):
+        # The two figures that change with every release are written as {{version}} and
+        # {{tests}}; tools/release.py fills them in from the build and the test run. A page
+        # that stated either as a number would be wrong from the next release on.
+        self.assertEqual(self.readme.count("This is version {{version}}."), 1)
+        self.assertEqual(self.readme.count("{{version}}"), 1)
+        self.assertEqual(self.readme.count("about {{tests}} tests"), 1)
+        for name in sorted(os.listdir(PUBLIC_DIR)):
+            with open(os.path.join(PUBLIC_DIR, name), encoding="utf-8") as handle:
+                text = handle.read()
+            with self.subTest(page=name):
+                self.assertEqual(re.findall(r"\b\d+\.\d+\.\d+\b", text), [], "a full version number")
+                self.assertEqual(re.findall(r"\b[\d,]+ tests\b", text), [], "a number of tests")
+                self.assertEqual(sorted(set(re.findall(r"\{\{[^{}]*\}\}", text)) - {"{{version}}", "{{tests}}"}), [])
+        # The version the release fills in is the engine's own.
+        with open(os.path.join(_paths.PLUGIN_DIR, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["version"], constants.SKILL_VERSION)
+
+    @staticmethod
+    def file_of(domain):
+        """The name of the built file that holds a subject, without its ending."""
+        folder = os.path.join(_paths.DATA_DIR, "curriculum")
+        for name in sorted(os.listdir(folder)):
+            if name == "index.json" or not name.endswith(".json"):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                if json.load(handle).get("domain") == domain:
+                    return name[:-len(".json")]
+        raise AssertionError("no built file holds the subject %s" % domain)
+
+
 if __name__ == "__main__":
     unittest.main()

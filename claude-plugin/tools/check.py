@@ -58,6 +58,7 @@ SLOW = (
     "test_sync_pack",
     "test_sync_save",
     "test_tools",
+    "test_tools_teaching",
 )
 SLOW_NOTE_NEEDS = 3             # how many SLOW files must have run before others are compared
 FILE_TIMEOUT_SECONDS = 1800     # one file still running after this long is stopped and failed
