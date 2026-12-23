@@ -77,13 +77,16 @@ contents): any other is refused, another learner's and a later export of the sam
 alike, since part of the first export's record is in the folder; a mark or a list that does
 not say is refused too, and so is the same export when the folder was studied in since the
 cut (_cut_import, _studied_since). Where the import was cut before the mark, the folder's
-own record is whole and the list names the files that are not its own: another export
-imported there has them removed first, and so has the next command that changes the folder
-(clear_cut_import), so that no file of one learner stays in another's record. The list alone
-never stops a command: a folder that holds progress can finish no import, and its learner
-must still be able to study and to export. The order of the record's files is a second guard, for a folder whose mark was removed
-by hand: the state goes in before the history, so such a folder opens with the whole exported
-state or does not open at all.
+own record is whole and the list names the files the import was putting beside it: another
+export imported there has them removed first. Outside `import` the engine deletes none of
+them, only the list: it cannot know that the file at a listed path is still the import's and
+not the learner's own. While nothing has been learned in such a folder, every command that
+would change it, but `import`, is refused, so that no record takes those files for its own
+(beside_cut_import). In a folder that holds progress no import can finish, so the list stops
+nothing there: the next command that works removes it, and says which listed files it left
+(end_cut_import). The order of the record's files is a second guard, for a folder whose mark
+was removed by hand: the state goes in before the history, so such a folder opens with the
+whole exported state or does not open at all.
 
 What a reviewer should hold this module to:
 
@@ -1126,7 +1129,7 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     # of an import in progress and the point of no return); then the record is loaded as those
     # files give it, the import's own event is committed on top, and the list and the mark
     # are removed.
-    written, removed, untimed = _replace_record(home, state, zip_path, checked, cut)
+    written, removed, untimed = _replace_record(home, zip_path, checked, cut)
     loaded = store.load(home, finishing_import=True)
     # What was imported is the record as it loads now: the exported history may hold changes
     # that the exported state.json lacks (a save cut short, or a state read from its copy).
@@ -1319,154 +1322,115 @@ def _cut_import(home, zip_path, checked):
     return out
 
 
-# Whose record a folder that holds a cut import's list and no mark holds now (_whose_record).
-_OWN, _THE_EXPORTS, _CANNOT_TELL = "its own", "the export's", "cannot tell"
+def beside_cut_import(home, state):
+    """What a FRESH folder that holds the list of a cut import and no mark is told, as (message,
+    advice), or None for every other folder. `state` is the folder's state.
 
+    The import stopped before it replaced the folder's record, so the record in the folder is
+    its own, and nothing has been learned in it. Beside it may be files of the export. A record
+    studied there, an export made there or a shared record linked there would take those files
+    for its own, and nothing but an import can take them out again: outside `import` the
+    engine deletes no file a list names, because it cannot know that the file at a listed path
+    is still the import's (the learner may have put one of their own there since, and a working
+    copy does not hold the file at all). So every command that would change such a folder, but
+    `import`, is refused with this message (etta.beside_a_cut_import), and `open` gives the
+    same words as a warning. Nothing of the learner's is locked by that: there is nothing in a
+    fresh record to lose.
 
-def clear_cut_import(home, state):
-    """Take out of the folder what an import that was cut short left beside a record that is
-    not the export's, before a command changes the folder. `state` is the folder's state.
-    Returns None when there is nothing to do, else what end_cut_import needs.
-
-    The list alone (.etta-import-journal with no mark) never stops a command: a folder that
-    holds a learner's progress can finish no import, so a refusal there could never be lifted,
-    and the learner could not even export. Every command that changes the folder, but
-    `import`, which deals with the list itself (_cut_import), calls this first
-    (etta.clear_what_a_cut_import_left), and end_cut_import once it has done its work.
-
-    The list is in a folder without the mark in three ways, told apart by when the record in
-    the folder began (_whose_record):
-
-      - the import stopped before it replaced the folder's record, and the folder's own record
-        is there, fresh or gone on since (a working copy made without the list, say). The
-        listed files are copies of the export's files and no part of this record: each that is
-        still as the import wrote it is removed, so that no export, shared record or later
-        import takes it for this learner's. A file that was changed since, and a file this
-        record names (_record_names: its own page or quiz record written where the import had
-        put one, which a working copy that lacks the file cannot see to have changed), is
-        left. A path that is not here is named as removed all the same, for the tutor to
-        delete in the learner's own folder. One of the two views that the import wrote, or
-        that is not here to be seen, is to be drawn again ("views");
-      - the import did replace the record and was finished by something that did not know the
-        list (version 1.15.0, a hand that deleted the mark, a drive that brought the list
-        back). The record is the export's and the listed files are its own: nothing is
-        removed but the list;
-      - the two records began in the same second, so nothing says which it is: the files are
-        left and the tutor is told. While such a folder is fresh nothing is done at all, so
-        that the list is still there for an import (None).
-
-    A list that cannot be read is left as it is and stops nothing: `import` refuses it."""
-    journal = store.import_journal(home)
-    if journal is None or store.unfinished_import(home) is not None:
-        return None
-    listed = _journal_files(journal)
-    if listed is None:
-        return None
-    whose = _whose_record(state, journal)
-    out = {"file": journal.get("file"), "whose": whose, "removed": [], "left": [], "views": False}
-    if whose == _CANNOT_TELL:
-        if _is_fresh(state):
-            return None
-        out["left"] = [rel for rel, _digest in listed if partkeys.part_key(rel) != partkeys.VIEWS
-                       and os.path.lexists(os.path.join(home, *rel.split("/")))]
-    if whose != _OWN:
-        return out
-    names = None
-    for rel, digest in listed:
-        here = os.path.lexists(os.path.join(home, *rel.split("/")))
-        if partkeys.part_key(rel) == partkeys.VIEWS:
-            if here and _differs(home, rel, digest):
-                continue                # the folder's own view, drawn before the import or since
-            out["views"] = True
-        else:
-            if names is None:
-                names = {"quizzes": _quizzes_referred_to(state) | _recorded_quizzes(home)}
-            if _record_names(state, names, rel) or (here and _differs(home, rel, digest)):
-                if here:
-                    out["left"].append(rel)
-                continue
-        if here:
-            store.remove_raw(home, rel)
-        out["removed"].append(rel)
-    return out
-
-
-def cut_import_notice(home, state):
-    """What `open` says of a fresh folder that holds the list of a cut import and no mark, or
-    None for any other folder. Such a folder opens as the fresh folder it is, and the first
-    command that changes it removes what the import left (clear_cut_import); so the tutor is
-    told first, once, that the import can still be finished there. A folder that holds
-    progress is told nothing: no import can finish in it."""
+    The advice is only what works in this folder. Where the same export would be taken here
+    as far as this folder shows (the list reads, the folder is not linked, and nothing in it
+    is in the way of a listed file or differs from it: the checks `import` itself runs,
+    _cut_import, _why_blocked, _in_the_way, _would_overwrite), it is to run the import again,
+    or to use a new folder. Otherwise it is the new folder alone, and the message says why in
+    the import's own words. A folder that holds progress is told nothing here: no import can
+    finish in it, and the list stops nothing there (end_cut_import)."""
     journal = store.import_journal(home)
     if journal is None or store.unfinished_import(home) is not None or not _is_fresh(_as_dict(state)):
         return None
     name = journal.get("file")
-    return ("%s into this folder was cut short before it replaced the folder's record, and nothing has been "
-            "learned here since. If the learner meant to bring that record here, run the import again before "
-            "anything else (import <file> --apply): the same file goes on where it stopped. Otherwise go on: "
-            "the next command that changes this folder removes the files that import left."
+    what = ("%s into this folder was cut short before it replaced the folder's record"
             % ("The import of %s" % name if isinstance(name, str) and name else "An import"))
-
-
-def end_cut_import(home, cleared, dirty):
-    """Remove the list of a cut import, once the command that clear_cut_import ran before has
-    done its work: until then a command that failed leaves the list, and the next one names
-    what was removed. `dirty` is what the command's reply lists as written. Returns (the paths
-    to add to the reply's `removed`: the files clear_cut_import took out or did not find here,
-    less any the command wrote again, and the list; the warning for the reply, or None)."""
-    store.end_import_journal(home)
-    gone = [rel for rel in cleared["removed"]
-            if rel not in dirty and not os.path.lexists(os.path.join(home, *rel.split("/")))]
-    return gone + [store.IMPORT_JOURNAL_FILE], _cleared_note(cleared, gone)
-
-
-def _cleared_note(cleared, gone):
-    """The warning of a command that first dealt with what a cut import left, or None when the
-    record is the export's own and only the list went."""
-    what = "The import%s into this folder was cut short" % (
-        " of %s" % cleared["file"] if isinstance(cleared["file"], str) and cleared["file"] else "")
-    left = cleared["left"]
-    one = len(left) == 1
-    if cleared["whose"] == _CANNOT_TELL and left:
-        return ("%s, and Etta cannot tell whether this folder's record is the one that export holds: the two "
-                "began in the same second. The %s that import had listed and that %s here %s left where %s "
-                "(the first is %s), and the list it kept (%s) was removed."
-                % (what, _count(len(left), "file", "files"), "is" if one else "are", "was" if one else "were",
-                   "it is" if one else "they are", left[0], store.IMPORT_JOURNAL_FILE))
-    if cleared["whose"] != _OWN:
-        return None
-    if gone:
-        # A path is named whether or not a file was still there: in a working copy none is,
-        # and the tutor deletes what `removed` names in the learner's own folder.
-        text = ("%s before it replaced the folder's record. The files it had put here, which are copies of "
-                "files in that export and no part of this folder's record, were removed, and so was the list "
-                "it kept (%s); `removed` names %s, and the list."
-                % (what, store.IMPORT_JOURNAL_FILE,
-                   "the 1 path that was on that list" if len(gone) == 1
-                   else "the %d paths that were on that list" % len(gone)))
+    listed = _journal_files(journal)
+    if listed is None:
+        why = "%s, and the list it kept of its files (%s) cannot be read." % (what, store.IMPORT_JOURNAL_FILE)
     else:
-        text = ("%s before it replaced the folder's record. The list it kept (%s) was removed."
-                % (what, store.IMPORT_JOURNAL_FILE))
-    if left:
-        text += (" %d more it had listed %s left, because %s changed since or this record names %s: %s%s."
-                 % (len(left), "was" if one else "were", "it was" if one else "they were", "it" if one else "them",
-                    left[0], "" if one else " (and %d more)" % (len(left) - 1)))
-    return text
+        blocked = (_why_blocked(home, state) or _in_the_way(home, [rel for rel, _digest in listed])
+                   or _would_overwrite(home, [item for item in listed if not _replaced_by_design(item[0])]))
+        why = "%s. %s" % (what, blocked[0]) if blocked else None
+    if why:
+        return (why, "No command changes this folder, and no import can finish in it as it is. Run init on a "
+                     "new, empty folder and use that one; the export file can be imported there.")
+    return ("%s, so the folder may hold files of that export beside its own record, in which nothing has been "
+            "learned yet." % what,
+            "No command changes this folder until an import finishes here. Run the import again in this folder "
+            "with the same file (import <file> --apply): it starts over and finishes. Or run init on a new, "
+            "empty folder and use that one.")
 
 
-def _whose_record(state, journal):
-    """Whose record a folder that holds the list `journal` and no mark holds now: _OWN (the
-    one it had when the import began, which the import never replaced), _THE_EXPORTS (the
-    import did replace it), or _CANNOT_TELL. The list says when each of the two records began
-    ("home" and "learner", _journal_for), and the state says when its own did. A record that
-    did not begin when the export's did is not the export's. One that did is the export's
-    where the folder's own had begun at another moment, and where both began in the same
-    second nothing tells them apart."""
-    theirs = _as_dict(journal.get("learner")).get("created_at")
-    was = _as_dict(journal.get("home")).get("created_at")
-    if _as_dict(state).get("created_at") != theirs:
-        return _OWN
-    return _THE_EXPORTS if was != theirs else _CANNOT_TELL
+def end_cut_import(home, state):
+    """Remove the list of a cut import from a folder that holds progress and no mark, once a
+    command has worked there. `state` is the folder's state. Returns ([the list's name] when
+    it was removed, else []; a warning for the reply, or None).
+
+    The list is in such a folder in several ways: the import was finished by something that
+    did not know the list (version 1.15.0, a hand that deleted the mark, a drive that brought
+    the list back), or it stopped before it replaced the folder's record and that record went
+    on (in a working copy made without the list, say). No import can finish in a folder that
+    holds progress, so the list stops nothing there, and it is of no more use: it goes. The
+    files it names all stay, whoever's record this is. The engine cannot know that the file
+    at a listed path is still the import's and not the learner's own, so outside `import` it
+    deletes none (beside_cut_import).
+
+    Where the record is not the export's (it began at another moment than the export's
+    record), the warning says which listed files are in this folder as the export holds them
+    and are not named by this record (_left_note): they stay, and this folder's exports carry
+    them. A folder that refuses the deletion keeps the list and is told nothing: the next
+    command tries again, and none is ever refused or failed for it. A fresh folder keeps the
+    list too, for the import that can still finish there."""
+    journal = store.import_journal(home)
+    if journal is None or store.unfinished_import(home) is not None or _is_fresh(_as_dict(state)):
+        return [], None
+    try:
+        note = _left_note(home, state, journal)
+    except (EttaError, OSError, ValueError):
+        note = None                     # what cannot be looked at is not reported on
+    try:
+        gone = store.end_import_journal(home)
+    except EttaError:
+        return [], None
+    return gone, note if gone else None
+
+
+def _left_note(home, state, journal):
+    """The warning of the command that removed a cut import's list beside a record that is not
+    the export's, or None when it has nothing to say: the record began when the export's did
+    (it reads as the export's own, and the listed files as its files), the list cannot be
+    read, or no listed file is in this folder as the export holds it and unnamed by the
+    record. A working copy holds none of them, and nothing is said of a file that cannot be
+    seen. The two views are the folder's own, drawn again by the engine, and are not counted.
+    The warning does not say who put a file where it is: that is not known."""
+    listed = _journal_files(journal)
+    if listed is None or _as_dict(state).get("created_at") == _as_dict(journal.get("learner")).get("created_at"):
+        return None
+    base, names, left = os.path.realpath(home), None, []
+    for rel, digest in listed:
+        if (partkeys.part_key(rel) == partkeys.VIEWS or not os.path.lexists(os.path.join(home, *rel.split("/")))
+                or _obstacle(home, base, rel) or _differs(home, rel, digest)):
+            continue
+        if names is None:
+            names = {"quizzes": _quizzes_referred_to(state) | _recorded_quizzes(home)}
+        if not _record_names(state, names, rel):
+            left.append(rel)
+    if not left:
+        return None
+    one = len(left) == 1
+    return ("An import%s into this folder was cut short, and this folder's record is not that export's. Of the "
+            "files that import listed, %d %s in this folder as the export holds %s and %s not named by this record "
+            "(%s%s). %s left where %s: only the list the import kept (%s) was removed."
+            % (" of %s" % journal["file"] if isinstance(journal.get("file"), str) and journal["file"] else "",
+               len(left), "is" if one else "are", "it" if one else "them", "is" if one else "are",
+               "" if one else "the first is ", left[0], "It was" if one else "They were",
+               "it is" if one else "they are", store.IMPORT_JOURNAL_FILE))
 
 
 def _record_names(state, names, rel):
@@ -1506,15 +1470,14 @@ def _blocked_unreadable(what, unknown):
 def _journal_files(journal):
     """[(path, SHA-256)] of the files a cut import's list names, or None when the list is not
     one this version wrote whole: no digest of its export, no word of when the export's record
-    and the folder's own began, no list of files, or an entry that is not a plain path Etta
-    carries with a SHA-256. The list is read from the folder and is
+    began, no list of files, or an entry that is not a plain path Etta carries with a SHA-256. The list is read from the folder and is
     data: a path that would leave the folder, or name one of the record's own files, makes the
     whole list unreadable, and nothing is removed by it."""
     if not isinstance(journal, dict) or not isinstance(journal.get("files"), list):
         return None
     if not isinstance(journal.get("archive"), str) or not _DIGEST.fullmatch(journal["archive"]):
         return None
-    if not all(isinstance(_as_dict(journal.get(whose)).get("created_at"), str) for whose in ("learner", "home")):
+    if not isinstance(_as_dict(journal.get("learner")).get("created_at"), str):
         return None
     files = []
     for entry in journal["files"]:
@@ -2180,9 +2143,8 @@ def _own_record_files(home):
     return found
 
 
-def _replace_record(home, state, zip_path, checked, cut):
-    """Write the export into the home. `cut` is what an import cut short here left (_cut_import),
-    and `state` the home's own state (None for a home that holds the mark).
+def _replace_record(home, zip_path, checked, cut):
+    """Write the export into the home. `cut` is what an import cut short here left (_cut_import).
     Returns (paths written, paths removed, paths whose recorded time was not restored).
 
     The order is fixed, and each step leaves the home in a state the next command can deal with:
@@ -2222,7 +2184,7 @@ def _replace_record(home, state, zip_path, checked, cut):
         # deletes what `removed` names in the learner's own folder.
         removed.extend(cut["left"])
         if not cut["marked"] and not (cut["listed"] and cut["resumes"]):
-            store.begin_import_journal(home, _journal_for(home, state, zip_path, checked, learner_files))
+            store.begin_import_journal(home, _journal_for(home, zip_path, checked, learner_files))
     except EttaError as exc:
         raise EttaError(exc.code, exc.message, _fix_import_again())
     with _open_zip(zip_path) as archive:
@@ -2256,21 +2218,19 @@ def _replace_record(home, state, zip_path, checked, cut):
     return written, removed, untimed
 
 
-def _journal_for(home, state, zip_path, checked, learner_files):
+def _journal_for(home, zip_path, checked, learner_files):
     """The list an import keeps from before its first file arrives (store.begin_import_journal):
-    the export's file name and digest, its learner, when the folder's own record began
-    ("home", from its state `state`: with the learner's "created_at" it tells later which of
-    the two records the folder holds, _whose_record), and the learner's files this import is
-    the one to put in the folder, each with the SHA-256 it will have there. A file the folder
-    holds already is its own and is not listed (it is the same as the export's, or the import
-    is refused: _would_overwrite); the two views are listed whatever the folder holds, because
-    an import writes over them and the engine draws them again."""
+    the export's file name and digest, its learner (when that record began tells later whether
+    a record in the folder is the export's, _left_note), and the learner's files this import
+    is the one to put in the folder, each with the SHA-256 it will have there. A file the
+    folder holds already is its own and is not listed (it is the same as the export's, or the
+    import is refused: _would_overwrite); the two views are listed whatever the folder holds,
+    because an import writes over them and the engine draws them again."""
     files = [{"path": entry["path"], "sha256": entry["sha256"]} for entry in learner_files
              if partkeys.part_key(entry["path"]) == partkeys.VIEWS
              or not os.path.lexists(os.path.join(home, *entry["path"].split("/")))]
     return {"file": os.path.basename(str(zip_path)), "archive": checked["digest"],
             "learner": {"created_at": checked["learner"]["created_at"], "name": checked["learner"]["name"]},
-            "home": {"created_at": _as_dict(state).get("created_at")},
             "files": files}
 
 

@@ -200,9 +200,10 @@ IMPORT_MARK_FILE = ".etta-importing"
 # The list an import keeps in the folder from before its first file arrives until its own event
 # is saved (begin_import_journal, end_import_journal): which export it is bringing in and which
 # of the learner's files it is the one to put there. A folder that holds it and no mark still
-# holds a record whole, and loads; the list is what lets a later import of another export, or
-# the next command that changes the folder, take those files out again, and it alone never
-# stops a command (transfer.clear_cut_import). Never carried or exported.
+# holds a record whole, and loads; the list is what lets a later import of another export take
+# those files out again. No other command removes a listed file: while the folder is fresh they
+# are refused, and in one that holds progress the list stops nothing and is itself removed
+# (transfer.beside_cut_import, transfer.end_cut_import). Never carried or exported.
 IMPORT_JOURNAL_FILE = ".etta-import-journal"
 QUIZ_LOOKBACK_DAYS = constants.QUIZ_LOOKBACK_DAYS     # quiz_ids_on: the days a record file is looked for by name
 # unseal: the most a sealed text may unpack to. A quiz's answer key is some tens of kilobytes;

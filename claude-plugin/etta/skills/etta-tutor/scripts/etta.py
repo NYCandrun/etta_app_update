@@ -374,16 +374,16 @@ def cmd_open(call):
 
 
 def with_cut_import_notice(call, out):
-    """`open`'s reply, with a warning when the folder is fresh and holds the list of an import
-    that was cut short before it replaced the folder's record (transfer.cut_import_notice):
-    the tutor learns it before setup starts, whose first command removes what the import left
-    (clear_what_a_cut_import_left)."""
+    """`open`'s reply, with one warning when the folder is fresh and holds the list of an import
+    that was cut short before it replaced the folder's record: what the first command of a
+    setup would be refused with there (beside_a_cut_import), message and advice, so that the
+    tutor learns it before setup starts."""
     if store.import_journal(call.home) is None:
         return out
     from ettalib import transfer
-    notice = transfer.cut_import_notice(call.home, call.state)
-    if notice:
-        out["warnings"] = list(out.get("warnings") or []) + [notice]
+    told = transfer.beside_cut_import(call.home, call.state)
+    if told:
+        out["warnings"] = list(out.get("warnings") or []) + ["%s %s" % told]
     return out
 
 
@@ -1487,53 +1487,60 @@ WRITERS = (
 )
 
 
-def clear_what_a_cut_import_left(call):
-    """Before a command changes a folder that holds the list of an import cut short and no
-    mark (.etta-import-journal without .etta-importing): take out the files that import left
-    beside a record that is not the export's (transfer.clear_cut_import says which, and why
-    the list alone never stops a command). Returns what with_cleared then adds to the
-    command's reply, or None when there was nothing to do.
+def beside_a_cut_import(call):
+    """Whether this command is about to change a folder that holds the list of an import cut
+    short and no mark (.etta-import-journal without .etta-importing), and E_IMPORT_UNFINISHED
+    when that folder is fresh.
 
-    Every command that holds the folder's lock does this, but three: `import`, which deals
+    In a fresh folder the import can still finish, and until one does nothing may change:
+    whatever was studied, exported or linked there would take the files the import left for
+    its own, and outside `import` the engine deletes none of them (transfer.beside_cut_import
+    has the reasons, and words the refusal so that its advice works in this folder). In a
+    folder that holds progress the list stops nothing; True is returned, and without_the_list
+    removes the list once the command has worked.
+
+    Every command that holds the folder's lock is asked, but three: `import`, which deals
     with the list itself (the same export goes on, another has those files removed first);
     `rebuild` without --apply, which changes nothing; and any command while a shared record
-    is being loaded into the folder. A command that only reads changes nothing either. Where
-    one of the two views went, both are drawn again from the folder's own record."""
+    is being loaded into the folder. A command that only reads changes nothing either. With
+    the mark in the folder, store.load refuses every command."""
     home = folder_to_lock(call)
     if (home is None or os.path.abspath(home) != os.path.abspath(call._home) or call.args.handler is cmd_import
             or (call.args.handler is cmd_rebuild and not call.args.apply)
             or store.import_journal(home) is None or store.unfinished_import(home) is not None
             or os.path.lexists(os.path.join(home, store.SYNC_DIR, SYNC_APPLY_FILE))):
-        return None
+        return False
     try:
         state = call.state
     except EttaError:
-        return None                     # the command itself says why the folder does not load
+        return False                    # the command itself says why the folder does not load
     from ettalib import transfer
-    cleared = transfer.clear_cut_import(home, state)
-    if cleared and cleared["views"]:
-        cleared["drawn"] = {}
-        refresh_views(call, cleared["drawn"])
-    return cleared
+    told = transfer.beside_cut_import(home, state)
+    if told:
+        raise EttaError("E_IMPORT_UNFINISHED", told[0], "%s Nothing was changed." % told[1])
+    return True
 
 
-def with_cleared(call, out, cleared):
-    """A command's reply with what clear_what_a_cut_import_left did before it: the views
-    drawn again under `dirty`, the files taken out and the import's list under `removed`, and
-    the warning that says so. The list is removed here, after the command has worked
-    (transfer.end_cut_import)."""
-    if not cleared:
+def without_the_list(call, out, listed):
+    """A command's reply once it has worked in a folder that holds progress and the list of a
+    cut import (`listed`, from beside_a_cut_import): the list is removed and named under
+    `removed`, with a warning where files it named were left in the folder
+    (transfer.end_cut_import). Nothing else is removed, a command that was refused removes
+    nothing, and a folder that will not let the list go keeps it without a word."""
+    if not listed:
+        return out
+    try:
+        state = call.state
+    except EttaError:
         return out
     from ettalib import transfer
-    drawn = cleared.get("drawn") or {}
-    dirty = list(out.get("dirty") or [])
-    dirty.extend(rel for rel in drawn.get("dirty") or [] if rel not in dirty)
-    removed, warning = transfer.end_cut_import(call._home, cleared, dirty)
-    out["dirty"] = dirty
-    out["removed"] = list(out.get("removed") or []) + [rel for rel in removed if rel not in (out.get("removed") or [])]
-    notes = list(drawn.get("warnings") or []) + ([warning] if warning else [])
-    if notes:
-        out["warnings"] = list(out.get("warnings") or []) + notes
+    removed, warning = transfer.end_cut_import(call._home, state)
+    if removed:
+        out["dirty"] = list(out.get("dirty") or [])
+        out["removed"] = list(out.get("removed") or []) + [rel for rel in removed
+                                                          if rel not in (out.get("removed") or [])]
+    if warning:
+        out["warnings"] = list(out.get("warnings") or []) + [warning]
     return out
 
 
@@ -1616,8 +1623,8 @@ def run(argv):
         # loaded with the lock held (call.state loads on first use, inside the handler).
         with store.writer(folder_to_lock(call)):
             refuse_while_load_unfinished(call)
-            cleared = clear_what_a_cut_import_left(call)
-            out = with_cleared(call, finish(call, dict({"ok": True}, **args.handler(call))), cleared)
+            listed = beside_a_cut_import(call)
+            out = without_the_list(call, finish(call, dict({"ok": True}, **args.handler(call))), listed)
             as_text(out)        # a reply that cannot be printed is a bug, and is reported as one
             return 0, out
     except EttaError as exc:
