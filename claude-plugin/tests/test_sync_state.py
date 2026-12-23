@@ -1391,7 +1391,9 @@ class PlainWords(FolderTest):
                 self.assertTrue(error.message.endswith("."), error.message)
                 self.assertTrue(error.fix and error.fix.endswith("."), error.fix)
                 self.assertTrue(error.message[0].isupper() and error.fix[0].isupper())
-                self.assertIsNone(self.SHORTHAND.search(error.message + " " + error.fix))
+                # But for the test's own folder: its name is random, and "x1" can be a part of it.
+                said = (error.message + " " + error.fix).replace(self.tmp, "")
+                self.assertIsNone(self.SHORTHAND.search(said))
                 self.assertNotIn("E_", error.message + error.fix)
 
 
