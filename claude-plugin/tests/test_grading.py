@@ -216,6 +216,76 @@ class SmallNumbersAndCase(unittest.TestCase):
         self.assertEqual(mathq.compare("5MW", ["5 MW"]), "correct")
 
 
+class ExactlyNotZero(unittest.TestCase):
+    """C431: "(10^16 + 0.5) - 10^16" was credited against a key of 0. A float cannot hold
+    the half beside 10^16, so the answer came to 0.0, and only two whole numbers were then
+    checked exactly: "(10^16 + 1) - 10^16" was already marked wrong against 0. An answer
+    that is 0 as a float and works out, exactly, to another number is now decided as that
+    number is."""
+
+    def test_an_answer_that_is_exactly_another_number_is_not_credited_against_zero(self):
+        # Failed before the fix: each of these was "correct".
+        for answer in ("(10^16 + 0.5) - 10^16", "(10^16 + 1/2) - 10^16", "10^16 + 0.25 - 10^16",
+                       "x = (10^16 + 0.5) - 10^16", "(2^60 + 1/3) - 2^60", "-((10^17 + 1.5) - 10^17)"):
+            for key in ("0", "0.0", "-0", "0/5"):
+                with self.subTest(answer=answer, key=key):
+                    self.assertEqual(mathq.numeric_value(answer), 0, "the float has lost it")
+                    self.assertEqual(mathq.compare(answer, [key]), "incorrect")
+        q = dict(fib(), prompt="Calculate 7 minus 7.", blanks=["0"])
+        g = grading.grade_objective(q, "(10^16 + 0.5) - 10^16")
+        self.assertEqual((g["verdict"], g["score"]), ("incorrect", 0.0))
+
+    def test_it_stands_as_the_whole_number_control_does(self):
+        # The control of the audit: with 1 in place of 0.5 the answer was already marked wrong
+        # (C050), which sends it to the tutor to verify. The half now goes the same way.
+        for answer in ("(10^16 + 1) - 10^16", "(10^16 + 0.5) - 10^16"):
+            self.assertEqual(mathq.compare(answer, ["0"]), "incorrect", answer)
+            self.assertEqual(mathq.compare(answer, ["5", "0"]), "incorrect", answer)
+
+    def test_with_a_tolerance_too(self):
+        # A relative tolerance allows nothing around 0, so the key decides nothing more with
+        # one: both of these were "correct" with a tolerance, the whole number too.
+        for answer in ("(10^16 + 0.5) - 10^16", "(10^16 + 1) - 10^16"):
+            self.assertEqual(mathq.compare(answer, ["0"], 0.01), "incorrect", answer)
+
+    def test_a_tiny_number_that_is_exactly_not_zero_goes_to_the_tutor(self):
+        # As the same tiny number does when the float holds it: residue or a wrong small
+        # answer, and only a person can tell (C054).
+        for answer in ("1 + 10^(-20) - 1", "(10^16 + 10^(-12)) - 10^16"):
+            with self.subTest(answer=answer):
+                self.assertEqual(mathq.numeric_value(answer), 0)
+                self.assertEqual(mathq.compare(answer, ["0"]), "uncertain")
+                self.assertEqual(mathq.compare(answer, ["0"], 0.01), "uncertain")
+        self.assertEqual(mathq.compare("10^(-20)", ["0"]), "uncertain")
+
+    def test_what_is_exactly_zero_is_still_right(self):
+        for answer in ("0", "0.0", "-0", "5-5", "10^16 - 10^16", "(10^16 + 0.5) - (10^16 + 0.5)", "0*10^(-40)",
+                       "1/3 - 1/3", "0.5 - 1/2", "(2^60 + 2^8) - 2^60 - 2^8"):
+            with self.subTest(answer=answer):
+                self.assertEqual(mathq.compare(answer, ["0"]), "correct")
+                self.assertEqual(mathq.compare(answer, ["0"], 0.01), "correct")
+
+    def test_what_has_no_exact_value_is_decided_as_before(self):
+        # A root, pi and a power that is not whole have no exact value here: floats decide.
+        for answer in ("sqrt(4) - 2", "pi - pi", "4^0.5 - 2", "sqrt(2)*sqrt(2) - sqrt(2)*sqrt(2)"):
+            with self.subTest(answer=answer):
+                self.assertEqual(mathq.compare(answer, ["0"]), "correct")
+        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "uncertain", "float residue, as before")
+        self.assertEqual(mathq.compare("1.6*10^(-19)", ["0"]), "uncertain")
+        self.assertEqual(mathq.compare("0.5", ["0"]), "incorrect")
+
+    def test_only_a_key_of_zero_is_checked_this_way(self):
+        # Decided not to be changed (the ledger's C052 and C053), and ordinary tolerances.
+        self.assertEqual(mathq.compare("1000000000.5", ["1000000001"]), "correct")
+        self.assertEqual(mathq.compare("3 -1", ["2"]), "correct")
+        self.assertEqual(mathq.compare("2^53+0.5", ["2^53"]), "correct")
+        self.assertEqual(mathq.compare("9.8", ["9.81"], 0.01), "correct")
+        self.assertEqual(mathq.compare("9.8", ["9.81"]), "incorrect")
+        self.assertEqual(mathq.compare("0.333", ["1/3"], 0.01), "correct")
+        # A key that is 0 only as a float is not exactly 0: nothing is withdrawn on it.
+        self.assertEqual(mathq.compare("(10^16 + 0.5) - 10^16", ["(10^16 + 0.25) - 10^16"]), "correct")
+
+
 class CompareTests(unittest.TestCase):
     def test_correct(self):
         self.assertEqual(mathq.compare("0.5", ["1/2"]), "correct")

@@ -398,7 +398,8 @@ class _Parser:
 
 
 class _ExactParser(_Parser):
-    """The same grammar worked out in exact fractions, for `_different_whole_numbers`.
+    """The same grammar worked out in exact fractions, for `_different_whole_numbers` and
+    `_zero_match`.
 
     A method returns None, as on any failure, for what has no exact value here or is not
     worth one: pi, e, a square root, a power that is not a whole number, a division by 0,
@@ -597,7 +598,9 @@ def compare(answer, accepted, tolerance=None):
     (`_close`: equal to about one part in 10^9, so a power-of-ten slip on a
     small value is never accepted; two whole numbers both written out in digits
     are compared exactly, however large, and a match is withdrawn when the two
-    sides work out exactly to different whole numbers).
+    sides work out exactly to different whole numbers). With a tolerance or
+    without, an answer that is 0 only as a float is not credited against a key of
+    exactly 0 (`_zero_match`).
     """
     answer = "" if answer is None else str(answer)
     if not answer.strip():
@@ -618,6 +621,8 @@ def compare(answer, accepted, tolerance=None):
                 match = _number_match(value, item_value, relative, tolerance)
                 if match == "correct" and not relative and _different_whole_numbers(answer, item):
                     match = None  # 2^53 + 1 for 2^53: equal as floats, and not the same number
+                elif match == "correct" and value == 0 and item_value == 0:
+                    match = _zero_match(answer, item)  # (10^16 + 0.5) - 10^16 is 0.0, and 1/2
         else:
             match = _text_match(answer, text, item)
         if match == "correct":
@@ -656,6 +661,24 @@ def _different_whole_numbers(answer, item):
     if any(value is None or value.denominator != 1 for value in exact):
         return False
     return exact[0] != exact[1]
+
+
+def _zero_match(answer, item):
+    """How an answer that is 0 as a float stands against an accepted answer that is 0 as a
+    float: "correct", unless the accepted answer is exactly 0 and the answer works out,
+    exactly, to a number that is not.
+
+    A float loses a small part beside a large one, so "(10^16 + 0.5) - 10^16" is 0.0, and
+    exactly 1/2. Such an answer stands as the number it is would: "uncertain" (for the
+    tutor) within MATH_TOLERANCE of 0, as any tiny number is against a key of 0
+    (`_number_match`), else None (no match). With a tolerance and without: a relative
+    tolerance allows nothing around 0. Like `_different_whole_numbers` it only ever takes
+    a credit away, and whatever has no exact value (see `_ExactParser`) is decided as
+    before."""
+    exact, accepted = _exact_value(answer), _exact_value(item)
+    if exact is None or exact == 0 or accepted != 0:
+        return "correct"
+    return "uncertain" if abs(exact) <= constants.MATH_TOLERANCE else None
 
 
 def _exact_value(text):
