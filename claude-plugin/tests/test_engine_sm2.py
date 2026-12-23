@@ -283,6 +283,43 @@ class UpdateEngine(unittest.TestCase):
             sm2.update_etta2(row(), 0, 0, None, TODAY, 0.0)
 
 
+class WhatAPassIs(unittest.TestCase):
+    """C028: what counts as a pass is stated once (sm2.is_pass), for the schedule and for the
+    quiz flow's account of a quiz. Before, each compared the fraction right with
+    PASS_FRACTION for itself, and the share of a mixed sheet was a third statement."""
+
+    def test_a_pass_is_the_passing_fraction_of_the_answers_that_count(self):
+        self.assertEqual(C.PASS_FRACTION, 0.8)
+        for right, total, passed in ((8, 10, True), (7, 10, False), (4, 5, True), (3, 5, False), (1, 1, True),
+                                     (2, 3, False), (10, 10, True), (0, 4, False)):
+            self.assertIs(sm2.is_pass(right, total), passed, (right, total))
+
+    def test_never_a_pass_with_no_answer_counted(self):
+        for share in (False, True):
+            self.assertIs(sm2.is_pass(0, 0, share=share), False)
+            self.assertIs(sm2.is_pass(0, -1, share=share), False)
+
+    def test_a_share_of_a_mixed_sheet_passes_with_one_slip_in_three_or_more(self):
+        self.assertEqual((C.MIXED_SHARE_MIN_QUESTIONS, C.MIXED_SHARE_SLIPS), (3, 1))
+        for right, total, passed in ((2, 3, True), (1, 3, False), (3, 4, True), (2, 4, False), (2, 2, True),
+                                     (1, 2, False), (1, 1, True), (0, 1, False)):
+            self.assertIs(sm2.is_pass(right, total, share=True), passed, (right, total))
+            self.assertIs(sm2.share_passed(right, total), passed, (right, total))
+        self.assertIs(sm2.is_pass(2, 3), False, "the same answers on a quiz of their own are not a pass")
+
+    def test_the_schedule_asks_the_same_function(self):
+        # The streak goes up after a pass and back to nothing after a miss: what the schedule
+        # calls a pass is what is_pass calls one, for a quiz and for a share.
+        for right, total, share in ((8, 10, False), (7, 10, False), (2, 3, False), (2, 3, True), (1, 3, True),
+                                    (3, 3, True), (1, 2, True)):
+            fields, quality = sm2.update_etta2(row(streak=2, last_attempt="2026-12-10"), right, total, None,
+                                               TODAY, 0.9, share=share)
+            passed = sm2.is_pass(right, total, share=share)
+            self.assertEqual(fields["streak"], 3 if passed else 0, (right, total, share))
+            self.assertEqual("last_correct" in fields and fields["last_correct"] == "2026-12-20", passed)
+            self.assertEqual(quality in ("good", "easy"), passed, (right, total, share, quality))
+
+
 class UpdateMilestone(unittest.TestCase):
     """C344: the milestone rule is the schedule module's own, with the step that brings a
     concept left under the gate back tomorrow (it used to sit in the quiz flow)."""

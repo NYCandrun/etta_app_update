@@ -670,6 +670,38 @@ class CapstoneTestOut(QuizCase):
         self.assertIs(self.row("alg_003")["seeded"], False)
 
 
+class OneStatementOfAPass(QuizCase):
+    """C028: what a pass is was compared with the passing score in the schedule and again in
+    the quiz flow. Both ask sm2.is_pass, so every account of one quiz gives the same answer."""
+
+    def accounts(self, reply):
+        record = store.load_quiz_record(self.home, reply["quiz_id"])
+        report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+        row = self.row()
+        return {"reply": reply["passed"], "record": record["passed"],
+                "review": quizflow.review(self.home, reply["quiz_id"], CUR)["passed"],
+                "recent": session.quiz_passed(row["recent"][0]), "last": session.last_quiz_passed(row),
+                "streak": row["streak"] > 0, "report": " - Pass\n" in report}
+
+    def test_every_account_of_a_quiz_at_the_passing_score_says_a_pass(self):
+        reply = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2"))
+        self.assertEqual(reply["score"]["percent"], 80)
+        self.assertEqual(set(self.accounts(reply).values()), {True}, self.accounts(reply))
+
+    def test_every_account_of_a_quiz_under_the_passing_score_says_no_pass(self):
+        reply = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3"))
+        self.assertEqual(reply["score"]["percent"], 70)
+        self.assertEqual(set(self.accounts(reply).values()), {False}, self.accounts(reply))
+
+    def test_every_account_follows_the_one_function(self):
+        # Ten of ten, with the one function answering "not a pass": no account says a pass.
+        with mock.patch.object(sm2, "is_pass", return_value=False):
+            reply = self.sit(quiz=standard_quiz("A"))
+            accounts = self.accounts(reply)
+        self.assertEqual(reply["score"]["percent"], 100)
+        self.assertEqual(set(accounts.values()), {False}, accounts)
+
+
 class TestOutsCountedOnce(QuizCase):
     """C028: how many test-outs a concept has had today was counted twice. The plan read the
     row's `testouts` counter or its `recent` quizzes, whichever said more; `quiz new` read the

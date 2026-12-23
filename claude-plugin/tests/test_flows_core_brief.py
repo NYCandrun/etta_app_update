@@ -1140,6 +1140,119 @@ class CheckFirstTests(PlacedLearnerTests):
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"], "placement or a test-out")
         self.assertNotIn("placed_by", self.build("alg_006", "quiz")["learner"])
 
+    def test_the_plan_a_request_and_the_brief_ask_for_the_same_check(self):
+        # C028: which check comes before a lesson was worked out three times (the plan, a
+        # request's standing, the brief). All ask session.check_before: the same check while
+        # none was taken today, and none at all once one prerequisite was checked today.
+        seeded(self.state, "alg_007")
+        asked = {"id": "alg_008", "kind": "lesson"}
+
+        def accounts():
+            queue = session.build(self.state, self.cur, TODAY)["queue"]
+            planned = [item["id"] for item in queue if item["kind"] == "check" and item.get("for") == "alg_008"]
+            standing, ids = session.request_standing(self.state, self.cur, asked, TODAY)
+            first = self.build("alg_008", "lesson")["plan"].get("check_first", {}).get("id")
+            return planned, (standing, ids), first
+
+        self.assertEqual(session.check_before(self.state, self.cur, "alg_008", TODAY), ["alg_006", "alg_007"])
+        self.assertEqual(accounts(), (["alg_006"], ("waiting for its check", ["alg_006", "alg_007"]), "alg_006"))
+        # The one function decides for all three: a copy of the rule would not follow it.
+        with mock.patch.object(session._View, "check_before", return_value=["alg_007"]):
+            self.assertEqual(accounts(), (["alg_007"], ("waiting for its check", ["alg_007"]), "alg_007"))
+        quizzed(self.state, "alg_006", mastery=0.9, seeded=True,
+                recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 100}])
+        self.assertEqual(session.check_before(self.state, self.cur, "alg_008", TODAY), [])
+        self.assertEqual(accounts(), ([], ("open", []), None))
+
+
+class ThePlanAndTheBriefAgreeTests(LearnerWithHistory):
+    """C028: the brief stated three of session's rules a second time (is a prerequisite held,
+    did the last quiz pass, which check comes first), and the copies could part from the
+    plan's. Each is one function of the stored row now, which both ask."""
+
+    def planned_as_refresh(self, cid):
+        """Whether the plan's review of the concept is a refresh, for each time it is planned."""
+        queue = session.build(self.state, self.cur, TODAY)["queue"]
+        return [item["refresh"] for item in queue if item["id"] == cid and item["kind"] == "review"]
+
+    def test_a_prerequisite_at_the_gate_once_rounded_is_held_by_both(self):
+        # The plan compared the mastery rounded to four places with the gate; the brief
+        # compared the stored number, so 0.79996 unlocked the next concept and was still
+        # listed as shaky "mastery 0.79".
+        for stored, held in ((0.79996, True), (C.GATE, True), (0.79994, False)):
+            with self.subTest(stored=stored):
+                quizzed(self.state, "trig_002", mastery=stored, due_in=5)
+                row = store.row(self.state, "trig_002")
+                self.assertIs(session.held(self.state, self.cur, "trig_002", TODAY), held)
+                self.assertEqual(session.why_not_held(row, TODAY), None if held else session.UNDER_GATE)
+                blocked = session.status(self.state, self.cur, NEXT, TODAY)["blocked_by"]
+                self.assertEqual("trig_002" in blocked, not held)
+                got = self.build("lesson", cid=NEXT)
+                shaky = dict((item["id"], item["reason"]) for item in got["shaky_prerequisites"])
+                self.assertEqual("trig_002" in shaky, not held)
+                self.assertEqual("The Unit Circle" in got["learner"]["blocked_by"], not held)
+                if not held:
+                    self.assertEqual(shaky["trig_002"], "mastery 0.79")
+
+    def test_the_reason_a_prerequisite_is_shaky_is_the_reason_it_is_not_held(self):
+        cases = (({"mastery": 0.55, "attempts": 2, "due_in": 5}, session.UNDER_GATE, "mastery 0.55"),
+                 ({"mastery": 0.9, "attempts": 2, "due_in": -C.OVERDUE_GRACE_DAYS - 2}, session.OVERDUE,
+                  "review overdue %d days" % (C.OVERDUE_GRACE_DAYS + 2)),
+                 ({"mastery": 0.9, "attempts": 2, "due_in": -C.OVERDUE_GRACE_DAYS}, None, None),
+                 ({"mastery": 0.0, "attempts": 0, "due_in": 5}, session.NOT_STARTED, None))
+        for fields, why, reason in cases:
+            with self.subTest(why=why, due_in=fields["due_in"]):
+                quizzed(self.state, "trig_002", **fields)
+                row = store.row(self.state, "trig_002")
+                self.assertEqual(session.why_not_held(row, TODAY), why)
+                self.assertIs(session.held(self.state, self.cur, "trig_002", TODAY), why is None)
+                got = self.build("lesson", cid=NEXT)
+                shaky = dict((item["id"], item["reason"]) for item in got["shaky_prerequisites"])
+                # One never started is named once, under blocked_by, not among the shaky ones.
+                self.assertEqual(shaky.get("trig_002"), reason)
+                self.assertEqual("The Unit Circle" in got["learner"]["blocked_by"], why is not None)
+
+    def test_a_placed_prerequisite_no_quiz_has_checked_is_held_and_still_named(self):
+        # Held on the placement's word alone: it unlocks what follows, and the brief says so.
+        row = store.row(self.state, "alg_006")
+        self.assertEqual((row["seeded"], row["attempts"]), (True, 0))
+        self.assertIsNone(session.why_not_held(row, TODAY))
+        self.assertIs(session.held(self.state, self.cur, "alg_006", TODAY), True)
+        self.assertIn({"id": "alg_006", "title": "Multi-Step Equations", "reason": "unverified placement"},
+                      self.build("lesson")["shaky_prerequisites"])
+
+    def test_the_plan_and_the_brief_agree_on_whether_the_last_quiz_passed(self):
+        # The plan sizes a review whose last quiz was not a pass as a "refresh", and the brief
+        # leads that review with the mistakes: one function of the row decides both.
+        day = "2026-12-20"
+        rows = (
+            ({"streak": 2, "recent": [{"date": day, "kind": "review", "percent": 100}]}, True),
+            ({"streak": 2, "recent": [{"date": day, "kind": "mixed", "percent": 67, "passed": True}]}, True),
+            ({"streak": 2, "recent": [{"date": day, "kind": "review", "percent": 100, "passed": False}]}, False),
+            ({"streak": 0, "recent": [{"date": day, "kind": "review", "percent": 100}]}, False),
+            ({"streak": 1, "recent": [{"date": day, "kind": "review", "percent": 60}]}, False),
+            ({"streak": 1, "recent": []}, True),
+            ({"streak": 0, "recent": []}, False),
+        )
+        for fields, passed in rows:
+            with self.subTest(fields=fields):
+                self.set_row(TARGET, mastery=0.85, due=TODAY.isoformat(), **fields)
+                self.assertIs(session.last_quiz_passed(store.row(self.state, TARGET)), passed)
+                self.assertEqual(self.planned_as_refresh(TARGET), [not passed])
+                self.assertEqual(bool(self.build("review")["plan"].get("refresh")), not passed)
+
+    def test_the_plan_and_the_brief_follow_the_one_answer(self):
+        # A copy of the rule would not follow the function; both callers do.
+        self.set_row(TARGET, mastery=0.85, due=TODAY.isoformat(), streak=2,
+                     recent=[{"date": "2026-12-20", "kind": "review", "percent": 100}])
+        with mock.patch.object(session, "last_quiz_passed", return_value=False):
+            self.assertEqual(self.planned_as_refresh(TARGET), [True])
+            self.assertTrue(self.build("review")["plan"]["refresh"])
+        self.set_row(TARGET, streak=0)
+        with mock.patch.object(session, "last_quiz_passed", return_value=True):
+            self.assertEqual(self.planned_as_refresh(TARGET), [False])
+            self.assertNotIn("refresh", self.build("review")["plan"])
+
 
 class CapstoneQuizTests(PlacedLearnerTests):
     MODULES = ["Numbers and Operations", "Expressions", "Linear Equations", "Quadratics", "Functions"]
