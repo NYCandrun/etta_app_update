@@ -157,18 +157,6 @@ def _linked_home(home, what):
     return home, syncstate.require_link(home)
 
 
-def _only_sync_state(folder):
-    """Whether a folder is missing, empty, or holds nothing but .etta-sync/ (a copy whose load
-    stopped before any file was moved in)."""
-    try:
-        # (The lock a command holds in the folder while it runs is not a file of the learner's.)
-        return all(name in (syncids.SYNC_DIR, store.LOCK_FILE) for name in os.listdir(folder))
-    except FileNotFoundError:
-        return True
-    except OSError:
-        return False
-
-
 def _check_slug(slug):
     """The slug as given; one that is not text without spaces is a wrong command line."""
     if not isinstance(slug, str) or not slug.strip() or any(ch.isspace() for ch in slug):
@@ -634,7 +622,7 @@ def link(home, slug, new=False, record=None, choose=None, surface=None, page_lin
     _check_link_options(home, new, record, choose, page_link)
     home = os.path.abspath(home)
     if not (os.path.isdir(home) and store.is_home(home)):
-        if record is not None and _only_sync_state(home):
+        if record is not None and sync.only_sync_state(home):
             return _copy_here(home, slug, record, choose, surface, page_link, now, cur)
         raise EttaError("E_NO_HOME", "There is no Etta record at %s to link." % home,
                         "Give the learner's Etta folder as --home; or, to put the shared record into a new folder "

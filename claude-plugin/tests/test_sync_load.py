@@ -39,7 +39,8 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import clock, partkeys, store, syncids, syncload, syncpack, syncstate, syncsteps  # noqa: E402
+from ettalib import clock, partkeys, store, sync, synccmds, syncids, syncload, syncpack, syncstate  # noqa: E402
+from ettalib import syncsteps  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 import sync_retired  # noqa: E402
@@ -83,6 +84,63 @@ def everything(folder):
             out[os.path.relpath(path, folder).replace(os.sep, "/")] = (
                 len(data), os.stat(path).st_mtime_ns, hashlib.sha256(data).hexdigest())
     return out
+
+
+class AFolderThatMayTakeAFreshCopy(unittest.TestCase):
+    """C432: which files a folder may hold and still take a fresh copy of the shared record
+    is one function, sync.only_sync_state. `sync next` (sync.py) and `sync link --record`
+    (synccmds.py) each had the rule written out."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="etta-fresh-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.folder = os.path.join(self.tmp, "Etta")
+
+    def put(self, *names):
+        os.makedirs(self.folder, exist_ok=True)
+        for name in names:
+            path = os.path.join(self.folder, name)
+            if name == syncids.SYNC_DIR:
+                os.makedirs(path)
+            else:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("x\n")
+
+    def test_a_missing_folder_and_an_empty_one(self):
+        self.assertIs(sync.only_sync_state(self.folder), True)
+        self.put()
+        self.assertIs(sync.only_sync_state(self.folder), True)
+
+    def test_a_folder_with_only_the_sync_files_of_a_load_that_stopped(self):
+        self.put(syncids.SYNC_DIR)
+        self.assertIs(sync.only_sync_state(self.folder), True)
+        # The lock a command holds in the folder while it runs is not a file of the learner's.
+        self.put(store.LOCK_FILE)
+        self.assertIs(sync.only_sync_state(self.folder), True)
+
+    def test_a_folder_with_anything_of_the_learners_in_it(self):
+        for name in ("notes.txt", "etta.json", "state.json", ".hidden"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.folder, ignore_errors=True)
+                self.put(syncids.SYNC_DIR, name)
+                self.assertIs(sync.only_sync_state(self.folder), False)
+
+    def test_a_folder_that_cannot_be_listed(self):
+        self.put()
+        with mock.patch.object(os, "listdir", side_effect=PermissionError("no")):
+            self.assertIs(sync.only_sync_state(self.folder), False)
+        with open(os.path.join(self.tmp, "a-file"), "w", encoding="utf-8") as handle:
+            handle.write("x\n")
+        self.assertIs(sync.only_sync_state(os.path.join(self.tmp, "a-file")), False)
+
+    def test_linking_asks_the_same_function(self):
+        self.assertFalse(hasattr(synccmds, "_only_sync_state"))
+        self.assertFalse(hasattr(sync, "_only_sync_state"))
+        with mock.patch.object(sync, "only_sync_state", return_value=False) as asked:
+            with self.assertRaises(EttaError) as caught:
+                synccmds.link(self.folder, SLUG, record=syncids.record_id("2026-12-21T10:00:00Z"))
+        self.assertEqual(caught.exception.code, "E_NO_HOME")
+        asked.assert_called_once_with(os.path.abspath(self.folder))
 
 
 class LoadCase(unittest.TestCase):

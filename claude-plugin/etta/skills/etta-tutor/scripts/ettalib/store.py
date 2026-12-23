@@ -602,10 +602,10 @@ def merge_mistakes(new, old):
     fresh = [dict(m) for m in new if isinstance(m, dict)]
     out, index = [], {}
     for mistake in fresh + [dict(m) for m in old if isinstance(m, dict)]:
-        key = _mistake_key(mistake)
+        key = mistake_key(mistake)
         if key in index:
             kept = out[index[key]]
-            kept["count"] = _seen(kept) + _seen(mistake)
+            kept["count"] = mistake_count(kept) + mistake_count(mistake)
             also = list(kept.get("also") or []) + mistake_sources(mistake)
             if also:
                 kept["also"] = also
@@ -625,17 +625,18 @@ def mistake_sources(mistake):
     return ([shown] if shown else []) + list(mistake.get("also") or [])
 
 
-def _mistake_key(mistake):
+def mistake_key(mistake):
     """What makes two stored mistakes the same entry: their error pattern, compared without
     regard to case, spacing or underscores; a mistake with no pattern is only the same as itself
-    (its question and date)."""
+    (its question and date). The one place that says so: merge_mistakes counts by it, and the
+    quiz flow finds by it the entry a correction takes an answer off."""
     pattern = " ".join(str(mistake.get("pattern") or "").replace("_", " ").lower().split())
     return ("pattern", pattern) if pattern else ("question", mistake.get("q"), mistake.get("date"))
 
 
-def _seen(mistake):
+def mistake_count(mistake):
     """How many times a stored mistake's pattern has been seen: its "count" when that is a
-    whole number above 0, else 1."""
+    whole number above 0, else 1. The one place that says so, as mistake_key is."""
     count = mistake.get("count")
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1
 

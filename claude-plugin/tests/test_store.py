@@ -2386,5 +2386,41 @@ class IterEvents(StoreCase):
         self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
 
 
+class WhatMakesAKeptMistakeOneEntry(unittest.TestCase):
+    """C432: the two rules merge_mistakes counts by are public, so that quizflow, which takes a
+    quiz's mistakes off a row again, asks store instead of keeping a copy of each."""
+
+    def test_two_mistakes_with_one_pattern_are_one_entry_however_it_is_written(self):
+        key = store.mistake_key({"pattern": "sign_error", "q": "2 + 2", "date": "2026-12-20"})
+        for written in ("sign error", "Sign_Error", "  SIGN   error ", "sign__error"):
+            with self.subTest(written=written):
+                self.assertEqual(store.mistake_key({"pattern": written, "q": "another", "date": "2026-12-21"}), key)
+        self.assertNotEqual(store.mistake_key({"pattern": "unit error"}), key)
+
+    def test_a_mistake_without_a_pattern_is_only_the_same_as_itself(self):
+        one = {"q": "2 + 2", "date": "2026-12-20"}
+        self.assertEqual(store.mistake_key(dict(one, a="5")), store.mistake_key(dict(one, pattern="  ")))
+        self.assertNotEqual(store.mistake_key(one), store.mistake_key(dict(one, date="2026-12-21")))
+        self.assertNotEqual(store.mistake_key(one), store.mistake_key(dict(one, q="3 + 3")))
+        self.assertNotEqual(store.mistake_key(one), store.mistake_key(dict(one, pattern="2 + 2")))
+
+    def test_a_mistake_was_seen_once_unless_it_counts_more(self):
+        for count, seen in ((None, 1), (1, 1), (4, 4), (0, 1), (-2, 1), (True, 1), ("3", 1), (2.0, 1)):
+            with self.subTest(count=count):
+                mistake = {"pattern": "sign error"} if count is None else {"pattern": "sign error", "count": count}
+                self.assertEqual(store.mistake_count(mistake), seen)
+
+    def test_merge_mistakes_counts_by_these_two(self):
+        merged = store.merge_mistakes([{"pattern": "Sign_Error", "q": "new", "date": "2026-12-21"}],
+                                      [{"pattern": "sign error", "q": "old", "date": "2026-12-20", "count": 3},
+                                       {"q": "old", "date": "2026-12-20"}])
+        self.assertEqual([(store.mistake_key(mistake), store.mistake_count(mistake)) for mistake in merged],
+                         [(("pattern", "sign error"), 4), (("question", "old", "2026-12-20"), 1)])
+
+    def test_quizflow_keeps_no_copy_of_either(self):
+        for name in ("_mistake_key", "_times_seen"):
+            self.assertFalse(hasattr(quizflow, name), name)
+
+
 if __name__ == "__main__":
     unittest.main()

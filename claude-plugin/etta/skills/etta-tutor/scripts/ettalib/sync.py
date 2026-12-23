@@ -550,7 +550,7 @@ def _start_in_folder(home, slug, record, surface, saved, listed, now, cur):
         if listed:
             raise _usage("this folder is already linked, so no listing of learners is needed")
         return _linked_start(home, surface, now, cur)
-    if not _only_sync_state(home):
+    if not only_sync_state(home):
         raise syncstate.not_linked(home)
     if slug is None:
         raise _usage("a new copy of the shared record needs --slug, the record page's slug")
@@ -566,10 +566,11 @@ def _records_folder(root):
     return syncstate.records_root(root)
 
 
-def _only_sync_state(folder):
+def only_sync_state(folder):
     """Whether a folder holds nothing but (perhaps) .etta-sync/: a missing or empty folder, or a
     fresh copy whose load stopped before any file was moved in. Such a folder may take a fresh
-    copy; anything else is the learner's and is never written into by a load."""
+    copy; anything else is the learner's and is never written into by a load. The one place
+    that says which: `sync link --record` (synccmds.py) asks here too."""
     try:
         # (The lock a command holds in the folder while it runs is not a file of the learner's.)
         return all(name in (syncids.SYNC_DIR, store.LOCK_FILE) for name in os.listdir(folder))
@@ -668,7 +669,7 @@ def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=No
         inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
     if os.path.isdir(home) and syncstate.read_link(home) is not None:
         raise syncpack.wrong_record("the folder %s is linked to another record" % home)
-    if not _only_sync_state(home):
+    if not only_sync_state(home):
         raise syncstate.not_linked(home)
     reply = _begin_fresh_copy(home, slug, learner, surface, now, cur)
     reply.update(inputs)

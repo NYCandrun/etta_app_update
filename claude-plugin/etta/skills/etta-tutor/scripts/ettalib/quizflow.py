@@ -3473,7 +3473,7 @@ def _move_relabeled(state, cur, quiz: typed.QuizRecord, moves):
             others = [mistake for mistake in _mistakes(quiz, [
                 pair for pair in _pairs(quiz)
                 if pair[0]["id"] != q["id"] and (pair[0].get("concept_id") or quiz.get("concept")) == cid])
-                if _mistake_key(mistake) == _mistake_key(was)]
+                if store.mistake_key(mistake) == store.mistake_key(was)]
             row = store.row(state, cid)
             row["mistakes"] = _move_mistake(row["mistakes"], was, now_labeled, others)
             store.set_row(state, cid, row)
@@ -3506,7 +3506,7 @@ def _move_mistake(kept, old, new, others):
         rest = [source for source in sources if source != moved]
         if mistake.get("source") == moved:
             mistake = next((other for other in others if other["source"] in rest), mistake)
-        left = _counting(mistake, rest, _times_seen(kept[index]) - len(sources))
+        left = _counting(mistake, rest, store.mistake_count(kept[index]) - len(sources))
         kept[index:index + 1] = [left] if left else []
         return store.merge_mistakes([new], kept)
     return kept
@@ -3522,18 +3522,12 @@ def _without_example(mistake):
     return {key: value for key, value in mistake.items() if key not in _EXAMPLE_FIELDS}
 
 
-def _times_seen(mistake):
-    """How many times a kept mistake was seen (as store.merge_mistakes counts it)."""
-    count = mistake.get("count")
-    return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 1
-
-
 def _unnamed(mistake):
     """How many of a kept mistake's sightings name no quiz answer (a project review noted
     them); 0 for None, an entry that is not there."""
     if mistake is None:
         return 0
-    return max(0, _times_seen(mistake) - len(store.mistake_sources(mistake)))
+    return max(0, store.mistake_count(mistake) - len(store.mistake_sources(mistake)))
 
 
 def _counting(mistake, sources, unnamed):
@@ -3596,8 +3590,8 @@ def _without_the_quiz(live, quiz_id, before, after):
     example of a pattern may have changed since the quiz, when the answer shown then was
     credited or relabeled."""
     def by_pattern(mistakes):
-        """{what makes a mistake one entry (_mistake_key): the entry}."""
-        return {_mistake_key(mistake): mistake for mistake in mistakes if isinstance(mistake, dict)}
+        """{what makes a mistake one entry (store.mistake_key): the entry}."""
+        return {store.mistake_key(mistake): mistake for mistake in mistakes if isinstance(mistake, dict)}
 
     def answers(mistake):
         """The quiz answers an entry counts; none for an entry that is not there."""
@@ -3608,7 +3602,7 @@ def _without_the_quiz(live, quiz_id, before, after):
     since, earlier = [], []     # the patterns kept, in order
     for mistake in live:
         if isinstance(mistake, dict):
-            key = _mistake_key(mistake)
+            key = store.mistake_key(mistake)
             was = then.get(key)
             fresh = [source for source in answers(mistake)
                      if source.get("quiz") != quiz_id and source not in answers(was)]
@@ -3618,7 +3612,7 @@ def _without_the_quiz(live, quiz_id, before, after):
                 since.append(key)
     for mistake in before:
         if isinstance(mistake, dict):
-            key = _mistake_key(mistake)
+            key = store.mistake_key(mistake)
             here, there = answers(now.get(key)), answers(then.get(key))
             # Kept: still counted on the row, or pushed off the list by the quiz's mistakes
             # (in neither). Gone since: `after` counted it and the row does not. One that
@@ -3647,13 +3641,6 @@ def _shows(mistake, sources, unnamed):
     if mistake is None or "q" not in mistake:
         return False
     return mistake["source"] in sources if mistake.get("source") else unnamed > 0
-
-
-def _mistake_key(mistake):
-    """What makes two kept mistakes the same entry (as store.merge_mistakes counts them):
-    the pattern, or for a mistake without one, its question and date."""
-    pattern = " ".join(str(mistake.get("pattern") or "").replace("_", " ").lower().split())
-    return ("pattern", pattern) if pattern else ("question", mistake.get("q"), mistake.get("date"))
 
 
 def _unit_score(qid, value):

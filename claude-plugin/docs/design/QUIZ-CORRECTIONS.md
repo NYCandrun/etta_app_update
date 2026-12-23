@@ -115,7 +115,7 @@ Rules that are written twice, so a change to one must be mirrored by hand:
 2. Which basis adds which mark: `quizflow._lower_result` with `LOWERING_BASES`, and `replay._first_marks`.
 3. The shape of a correction: checked in `quizflow._amend_results`, composed in `replay._amend_changes`.
 4. "The event names every question corrected so far": undone in `_Replay._amend_left` and again in `quizflow._owed_among`.
-5. When two kept mistakes are one entry and how sightings are counted: `store._mistake_key` and `store._seen`, copied as `quizflow._mistake_key` and `quizflow._times_seen`.
+5. When two kept mistakes are one entry and how sightings are counted: `store._mistake_key` and `store._seen`, copied as `quizflow._mistake_key` and `quizflow._times_seen`. (Since the audit of 1.15 each is written once, as `store.mistake_key` and `store.mistake_count`, and the quiz flow calls them. A test reads the source and fails when another function of the engine has the body of either: `tests/test_hardening.py`, `test_a_rule_that_two_modules_need_is_written_in_one_of_them`.)
 6. The four row fields a placement sets: written by `quizflow._seed` and `placement._mark`, listed again by hand in `quizflow._take_back_placements`. (Since the 1.14 audit there is one writer, `placement.mark`, which the quiz flow calls, and its undo, `placement.unplace`, sits beside it.)
 7. What a quiz changes on a row: `quizflow._update_concept` writes it, and `SCHEDULE_FIELDS` and `TRACKING_FIELDS` list what `_restore` puts back. A new row field must be added to both (`checked_on` was, in the fix round). (Since the 1.14 audit a test reads the source and fails for a field that is written and is on neither list: `tests/test_hardening.py`, class `ACorrectionAccountsForWhatAQuizWrites`. The fields a correction handles by a rule of their own, `mistakes` and `last_quiz`, are listed in that file with the rule. The lists themselves are still kept by hand, and the test reads only `_update_concept`, the two functions that note a test-out that was only sat, and what they hand the row to: a row field written elsewhere during a grading needs its own care.)
 8. Where a sheet keeps one concept's part of the record: `quizflow._part`, and by hand in `status.done_today`.
@@ -215,7 +215,7 @@ Added with version 1.15. That version starts clean: it reads no record an earlie
 **What is still open.**
 
 - The `before`, `after` and `tagged` copies are still stored, and the results, the score and the row are still not computed from the log (the alternative of section 6).
-- Rule 5 of section 5 is still written twice (`store._mistake_key` and `quizflow._mistake_key`), and rules 7 and 8 are as they were.
+- Rules 7 and 8 of section 5 are as they were. (Rule 5 was still written twice when this was written; since the audit of 1.15 it is written once, in `store.py`.)
 - An entry keeps the text of one answer, its example. When that answer leaves the entry (its quiz is corrected, or it is relabeled) and the entry still counts an answer of another quiz, the earlier answer is shown again only where the row or the correcting quiz's `before` still holds its text; otherwise the entry keeps its pattern, date and count and shows no example.
 - A mistake of an earlier quiz that is relabeled while newer mistakes have it pushed off the list moves nothing on the row. If the quiz that pushed it off is corrected afterward, it comes back from that quiz's `before` under its old label.
 

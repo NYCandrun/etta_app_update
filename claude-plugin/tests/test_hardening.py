@@ -449,6 +449,36 @@ class ArchitectureRules(unittest.TestCase):
         self.assertEqual(sorted(PRIVATE_NAMES_USED_ACROSS_MODULES - used), [],
                          "no longer used: take it off PRIVATE_NAMES_USED_ACROSS_MODULES")
 
+    def test_a_rule_that_two_modules_need_is_written_in_one_of_them(self):
+        # C432: three rules were written out twice, word for word, in two modules: what makes
+        # two kept mistakes one entry and how many times one was seen (store and quizflow),
+        # and which files a folder may hold and still take a fresh copy of the shared record
+        # (sync and synccmds). A change to one copy would have left the other deciding the
+        # same question another way. Each is now a public function of the lower module, and
+        # no other function of the engine has the same body.
+        rules = {"store": ("mistake_key", "mistake_count"), "sync": ("only_sync_state",)}
+
+        def body(function):
+            lines = function.body
+            if lines and isinstance(lines[0], ast.Expr) and isinstance(lines[0].value, ast.Constant) \
+                    and isinstance(lines[0].value.value, str):
+                lines = lines[1:]                      # the description may differ
+            return ast.dump(function.args) + "".join(ast.dump(line) for line in lines)
+
+        functions = [(name, node) for name, tree in self.modules.items() for node in ast.walk(tree)
+                     if isinstance(node, ast.FunctionDef)]
+        for module, names in rules.items():
+            for rule in names:
+                with self.subTest(rule="%s.%s" % (module, rule)):
+                    own = [node for name, node in functions if name == module and node.name == rule]
+                    self.assertEqual(len(own), 1, "%s.py has no function %s" % (module, rule))
+                    copies = ["%s.%s" % (name, node.name) for name, node in functions
+                              if node is not own[0] and body(node) == body(own[0])]
+                    self.assertEqual(copies, [], "written out again: call %s.%s instead" % (module, rule))
+        # The lower module of each pair: the one the other imports.
+        self.assertIn("store", set(self.imports["quizflow"][0].values()))
+        self.assertIn("sync", set(self.imports["synccmds"][0].values()))
+
     def file_calls(self, tree):
         """(opens for writing, file-changing calls) in one module, as lists of 'line N: call'."""
         aliases, direct = {}, {}
