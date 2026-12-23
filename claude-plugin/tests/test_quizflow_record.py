@@ -1854,8 +1854,8 @@ class Report(QuizCase):
 # test noticed. These lists are that declaration for the tests: the fields each shape holds,
 # no more and no fewer. ettalib/typed.py declares the same shapes for a reader, with what each
 # field holds, and test_typed.py holds its classes to these lists: change the two together.
-CHECK_THE_READERS = ("this is read back by name. Before changing the list here, check the readers: \"What the "
-                     "replay reads, and what it takes for granted\" at the top of replay.py, and quizlog.py for "
+CHECK_THE_READERS = ("this is read back by name. Before changing the list here, check the readers: "
+                     "replay.py (the list at the end of its description, and what it reads), and quizlog.py for "
                      "the log, the results and the changes; then make the same change in ettalib/typed.py")
 EVERY_RECORD = ("answers", "concept", "created_at", "date", "felt", "hash", "kind", "log", "passed", "questions",
                 "quiz_id", "recorded_at", "results", "review", "score", "title")

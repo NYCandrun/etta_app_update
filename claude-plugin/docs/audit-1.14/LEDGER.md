@@ -18,6 +18,7 @@ Every stage is pushed when it ends, and every fix is a commit of its own that na
 | End pass (tests owed, one review by area, the teaching check on 1.15) and release 1.15.0; public repository commit 1ba85ee | `c6bb4a2` |
 | 1.16: the fixes that followed two outside audits of 1.15.0 (C411 to C444, and C019, C058 and C062 closed), each area reviewed by a reader who had not written it, and the reviews' findings repaired | `cd5e887` |
 | 1.17: two grading faults the owner reported on 1.16.0 (C445, C446), what their reviews found (C447, C448), and a test that failed by chance (C449) | `bc7442b` |
+| 1.18: the notes in the engine's code corrected, shortened and freed of citations; no code changed but the version (compiled code compared with 1.17.0), and one count in `tests/test_hardening.py` lowered from 200 to 80 because the notes name fewer functions | `168ea2c` |
 
 ## Version 1.16: what the two outside audits led to, and what was left
 

@@ -121,4 +121,4 @@ Anyone can check them. In `downloads/`, `sha256sum -c SHA256SUMS` checks the thr
 
 ## What is not here
 
-The tests, the build and release tools and the curriculum's source files are kept in a separate development repository, `NYCandrun/etta_app_update` (it may not be open to you), and this repository is written from it at each release. So are the design documents that comments in the code cite, by name (`docs/design/...`) or, in the shared-record modules, by section number of `SYNC.md`. So is the earlier desktop app that Etta grew out of.
+The tests, the build and release tools, the curriculum's source files and the design documents are kept in a separate development repository, `NYCandrun/etta_app_update` (it may not be open to you), and this repository is written from it at each release. So is the earlier desktop app that Etta grew out of.
