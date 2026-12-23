@@ -354,7 +354,9 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
         # C428: what grading.lowering_marks returns has a class of its own, which a Graded
         # takes in whole. Neither is ever always there.
         self.assertDeclares(typed.LoweringMarks, (), ("set_aside", "not_transfer"))
-        self.assertLessEqual(fields(typed.LoweringMarks), fields(typed.Graded) - always(typed.Graded))
+        # Python 3.8 does not keep which fields of a class may be missing (always gives None
+        # there), so on it only the first half is held: a Graded has both fields.
+        self.assertLessEqual(fields(typed.LoweringMarks), fields(typed.Graded) - (always(typed.Graded) or set()))
 
 
 class WatchedQuizCase(QuizCase):
