@@ -222,6 +222,9 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        step is planned.
     "concept", "rungs", "worked"
                        on lesson_start and lesson_done.
+    "notes"            on a lesson_done of this record that a set-aside lesson_done was found
+                       in by its origin: whether it names a page (lessons.done writes the
+                       field only when it wrote one). Only that it is there is read.
     "concept", "was", "now"
                        on lesson_notes: the SHA-256 (hex) of the page's bytes before the
                        correction (or null: there was no page) and after it. They are
@@ -722,6 +725,10 @@ class _Replay(object):
                 now_id = _quiz_payload(same).get("quiz_id")
                 if _is_quiz_id(now_id) and info["state"] in ("todo", "present"):
                     info.update(now=now_id, state="present")
+            if kind == "lesson_done":
+                # Whether the lesson, as this record holds it, saved a page: asked when a
+                # correction of that page comes up later in the sitting (_came_with_lesson).
+                step.update(concept=payload.get("concept"), notes=bool(_payload(same).get("notes")))
             return _settled(step, ALREADY)
         if kind == "quiz_discard" and quiz_id and quiz_id not in known.quiz_ids and self._holds_open(quiz_id):
             # The sitting dropped a quiz that this record still holds open, and the other device
@@ -1689,10 +1696,11 @@ class _Replay(object):
         The corrected text is the page set aside, as the tutor wrote it (_page_text); the
         event names the page's bytes before the correction ("was") and after it ("now").
         What is done is asked in this order:
-          - the sitting's own lesson on that concept brought the page (_came_with_lesson):
-            the page set aside is the last one the sitting wrote, so it went in with the
-            lesson, corrected, and whatever that step made of it stands. Nothing is written
-            and nothing is said;
+          - the sitting's own lesson on that concept brought the page (_came_with_lesson),
+            in this replay or in an earlier one of the same sitting: the page set aside is
+            the last one the sitting wrote, so it went in with the lesson, corrected, and
+            whatever that step made of it, or was made of the page since, stands. Nothing is
+            written and nothing is said;
           - this record's page is the corrected page already (its bytes are "now", or its
             text is the corrected text): nothing is written and nothing is said;
           - it is the page the correction replaced (its bytes are "was"), or there is no
@@ -1746,11 +1754,17 @@ class _Replay(object):
         return CARRIED, self._notes_item(step, cid)
 
     def _came_with_lesson(self, cid):
-        """Whether the sitting's own lesson on a concept, replayed before this step, brought
-        the page set aside: its lesson_done step was carried with the notes (the step's
-        "notes": _mark_describing)."""
-        return any(other.get("action") == "lesson_done" and other.get("concept") == cid
-                   and other.get("notes") and other.get("outcome") == CARRIED
+        """Whether the sitting's own lesson on a concept brought the page set aside to this
+        record: its lesson_done step was carried with the notes in this replay (the step's
+        "notes": _mark_describing), or this record holds that lesson already, found by its
+        origin when the replay was planned, and its event there names a page (_step_for).
+
+        The second is a sitting brought back: an earlier replay carried the lesson with
+        the page, and judged the correction already there, which writes no event to find it
+        by. The page may have been corrected again on the record since, so its text is not
+        asked: the sitting's page went in then, and what came after it stands."""
+        return any(other.get("type") == "lesson_done" and other.get("concept") == cid
+                   and other.get("notes") and other.get("outcome") in (CARRIED, ALREADY)
                    for other in self.progress["steps"])
 
     def _lesson_named(self, cid):

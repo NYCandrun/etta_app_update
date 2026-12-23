@@ -1293,6 +1293,47 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.corrections(), [])
         self.assertHealthy()
 
+    # C411, after its review: a correction judged "already there" writes no event, so nothing
+    # of it is found by its origin when the same sitting is brought back. The lesson's own
+    # event is: it was replayed with the page, so the correction is there whatever the page
+    # has become since.
+    def brought_back(self, aside, name="2026-12-22T090000Z"):
+        """The sitting written to a file and read back into a new set-aside folder, as a
+        sitting file brought to this record a second time is."""
+        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        again = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, name)
+        replay.read_sitting_file(sitting["path"], again, home=self.mine.home)
+        return again
+
+    def test_a_sitting_brought_back_after_its_lesson_s_page_was_corrected_again_leaves_the_newer_page(self):
+        newest = "Step 1: subtract 3 from both sides. Step 2: divide by 2. The answer is positive here."
+        self.other.note(at(40), "Asks for diagrams")
+        self.mine.lesson(at(45), self.CID, self.ORIGINAL)
+        self.mine.correct(at(55), self.CID, self.CORRECTED)
+        aside = self.set_aside()
+        first = self.replay(aside, now=at(100))
+        self.assertEqual((self.kinds(first["carried"]), first["already"]), (["lesson"], 1))
+        self.assertEqual(self.body(), self.CORRECTED)
+        self.mine.correct(at(130), self.CID, newest)         # corrected once more, on the record
+        lines = history_lines(self.mine.home)
+        second = self.replay(self.brought_back(aside), now=at(200))
+        self.assertEqual((second["carried"], second["not_carried"]), ([], []))
+        self.assertEqual(second["say"], "Nothing from that sitting needed adding: your record already had all of it.")
+        self.assertEqual(self.body(), self.MARK + newest, "the superseded page is not put under the newer one")
+        self.assertEqual(history_lines(self.mine.home), lines, "nothing was written")
+        self.assertHealthy()
+
+    def test_a_sitting_brought_back_whose_lesson_went_in_beside_the_other_device_s_page_adds_nothing(self):
+        self.other.lesson(at(40), self.CID, self.THEIRS)
+        self.mine.lesson(at(45), self.CID, self.ORIGINAL)
+        self.mine.correct(at(55), self.CID, self.CORRECTED)
+        aside = self.set_aside()
+        self.replay(aside, now=at(100))
+        page, lines = self.digest(), history_lines(self.mine.home)
+        second = self.replay(self.brought_back(aside), now=at(200))
+        self.assertEqual((second["carried"], second["not_carried"]), ([], []))
+        self.assertEqual((self.digest(), history_lines(self.mine.home)), (page, lines))
+
     def test_a_page_corrected_twice_in_one_sitting_is_added_once_as_it_was_left(self):
         self.taught_on_both(self.ORIGINAL)
         self.other.note(at(40), "Asks for diagrams")
