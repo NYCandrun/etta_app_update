@@ -1132,9 +1132,12 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
                    "unknown_count": len(unknown)})
     if unknown:
         report["unknown_note"] = _UNKNOWN_NOTE
-    saved = _commit_zip_import(home, loaded, zip_path, checked, len(kept_rows), len(unknown), now)
-    store.end_import_journal(home)  # the list first: a folder never holds it without its import
-    store.end_import(home)          # only now does a command load this folder again
+    try:
+        saved = _commit_zip_import(home, loaded, zip_path, checked, len(kept_rows), len(unknown), now)
+        store.end_import_journal(home)  # the list first: a folder never holds it without its import
+        store.end_import(home)          # only now does a command load this folder again
+    except EttaError as exc:
+        raise _not_finished(exc, zip_path, loaded)
     if cut["listed"]:
         # The list was in the folder before this import began, and so was the mark (below).
         # Each is named as removed, so that a tutor finishing the import in a working copy
@@ -1160,6 +1163,29 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     if notes:
         report["warnings"] = notes
     return report
+
+
+def _not_finished(exc, zip_path, loaded):
+    """The error of an import whose last step the folder refused: its own closing save, or the
+    removal of its list or its mark. Every file of the export is in the folder then, and the
+    mark still is, so no command opens the folder, `status` included.
+
+    The save's own error does not fit here. When the folder stops a save after its history
+    line, that error says the change is saved and to run `status` (store._failed_after_save);
+    but the import saves on a state of its own (`loaded`), so the reply carries no "saved",
+    and `status` is refused. What works is the import run again with the same file: it starts
+    over, and passes over what this closing save wrote (_closing_events). So the error is
+    told in the import's words, with what the folder reported kept from the save's."""
+    detail = exc.message
+    if loaded.get("_saved_seq") is not None and ", but " in detail:
+        detail = detail.split(", but ", 1)[1]      # without "The change is saved, in the history log"
+    return EttaError(exc.code,
+                     "The import of %s did not finish: its files are in the folder, but its last step failed (%s)."
+                     % (os.path.basename(str(zip_path)), detail.rstrip(".")),
+                     "No command opens this folder until the import is finished. Check the folder is still "
+                     "connected and has room, then run the import again in this folder with the same file "
+                     "(import <file> --apply): it starts over and finishes. Or run init on a new, empty folder "
+                     "and import the file there. The export file itself is unchanged.")
 
 
 def _removed_note(cut):

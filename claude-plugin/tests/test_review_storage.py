@@ -1278,6 +1278,48 @@ class ACutImport(Case):
             handle.write(json.dumps(other, ensure_ascii=False, separators=(",", ":")) + "\n")
         self.assertIn("1 change that the export does not hold", transfer.import_bundle(home, zip_path)["blocked"])
 
+    def test_a_closing_save_the_folder_refuses_is_told_as_an_import_that_did_not_finish(self):
+        """C417 meets the import (second round). The import's own event was in the history and
+        its state could not be written: the error said the change was saved and to run
+        `status`, with no "saved" in the reply, and `status` was then refused, because the
+        mark was still in the folder. What works is the import run again."""
+        home = self.fresh("Closing")
+        real = store._write_file
+
+        def write(path, data):
+            if os.path.basename(path) == store.STATE_FILE:
+                raise OSError(5, "Input/output error")
+            return real(path, data)
+        with mock.patch.object(store, "_write_file", side_effect=write):
+            code, out = etta.run(["--home", home, "--now", IMPORT_NOW, "import", self.zip_path, "--apply"])
+        self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+        self.assertEqual(sorted(out), ["code", "fix", "message", "ok"], "nothing says saved")
+        self.assertEqual(out["message"], (
+            "The import of etta-export-2026-05-10.zip did not finish: its files are in the folder, but its last "
+            "step failed (state.json could not be written: [Errno 5] Input/output error)."))
+        self.assertEqual(out["fix"], (
+            "No command opens this folder until the import is finished. Check the folder is still connected and "
+            "has room, then run the import again in this folder with the same file (import <file> --apply): it "
+            "starts over and finishes. Or run init on a new, empty folder and import the file there. The export "
+            "file itself is unchanged."))
+        self.assertEqual(self.etta(home, "status", now=IMPORT_NOW, code=2)["code"], "E_IMPORT_UNFINISHED")
+        self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
+        self.assert_whole(home)
+        # The same when the list or the mark cannot be removed, the import's event being saved.
+        for target in ("end_import_journal", "end_import"):
+            with self.subTest(refused=target):
+                home = self.fresh("Closing-" + target)
+                refusal = EttaError("E_WRITE_FAILED", "Could not delete a file in the learner's folder.",
+                                    "Check the folder is still connected and writable.")
+                with mock.patch.object(store, target, side_effect=refusal):
+                    code, out = etta.run(["--home", home, "--now", IMPORT_NOW, "import", self.zip_path, "--apply"])
+                self.assertEqual((code, out["code"]), (2, "E_WRITE_FAILED"), out)
+                self.assertIn("did not finish", out["message"])
+                self.assertIn("Could not delete a file in the learner's folder", out["message"])
+                self.assertIn("run the import again in this folder with the same file", out["fix"])
+                self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
+                self.assert_whole(home)
+
     def open_root(self, root, code=0):
         got, out = etta.run(["--now", IMPORT_NOW, "open", "--root", root])
         self.assertEqual(got, code, out)
