@@ -1,55 +1,34 @@
 """Charts for lessons and quiz figures: a small JSON chart spec in, a static SVG picture and a value table out.
 
-Port of the desktop app's chart code:
-  parse_spec   <- src/lib/chartSpec.ts   (what a valid spec is, what gets dropped)
-  render_svg   <- src/components/Chart.tsx (sampling, ranges, ticks, marks)
-
 Two kinds of spec:
   function plot  {"funcs": [{"expr": "x^2", "label": "parabola"}], "domain": [-4, 4], "range": [0, 10]}
   data chart     {"kind": "line" | "scatter" | "bar", "data": [{"label": "...", "points": [[x, y], ...]}],
                   "categories": ["A", "B"]}
-Both accept "title", "xlabel", "ylabel". Labels are drawn as plain text: LaTeX
-in them is simplified ("$\\theta$" -> "θ"), with a warning; a plain power such
-as x^2 or m s^-1 is shown as x² or m s⁻¹.
+Both accept "title", "xlabel", "ylabel". Labels are drawn as plain text: LaTeX in them is
+simplified, with a warning.
 
 Public entry points:
-  parse_spec, check    validate a spec, lesson or quiz question alike (bounded
-                       size; parse_spec(..., strict=True) raises E_BAD_CHART)
-  drawn_faults         what only the drawing shows: a curve with nothing inside the
-                       frame, names cut until they read the same, a wave too fast to draw
-  render_svg           the picture; value_table: the same values as text
-  make                 a lesson chart: charts/<name>.svg in the learner's folder
-  figure               a quiz question's figure: charts/<quiz_id>-<qid>.svg
-  plain_text           the label clean-up; spec_hash: names charts with no usable title
+  parse_spec, check      validate a spec
+  drawn_faults           what only the drawing shows, such as a curve with nothing inside the frame
+  repeated_tick_labels   an axis whose neighboring ticks would be drawn with the same label
+  render_svg             the picture; value_table: the same values as text
+  make                   a lesson chart; figure: a quiz question's figure
 
-The SVG is one self-contained file: no script, no links, no web fonts, fixed
-colors on its own white background so it reads the same in light and dark
-viewers. Series are told apart by color AND by dash pattern (lines), marker
-shape (scatter) or hatch angle (bars).
+The SVG is one self-contained file: no script, no links, no web fonts, fixed colors on its own
+white background so it reads the same in light and dark viewers. Series are told apart by
+color AND by dash pattern (lines), marker shape (scatter) or hatch angle (bars).
 
-The constants below belong to the chart renderer only, so they live here rather
-than in constants.py.
-
-What this module must never do: run anything a spec holds (an expression goes through
-plotexpr's own parser, and nothing else in a spec is code), put text from a spec into
-the SVG unescaped, raise anything but EttaError for a spec it is given, or write anywhere
-but charts/ in the learner's folder.
-
-Invariants a reviewer should hold it to:
+What must always hold:
+  - nothing a spec holds is run: an expression goes through plotexpr's own parser;
   - the size of a spec is measured before anything else reads it (check, _json_size);
-  - every part of a spec that is dropped, skipped or replaced by a default is named in
-    `problems`, and a quiz figure is refused when there is any (parse_spec, strict=True);
-  - the same holds for what the drawing leaves out although the spec's form is sound
-    (drawn_faults): nobody looks at the picture before the learner does;
-  - every attribute and every text of the SVG is written by _attrs, _el or _wrap, which
-    escape;
-  - the picture and its value table are made from the same parsed spec.
-
-Reading order: the sections are numbered in the order to read them. 1 validates a spec
-(check, then _parse_function and _parse_data); 1b turns LaTeX in labels into plain text;
-2 to 4 are the numbers, the sampling of a curve and the SVG building blocks that 5 (the
-three chart bodies) and 6 (render_svg) draw with; 6b says what a drawing left out; 7 is the
-value table; 8 writes a chart into the learner's folder (make, figure).
+  - for a spec it is given, nothing but EttaError is raised;
+  - a part of a spec that is dropped, skipped or replaced by a default is named in `problems`,
+    and a quiz figure is refused when there is any, because nobody looks at the picture before
+    the learner does. Some things are ignored without a problem: a known key that this kind of
+    chart does not use ("range" in a data chart, "data" beside "funcs"), a title or label that is
+    not text, and "categories" that is not a list or names nothing;
+  - every attribute and every text of the SVG is written by _attrs, _el or _wrap, which escape;
+  - nothing is written anywhere but in charts/ in the learner's folder.
 """
 
 import hashlib
@@ -67,12 +46,11 @@ from .errors import EttaError
 # urllib.request and with it the socket and ssl modules, and the engine loads nothing
 # that can talk to a network.
 def escape(data):
-    """Escape &, < and > in text content."""
     return data.replace("&", "&amp;").replace(">", "&gt;").replace("<", "&lt;")
 
 
 def quoteattr(data):
-    """An attribute value, escaped and quoted (saxutils.quoteattr's rules)."""
+    """An attribute value, escaped and quoted."""
     data = escape(data).replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;")
     if '"' in data:
         if "'" in data:
@@ -80,13 +58,13 @@ def quoteattr(data):
         return "'%s'" % data
     return '"%s"' % data
 
-# --- spec limits and defaults (chartSpec.ts) -----------------------------------
+# --- spec limits and defaults --------------------------------------------------
 BODY_MAX_BYTES = 8 * 1024
 DEFAULT_DOMAIN = (-10.0, 10.0)
 CHART_KINDS = ("line", "scatter", "bar")
 STEM_MAX_CHARS = 120        # a quiz figure's file name, without .svg
 
-# --- canvas and sampling (Chart.tsx) ---------------------------------------------
+# --- canvas and sampling ---------------------------------------------------------
 W = 640
 H = 400
 MARGIN_TOP, MARGIN_RIGHT, MARGIN_BOTTOM, MARGIN_LEFT = 28, 20, 44, 56
@@ -98,18 +76,20 @@ SAMPLES = 240               # points sampled per function
 Y_CLAMP_FACTOR = 4          # a sample more than 4 window-heights outside the window is a gap
 TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # auto y-range ignores the extreme 2% at each end
 AUTO_PAD = 0.05             # function plots: 5% air above and below
-NOISE_WINDOW = 1e-6         # see _rounding_noise (not in the app): a window this thin, against the numbers
-NOISE_NUDGE = 1e-9          # plotted, is tested for noise, by moving x this share of the domain's width
-NOISE_SAMPLES = 0.01        # and it is noise when more than this share of the samples jump at such a move
+# _rounding_noise: a window thinner than NOISE_WINDOW of the numbers plotted is tested by moving x
+# by NOISE_NUDGE of the domain's width; it is noise when more than NOISE_SAMPLES of the samples jump.
+NOISE_WINDOW = 1e-6
+NOISE_NUDGE = 1e-9
+NOISE_SAMPLES = 0.01
 DATA_PAD = 0.08             # data charts: 8%
 TICK_COUNT = 5
 EXPONENT_DECIMALS_MAX = 3   # most decimals of a tick label in exponent form (1.005e-5), to keep the margin small
 PLAIN_TICK_BELOW = 1e7      # a large tick that needs more than one decimal there is written in full below this
 BAR_GROUP_FILL = 0.7        # bars take 70% of their group's width
-BREAK_BISECTIONS = 8        # see _find_break (not in the app)
+BREAK_BISECTIONS = 8        # see _find_break
 BREAK_MIN_STEP = 0.02       # of the window's height: a smaller step between two samples is never a break
 BREAK_STEP_KEPT = 0.95      # a step that keeps this share of its height over two halvings is a break
-BETWEEN = (0.31, 0.5, 0.73)   # see _too_fast (not in the app): where a stretch between two samples is read again
+BETWEEN = (0.31, 0.5, 0.73)   # see _too_fast: where a stretch between two samples is read again
 OFF_LINE_MAX = 0.10         # of the window's height: further than this from the drawn line, a stretch is wrong
 WRONG_STRETCHES_MAX = 0.15  # a curve with a larger share of wrong stretches is too fast for its samples
 
@@ -140,25 +120,14 @@ FIX = ('Send one JSON object. Function plot: {"funcs":[{"expr":"x^2","label":"pa
        'Expressions use the variable x with + - * / ^, brackets, pi, e and functions such as sin(x), sqrt(x), ln(x).')
 
 
-# =============================================================================
-# 1. Spec validation
-# =============================================================================
-#
-# A spec may come from a lesson (`etta chart`) or from a quiz question the
-# tutor wrote, so it is treated as untrusted: its size is measured before
-# anything else looks at it, nothing in it is ever run, and every way it can
-# be wrong ends in None (or, when asked for, one EttaError) - never a crash.
+# --- Spec validation ------------------------------------------------------------
 
 def parse_spec(obj, strict=False):
-    """Normalize a chart spec (a dict, or its JSON text).
+    """The spec to draw (from a dict, or its JSON text), or None when nothing can be drawn.
 
-    Returns the spec to draw, or None when nothing can be drawn. With
-    strict=True it raises EttaError E_BAD_CHART instead of returning None, and
-    also when any part of the spec would be dropped or replaced by a default
-    (a quiz figure must show exactly what its question talks about), or when
-    the drawing would leave a part out (the problems of drawn_faults). Never
-    raises anything else, whatever `obj` holds.
-    """
+    With strict=True it raises E_BAD_CHART instead, also when any part of the spec would be
+    dropped or replaced by a default or the drawing would leave a part out (the problems of
+    drawn_faults): a quiz figure must show exactly what its question talks about."""
     spec, problems, _ = check(obj)
     if strict and spec is not None and not problems:
         problems = drawn_faults(spec)[0]
@@ -170,16 +139,12 @@ def parse_spec(obj, strict=False):
 def check(obj):
     """(spec or None, problems, warnings), each list in plain words.
 
-    problems: parts of the spec that cannot be drawn as written (dropped,
-    skipped or replaced by a default, or a bar that would stand under another
-    series' x value); with spec None they say why nothing can be drawn.
-    warnings: parts drawn differently from how they were written (LaTeX
-    simplified to plain text).
-    """
+    problems: parts of the spec that cannot be drawn as written; with spec None they say why
+    nothing can be drawn. warnings: parts drawn differently from how they were written (LaTeX
+    simplified to plain text)."""
     problems, simplified = [], []
     if isinstance(obj, str):
-        # Characters first: every character is at least one byte, and a huge
-        # string is never encoded just to be measured.
+        # Characters first, so that a huge string is never encoded just to be measured.
         if len(obj) > BODY_MAX_BYTES or len(obj.encode("utf-8", "replace")) > BODY_MAX_BYTES:
             return None, [_TOO_BIG], []
         try:
@@ -195,7 +160,7 @@ def check(obj):
     if not isinstance(obj, dict):
         return None, ["the spec must be one JSON object"], []
 
-    # "funcs" wins when both are present, as in the app.
+    # "funcs" wins when both are present.
     if "funcs" in obj:
         parse = _parse_function
     elif "data" in obj:
@@ -231,7 +196,6 @@ SERIES_KEYS = ("label", "points")
 
 
 def _unknown_keys(obj, known, where, problems):
-    """Add a problem that names the keys of `obj` not in `known` (sorted, the first five spelled out)."""
     unknown = sorted(str(key) for key in obj if key not in known)
     if unknown:
         problems.append("%s: unknown key%s %s ignored (known keys: %s)"
@@ -242,19 +206,15 @@ def _unknown_keys(obj, known, where, problems):
 
 
 def _bad_chart(problems):
-    """The E_BAD_CHART error for a spec that cannot be drawn as written, listing `problems`."""
     reason = "; ".join(problems) if problems else "it is not a chart spec"
     return EttaError("E_BAD_CHART", "The chart spec cannot be drawn as written: " + reason + ".", FIX)
 
 
 def _json_size(obj, limit=BODY_MAX_BYTES):
-    """Bytes `obj` takes as compact JSON (UTF-8), counting no further than
-    limit + 1; None when it holds something that is not JSON data.
-
-    Walks the data with a list instead of recursion and stops as soon as the
-    count passes the limit, so deeply nested, enormous or circular input costs
-    no more than a small spec does.
-    """
+    """Bytes `obj` takes as compact JSON (UTF-8), counting no further than limit + 1; None when it
+    holds something that is not JSON data. It walks the data with a list instead of recursion and
+    stops as soon as the count passes the limit, so deeply nested, enormous or circular input costs
+    no more than a small spec does."""
     total = 0
     pending = [obj]
     while pending:
@@ -291,15 +251,15 @@ def _json_size(obj, limit=BODY_MAX_BYTES):
 
 
 def _int_width(value):
-    """Digits in an integer, without turning a huge one into text (Python
-    refuses to print integers of more than a few thousand digits)."""
+    """Digits in an integer, without turning a huge one into text (Python refuses to print
+    integers of more than a few thousand digits)."""
     if -10 ** 18 < value < 10 ** 18:
         return len(str(value))
     return int(value.bit_length() * 0.30103) + 2
 
 
 def _number(value):
-    """A finite JSON number as a float, else None. (True/False are not numbers.)"""
+    """A finite JSON number as a float, else None."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -320,7 +280,6 @@ def _finite_pair(value):
 
 
 def _text(value, simplified):
-    """A label as it will be drawn: the light LaTeX clean-up, noting each change."""
     shown, was_latex = plain_text(value)
     if was_latex and shown != value:
         simplified.append((value, shown))
@@ -328,12 +287,6 @@ def _text(value, simplified):
 
 
 def _parse_function(obj, problems, simplified):
-    """The function-plot part of a spec, or None when no function in it can be drawn.
-
-    Returns {"type": "function", "domain", "funcs"} and "range" when a usable one was given.
-    A function that cannot be compiled is dropped; a domain that cannot be used is replaced by
-    DEFAULT_DOMAIN and a range that cannot be used by the automatic fit. Each adds a problem.
-    """
     raw = obj["funcs"]
     if not isinstance(raw, list) or not raw:
         problems.append('"funcs" must be a non-empty list of {"expr": "..."}')
@@ -371,7 +324,7 @@ def _parse_function(obj, problems, simplified):
 
 
 def _parse_points(raw):
-    """([[x, y], ...] keeping only pairs of finite numbers, how many entries were skipped)."""
+    """(the usable [x, y] pairs, how many entries were skipped)."""
     if not isinstance(raw, list):
         return [], 0
     points = []
@@ -386,12 +339,6 @@ def _parse_points(raw):
 
 
 def _parse_data(obj, problems, simplified):
-    """The data-chart part of a spec, or None when its kind is unknown or no series has a point.
-
-    Returns {"type": "data", "kind", "data"} and "categories" when at least one is named. A
-    series without a usable point is dropped and a point that cannot be used is skipped, each
-    with a problem. A bar chart without categories is also checked by _check_bar_order.
-    """
     kind = obj.get("kind")
     if not isinstance(kind, str) or kind not in CHART_KINDS:
         problems.append('"kind" must be "line", "scatter" or "bar"')
@@ -430,11 +377,9 @@ def _parse_data(obj, problems, simplified):
 def _check_bar_order(data, problems):
     """Report a bar that would stand under another series' x value.
 
-    Without "categories", bars are placed in the order given (see _bar_body) and each group
-    is named with the x of the first series that has a bar there (_bar_group_label), so a
-    later series with another x in that place would be drawn, and listed in the value
-    table, under the wrong name. One problem per series: its first bar out of place.
-    """
+    Without "categories", bars are placed in the order given and each group is named with the x
+    of the first series that has a bar there (_bar_group_label), so a later series with another x
+    in that place would be drawn, and listed in the value table, under the wrong name."""
     named = {}   # place -> (x of the group's name, number of the series that gave it)
     for number, series in enumerate(data, 1):
         reported = False
@@ -449,9 +394,8 @@ def _check_bar_order(data, problems):
 
 
 def _parse_categories(raw, problems, simplified):
-    """Category names, one per bar group, in order. Numbers become text (2019
-    -> "2019"); anything else is left blank in its place, so the names after
-    it still sit under the right bars."""
+    """Category names, one per bar group, in order. Anything but text or a number is left blank
+    in its place, so the names after it still sit under the right bars."""
     categories, blank = [], []
     for number, value in enumerate(raw, 1):
         if isinstance(value, str):
@@ -472,14 +416,11 @@ def _parse_categories(raw, problems, simplified):
     return categories
 
 
-# =============================================================================
-# 1b. Labels are plain text: a light LaTeX clean-up
-# =============================================================================
+# --- Labels are plain text: a light LaTeX clean-up ------------------------------
 #
-# SVG text is drawn literally, so "$\theta$ (rad)" would show its dollar signs
-# and backslash. Labels that carry LaTeX markup are converted to the plain
-# text a reader expects ("θ (rad)"); plain labels keep their text, except that
-# a power written x^2 or m s^-1 is shown with superscripts (x², m s⁻¹).
+# SVG text is drawn literally, so a label such as "$\theta$ (rad)" is turned into the plain text a
+# reader expects ("θ (rad)"). A plain label keeps its text, except that a power written x^2 or
+# m s^-1 is shown with superscripts (x², m s⁻¹).
 
 _SUPERSCRIPT = dict(zip("0123456789+-−=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿⁱ"))
 _SUBSCRIPT = dict(zip("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎"))
@@ -552,7 +493,6 @@ class _Latex:
         self.out = []
 
     def read(self):
-        """The plain text of the whole source."""
         while self.i < len(self.src):
             c = self.src[self.i]
             self.i += 1
@@ -567,11 +507,9 @@ class _Latex:
         return "".join(self.out)
 
     def peek(self):
-        """The next character without taking it ("" at the end)."""
         return self.src[self.i] if self.i < len(self.src) else ""
 
     def command_name(self):
-        """The name after a backslash: a run of ASCII letters, or one other character."""
         start = self.i
         while self.i < len(self.src) and self.src[self.i].isalpha() and self.src[self.i].isascii():
             self.i += 1
@@ -580,12 +518,8 @@ class _Latex:
         return self.src[start:self.i]
 
     def command(self, name):
-        """Write what the command called `name` stands for, reading any arguments it takes.
-
-        The branches are tried in the order written, which is the order of precedence between the
-        tables above. An unknown command that wraps a {group} keeps the group; any other unknown
-        command is written as its name.
-        """
+        """Write what the command called `name` stands for, reading any arguments it takes. The
+        branches are in order of precedence between the tables above."""
         out = self.out
         if name in _ORDINARY:
             out.append(_ORDINARY[name])
@@ -635,8 +569,8 @@ class _Latex:
             self.i = j
 
     def _root(self):
-        """What \\sqrt stands for: a root sign and what is under it. \\sqrt[3] and \\sqrt[4] are
-        the cube and fourth root; any other [n] is drawn as a plain square root."""
+        """A root sign and what is under it. \\sqrt[3] and \\sqrt[4] are the cube and fourth root; any
+        other [n] is drawn as a plain square root."""
         root = ""
         if self.peek() == "[" and "]" in self.src[self.i:]:
             close = self.src.index("]", self.i)
@@ -691,8 +625,8 @@ def _matching_brace(src, i):
 
 
 def _script(text, superscript):
-    """Superscript or subscript characters when every character has one;
-    otherwise a readable ^(...) or _..."""
+    """Superscript or subscript characters when every character has one; otherwise a readable
+    ^(...) or _..."""
     if not text:
         return ""
     if superscript and text in ("∘", "°"):
@@ -712,22 +646,17 @@ def _grouped(text):
     return "(%s)" % text if any(ch in text for ch in " +-−*/·×") else text
 
 
-# =============================================================================
-# 2. Numbers: labels, ticks, scales
-# =============================================================================
+# --- Numbers: labels, ticks, scales ---------------------------------------------
 
 def _to_fixed(value, decimals):
-    """JavaScript's Number.toFixed (ties round away from zero)."""
+    """Ties round away from zero."""
     quantum = Decimal(1).scaleb(-decimals)
     return format(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP), "f")
 
 
 def _to_exponential(value, decimals=1):
-    """JavaScript's Number.toExponential(1): 150000 -> "1.5e+5".
-
-    With more `decimals` (not in the app), zeros at the end of the mantissa are dropped down
-    to one decimal: 255000 with 2 decimals -> "2.55e+5", 250000 -> "2.5e+5".
-    """
+    """150000 -> "1.5e+5". With more `decimals`, zeros at the end of the mantissa are dropped down
+    to one decimal: 255000 with 2 decimals -> "2.55e+5", 250000 -> "2.5e+5"."""
     exact = Decimal(value)
     exponent = exact.adjusted()
     quantum = Decimal(1).scaleb(-decimals)
@@ -751,8 +680,8 @@ def _fmt(value, step=None):
     if abs(value) >= 1e5 or abs(value) < 1e-4:
         decimals = 1
         if step and step > 0 and math.isfinite(step):
-            # Not in the app, which always shows one decimal here: a tick step finer than
-            # that decimal would give neighboring ticks the same label (1.0e+5 seven times).
+            # With one decimal only, a finer tick step would give neighboring ticks the same
+            # label (1.0e+5 seven times).
             decimals = math.floor(math.log10(abs(value))) - math.floor(math.log10(step))
             if decimals > 1 and step >= 1 and abs(value) < PLAIN_TICK_BELOW:
                 return _to_fixed(value, 0)   # 255000: exact, and shorter than 2.55e+5
@@ -804,23 +733,17 @@ class _Scale:
         self.left = left     # more than MARGIN_LEFT when the y tick labels are long (_left_margin)
 
     def x(self, value):
-        """The pixel x of a data value."""
         x0, x1 = self.xdom
         return self.left + (value - x0) / (x1 - x0) * self.width
 
     def y(self, value):
-        """The pixel y of a data value."""
-        # SVG y grows downward, so flip.
-        y0, y1 = self.ydom
+        y0, y1 = self.ydom      # SVG y grows downward, so flip
         return MARGIN_TOP + (1 - (value - y0) / (y1 - y0)) * PLOT_H
 
 
-# =============================================================================
-# 3. Function sampling
-# =============================================================================
+# --- Function sampling ----------------------------------------------------------
 
 def _sample_xs(domain):
-    """The SAMPLES + 1 evenly spaced x values across the domain, both ends included."""
     x0, x1 = domain
     return [x0 + (x1 - x0) * i / SAMPLES for i in range(SAMPLES + 1)]
 
@@ -849,17 +772,14 @@ def _auto_y_range(funcs, domain):
 
 
 def _rounding_noise(funcs, domain, low, high):
-    """True when the spread of the curves from `low` to `high` is rounding noise: what is
-    left of a constant such as sin(x)^2 + cos(x)^2, which a computer gives as 1 to within a
-    few parts in 10^16. A window fitted to that would show the noise as if it were the curve.
+    """True when the spread of the curves from `low` to `high` is rounding noise: what is left of
+    a constant such as sin(x)^2 + cos(x)^2, which a computer gives as 1 to within a few parts in
+    10^16. A window fitted to that would show the noise as if it were the curve.
 
-    Two things must both hold. The spread is at most NOISE_WINDOW of the numbers plotted
-    (the larger of the x and the y values); most curves end here, at no cost. And the curve
-    is rough at the smallest scale: for more than NOISE_SAMPLES of its samples, moving x by
-    NOISE_NUDGE of the domain's width to either side moves y by more than a tenth of the
-    spread. A real curve, however small its numbers (1.6e-19 * x), does not move visibly at
-    such a step, and a jump (floor x) moves it to one side only.
-    """
+    Two things must both hold: the spread is tiny against the numbers plotted, and for more than a
+    few samples a minute move of x to either side moves y by more than a tenth of the spread. A
+    real curve, however small its numbers (1.6e-19 * x), does not move visibly at such a step, and
+    a jump (floor x) moves it on one side only."""
     spread = high - low
     if spread > NOISE_WINDOW * max(abs(low), abs(high), abs(domain[0]), abs(domain[1])):
         return False
@@ -879,24 +799,18 @@ def _rounding_noise(funcs, domain, low, high):
 
 
 def _find_break(fn, left, right, limit):
-    """None when the curve really runs from sample `left` to sample `right`;
-    otherwise the two points nearest the break, one on each side of it.
+    """None when the curve really runs from sample `left` to sample `right`; otherwise the two
+    points nearest the break, one on each side of it.
 
-    The app only lifts the pen at samples that are non-finite or far outside
-    the window, so a pole that falls BETWEEN two ordinary samples (tan x) is
-    still joined by a near-vertical stroke, and so are the two sides of a jump
-    (floor x). Here a step taller than `limit` is halved a few times, keeping
-    the half with the bigger step: on a continuous curve the step shrinks
-    away; across a pole or a jump it does not.
+    A pole that falls BETWEEN two ordinary samples (tan x) would otherwise be joined by a
+    near-vertical stroke, and so would the two sides of a jump (floor x). A step taller than
+    `limit` is halved a few times, keeping the half with the bigger step: on a continuous curve
+    the step shrinks away; across a pole or a jump it does not.
 
-    A step still taller than `limit` after the last halving is a break only
-    if the last two halvings left it nearly as tall as it was
-    (BREAK_STEP_KEPT). Across a jump it stays the same and across a pole it
-    grows, while a steep continuous curve (tanh(1000x)) loses most of it. The
-    test is not "has it halved": a root curve leaving the axis loses only a
-    quarter of its step in two halvings (x^0.2 at 0) or less (x^0.05, 7%),
-    and is one curve.
-    """
+    A step still taller than `limit` at the end is a break only if the last two halvings left it
+    nearly as tall as it was (BREAK_STEP_KEPT). The test is not "has it halved": a root curve
+    leaving the axis is one curve, and loses only a quarter of its step in two halvings (x^0.2
+    at 0) or less (x^0.05, 7%)."""
     (x0, y0), (x1, y1) = left, right
     heights = []   # the step before each halving
     for _ in range(BREAK_BISECTIONS):
@@ -914,7 +828,7 @@ def _find_break(fn, left, right, limit):
             keep_left = (y0 < y1) == (ym > y0)
         else:
             keep_left = left_step >= right_step
-        if keep_left:   # keep the half with the bigger step
+        if keep_left:
             x1, y1 = xm, ym
         else:
             x0, y0 = xm, ym
@@ -924,32 +838,27 @@ def _find_break(fn, left, right, limit):
 
 
 def _curve_steps(fn, domain, scale, window):
-    """The steps of the SVG path for one function, each ("M" or "L", pixel x, pixel y). A new
-    sub-path ("M") starts after every gap,
-    so undefined stretches, asymptotes and jumps are breaks in the line, never strokes.
+    """The steps of the SVG path for one function, each ("M" or "L", pixel x, pixel y).
 
-    Gaps: a sample with no finite value; a run of samples more than
-    Y_CLAMP_FACTOR window-heights outside the window; a break (a pole or a
-    jump) found between two samples.
-    """
+    A new sub-path ("M") starts after every gap, so that no stroke crosses it: a sample with no
+    finite value; a run of samples more than Y_CLAMP_FACTOR window-heights outside the window; a
+    break (a pole or a jump) found between two samples."""
     y_low, y_high = window
     span = y_high - y_low
     lowest = y_low - span * Y_CLAMP_FACTOR
     highest = y_high + span * Y_CLAMP_FACTOR
 
     def far_outside(sample):
-        """True for a sample more than Y_CLAMP_FACTOR window-heights above or below the window."""
         return not lowest <= sample[1] <= highest
 
     def step(command, sample):
-        """One step of the path, "M" (move) or "L" (line), to a sample."""
         # Far-outside values are pinned to the edge of the allowed band, which
         # is well off screen; this keeps the numbers in the file small.
         x, y = sample
         return (command, scale.x(x), scale.y(min(max(y, lowest), highest)))
 
     parts = []
-    previous = None   # the last sample, when the curve was defined there
+    previous = None
     for x in _sample_xs(domain):
         current = (x, fn(x))
         if not math.isfinite(current[1]):
@@ -968,9 +877,8 @@ def _curve_steps(fn, domain, scale, window):
 
 
 def _strokes_inside(steps):
-    """True when some stroke of a curve's path (_curve_steps) touches the plot frame's
-    height. A curve of which none does (it lies outside the window, or has no value where
-    it is sampled) leaves the frame empty. A lone "M" draws nothing."""
+    """True when some stroke of a curve's path (_curve_steps) touches the plot frame's height. A
+    lone "M" draws nothing."""
     top, bottom = MARGIN_TOP, MARGIN_TOP + PLOT_H
     for (_, _, y0), (command, _, y1) in zip(steps, steps[1:]):
         if command == "L" and max(y0, y1) >= top and min(y0, y1) <= bottom:
@@ -979,23 +887,13 @@ def _strokes_inside(steps):
 
 
 def _too_fast(fn, domain, window):
-    """True when the SAMPLES + 1 points a curve is drawn from are too few to show it: the
-    picture is then a different curve (a 440 Hz sine over one second comes out as 40 smooth
-    waves), which nothing else would report.
+    """True when the SAMPLES + 1 points a curve is drawn from are too few to show it: the picture
+    is then a different curve (a 440 Hz sine over one second comes out as 40 smooth waves).
 
-    Each stretch between two neighboring samples is drawn as a straight line. The function
-    is read again at three points of the stretch (BETWEEN), and the stretch is wrong when
-    one of them lies further from that line than OFF_LINE_MAX of the window's height. Only
-    stretches with both ends inside the window count, and not one drawn as a break (a pole
-    or a jump: no line is drawn there). The curve is too fast when more than
-    WRONG_STRETCHES_MAX of them are wrong; corners and the neighborhood of a pole stay well
-    under that. Being measured against the window, a fast wave less than a tenth as tall as
-    the window (a ripple on a much larger curve) is not found.
-
-    The three points are unevenly spaced on purpose. The samples and the midpoints between
-    them form a regular grid again, and a wave much faster than that grid looks the same
-    slow wave on both.
-    """
+    A stretch between two neighboring samples is wrong when the function, read again inside it
+    (BETWEEN), lies too far from the straight line drawn there. Those points are unevenly spaced on
+    purpose: a regular grid would miss a wave much faster than itself. A fast wave less than a
+    tenth as tall as the window (a ripple on a much larger curve) is not found."""
     low, high = window
     limit = (high - low) * OFF_LINE_MAX
     xs = _sample_xs(domain)
@@ -1015,21 +913,17 @@ def _too_fast(fn, domain, window):
     return wrong > counted * WRONG_STRETCHES_MAX
 
 
-# =============================================================================
-# 4. SVG building blocks
-# =============================================================================
+# --- SVG building blocks --------------------------------------------------------
 
 # Characters XML 1.0 cannot carry at all (control codes, lone surrogates).
 _NOT_XML = re.compile("[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]")
 
 
 def _clean(text):
-    """`text` as a string, without the characters XML cannot carry."""
     return _NOT_XML.sub("", str(text))
 
 
 def _clip(text, limit):
-    """`text` on one line, at most `limit` characters."""
     text = " ".join(_clean(text).split())
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
@@ -1053,8 +947,8 @@ def _fit(text, width, size=11, cut=None):
 
 
 class _Drawn:
-    """What a drawing left out or cut short, noted while it is drawn (render_svg) and put
-    into words by drawn_faults."""
+    """What a drawing left out or cut short, noted while it is drawn (render_svg) and put into
+    words by drawn_faults."""
 
     def __init__(self):
         self.window = None     # a function plot's y window
@@ -1070,8 +964,7 @@ class _Drawn:
 # below and is escaped there, so nothing that came from a spec can add markup.
 
 def _attrs(attrs):
-    """An element's attributes as text. None and "" are left out; a float is written with at
-    most two decimals."""
+    """An element's attributes as text. None and "" are left out."""
     rendered = []
     for key, value in attrs.items():
         if value is None or value == "":
@@ -1083,14 +976,12 @@ def _attrs(attrs):
 
 
 def _el(name, attrs, text=None):
-    """One SVG element, optionally holding text."""
     if text is None:
         return "<%s%s/>" % (name, _attrs(attrs))
     return "<%s%s>%s</%s>" % (name, _attrs(attrs), escape(_clean(text)), name)
 
 
 def _wrap(name, attrs, children, joiner=""):
-    """One SVG element holding other, already built, elements."""
     return "<%s%s>%s</%s>" % (name, _attrs(attrs), joiner.join(children), name)
 
 
@@ -1107,22 +998,19 @@ def _shape(i):
 
 
 def _hatch_id(i):
-    """The id of the striped fill of bar series number `i`."""
     return "hatch-%d" % i
 
 
 def _label(x, y, text, size=11, anchor="middle", fill=INK_MUTED, **extra):
-    """One SVG text element at (x, y): small, muted and centered unless told otherwise."""
     attrs = {"x": float(x), "y": float(y), "fill": fill, "font-size": size, "text-anchor": anchor}
     attrs.update(extra)
     return _el("text", attrs, text)
 
 
 def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None, cut=None):
-    """Gridlines, tick labels, zero lines, frame and axis titles. An axis on which two
-    neighboring ticks got the same label is noted in `repeated` (a list, when given) as
-    ("x" or "y", that label): such an axis cannot be read, and the caller says so. An axis
-    title too long to fit is noted in `cut` (see _fit)."""
+    """Gridlines, tick labels, zero lines, frame and axis titles. An axis on which two neighboring
+    ticks got the same label is noted in `repeated` (a list, when given): such an axis cannot be
+    read. An axis title too long to fit is noted in `cut` (see _fit)."""
     out = []
     left, right = scale.left, scale.left + scale.width
     top, bottom = MARGIN_TOP, MARGIN_TOP + PLOT_H
@@ -1141,8 +1029,7 @@ def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None, cut=None):
         py = scale.y(tick)
         out.append(_el("line", {"x1": float(left), "y1": py, "x2": float(right), "y2": py, "stroke": GRID}))
         out.append(_label(left - 8, py + 4, text, anchor="end"))
-    # The x- and y-axis themselves, when zero is inside the window (not in the
-    # app; a math plot is hard to read without them).
+    # The x- and y-axis themselves, when zero is inside the window.
     if x_ticks and scale.xdom[0] < 0 < scale.xdom[1]:
         px = scale.x(0.0)
         out.append(_el("line", {"x1": px, "y1": float(top), "x2": px, "y2": float(bottom), "stroke": INK_MUTED}))
@@ -1161,8 +1048,6 @@ def _axes(scale, xlabel, ylabel, x_ticks=True, repeated=None, cut=None):
 
 
 def _note_repeated(axis, labels, repeated):
-    """Add (axis, label) to `repeated`, when it is a list, for the first label that two
-    neighboring ticks share."""
     if repeated is not None:
         same = [text for text, following in zip(labels, labels[1:]) if text == following]
         if same:
@@ -1170,11 +1055,9 @@ def _note_repeated(axis, labels, repeated):
 
 
 def repeated_tick_labels(spec):
-    """Warnings, in plain words, for each axis of a parsed spec on which neighboring ticks
-    would be drawn with the same label, or []. A label holds at most four significant digits
-    below 0.0001 and from 100,000 up (whole-number ticks under PLAIN_TICK_BELOW are written
-    in full) and at most six decimals in between (_fmt), so raw values that differ only
-    beyond that cannot be told apart on the axis. Found by drawing: exact, whatever _fmt does."""
+    """Warnings, in plain words, for each axis of a parsed spec on which neighboring ticks would
+    be drawn with the same label, because its values differ only beyond the digits _fmt shows.
+    Found by drawing it."""
     repeated = []
     render_svg(spec, repeated)
     return ['the %s axis shows the same tick label more than once ("%s"), because its values differ only '
@@ -1184,7 +1067,6 @@ def repeated_tick_labels(spec):
 
 
 def _marker(shape, cx, cy, r, color):
-    """One scatter mark. The shape, not only the color, says which series it is."""
     if shape == "square":
         return _el("rect", {"x": cx - r, "y": cy - r, "width": r * 2.0, "height": r * 2.0, "fill": color})
     if shape == "triangle":
@@ -1200,13 +1082,11 @@ def _marker(shape, cx, cy, r, color):
 
 
 def _line_style(i):
-    """The stroke attributes of series number `i`: its color and its dash pattern."""
     return {"fill": "none", "stroke": _color(i), "stroke-width": 2, "stroke-dasharray": _dash(i),
             "stroke-linejoin": "round", "stroke-linecap": "round"}
 
 
 def _hatch_defs(count):
-    """One striped fill per bar series; the stripe angle differs per series."""
     patterns = []
     for i in range(count):
         angle = HATCH_ANGLES[i % len(HATCH_ANGLES)]
@@ -1220,12 +1100,9 @@ def _hatch_defs(count):
 
 
 def _legend_labels(series, fallback, drawn):
-    """Legend text for each series; an empty list when no legend is needed.
-
-    A legend is drawn for two or more series, and for a lone series that was
-    given a label (otherwise that label would appear nowhere in the picture).
-    Labels cut to fit, and series past LEGEND_MAX_ROWS, are noted in `drawn`.
-    """
+    """Legend text for each series; an empty list when no legend is needed. A lone series gets a
+    legend when it has a label, which would otherwise appear nowhere in the picture. What was cut
+    or left out is noted in `drawn`."""
     if len(series) < 2 and "label" not in series[0]:
         return []
     labels = [_fit(s.get("label") or fallback % (i + 1), LEGEND_MAX_WIDTH - 30, cut=drawn.cut)
@@ -1237,10 +1114,9 @@ def _legend_labels(series, fallback, drawn):
 
 
 def _left_margin(window, ylabel):
-    """Where the plot frame starts: MARGIN_LEFT, or further right (not in the app, where the
-    margin is fixed) when the y tick labels of `window` need more room than that leaves, so
-    that a long label (1.47e+11, -0.002) is not printed over the y-axis name or cut off by the
-    left side of the picture. The labels depend on the window only, never on the plot's width."""
+    """Where the plot frame starts: MARGIN_LEFT, or further right when the y tick labels of
+    `window` need more room, so that a long label (1.47e+11, -0.002) is not printed over the
+    y-axis name or cut off by the left side of the picture."""
     low, high = _expand(window[0], window[1])
     values, step = _ticks(low, high)
     widest = max((_text_width(_fmt(tick, step), 11) for tick in values), default=0)
@@ -1249,9 +1125,8 @@ def _left_margin(window, ylabel):
 
 
 def _plot_width(legend_labels, left=MARGIN_LEFT):
-    """The legend sits beside the plot, so it can never cover a curve (the app
-    draws it over the plot's top-right corner). The plot gives up that width, and what a
-    left margin wider than MARGIN_LEFT takes."""
+    """The legend sits beside the plot, so it can never cover a curve; the plot gives up that
+    width."""
     width = W - left - MARGIN_RIGHT
     if not legend_labels:
         return width
@@ -1259,7 +1134,6 @@ def _plot_width(legend_labels, left=MARGIN_LEFT):
 
 
 def _legend(labels, kind, scale):
-    """One row per series: a sample of its mark, then its label."""
     out = []
     x = scale.left + scale.width + LEGEND_GAP
     for i, label in enumerate(labels):
@@ -1279,19 +1153,15 @@ def _legend(labels, kind, scale):
     return out
 
 
-# =============================================================================
-# 5. The three chart bodies
-# =============================================================================
+# --- The three chart bodies -----------------------------------------------------
 
 def _function_body(spec, window, drawn, repeated=None):
-    """The plot of a function spec: the axes, the curves clipped to the frame, and the legend.
-    A curve that puts nothing inside the frame is noted in `drawn`."""
     legend = _legend_labels(spec["funcs"], "f%d(x)", drawn)
     left = _left_margin(window, spec.get("ylabel"))
     scale = _Scale(spec["domain"], window, _plot_width(legend, left), left)
     out = _axes(scale, spec.get("xlabel"), spec.get("ylabel"), repeated=repeated, cut=drawn.cut)
-    # Curves may run past the top or bottom of the window; clip them to the
-    # frame so they do not draw over the title and tick labels.
+    # Curves may run past the top or bottom of the window; clipped to the frame, they do not
+    # draw over the title and tick labels.
     frame = _el("rect", {"x": scale.left, "y": MARGIN_TOP, "width": scale.width, "height": PLOT_H})
     out.append(_wrap("defs", {}, [_wrap("clipPath", {"id": "plot-area"}, [frame])]))
     curves = []
@@ -1307,9 +1177,6 @@ def _function_body(spec, window, drawn, repeated=None):
 
 
 def _line_or_scatter_body(spec, drawn, repeated=None):
-    """The plot of a line or scatter chart: axes fitted to the data with DATA_PAD of air above
-    and below, each series as a path or as marks, and the legend. A series of a line chart
-    with a single point, for which no line is drawn, is noted in `drawn`."""
     legend = _legend_labels(spec["data"], "series %d", drawn)
     xs = [x for series in spec["data"] for x, _ in series["points"]]
     ys = [y for series in spec["data"] for _, y in series["points"]]
@@ -1335,12 +1202,11 @@ def _line_or_scatter_body(spec, drawn, repeated=None):
 
 
 def _bar_group_count(spec):
-    """How many groups of bars the chart has: the longest series, or the categories when there are more."""
     return max([len(series["points"]) for series in spec["data"]] + [len(spec.get("categories", []))])
 
 
 def _bar_group_label(spec, group):
-    """Name under a group of bars: its category, else the x value the spec gave it."""
+    """The group's category, else the x value the spec gave it."""
     categories = spec.get("categories", [])
     if group < len(categories):
         return categories[group]
@@ -1353,15 +1219,10 @@ def _bar_group_label(spec, group):
 
 
 def _bar_body(spec, drawn, repeated=None):
-    """The plot of a bar chart: a y-axis that always includes zero, striped bars side by side in
-    groups, a name under each group, and the legend. Each group's name and the text that
-    fitted under it are noted in `drawn`."""
     # Bars are placed by position (first point, second point, ...), not by x value.
     legend = _legend_labels(spec["data"], "series %d", drawn)
     ys = [y for series in spec["data"] for _, y in series["points"]]
-    # Bars grow from zero, so zero is always on the axis. (The app starts the
-    # top of the axis at the largest value, which loses the baseline when every
-    # value is negative.)
+    # Bars grow from zero, so zero is always on the axis.
     y_low, y_high = min(0.0, min(ys)), max(0.0, max(ys))
     if not y_high > y_low:
         y_high = y_low + 1
@@ -1396,17 +1257,15 @@ def _bar_body(spec, drawn, repeated=None):
     return out + _legend(legend, "bar", scale)
 
 
-# =============================================================================
-# 6. Description for screen readers, and the finished SVG
-# =============================================================================
+# --- Description for screen readers, and the finished SVG -----------------------
 
 def _range_text(low, high):
-    """A range as the description words it: "[low, high]"."""
     return "[%s, %s]" % (_fmt(low), _fmt(high))
 
 
 def _function_alt(spec, window):
-    """Built from labels and ranges only - never the raw expression text."""
+    """Built from labels and ranges only, never the raw expression text, which a quiz question may
+    ask the learner to recognize."""
     count = len(spec["funcs"])
     labels = ", ".join(f.get("label") or "curve %d" % (i + 1) for i, f in enumerate(spec["funcs"]))
     axes = ""
@@ -1418,8 +1277,6 @@ def _function_alt(spec, window):
 
 
 def _data_alt(spec):
-    """The description of a data chart for screen readers: its kind, the axis names, and each
-    series with its number of points."""
     kind_word = {"bar": "Bar", "scatter": "Scatter", "line": "Line"}[spec["kind"]]
     series = ", ".join("%s (%d points)" % (s.get("label") or "series %d" % (i + 1), len(s["points"]))
                        for i, s in enumerate(spec["data"]))
@@ -1429,8 +1286,8 @@ def _data_alt(spec):
 
 def render_svg(spec, repeated=None, drawn=None):
     """The chart as SVG text. `spec` must come from parse_spec. `repeated`, a list when given,
-    gains an entry for each axis whose neighboring ticks share a label (see _axes). `drawn`,
-    a _Drawn when given, gains what the drawing left out or cut short (see drawn_faults)."""
+    gains what _axes notes there; `drawn`, a _Drawn when given, gains what the drawing left out or
+    cut short."""
     if drawn is None:
         drawn = _Drawn()
     if spec["type"] == "function":
@@ -1458,28 +1315,16 @@ def render_svg(spec, repeated=None, drawn=None):
     return _wrap("svg", root, [""] + parts + body + [""], joiner="\n") + "\n"
 
 
-# =============================================================================
-# 6b. What the drawing left out
-# =============================================================================
-#
-# check() looks at the form of a spec. A spec of sound form can still give a picture
-# that does not show what it asks for: a curve outside the chosen window, bar names cut
-# until two read the same, a wave too fast for the points it is drawn from. The tutor
-# never looks at the picture, so these are found here, by drawing it.
+# --- What the drawing left out --------------------------------------------------
 
 def drawn_faults(spec, figure=False):
-    """(problems, warnings), each in plain words, that only drawing a parsed spec shows.
+    """(problems, warnings), each in plain words, that only drawing a parsed spec shows. The tutor
+    never looks at the picture, so what is wrong with it is found here.
 
-    problems: something the spec asks for is missing from the picture, or cannot be told
-    from another part of it: a function with no stroke inside the frame, a series of a
-    line chart with a single point, a bar whose name does not fit at all, two bars whose
-    different names were cut to the same text. A quiz figure with any is refused
-    (parse_spec with strict=True); a lesson chart is drawn and they become warnings (make).
-    warnings: drawn, but not as written: a curve that changes too fast for its samples
-    (_too_fast), a title, axis name or legend label cut short, series the legend does not
-    list, bar names cut but still different. With figure=True (a quiz figure), also a data
-    chart with more rows than its table lists.
-    """
+    problems: something the spec asks for is missing from the picture, or cannot be told from
+    another part of it. A quiz figure with any is refused (parse_spec with strict=True); a lesson
+    chart is drawn and they become warnings (make). warnings: drawn, but not as written. With
+    figure=True (a quiz figure), a data chart with more rows than its table lists is one too."""
     drawn = _Drawn()
     render_svg(spec, drawn=drawn)
     problems, warnings = [], []
@@ -1516,9 +1361,6 @@ def drawn_faults(spec, figure=False):
 
 
 def _bar_name_faults(drawn, problems, warnings):
-    """Add what became of the names under the bars: a problem for names left out because not
-    one character fits, a problem for different names cut to the same text, a warning for
-    names cut but still different."""
     fits = int(drawn.bar_room / _text_width("x", 11))
     room = "%s under each of the %d bars" % (
         "about %d characters fit" % fits if fits > 1 else "there is no room for a name", len(drawn.bar_names))
@@ -1528,7 +1370,7 @@ def _bar_name_faults(drawn, problems, warnings):
         problems.append('%d of the bar names are not drawn ("%s"%s): %s; %s'
                         % (len(left_out), _clip(left_out[0], 40),
                            " and %d more" % (len(left_out) - 1) if len(left_out) > 1 else "", room, advice))
-    shown = {}   # the text drawn -> the different names cut to it
+    shown = {}   # the text drawn: the different names cut to it
     for name, text in drawn.bar_names:
         if text and text != name and name not in shown.setdefault(text, []):
             shown[text].append(name)
@@ -1544,12 +1386,10 @@ def _bar_name_faults(drawn, problems, warnings):
                         % (len(cut), cut[0], room))
 
 
-# =============================================================================
-# 7. Value table (for chat, and for surfaces that cannot show the file)
-# =============================================================================
+# --- Value table (for chat, and for surfaces that cannot show the file) ---------
 
 def _cell(value, digits=CELL_DIGITS):
-    """A number to about `digits` significant figures; "undefined" where a function has no value."""
+    """A number to about `digits` significant figures."""
     if value is None:
         return ""
     if not math.isfinite(value):
@@ -1567,9 +1407,8 @@ def _cell(value, digits=CELL_DIGITS):
 
 def _cells(values):
     """One column of sampled values as cells: to CELL_DIGITS significant figures, or to as many
-    more (up to CELL_DIGITS_MAX) as it takes for values that differ to read differently
-    (1.0001 and 1.0003 are not both "1"). Values that differ only in rounding noise, beyond
-    CELL_DIGITS_MAX, still read the same, and add no digits."""
+    more (up to CELL_DIGITS_MAX) as it takes for values that differ to read differently (1.0001
+    and 1.0003 are not both "1")."""
     best, most = None, 0
     for digits in range(CELL_DIGITS, CELL_DIGITS_MAX + 1):
         cells = [_cell(value, digits) for value in values]
@@ -1579,20 +1418,19 @@ def _cells(values):
 
 
 def _exact_cell(value):
-    """A number of a data chart as the spec gave it (up to CELL_DIGITS_MAX significant
-    figures): these are the tutor's own numbers, and a question may turn on any digit."""
+    """A number of a data chart as the spec gave it: these are the tutor's own numbers, and a
+    question may turn on any digit."""
     if value is None:
         return ""
     return "0" if value == 0 else "%.*g" % (CELL_DIGITS_MAX, value)
 
 
 def _md(text):
-    """Text safe inside one markdown table cell."""
     return _clip(text, CELL_MAX_CHARS).replace("|", "\\|")
 
 
 def _pick(count, rows):
-    """Indexes of at most `rows` items spread evenly over `count`, always with the first and last."""
+    """Indexes of at most `rows` items spread evenly over `count`, with the first and the last."""
     if count <= rows:
         return list(range(count))
     if rows < 2:
@@ -1601,8 +1439,6 @@ def _pick(count, rows):
 
 
 def _markdown_table(header, lines, total=None):
-    """A markdown table. When `total` is larger than the number of rows given, a last line says
-    how many of them are shown."""
     out = ["| " + " | ".join(header) + " |", "|" + " --- |" * len(header)]
     out += ["| " + " | ".join(line) + " |" for line in lines]
     if total is not None and total > len(lines):
@@ -1612,7 +1448,6 @@ def _markdown_table(header, lines, total=None):
 
 
 def _function_table(spec, rows, hide_expressions):
-    """The value table of a function plot: at most `rows` round x values, and each function's value there."""
     low, high = spec["domain"]
     # Round x values (-4, -2, 0, 2, 4) read better than evenly cut ones (-3.33).
     xs = []
@@ -1634,15 +1469,12 @@ def _function_table(spec, rows, hide_expressions):
 
 
 def _table_rows(spec):
-    """How many rows the value table of a data chart has when none is left out."""
     if spec["kind"] == "bar":
         return _bar_group_count(spec)
     return len(set(x for series in spec["data"] for x, _ in series["points"]))
 
 
 def _data_table(spec, rows):
-    """The value table of a data chart: a row per group of bars, or per distinct x of a line or
-    scatter chart; at most `rows` of them, spread evenly from the first to the last."""
     series_names = [_md(s.get("label") or "series %d" % (i + 1)) for i, s in enumerate(spec["data"])]
     if spec["kind"] == "bar":
         groups = _bar_group_count(spec)
@@ -1665,37 +1497,25 @@ def _data_table(spec, rows):
 
 
 def value_table(spec, rows=TABLE_ROWS, hide_expressions=False):
-    """A small markdown table of the chart's values. `spec` must come from parse_spec.
-
-    A function plot is sampled at round x values, at most `rows` of them. A data chart's
-    own numbers are listed in full, at most `rows` rows of them (a last line says so when
-    some are left out).
-
-    An unlabeled function's column is headed by its expression, which helps in
-    a lesson; hide_expressions=True heads it f(x) instead (a quiz figure must
-    not print the formula a question may ask the learner to recognize).
-    """
+    """A small markdown table of the chart's values, at most `rows` rows of them. `spec` must come
+    from parse_spec. An unlabeled function's column is headed by its expression, or by f(x) with
+    hide_expressions=True: a quiz figure must not print the formula a question may ask the learner
+    to recognize."""
     if spec["type"] == "function":
         return _function_table(spec, rows, hide_expressions)
     return _data_table(spec, rows)
 
 
-# =============================================================================
-# 8. Writing a chart into the learner's folder
-# =============================================================================
+# --- Writing a chart into the learner's folder ----------------------------------
 
 def make(home, spec_obj, name=None, store=None):
-    """A lesson chart: validate `spec_obj` (a dict or JSON text), write
-    charts/<file name>.svg in the learner home and return {"path", "table",
-    "dirty"}, plus "warnings" when parts of the spec were dropped, defaulted or
-    simplified, an axis shows one tick label twice, or the drawing left something out
-    (drawn_faults). Whatever can be drawn is drawn; E_BAD_CHART when nothing can.
+    """A lesson chart: write charts/<file name>.svg in the learner home and return {"path",
+    "table", "dirty"}, plus "warnings" for whatever is not drawn as `spec_obj` (a dict or JSON
+    text) asks. Whatever can be drawn is drawn; E_BAD_CHART when nothing can.
 
-    The file name comes from `name`, else the title; when neither has a letter
-    or digit to make a file name from (a title such as "θ", or none at all) it
-    is chart-<first 8 hex digits of the spec's hash>.svg, so charts without a
-    usable name never overwrite one another. `store` is only passed by tests.
-    """
+    The file name comes from `name`, else the title. When neither has a letter or digit to make a
+    file name from (a title such as "θ") it is chart-<start of the spec's hash>.svg, so charts
+    without a usable name never overwrite one another. `store` is only passed by tests."""
     spec, problems, warnings = check(spec_obj)
     if spec is None:
         raise _bad_chart(problems)
@@ -1712,20 +1532,14 @@ def make(home, spec_obj, name=None, store=None):
 
 
 def figure(home, spec, stem, store=None):
-    """A quiz question's figure: draw `spec` into charts/<stem>.svg in the
-    learner home and return {"path", "table"} (the same value table a lesson
-    chart gets, except that an unlabeled curve is headed f(x), never by its
-    formula, and that a data chart lists up to FIGURE_ROWS rows instead of
-    TABLE_ROWS: where the picture cannot be shown, the table is all the learner
-    has to answer from). The path is the only file written; the caller adds it to "dirty".
+    """A quiz question's figure: draw `spec` into charts/<stem>.svg in the learner home and return
+    {"path", "table"}. The path is the only file written; the caller adds it to "dirty". The table
+    of a data chart lists up to FIGURE_ROWS rows: where the picture cannot be shown, it is all the
+    learner has to answer from.
 
-    `spec` is the question's raw chart (a dict or JSON text), or what
-    parse_spec returned for it. A raw spec goes through the same checks as a
-    lesson chart, strictly: E_BAD_CHART when any part of it cannot be drawn as
-    written, because a question about a curve that is not drawn cannot be
-    answered. `stem` is used as given (no slug), e.g. "<quiz_id>-q3"; letters,
-    digits, "-", "_" and "." only, else E_BAD_PATH. `store` is only passed by tests.
-    """
+    `spec` is the question's raw chart (a dict or JSON text), checked strictly, or what parse_spec
+    returned for it. `stem` is used as given, e.g. "<quiz_id>-q3"; E_BAD_PATH when it cannot be a
+    file name (_checked_stem). `store` is only passed by tests."""
     stem = _checked_stem(stem)
     parsed = spec if _is_parsed(spec) else parse_spec(spec, strict=True)
     if store is None:
@@ -1739,8 +1553,7 @@ _STEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
 def _checked_stem(stem):
-    """`stem` without a trailing .svg. E_BAD_PATH unless it starts with a letter or digit, holds
-    only letters, digits, "-", "_" and ".", has no "..", and is at most STEM_MAX_CHARS long."""
+    """`stem` without a trailing .svg; E_BAD_PATH when it cannot be a file name inside charts/."""
     if isinstance(stem, str) and stem.lower().endswith(".svg"):
         stem = stem[:-4]
     if not isinstance(stem, str) or not _STEM.match(stem) or ".." in stem or len(stem) > STEM_MAX_CHARS:
@@ -1751,7 +1564,6 @@ def _checked_stem(stem):
 
 
 def _file_stem(spec, name, store):
-    """The lesson chart's file name, without .svg (see make)."""
     for wanted in (name, spec.get("title")):
         if not isinstance(wanted, str):
             continue
@@ -1763,15 +1575,15 @@ def _file_stem(spec, name, store):
 
 
 def _nameable(text):
-    """True when `text` has a letter or digit that survives as a file name
-    (store.slug keeps ASCII letters and digits after folding accents)."""
+    """True when `text` has a letter or digit that survives as a file name (store.slug keeps ASCII
+    letters and digits after folding accents)."""
     folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     return re.search(r"[A-Za-z0-9]", folded) is not None
 
 
 def spec_hash(spec):
-    """sha256 hex of a parsed spec as drawn (expressions, points, labels, ranges),
-    independent of key order and spacing in the file it came from."""
+    """sha256 hex of a parsed spec as drawn, independent of key order and spacing in the file it
+    came from."""
     canonical = {key: spec[key] for key in ("type", "kind", "domain", "range", "title", "xlabel", "ylabel",
                                             "categories") if key in spec}
     if spec["type"] == "function":
@@ -1785,12 +1597,10 @@ def spec_hash(spec):
 def _is_parsed(obj):
     """True for a spec parse_spec produced, which can be drawn as it is.
 
-    A function plot holds compiled functions, which JSON cannot carry, so it
-    cannot be forged by question data. A data chart is plain data; it is taken
-    as parsed only when every value already has its parsed form (float points,
-    text labels and categories) and it is within twice the spec size limit
-    (parsing can lengthen a spec a little: 2 -> 2.0, "^-1" -> "⁻¹").
-    """
+    A function plot holds compiled functions, which JSON cannot carry, so it cannot be forged by
+    question data. A data chart is plain data; it is taken as parsed only when every value already
+    has its parsed form and it is within twice the spec size limit (parsing can lengthen a spec a
+    little: 2 -> 2.0, "^-1" -> "⁻¹")."""
     if not isinstance(obj, dict) or obj.get("type") not in ("function", "data"):
         return False
     texts = [obj.get(key) for key in ("title", "xlabel", "ylabel") if key in obj]

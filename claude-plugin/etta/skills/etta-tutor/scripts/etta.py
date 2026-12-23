@@ -3,35 +3,26 @@
 
     python3 -B etta.py [--home DIR] [--now ISO] <command> ...
 
-Every call prints exactly one JSON object:
+Every call prints exactly one JSON object (only --help prints text instead):
   success                        {"ok": true, ...}                              exit 0
   a failure the tutor can fix    {"ok": false, "code", "message", "fix"}        exit 2
   anything unexpected            {"ok": false, "code": "E_INTERNAL", ...}       exit 1
 A failure that comes after the command saved a change also carries "saved": true and
-"saved_seq": the learner's record holds that change. An unexpected error names the engine's
-line ("where") and the calls that led to it ("trace"), and keeps the whole traceback in
-exports/etta-error-report.txt in the learner's folder ("report"). What every reply holds,
-what a field's name means wherever it appears, and every error code are written down in
-docs/design/REPLIES.md, which tests/test_cli.py holds every command's reply to.
+"saved_seq": the learner's record holds that change.
 
-Commands that change the learner's folder list the files they wrote under
-"dirty" and the files they deleted under "removed" (paths relative to the
-home), so a tutor working on a copy of the folder knows what to copy back
-and what to delete.
+Commands that change the learner's folder list the files they wrote under "dirty" and the
+files they deleted under "removed" (paths relative to the home), so a tutor working on a
+copy of the folder knows what to copy back and what to delete.
 
-This file only reads arguments and files, loads the learner's state and the
-curriculum, calls one function in ettalib and prints what it returns. The
-rules themselves live in ettalib: what the status reply holds (status.py), what a
-setting may be and how one is stored (settings.py), the list of what the learner asked
-to do next (requestlist.py) and the comparison a rebuild makes (rebuild.py) among them.
-What is put together here, from what those functions return: the replies of a few
-commands that only read (concept, outline, project list, badges, progress), the report
-of the two health checks (doctor, selfcheck) and the "sync" field a reply carries on a
-linked folder.
+This file reads arguments and files, loads the learner's state and the curriculum, calls a
+function in ettalib and prints what it returns. It must hold no rule of its own about
+mastery, scheduling, grading, XP or what the record holds; never call store.commit (each
+change is saved by the ettalib function that owns its rule, in that function's one save);
+and never write in the skill's own folder. A reply is printed with its keys in the order
+they were added, and that order is part of what the tutor reads.
 
-The shared learner record (docs/design/SYNC.md). A folder can also be linked to
-a record kept in a private page in the learner's Claude account; it is linked
-when its .etta-sync/link.json exists. On a linked folder only:
+A folder can also be linked to a shared record, kept in a private page in the learner's
+Claude account; it is linked when its .etta-sync/link.json exists. On a linked folder only:
   - a command that records a change (quiz record, quiz amend, quiz save, lesson done,
     lesson notes, project record, note, set, next when it adds or clears a request,
     placement skip and the placement quiz, import, rebuild --apply, and open when it
@@ -41,35 +32,10 @@ when its .etta-sync/link.json exists. On a linked folder only:
     chart, dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,
     either adds "sync": {"then": "sync next --check"}
   - open and status add "sync": {"linked", "unsaved", "unknown_outcome"}
-  - the `sync` commands (sync next, status, page, link, unlink, sitting-file,
-    adopt, verify) load and save the record one step at a time.
-A folder that is not linked gets no "sync" field, and the sync modules are not
-even imported for it: they are imported only for a linked folder or a `sync`
-command, so a fault in them cannot reach a folder kept on its own.
+The sync modules are imported only for a linked folder or a `sync` command, never at the
+top of this file, so a fault in them cannot reach a folder kept on its own.
 
-What this file must never do: hold a rule of its own about mastery, scheduling, grading
-or XP, or about what the learner's record holds (those live in ettalib); save a change to
-the record itself (it never calls store.commit: every saved change is made by the ettalib
-function that owns its rule, in that function's one save); print anything but the one JSON
-object (the text of --help, which argparse prints itself, is the one exception); write or
-remove anything in the skill's own folder; import a sync module at the top of the file.
-
-Invariants a reviewer should hold it to:
-  - `run` turns every outcome of a command into (exit code, object): an EttaError is
-    exit 2, and any other error is exit 1 with the code E_INTERNAL, a reply that cannot be
-    printed as JSON included (as_text);
-  - a reply is printed with its keys in the order they were added, so the order in which
-    a function builds its reply is part of what the tutor reads (status.payload and the
-    functions that fill it are written with that in mind);
-  - a fault while saving to the shared record never turns a command's own result into a
-    failure (sync_reply, sync_brief);
-  - the ettalib modules a command needs are imported inside the function that needs
-    them, so a command loads only its own part of the engine.
-
-Reading order: Call (what a command works with) and the file readers; open and init;
-then the commands in the groups the section headings name (commands that only read,
-commands that change the learner's folder, the shared record, health checks); then
-build_parser, run, finish and main. A call starts in main, at the very end.
+A call starts in main, at the very end, and goes through run to the command's cmd_ function.
 """
 
 import argparse
@@ -97,8 +63,8 @@ LOCKED_PROJECTS_SHOWN = 5
 ROWS_SHOWN = 20                       # entries of one kind that `doctor` lists
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 
-# The shared learner record. These names are the sync modules' own, written out here so that
-# reading the command line imports none of them (tests/test_cli_sync.py checks they agree).
+# The shared learner record. These names repeat the sync modules' own and must agree with them;
+# they are written out here so that reading the command line imports none of those modules.
 SYNC_LINK_FILE = "link.json"                    # .etta-sync/link.json: this folder is linked
 SYNC_SURFACES = ("code", "chat")                # --surface: Claude Code, or a claude.ai chat
 SYNC_CHOICES = ("combine", "keep-shared", "keep-folder")   # --choose, when two histories differ
@@ -123,12 +89,10 @@ class Call:
 
     @property
     def has_home(self):
-        """Whether --home was given. Nothing is loaded to answer."""
         return self._home is not None
 
     @property
     def home(self):
-        """The learner's folder; E_NO_HOME when the command was run without --home."""
         if self._home is None:
             raise EttaError("E_NO_HOME", "This command needs --home, the learner's Etta folder.",
                             "Find it with: open (or open --root <the folder connected to the session>).")
@@ -136,14 +100,12 @@ class Call:
 
     @property
     def state(self):
-        """The learner's state, loaded from the home the first time it is asked for."""
         if self._state is None:
             self._state = store.load(self.home)
         return self._state
 
     @property
     def today(self):
-        """The learner's local date, by the settings in their state."""
         return clock.today(self.state.get("settings"), self.now)
 
     def use(self, home, state=None):
@@ -169,7 +131,7 @@ def find_home(path):
 
 def read_text(path):
     """The text of a file the tutor wrote ('-' reads standard input). One over
-    C.TUTOR_FILE_MAX_BYTES is refused, and no more than that is read of it."""
+    C.TUTOR_FILE_MAX_BYTES is refused without being read whole."""
     try:
         if path == "-":
             data = sys.stdin.buffer.read(C.TUTOR_FILE_MAX_BYTES + 1)
@@ -191,9 +153,8 @@ class _RepeatedKey(Exception):
 
 
 def _no_repeated_keys(pairs):
-    """The object a JSON file gives, as json.loads would build it, unless a key comes twice:
-    json.loads would keep the last value and drop the first without a word, so an answer or
-    a judgment could be replaced unseen."""
+    """Refuses an object that gives one key twice: json.loads would keep the last value and
+    drop the first without a word, so an answer or a judgment could be replaced unseen."""
     out = {}
     for key, value in pairs:
         if key in out:
@@ -235,12 +196,10 @@ PLACE_SHOWN = 80        # the most characters of a place in a file that an error
 
 
 def _not_finite(value, place=""):
-    """(where, the number) for the first number in what a JSON file gave that is not finite, or
-    None: NaN, Infinity and -Infinity, which json.loads takes although JSON has no such
-    values, and a number too large to hold, which it reads as Infinity. No file of the record
-    can hold one (store._pretty_json), so a command that kept one stopped at its save. `where`
-    is written as "judgments.q8.feedback" or "extra[1].x", and is empty for a file that is
-    that one number."""
+    """(where, the number) for the first NaN or infinity in what a JSON file gave, or None.
+    json.loads takes these, and reads a number too large to hold as Infinity, but no file of the
+    record can be saved with one. `where` is written as "judgments.q8.feedback" or "extra[1].x",
+    and is empty for a file that is that one number."""
     if isinstance(value, float):
         return None if math.isfinite(value) else (place, value)
     if isinstance(value, dict):
@@ -257,11 +216,9 @@ def _not_finite(value, place=""):
 
 
 def saveable(value):
-    """`value` with every character UTF-8 cannot carry replaced by "?".
-
-    A cut-off \\uXXXX escape in a JSON file (half of an emoji) or an odd byte in an argument
-    arrives as a lone surrogate, and a state holding one could never be written to disk.
-    """
+    """`value` with every character UTF-8 cannot carry replaced by "?". A cut-off \\uXXXX escape
+    in a JSON file (half of an emoji) or an odd byte in an argument arrives as a lone surrogate,
+    and a state holding one could never be written to disk."""
     if isinstance(value, str):
         return value.encode("utf-8", "replace").decode("utf-8")
     if isinstance(value, list):
@@ -310,20 +267,15 @@ def read_interests(path):
 # --- opening a home ----------------------------------------------------------------------
 
 def status_payload(call):
-    """The status reply for this call's folder (status.payload): what the tutor reads at the
-    start of every sitting, and again at its end."""
     from ettalib import status
     return status.payload(call.home, call.state, call.cur, call.today, call.now)
 
 
 def with_upgrade(call, out):
-    """`open` records a curriculum change it finds (SPEC-2 6); the files it wrote are reported.
-    On a linked folder the reply also carries "sync": the brief of `sync_brief`, with the save
-    of the change when one was recorded. While a load of the shared record is unfinished
-    (RUN_WHILE_LOAD_UNFINISHED lets `open` run then) it records nothing."""
+    """`open`'s reply, after recording a curriculum change the folder has not recorded yet. On a
+    linked folder it also carries "sync", with the save of that change when there was one."""
     # Not while a load of the shared record is half moved into the folder: nothing is saved
-    # there until `sync next` has finished the move. The change stays waiting, and the next
-    # `open` or saved change after that records it.
+    # there until `sync next` has finished the move. A later `open` or save records the change.
     saved = None if store.load_unfinished(call.home) else store.record_curriculum_upgrade(
         call.home, call.state, call.now)
     if saved:
@@ -331,8 +283,6 @@ def with_upgrade(call, out):
         out["dirty"] = saved["dirty"]
         out["removed"] = saved["removed"]
     if is_linked(call.home):
-        # The brief is the folder as it stands when the reply is given: before the save the
-        # step makes, whose outcome is not known until the tutor has made it.
         out["sync"] = sync_brief(call)
         field = sync_reply(call, recorded=True) if saved else None
         if isinstance(field, dict):
@@ -345,8 +295,7 @@ def cmd_open(call):
 
     --home: that folder. --root (repeatable): those folders, their Etta subfolder
     and one level of subfolders. Neither: $ETTA_HOME, then the current folder (the
-    same three places), then ~/Etta (store.find_homes).
-    """
+    same three places), then ~/Etta (store.find_homes)."""
     roots = call.args.root or []
     if call.has_home and not roots:
         return with_cut_import_notice(call, with_upgrade(call, status_payload(call)))
@@ -374,10 +323,9 @@ def cmd_open(call):
 
 
 def with_cut_import_notice(call, out):
-    """`open`'s reply, with one warning when the folder is fresh and holds the list of an import
-    that was cut short before it replaced the folder's record: what the first command of a
-    setup would be refused with there (beside_a_cut_import), message and advice, so that the
-    tutor learns it before setup starts."""
+    """`open`'s reply, with a warning when the folder is fresh and an import into it was cut
+    short: the first command of a setup would be refused there (beside_a_cut_import), and the
+    tutor should learn that before setup starts."""
     if store.import_journal(call.home) is None:
         return out
     from ettalib import transfer
@@ -388,10 +336,8 @@ def with_cut_import_notice(call, out):
 
 
 def cmd_init(call):
-    """`init`: create a new home from the command line and the profile file, and report its
-    first status. The settings and the profile are checked before the folder is probed or created
-    (settings.for_new_home). A time zone this machine does not know is refused, unless
-    --utc-offset stands in for it (then it is a warning)."""
+    """Create a new home. The settings and the profile are checked before the folder is probed
+    or created."""
     from ettalib import settings
     args = call.args
     if not args.home:
@@ -434,15 +380,13 @@ def short_path(home):
 
 
 def refresh_views(call, out):
-    """Write dashboard.html and PROGRESS.md and add them to the reply's dirty list.
-
-    Returns the dashboard's file name, or None when the pages could not be written: that is
-    a warning, never a failure, because the record itself is already saved.
-    """
+    """Write dashboard.html and PROGRESS.md and add them to the reply's dirty list. Returns the
+    dashboard's file name, or None when the pages could not be written: that is a warning,
+    never a failure, because the record itself is already saved."""
     from ettalib import dashboard
     try:
         written = dashboard.generate(call.home, call.state, call.cur, call.today, now=call.now)
-    except Exception as exc:   # a page that cannot be drawn must not undo a saved record
+    except Exception as exc:
         out["warnings"] = list(out.get("warnings") or []) + [
             "dashboard.html and PROGRESS.md could not be written (%s: %s); run dashboard later."
             % (type(exc).__name__, exc)]
@@ -456,7 +400,6 @@ def refresh_views(call, out):
 # --- commands that only read ---------------------------------------------------------------
 
 def cmd_status(call):
-    """`status`: the status payload, with the shared record's brief on a linked folder."""
     out = status_payload(call)
     if is_linked(call.home):
         out["sync"] = sync_brief(call)
@@ -464,14 +407,12 @@ def cmd_status(call):
 
 
 def cmd_session(call):
-    """`session`: today's plan; with --tomorrow, the next day's plan as the record stands now."""
     minutes = call.args.minutes
     if minutes is not None and minutes < 1:
         raise usage_error("--minutes must be 1 or more")
     domain = call.cur.resolve_domain(call.args.domain) if call.args.domain else None
     if not call.args.tomorrow:
         return session.build(call.state, call.cur, call.today, minutes=minutes, domain=domain)
-    # Tomorrow's plan, read from the record as it stands: nothing is saved or logged.
     plan = session.build(call.state, call.cur, clock.add_days(call.today, 1), minutes=minutes, domain=domain)
     plan["note"] = ("This is tomorrow's plan as the record stands now; "
                     "anything still done today may change it.")
@@ -479,7 +420,6 @@ def cmd_session(call):
 
 
 def cmd_brief(call):
-    """`brief CONCEPT --for PURPOSE`: what to know before teaching or quizzing a concept."""
     from ettalib import brief
     cid = call.concept(call.args.concept)
     before = call.cur.resolve(call.args.before) if call.args.before else None
@@ -488,26 +428,23 @@ def cmd_brief(call):
 
 
 def cmd_concept(call):
-    """`concept`: a concept's curriculum record, with its prerequisites by title and what it
-    leads to. Works without a home: then everything else a later concept needs counts as needed."""
+    """Works without a home: then everything else a later concept needs counts as still needed."""
     cur = call.cur
     record = cur.concept(call.concept(call.args.concept))
 
     def titled(ids):
-        """[{"id", "title"}] for a list of concept ids."""
         return [{"id": cid, "title": cur.meta(cid)["title"]} for cid in ids]
 
     from ettalib import brief
     record["prerequisites"] = titled(record["prerequisites"])
-    # What builds on it, and what else each of those needs; without a home, everything else is needed.
     state, today = (call.state, call.today) if call.has_home else ({}, clock.today(None, call.now))
     record["leads_to"] = brief.leads_to(state, cur, record["id"], today)
     return {"concept": record}
 
 
 def cmd_outline(call):
-    """A subject's modules and concepts. With a home, each concept's status in words, and
-    its mastery as a percentage once it has been quizzed ("✓ Completed · 85%")."""
+    """A subject's modules and concepts; with a home, each concept's status in words too
+    ("✓ Completed · 85%")."""
     from ettalib import dashboard
     cur = call.cur
     domain = cur.resolve_domain(call.args.domain)
@@ -538,7 +475,6 @@ def cmd_search(call):
 
 
 def cmd_progress(call):
-    """`progress`: the progress numbers for chat, with the pace toward the target."""
     from ettalib import dashboard
     out = dashboard.progress_summary(call.state, call.cur, call.today, home=call.home)
     out["pace"] = session.pace(call.state, call.cur)
@@ -546,8 +482,6 @@ def cmd_progress(call):
 
 
 def cmd_badges(call):
-    """Every badge: earned ones with their date, the rest with what earns them and, for
-    one earned by a count, how far along the learner is ("progress": "9 of 10")."""
     from ettalib import gamify
     listed = gamify.badges(call.state, call.cur, call.today)
     return {"earned": sum(1 for badge in listed if badge["earned"]), "total": len(listed),
@@ -555,8 +489,6 @@ def cmd_badges(call):
 
 
 def cmd_forecast(call):
-    """`forecast`: the reviews coming up over --days days, from 1 to C.FORECAST_MAX_DAYS. A
-    number outside that is refused, not held to the nearest end."""
     days = call.args.days
     if not 1 <= days <= C.FORECAST_MAX_DAYS:
         raise usage_error("--days must be between 1 and %d" % C.FORECAST_MAX_DAYS)
@@ -564,7 +496,6 @@ def cmd_forecast(call):
 
 
 def cmd_mistakes(call):
-    """`mistakes`: every kept mistake, newest first (READ ONLY); with --concept, one concept's."""
     from ettalib import status
     only = call.cur.resolve(call.args.concept) if call.args.concept else None
     return status.mistakes(call.state, call.cur, only)
@@ -591,8 +522,6 @@ def cmd_quiz_review(call):
 
 
 def cmd_project_list(call):
-    """`project list`: every project with --all; otherwise the open ones, how many are locked,
-    and the few locked ones nearest to opening."""
     from ettalib import projects
     items = projects.listing(call.state, call.cur, call.today)
     if call.args.all:
@@ -605,13 +534,11 @@ def cmd_project_list(call):
 
 
 def cmd_curriculum_validate(call):
-    """`curriculum validate`: the problems in the shipped data, with its identity and size."""
     problems = call.cur.validate()
     return dict({"valid": not problems, "problems": problems}, **curriculum_counts(call.cur))
 
 
 def curriculum_counts(cur):
-    """The shipped curriculum's identity and size, read from its data (never written in here)."""
     kinds = [cur.kind(cid) for cid in cur.ids()]
     return {"id": cur.curriculum_id, "version": cur.version, "subjects": len(cur.domains()),
             "concepts": len(kinds), "bridges": kinds.count("bridge"), "capstones": kinds.count("capstone"),
@@ -627,9 +554,6 @@ def cmd_lesson_start(call):
 
 
 def cmd_lesson_done(call):
-    """`lesson done`: a lesson has finished. --notes-file holds the notes as plain text, not JSON.
-    A --rungs outside 0 to lessons.EXPLAIN_RUNGS_MAX is refused, so the record never holds a
-    number the tutor did not send."""
     from ettalib import lessons
     args = call.args
     if not 0 <= args.rungs <= lessons.EXPLAIN_RUNGS_MAX:
@@ -641,9 +565,8 @@ def cmd_lesson_done(call):
 
 
 def cmd_lesson_notes(call):
-    """`lesson notes`: replace a finished lesson's saved page with a corrected one. It records
-    no lesson; the correction itself is saved as one event, so on a linked folder it is offered
-    to the shared record like any other recorded change."""
+    """Replace a finished lesson's saved page with a corrected one. No lesson is recorded, but
+    the correction is a recorded change of its own."""
     from ettalib import lessons
     out = lessons.rewrite_notes(call.home, call.state, call.cur, call.concept(call.args.concept), call.now,
                                 read_text(call.args.notes_file))
@@ -651,8 +574,6 @@ def cmd_lesson_notes(call):
 
 
 def cmd_note(call):
-    """`note --file`: keep one observation about the learner, or with --preference something
-    the learner asked for."""
     from ettalib import lessons
     return with_sync(call, lessons.add_note(call.home, call.state, read_words(call.args.file), call.now,
                                             preference=call.args.preference))
@@ -660,9 +581,7 @@ def cmd_note(call):
 
 def cmd_next(call):
     """What the learner agreed to do next: `next <concept>` asks for its lesson (`--testout`:
-    a test-out on it), `next` alone lists what is asked for, `next --clear` empties the list.
-    The list and its rules are requestlist's; only a call that changed the list is a change to
-    save to the shared record."""
+    a test-out on it), `next` alone lists what is asked for, `next --clear` empties the list."""
     from ettalib import requestlist
     args = call.args
     state, cur, today = call.state, call.cur, call.today
@@ -680,9 +599,6 @@ def cmd_next(call):
 
 
 def cmd_set(call):
-    """`set KEY VALUE` or `set KEY --file FILE`: change one setting or learner field. A name, a
-    goal and the interests are taken from a file only, and the interests are replaced as a
-    whole list. What a setting may be, and how one is stored, are settings' rules."""
     from ettalib import settings
     args = call.args
     if args.key in settings.LEARNER_WORDS and args.value is not None:
@@ -706,9 +622,8 @@ def cmd_placement_skip(call):
 
 def cmd_quiz_new(call):
     """Seal a quiz, then remove the file it came from: that file holds the answer key, and
-    some hosts show the learner what a tool wrote. Only a scratch file is removed; one in the
-    learner's folder or the skill's folder is refused before anything is sealed. A quiz that
-    draws a warning is refused, and its file kept, unless --accept-warnings is given."""
+    some hosts show the learner what a tool wrote. A file that must not be removed
+    (input_to_remove) is refused before anything is sealed."""
     from ettalib import quizflow
     args = call.args
     removable = input_to_remove(call, args.file)
@@ -730,11 +645,10 @@ def cmd_quiz_new(call):
 def input_to_remove(call, path):
     """The path of the tutor's input file, to be removed once it has served (None for
     standard input). Refused (E_BAD_FILE) when the file lies in the learner's Etta folder
-    or in the skill's folder: the engine never deletes anything there."""
+    or in the skill's folder: the engine never deletes a file it was handed from there."""
     if path == "-":
         return None
     def real(where):
-        """The real path of `where`, links resolved, in the form two paths are compared in."""
         return os.path.normcase(os.path.realpath(where))
     entry = os.path.join(real(os.path.dirname(os.path.abspath(path))), os.path.normcase(os.path.basename(path)))
     places = ((real(call.home), "the learner's Etta folder"), (real(SKILL_DIR), "the skill's folder"))
@@ -750,12 +664,10 @@ def input_to_remove(call, path):
 
 
 def cmd_quiz_submit(call):
-    """`quiz submit`: take in the learner's answers. With neither --file nor --blank-rest it takes
-    in nothing and shows the judging lists for the answers already in."""
     from ettalib import quizflow
     args = call.args
     if not args.file and not args.blank_rest:
-        # No new answers: show the tutor's judging lists for the answers already in.
+        # Nothing is taken in: this shows the judging lists for the answers already submitted.
         return with_sync(call, quizflow.judging(call.home, call.state, call.now), recorded=False)
     answers = read_json(args.file) if args.file else {}
     out = quizflow.submit(call.home, call.state, call.cur, answers, call.now, blank_rest=args.blank_rest)
@@ -763,16 +675,13 @@ def cmd_quiz_submit(call):
 
 
 def cmd_quiz_save(call):
-    """Keep the answers given so far when the learner has to stop partway through a quiz."""
+    """Keep the answers given so far when the learner has to stop partway through a quiz. This
+    counts as a recorded change: the learner may continue on another device."""
     from ettalib import quizflow
-    # Recorded for the shared record: a learner who stops partway may continue from another
-    # device, so the open quiz and its saved answers are saved now, not with the next change.
     return with_sync(call, quizflow.save(call.home, call.state, read_json(call.args.file), call.now))
 
 
 def cmd_quiz_record(call):
-    """`quiz record`: grade and save the submitted quiz, in one save. A request the quiz has met
-    (`next`) leaves the list in that same save (quizflow)."""
     from ettalib import quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
@@ -819,45 +728,29 @@ def cmd_export(call):
 
 
 def cmd_import(call):
-    """`import FILE`: a dry run, or with --apply the restore itself. Only an import that was
-    applied is a change to save to the shared record."""
     from ettalib import transfer
     out = transfer.import_bundle(call.home, call.args.file, apply=call.args.apply, now=call.now, cur=call.cur)
     return with_sync(call, out) if out.get("applied") else out
 
 
 def cmd_rebuild(call):
-    """`rebuild`: work the state out again from the history log and compare it with the
-    snapshot; with --apply, replace the snapshot or mend the history (rebuild.run). Only a
-    rebuild that saved is a change to save to the shared record."""
     from ettalib import rebuild
     out = rebuild.run(call.home, call.state, call.cur, call.args.apply, call.now)
     return with_sync(call, out) if out["applied"] else out
 
 
-# --- the shared learner record (docs/design/SYNC.md) ----------------------------------------
-#
-# Everything below imports ettalib.sync or ettalib.synccmds inside a function, and only for a
-# linked folder or a `sync` command (section 1.2 of the design).
+# --- the shared learner record --------------------------------------------------------------
 
 def is_linked(home):
-    """Whether this folder is linked to a shared record: its .etta-sync/link.json exists."""
     return bool(home) and os.path.isfile(os.path.join(home, store.SYNC_DIR, SYNC_LINK_FILE))
 
 
 def with_sync(call, out, recorded=True):
-    """A command's reply with the "sync" field of section 5.2, on a linked folder only.
+    """A command's reply, with the "sync" field on a linked folder only.
 
-    `recorded` True: the command recorded a change, and the field is {"step": the write that
-    saves it} (or "later" when nothing needs saving). False: a step toward a recorded change,
-    whose files go with the next save, and the field is "later". While an earlier save's outcome
-    is unknown, either is {"then": "sync next --check"}; while a sitting set aside is still to
-    be replayed, a recorded change's is {"then": "sync next"}. A folder that is not linked gets
-    no field, and nothing of the sync modules is imported for it.
-
-    Each command's handler decides which of these it is. A new command has to decide too:
-    tests/test_cli_sync.py lists every command with its decision (OFFERED) and fails for a
-    command that is not listed there."""
+    `recorded` True: the command recorded a change, and the field gives the step that saves it.
+    False: a step toward a recorded change, whose files go with the next save, so the field is
+    "later". A new command that changes the record must return its reply through here."""
     if not is_linked(call._home):
         return out
     field = sync_reply(call, recorded)
@@ -867,8 +760,8 @@ def with_sync(call, out, recorded=True):
 
 
 def sync_reply(call, recorded):
-    """ettalib.sync.reply_field for this folder. The command has already done its work, so a
-    fault in saving it must not turn its reply into a failure: a bug comes back as
+    """The "sync" field for this folder (sync.reply_field). The command has already done its
+    work, so a fault in saving it must not turn its reply into a failure: a bug comes back as
     {"error": ...} inside the field, beside the command's own result."""
     try:
         from ettalib import sync
@@ -878,9 +771,8 @@ def sync_reply(call, recorded):
 
 
 def sync_brief(call):
-    """open's and status's "sync" field on a linked folder: {"linked", "unsaved", "unknown_outcome"}
-    (section 5.4). A damaged link or a fault comes back inside the field, so the learner's
-    status is still shown."""
+    """open's and status's "sync" field on a linked folder. A damaged link or a fault comes back
+    inside the field, so the learner's status is still shown."""
     try:
         from ettalib import sync
         brief = sync.status_brief(call._home)
@@ -898,7 +790,6 @@ SYNC_BUG_FIX = ("The command's own result above is safe in the learner's folder;
 
 
 def cmd_sync_next(call):
-    """`sync next`: the next step of loading or saving the shared record (section 5.1)."""
     from ettalib import sync
     args = call.args
     return sync.next_step(home=call._home, start=args.start, surface=args.surface, slug=args.slug, root=args.root,
@@ -918,9 +809,8 @@ def cmd_sync_page(call):
 
 
 def cmd_sync_link(call):
-    """`sync link`. Its --home is taken exactly as given: with --record it may name a missing or
-    empty folder for a whole copy of the record (move 3 of section 1.3), so the Etta subfolder of
-    a folder is never looked for here."""
+    """--home is taken exactly as given, without looking for its Etta subfolder: with --record it
+    may name a missing or empty folder that is to receive a whole copy of the record."""
     from ettalib import synccmds
     args = call.args
     home = os.path.abspath(args.home) if args.home else None
@@ -956,7 +846,6 @@ def sync_checks(home):
     from ettalib import partkeys, syncpack, syncstate
 
     def round_trip():
-        """Pack one small file as a part of the shared record, unpack it by hand, and compare."""
         data = "selfcheck \u03c0\n".encode("utf-8")
         path = "charts/selfcheck.svg"
         stream = syncpack.pack_files(partkeys.CHARTS, [{"path": path, "data": data, "mtime_ns": 1}])
@@ -980,12 +869,9 @@ def sync_checks(home):
 def cmd_doctor(call):
     """Is the environment able to run Etta, and is this learner's folder healthy?
 
-    The folder is healthy only when every check ran and found nothing wrong: it can be written
-    to, the state loaded as it was saved, the quiz in progress (if any) can be read, no two
-    events share a number, the history has no hole, every quiz record in the folder can be
-    read, no quiz's files are behind its record, and the safety copies it holds are not all
-    unreadable. What the folder merely does not hold (a working copy: history, quiz records,
-    lesson pages, the files of project reviews) is reported and is not a fault."""
+    The folder is healthy only when every check ran and found nothing wrong. What it merely does
+    not hold (a working copy lacks history, quiz records, lesson pages, the files of project
+    reviews) is reported and is not a fault."""
     from ettalib import quizflow, settings, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
@@ -1001,8 +887,6 @@ def cmd_doctor(call):
     if not call.has_home:
         return out
     home = call.home
-    # Each check runs on its own: one that fails is a finding (checks_failed), and the checks
-    # after it still report.
     failed = []
     report = dict({"path": home}, **(_doctor_check(failed, "writable", lambda: store.probe(home)) or {}))
     state = _report_state(call, report)
@@ -1015,8 +899,6 @@ def cmd_doctor(call):
     _report_quiz_records(report, check)
     behind = _doctor_check(failed, "quiz_files_behind", lambda: quizflow.records_behind(home))
     if behind:
-        # A correction or relabel was saved, and the quiz's record file could not be written
-        # then: the record file and the learner's report still show the earlier result.
         report["quiz_files_behind"] = {
             "count": len(behind), "quizzes": behind[:ROWS_SHOWN],
             "note": "Each of these changes is in the learner's record, but the quiz's own record file and "
@@ -1040,10 +922,8 @@ def cmd_doctor(call):
 
 def _report_safety_copies(report, copies):
     """Add to doctor's `report` what store.safety_copies found (`copies`, None when that check
-    failed): "safety_copies", the previous snapshot and the daily backups as they read now.
-    Returns True when the folder holds such copies and none of them can be read, which makes
-    it unhealthy and adds a "note". A folder that holds none (a new one, a working copy) is
-    reported and is not a fault."""
+    failed). Returns True, which makes the folder unhealthy, when it holds such copies and none
+    of them can be read. A folder that holds none (a new one, a working copy) is not at fault."""
     if not copies:
         return False
     report["safety_copies"] = copies
@@ -1060,30 +940,27 @@ def _report_safety_copies(report, copies):
 
 def _doctor_check(failed, name, check):
     """What one of doctor's checks returns. A check that fails, with an error of any kind, is
-    added to `failed` as {"check": name, "error"} and gives None: doctor is the command run
-    when something is wrong, so it reports what it could not check and carries on."""
+    added to `failed` and gives None: doctor is the command run when something is wrong, so it
+    reports what it could not check and carries on."""
     try:
         return check()
-    except Exception as exc:   # any failure is a finding, not the end of the report
+    except Exception as exc:
         failed.append({"check": name, "error": _error_words(exc)})
         return None
 
 
 def _error_words(exc):
-    """An error in one line: an engine error's code and message, or the kind of error and what it said."""
     if isinstance(exc, EttaError):
         return "%s: %s" % (exc.code, exc.message)
     return "%s: %s" % (type(exc).__name__, exc)
 
 
 def _report_history(report, check, state_known):
-    """Add to doctor's `report` what transfer.record_check (`check`) found of the history:
-    "history_events", the lines that read as events, and, each only when there is something
-    to say, "history_unreadable_lines", "history_missing" and "history_holes". Only holes make
-    the folder unhealthy (a change skipped between two entries, or an entry that has lost its
-    patch): an unreadable line is what a save that was cut off leaves behind, and a history
-    that starts late or stops early is what a working copy holds. A week of
-    history that the folder's link marks as not held explains a hole, so none is reported.
+    """Add to doctor's `report` what transfer.record_check (`check`) found of the history. Only
+    holes make the folder unhealthy (a change skipped between two entries, or an entry that has
+    lost its patch): an unreadable line is what a save that was cut off leaves behind, and a
+    history that starts late or stops early is what a working copy holds. A week of history that
+    the folder's link marks as not held explains a hole, so none is reported then.
     `state_known` False (no state could be loaded): what is missing cannot be counted."""
     history = check.get("history")
     if not history:
@@ -1107,9 +984,8 @@ def _report_history(report, check, state_known):
 
 
 def _report_quiz_records(report, check):
-    """Add to doctor's `report` what transfer.record_check (`check`) found of the quiz records:
-    "quiz_records_missing", a count for information (a working copy holds only the records it
-    needs), and "quiz_records_unreadable", which makes the folder unhealthy."""
+    """Add what record_check found of the quiz records. Missing ones are a count for information
+    (a working copy holds only those it needs); unreadable ones make the folder unhealthy."""
     if check.get("quiz_records_missing"):
         report["quiz_records_missing"] = len(check["quiz_records_missing"])
     unreadable = check.get("quiz_records_unreadable")
@@ -1126,28 +1002,20 @@ def _report_quiz_records(report, check):
 
 
 def _report_learner_files(report, check):
-    """Add to doctor's `report` what transfer.record_check (`check`) found of the lesson pages
-    and the project reviews' files, each a count and only when it is not 0:
-    "lesson_pages_missing" and "project_files_missing" (files the record names that are not in
-    the folder) and "lesson_pages_not_recorded" (lessons finished before 1.16, of whose page the
-    record says nothing, where the folder holds none: nothing says whether one is missing). All three are
-    for information: a working copy lacks these files, and the folder is still healthy."""
+    """Add what record_check found of the lesson pages and the project reviews' files, for
+    information only: a working copy lacks them. "lesson_pages_not_recorded" counts lessons
+    finished before 1.16 with no page in the folder, for which the record does not say whether
+    there ever was one."""
     for key in ("lesson_pages_missing", "project_files_missing", "lesson_pages_not_recorded"):
         if check.get(key):
             report[key] = len(check[key])
 
 
 def _report_state(call, report):
-    """Add to doctor's `report` what the learner's saved state says of itself: "state" ("ok",
-    or how it was recovered), its seq and curriculum, the fields that hold the wrong kind of
-    value ("state_problems", which makes the folder unhealthy; nothing is repaired), a pending
-    curriculum upgrade, concepts this curriculum does not know, and the quiz in progress.
-
-    A state that cannot be loaded, or a quiz in progress that cannot be read, puts the error's
-    code and message under "state"; so does an error nobody expected, as E_INTERNAL. What was
-    added before the error stays in the report. Returns the state, or None when it could not
-    be loaded.
-    """
+    """Add to doctor's `report` what the learner's saved state says of itself. A field that holds
+    the wrong kind of value is reported and left as it is. An error of any kind on the way is put
+    under "state", and what was added before it stays in the report. Returns the state, or None
+    when it could not be loaded."""
     from ettalib import quizflow
     cur, home = call.cur, call.home
     state = None
@@ -1181,13 +1049,12 @@ def _report_state(call, report):
         report["pending_quiz"] = pending
     except EttaError as exc:
         report["state"] = _error_words(exc)
-    except Exception as exc:   # doctor reports a fault it meets; it does not stop at it
+    except Exception as exc:
         report["state"] = "E_INTERNAL: " + _error_words(exc)
     return state
 
 
 def can_import(name):
-    """Whether the module called `name` can be imported here."""
     try:
         __import__(name)
         return True
@@ -1231,19 +1098,15 @@ class Parser(argparse.ArgumentParser):
     """An argument parser whose mistakes come out as the same JSON errors as everything else."""
 
     def error(self, message):
-        """Raise argparse's message as E_USAGE, with the command's usage line as the fix."""
         raise usage_error(message, " ".join(self.format_usage().split()))
 
 
 def usage_error(message, usage=None):
-    """The E_USAGE error for a wrong command line (returned, for the caller to raise)."""
     return EttaError("E_USAGE", "Wrong command line: %s." % message,
                      usage or "See \"Running the engine\" in SKILL.md.")
 
 
 def build_parser():
-    """The parser for the whole command line. Each command sets `handler` to the cmd_ function
-    that runs it; the commands are added in the order `--help` lists them."""
     # --home and --now are accepted before or after the command; SUPPRESS keeps a
     # value given before the command from being overwritten by the default after it.
     shared = argparse.ArgumentParser(add_help=False)
@@ -1256,7 +1119,6 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
     def add(group, name, handler, text):
-        """Add the command `name` to `group`, to be run by `handler`."""
         sub = group.add_parser(name, parents=[shared], help=text)
         sub.set_defaults(handler=handler)
         return sub
@@ -1419,13 +1281,11 @@ def build_parser():
 
 
 def dash_values(argv, parser):
-    """argv with "--flag value" written "--flag=value" for the flags of SYNC_DASH_VALUES whose value
-    begins with "-" and is not itself an option: a cursor or an error's first line may begin with
-    "-", and argparse would otherwise take it for a missing value."""
+    """argv with "--flag value" written "--flag=value" where SYNC_DASH_VALUES asks for it: the
+    value begins with "-" and is not itself an option."""
     options = set()
 
     def collect(where):
-        """Add to `options` every option string of a parser and of its subcommands."""
         for action in where._actions:
             options.update(action.option_strings)
             if isinstance(action, argparse._SubParsersAction):
@@ -1446,10 +1306,9 @@ def dash_values(argv, parser):
 
 
 # A load of the shared record that stopped while its files were being moved into the folder
-# leaves this marker (the sync modules' own names again, see SYNC_LINK_FILE; store keeps them,
-# since every save asks the same question). Only these commands may run before the move is
-# finished: `sync` finishes it, `open` finds the folder and begins every sitting, and doctor
-# and selfcheck are the health checks. None of them saves anything to the record meanwhile.
+# leaves this marker. Only these commands may run before the move is finished: `sync` finishes
+# it, `open` finds the folder and begins every sitting, and doctor and selfcheck are the health
+# checks. None of the last three saves anything to the record meanwhile.
 SYNC_APPLY_FILE = store.SYNC_APPLY_FILE
 SYNC_LOAD_UNFINISHED = store.SYNC_LOAD_UNFINISHED
 RUN_WHILE_LOAD_UNFINISHED = ("sync", "open", "doctor", "selfcheck")
@@ -1459,24 +1318,20 @@ def refuse_while_load_unfinished(call):
     """E_SYNC_LOAD_UNFINISHED for every command but RUN_WHILE_LOAD_UNFINISHED while
     .etta-sync/apply.json exists: the folder then holds some files of the record being loaded
     and some of what it had before. What a command recorded there would be written over when
-    `sync next` finishes the move, with nothing said, and what it read would be a mix of the
-    two. This looks only for the file (store.refuse_while_load_unfinished), so no sync module
-    is imported for any folder."""
+    `sync next` finishes the move, and what it read would be a mix of the two."""
     if not call.has_home or call.args.command in RUN_WHILE_LOAD_UNFINISHED:
         return
     store.refuse_while_load_unfinished(call._home)
 
 
-# The commands that write in the learner's folder. `run` holds the folder's lock for the whole
-# of each (store.writer): from before the record is read to the command's last write, so two of
-# them never overlap and one that is refused (E_BUSY) has read and written nothing. Some write
-# only when asked to (import and rebuild without --apply, next with no concept) or only now and
-# then (`sync status`, which keeps in link.json what it has reported); they hold the lock all
-# the same. Two commands that write are not listed: `init` makes its folder, and `open`
-# finds its folder and saves at most a curriculum upgrade, under the lock of that one save.
-# Every other command only reads, and takes no lock. tests/test_audit_store.py lists every
-# command with its kind. One file is written by a command of either kind, outside the lock: the
-# report an unexpected error leaves in exports/ (keep_error_report), which is no part of the record.
+# The commands that write in the learner's folder, some of them only at times. `run` holds the
+# folder's lock for the whole of each (folder_to_lock, store.writer): from before the state is
+# loaded to the command's last write, so two of them never overlap and one that is refused
+# (E_BUSY) has written nothing. Two commands that write are not listed: `init` makes its folder,
+# and `open` finds its folder and saves at most a curriculum upgrade, under the lock of that one
+# save. Every other command takes no lock and changes nothing in the record; all it may write is
+# a missing marker file (store.load), doctor's test of the folder (store.probe) or an error
+# report (keep_error_report). A new command that writes in the folder must be added here.
 WRITERS = (
     cmd_lesson_start, cmd_lesson_done, cmd_lesson_notes, cmd_note, cmd_next, cmd_placement_skip,
     cmd_quiz_plan, cmd_quiz_new, cmd_quiz_save, cmd_quiz_submit, cmd_quiz_record, cmd_quiz_discard, cmd_quiz_amend,
@@ -1493,17 +1348,13 @@ def beside_a_cut_import(call):
     when that folder is fresh.
 
     In a fresh folder the import can still finish, and until one does nothing may change:
-    whatever was studied, exported or linked there would take the files the import left for
-    its own, and outside `import` the engine deletes none of them (transfer.beside_cut_import
-    has the reasons, and words the refusal so that its advice works in this folder). In a
-    folder that holds progress the list stops nothing; True is returned, and without_the_list
-    removes the list once the command has worked.
+    whatever was studied, exported or linked there would take the files the import left for its
+    own (transfer.beside_cut_import). In a folder that holds progress the list stops nothing;
+    True is returned, and without_the_list removes the list once the command has worked.
 
-    Every command that holds the folder's lock is asked, but three: `import`, which deals
-    with the list itself (the same export goes on, another has those files removed first);
-    `rebuild` without --apply, which changes nothing; and any command while a shared record
-    is being loaded into the folder. A command that only reads changes nothing either. With
-    the mark in the folder, store.load refuses every command."""
+    Not asked: a command that only reads; `import`, which deals with the list itself; `rebuild`
+    without --apply, which changes nothing; and any command while a shared record is being
+    loaded into the folder. With the mark in the folder, store.load refuses every command."""
     home = folder_to_lock(call)
     if (home is None or os.path.abspath(home) != os.path.abspath(call._home) or call.args.handler is cmd_import
             or (call.args.handler is cmd_rebuild and not call.args.apply)
@@ -1523,10 +1374,9 @@ def beside_a_cut_import(call):
 
 def without_the_list(call, out, listed):
     """A command's reply once it has worked in a folder that holds progress and the list of a
-    cut import (`listed`, from beside_a_cut_import): the list is removed and named under
-    `removed`, with a warning where files it named were left in the folder
-    (transfer.end_cut_import). Nothing else is removed, a command that was refused removes
-    nothing, and a folder that will not let the list go keeps it without a word."""
+    cut import (`listed`, from beside_a_cut_import): the list, and nothing else, is removed, with
+    a warning where files it named were left in the folder (transfer.end_cut_import). A command
+    that was refused removes nothing."""
     if not listed:
         return out
     try:
@@ -1545,13 +1395,12 @@ def without_the_list(call, out, listed):
 
 
 def folder_to_lock(call):
-    """The folder whose lock `run` holds for the whole of this command, or None: the command
-    only reads (it is not one of WRITERS), or it was given no folder.
+    """The folder whose lock `run` holds for the whole of this command, or None when it is not
+    one of WRITERS or was given no folder.
 
     A `sync` command holds the lock only in a folder that holds .etta-sync/ (it is linked, or a
-    record is being loaded into it) and, for `sync link`, in one that holds a record to link: a
-    folder that is not linked is never touched by the sync commands, by a lock file either.
-    `sync link` takes its --home exactly as given (cmd_sync_link)."""
+    record is being loaded into it) and, for `sync link`, in one that holds a record to link: the
+    sync commands never touch a folder that is not linked, not even with a lock file."""
     handler = call.args.handler
     if handler not in WRITERS or not call.has_home:
         return None
@@ -1565,17 +1414,13 @@ def folder_to_lock(call):
 
 def refuse_older_record(call):
     """E_OLDER_SCHEMA for every command but the two health checks when the folder's record is in
-    a data format older than this version reads (store.refuse_older_schema). Such a record is
-    refused whole: no command reads a file of it or writes into its folder, whether or not the
-    command loads the state. `doctor` still answers, and says why the state does not load."""
+    a data format older than this version reads. Such a record is refused whole: no command reads
+    a file of it or writes into its folder, whether or not the command loads the state."""
     if call.has_home and call.args.command not in ("doctor", "selfcheck"):
         store.refuse_older_schema(call._home)
 
 
-# What an unexpected error (a bug) tells the tutor to do: when the command had saved nothing,
-# when it had saved nothing and was given a file (a value of the wrong kind in a file the tutor
-# wrote is the likeliest cause, and a corrected file is taken), and when the fault came after
-# its save.
+# What an unexpected error (a bug) tells the tutor to do.
 BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
            "would have said.")
 BUG_WITH_FILE_FIX = ("This is a bug in the skill's scripts, and something in the file this command was given may "
@@ -1588,9 +1433,8 @@ BUG_AFTER_SAVE_FIX = ("This is a bug in the skill's scripts, and it came after t
                       "with status, or with quiz review <quiz id> for a quiz, and tell the learner what was "
                       "recorded. Then run doctor; do not invent what the engine would have said.")
 
-# Where an unexpected error's whole traceback is kept in the learner's folder, for the learner
-# to send with a report of the bug. It is one file, written again by each such error, and it is
-# in exports/, which is never carried to the shared record or put in an export (partkeys).
+# Where an unexpected error's calls are kept in the learner's folder, for the learner to send
+# with a report of the bug. exports/ is never carried to the shared record or put in an export.
 ERROR_REPORT = "exports/etta-error-report.txt"
 TRACE_IN_REPLY = 12         # the calls an E_INTERNAL reply lists under "trace", the innermost ones
 REPORT_FRAMES = 60          # the calls the kept file lists for each error, the innermost ones
@@ -1599,10 +1443,7 @@ REPORT_MAX_BYTES = 20000    # and the most the file ever holds
 
 
 def run(argv):
-    """Run one command. Returns (exit code, the object to print).
-
-    An error that comes after the command saved a change says so: its object carries
-    "saved": true and "saved_seq" (with_saved), whether it is a refusal or a bug."""
+    """Run one command. Returns (exit code, the object to print)."""
     call = None
     try:
         parser = build_parser()
@@ -1616,16 +1457,13 @@ def run(argv):
             if year is None or not NOW_YEARS[0] <= year <= NOW_YEARS[1]:   # date arithmetic needs room
                 raise usage_error("--now must be an ISO date-time such as 2026-12-20T15:00:00Z")
         call = Call(args)
-        # A record in an older data format is refused before anything is written in its folder,
-        # the lock file included.
-        refuse_older_record(call)
-        # A command that writes holds the folder's lock from here to its end: its state is
-        # loaded with the lock held (call.state loads on first use, inside the handler).
+        refuse_older_record(call)       # before anything is written in the folder, the lock file included
+        # The state must be loaded with the lock held: call.state loads it on first use, below.
         with store.writer(folder_to_lock(call)):
             refuse_while_load_unfinished(call)
             listed = beside_a_cut_import(call)
             out = without_the_list(call, finish(call, dict({"ok": True}, **args.handler(call))), listed)
-            as_text(out)        # a reply that cannot be printed is a bug, and is reported as one
+            as_text(out)        # raises for a reply that cannot be printed, which is then reported
             return 0, out
     except EttaError as exc:
         return 2, with_saved(call, exc.to_dict())
@@ -1638,10 +1476,9 @@ def run(argv):
 
 
 def saved_seq(call):
-    """The seq of the change this command had already saved to the learner's record when it
-    failed, or None when it had saved nothing. A save marks the state it wrote (store's
-    working key "_saved_seq"), and a command's state is loaded new for each call, so the mark
-    is this command's own. `call` is None when the failure came before there was one."""
+    """The seq of the change this command had already saved when it failed, or None. A save marks
+    the state it wrote (store's working key "_saved_seq"), and a command's state is loaded new
+    for each call, so the mark is this command's own."""
     state = call._state if call is not None else None
     seq = state.get("_saved_seq") if isinstance(state, dict) else None
     return seq if type(seq) is int else None
@@ -1649,9 +1486,8 @@ def saved_seq(call):
 
 def with_saved(call, error):
     """An error object, with "saved": true and "saved_seq" added when the command had saved a
-    change before it failed: the record holds that change, whatever the error says went wrong
-    afterward. A refusal keeps its own advice, which may be to send the command again (a
-    correction whose files could not be written); only a bug's advice differs (BUG_AFTER_SAVE_FIX)."""
+    change before it failed. A refusal keeps its own advice, which may be to send the command
+    again (a correction whose files could not be written)."""
     seq = saved_seq(call)
     if seq is not None:
         error["saved"] = True
@@ -1661,9 +1497,8 @@ def with_saved(call, error):
 
 def given_a_file(call):
     """Whether the command was given a file the tutor wrote (--file, --notes-file and the like).
-    Not `import` and the `sync` commands: their file is a whole record or a store's reply, and
-    they move files of the folder without a save of their own, so nothing is said for them
-    about the record being as it was."""
+    Not `import` and the `sync` commands: they move files of the folder without a save of their
+    own, so BUG_WITH_FILE_FIX could not promise that the record was not changed."""
     args = vars(call.args) if call is not None else {}
     if args.get("command") in ("import", "sync"):
         return False
@@ -1671,15 +1506,9 @@ def given_a_file(call):
 
 
 def internal_error(exc, fix, call=None):
-    """{"code": "E_INTERNAL", "message", "where", "raised_in", "trace", "report", "fix"} for an
-    unexpected exception (a bug).
-
-    "where" is the innermost line of the engine's own code the error passed through, and
-    "raised_in" the line that raised it when that is another one (a line of Python's own
-    library, mostly). "trace" lists the calls that led there, the innermost last and at most
-    TRACE_IN_REPLY of them. "report" is the file in the learner's folder that keeps the whole
-    traceback (keep_error_report), left out when none could be kept; `fix` then ends with a
-    sentence that names it."""
+    """The E_INTERNAL error object for an unexpected exception (a bug). "where" is the innermost
+    line of the engine's own code the error passed through, and "raised_in" the line that raised
+    it when that is another one (in Python's own library, mostly)."""
     frames = traceback.extract_tb(exc.__traceback__)
     calls = [_call_words(frame) for frame in frames]
     ours = [words for frame, words in zip(frames, calls) if _in_engine(frame)]
@@ -1698,7 +1527,6 @@ def internal_error(exc, fix, call=None):
 
 
 def _in_engine(frame):
-    """Whether a line of a traceback is in the engine's own code (this file and ettalib)."""
     return os.path.abspath(frame.filename).startswith(_HERE + os.sep)
 
 
@@ -1709,15 +1537,10 @@ def _call_words(frame):
 
 
 def keep_error_report(call, exc):
-    """Write an unexpected error's whole traceback to ERROR_REPORT in the learner's folder.
-    Returns that path, or None when the command has no Etta folder or the file could not be
-    written: the reply's "trace" is then all there is, and the reply is printed all the same.
-
-    The file is written through store like every file of a home, after the command's lock is
-    released: it is no part of the record, and each error writes it whole. It holds where the
-    error happened and never what it said (error_report), so no value of a quiz file, an
-    answer key least of all, can reach it. A folder whose record is in an older data format
-    gets none: nothing is written into such a folder (store.refuse_older_schema)."""
+    """Write error_report to ERROR_REPORT in the learner's folder. The file is no part of the
+    record, so this does not ask for the folder's lock. Returns that path, or None when the
+    command has no Etta folder or the file could not be written. A folder whose record is in an
+    older data format gets none: nothing is written into such a folder."""
     try:
         home = call._home if call is not None else None
         if home is None or not store.is_home(home):
@@ -1729,11 +1552,9 @@ def keep_error_report(call, exc):
 
 
 def error_report(call, exc):
-    """The text of the file an unexpected error leaves: the time, the engine's version, the
-    command's name, and for the error and each error behind it (at most REPORT_ERRORS) its
-    kind and its calls, innermost last (at most REPORT_FRAMES). An error's own words are left
-    out: they can quote a value from a file the tutor wrote. The text never passes
-    REPORT_MAX_BYTES."""
+    """The text of the file an unexpected error leaves. It says where the error happened and
+    never what the error said: its words can quote a value from a file the tutor wrote, an
+    answer key included."""
     args = call.args
     lines = ["Etta error report", "",
              "The Etta engine stopped on an error it did not expect: a bug in the engine, not something",
@@ -1760,11 +1581,12 @@ def error_report(call, exc):
 
 
 def finish(call, out):
-    """What loading or saving noticed on the way, added to any command's reply: a restored
-    marker (a file written, so it is listed in dirty) and warnings."""
+    """The last touches on any command's reply: each XP grant is labeled with what it was for,
+    and what loading or saving noticed on the way is added (a restored marker, which is a file
+    written and so is listed in dirty, and warnings)."""
     if isinstance(out.get("xp"), list):
         from ettalib import gamify
-        gamify.label_xp(out["xp"], call.cur)    # each grant says what it was for, in plain words
+        gamify.label_xp(out["xp"], call.cur)
     state = call._state
     if not isinstance(state, dict):
         return out
@@ -1782,14 +1604,12 @@ def finish(call, out):
 
 def as_text(out):
     """The one line a reply is printed as. ValueError or TypeError for a reply that holds what
-    JSON cannot: NaN or infinity, or a value of a kind JSON does not know. `run` asks this of
-    every command's reply before it returns it, so such a reply is a bug reported as one object
-    (with "saved" when the command had saved) and never a line that is not JSON."""
+    JSON cannot (NaN, infinity, a value of an unknown kind): `run` asks this of every reply before
+    it returns it, so such a reply is reported as a bug and never printed as a line that is not JSON."""
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def main(argv=None):
-    """Run the command line and print its one JSON object. Returns the exit code."""
     code, out = run(sys.argv[1:] if argv is None else argv)
     sys.stdout.buffer.write(as_text(out).encode("utf-8", "replace") + b"\n")
     sys.stdout.buffer.flush()
