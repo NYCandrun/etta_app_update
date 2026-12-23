@@ -6,7 +6,9 @@ writes as another kind of value fails a test until typed.py says the same.
 
     problems(record, typed.QuizRecord)      [] when the value fits, else plain sentences
     quiz_problems(home)                     the same for every quiz record, the quiz in
-                                            progress and every quiz event of a learner's folder
+                                            progress and every quiz event of a learner's folder;
+                                            a quiz event of a type with no declared payload is
+                                            a problem too
     ArgumentWatch()                         the same for every argument a function of the
                                             annotated modules declares with a class of typed.py,
                                             at each call made while the watch is on
@@ -36,10 +38,21 @@ from ettalib import grading, quizflow, quizlog, quizschema, store, typed  # noqa
 # The modules whose functions declare their arguments with the classes of typed.py.
 ANNOTATED = (quizflow, quizlog, quizschema, grading, store)
 
+# The events of a quiz that typed.py does not declare, each with where its payload is
+# declared instead. Nothing else is left out: quiz_problems reports a quiz event that is
+# neither in PAYLOADS nor here.
+DECLARED_ELSEWHERE = {
+    "placement": "the placement module's event, with no quiz id: its payload is the placement the state "
+                 "holds (PLACEMENT in shape.py)",
+}
+
 # The quiz events whose payload typed.py declares, by the event's type.
 PAYLOADS = {
     "quiz_new": typed.QuizNewPayload,
+    "quiz_save": typed.QuizSavePayload,
     "quiz_submit": typed.QuizSubmitPayload,
+    "quiz_discard": typed.QuizDroppedPayload,
+    "quiz_expired": typed.QuizDroppedPayload,
     "quiz_record": typed.GradedPayload,
     "testout_failed": typed.GradedPayload,
     "quiz_amend": typed.GradedPayload,
@@ -173,7 +186,20 @@ def quiz_problems(home):
         if kind is not None:
             found += problems(event.get("payload"), kind, "the payload of event %s (%s)"
                               % (event.get("seq"), event.get("type")))
+        elif is_quiz_event(event) and event.get("type") not in DECLARED_ELSEWHERE:
+            # C427: such an event was passed over, so three real ones were never checked.
+            found.append("event %s is a %s, a quiz event whose payload ettalib/typed.py does not declare: "
+                         "declare it there and name the class in PAYLOADS (tests/test_typed_support.py)"
+                         % (event.get("seq"), event.get("type")))
     return found
+
+
+def is_quiz_event(event):
+    """Whether a history event is a quiz's: its type says so ("quiz_...", "testout_..."), or
+    its payload names a quiz ("quiz_id")."""
+    kind, payload = event.get("type"), event.get("payload")
+    return (isinstance(kind, str) and kind.startswith(("quiz_", "testout_"))
+            or isinstance(payload, dict) and "quiz_id" in payload)
 
 
 # --- the arguments of the annotated functions ----------------------------------------------

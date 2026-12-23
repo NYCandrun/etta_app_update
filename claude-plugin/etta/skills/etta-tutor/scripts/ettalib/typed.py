@@ -380,8 +380,10 @@ PartialRecord = Dict[str, Any]
 #
 # store.commit writes each event as one line of the day's history file: {"seq", "at", "date",
 # "engine", "origin", "type", "payload", "patch"} (EVENT in shape.py). The classes below are
-# the payload of each quiz event. Inside a replay store.commit adds the two fields of
-# Replayed to any of them.
+# the payload of each quiz event: quiz_new, quiz_save, quiz_submit, quiz_discard and
+# quiz_expired, quiz_record and testout_failed, quiz_amend, quiz_relabel. Inside a replay
+# store.commit adds the two fields of Replayed to any of them. (The placement event of a
+# placement check is the placement module's: PLACEMENT in shape.py.)
 
 class Replayed(TypedDict, total=False):
     replayed_from: str
@@ -408,6 +410,32 @@ class _QuizSubmitPayloadAlways(TypedDict):
 
 class QuizSubmitPayload(_QuizSubmitPayloadAlways, Replayed, total=False):
     """The payload of a quiz_submit event."""
+
+
+class _QuizSavePayloadAlways(TypedDict):
+    quiz_id: str
+    saved: List[str]                    # the questions this command saved an answer for; never the answers
+    answered: int                       # how many questions hold a saved answer once it is done
+
+
+class QuizSavePayload(_QuizSavePayloadAlways, Replayed, total=False):
+    """The payload of a quiz_save event (quizflow.save)."""
+
+
+class _QuizDroppedPayloadAlways(TypedDict):
+    quiz_id: Optional[str]              # None when the file of the quiz in progress could not be read
+
+
+class QuizDroppedPayload(_QuizDroppedPayloadAlways, Replayed, total=False):
+    """The payload of a quiz_discard event and of a quiz_expired event: a quiz in progress
+    that will not be recorded, dropped by `quiz discard` or, left too long, replaced by a
+    new quiz or plan (quizflow._log_dropped; a replay that takes back a quiz it started
+    writes the same quiz_discard). A file that could not be read is told from the others by
+    "damaged": discarded, it holds only that and the id (None); replaced, the kind and the
+    concept as well, both None."""
+    kind: Optional[str]
+    concept: Optional[str]              # None too for a placement check and for a sheet
+    damaged: bool                       # True, and there only for a file that could not be read
 
 
 class _GradedQuestionAlways(TypedDict):

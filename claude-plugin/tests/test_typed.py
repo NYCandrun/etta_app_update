@@ -20,17 +20,19 @@ the grading passes around are held too.
 """
 
 import ast
+import copy
 import os
 import typing
 import unittest
 
 from test_quizflow_record import (
-    EVERY_RECORD, LOG_FIELDS, ON_A_SHEET, PAYLOAD_FIELDS, RECORD_FIELDS, RESULT_FIELDS)
+    DAMAGED_DISCARD, EVERY_RECORD, LOG_FIELDS, ON_A_SHEET, PAYLOAD_FIELDS, RECORD_FIELDS, RESULT_FIELDS, WHEN_DAMAGED)
 from test_quizflow_support import (
     CUR, START, QuizCase, answers_for, choice_quiz, completed_row, day, fib, free, judgments_for, later, mc,
     sheet, standard_quiz)
 from test_typed_support import (
-    ANNOTATED, PAYLOADS, ArgumentWatch, always, declared_arguments, is_typed_dict, problems, quiz_problems)
+    ANNOTATED, DECLARED_ELSEWHERE, PAYLOADS, ArgumentWatch, always, declared_arguments, is_typed_dict, problems,
+    quiz_problems)
 from _paths import SCRIPTS_DIR
 from ettalib import constants as C
 from ettalib import grading, placement, quizflow, quizlog, quizschema, store, typed
@@ -82,7 +84,7 @@ class TheModuleItself(unittest.TestCase):
         # small pieces named only inside another class are explained there.
         for name in ("Question", "PublicQuestion", "PendingQuiz", "Judgment", "Change", "KeyedResult", "Graded",
                      "Result", "Score", "LogEntry", "QuizRecord", "QuizBeingGraded", "QuizNewPayload",
-                     "QuizSubmitPayload",
+                     "QuizSavePayload", "QuizSubmitPayload", "QuizDroppedPayload",
                      "GradedPayload", "RelabelPayload"):
             with self.subTest(name=name):
                 self.assertTrue((getattr(typed, name).__doc__ or "").strip())
@@ -283,10 +285,28 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
                             (set(PAYLOAD_FIELDS["quiz_amend"]) - graded) | set(ON_A_SHEET) | replayed)
         self.assertDeclares(typed.RelabelPayload, PAYLOAD_FIELDS["quiz_relabel"], replayed)
 
+    def test_the_payloads_of_a_quiz_that_is_not_recorded(self):
+        # C427: quiz_save, and one class for quiz_discard and quiz_expired, whose payload is
+        # the same. Only the quiz's id is always there: the discard of a file that cannot be
+        # read holds the id (None) and "damaged" and nothing else.
+        replayed = fields(typed.Replayed)
+        self.assertDeclares(typed.QuizSavePayload, PAYLOAD_FIELDS["quiz_save"], replayed)
+        dropped = set(PAYLOAD_FIELDS["quiz_discard"])
+        self.assertEqual(dropped, set(PAYLOAD_FIELDS["quiz_expired"]))
+        in_all = dropped & set(DAMAGED_DISCARD)
+        self.assertEqual(sorted(in_all), ["quiz_id"])
+        self.assertDeclares(typed.QuizDroppedPayload, in_all,
+                            ((dropped | set(DAMAGED_DISCARD) | set(WHEN_DAMAGED)) - in_all) | replayed)
+        self.assertIs(PAYLOADS["quiz_discard"], typed.QuizDroppedPayload)
+        self.assertIs(PAYLOADS["quiz_expired"], typed.QuizDroppedPayload)
+
     def test_every_quiz_event_that_is_pinned_has_a_class(self):
-        # The placement event carries no quiz id and is the placement module's: its payload is
-        # the placement the state holds (PLACEMENT in shape.py).
-        self.assertEqual(sorted(PAYLOADS), sorted(set(PAYLOAD_FIELDS) - {"placement"}))
+        # Every event test_quizflow_record.py pins has its class, but those named in
+        # DECLARED_ELSEWHERE, each with the reason (the placement event carries no quiz id and
+        # is the placement module's).
+        self.assertEqual(sorted(DECLARED_ELSEWHERE), ["placement"])
+        self.assertTrue(all(reason.strip() for reason in DECLARED_ELSEWHERE.values()))
+        self.assertEqual(sorted(PAYLOADS), sorted(set(PAYLOAD_FIELDS) - set(DECLARED_ELSEWHERE)))
 
     def test_a_judgment_and_a_change_name_the_keys_quizflow_reads(self):
         self.assertEqual(sorted(fields(typed.Judgment)), sorted(quizflow.JUDGMENT_KEYS))
@@ -382,6 +402,60 @@ class WhatTheEngineWrites(WatchedQuizCase):
         self.assertIs(passed["passed"], True)
         self.assertFits()
         self.assertIn("credited", store.load_quiz_record(self.home, passed["quiz_id"]))
+
+    def test_a_quiz_that_is_saved_discarded_left_to_expire_and_damaged(self):
+        # C427: the three events of a quiz that is not recorded, made by the commands themselves.
+        quiz = self.mixed_quiz()
+        self.new(quiz=quiz)
+        quizflow.save(self.home, self.state, {"q1": "b"}, later(minutes=1))
+        self.assertFits()
+        quizflow.discard(self.home, self.state, later(minutes=2))
+        self.assertFits()
+        self.new(quiz=standard_quiz("B 2"), now=later(minutes=3))
+        quizflow.save(self.home, self.state, {"q2": "b"}, later(minutes=4))
+        self.new(quiz=standard_quiz("C 3"), now=later(days=3))          # the one left for days expires
+        self.assertFits()
+        with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"quiz_id": "q-torn')
+        self.new(quiz=standard_quiz("D 4"), now=later(days=3, minutes=1))   # replaces a file it cannot read
+        self.assertFits()
+        with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"quiz_id": "q-torn')
+        quizflow.discard(self.home, self.state, later(days=3, minutes=2))
+        self.assertFits()
+        quiz = standard_quiz("E 5")
+        self.new(quiz=quiz, now=later(days=3, minutes=3))
+        self.submit(answers_for(quiz), later(days=3, minutes=4))
+        self.record(judgments_for(quiz), now=later(days=3, minutes=5))
+        self.assertFits()
+        events = [event for event in store.iter_events(self.home) if event["type"] != "test_setup"]
+        self.assertEqual([event["type"] for event in events],
+                         ["init", "quiz_new", "quiz_save", "quiz_discard", "quiz_new", "quiz_save", "quiz_expired",
+                          "quiz_new", "quiz_expired", "quiz_new", "quiz_discard", "quiz_new", "quiz_submit",
+                          "quiz_record"])
+        self.assertEqual([event["payload"] for event in events if event["payload"].get("damaged")],
+                         [{"quiz_id": None, "kind": None, "concept": None, "damaged": True},
+                          {"quiz_id": None, "damaged": True}])
+        # Each of the six kinds is held: an id of the wrong kind is found in every one.
+        for event in events[1:]:
+            with self.subTest(event=event["type"]):
+                spoiled = copy.deepcopy(event["payload"])
+                spoiled["quiz_id"] = False
+                found = problems(spoiled, PAYLOADS[event["type"]])
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("it.quiz_id is false, "), found)
+
+    def test_a_quiz_event_with_no_declared_payload_is_reported_not_passed_over(self):
+        # C427: quiz_problems looked the type up and skipped an event it did not know.
+        self.sit()
+        self.assertFits()
+        store.commit(self.home, self.state, "quiz_made_up", {"quiz_id": "q-1"}, later(minutes=5))
+        store.commit(self.home, self.state, "made_up", {"quiz_id": "q-1"}, later(minutes=6))
+        store.commit(self.home, self.state, "made_up", {"n": 1}, later(minutes=7))
+        found = quiz_problems(self.home)
+        self.assertEqual(len(found), 2, found)
+        self.assertIn("is a quiz_made_up, a quiz event whose payload ettalib/typed.py does not declare", found[0])
+        self.assertIn("is a made_up, a quiz event whose payload", found[1])
 
     def test_a_check_a_retry_and_a_review(self):
         # C426: the kinds the tests above do not sit, so that the watch sees every kind graded.

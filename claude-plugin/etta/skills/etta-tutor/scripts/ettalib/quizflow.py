@@ -145,8 +145,9 @@ state. This module chooses the type and the payload. Inside a replay store.commi
 
 quiz_record, testout_failed (a test-out that was not passed) and quiz_amend carry the
 payload _graded_payload builds, and quiz_relabel the payload _relabel builds. Their fields
-are declared in typed.py (GradedPayload, RelabelPayload; QuizNewPayload and
-QuizSubmitPayload for the two events before them). Two things to know when reading one: a
+are declared in typed.py (GradedPayload, RelabelPayload; QuizNewPayload, QuizSavePayload
+and QuizSubmitPayload for the events before them; QuizDroppedPayload for the quiz_discard
+or quiz_expired of a quiz that is not recorded). Two things to know when reading one: a
 quiz_amend's "amended" names EVERY question amended on the quiz so far, not only those of
 this correction, while a quiz_relabel's "relabeled" names the questions of this relabel only.
 
@@ -1094,7 +1095,8 @@ def _log_dropped(home, state, pending, event_type, now):
             store.remove_file(home, figure["path"], state)
     if event_type == "quiz_discard":
         store.clear_pending(home, state)
-    payload = {"quiz_id": pending["quiz_id"], "kind": pending["kind"], "concept": pending.get("concept")}
+    payload: typed.QuizDroppedPayload = {"quiz_id": pending["quiz_id"], "kind": pending["kind"],
+                                         "concept": pending.get("concept")}
     if pending.get("damaged"):
         payload["damaged"] = True
     return store.commit(home, state, event_type, payload, now)

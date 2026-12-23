@@ -1514,8 +1514,17 @@ PAYLOAD_FIELDS = {
     "quiz_amend": GRADED + ("amended", "changes", "log_n"),
     "quiz_relabel": ("changes", "concept", "kind", "log_n", "quiz_id", "relabeled"),
     "placement": ("correct", "date", "passed", "rung", "seeded", "skipped", "total"),
+    # C427: the three events of a quiz that is not recorded were on no list, here or in
+    # typed.py, so nothing held them while replay.py reads "saved" from a quiz_save by name.
+    "quiz_save": ("answered", "quiz_id", "saved"),
+    "quiz_discard": ("concept", "kind", "quiz_id"),
+    "quiz_expired": ("concept", "kind", "quiz_id"),
 }
 ON_A_SHEET = ("concepts",)          # what quiz_new and quiz_record hold as well for a mixed sheet
+# A quiz in progress whose file cannot be read: `quiz discard` knows nothing of it but that,
+# and the quiz_expired of a new quiz or plan that replaces it holds "damaged" as well.
+DAMAGED_DISCARD = ("damaged", "quiz_id")
+WHEN_DAMAGED = ("damaged",)
 
 
 class ShapeCase(QuizCase):
@@ -1592,6 +1601,64 @@ class WhatAQuizRecordAndItsEventsHold(ShapeCase):
         self.assertFields(record["amended"]["q1"], ("at", "basis", "was"), "a correction kept on the record")
         self.assertFields(record["relabeled"]["q2"], ("at", "reason", "was"), "a relabel kept on the record")
         self.assertEvents(first["quiz_id"], ("quiz_new", "quiz_submit", "quiz_record", "quiz_amend", "quiz_relabel"))
+
+
+class WhatAQuizThatIsNotRecordedLeavesInTheHistory(ShapeCase):
+    """C427: quiz_save, quiz_discard and quiz_expired, each made by the command that writes it."""
+
+    def spoil(self):
+        """Leave a quiz in progress whose file cannot be read (a torn write)."""
+        self.new(quiz=standard_quiz("W"))
+        with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"quiz_id": "q-torn')
+
+    def test_answers_saved_partway(self):
+        started = self.new(quiz=standard_quiz())
+        quizflow.save(self.home, self.state, {"q1": "b", "q2": "b"}, later(minutes=1))
+        quizflow.save(self.home, self.state, {"answers": {"q3": "b", "q4": ""}}, later(minutes=2))
+        self.assertEvents(started["quiz_id"], ("quiz_new", "quiz_save", "quiz_save"))
+        # Which questions, and how many are answered by now: never the learner's words.
+        self.assertEqual([event["payload"] for event in self.events("quiz_save")],
+                         [{"quiz_id": started["quiz_id"], "saved": ["q1", "q2"], "answered": 2},
+                          {"quiz_id": started["quiz_id"], "saved": ["q3"], "answered": 3}])
+
+    def test_a_quiz_that_is_discarded(self):
+        started = self.new(quiz=standard_quiz())
+        quizflow.discard(self.home, self.state, later(minutes=5))
+        self.assertEvents(started["quiz_id"], ("quiz_new", "quiz_discard"))
+
+    def test_a_quiz_left_for_days_that_a_new_quiz_replaces(self):
+        first = self.new(quiz=standard_quiz("A"))
+        quizflow.save(self.home, self.state, {"q1": "b"}, later(minutes=1))
+        second = self.new(quiz=standard_quiz("B 2"), now=later(days=3))
+        self.assertEvents(first["quiz_id"], ("quiz_new", "quiz_save", "quiz_expired"))
+        self.assertEqual(self.events("quiz_expired")[0]["payload"],
+                         {"quiz_id": first["quiz_id"], "kind": "standard", "concept": FIRST})
+        self.assertEvents(second["quiz_id"], ("quiz_new",))
+
+    def test_a_quiz_left_for_days_that_a_plan_replaces(self):
+        self.set_rows({cid: completed_row(due=day(0)) for cid in ("alg_001", "alg_002", "alg_003", "alg_019")})
+        first = self.new(kind="review", quiz=choice_quiz("V 122", 5))
+        quizflow.plan(self.home, self.state, CUR, "mixed", later(days=3))
+        self.assertEvents(first["quiz_id"], ("quiz_new", "quiz_expired"))
+
+    def test_a_file_that_cannot_be_read_when_it_is_discarded(self):
+        self.spoil()
+        reply = quizflow.discard(self.home, self.state, later(minutes=5))
+        self.assertEqual((reply["discarded"], reply["damaged"]), (None, True))
+        dropped = self.events("quiz_discard")
+        self.assertEqual([event["payload"] for event in dropped], [{"quiz_id": None, "damaged": True}])
+        self.assertFields(dropped[0]["payload"], DAMAGED_DISCARD, "the payload of a quiz_discard of a damaged file")
+
+    def test_a_file_that_cannot_be_read_when_a_new_quiz_replaces_it(self):
+        self.spoil()
+        reply = self.new(quiz=standard_quiz("N 2"), now=later(minutes=5))
+        self.assertIn(quizflow.DAMAGED_WARNING, reply["warnings"])
+        expired = self.events("quiz_expired")
+        self.assertEqual([event["payload"] for event in expired],
+                         [{"quiz_id": None, "kind": None, "concept": None, "damaged": True}])
+        self.assertFields(expired[0]["payload"], PAYLOAD_FIELDS["quiz_expired"] + WHEN_DAMAGED,
+                          "the payload of a quiz_expired for a damaged file")
 
 
 class WhatAPlacementCheckAndItsEventsHold(ShapeCase):
