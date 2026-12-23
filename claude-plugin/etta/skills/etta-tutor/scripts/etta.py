@@ -1100,8 +1100,10 @@ def _report_quiz_records(report, check):
     if unreadable:
         report["quiz_records_unreadable"] = {
             "count": len(unreadable), "quizzes": unreadable[:ROWS_SHOWN],
-            "note": "Each of these quiz records is in the folder but cannot be read (a file cut short or "
-                    "damaged), so quiz review and quiz amend cannot use it, and an export is not complete. "
+            "note": "Each of these quiz records is in the folder but cannot be read as that quiz's record "
+                    "(the file is cut short or damaged, lacks something every reader of a record uses, or "
+                    "names another quiz), so quiz review and quiz amend refuse it and say what is wrong with "
+                    "the file, and an export is not complete. "
                     "The learner's progress and schedule are not affected. To repair one, put its copy "
                     "from an earlier complete export (unzip the export and copy that one file) or from "
                     "another device in its place, then run doctor again."}

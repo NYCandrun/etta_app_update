@@ -79,11 +79,14 @@ def quiz_record(quiz_id, cid, kind, day, verdicts, transfer=(), concepts=None):
                         "score": 1.0 if verdict == "correct" else 0.0, "pattern": None, "note": "",
                         "learner_answer": "x", "correct_answer": "y"})
     correct = sum(1 for verdict in verdicts if verdict == "correct")
-    return {"quiz_id": quiz_id, "kind": kind, "concept": cid, "title": cid, "date": day,
+    # C418: this record once had no "review", and a sheet's "title" was None. A record's file
+    # is now read only if it holds what every reader of one uses (store.quiz_record_fault),
+    # so both are here, as in every record quizflow writes. The brief reads neither.
+    return {"quiz_id": quiz_id, "kind": kind, "concept": cid, "title": cid or "Mixed practice", "date": day,
             "questions": questions, "results": results,
             "score": {"correct": correct, "total": len(verdicts),
                       "percent": int(100.0 * correct / len(verdicts) + 0.5)},
-            "passed": correct >= C.PASS_FRACTION * len(verdicts)}
+            "passed": correct >= C.PASS_FRACTION * len(verdicts), "review": []}
 
 
 class LearnerWithHistory(HomeCase):
@@ -262,6 +265,14 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         # that holds one all the same gives the date alone, never a division by zero.
         for result in record["results"][:3]:
             result["set_aside"] = "invalid"
+        # C418: this test once took the "score" out of the record at this point and required
+        # the date alone. A record without its score is damage now and is not read at all
+        # (store.quiz_record_fault), so that alone would no longer reach the share. Both are
+        # held: with its score the share is worked out, nothing is left in it, and the brief
+        # falls back on the sheet's own percent as it always has; without its score the
+        # record is not read, and the date alone is given, as for a record that is lost.
+        store.save_quiz_record(self.home, record)
+        self.assertEqual(self.build("retry")["learner"]["last_quiz"], {"date": "2026-12-20", "percent": 83})
         record.pop("score")
         store.save_quiz_record(self.home, record)
         self.assertEqual(self.build("retry")["learner"]["last_quiz"], {"date": "2026-12-20"})

@@ -93,6 +93,8 @@ Two functions say what a folder holds without judging it: `check_history` (the
 history set against the record's last change) and `quiz_record_problem` (one
 quiz's record file). The export and `doctor` both decide through them
 (transfer.record_check), so they cannot disagree about whether a record is whole.
+A quiz record is read by one check, `quiz_record_fault`: `load_quiz_record` hands
+no reader a record that fails it, and `quiz_record_problem` calls such a file damage.
 
 What a reviewer should hold this module to:
 
@@ -2502,29 +2504,108 @@ def _names_in(folder):
 
 
 def load_quiz_record(home, quiz_id) -> typed.QuizRecord:
-    """A recorded quiz by its id, or E_UNKNOWN_QUIZ when this folder holds no readable record of it."""
-    record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
-    if not isinstance(record, dict):
+    """A recorded quiz by its id, or E_UNKNOWN_QUIZ when this folder holds no readable record of
+    it: no file (the message says so, and names the file to copy in), or a file that does not
+    pass the one read check (quiz_record_fault: the message says the record is damaged, names
+    the file and what is wrong with it, and the fix says where a good copy may be). So a
+    reader never meets a record that lacks what it reads, and never another quiz's."""
+    rel = _quiz_record_path(quiz_id)
+    path = os.path.join(home, rel)
+    record = _read_json(path)
+    fault = quiz_record_fault(record, quiz_id)
+    if fault is None:
+        return record
+    if not os.path.lexists(path):
         raise EttaError("E_UNKNOWN_QUIZ", "No recorded quiz with the id %s in this folder." % quiz_id,
                         "Use the quiz_id returned by `quiz record`; if you are working on a copy, copy "
-                        "that quiz's record (%s) from the learner's folder first." % _quiz_record_path(quiz_id))
-    return record
+                        "that quiz's record (%s) from the learner's folder first." % rel)
+    raise EttaError("E_UNKNOWN_QUIZ",
+                    "The record of the quiz %s in this folder (%s) is damaged: %s." % (quiz_id, rel, fault),
+                    "Put a good copy of that one file in its place, from an earlier complete export (unzip "
+                    "the export and copy the file) or from another device, then run doctor. Until then "
+                    "this quiz cannot be reviewed or corrected; the learner's progress and schedule are "
+                    "not affected. Do not edit the file by hand. Nothing was changed.")
+
+
+# What every reader of a quiz record takes for granted before it says anything of the quiz:
+# these fields, each holding this kind of value (typed.QuizRecord declares the whole record,
+# for a reader of the code; this is the part that is checked when a file is read). The log
+# is not among them: quizlog alone reads it, and says by its own rule when a record has
+# lost it (quizlog.has_log), which stops a correction and a replay and nothing else.
+_QUIZ_RECORD_NEEDS = (("kind", str), ("title", str), ("date", str), ("questions", list), ("results", list),
+                      ("score", dict), ("passed", bool), ("review", list))
+_QUIZ_SCORE_NUMBERS = ("correct", "total", "percent")
+
+
+def quiz_record_fault(record, quiz_id):
+    """What stops `record` (what the record file of the quiz `quiz_id` holds, as JSON gave it)
+    from being read as that quiz's record: a few words for a message, or None when nothing does.
+
+    The one minimum read check of a quiz record. load_quiz_record refuses a record that fails
+    it, so `quiz review`, a correction, the brief, the day's summary and the replay never
+    work with one; quiz_record_problem calls it damage, so `doctor` says unhealthy and an
+    export is not complete (transfer.record_check), and a save to the shared record holds
+    its week back (syncsave.kept_shared).
+
+    Checked: the record is a JSON object that names this quiz; it holds the fields of
+    _QUIZ_RECORD_NEEDS, each of its kind; the score holds its three whole numbers, and they
+    do not contradict one another (from 0 to the total right, and a percent within one of
+    what those two give); every question has an id; every result has a verdict and a score
+    and names a question of the record (the readers pair them by id); every entry of the
+    review is an object. A field that is not named here is not looked at, so a field a newer
+    engine adds, and the fields only some quizzes hold, pass.
+
+    Not checked, on purpose: anything the engine would have to work out again to know. A
+    score that is not the one the results give, a "passed" that the score does not earn and
+    a question without its key still read: that is the grading's rule, and this is no second
+    copy of it. A hand-edited file that still reads is an accepted limit (ARCHITECTURE.md,
+    section 7)."""
+    if not isinstance(record, dict):
+        return "the file is cut short or does not hold a quiz record"
+    if record.get("quiz_id") != quiz_id:
+        return "it does not name this quiz: it holds another quiz's record, or no quiz's"
+    for name, kind in _QUIZ_RECORD_NEEDS:
+        if name not in record:
+            return 'its "%s" is missing' % name
+        if not isinstance(record[name], kind):
+            return 'its "%s" holds the wrong kind of value' % name
+    numbers = [record["score"].get(name) for name in _QUIZ_SCORE_NUMBERS]
+    if any(type(number) is not int for number in numbers):
+        return 'its "score" does not hold three whole numbers ("correct", "total" and "percent")'
+    correct, total, percent = numbers
+    if not (0 <= correct <= total and 0 <= percent <= 100 and abs(percent * total - 100 * correct) <= total):
+        return 'the numbers of its "score" contradict one another'
+    ids = set()
+    for question in record["questions"]:
+        if not isinstance(question, dict) or not isinstance(question.get("id"), str):
+            return 'an entry of its "questions" is not a question with an id'
+        ids.add(question["id"])
+    for result in record["results"]:
+        if not isinstance(result, dict) or result.get("id") not in ids:
+            return 'an entry of its "results" names no question of the quiz'
+        score = result.get("score", "")
+        if not isinstance(result.get("verdict"), str) or isinstance(score, bool) \
+                or not (score is None or isinstance(score, (int, float))):
+            return 'an entry of its "results" lacks its verdict or its score'
+    if not all(isinstance(entry, dict) for entry in record["review"]):
+        return 'an entry of its "review" is not an entry for a question'
+    return None
 
 
 def quiz_record_problem(home, quiz_id):
     """What is wrong with this folder's record of a quiz: None when it is here and reads as
     that quiz's record; "missing" when there is no such file (a working copy holds only the
     records it needs, so that alone is not damage); "unreadable" when the file is here and
-    is not a JSON object whose "quiz_id" is this id (cut short, damaged, or another quiz's).
-    Something that is not a quiz id has no record: "missing"."""
+    does not pass the one read check, quiz_record_fault (cut short, damaged, another quiz's,
+    or without a field its readers use). Something that is not a quiz id has no record:
+    "missing"."""
     try:
         path = os.path.join(home, _quiz_record_path(quiz_id))
     except EttaError:
         return "missing"
     if not os.path.lexists(path):
         return "missing"
-    record = _read_json(path)
-    return None if isinstance(record, dict) and record.get("quiz_id") == quiz_id else "unreadable"
+    return None if quiz_record_fault(_read_json(path), quiz_id) is None else "unreadable"
 
 
 def quiz_ids_held(home):

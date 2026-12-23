@@ -43,6 +43,16 @@ from test_surfaces_transfer import json_export  # noqa: E402
 POSIX = os.sep == "/"       # a backslash or a colon can be part of a file name only where "/" separates names
 
 
+def whole_record(quiz_id, kind="standard"):
+    """The least a quiz record's file may hold and still be read as that quiz's record
+    (store.quiz_record_fault), for a test that only needs a record to be there.
+
+    C418: the tests that use this once stored a record of two fields ("quiz_id" and
+    "kind"). Such a file is damage now, and an export of its folder is not complete."""
+    return {"quiz_id": quiz_id, "kind": kind, "title": "A quiz", "date": "2026-12-16", "questions": [],
+            "results": [], "score": {"correct": 0, "total": 0, "percent": 0}, "passed": False, "review": []}
+
+
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -462,12 +472,12 @@ class MissingQuizRecords(ExportCase):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(held, handle)
         for quiz_id in (QUIZ_ID, newer):
-            store.save_quiz_record(self.home, {"quiz_id": quiz_id, "kind": "standard"})
+            store.save_quiz_record(self.home, whole_record(quiz_id))
         out, _ = self.export()
         self.assertEqual(self.missing(out), {"quiz_records": 2}, "the earlier attempt and the test-out")
         self.assertIs(out["complete"], False)
         for quiz_id in (earlier, testout):
-            store.save_quiz_record(self.home, {"quiz_id": quiz_id, "kind": "standard"})
+            store.save_quiz_record(self.home, whole_record(quiz_id))
         out, _ = self.export()
         self.assertEqual(self.missing(out), {})
         self.assertIs(out["complete"], True)
@@ -490,7 +500,7 @@ class MissingQuizRecords(ExportCase):
         self.assertEqual(transfer._recorded_quizzes(self.home), {"q-20261214-170000-placement-2"})
         out, _ = self.export()
         self.assertEqual(self.missing(out), {"quiz_records": 1})
-        store.save_quiz_record(self.home, {"quiz_id": "q-20261214-170000-placement-2", "kind": "placement"})
+        store.save_quiz_record(self.home, whole_record("q-20261214-170000-placement-2", "placement"))
         self.assertEqual(self.missing(self.export()[0]), {})
 
 

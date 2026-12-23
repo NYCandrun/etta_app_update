@@ -48,8 +48,17 @@ def quiz_record(quiz_id, date, chart=None):
                "correct_answer": "x = -3", "feedback": "Subtract 4 from both sides.", "pattern": "sign_error"}]
     if chart:
         review[0]["figure"] = chart
+    # C418: this record once held no "questions" and no "results". A record's file is now read
+    # as a quiz's record only if it holds what every reader of one uses
+    # (store.quiz_record_fault), so they are here, with what quizflow.review reads of them.
     return {"quiz_id": quiz_id, "kind": "standard", "concept": "alg_001", "title": "Linear equations",
             "date": date, "score": {"correct": 1, "total": 2, "percent": 50}, "passed": False,
+            "questions": [{"id": "q1", "prompt": "Solve 2x = 6."}, {"id": "q2", "prompt": "Solve x + 4 = 1."}],
+            "results": [{"id": "q1", "verdict": "correct", "score": 1.0, "learner_answer": "x = 3",
+                         "correct_answer": "x = 3", "feedback": "", "pattern": None},
+                        {"id": "q2", "verdict": "incorrect", "score": 0.0, "learner_answer": "x = 5",
+                         "correct_answer": "x = -3", "feedback": "Subtract 4 from both sides.",
+                         "pattern": "sign_error"}],
             "review": review}
 
 

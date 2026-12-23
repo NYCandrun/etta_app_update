@@ -1484,7 +1484,11 @@ class PendingAndQuizRecords(StoreCase):
 
     def test_quiz_record_round_trip(self):
         self.init()
-        record = {"quiz_id": "q-20261220-153000-alg_026", "kind": "standard", "questions": self.KEY}
+        # C418: this test once stored a record of three fields ("quiz_id", "kind" and
+        # "questions") and read it back. A file that lacks what a record's readers use is
+        # damage now, so the record stored here is a whole one, with the same questions.
+        record = self.whole_record(questions=self.KEY, results=[], review=[],
+                                   score={"correct": 0, "total": 0, "percent": 0})
         self.assertEqual(store.save_quiz_record(self.home, record),
                          ["quizzes/2026-12/q-20261220-153000-alg_026.json"])
         self.assertEqual(store.load_quiz_record(self.home, "q-20261220-153000-alg_026"), record)
@@ -1496,7 +1500,9 @@ class PendingAndQuizRecords(StoreCase):
         quiz_id = "q-20261220-153000-alg_026"
         self.assertEqual(store.quiz_record_problem(self.home, quiz_id), "missing")
         self.assertEqual(store.quiz_ids_held(self.home), [])
-        store.save_quiz_record(self.home, {"quiz_id": quiz_id, "kind": "standard", "questions": self.KEY})
+        # C418: once a record of three fields, which no longer reads (see the round trip above).
+        store.save_quiz_record(self.home, self.whole_record(questions=self.KEY, results=[], review=[],
+                                                            score={"correct": 0, "total": 0, "percent": 0}))
         self.assertIsNone(store.quiz_record_problem(self.home, quiz_id))
         path = self.path("quizzes", "2026-12", quiz_id + ".json")
         with open(path, "rb") as handle:
@@ -1512,6 +1518,133 @@ class PendingAndQuizRecords(StoreCase):
             store.write_raw(self.home, stray, b"x", None)
         self.assertEqual(store.quiz_ids_held(self.home), [quiz_id])
         self.assertEqual(store.quiz_record_problem(self.home, "not an id"), "missing")
+
+    # C418: a quiz record was read back as soon as its file held a JSON object, and counted as
+    # this quiz's record as soon as its id matched. A reader then met a field that was gone
+    # (an internal error), handed on a value of the wrong kind, or answered for another quiz.
+
+    QUIZ = "q-20261220-153000-alg_026"
+
+    def whole_record(self, **changed):
+        """A record that holds what every reader of one uses, and nothing else."""
+        record = {"quiz_id": self.QUIZ, "kind": "standard", "title": "Limit Laws", "date": "2026-12-20",
+                  "questions": [{"id": "q1", "prompt": "Solve 2x = 8"}, {"id": "q2", "prompt": "Solve 3x = 9"}],
+                  "results": [{"id": "q1", "verdict": "correct", "score": 1.0},
+                              {"id": "q2", "verdict": "incorrect", "score": 0.0}],
+                  "score": {"correct": 1, "total": 2, "percent": 50}, "passed": False,
+                  "review": [{"id": "q1", "verdict": "correct"}, {"id": "q2", "verdict": "incorrect"}]}
+        record.update(changed)
+        return record
+
+    def put_record(self, record):
+        store.write_raw(self.home, store.quiz_record_path(self.QUIZ), json.dumps(record).encode("utf-8"), None)
+
+    def assert_damaged(self, record, words):
+        self.put_record(record)
+        self.assertEqual(store.quiz_record_problem(self.home, self.QUIZ), "unreadable", words)
+        self.assertIsNotNone(store.quiz_record_fault(record, self.QUIZ), words)
+        with self.assertRaises(EttaError) as caught:
+            store.load_quiz_record(self.home, self.QUIZ)
+        error = caught.exception
+        self.assertEqual(error.code, "E_UNKNOWN_QUIZ")
+        self.assertIn("is damaged", error.message)
+        self.assertIn(words, error.message)
+        self.assertIn(store.quiz_record_path(self.QUIZ), error.message, "the file is named")
+        self.assertIn("earlier complete export", error.fix)
+        self.assertIn("another device", error.fix)
+        self.assertIn("Nothing was changed.", error.fix)
+
+    def test_a_record_that_holds_what_its_readers_use_reads(self):
+        self.init()
+        record = self.whole_record()
+        self.put_record(record)
+        self.assertIsNone(store.quiz_record_fault(record, self.QUIZ))
+        self.assertIsNone(store.quiz_record_problem(self.home, self.QUIZ))
+        self.assertEqual(store.load_quiz_record(self.home, self.QUIZ), record)
+
+    def test_a_record_without_a_field_its_readers_use_is_damaged(self):
+        self.init()
+        for field in ("kind", "title", "date", "questions", "results", "score", "passed", "review"):
+            record = self.whole_record()
+            del record[field]
+            self.assert_damaged(record, '"%s"' % field)
+
+    def test_a_record_that_holds_another_quizzes_id_or_none_is_damaged(self):
+        self.init()
+        self.assert_damaged(self.whole_record(quiz_id=self.QUIZ + "-2"), "another quiz")
+        record = self.whole_record()
+        del record["quiz_id"]
+        self.assert_damaged(record, "another quiz")
+
+    def test_a_field_of_the_wrong_kind_is_damage(self):
+        self.init()
+        for field, value in (("kind", 7), ("title", None), ("date", 20261220), ("questions", {}),
+                             ("results", "none"), ("score", [1, 2, 50]), ("passed", "yes"), ("passed", 1),
+                             ("review", {"q1": "correct"})):
+            self.assert_damaged(self.whole_record(**{field: value}), '"%s"' % field)
+
+    def test_a_score_that_does_not_hold_its_three_whole_numbers_is_damage(self):
+        self.init()
+        for score in ({"correct": 1, "total": "2", "percent": 50}, {"correct": 1, "total": 2},
+                      {"correct": True, "total": 2, "percent": 50}, {"correct": 1.0, "total": 2, "percent": 50},
+                      {"correct": 1, "total": 2, "percent": None}):
+            self.assert_damaged(self.whole_record(score=score), "three whole numbers")
+
+    def test_a_score_whose_numbers_contradict_one_another_is_damage(self):
+        # Only the three numbers are set against one another. Whether they are the numbers
+        # the results give is not worked out here: that is the grading's own rule.
+        self.init()
+        for score in ({"correct": 0, "total": 2, "percent": 100}, {"correct": 3, "total": 2, "percent": 100},
+                      {"correct": -1, "total": 2, "percent": 0}, {"correct": 1, "total": 2, "percent": 150},
+                      {"correct": 1, "total": 0, "percent": 0}, {"correct": 2, "total": 2, "percent": 50}):
+            self.assert_damaged(self.whole_record(score=score), "contradict")
+        for score in ({"correct": 2, "total": 3, "percent": 67}, {"correct": 2, "total": 3, "percent": 66},
+                      {"correct": 0, "total": 0, "percent": 0}, {"correct": 7, "total": 8, "percent": 88},
+                      {"correct": 1, "total": 2, "percent": 50, "partial_credit": [{"question": 2, "score": 0.5}]}):
+            self.put_record(self.whole_record(score=score))
+            self.assertIsNone(store.quiz_record_problem(self.home, self.QUIZ), score)
+
+    def test_questions_results_and_review_entries_the_readers_cannot_pair_are_damage(self):
+        self.init()
+        whole = self.whole_record()
+        self.assert_damaged(self.whole_record(questions=whole["questions"][:1] + ["q2"]), '"questions"')
+        self.assert_damaged(self.whole_record(questions=[{"prompt": "no id"}] + whole["questions"]), '"questions"')
+        self.assert_damaged(self.whole_record(results=whole["results"] + [{"id": "q9", "verdict": "correct",
+                                                                          "score": 1.0}]), '"results"')
+        self.assert_damaged(self.whole_record(results=[{"id": "q1", "score": 1.0}]), '"results"')
+        self.assert_damaged(self.whole_record(results=[{"id": "q1", "verdict": "correct"}]), '"results"')
+        self.assert_damaged(self.whole_record(review=["q1 was right"]), '"review"')
+        # Fewer results than questions is a shape the readers take (a pairing goes by the results).
+        self.put_record(self.whole_record(results=whole["results"][:1]))
+        self.assertIsNone(store.quiz_record_problem(self.home, self.QUIZ))
+
+    def test_fields_the_check_does_not_name_never_matter(self):
+        # A field a newer engine adds, the fields only some quizzes hold, and the log, which
+        # quizlog alone reads and answers for (C165: a record without its log still reads).
+        self.init()
+        record = self.whole_record(concept="alg_026", concepts=["alg_026"], seeded=[], xp=[], badges=[],
+                                   amended={}, from_a_newer_engine={"anything": [1, 2, 3]}, log="gone")
+        self.put_record(record)
+        self.assertIsNone(store.quiz_record_problem(self.home, self.QUIZ))
+        self.assertEqual(store.load_quiz_record(self.home, self.QUIZ), record)
+
+    def test_a_record_that_is_not_there_keeps_its_own_words(self):
+        self.init()
+        with self.assertRaises(EttaError) as caught:
+            store.load_quiz_record(self.home, self.QUIZ)
+        self.assertEqual(caught.exception.code, "E_UNKNOWN_QUIZ")
+        self.assertIn("No recorded quiz with the id", caught.exception.message)
+        self.assertNotIn("damaged", caught.exception.message)
+
+    def test_a_file_cut_short_is_said_to_be_damaged_not_to_be_missing(self):
+        # Before, a file that was there and did not parse was answered as "No recorded quiz".
+        self.init()
+        store.write_raw(self.home, store.quiz_record_path(self.QUIZ), b'{"quiz_id": "q-2026', None)
+        with self.assertRaises(EttaError) as caught:
+            store.load_quiz_record(self.home, self.QUIZ)
+        self.assertEqual(caught.exception.code, "E_UNKNOWN_QUIZ")
+        self.assertIn("is damaged", caught.exception.message)
+        self.assertIn("cut short", caught.exception.message)
 
     def test_unknown_or_malformed_quiz_id(self):
         self.init()

@@ -87,8 +87,14 @@ def quiz_record(quiz_id, day, rng, questions=10):
     review = [{"id": "q%d" % n, "prompt": text(60), "verdict": rng.choice(["correct", "incorrect"]),
                "your_answer": text(12), "correct_answer": text(12), "feedback": text(40)}
               for n in range(1, questions + 1)]
-    return {"quiz_id": quiz_id, "kind": "standard", "concept": quiz_id.split("-")[-1], "date": day,
-            "score": {"correct": 7, "total": questions, "percent": 70}, "passed": False, "review": review}
+    # C418: this record once held no "title", "questions" or "results". A record's file is now
+    # read as a quiz's record only if it holds what every reader of one uses
+    # (store.quiz_record_fault), and an export of a folder with one that does not is not
+    # complete, so they are here. The score is the one ten questions give, whatever `questions`.
+    return {"quiz_id": quiz_id, "kind": "standard", "concept": quiz_id.split("-")[-1], "title": text(3),
+            "date": day, "questions": [{"id": entry["id"], "prompt": entry["prompt"]} for entry in review],
+            "results": [{"id": entry["id"], "verdict": entry["verdict"], "score": None} for entry in review],
+            "score": {"correct": 7, "total": 10, "percent": 70}, "passed": False, "review": review}
 
 
 class ExportCase(unittest.TestCase):

@@ -45,6 +45,19 @@ MARK = ".etta-importing"
 IMPORT_NOW = "2026-05-12T12:00:00Z"
 
 
+def whole_record(quiz_id, kind="standard", **more):
+    """The least a quiz record's file may hold and still be read as that quiz's record
+    (store.quiz_record_fault), for a test that only needs a record to be there.
+
+    C418: the tests that use this once stored a record of two or three fields ("quiz_id",
+    "kind", sometimes a note). Such a file is damage now: an export of its folder is not
+    complete, and it is not read back."""
+    record = {"quiz_id": quiz_id, "kind": kind, "title": "A quiz", "date": "2026-01-01", "questions": [],
+              "results": [], "score": {"correct": 0, "total": 0, "percent": 0}, "passed": False, "review": []}
+    record.update(more)
+    return record
+
+
 def day(n, clock="12:05:00"):
     """The time `clock` on May n, 2026, as the command line takes it."""
     return "2026-05-%02dT%sZ" % (n, clock)
@@ -567,7 +580,7 @@ class ExportNamesEveryRecordedQuiz(Case):
         store.commit(self.home, state, "testout_failed", {"quiz_id": failed}, moment(day(11)))
         self.assertEqual(transfer._recorded_quizzes(self.home), set(self.ids) | {failed})
         self.assertEqual(self.missing(self.export(self.home, now=day(11, "13:00:00"))[0]), {"quiz_records": 1})
-        store.save_quiz_record(self.home, {"quiz_id": failed, "kind": "testout"})
+        store.save_quiz_record(self.home, whole_record(failed, "testout"))
         self.assertEqual(self.missing(self.export(self.home, now=day(11, "14:00:00"))[0]), {})
 
     def test_only_events_that_record_a_quiz_are_counted(self):
@@ -795,7 +808,7 @@ class AnImportOverAQuizInProgress(Case):
         """The fault, as it was reported of the JSON reader: it wrote over a quiz record already
         in the fresh folder. The zip import refuses, and a JSON export writes nothing at all."""
         home = self.new_home("Own", now=day(4, "12:00:00"))
-        own = {"quiz_id": self.quiz_id, "kind": "standard", "note": "this folder's own"}
+        own = whole_record(self.quiz_id, note="this folder's own")
         store.save_quiz_record(home, own)
         before = hashes(home)
         dry = self.etta(home, "import", self.zip_path, now=day(4, "12:10:00"))
@@ -1037,6 +1050,109 @@ class DoctorAndTheExportAgree(Case):
         self.assertIs(self.doctor()[0]["healthy"], True)
         third, _ = self.export(self.home, now=day(10, "15:00:00"))
         self.assertEqual((third["complete"], third["path"]), (True, first["path"]))
+
+    # C418: a quiz record that still parsed and still named its quiz counted as whole, whatever
+    # else of it was gone or changed. One test for each damage that was reproduced on a copy of
+    # a real record: what doctor, the export and `quiz review` say of it, here and in the
+    # folder a fresh import of that export makes.
+
+    def change_record(self, quiz_id, change, home=None):
+        """Change one quiz's record file by hand, as no command does."""
+        path = self.quiz_file(home or self.home, quiz_id)
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+        change(record)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(record, handle)
+
+    def assert_review_refused(self, home, quiz_id, words, now):
+        refused = self.etta(home, "quiz", "review", quiz_id, now=now, code=2)
+        self.assertEqual(refused["code"], "E_UNKNOWN_QUIZ", refused)
+        self.assertIn("is damaged", refused["message"])
+        self.assertIn(words, refused["message"])
+        self.assertIn(store.quiz_record_path(quiz_id), refused["message"], "the file is named")
+        self.assertIn("earlier complete export", refused["fix"])
+        self.assertIn("another device", refused["fix"])
+        self.assertNotIn("quiz_id", refused, "nothing of the record is handed on")
+
+    def assert_damage_is_found_by_every_reader(self, change, words):
+        first, first_path = self.export(self.home)
+        self.assertEqual((first["complete"], first["path"]), (True, "exports/etta-export-2026-05-10.zip"))
+        whole_zip = hashes(self.home)[first["path"]]
+        quiz_id, rel = self.ids[1], store.quiz_record_path(self.ids[1])
+        whole = self.etta(self.home, "quiz", "review", quiz_id, now=day(10, "13:10:00"))
+        self.change_record(quiz_id, change)
+
+        out, report = self.doctor()
+        self.assertIs(out["healthy"], False, report)
+        found = report["quiz_records_unreadable"]
+        self.assertEqual((found["count"], found["quizzes"]), (1, [quiz_id]))
+        second, second_path = self.export(self.home, now=day(10, "14:00:00"))
+        self.assertIs(second["complete"], False)
+        self.assertEqual(second["quiz_records_unreadable"], [rel])
+        self.assertEqual((second["path"], second["kept_complete"]),
+                         ("exports/etta-export-2026-05-10-incomplete.zip", first["path"]))
+        self.assertEqual(hashes(self.home)[first["path"]], whole_zip, "the day's whole export is untouched")
+        self.assert_review_refused(self.home, quiz_id, words, day(10, "14:05:00"))
+
+        # A fresh import carries the file as it is: the folder it makes says the same.
+        target = self.new_home("Target", now=IMPORT_NOW)
+        self.etta(target, "import", second_path, "--apply", now=IMPORT_NOW)
+        self.assert_review_refused(target, quiz_id, words, "2026-05-12T12:10:00Z")
+        out, report = self.doctor(target, now="2026-05-12T12:20:00Z")
+        self.assertIs(out["healthy"], False)
+        self.assertEqual(report["quiz_records_unreadable"]["quizzes"], [quiz_id])
+
+        # The way out the refusal gives: that one file from the earlier complete export.
+        with zipfile.ZipFile(first_path) as archive:
+            good = archive.read(rel)
+        for home, now in ((self.home, day(10, "15:00:00")), (target, "2026-05-12T12:30:00Z")):
+            store.write_raw(home, rel, good, None)
+            self.assertEqual(self.etta(home, "quiz", "review", quiz_id, now=now), whole)
+            self.assertIs(self.doctor(home, now=now)[0]["healthy"], True)
+
+    def test_a_quiz_record_without_its_review_is_damage_and_not_an_internal_error(self):
+        """As reported: doctor said healthy, the export said complete and took the place of the
+        day's earlier whole export, and `quiz review` failed with E_INTERNAL."""
+        self.assert_damage_is_found_by_every_reader(lambda record: record.pop("review"), '"review" is missing')
+
+    def test_a_quiz_record_that_names_another_quiz_is_never_read_back_as_this_one(self):
+        """As reported: doctor and the export found it, and `quiz review` still answered, with
+        the other quiz's id."""
+        self.assert_damage_is_found_by_every_reader(
+            lambda record: record.update(quiz_id=record["quiz_id"] + "-2"), "another quiz")
+
+    def test_a_quiz_record_whose_total_is_text_is_damage(self):
+        """As reported: healthy, complete, and `quiz review` handed the text on as the total."""
+        self.assert_damage_is_found_by_every_reader(
+            lambda record: record["score"].update(total=str(record["score"]["total"])), "three whole numbers")
+
+    def test_a_quiz_record_whose_score_contradicts_itself_is_damage(self):
+        """As reported: with the count of right answers changed to zero, healthy, complete, and
+        `quiz review` said 0 of 6 right, 100%, passed. The three numbers of the score are set
+        against one another; they are not worked out again from the answers."""
+        self.assertEqual(self.etta(self.home, "quiz", "review", self.ids[1], now=day(10, "13:05:00"))["score"],
+                         {"correct": 6, "total": 6, "percent": 100})
+        self.assert_damage_is_found_by_every_reader(lambda record: record["score"].update(correct=0), "contradict")
+
+    def test_a_quiz_record_without_its_log_still_reads_and_only_its_correction_is_refused(self):
+        """Reported with the others, and left as decided (C165): the review of a quiz needs
+        nothing of the log, so the record reads, here and after an import, and the one command
+        that needs the log says by name that it is gone."""
+        quiz_id = self.ids[-1]
+        whole = self.etta(self.home, "quiz", "review", quiz_id, now=day(10, "13:10:00"))
+        self.change_record(quiz_id, lambda record: record.pop("log"))
+        self.assertIs(self.doctor()[0]["healthy"], True)
+        export, zip_path = self.export(self.home)
+        self.assertIs(export["complete"], True)
+        target = self.new_home("Target", now=IMPORT_NOW)
+        self.etta(target, "import", zip_path, "--apply", now=IMPORT_NOW)
+        for home, now in ((self.home, day(10, "14:00:00")), (target, "2026-05-12T12:10:00Z")):
+            self.assertEqual(self.etta(home, "quiz", "review", quiz_id, now=now), whole)
+            refused = self.etta(home, "quiz", "amend", quiz_id, now=now, code=2,
+                                data={"q1": {"verdict": "correct", "basis": "equivalent_answer"}})
+            self.assertEqual(refused["code"], "E_AMEND_TOO_LATE", refused)
+            self.assertIn("does not hold the log of what was sent", refused["message"])
 
     def test_a_record_that_is_missing_and_one_that_is_damaged_are_each_given_their_own_words(self):
         os.remove(self.quiz_file(self.home, self.ids[0]))

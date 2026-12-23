@@ -13,7 +13,8 @@ WHAT IS DECLARED WHERE
   also checks before every save. Nothing of it is repeated here; a concept's row is a plain
   dictionary below (ROW in shape.py names its fields).
 - The quiz: here. The description of quizflow.py says who reads a quiz record and its events,
-  and the rules their fields keep.
+  and the rules their fields keep. What is checked of a quiz record when its file is read
+  is a short list of its own, store.quiz_record_fault, and none of these classes.
 
 HOW TO READ A CLASS
 
