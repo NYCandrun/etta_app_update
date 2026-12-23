@@ -699,6 +699,33 @@ class Release(unittest.TestCase):
             self.assertIn(words, found)
 
 
+class ThePublicPagesAsTheyAre(unittest.TestCase):
+    """The pages in public/ that a release writes into the public repository, read as they
+    are in this repository and held against the plugin beside them."""
+
+    PAGES_DIR = os.path.join(os.path.dirname(_paths.TOOLS_DIR), "public")
+
+    def page(self, name):
+        with open(os.path.join(self.PAGES_DIR, name), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_index_names_every_packaged_file(self):
+        # NEW-3 (end review of 1.15): index.md says it lists every file, and the four modules
+        # that stage 5 added (status, settings, requestlist, rebuild) were not in it.
+        index = self.page("index.md")
+        skill = os.path.join(_paths.PLUGIN_DIR, "skills", "etta-tutor")
+        wanted = ["`%s`" % name for name in sorted(os.listdir(os.path.join(skill, "scripts", "ettalib")))
+                  if name.endswith(".py") and name != "__init__.py"]
+        wanted += ["`references/%s`" % name for name in sorted(os.listdir(os.path.join(skill, "references")))]
+        wanted += ["`%s`" % name for name in sorted(os.listdir(os.path.join(skill, "data", "curriculum")))]
+        wanted += ["`/etta:%s`" % name[:-len(".md")]
+                   for name in sorted(os.listdir(os.path.join(_paths.PLUGIN_DIR, "commands")))]
+        wanted += ["`%s`" % name[:-len(".md")]
+                   for name in sorted(os.listdir(os.path.join(_paths.PLUGIN_DIR, "agents")))]
+        self.assertGreater(len(wanted), 70)
+        self.assertEqual([name for name in wanted if name not in index], [])
+
+
 class TheAutomaticCheck(unittest.TestCase):
     """C130: the whole suite runs on every push and pull request, on the oldest Python Etta
     supports and on a current one, without a validator from outside the project."""
