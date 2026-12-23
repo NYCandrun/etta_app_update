@@ -301,7 +301,8 @@ def plan(home, state, cur, kind, now):
     "total", "min", "max"}, "dirty", "removed"}.
     """
     if kind not in SHEET_KINDS:
-        raise EttaError("E_BAD_KIND", "Only %s sheets are planned, not %r." % (" and ".join(SHEET_KINDS), kind),
+        raise EttaError("E_BAD_KIND", "Only %s sheets are planned, not %s."
+                        % (" and ".join(SHEET_KINDS), _as_sent(kind)),
                         "quiz plan --kind mixed, or quiz plan --kind milestone.")
     today = clock.today(state.get("settings"), now)
     old = _live_or_expired(home, now)
@@ -452,7 +453,7 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
     and store the quiz; commit.
     """
     if kind not in C.QUIZ_KINDS:
-        raise EttaError("E_BAD_KIND", "Unknown quiz kind %r." % (kind,),
+        raise EttaError("E_BAD_KIND", "Unknown quiz kind %s." % _as_sent(kind),
                         "Use one of: %s." % ", ".join(C.QUIZ_KINDS))
     today = clock.today(state.get("settings"), now)
     old = _live_or_expired(home, now)
@@ -1258,7 +1259,7 @@ def _answers_given(obj):
     if not isinstance(inner, dict):
         raise EttaError("E_BAD_FILE",
                         'The answers file holds "answers": %s, which is not a JSON object keyed by '
-                        "question id." % _clip(json.dumps(inner), 120),
+                        "question id." % _as_sent(inner, 120),
                         'Write {"answers": {"q1": ..., "q2": ...}}, or the bare {"q1": ..., "q2": ...}, '
                         "and run the command again. Nothing was changed.")
     beside = ['"%s"' % key for key in obj if key != "answers"]
@@ -1460,7 +1461,7 @@ def _refuse_two_forms(obj):
     if not isinstance(obj["judgments"], dict):
         raise EttaError("E_BAD_JUDGMENT",
                         'The judgments file holds "judgments": %s, which is not a JSON object keyed by '
-                        "question id." % _clip(json.dumps(obj["judgments"]), 120),
+                        "question id." % _as_sent(obj["judgments"], 120),
                         'Write {"judgments": {"q1": {...}, "q2": {...}}}, or the bare {"q1": {...}, "q2": '
                         "{...}}; when nothing needs judging, call quiz record with no file. Nothing was "
                         "recorded.")
@@ -1485,7 +1486,7 @@ def _judgments(obj, felt):
         if "judgments" in obj:
             obj = obj["judgments"] or {}
     if felt not in FELT:
-        raise EttaError("E_BAD_FELT", "felt must be \"hard\" or \"ok\", not %r." % (felt,),
+        raise EttaError("E_BAD_FELT", "felt must be \"hard\" or \"ok\", not %s." % _as_sent(felt),
                         "Leave it out unless the learner said how the quiz felt.")
     return obj, felt
 
@@ -1513,7 +1514,7 @@ def _refuse_unread_judgments(judged):
     for qid, judgment in judged.items():
         if judgment is not None and not isinstance(judgment, dict):
             raise EttaError("E_BAD_JUDGMENT",
-                            "%s: a judgment is a JSON object, not %s." % (qid, _clip(json.dumps(judgment), 80)),
+                            "%s: a judgment is a JSON object, not %s." % (qid, _as_sent(judgment)),
                             'Write it as {"%s": {"error_pattern": "...", "note": "..."}}, with the keys '
                             "that apply, and call quiz record again. Nothing was recorded." % qid)
 
@@ -1614,7 +1615,7 @@ def _refuse_unread_values(qid, judgment) -> None:
             takes = "text"
         if takes:
             raise EttaError("E_BAD_JUDGMENT",
-                            '%s: "%s" takes only %s, not %s.' % (qid, key, takes, _clip(json.dumps(value), 80)),
+                            '%s: "%s" takes only %s, not %s.' % (qid, key, takes, _as_sent(value)),
                             "Write it in those exact words (lower case, in quotes), or leave it out, and "
                             "call quiz record again. Nothing was recorded." if key in _SAYS_A_VERDICT + ("basis",)
                             else "Correct it, or leave it out, and call quiz record again. Nothing was "
@@ -3108,13 +3109,27 @@ def _decimal(value):
 
 def _credit_shown(score):
     """A written answer's score as the report shows it: to two decimal places (_decimal),
-    but never as the score that counts as right, or more, while it is under it. 0.699 and
-    16/23 round to 0.7, the very number the line's next sentence says counts as right, so
-    they read "just under 0.7". Display only: the decision is made on the whole number
-    (grading.apply_judgment), and the score's "partial_credit" keeps it as it was sent."""
-    if score < C.FREE_RESPONSE_PASS <= float(_decimal(score)):
-        return "just under %s" % _decimal(C.FREE_RESPONSE_PASS)
+    but never as a mark it did not reach. 0.699 and 16/23 round to 0.7, the very number the
+    line's next sentence says counts as right, so they read "just under 0.7"; 0.999 rounds to
+    1, all of the credit, and reads "just under 1". Nor as none of it: only a score above 0
+    is listed as partial credit (_score), so one that rounds to 0 reads "just over 0", never
+    "earned 0 of its credit" under the words "Partial credit". Display only: the decision is
+    made on the whole number (grading.apply_judgment), and the score's "partial_credit" keeps
+    it as it was sent."""
+    shown = float(_decimal(score))
+    for mark in (C.FREE_RESPONSE_PASS, 1):
+        if score < mark <= shown:
+            return "just under %s" % _decimal(mark)
+    if score > 0 >= shown:
+        return "just over 0"
     return _decimal(score)
+
+
+def _as_sent(value, limit=80):
+    """A value the tutor sent, as a refusal names it: as JSON ("correct", true, null,
+    ["hard"]), which is what the tutor wrote, never as Python writes it ('correct', True,
+    None); cut to `limit` characters."""
+    return _clip(json.dumps(value), limit)
 
 
 def _score_named(score):
@@ -3319,14 +3334,14 @@ def _refuse_unmeant_changes(quiz: typed.QuizRecord, changes) -> None:
             continue
         feedback, score = change.get("feedback"), change.get("score")
         if feedback is not None and not isinstance(feedback, str):
-            raise _bad_amend('%s: "feedback" takes only text, not %s.' % (qid, _clip(json.dumps(feedback), 80)))
+            raise _bad_amend('%s: "feedback" takes only text, not %s.' % (qid, _as_sent(feedback)))
         result = results[qid]
         if change["basis"] in LOWERING_BASES:
             given, stands = [], result["verdict"]
             if change.get("verdict") not in (None, result["verdict"]):
-                given.append('"verdict": %s' % _clip(json.dumps(change["verdict"]), 40))
+                given.append('"verdict": %s' % _as_sent(change["verdict"], 40))
             if score is not None and not (grading.usable_score(score) and float(score) == result["score"]):
-                given.append('"score": %s' % _clip(json.dumps(score), 40))
+                given.append('"score": %s' % _as_sent(score, 40))
                 stands += ", score %s" % _score_named(result["score"])
             if given:
                 raise EttaError("E_BAD_AMEND",
@@ -3340,7 +3355,7 @@ def _refuse_unmeant_changes(quiz: typed.QuizRecord, changes) -> None:
         elif kinds[qid] != "free_response" and score is not None:
             if not grading.usable_score(score):
                 raise _bad_amend('%s: "score" takes only a number from 0 to 1, not %s.'
-                                 % (qid, _clip(json.dumps(score), 40)))
+                                 % (qid, _as_sent(score, 40)))
             said = _said(change)
             if len({verdict for _words, verdict in said}) > 1:
                 raise EttaError("E_BAD_AMEND",
@@ -3593,8 +3608,9 @@ def _amend_results(quiz: typed.QuizRecord, changes: Dict[str, typed.Change], now
                                 _INVALID_HINT if result["verdict"] == "correct" else ""))
         verdict = "correct" if new_score >= C.FREE_RESPONSE_PASS else "incorrect"
         if change.get("verdict") not in (None, verdict):
-            raise _bad_amend('%s: a score of %s is %s (%.2f is needed), which contradicts "verdict": %r.'
-                             % (qid, _score_named(new_score), verdict, C.FREE_RESPONSE_PASS, change["verdict"]))
+            raise _bad_amend('%s: a score of %s is %s (%.2f is needed), which contradicts "verdict": %s.'
+                             % (qid, _score_named(new_score), verdict, C.FREE_RESPONSE_PASS,
+                                _as_sent(change["verdict"], 40)))
         if not new_score > result["score"]:
             raise _bad_amend("%s: an amendment can only raise a result (it stands at %s, score %s)."
                              % (qid, result["verdict"], _score_named(result["score"])))

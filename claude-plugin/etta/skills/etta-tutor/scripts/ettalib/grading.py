@@ -44,6 +44,7 @@ Reading order: `grade_objective` and its two graders; `judgment_problem`, then
 `apply_judgment` with `_override_to_correct` and `lowering_marks`; the text helpers last.
 """
 
+import json
 import re
 from typing import Optional, cast
 
@@ -354,8 +355,8 @@ def lowering_marks(question: typed.Question, verdict, judgment) -> typed.Lowerin
     if reason is not None:
         if not isinstance(reason, str) or reason not in SET_ASIDE:
             raise EttaError("E_BAD_JUDGMENT",
-                            '%s: "set_aside" takes only %s, not %r.' % (qid, " or ".join(
-                                '"%s"' % key for key in SET_ASIDE), reason),
+                            '%s: "set_aside" takes only %s, not %s.' % (qid, " or ".join(
+                                '"%s"' % key for key in SET_ASIDE), json.dumps(reason)),
                             'Write "set_aside": "repeat" for a question that repeated an earlier one, '
                             '"set_aside": "invalid" for a question whose answer key (or the question '
                             "itself) was wrong, or leave it out.")

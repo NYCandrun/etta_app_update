@@ -317,6 +317,25 @@ class RecordRefusals(QuizCase):
         self.submit(answers_for(self.quiz))
         self.assertRaisesCode("E_BAD_FELT", self.record, judgments_for(self.quiz), felt="awful")
 
+    def test_a_felt_that_is_refused_is_named_as_it_was_sent(self):
+        # C443: the value was printed as Python writes it ('awful', True, ['hard']); the tutor
+        # sent JSON, and the other refusals of this file name a value as JSON.
+        self.submit(answers_for(self.quiz))
+        for sent, named in (("awful", '"awful"'), (True, "true"), (["hard"], '["hard"]'), (3, "3")):
+            judgments = dict(judgments_for(self.quiz), felt=sent)
+            error = self.assertRaisesCode("E_BAD_FELT", self.record, judgments)
+            self.assertEqual(error.message, 'felt must be "hard" or "ok", not %s.' % named)
+        error = self.assertRaisesCode("E_BAD_FELT", self.record, judgments_for(self.quiz), felt="awful")
+        self.assertEqual(error.message, 'felt must be "hard" or "ok", not "awful".')
+
+    def test_no_refusal_of_a_quiz_command_names_a_value_as_python_writes_it(self):
+        # C443: %r puts a value into a message as Python source ('correct', True, None). A
+        # refusal names what was sent as JSON (quizflow._as_sent).
+        for module in ("quizflow", "grading"):
+            path = os.path.join(os.path.dirname(quizflow.__file__), module + ".py")
+            with open(path, encoding="utf-8") as handle:
+                self.assertNotIn("%r", handle.read(), module)
+
     def test_a_bad_override_records_nothing(self):
         self.submit(answers_for(self.quiz, wrong=("q1",)))
         judgments = judgments_for(self.quiz)
@@ -1420,6 +1439,49 @@ class OneScoreScale(QuizCase):
               "answer earned; it does not change the count or the pass.")
         # No score counted as wrong reads as the number the next sentence calls right.
         self.assertNotIn("earned 0.7 of its credit (counted as wrong)", line)
+
+    # C443: the same line at its two ends. Only a score above 0 and under 1 is listed as partial
+    # credit, yet 0.999 read "earned 1 of its credit" and 0.004 "earned 0 of its credit": the
+    # one as all of it, the other as none, under the words "Partial credit".
+    AT_THE_ENDS = (                    # the score sent, how it counts, how the report shows it
+        (0.999, "right", "just under 1"),
+        (0.9951, "right", "just under 1"),
+        (0.994, "right", "0.99"),
+        (0.99, "right", "0.99"),
+        (0.01, "wrong", "0.01"),
+        (0.005, "wrong", "0.01"),
+        (0.0049, "wrong", "just over 0"),
+        (0.004, "wrong", "just over 0"),
+        (1e-9, "wrong", "just over 0"))
+
+    def test_the_report_never_shows_a_part_of_the_credit_as_all_of_it_or_as_none(self):
+        quiz = [free("A explain %d" % n, transfer=n > 7) for n in range(1, 10)]
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz))
+        reply = self.record({"q%d" % n: {"score": score}
+                             for n, (score, _counted, _shown) in enumerate(self.AT_THE_ENDS, start=1)})
+        # The number itself is kept as it was sent; only how the report reads it changed.
+        self.assertEqual(reply["score"]["partial_credit"],
+                         [{"question": n, "score": score, "counted": counted}
+                          for n, (score, counted, _shown) in enumerate(self.AT_THE_ENDS, start=1)])
+        line = next(part for part in self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]).split("\n\n")
+                    if part.startswith("Partial credit"))
+        self.assertEqual(line, "Partial credit: " + "; ".join(
+            "question %d earned %s of its credit (counted as %s)" % (n, shown, counted)
+            for n, (_score, counted, shown) in enumerate(self.AT_THE_ENDS, start=1))
+            + ". A written answer counts as right from 0.7. Partial credit shows how much of its credit an "
+              "answer earned; it does not change the count or the pass.")
+        self.assertNotIn("earned 1 of its credit", line)
+        self.assertNotIn("earned 0 of its credit", line)
+
+    def test_full_credit_and_none_are_not_partial_credit_and_draw_no_line(self):
+        quiz = standard_quiz()
+        quiz[9] = free("A explain 10", transfer=True)
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz))
+        reply = self.record({"q8": {"score": 1}, "q10": {"score": 0}})
+        self.assertNotIn("partial_credit", reply["score"])
+        self.assertNotIn("Partial credit", self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]))
 
     def test_one_score_under_the_bar_decides_the_quiz_and_the_report_says_which_way(self):
         # The audit's table: one written answer and one other miss put eight questions at the

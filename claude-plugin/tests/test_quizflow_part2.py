@@ -1063,7 +1063,9 @@ class Mixed(SheetCase):
         self.assertIn("at least %d" % C.MIXED_MIN_DUE, error.message)
 
     def test_only_sheets_are_planned(self):
-        self.assertRaisesCode("E_BAD_KIND", self.plan, "standard")
+        error = self.assertRaisesCode("E_BAD_KIND", self.plan, "standard")
+        # C443: once 'standard', as Python writes it.
+        self.assertEqual(error.message, 'Only mixed and milestone sheets are planned, not "standard".')
 
     def test_a_sheet_needs_todays_plan_and_no_concept(self):
         quiz = sheet("S", self.DUE, 3)

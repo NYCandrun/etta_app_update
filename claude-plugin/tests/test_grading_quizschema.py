@@ -1077,8 +1077,9 @@ class LoweringMarksTests(unittest.TestCase):
         # C037: "key_error" raises an answer and is no reason to set one aside.
         with self.assertRaises(EttaError) as caught:
             grading.lowering_marks(self.ORDINARY, "correct", {"set_aside": "key_error"})
+        # C443: this once required the value as Python writes it ('key_error').
         self.assertEqual(caught.exception.message,
-                         'q2: "set_aside" takes only "repeat" or "invalid", not \'key_error\'.')
+                         'q2: "set_aside" takes only "repeat" or "invalid", not "key_error".')
         self.assertIn('"set_aside": "invalid"', caught.exception.fix)
 
     def test_refused_when_written_wrongly(self):
@@ -1091,6 +1092,11 @@ class LoweringMarksTests(unittest.TestCase):
         # command stopped as an internal error.
         for odd in (["repeat"], {"repeat": True}, 1, True):
             self.assertIn('"set_aside" takes only "repeat"', self.refused(self.ORDINARY, "correct", {"set_aside": odd}))
+        # C443: and it is named as the JSON that was sent, not as Python writes it.
+        for odd, named in ((["repeat"], '["repeat"]'), ({"repeat": True}, '{"repeat": true}'), (1, "1"),
+                           (True, "true")):
+            self.assertEqual(self.refused(self.ORDINARY, "correct", {"set_aside": odd}),
+                             'q2: "set_aside" takes only "repeat" or "invalid", not %s.' % named)
 
     def test_a_judgment_carries_the_marks_only_when_they_are_set(self):
         question = dict(fib(), id="q1", is_transfer=True)

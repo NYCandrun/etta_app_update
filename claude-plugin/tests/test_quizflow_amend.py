@@ -313,13 +313,14 @@ class AmendRules(AmendCase):
                              (0.7 * 3 / 3, "0.6999999999999998"), (0.6, "0.60"), (0.69, "0.69")):
             error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": score,
                                                                      "verdict": "correct"}})
+            # C443: this once required the verdict as Python writes it ('correct').
             self.assertEqual(error.message, 'q8: a score of %s is incorrect (0.70 is needed), which contradicts '
-                                            '"verdict": \'correct\'.' % named)
+                                            '"verdict": "correct".' % named)
         # The other way round is said the same way, and the bar itself is a pass.
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": 0.7049,
                                                                  "verdict": "incorrect"}})
         self.assertEqual(error.message, 'q8: a score of 0.7049 is correct (0.70 is needed), which contradicts '
-                                        '"verdict": \'incorrect\'.')
+                                        '"verdict": "incorrect".')         # C443: once 'incorrect'
         reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.7, "verdict": "correct"}})
         self.assertEqual(reply["score"]["partial_credit"], [{"question": 8, "score": 0.7, "counted": "right"}])
 

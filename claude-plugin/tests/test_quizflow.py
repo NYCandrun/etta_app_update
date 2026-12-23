@@ -109,7 +109,8 @@ class NewQuiz(QuizCase):
         self.assertEqual(second["quiz_id"], "q-20261221-150000-alg_001-2")
 
     def test_unknown_kind(self):
-        self.assertRaisesCode("E_BAD_KIND", self.new, kind="final")
+        error = self.assertRaisesCode("E_BAD_KIND", self.new, kind="final")
+        self.assertEqual(error.message, 'Unknown quiz kind "final".')     # C443: once 'final'
 
     def test_unknown_concept(self):
         self.assertRaisesCode("E_UNKNOWN_CONCEPT", self.new, cid="alg_999")
