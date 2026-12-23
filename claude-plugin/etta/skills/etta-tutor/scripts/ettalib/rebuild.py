@@ -1,33 +1,23 @@
-"""The `rebuild` command: work the state out again from the history, and compare.
-
-store.rebuild does the rebuilding. This module owns the comparison with the snapshot, the rule for
-when the rebuilt state may replace it, and the mending of a history with a hole in it. Without
-`apply` nothing is written.
+"""The `rebuild` command: work the state out again from the history, and compare it with the snapshot.
 
 Rules that must always hold:
-  - a history that is short (a working copy carries one day of it, or a line was never copied back)
-    is never applied over a snapshot that differs (E_LOG_INCOMPLETE): replaying it would throw the
-    learner's progress away;
-  - a history with a hole in it is never rebuilt from: with `apply` the record is kept as it stands
-    and written to the history as one whole-state event. A hole is a change skipped between two
-    entries, or an entry that has lost its patch, which counts as missing here too
-    (store._tells_its_change);
-  - one `rebuild --apply` is at most one store.commit, of the type "rebuild".
+  - a history that is short (a working copy carries one day of it, or a line was never copied back) is
+    never applied over a snapshot that differs (E_LOG_INCOMPLETE): replaying it would throw the learner's
+    progress away;
+  - a history with a hole in it is never rebuilt from: with `apply` the record is kept as it stands and
+    written to the history as one whole-state event. A hole is a change skipped between two entries, or an
+    entry that has lost its patch (store._tells_its_change).
 """
 
 from . import store, transfer
 from .errors import EttaError
 
-ROWS_SHOWN = 20                       # differing concept ids, and runs of lost changes, that the reply lists
+ROWS_SHOWN = 20
 
 
 def run(home, state, cur, apply, now):
-    """Rebuild the state from the history and compare it with the snapshot `state`; returns the
-    command's reply, whose "applied" says whether anything was saved.
-
-    With `apply` the snapshot is replaced by what the history gives, when the history holds
-    everything the snapshot does (E_LOG_INCOMPLETE otherwise). A history with a hole in it (doctor's
-    history_holes) is mended instead (_mend_history)."""
+    """The command's reply; its "applied" says whether anything was saved. Without `apply` nothing is
+    written."""
     current = state
     try:
         rebuilt = store.rebuild(home)
@@ -46,8 +36,6 @@ def run(home, state, cur, apply, now):
     out = {"identical": not sections and not rows, "sections_that_differ": sections,
            "concepts_that_differ": len(rows), "concept_ids": rows[:ROWS_SHOWN], "applied": False}
 
-    # How far the history falls short of the snapshot; a short one is never applied (see the module
-    # docstring).
     ahead = max(0, int(current.get("seq") or 0) - int(rebuilt.get("seq") or 0))
     missing = int(rebuilt.get("_log_missing") or 0)
     if ahead or missing:
@@ -78,9 +66,8 @@ def run(home, state, cur, apply, now):
 
 
 def _holes_to_mend(home, state):
-    """The holes in this folder's history that `rebuild --apply` mends (store.history_holes),
-    or an empty list: there are none, or the folder's link marks a week of the history as not
-    held, which explains them, and bringing that week in is what fills them."""
+    """The holes `rebuild --apply` mends. None when the folder's link marks a week of the history as not
+    held: that explains them, and bringing the week in is what fills them."""
     holes = store.history_holes(home)
     if holes and transfer.record_check(home, state)["history_not_held"]:
         return []
@@ -88,14 +75,9 @@ def _holes_to_mend(home, state):
 
 
 def _mend_history(home, state, out, holes, now):
-    """`rebuild --apply` in a folder whose history has holes: the reply `out` with what was done.
-
-    Nothing can bring the lost entries back, and rebuilding from such a history would lose what they
-    changed. So the record is saved once more as it stands, as a "rebuild" event that holds the
-    whole state: from that entry on the history can rebuild the record again, and doctor finds no
-    hole. The reply's "history_mended" holds "lost_changes" (how many), "numbers" (each run as
-    [first, last], the first ROWS_SHOWN of them) and "say" (what it means for the record, in words
-    to relay)."""
+    """Save the record once more as it stands, as a "rebuild" event that holds the whole state. Nothing
+    can bring the lost entries back, and rebuilding without them would lose what they changed; from the
+    new entry on, the history can rebuild the record again."""
     lost = sum(last - first + 1 for first, last in holes)
     say = ("The history has lost its entries for %d change%s, and they cannot be recovered from this folder."
            % (lost, "" if lost == 1 else "s"))
@@ -111,7 +93,6 @@ def _mend_history(home, state, out, holes, now):
     say += (" The whole record as it stands is now written to the history as one entry, so the history can "
             "rebuild it from here on.")
     state["_history_behind"] = True         # the save writes a whole-state event
-    # No section of the record changed.
     saved = store.commit(home, state, "rebuild", {"sections": [], "concepts": 0}, now)
     out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
     out["applied"] = True

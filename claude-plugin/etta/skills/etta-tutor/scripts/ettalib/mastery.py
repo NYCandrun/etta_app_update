@@ -1,15 +1,10 @@
 """Mastery score for one concept, computed from its window of recent answers.
 
-A window entry is a small int: bit 0 = answered correctly, bit 1 = it was a transfer question (0
-wrong, 1 correct, 2 wrong transfer, 3 correct transfer). Only the newest WINDOW answers count.
+A window entry is a small int: 0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer (a transfer
+question uses the idea in a new setting). Only the newest WINDOW answers count.
 
-    mastery = 0.75 * accuracy + 0.25 * transfer
+    mastery = 0.75 * accuracy + 0.25 * accuracy on the transfer questions
 
-  accuracy  share of the window answered correctly
-  transfer  accuracy on the transfer questions (the idea used in a new setting); while the
-            window holds fewer than MIN_TRANSFER_ROWS of them, the plain accuracy
-
-While the window holds fewer than MIN_EVIDENCE_ROWS answers the score is capped just under the gate.
 The result is rounded to MASTERY_DECIMALS places, so that a comparison with GATE never turns on a
 floating-point crumb.
 """
@@ -20,25 +15,22 @@ from . import constants as C
 
 CORRECT_BIT = 1
 TRANSFER_BIT = 2
-PERCENT = 100               # a mastery of 1.0 is shown as 100%
-SHOWN_DECIMALS = 2          # mastery shown as a decimal keeps this many places
-PERFECT_QUIZZES_MAX = 5     # outlook counts perfect reviews up to this many, then gives up
+PERCENT = 100
+SHOWN_DECIMALS = 2
+PERFECT_QUIZZES_MAX = 5
 REVIEW_TRANSFER = C.REVIEW_TRANSFER
 PRACTICE_TRANSFER = C.PRACTICE_TRANSFER
 
 
 def entry(correct, transfer):
-    """Encode one graded answer as a window entry."""
     return (CORRECT_BIT if correct else 0) | (TRANSFER_BIT if transfer else 0)
 
 
 def push_window(window, correct, transfer):
-    """A new window with this answer added at the end, trimmed to the newest WINDOW."""
     return (list(window) + [entry(correct, transfer)])[-C.WINDOW:]
 
 
 def composite(window):
-    """Mastery in 0..1 for a window of answers; an empty window is 0.0."""
     window = list(window)[-C.WINDOW:]
     n = len(window)
     if n == 0:
@@ -59,13 +51,13 @@ def composite(window):
 
 
 def round_mastery(value):
-    """Mastery rounded to MASTERY_DECIMALS places, half away from zero (never Python's round)."""
+    """Rounded half up; Python's round() would take a half to the even neighbor."""
     scale = 10 ** C.MASTERY_DECIMALS
     return math.floor(float(value) * scale + 0.5) / scale
 
 
 def at_gate(value):
-    """True when a mastery value clears GATE once rounded (the engine's comparison rule)."""
+    """The engine's comparison with GATE: the value is always rounded first."""
     return round_mastery(value) >= C.GATE
 
 
@@ -79,8 +71,8 @@ def band(mastery):
 
 
 def decayed(mastery, days, ease):
-    """Mastery after `days` of forgetting; a higher ease forgets more slowly. `days` counts the days
-    a review is overdue, not the days since the last quiz; None, zero or less means no decay."""
+    """Mastery after forgetting. `days` counts the days a review is overdue, not the days since the last
+    quiz."""
     if days is None or days <= 0:
         return _clamp01(mastery)
     factor = math.exp(-float(days) / (C.DECAY_TAU_DAYS * max(ease, 1.0)))
@@ -88,9 +80,9 @@ def decayed(mastery, days, ease):
 
 
 def shown(value, completed):
-    """Mastery for display: two decimal places, rounded half up, but never at or above the gate
-    while the concept is not completed (0.7996 shows as 0.79, not 0.80), so a shown number never
-    claims a completion the engine has not granted."""
+    """Mastery for display, rounded half up, but never at or above the gate while the concept is not
+    completed (0.7996 shows as 0.79), so a shown number never claims a completion the engine has not
+    granted."""
     scale = 10 ** SHOWN_DECIMALS
     hundredths = _scaled(value, scale)
     if not completed and hundredths >= _scaled(C.GATE, scale):
@@ -99,7 +91,7 @@ def shown(value, completed):
 
 
 def percent_shown(value, completed):
-    """Mastery as a whole percentage, by the same rule as `shown` (0.7996 is 79)."""
+    """Mastery as a whole percentage, by the same rule as `shown`."""
     percent = _scaled(value, PERCENT)
     if not completed and percent >= _scaled(C.GATE, PERCENT):
         percent = _scaled(C.GATE, PERCENT) - 1
@@ -107,8 +99,8 @@ def percent_shown(value, completed):
 
 
 def _scaled(value, scale):
-    """`value` times `scale`, rounded half up to a whole number. The product is cleaned to
-    MASTERY_DECIMALS places first (0.725 * 100 is 72.4999... in floating point)."""
+    """Rounded half up. The product is cleaned to MASTERY_DECIMALS places first (0.725 * 100 is 72.4999...
+    in floating point)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         value = 0.0
     value = max(0.0, min(1.0, float(value)))
@@ -116,12 +108,9 @@ def _scaled(value, scale):
 
 
 def retry_transfer_needed(window, n):
-    """The fewest questions in a new setting, k from 0 to n, such that the window extended
-    by n right answers, k of them transfer questions, reaches the gate. None when no k does.
-
-    More transfer questions do not always help: while the window holds fewer than
-    MIN_TRANSFER_ROWS of them the transfer term is the plain accuracy, so the count is
-    searched from 0 upward rather than assumed."""
+    """The fewest transfer questions among n right answers that bring the window to the gate, or None when
+    no number does. Searched from 0 upward, because more of them do not always help: under
+    MIN_TRANSFER_ROWS the transfer term is the plain accuracy."""
     for k in range(0, n + 1):
         if at_gate(_after_right_answers(window, n, k)):
             return k
@@ -130,25 +119,14 @@ def retry_transfer_needed(window, n):
 
 def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUIZ_KINDS["retry"][2],
             review_n=C.QUIZ_KINDS["review"][0]):
-    """What perfect answers could still do for a concept not complete yet; None once it is.
+    """What perfect answers could still do for a concept not complete yet; None once it is. Forgetting is
+    left out: it lowers only a review that is overdue.
 
-        {"retry": {"n", "n_transfer", "best", "completes"},
-         "review": {"n", "best", "completes_with"},
-         "perfect_quizzes_needed"}
-
-      retry   a retry of `retry_n` questions, or of `retry_max` when only that can complete the
-              concept. "n_transfer" is the fewest questions in a new setting that let n right
-              answers complete it; when none can, the retry is practice of `retry_n` questions,
-              PRACTICE_TRANSFER of them in a new setting. "best" is the mastery n right answers
-              of that mix would give.
-      review  a review of `review_n` (five) questions, REVIEW_TRANSFER (one) of them in a new
-              setting. "best" is the mastery five right answers would give; "completes_with" is
-              "4 of 5 with the transfer question right" when that would reach the gate, else
-              "5 of 5" when that would, else None.
-      perfect_quizzes_needed  the fewest perfect reviews of that kind that reach the gate, up to
-              PERFECT_QUIZZES_MAX; None beyond that.
-
-    Forgetting is left out: it lowers only a review that is overdue."""
+    The retry has `retry_n` questions, or `retry_max` when only that can complete the concept; when
+    neither can, it is practice. "n_transfer" of its questions are transfer questions. "best" is the
+    mastery that all right answers would give, "completes_with" the lowest score that reaches the gate (4
+    or 5 of 5), and "perfect_quizzes_needed" the fewest perfect reviews that do, None beyond
+    PERFECT_QUIZZES_MAX."""
     if completed:
         return None
     window = list(window or [])
@@ -188,7 +166,7 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
 
 
 def _after_right_answers(window, n, k):
-    """Mastery after n right answers, k of them in a new setting."""
+    """Mastery after n right answers, k of them to transfer questions."""
     return _after_answers(window, [(True, i < k) for i in range(n)])
 
 
