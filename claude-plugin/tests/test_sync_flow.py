@@ -677,6 +677,83 @@ class TwoDevices(FlowTest):
         self.assertFalse(sync.status_brief(phone.home)["unsaved"])
         self.assertStoreHolds(phone.home)
 
+    # C423: the replay stage kept "this sitting is replayed" in step.json first and added what
+    # the replay found to say afterward, in memory only. A call stopped between the two left
+    # the sitting done with nothing to say, and the next call saved the replaced answer
+    # without a word. The two are now kept together, by one write of step.json.
+
+    REPLACED = "the answer this device had saved to q1 replaced the one your record had"
+
+    def a_replay_that_replaces_an_answer(self, stop=None):
+        """Both devices hold one quiz in progress and each saves another answer to q1. The
+        computer saves first, so the phone's sitting is set aside and replayed on top, and its
+        answer replaces the computer's: the learner is told. With `stop`, the phone's call ends
+        (as when the session does) just "before" the replay stage keeps that the sitting is
+        replayed, or just "after"; the next call goes on. Returns the phone's tutor."""
+        self.open_quiz(self.at(10), saved={"q2": "b"})
+        phone = self.loaded_phone()
+        there, here = self.home, phone.home
+        self.command(here, self.at(61), lambda state: quizflow.save(here, state, {"answers": {"q1": "a"}},
+                                                                    self.at(61)))
+        self.command(there, self.at(62), lambda state: quizflow.save(there, state, {"answers": {"q1": "c"}},
+                                                                     self.at(62)))
+        self.note_and_save(self.computer, "From the computer.", self.at(64))
+        phone.now = self.at(67)
+        if stop is None:
+            field, last = phone.save_recorded()
+        else:
+            real_run, real_keep, real_count = replay.run, sync._Machine.keep, sync._count_replay
+            done = []
+
+            def run(*args, **kwargs):
+                result = real_run(*args, **kwargs)
+                done.append(bool(result.get("done")))
+                return result
+
+            def keep(machine):
+                if stop == "before" and done == [True]:
+                    done.append("stopped")
+                    raise Stopped()
+                return real_keep(machine)
+
+            def count(home):
+                if stop == "after" and "stopped" not in done:
+                    done.append("stopped")
+                    raise Stopped()
+                return real_count(home)
+
+            with mock.patch.object(replay, "run", run), mock.patch.object(sync._Machine, "keep", keep), \
+                    mock.patch.object(sync, "_count_replay", count):
+                with self.assertRaises(Stopped):
+                    phone.save_recorded()
+            self.assertEqual(done, [True, "stopped"])
+            kept = syncstate.read_step(phone.home)["data"]
+            self.assertEqual((len(kept["replayed"]), len(kept["replay_says"])),
+                             (0, 0) if stop == "before" else (1, 1),
+                             "a sitting kept as replayed is kept with what there is to say of it")
+            phone.now = self.at(68)
+            last = phone.check()
+        self.assertEqual(last["step"], "ready")
+        self.assertNotIn("unsaved", last)
+        return phone
+
+    def test_a_replay_stopped_on_either_side_of_its_checkpoint_still_says_what_it_replaced_once(self):
+        whole = self.a_replay_that_replaces_an_answer()
+        said = whole.said_text()
+        self.assertEqual(said.count(self.REPLACED), 1, said)
+        lines = [event["type"] for event in D.events(whole.home)]
+        for stop in ("before", "after"):
+            with self.subTest(stop=stop):
+                self.setUp()
+                phone = self.a_replay_that_replaces_an_answer(stop)
+                self.assertEqual(phone.said_text().count(self.REPLACED), 1, phone.said_text())
+                self.assertEqual(phone.said_text(), said, "the learner is told what a replay in one go tells")
+                self.assertEqual(store.read_pending(phone.home)["saved_answers"], {"q1": "a", "q2": "b"})
+                self.assertEqual([event["type"] for event in D.events(phone.home)], lines,
+                                 "the answer was put in once")
+                self.assertEqual(syncstate.aside_dirs(phone.home), [])
+                self.assertStoreHolds(phone.home)
+
     def stopped_before_the_replace(self):
         """The phone saved first, the computer's save was refused and its sitting set aside, and
         the call was stopped just before the folder took the newer record."""

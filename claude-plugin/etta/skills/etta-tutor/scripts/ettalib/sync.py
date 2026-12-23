@@ -121,7 +121,7 @@ Hold it to these:
     (_go_on), and the stages check it again.
   - What an interrupted call must find again is kept in step.json at once (keep): the folder
     a sitting is set aside in, before the copy is made, and each sitting replayed, as soon
-    as its replay is done.
+    as its replay is done, in one write with what that replay found to say (_stage_replay).
   - A set-aside copy made by a call that then stopped is trusted only once the folder has taken
     the record (its base is the head the load read, _took): it is then the only copy of the
     sitting, and goes to the replay whatever else failed. Until then the folder still holds
@@ -1306,7 +1306,13 @@ def _note_presence(machine, head):
 
 def _stage_replay(machine, stage, event):
     """Replay every set-aside sitting not yet replayed, oldest first (replay.run is resumable: an
-    interrupted call continues where it stopped)."""
+    interrupted call continues where it stopped).
+
+    That a sitting is replayed and what its replay found to say are kept together, by one
+    write of step.json: a call stopped before that write runs the replay again, which finds
+    its work done and gives the same account, and a call stopped after it has both. Kept
+    apart, a call stopped between the two left the sitting replayed with nothing to say of
+    it, and what it had replaced was saved without a word (C423)."""
     home = machine.home
     for aside in syncstate.aside_dirs(home):
         name = os.path.basename(aside)
@@ -1316,11 +1322,11 @@ def _stage_replay(machine, stage, event):
         if not result.get("done"):
             continue
         machine.ctx["replayed"].append(name)
-        machine.keep()
-        _count_replay(home)
         if result.get("carried") or result.get("not_carried"):
             machine.ctx["replay_says"].append({"say": result.get("say"),
                                                "on_top": name in (machine.ctx.get("ours") or [])})
+        machine.keep()
+        _count_replay(home)
     return None
 
 
