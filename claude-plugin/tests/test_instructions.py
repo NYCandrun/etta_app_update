@@ -1002,6 +1002,7 @@ class OneHomePerRule(unittest.TestCase):
         ("Quote mastery as a percentage", JUDGING),
         ("never suggest the learner has to stop for the day", JUDGING),
         ("keeps its credit", JUDGING),
+        ("run `session` again before going on", JUDGING),                           # C436
         # giving the sheet and taking the answers (C103: the 48 hours)
         ("48 hours", QUIZZES),
         ("--blank-rest", QUIZZES),
@@ -1089,6 +1090,19 @@ class OneHomePerRule(unittest.TestCase):
                 self.assertTrue(why)
                 self.assertEqual(sorted(name for name, text in self.files.items() if re.search(pattern, text)),
                                  sorted(homes))
+
+    def test_a_queue_that_holds_what_was_locked_again_is_asked_for_afresh(self):
+        # C436: a review that missed lowered mastery, and the next item of the sitting's queue
+        # was locked again. The engine refused its quiz, as it should, but nothing told the
+        # tutor that the queue it held from the start of the sitting was out of date. The
+        # rule is with the next step after a quiz, which every kind of quiz comes to.
+        steps = self.files[self.JUDGING].split("## Reviewing results", 1)[1]
+        step = steps.split(" 4. What the result means", 1)[1].split(" 5. ", 1)[0]
+        self.assertIn("the next step (`retry`, `next_up`). If `relocked` names an item on your queue, "
+                      "run `session` again before going on.", step)
+        # The pointer to amending.md that closed the file made room for it (the reading budget
+        # of WhatASittingReads); the file still opens with the same pointer.
+        self.assertIn("A dispute after the review is in `amending.md`.", self.files[self.JUDGING])
 
     def test_what_opened_is_not_said_to_come_first(self):
         # C399: SKILL.md said to give what the quiz opened "first", against its own step 7,
