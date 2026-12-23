@@ -5,7 +5,8 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 1. `grade_objective` checks multiple-choice and fill-in-the-blank answers
    against the answer key. A typed answer the checker cannot read comes back
    "uncertain" rather than wrong, and so does one that equals the key in value
-   but only writes back an expression the prompt shows (`restates_prompt`).
+   but only writes back an expression the prompt shows, in parentheses or not
+   (`restates_prompt`).
 2. `apply_judgment` merges in the tutor's judgment: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
    favor) an override when the key was wrong or the answer was equivalent.
@@ -201,9 +202,14 @@ def restates_prompt(question: typed.Question, text):
     itself shows ("3*4+2^3" for "Compute 3*4+2^3", "3/8" for "Write 3/8 as a decimal").
     Its value equals the key's, so the checker would credit a question typed back; the
     tutor decides instead. An answer written as the key writes it is never one ("3/4" for
-    "Which is larger, 3/4 or 2/3?"), and neither is a number with only a sign."""
-    answer = _plain_signs(text)
-    if not _UNWORKED.search(answer) or answer in [_plain_signs(blank) for blank in question.get("blanks") or []]:
+    "Which is larger, 3/4 or 2/3?"), and neither is a number with only a sign.
+
+    Parentheses around the whole of an answer or of an accepted answer are looked through
+    (_unwrapped): "(3*4+2^3)" works out no more than "3*4+2^3" does, and "(3/4)" is the
+    key's "3/4"."""
+    answer = _unwrapped(_plain_signs(text))
+    if not _UNWORKED.search(answer) or answer in [_unwrapped(_plain_signs(blank))
+                                                  for blank in question.get("blanks") or []]:
         return False
     # Not as a part of a longer number: "1/2" is not in "11/22".
     shown = re.search(r"(?<![\d.])%s(?!\d)" % re.escape(answer), _plain_signs(question.get("prompt")))
@@ -217,6 +223,22 @@ def _plain_signs(text):
     for other, sign in _SAME_SIGN:
         text = text.replace(other, sign)
     return re.sub(r"[\s$]", "", text)
+
+
+def _unwrapped(text):
+    """`text` without the parentheses that enclose all of it, however many pairs:
+    "((3*4+2^3))" is "3*4+2^3". "(1+2)*(3+4)" is left as it is: its first parenthesis
+    closes before the end, so the two at its ends are not a pair."""
+    while len(text) >= 2 and text[0] == "(" and text[-1] == ")":
+        depth = 0
+        for place, char in enumerate(text):
+            depth += (char == "(") - (char == ")")
+            if depth == 0:
+                break
+        if place != len(text) - 1:
+            break
+        text = text[1:-1]
+    return text
 
 
 def accepted_text(question: typed.Question):

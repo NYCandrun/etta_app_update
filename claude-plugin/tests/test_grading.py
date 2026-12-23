@@ -640,6 +640,48 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
                 self.assertIs(grading.restates_prompt(q, answer), False)
 
+    def test_the_prompts_own_expression_in_parentheses_goes_to_the_tutor_too(self):
+        # C412 (the rest of C324): "(3*4+2^3)" for "Compute 3*4+2^3" was credited like the
+        # computed 20: the check looked for the answer's own text in the prompt, parentheses
+        # and all. Parentheses that enclose the whole answer, however many pairs, change nothing
+        # about what was worked out.
+        for prompt, blanks, answer in (
+                ("Compute 3*4+2^3.", ["20"], "(3*4+2^3)"),
+                ("Compute 3*4+2^3.", ["20"], "((3*4+2^3))"),
+                ("Compute 3*4+2^3.", ["20"], " ( 3 * 4 + 2^3 ) "),
+                ("Compute 3*4+2^3.", ["20"], "$(3*4+2^3)$"),
+                ("Compute $3 \\times 4 + 2^3$.", ["20"], "(3 \u00d7 4 + 2^3)"),
+                ("Compute (3*4+2^3).", ["20"], "3*4+2^3"),         # the prompt's parentheses, as before
+                ("Compute (3*4+2^3).", ["20"], "((3*4+2^3))"),
+                ("Write 3/8 as a decimal.", ["0.375"], "(3/8)"),
+                ("Write $\\frac{3}{8}$ as a decimal.", ["0.375"], "(3/8)"),
+                ("Evaluate (1+2)*(3+4).", ["21"], "((1+2)*(3+4))"),
+                ("Simplify 6/8.", ["3/4"], "((6/8))")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=blanks)
+                g = grading.grade_objective(q, answer)
+                self.assertEqual((g["verdict"], g["score"]), ("uncertain", None))
+                self.assertEqual(g["learner_answer"], answer.strip(), "kept as the learner wrote it")
+                self.assertIs(grading.restates_prompt(q, answer), True)
+
+    def test_parentheses_do_not_hold_back_a_worked_answer_or_the_keys_own_form(self):
+        # C412: what was credited before the parentheses were looked through still is.
+        for prompt, blanks, answer in (
+                ("Compute 3*4+2^3.", ["20"], "(20)"),
+                ("Compute 3*4+2^3.", ["20"], "(12+8)"),            # a step of the learner's own
+                ("Compute 3*4+2^3.", ["20"], "((12)+(8))"),
+                ("Which is larger, 3/4 or 2/3?", ["3/4"], "(3/4)"),        # the answer the key itself names
+                ("Which is larger, (3/4) or (2/3)?", ["(3/4)"], "3/4"),
+                ("Which is larger, (3/4) or (2/3)?", ["3/4"], "((3/4))"),
+                ("What is 5 - 8?", ["-3"], "(-3)"),                 # a sign is not an operation
+                ("Compute 5 + (-3) - 5.", ["-3"], "(-3)"),
+                ("Evaluate (1+2)*(3+4).", ["21"], "(3)*(7)"),       # two pairs, neither around it all
+                ("What is 11/22 of 1?", ["0.5"], "(1/2)")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=blanks)
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+                self.assertIs(grading.restates_prompt(q, answer), False)
+
     def test_blank_answer(self):
         for answer in [None, "", "  "]:
             g = grading.grade_objective(self.question(), answer)

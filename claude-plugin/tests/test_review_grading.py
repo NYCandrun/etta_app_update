@@ -547,6 +547,45 @@ class NumberAnswersTest(QuizCase):
         self.assertIn("q6", submitted["auto_correct"])
 
 
+class TheQuestionTypedBackInParenthesesTest(QuizCase):
+    """C412: for "Compute 3*4+2^3." the plain restatement went to the tutor, who marks it
+    wrong (judging.md), while "(3*4+2^3)" was credited by the checker like the computed 20.
+    With one other miss that was the difference between 6 of 8, not a pass, and 7 of 8, a pass."""
+
+    def sat(self, answer):
+        """(the submit reply, the record reply) of eight questions: q1 asks for 3*4+2^3 and is
+        answered with `answer`, q8 is missed. The tutor marks a restatement wrong when asked."""
+        QuizCase.setUp(self)
+        quiz = choice_quiz("A", 8, 2)
+        quiz[0] = blank("Compute 3*4+2^3.", "20", explanation="12 + 8 = 20.")
+        self.new(quiz=quiz)
+        answers = answers_for(quiz, wrong=("q8",))
+        answers["answers"]["q1"] = answer
+        submitted = self.submit(answers)
+        asked = [item["id"] for item in submitted["to_judge"]] == ["q1"]
+        judgments = {"q1": {"verdict": "incorrect", "error_pattern": "restates_the_question"}} if asked else None
+        return submitted, self.record(judgments)
+
+    def test_it_goes_to_the_tutor_as_the_plain_restatement_does(self):
+        for answer in ("3*4+2^3", "(3*4+2^3)", "((3*4+2^3))", "( 3*4 + 2^3 )"):
+            with self.subTest(answer=answer):
+                submitted, reply = self.sat(answer)
+                self.assertNotIn("q1", submitted["auto_correct"])
+                self.assertEqual([(item["id"], item["learner_answer"], item["note"])
+                                  for item in submitted["to_judge"]], [("q1", answer, quizflow.RESTATES_NOTE)])
+                self.assertEqual((reply["score"], reply["passed"]),
+                                 ({"correct": 6, "total": 8, "percent": 75}, False))
+
+    def test_the_computed_answer_is_credited_with_or_without_parentheses(self):
+        for answer in ("20", "(20)", "(12+8)"):
+            with self.subTest(answer=answer):
+                submitted, reply = self.sat(answer)
+                self.assertIn("q1", submitted["auto_correct"])
+                self.assertEqual(submitted["to_judge"], [])
+                self.assertEqual((reply["score"], reply["passed"]),
+                                 ({"correct": 7, "total": 8, "percent": 88}, True))
+
+
 class WholeNumbersInDigitsTest(unittest.TestCase):
     """Two whole numbers written out in digits are the same number or they are not."""
 
