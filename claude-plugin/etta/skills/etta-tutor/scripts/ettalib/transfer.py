@@ -1547,6 +1547,10 @@ def _studied_since(home, zip_path, checked, note):
     as far as the import got. It holds more when something did study there: a working copy
     made without the mark, or a version of Etta that did not know the mark. The import run
     again removes the folder's record and writes the export's, and that work would be gone.
+    A folder kept as it is lacks whatever of the export's history the cut import had not
+    written yet: its state is whole (the state goes in first), so `doctor` only counts the
+    missing history and `rebuild --apply` has nothing to do, and its exports say they are
+    incomplete until those history files are put there from the export. The fix says so.
 
     Three kinds of line are not study: a line the export holds too; what the cut import's own
     closing save wrote, when it was cut after that (_closing_events); and the fresh folder's
@@ -1571,8 +1575,11 @@ def _studied_since(home, zip_path, checked, note):
             % (os.path.basename(str(zip_path)), _count(len(extra), "change", "changes"),
                " (the first on %s)" % first if first else "", "it" if len(extra) == 1 else "them"),
             "To keep that work, do not import here: delete the files %s and %s from this folder, then run "
-            "doctor there, and rebuild --apply if doctor asks for it. To give that work up instead, run init "
-            "on a new, empty folder and import the file there. Nothing was changed."
+            "doctor there, and rebuild --apply if doctor asks for it. If doctor then counts history_missing, "
+            "the folder lacks history from before the import was cut and its exports say they are incomplete: "
+            "the export file (a zip) still holds that history, so keep it, and the folder is whole again once "
+            "the files under history/ that it lacks are copied in from that file. To give that work up "
+            "instead, run init on a new, empty folder and import the file there. Nothing was changed."
             % (store.IMPORT_MARK_FILE, store.IMPORT_JOURNAL_FILE))
 
 

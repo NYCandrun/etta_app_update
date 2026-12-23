@@ -1227,6 +1227,48 @@ class ACutImport(Case):
         self.assertEqual(state["learner"]["notes"][0]["text"], "Prefers worked examples.")
         self.assertEqual(state["xp"], self.whole["xp"])
 
+    def test_the_advice_to_keep_the_work_says_what_the_folder_then_lacks_and_how_it_is_made_whole(self):
+        """C058, second round. Cut before the export's history was all written, the folder that
+        is kept lacks that history for good: `doctor` counts it, `rebuild --apply` has nothing
+        to do, and every export says it is incomplete. The advice said none of it. The export
+        file still holds the history, and its files put where the folder lacks them make the
+        folder whole."""
+        home = self.fresh("Kept")
+        self.cut(home, len(self.learner_files) + 4)     # the state, its copy and one day of the history are in
+        self.studied_in_since(home)
+        refused = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
+        self.assertEqual(refused["fix"], (
+            "To keep that work, do not import here: delete the files .etta-importing and .etta-import-journal "
+            "from this folder, then run doctor there, and rebuild --apply if doctor asks for it. If doctor then "
+            "counts history_missing, the folder lacks history from before the import was cut and its exports say "
+            "they are incomplete: the export file (a zip) still holds that history, so keep it, and the folder is "
+            "whole again once the files under history/ that it lacks are copied in from that file. To give that "
+            "work up instead, run init on a new, empty folder and import the file there. Nothing was changed."))
+        os.remove(os.path.join(home, MARK))
+        os.remove(os.path.join(home, JOURNAL))
+        doctor = self.etta(home, "doctor", now=day(12, "13:10:00"))
+        self.assertIs(doctor["healthy"], True)
+        self.assertGreater(doctor["home"]["history_missing"], 5)
+        self.assertIs(self.etta(home, "rebuild", "--apply", now=day(12, "13:11:00"))["applied"], False)
+        out, _ = self.export(home, now=day(12, "13:12:00"))
+        self.assertEqual((out["complete"], sorted(self.missing(out))), (False, ["history_events"]))
+        # What the advice says makes it whole.
+        with zipfile.ZipFile(self.zip_path) as archive:
+            for name in archive.namelist():
+                target = os.path.join(home, *name.split("/"))
+                if name.startswith("history/") and not os.path.lexists(target):
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with open(target, "wb") as handle:
+                        handle.write(archive.read(name))
+        doctor = self.etta(home, "doctor", now=day(12, "13:20:00"))
+        self.assertIs(doctor["healthy"], True)
+        self.assertNotIn("history_missing", doctor["home"])
+        self.assertIs(self.etta(home, "export", now=day(12, "13:21:00"))["complete"], True)
+        self.assertIs(self.etta(home, "rebuild", now=day(12, "13:22:00"))["identical"], True)
+        state = store.load(home)
+        self.assertEqual(state["learner"]["notes"][0]["text"], "Prefers worked examples.")
+        self.assertEqual(state["xp"], self.whole["xp"])
+
     def test_a_cut_folder_that_holds_only_its_own_fresh_history_is_finished_as_before(self):
         """The control for C058: killed between the mark and the removal of the fresh folder's
         own record, the folder holds a history the export does not, and it is no study."""
