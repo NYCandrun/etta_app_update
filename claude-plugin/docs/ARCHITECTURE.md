@@ -66,6 +66,7 @@ Each line says what the module owns, checked against the module itself.
 | `quizschema.py` | Checking and repairing a quiz the tutor wrote (`validate`), the canonical form of a question, the only view a learner may see (`redact`), and the fingerprints that refuse a question the learner has already seen answered. |
 | `grading.py` | The verdict on one answer. `grade_objective` checks multiple-choice and fill-in answers against the key; `apply_judgment` merges in the tutor's judgment (a score for a free response, a decision on an uncertain answer, an override only in the learner's favor, and two marks that change what an answer counts for: a right answer left out of the count, because the question repeated an earlier one or because its answer key was wrong, and a question counted as an ordinary one, not one in a new setting). A keyed-correct answer is never marked wrong. |
 | `mathq.py` | Reading one typed answer as a number or as text and comparing it with the accepted answers (`compare`: correct, incorrect or uncertain). It never raises on any text. |
+| `restate.py` | Whether an answer only writes back an expression its question shows (`repeats`): it reads the answer and the prompt's formulas, LaTeX included, and compares their shapes. It works nothing out. |
 
 ### Mastery, the review schedule, placement and rewards
 
@@ -284,7 +285,7 @@ Three kinds of code copy whole files into a home, engine-owned files included, a
 4. `store.py`, in the order its description gives: `commit` and `_save_held`, then `load` and its four steps, then the lock. This is the module the durable record rests on.
 5. `curriculum.py`, then `mastery.py` and `sm2.py`. These are small, pure and easy to check against `references/engine.md` (`docs/design/SPEC-2.md` section 2 gives the reasons, with the changes made since marked in it).
 6. `session.py` (`_View`, `build`, `_plan`), then `brief.py`.
-7. `mathq.py`, `grading.py` and `quizschema.py`, then `typed.py` for what a quiz record holds and `quizflow.py` in the order its description gives. Read `docs/design/QUIZ-CORRECTIONS.md` before `amend`.
+7. `mathq.py`, `restate.py`, `grading.py` and `quizschema.py`, then `typed.py` for what a quiz record holds and `quizflow.py` in the order its description gives. Read `docs/design/QUIZ-CORRECTIONS.md` before `amend`.
 8. `gamify.py`, `placement.py`, `lessons.py`, `requestlist.py`, `settings.py` and `projects.py`; then `chart.py`, `plotexpr.py` and `dashboard.py`, which stand on their own.
 9. `partkeys.py`, then `transfer.py` and `rebuild.py`.
 10. The shared record, with `docs/design/SYNC.md` open: `syncids.py`, `syncstate.py`, `syncsteps.py`, `syncpack.py`, `syncsave.py`, `syncload.py`, `sync.py`, `synccmds.py`, `syncjoin.py`, `replayaside.py`, `replay.py`.

@@ -845,6 +845,357 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
                 self.assertIs(grading.restates_prompt(q, answer), False)
 
+    def test_the_prompts_own_expression_grouped_another_way_goes_to_the_tutor_too(self):
+        # C446 (the rest of C412): "3/(8)" for "Write 3/8 as a decimal" was credited like the
+        # 0.375 asked for: only parentheses around the whole answer were looked through. The
+        # answer's value is the key's already, so where the parentheses stand says nothing
+        # about what was worked out: they are left out of the comparison, in the prompt too.
+        for prompt, blanks, answers in (
+                ("Write 3/8 as a decimal.", ["0.375"],
+                 ("3/(8)", "(3)/8", "(3)/(8)", "((3)/(8))", "3/((8))", "x = 3/8", "x = 3/(8)", "+3/8")),
+                ("Compute 3*4+2^3.", ["20"],
+                 ("3*4+(2^3)", "(3*4)+2^3", "3*(4)+2^3", "3*4+2^(3)", "((3*4)+(2^3))")),
+                ("Compute (3*4)+(2^3).", ["20"], ("3*4+2^3", "3*4+(2^3)")),
+                ("Compute 3+4-1.", ["6"], ("3+(4-1)", "(3+4)-1")),
+                ("Compute 2(3+4).", ["14"], ("2*(3+4)", "(2)*(3+4)")),
+                ("Compute (1+2)(3+4).", ["21"], ("(1+2)*(3+4)",)),
+                ("(2) Write 3/8 as a decimal.", ["0.375"], ("3/8", "3/(8)")),
+                ("(2) 3/8 as a decimal is?", ["0.375"], ("3/8", "3/(8)")),
+                ("Write 1,000/8 as a whole number.", ["125"], ("1000/8", "1,000/8", "1000/(8)")),
+                ("Write 1000/8 as a whole number.", ["125"], ("1,000/8",)),
+                # LaTeX groups with braces, and with \left( and \right).
+                ("Compute $3 \\cdot 4 + 2^{3}$.", ["20"], ("3*4+2^3", "3*4+2^(3)")),
+                ("Evaluate $2^{-3}$.", ["1/8", "0.125"], ("2^-3", "2^(-3)")),
+                ("Simplify $\\frac{2^{3}}{4}$.", ["2"], ("2^3/4", "(2^3)/4")),
+                ("Compute $\\frac{3+5}{4}$.", ["2"], ("(3+5)/4", "(3+5)/(4)")),
+                ("Compute $\\frac{\\frac{1}{2}}{4}$.", ["0.125"], ("(1/2)/4", "1/2/4")),
+                ("Compute $\\frac{\\sqrt{16}}{2}$.", ["2"], ("sqrt(16)/2",)),
+                ("Compute $\\left(3+5\\right)/4$.", ["2"], ("(3+5)/4",)),
+                ("Write $2\\frac{3}{8}$ as a decimal.", ["2.375"], ("2 3/8",))):
+            for answer in answers:
+                with self.subTest(prompt=prompt, answer=answer):
+                    q = dict(fib(), prompt=prompt, blanks=blanks)
+                    g = grading.grade_objective(q, answer)
+                    self.assertEqual((g["verdict"], g["score"]), ("uncertain", None))
+                    self.assertEqual(g["learner_answer"], answer, "kept as the learner wrote it")
+                    self.assertIs(grading.restates_prompt(q, answer), True)
+
+    def test_what_the_first_comparison_holds_back_the_second_does_not_let_through(self):
+        # Found by the review of C446: 1.16.0 left each of these to the tutor, and a first
+        # version of C446 credited them. Where the parentheses are the question, the key is
+        # the prompt's own expression without them; and "4, 100/8" was read as 4,100/8.
+        for prompt, key, answer in (
+                ("Rewrite (2+3)+4 using the associative property of addition.", "2+(3+4)", "(2+3)+4"),
+                ("Use the associative property to regroup (5*2)*3.", "5*(2*3)", "((5*2)*3)"),
+                ("Rewrite 5 + (3 - 1) without parentheses.", "5+3-1", "5 + (3 - 1)"),
+                ("Insert parentheses in 2+3*4 to show what is done first.", "2+(3*4)", "2+3*4"),
+                ("For $n = 4$, $100/8$ is what decimal?", "12.5", "100/8"),
+                ("Of the numbers 1, 2, 250/100, which is the largest?", "2.5", "250/(100)"),
+                ("If $2^x = 2^{3+4}$, what is x?", "7", "3+4")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=[key])
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "uncertain")
+                if "(" in key:
+                    self.assertEqual(grading.grade_objective(q, key)["verdict"], "correct")
+
+    def test_the_question_typed_back_is_found_however_its_latex_is_written(self):
+        # C446: LaTeX is how prompts are written, and the checker reads only what a learner
+        # types. Until now a root or pi was found only when nothing stood before it.
+        for prompt, key, answer in (
+                ("Compute $5 + \\sqrt{16}$.", "9", "5+sqrt(16)"),
+                ("Compute $\\sqrt{16} + 5$.", "9", "sqrt(16)+5"),
+                ("Compute $\\frac{12}{\\sqrt{16}}$.", "3", "12/sqrt(16)"),
+                ("Compute $\\frac{-6 + \\sqrt{36 - 20}}{2}$.", "-1", "(-6+sqrt(36-20))/2"),
+                ("Compute $3\\sqrt{16}$.", "12", "3*sqrt(16)"),
+                ("Compute \u221a16 + 5.", "9", "sqrt(16)+5"),
+                ("Compute $2\\pi \\cdot 3$ as a decimal.", "18.849555921538759", "2*pi*3"),
+                ("Compute $\\pi (3)^{2}$ as a decimal.", "28.274333882308138", "pi*3^2"),
+                ("Compute 2*\u03c0*3 as a decimal.", "18.849555921538759", "2*pi*3"),
+                ("Compute 3*4+2^3.", "20", "3\u22c54+2^3"),
+                ("Compute $3 \\, \\cdot \\, 4 + 2^{3}$.", "20", "3*4+2^3"),
+                ("Compute $\\bigl(3+5\\bigr)/4$.", "2", "(3+5)/4"),
+                ("Compute $1{,}000/8$.", "125", "1000/8"),
+                ("Evaluate 3/8 (give a single number).", "0.375", "3/(8)"),
+                ("Compute $\\frac{5 \\div (-5)}{4}$ (as a decimal).", "-0.25", "5/(-5)/4"),
+                ("2. 3/8 as a decimal is what?", "0.375", "3/8"),
+                ("2. 3/8 as a decimal is what?", "0.375", "3/(8)")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=[key])
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "uncertain")
+
+    def test_a_part_of_an_expression_is_not_the_question_typed_back(self):
+        # C446: controls from the second review. Every answer here was worked out, is credited
+        # by 1.16.0, and is made of characters that stand in the prompt side by side.
+        for prompt, key, tolerance, answer in (
+                ("The speed is $v = \\sqrt{2gh}$. By what factor does it change when $h$ doubles?", "1.414", 0.01,
+                 "sqrt(2)"),
+                ("The speed is v = sqrt(2gh). By what factor does it change when h doubles?", "1.414", 0.01, "sqrt(2)"),
+                ("The escape speed is $\\sqrt{\\frac{2GM}{R}}$. By what factor does it change when $M$ doubles?",
+                 "1.414", 0.01, "sqrt(2)"),
+                ("If f(x) = 5/(2x), find f(1).", "2.5", None, "5/2"),
+                ("If $f(x) = \\frac{5}{2x^{2}}$, find $f(1)$.", "2.5", None, "5/2"),
+                ("Solve 3/(4x) = 1 for x.", "0.75", None, "x = 3/4"),
+                ("If $f(x) = e^{2x}$, find $f(1)$.", "7.389", 0.001, "e^2"),
+                ("What is the angular frequency of a 1 Hz oscillator? ($\\omega = 2\\pi f$)", "6.28", 0.01, "2*pi"),
+                ("What is the angular frequency of a 1 Hz oscillator? (\u03c9 = 2\u03c0f)", "6.28", 0.01, "2*pi"),
+                ("An oscillator obeys $x(t) = 0.1\\cos(4\\pi t)$. What is its angular frequency?", "12.57", 0.01, "4*pi"),
+                ("What is the slope of $y = \\sqrt{3}x + 1$?", "1.732", 0.01, "sqrt(3)"),
+                ("Compute $\\sin(90^\\circ)(3)/(4)$.", "0.75", None, "3/4"),
+                ("Compute $|3|/(4)$.", "0.75", None, "3/4"),
+                ("Simplify $\\frac{-3}{-8}$.", "0.375", None, "3/8")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=[key], tolerance=tolerance)
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+
+    def test_an_expression_that_is_read_only_in_part_shows_nothing(self):
+        # C446: controls from the third and fourth reviews. In each prompt something stands
+        # beside the answer's numbers that the module cannot read, or is not sure of; a version of
+        # it took what it could read for the whole. 1.16.0 credits every one of these.
+        for prompt, key, tolerance, answer in (
+                ("The angular frequency is $\\omega = \\frac{2\\pi}{T_{\\text{orb}}}$. An orbit takes 1 s.", "6.28", 0.01,
+                 "2*pi"),
+                ("The period is $T = 2\\pi\\sqrt{\\frac{m}{k_{\\text{eff}}}}$. Find it for m = k.", "6.28", 0.01, "2*pi"),
+                ("The peak voltage is $V_{\\text{peak}} = V_{\\text{rms}} \\sqrt{2}$. Find it for 1 V.", "1.414", 0.01,
+                 "sqrt(2)"),
+                ("Find the period $\\frac{2\\pi}{|b|}$ for $b = -1$.", "6.28", 0.01, "2*pi"),
+                ("The coefficient is $\\frac{e^{2}}{n!}$. What is it for $n = 1$?", "7.389", 0.001, "e^2"),
+                ("If $f(x) = |x|\\,\\sqrt{2}$, find $f(1)$.", "1.414", 0.01, "sqrt(2)"),
+                ("What is the maximum of f(x) = \u221a2 - |x|?", "1.414", 0.01, "sqrt(2)"),
+                ("If $5x = 5\\mathrm{e}^{2}$, what is $x$?", "7.389", 0.001, "e^2"),
+                ("The voltage is $V_0 = \\sqrt{2}(120\\text{ V})$. By what factor is it larger?", "1.414", 0.01,
+                 "sqrt(2)"),
+                ("The state is $|\\psi\\rangle = \\frac{1}{\\sqrt{2}}(|0\\rangle + |1\\rangle)$. What is "
+                 "$\\langle 0|\\psi\\rangle$?", "sqrt(2)/2", None, "1/sqrt(2)"),
+                ("$R = \\frac{1}{\\sqrt{2}} \\begin{pmatrix} 1 & -1 \\\\ 1 & 1 \\end{pmatrix}$ turns by what cosine?",
+                 "sqrt(2)/2", None, "1/sqrt(2)"),
+                ("Find the determinant of $\\begin{pmatrix} 2 & \\sqrt{3} \\\\ 0 & \\sqrt{3} \\end{pmatrix}$.", "3.464",
+                 0.001, "2*sqrt(3)"),
+                ("Use $\\omega = \\frac{2\\pi}{\\text{period}}$ for a period of 1 s.", "6.28", 0.01, "2*pi"),
+                ("The angular frequency is \u03c9 = 2\u03c0\u03bd. What is \u03c9 for \u03bd = 1 Hz?", "6.28", 0.01, "2*pi"),
+                ("The angular frequency is \u03c9 = 2\u03c0ft. What is it at ft = 1?", "6.28", 0.01, "2*pi"),
+                ("The circumference is C = 2 pi r. What is C when r = 1?", "6.28", 0.01, "2*pi"),
+                ("The volume is V = (4/3) pi r^3. What is V when r = 1?", "4.19", 0.01, "4/3*pi"),
+                ("The escape speed is v_esc = \u221a2 v_orb. Find it for v_orb = 1.", "1.414", 0.01, "sqrt(2)"),
+                ("Light travels 3 x 10\u2078 m in one second. How many meters in 1/3 s?", "100000000", None, "10^8"),
+                ("A board is 2 3/8 m long. You cut off 2 m. How many meters are left?", "0.375", None, "3/8"),
+                ("A board is 5 $\\frac{3}{4}$ feet long. You cut off 5 feet. How many are left?", "0.75", None, "3/4"),
+                ("What is arcsin(sin \u03c0/4)? Give radians.", "0.785", 0.01, "pi/4"),
+                ("The mean energy is E = 3/2 kT. What is E/(kT)?", "1.5", None, "3/(2)"),
+                ("The circumference is 2\u03c0 times the radius. What is it for r = 1?", "6.28", 0.01, "2*pi"),
+                ("The circumference is $2\\pi$ times the radius. What is it for r = 1?", "6.28", 0.01, "2*pi"),
+                ("The circumference is **$2\\pi$** times the radius. What is it for r = 1?", "6.28", 0.01, "2*pi"),
+                ("The circumference is **2\u03c0** times the radius. What is it for r = 1?", "6.28", 0.01, "2*pi"),
+                ("The circumference is the radius times $2\\pi$. What is it for r = 1?", "6.28", 0.01, "2*pi"),
+                ("The angular speed is $2\\pi$ divided by the period. Find it for 1 s.", "6.28", 0.01, "2*pi"),
+                ("The angular speed is 2\u03c0 over the period. Find it for 1 s.", "6.28", 0.01, "2*pi"),
+                ("The side of a square is its diagonal divided by $\\sqrt{2}$. Find it for 2 m.", "1.414", 0.001,
+                 "sqrt(2)"),
+                ("A leg is multiplied by \u221a2. The leg is 1. What comes out?", "1.414", 0.001, "sqrt(2)"),
+                ("Peak voltage = $\\sqrt{2}$ \u00d7 rms voltage. Find it for 1 V.", "1.414", 0.001, "sqrt(2)"),
+                ("What is $2\\pi$ \u2212 $x$ at $x = 0$?", "6.28", 0.01, "2*pi"),
+                ("A wheel turns at $\\omega = 2\\pi \\text{ rad}/T$. Find it for T = 1 s.", "6.28", 0.01, "2*pi"),
+                ("A wheel turns at \u03c9 = 2\u03c0 rad/T. Find it for T = 1 s.", "6.28", 0.01, "2*pi"),
+                ("A wheel turns by $2\\pi \\text{ rad/s} \\cdot t$. Find it for t = 1 s.", "6.28", 0.01, "2*pi"),
+                ("$x(t) = 2\\sqrt{3} \\text{ m} + (4 \\text{ m/s})\\,t$. What is $x(0)$?", "3.46", 0.01, "2*sqrt(3)"),
+                ("$v(t) = 2\\sqrt{3} \\text{ m/s} - (9.8 \\text{ m/s}^2)\\,t$. What is $v(0)$?", "3.46", 0.01,
+                 "2*sqrt(3)"),
+                ("The perimeter is $4\\sqrt{2}\\ \\text{side}$. Find it for a side of 1.", "5.66", 0.01, "4*sqrt(2)"),
+                ("The angular frequency is $2\\pi *f$. What is it for $f = 1$ Hz?", "6.28", 0.01, "2*pi"),
+                ("How much more is 2 \u00be than 2?", "0.75", None, "3/4"),
+                ("If y = 3/8 $x$, what is y for $x = 1$?", "0.375", None, "3/(8)"),
+                ("A car goes from 0 to 60 over 8 seconds. What is its average acceleration, in mph per second?", "7.5",
+                 None, "60/8"),
+                ("The angular speed is 2 pi rad over T. What is it for T = 1 s?", "6.283", 0.01, "2*pi"),
+                ("If $f(r, \\theta) = r\\theta$, what is $f(1, 2\\pi)$?", "6.283", 0.01, "2*pi"),
+                ("If f(r, t) = rt, what is f(1, 2pi)?", "6.283", 0.01, "2*pi"),
+                ("What is $\\max\\{3/8, 1/(2)\\}$?", "0.5", None, "1/2"),
+                ("How many entries does a 3 x 5 matrix have?", "15", None, "3*5"),
+                # From the sixth: names and signs that look like words.
+                ("In simple harmonic motion \u03c9 = 2\u03c0 freq. What is \u03c9, in rad/s, when freq = 1 Hz?", "6.283",
+                 0.01, "2*pi"),
+                ("A red dwarf has M = \u00bd Msun. Find M/Msun.", "0.5", 0.01, "1/2"),
+                ("The curve is x = \u221a2 cost, y = \u221a2 sint. What is its radius?", "1.414", 0.01, "sqrt(2)"),
+                ("A hoop rolls down an incline with a = \u00bd gsin\u03b8. Find a/g at 90 degrees.", "0.5", 0.01, "1/2"),
+                ("The wavenumber is 2\u03c0 radians per wavelength. What is it for 1 m?", "6.283", 0.01, "2*pi"),
+                ("What number is \u00bd less than 1?", "0.5", 0.01, "1/2"),
+                ("The period is\n\nT = 2\u03c0\n  \u00b7 \u221a(L/g).\n\nFind T for L = g.", "6.283", 0.01, "2*pi"),
+                # From the fifth review: a cut where the expression goes on.
+                ("Evaluate $2\\pi \\left. \\frac{x^4}{4} \\right|_0^{\\sqrt{2}}$ as a decimal.", "6.283", 0.01, "2*pi"),
+                ("$\\vec u = \\frac{1}{\\sqrt{2}}\\left<1, -1\\right>$. What is its first part?", "0.7071", 0.01,
+                 "1/sqrt(2)"),
+                ("$\\hat{n} = \\frac{1}{\\sqrt{2}}<1, 1>$. What is its $x$ component?", "0.7071", 0.01, "1/sqrt(2)"),
+                ("The area of a triangle is A = \u00bd bh. Find A for b = 1 and h = 1.", "0.5", 0.01, "1/2"),
+                ("In a 45-45-90 triangle, AC = \u221a2 AB. Find AC when AB = 1.", "1.414", 0.01, "sqrt(2)"),
+                ("The angular momentum is L = 1/2 mrv. Find it for m = r = v = 1.", "0.5", 0.01, "1/(2)"),
+                ("Peak voltage is Vp = \u221a2 Vrms. Find Vp for Vrms = 1 V.", "1.414", 0.01, "sqrt(2)"),
+                ("The normal force is $\\frac{\\sqrt{3}}{2}$ mg. Find it when mg = 1 N.", "0.866", 0.01, "sqrt(3)/2"),
+                ("The curve is r = 2\u03c0 theta. Find r for theta = 1.", "6.283", 0.01, "2*pi"),
+                ("Two waves add to y = \u221a2 A sin(kx). What is the greatest y for A = 1?", "1.414", 0.01, "sqrt(2)"),
+                ("The curve is r = \u221a2 - a cos \u03b8. Find r at \u03b8 = 90 degrees.", "1.414", 0.01, "sqrt(2)"),
+                ("KE = \u00bd (1 kg)(1 m/s)\u00b2. What is KE in joules?", "0.5", 0.01, "1/2"),
+                ("v = 2pi (10 cm)/(10 s). What is v in cm/s?", "6.283", 0.01, "2*pi"),
+                ("The energy is E = \u00bd kA\u00b2. Find E for k = 1 N/m and A = 1 m.", "0.5", 0.01, "1/2"),
+                ("The area is A = (\u221a3/4) s\u00b2. Find A for s = 1.", "0.433", 0.01, "sqrt(3)/4"),
+                ("A = \u00bd (b) (h). Find A for b = h = 1.", "0.5", 0.01, "1/2"),
+                ("What is 3/8 of 1, as a decimal?", "0.375", None, "3/(8)"),
+                ("$\\begin{aligned} V &= 2\\pi \\\\ &\\quad \\times \\int_0^{\\sqrt2} x\\,dx\\end{aligned}$. Find $V$.", "6.283",
+                 0.01, "2*pi"),
+                ("What is $\\frac{3}{8}$ - $x$ for $x = 0$?", "0.375", None, "3/(8)"),
+                ("What is $x$ - 3/8 when x is 3/4?", "0.375", None, "3/(8)"),
+                ("Which is larger, $\\ln 3$ or $1$?", "ln 3", None, "ln3"),
+                ("Is it $\\sin 2x$ or $\\sin 4x$?", "sin 2x", None, "sin2x")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=[key], tolerance=tolerance)
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+
+    def test_what_stands_around_the_question_does_not_hide_it(self):
+        # C446: from the second review. A version of the repair credited the first eleven, which
+        # 1.16.0 left to the tutor; every version before 1.17 credited the rest.
+        for prompt, key, answer in (
+                ("**Evaluate** $7 + 5 \\times 6$. Give a single number.", "37", "7+5*6"),
+                ("Write **3/8** as a decimal.", "0.375", "(3/8)"),
+                ("Convert to a decimal:\n\n**$\\dfrac{3}{8}$**", "0.375", "3/8"),
+                ("Compute $\\frac{(9 + 12) \\cdot 7}{6}$ (2 decimal places).", "24.5", "(9+12)*7/6"),
+                ("(1) $\\frac{(7 - 1)}{(5 - 2)}$", "2", "(7-1)/(5-2)"),
+                ("Compute $\\frac{9}{(2 + 1)^2}$ - no calculator.", "1", "9/(2+1)^2"),
+                ("What is the y-coordinate of $(3,125/1000)$ as a decimal?", "0.125", "125/1000"),
+                ("Of the numbers 1,2,250/100, which is the largest?", "2.5", "250/100"),
+                ("Which is larger, $\\frac{3}{4} \\qquad \\frac{2}{3}$?", "0.75", "3/4"),
+                ("Write the exponent in $x^\\frac{1}{2}$ as a decimal.", "0.5", "1/2"),
+                ("Write the exponent in x^1/2 as a decimal.", "0.5", "1/2"),
+                ("Write **3/8** as a decimal.", "0.375", "3/(8)"),
+                ("Evaluate $50 - \\{3[2 + (9 - 4)] - 6\\}$. Give a single number.", "35", "50-(3*(2+(9-4))-6)"),
+                ("Evaluate $5 \\times \\left\\{2 + 3\\right\\}$.", "25", "5*(2+3)"),
+                ("Give a single number. $7 + 5 \\times 6$", "37", "7+5*6"),
+                ("Compute without a calculator.\n\n$$3 \\cdot 4 + 2^3$$", "20", "3*4+2^3"),
+                ("Work this out. sqrt(16)+5", "9", "sqrt(16)+5"),
+                ("(2) $\\frac{3}{8}$ as a decimal is?", "0.375", "3/(8)"),
+                ("Write 3/8 (2 decimal places).", "0.375", "3/(8)"),
+                ("Write as decimals:\n- 3/8\n- 1/2", "0.375", "3/(8)"),
+                ("Write as decimals:\n* $\\frac{3}{8}$\n* $\\frac{1}{2}$", "0.375", "3/(8)"),
+                ("Write 3/8 - as a decimal.", "0.375", "3/(8)"),
+                ("What is the value of 3/8 of a mile, in miles?", "0.375", "3/(8)"),
+                ("Write 3/8 kg in decimals.", "0.375", "3/(8)"),
+                ("Write 3/8 using decimals. Answer = ____", "0.375", "3/(8)"),
+                ("Evaluate 3*4+2^3 - no calculator.", "20", "3*4+(2^3)"),
+                ("Evaluate 3/8 (round to 2 decimal places).", "0.375", "3/(8)"),
+                ("Evaluate 3/8 (Nearest tenth.)", "0.375", "3/(8)"),
+                ("Compute 3*4^2 (in J).", "48", "3*(4^2)"),
+                ("Compute 3*4 kg/s as one number.", "12", "3*(4)"),
+                ("Write 3/8 km/h as a decimal.", "0.375", "3/(8)"),
+                ("What is -13.6/2^2 eV?", "-3.4", "-(13.6/2^2)"),
+                ("The length is $\\sqrt{49}\\ \\text{cm}$. Work it out.", "7", "sqrt(49)"),
+                ("The acceleration is $a = \\frac{27 - 0}{9}\\ \\text{m/s}^2$. Work it out.", "3", "(27-0)/9"),
+                ("The force is $F = \\frac{12}{8}\\,\\mathrm{N}$. Write it as a decimal.", "1.5", "12/(8)"),
+                ("The energy is $E = -\\frac{13.6}{2^2}\\ \\text{eV}$.", "-3.4", "-(13.6/2^2)"),
+                ("The acceleration is $a = \\frac{20^2}{50}$ m/s$^2$. Work it out.", "8", "(20^2)/50"),
+                ("What is 3 times 4 plus 2 cubed?", "20", "3*4+2^3"),
+                ("Compute (3x10^8)/(6x10^2).", "500000", "(3*10^8)/(6*10^2)"),
+                ("Write \u00be as a decimal.", "0.75", "3/4"),
+                ("Write '3/8' as a decimal.", "0.375", "3/(8)"),
+                ("Compute 3 x 4 + 2^3.", "20", "(3*4)+2^3"),
+                ("Compute $3^{2} + \\sqrt{16}$ - no calculator.", "13", "3^2+sqrt(16)"),
+                ("Write $\\frac{3}{8}$ as a decimal.", "0.375", "3/8."),
+                ("Write $\\frac38$ as a decimal.", "0.375", "3/8"),
+                ("Compute $\\frac{3 + 5}4$.", "2", "(3+5)/4"),
+                ("Compute $5e^{2}$.", "36.945280494653254", "5*e^2"),
+                ("Compute $\\frac{4}{3}\\pi 3^{3}$.", "113.09733552923255", "4/3*pi*3^3"),
+                ("Compute 2\u00b3 + 4.", "12", "2^3+4"),
+                ("Compute 2 + 3 + 4.", "9", "2+(3+4)"),
+                ("Simplify $-\\left(-9\\right)$.", "9", "-(-9)"),
+                ("(a) -9^2 (a single number)", "-81", "-(9^2)"),
+                ("(3) \\sqrt{25} to 2 decimal places.", "5", "sqrt(25)"),
+                ("(b) (6)/(1+2)", "2", "6/(1+2)")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=[key])
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "uncertain")
+
+    def test_a_question_of_any_length_or_depth_is_read_or_left(self):
+        # C446: nothing a prompt or an answer holds is an error, however long, deep or odd.
+        for prompt in ("(" * 5000, "\\frac{" * 5000, "((1+" * 3000 + "1", "1+" * 5000 + "1", "2(" * 3000,
+                       "$" * 999, "{" * 99 + "}" * 99, "\\frac", "x_{", "3/8" + ")" * 5000, "\\", None, 7,
+                       "$" + "\\frac" * 2000 + "$", "$" + "\\sqrt" * 2000 + "$", "~" * 20000, "\\(" * 5000,
+                       " " * 20000, "-" * 20000, "$" + "x(" * 900 + "$", "$" + "\\sin(" * 300 + "$", "ln(" * 5000):
+            for answer in ("3/8", "(" * 400 + "3/8" + ")" * 400, "1+1", "-", "", "\\frac" * 600, None, 7):
+                q = dict(fib(), prompt=prompt, blanks=["0.375"])
+                self.assertIn(grading.restates_prompt(q, answer), (True, False))
+
+    def test_an_answer_the_checker_cannot_read_keeps_its_parentheses(self):
+        # C446: where the value is not known to be the key's, parentheses may be the whole
+        # mistake, and the tutor must not be told that the question was only typed back.
+        for prompt, key, answer, typed_back in (
+                ("Simplify 3 - (x - 2).", "5 - x", "3 - x - 2", False),
+                ("Simplify 3 - (x - 2).", "5 - x", "3 - (x - 2)", True),
+                ("Simplify 3 - (x - 2).", "5 - x", "(3 - (x - 2))", True),
+                ("Expand 2(x+1).", "2x+2", "2x+1", False),
+                ("Expand 2(x+1).", "2x+2", "2(x+1)", True),
+                ("Simplify (x+1)/2 + 1.", "(x+3)/2", "x+1/2+1", False),
+                # A LaTeX fraction groups its parts: until the review of C446 the second and
+                # not the first was called the question typed back.
+                ("Simplify $\\frac{x+1}{2} + 1$.", "(x+3)/2", "(x+1)/2+1", True),
+                ("Simplify $\\frac{x+1}{2} + 1$.", "(x+3)/2", "x+1/2+1", False),
+                ("Simplify $\\frac{\\frac{x}{2}+1}{3}$.", "(x+2)/6", "x/2+1/3", False),
+                ("Simplify $\\frac{12}{2x}$.", "6/x", "12/(2x)", True),
+                ("Simplify $\\frac{12}{2x}$.", "6/x", "12/2x", False),
+                ("Expand $\\frac{(x+1)(x-2)}{3}$.", "(x^2-x-2)/3", "(x+1)(x-2)/3", True),
+                ("Rewrite $\\frac{|x| + 1}{2}$ as a sum of two terms.", "|x|/2 + 1/2", "|x|+1/2", False),
+                ("Compute $\\frac{|-7| + 1}{2}$.", "4", "|-7|+1/2", False),
+                # What a function is of is not a factor: to move it out is the mistake, or the work.
+                ("Simplify $\\sin(-x) + \\cos(x)$.", "cos(x) - sin(x)", "-sin(x)+cos(x)", False),
+                ("Write $f(-x) + 3$ in terms of $f(x)$ for an odd $f$.", "3 - f(x)", "-f(x)+3", False),
+                ("Write $\\frac{\\ln x}{2}$ as a single logarithm.", "ln(sqrt(x))", "ln(x/2)", False),
+                ("Write $\\frac{\\ln x}{2}$ as a single logarithm.", "ln(sqrt(x))", "ln(x)/2", True),
+                ("Simplify $\\ln\\frac{x}{2}$.", "ln(x) - ln(2)", "ln(x)/2", False),
+                ("Simplify $\\ln(x^{2})$ for $x > 0$.", "2 ln(x)", "ln(x)^2", False),
+                ("Simplify ln(x^2) for x > 0.", "2 ln(x)", "(ln(x^2))", True),
+                ("Rewrite $\\cos(-\\pi/3)$ with a positive angle.", "cos(pi/3)", "-cos(pi/3)", False),
+                # Only the last letter of a run is raised, and to drop the parentheses is the mistake.
+                ("Expand $(ab)^3$.", "a^3b^3", "ab^3", False),
+                ("Expand $(ab)^3$.", "a^3b^3", "((ab)^3)", True),
+                ("A student writes the kinetic energy as $\\frac{1}{2}(mv)^2$. Write it correctly.", "mv^2/2",
+                 "(1/2)mv^2", False),
+                ("Simplify $(x_1y)^2$.", "x_1^2y^2", "x_1y^2", False),
+                ("Write $\\frac{mv^2}{2}$ in terms of p = mv.", "p^2/(2m)", "(mv^2)/2", True),
+                # r and R are two radii: the answer is the inverse of what the prompt shows.
+                ("If $\\frac{F_2}{F_1} = \\left(\\frac{r}{R}\\right)^{2}$, what is $\\frac{F_1}{F_2}$?", "R^2/r^2",
+                 "(R/r)^2", False)):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=[key])
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "uncertain")
+                self.assertIs(grading.restates_prompt(q, answer), typed_back)
+
+    def test_grouping_does_not_hold_back_a_worked_answer_or_the_keys_own_form(self):
+        # C446: a control. Each of these was credited before and still is. The last two are not
+        # the prompt's numbers and signs in the prompt's order: they stay credited.
+        for prompt, blanks, answer in (
+                ("Which is larger, 3/4 or 2/3?", ["3/4"], "3/(4)"),
+                ("Which is larger, 3/4 or 2/3?", ["3/4"], "(3)/(4)"),
+                ("Put parentheses into 2+3*4 so that it makes 20.", ["(2+3)*4"], "(2+3)*(4)"),
+                ("Compute 2(3+4).", ["14"], "2*3+2*4"),
+                ("Compute 2(3+4).", ["14"], "2*(7)"),
+                ("Write $(2^3)^2$ as a power of 2.", ["64"], "2^(3*2)"),
+                ("Simplify $\\frac{6}{8}$.", ["3/4"], "(3)/(4)"),
+                ("What is (3)(4)?", ["12"], "(12)"),
+                ("What is 11/22 of 1?", ["0.5"], "1/(2)"),
+                ("What is 5 - 8?", ["-3"], "-(3)"),
+                ("Which is larger, 3 or 2?", ["3.0"], "+(3)"),
+                # Found by the review of C446: the answer's characters are in the prompt, and
+                # the expression is not. An exponent, a function's value, a sign, a factor.
+                ("If $f(x) = \\frac{x^{3}}{2}$, find $f'(1)$.", ["1.5"], "3/2"),
+                ("If f(x) = (x^3)/4, find f'(1).", ["0.75"], "3/4"),
+                ("If $f(x) = x^{5} - 3x$, find $f'(1)$.", ["2"], "5-3"),
+                ("Given f(1) = 1, find f(1)/2.", ["0.5"], "1/2"),
+                ("If $f(3) = 3$, find $f(3) + 2$.", ["5"], "3+2"),
+                ("Here $x_{1} = 1$. Find $x_{1}/2$.", ["0.5"], "1/2"),
+                ("What is the opposite of (-5)/2?", ["2.5"], "5/2"),
+                ("Simplify $\\frac{(5)(3)}{(4)(5)}$.", ["0.75"], "3/4"),
+                ("Compute 3*4+2^3.", ["20"], "2^3+3*4"),
+                ("Compute 3*4+2^3.", ["20"], "1*(3*4+2^3)")):
+            with self.subTest(prompt=prompt, answer=answer):
+                q = dict(fib(), prompt=prompt, blanks=blanks)
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+                self.assertIs(grading.restates_prompt(q, answer), False)
+
     def test_blank_answer(self):
         for answer in [None, "", "  "]:
             g = grading.grade_objective(self.question(), answer)

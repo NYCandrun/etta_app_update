@@ -578,6 +578,16 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
                 self.assertEqual((reply["score"], reply["passed"]),
                                  ({"correct": 6, "total": 8, "percent": 75}, False))
 
+    def test_it_does_wherever_the_parentheses_stand(self):
+        # C446: 1.16.0 credited each of these, and the quiz was passed with 7 of 8.
+        for answer in ("3*4+(2^3)", "(3*4)+2^3", "3*(4)+2^(3)", "x = (3*4)+(2^3)"):
+            with self.subTest(answer=answer):
+                submitted, reply = self.sat(answer)
+                self.assertEqual([(item["id"], item["learner_answer"], item["note"])
+                                  for item in submitted["to_judge"]], [("q1", answer, quizflow.RESTATES_NOTE)])
+                self.assertEqual((reply["score"], reply["passed"]),
+                                 ({"correct": 6, "total": 8, "percent": 75}, False))
+
     def test_the_computed_answer_is_credited_with_or_without_parentheses(self):
         # A control: 1.15.0 credited these too, so this test passes with or without the fix.
         # It holds the fix to the question typed back, and fails if it reaches further.

@@ -277,6 +277,8 @@ Version 1.15 starts clean: it writes data format 2 and reads no folder, export o
 
 With nothing sent, only the checker gives that result, so the checker of the day did. `first_judgments` then names the question under `key_credited`, beside `judgments`, and makes up no judgment for it. `quizflow.record` reads that name in a replay alone and credits the answer as the key did then (`_as_first_credited`, `grading.credited`), so the sitting is carried with the score it had. Entry 1 of the replayed record holds what the first one held (no judgment, the plain credit), so the record replays the same way again.
 
+After 1.16.0 the checker was made stricter in the same two places once more: the question typed back with its parentheses anywhere (`3/(8)` for "Write 3/8 as a decimal") is left to the tutor (C446), and a sum whose exact value is not the key's (`(10^16 + 2.5) - 10^16` for 2) is marked wrong (C445). A sitting 1.16.0 graded that holds either answer is carried by this rule.
+
 **What does not qualify.** Everything else must still give its first result again, as before:
 
 - A question a judgment was sent for, whatever the judgment held (a verdict, an override, feedback alone, a mark).

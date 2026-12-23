@@ -281,8 +281,8 @@ def _key_credited_alone(question, answer, recording):
     The log's first entry shows it: it holds no judgment for the question, and the result
     it keeps is the key's plain credit (correct, the whole score, no label, no override,
     neither mark). With nothing sent, only the checker gives that result, so the checker of
-    the day did, and it has been made stricter since ("(3*4+2^3)" typed back for "Compute
-    3*4+2^3" was credited by 1.15.0 and is now left to the tutor). The learner sat that quiz
+    the day did, and it has been made stricter since ("3*4+(2^3)" typed back for "Compute
+    3*4+2^3" was credited by 1.16.0 and is now left to the tutor). The learner sat that quiz
     and was given that result, and nobody can be asked for a verdict now, so the answer is
     repeated as it was graded then, and the sitting is carried with the score it had.
 

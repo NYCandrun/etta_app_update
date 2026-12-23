@@ -5,8 +5,8 @@ Port of the desktop app's `grading/mod.rs`, in two steps:
 1. `grade_objective` checks multiple-choice and fill-in-the-blank answers
    against the answer key. A typed answer the checker cannot read comes back
    "uncertain" rather than wrong, and so does one that equals the key in value
-   but only writes back an expression the prompt shows, in parentheses or not
-   (`restates_prompt`).
+   but only writes back an expression the prompt shows, wherever its parentheses
+   stand (`restates_prompt`).
 2. `apply_judgment` merges in the tutor's judgment: a score for free
    responses, a decision on "uncertain" answers, and (only in the learner's
    favor) an override when the key was wrong or the answer was equivalent.
@@ -48,7 +48,7 @@ import json
 import re
 from typing import Optional, cast
 
-from . import constants, mathq, typed
+from . import constants, mathq, restate, typed
 from .errors import EttaError
 
 BLANK = "(blank)"
@@ -206,23 +206,42 @@ def _grade_fill_in_blank(question: typed.Question, text) -> typed.KeyedResult:
     return _result(verdict, accepted_text(question), text, misconception)
 
 
+def equals_key(question: typed.Question, text):
+    """Whether a fill-in answer matches an accepted answer, by value or as text."""
+    return mathq.compare(text, question.get("blanks") or [], question.get("tolerance")) == "correct"
+
+
 def restates_prompt(question: typed.Question, text):
     """Whether a fill-in answer is an expression still to be worked out that the prompt
     itself shows ("3*4+2^3" for "Compute 3*4+2^3", "3/8" for "Write 3/8 as a decimal").
-    Its value equals the key's, so the checker would credit a question typed back; the
+    When its value equals the key's, the checker would credit a question typed back; the
     tutor decides instead. An answer written as the key writes it is never one ("3/4" for
     "Which is larger, 3/4 or 2/3?"), and neither is a number with only a sign.
 
-    Parentheses around the whole of an answer or of an accepted answer are looked through
-    (_unwrapped): "(3*4+2^3)" works out no more than "3*4+2^3" does, and "(3/4)" is the
-    key's "3/4"."""
+    It is looked for twice: as text (_stands_in), then as an expression, wherever its
+    parentheses stand and however the prompt's LaTeX writes it ("3/(8)"; restate.repeats).
+    The first finds a part of an expression too, and says nothing sure of an answer whose
+    value is not known to be the key's: "x+1/2+1" is a mistake, not a prompt's LaTeX for
+    "(x+1)/2+1" typed back. It is asked only about an answer equal to the key. quizflow asks
+    about the others as well.
+
+    The same numbers and signs in another order ("2^3+3*4") are not looked for."""
+    blanks = question.get("blanks") or []
+    prompt = question.get("prompt")
+    # Parentheses around the whole of an answer or of an accepted answer are looked through:
+    # "(3*4+2^3)" works out no more than "3*4+2^3" does, and "(3/4)" is the key's "3/4".
     answer = _unwrapped(_plain_signs(text))
-    if not _UNWORKED.search(answer) or answer in [_unwrapped(_plain_signs(blank))
-                                                  for blank in question.get("blanks") or []]:
+    if not _UNWORKED.search(answer) or answer in [_unwrapped(_plain_signs(blank)) for blank in blanks]:
         return False
-    # Not as a part of a longer number: "1/2" is not in "11/22".
-    shown = re.search(r"(?<![\d.])%s(?!\d)" % re.escape(answer), _plain_signs(question.get("prompt")))
-    return shown is not None
+    if _stands_in(prompt, answer) and equals_key(question, text):
+        return True
+    return restate.repeats(text, prompt) and not any(restate.same(text, blank) for blank in blanks)
+
+
+def _stands_in(prompt, answer):
+    """Whether `answer` (from _plain_signs) stands in the prompt as text, and not as a part of a
+    longer number: "1/2" is not in "11/22"."""
+    return re.search(r"(?<![\d.])%s(?!\d)" % re.escape(answer), _plain_signs(prompt)) is not None
 
 
 def _plain_signs(text):

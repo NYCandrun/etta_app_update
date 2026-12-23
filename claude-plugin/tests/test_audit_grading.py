@@ -870,12 +870,19 @@ class Replay(SheetCase):
     def test_an_answer_the_key_of_1_15_credited_and_the_checker_now_leaves_to_the_tutor_is_credited_as_then(self):
         # C412: the question typed back inside parentheses. C431: a sum that is not 0.
         # Version 1.15.0 credited both by the key, so the tutor was never asked and sent
-        # nothing; the checker now leaves both to the tutor.
+        # nothing; the checker now leaves both to the tutor. C446: 1.16.0 credited the third.
         for prompt, key, answer in (("Compute 3*4+2^3", "20", "(3*4+2^3)"),
-                                    ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")):
+                                    ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1"),
+                                    ("Write 3/8 as a decimal", "0.375", "3/(8)")):
             question = fill(prompt, key)
             self.assertEqual(grading.grade_objective(canonical(question), answer)["verdict"], "uncertain")
             self.assertCreditedAsThen(record_of(question, answer, "correct"))
+
+    def test_an_answer_the_key_credited_and_the_checker_now_marks_wrong_is_credited_as_then(self):
+        # C445: exactly 5/2, credited by 1.16.0 against a key of 2 because its float is 2.0.
+        question, answer = fill("Calculate 9 minus 7", "2"), "(10^16 + 2.5) - 10^16"
+        self.assertEqual(grading.grade_objective(canonical(question), answer)["verdict"], "incorrect")
+        self.assertCreditedAsThen(record_of(question, answer, "correct"))
 
     def test_only_an_answer_the_key_credited_with_nothing_sent_is_repeated_as_it_was(self):
         # C412, C431: the rule above is for that case alone. Everything else must still

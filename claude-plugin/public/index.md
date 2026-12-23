@@ -79,7 +79,7 @@ The engine's modules, by what they look after:
 | `store.py`, `shape.py`, `clock.py`, `errors.py`, `constants.py` | The learner's files, the one table of what a record holds, time, error messages, the engine's fixed numbers |
 | `curriculum.py`, `placement.py` | Reading the course, and the placement check |
 | `session.py`, `status.py`, `brief.py`, `requestlist.py`, `lessons.py`, `settings.py` | The daily plan, what the record says of the learner when a sitting opens, the slice of the record the tutor is given, what the learner asked to do next, lessons and notes, the learner's settings |
-| `quizflow.py`, `quizlog.py`, `quizschema.py`, `grading.py`, `mathq.py`, `typed.py` | The quiz from start to record, the log of what the tutor sent for each recorded quiz, checking a quiz file, grading objective answers, comparing mathematical answers, the declared fields of a quiz's dictionaries |
+| `quizflow.py`, `quizlog.py`, `quizschema.py`, `grading.py`, `mathq.py`, `restate.py`, `typed.py` | The quiz from start to record, the log of what the tutor sent for each recorded quiz, checking a quiz file, grading objective answers, comparing mathematical answers, telling an answer from the question typed back, the declared fields of a quiz's dictionaries |
 | `mastery.py`, `sm2.py`, `gamify.py` | Mastery, the review schedule, XP, streaks and badges |
 | `projects.py`, `chart.py`, `plotexpr.py`, `dashboard.py` | Projects, charts and the progress dashboard |
 | `transfer.py`, `rebuild.py` | Export and import of a whole record; rebuilding a record from its own history |

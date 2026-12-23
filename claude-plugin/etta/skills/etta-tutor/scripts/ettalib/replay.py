@@ -298,7 +298,7 @@ Taken for granted about the writer. These hold only as long as quizflow keeps to
     (_judgments, _do_quiz_record): nothing is read from it here, taken out of it or added
     to it. Beside "judgments" it may hold "key_credited": the answers the key credited at
     first grading, under an earlier checker, that the checker as it is now leaves to the
-    tutor. No judgment was ever sent for them, so none is made up: quiz record credits
+    tutor or marks wrong. No judgment was ever sent for them, so none is made up: quiz record credits
     them again, in a replay alone (C412, C431; docs/design/QUIZ-CORRECTIONS.md, section
     12). A replay that passed only the "judgments" would lose them, and the sitting
     would be named as not carried. quizlog and quizflow own that table and what it
