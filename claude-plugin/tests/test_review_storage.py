@@ -208,7 +208,7 @@ class ACutImport(Case):
     def fresh(self, name):
         return self.new_home(name, now=IMPORT_NOW)
 
-    def cut(self, home, at_write):
+    def cut(self, home, at_write, zip_path=None):
         """Run the applied import, killed just before its `at_write`th file is written."""
         real, calls = store.write_raw, [0]
 
@@ -219,7 +219,7 @@ class ACutImport(Case):
             return real(*args, **kwargs)
         with mock.patch.object(store, "write_raw", side_effect=write):
             with self.assertRaises(Killed):
-                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+                transfer.import_zip(home, zip_path or self.zip_path, now=moment(IMPORT_NOW))
 
     def opens(self, home):
         """(None, the state) when the folder loads, else (the error's code, None)."""
@@ -1485,6 +1485,15 @@ class ACutImport(Case):
         self.assertEqual(state["learner"]["notes"][0]["text"], "Prefers worked examples.")
         self.assertEqual(state["xp"], self.whole["xp"])
 
+    KEEP = ("To keep that work, do not import here: delete the files .etta-importing and .etta-import-journal "
+            "from this folder, then run doctor there, and rebuild --apply if doctor asks for it. If doctor then "
+            "counts history_missing, the folder lacks history from before the import was cut and its exports say "
+            "they are incomplete: the export file (a zip) still holds that history, so keep it, and the folder is "
+            "whole again once it holds every line of the files under history/ in that file. Copy in each file "
+            "the folder lacks; where both hold a file of the same day, never replace the folder's: add the "
+            "export's lines that it lacks above its own. To give that work up instead, run init on a new, empty "
+            "folder and import the file there. Nothing was changed.")
+
     def test_the_advice_to_keep_the_work_says_what_the_folder_then_lacks_and_how_it_is_made_whole(self):
         """C058, second round. Cut before the export's history was all written, the folder that
         is kept lacks that history for good: `doctor` counts it, `rebuild --apply` has nothing
@@ -1495,13 +1504,10 @@ class ACutImport(Case):
         self.cut(home, len(self.learner_files) + 4)     # the state, its copy and one day of the history are in
         self.studied_in_since(home)
         refused = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
-        self.assertEqual(refused["fix"], (
-            "To keep that work, do not import here: delete the files .etta-importing and .etta-import-journal "
-            "from this folder, then run doctor there, and rebuild --apply if doctor asks for it. If doctor then "
-            "counts history_missing, the folder lacks history from before the import was cut and its exports say "
-            "they are incomplete: the export file (a zip) still holds that history, so keep it, and the folder is "
-            "whole again once the files under history/ that it lacks are copied in from that file. To give that "
-            "work up instead, run init on a new, empty folder and import the file there. Nothing was changed."))
+        # C058, third round: the second round required "...and the folder is whole again once the
+        # files under history/ that it lacks are copied in from that file." That is not enough
+        # where the folder holds a file of the same day with other lines (the next test).
+        self.assertEqual(refused["fix"], self.KEEP)
         os.remove(os.path.join(home, MARK))
         os.remove(os.path.join(home, JOURNAL))
         doctor = self.etta(home, "doctor", now=day(12, "13:10:00"))
@@ -1526,6 +1532,67 @@ class ACutImport(Case):
         state = store.load(home)
         self.assertEqual(state["learner"]["notes"][0]["text"], "Prefers worked examples.")
         self.assertEqual(state["xp"], self.whole["xp"])
+
+    def test_the_advice_followed_makes_the_folder_whole_when_the_study_fell_on_a_day_the_export_holds(self):
+        """C058, third round. Export, import and study on one day: the import was cut before
+        that day of the export's history was written, and the study then wrote a file of the
+        same name. The advice said to copy in the history files the folder lacks, and it
+        lacked none by name, so the folder stayed short for good; a tutor who copied the
+        export's file over the folder's lost the line of the study. Both files' lines belong
+        in the one file."""
+        source, _ = self.studied_home("Same-day", days=3)
+        self.etta(source, "note", now=day(12, "09:00:00"), data={"text": "Before the export."})
+        _, zip_path = self.export(source, now=day(12, "10:00:00"))
+        whole = store.load(source)
+        with zipfile.ZipFile(zip_path) as archive:
+            names = archive.namelist()[1:]
+        record_files = sorted((name for name in names if transfer._is_record_file(name)), key=transfer._record_order)
+        last_day = "history/2026-05/2026-05-12.jsonl"
+        self.assertEqual([name for name in record_files if name.startswith("history/")][-1], last_day)
+        home = self.fresh("Same-day-kept")
+        self.cut(home, len(names) - len(record_files) + record_files.index(last_day) + 1, zip_path)
+        self.assertNotIn(last_day, hashes(home), "cut just before the last day of the history was written")
+        self.studied_in_since(home)                     # a note that afternoon: the day's file, written anew
+        study = hashes(home)[last_day]
+        refused = self.etta(home, "import", zip_path, "--apply", now=IMPORT_NOW, code=2)
+        self.assertEqual(refused["fix"], self.KEEP)
+        os.remove(os.path.join(home, MARK))
+        os.remove(os.path.join(home, JOURNAL))
+        doctor = self.etta(home, "doctor", now=day(12, "13:10:00"))
+        self.assertEqual((doctor["healthy"], doctor["home"]["history_missing"]), (True, 1))
+        self.assertIs(self.etta(home, "export", now=day(12, "13:12:00"))["complete"], False)
+        # The advice, followed to the letter.
+        with zipfile.ZipFile(zip_path) as archive:
+            for name in archive.namelist():
+                target = os.path.join(home, *name.split("/"))
+                if not name.startswith("history/"):
+                    continue
+                if not os.path.lexists(target):
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with open(target, "wb") as handle:
+                        handle.write(archive.read(name))
+                    continue
+                with open(target, "rb") as handle:
+                    own = handle.read()
+                lacking = [line for line in archive.read(name).split(b"\n")
+                           if line.strip() and line not in own.split(b"\n")]
+                if lacking:
+                    self.assertEqual(name, last_day)
+                    with open(target, "wb") as handle:
+                        handle.write(b"\n".join(lacking) + b"\n" + own)
+        self.assertIn(study, hashes(home)[last_day], "the line of the study is kept")
+        doctor = self.etta(home, "doctor", now=day(12, "13:20:00"))
+        self.assertIs(doctor["healthy"], True)
+        self.assertNotIn("history_missing", doctor["home"])
+        self.assertIs(self.etta(home, "export", now=day(12, "13:21:00"))["complete"], True)
+        self.assertIs(self.etta(home, "rebuild", now=day(12, "13:22:00"))["identical"], True)
+        state = store.load(home)
+        self.assertEqual(sorted(note["text"] for note in state["learner"]["notes"]),
+                         ["Before the export.", "Prefers worked examples."])
+        self.assertEqual(state["xp"], whole["xp"])
+        with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
+            self.assertIn("a day file both hold is never replaced: it gains the export's lines that it lacks",
+                          handle.read())
 
     def test_a_cut_folder_that_holds_only_its_own_fresh_history_is_finished_as_before(self):
         """The control for C058: killed between the mark and the removal of the fresh folder's

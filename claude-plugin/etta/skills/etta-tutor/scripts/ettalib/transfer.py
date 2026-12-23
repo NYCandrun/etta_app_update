@@ -1513,7 +1513,9 @@ def _studied_since(home, zip_path, checked, note):
     A folder kept as it is lacks whatever of the export's history the cut import had not
     written yet: its state is whole (the state goes in first), so `doctor` only counts the
     missing history and `rebuild --apply` has nothing to do, and its exports say they are
-    incomplete until those history files are put there from the export. The fix says so.
+    incomplete until that history is put there from the export. The fix says so, and how:
+    a day file the folder lacks is copied in, and one that the study wrote under the same
+    name (export, import and study on one day) gains the export's lines, never replaced.
 
     Three kinds of line are not study: a line the export holds too; what the cut import's own
     closing save wrote, when it was cut after that (_closing_events); and the fresh folder's
@@ -1541,8 +1543,10 @@ def _studied_since(home, zip_path, checked, note):
             "doctor there, and rebuild --apply if doctor asks for it. If doctor then counts history_missing, "
             "the folder lacks history from before the import was cut and its exports say they are incomplete: "
             "the export file (a zip) still holds that history, so keep it, and the folder is whole again once "
-            "the files under history/ that it lacks are copied in from that file. To give that work up "
-            "instead, run init on a new, empty folder and import the file there. Nothing was changed."
+            "it holds every line of the files under history/ in that file. Copy in each file the folder lacks; "
+            "where both hold a file of the same day, never replace the folder's: add the export's lines that "
+            "it lacks above its own. To give that work up instead, run init on a new, empty folder and import "
+            "the file there. Nothing was changed."
             % (store.IMPORT_MARK_FILE, store.IMPORT_JOURNAL_FILE))
 
 
