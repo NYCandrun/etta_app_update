@@ -128,10 +128,15 @@ gives the streak as the record now has it (_moved, _streak_words).
 The replay itself dates nothing after today (_stamp). Where the stamp above would fall on a
 later local day than today's, as for a sitting added a few minutes before midnight, the gap
 is left out: the event is stamped at the latest of its original time, the newest event and
-`now`, and several events may share a second. Nothing here or in the engine tells two events
-apart by their time: their order is their sequence numbers', a step cut short is found by
-its origin (_wrote), and a quiz id already taken by a recorded quiz gets a suffix
+`now`, and several events may share a second. Nothing here tells two events apart by their
+time: their order is their sequence numbers', a step cut short is found by its origin
+(_wrote), and a quiz id already taken by a recorded quiz gets a number after it
 (quizflow._new_quiz_id; the one id two unrecorded quizzes can share is settled in _repeats).
+One reader in the engine does go by a time, the one in a quiz's id: the list of a day's
+quizzes (store.quiz_ids_on, for `status` and the check for repeated questions). It puts the
+quizzes of one second in the order their recording events have, and where the history does
+not say, by that number read as a number (store.quiz_id_order). Before C419's review it
+went by the file names, which put a quiz's retry before the quiz.
 A replayed event is dated after today in two cases only, and in neither is the date made up:
 the record's newest event is itself dated after today (a clock that ran ahead), and every
 replayed event then takes that event's time, which keeps the history in order without

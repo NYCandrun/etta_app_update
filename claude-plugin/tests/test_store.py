@@ -7,7 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
 import _paths
@@ -1460,6 +1460,48 @@ class Activity(unittest.TestCase):
             self.assertEqual(store.minutes_on(self.state, self.day), minutes, seconds)
         self.assertEqual(store.minutes_on(self.state, at(START).date()), 60)   # a date works too
         self.assertEqual(store.minutes_on(self.state, "2026-12-19"), 0)
+
+
+class TheDaysQuizzesInTheOrderTheyWereOpened(StoreCase):
+    """C419, after its review: a second quiz opened in the same second as a recorded one gets
+    its id with "-2" (quizflow._new_quiz_id). `quiz_ids_on` put the day's quizzes in the order
+    of their file names, where "...-trig_001-2.json" comes before "...-trig_001.json", so
+    the second quiz was listed first. Since a replayed sitting may stamp all its events in one
+    second, a review and its retry came out in the wrong order, and `status` showed the
+    mastery from before the retry as the start of the day."""
+
+    FIRST = "q-20261222-235930-trig_001"
+
+    def record(self, quiz_id, recorded_on="2026-12-22"):
+        store.save_quiz_record(self.home, {"quiz_id": quiz_id, "kind": "review", "concept": "trig_001",
+                                           "date": recorded_on})
+        return quiz_id
+
+    def test_a_second_quiz_with_the_same_id_comes_after_the_first(self):
+        second = self.record(self.FIRST + "-2")
+        first = self.record(self.FIRST)
+        self.assertEqual(sorted(name for name in os.listdir(os.path.join(self.home, "quizzes", "2026-12"))),
+                         [second + ".json", first + ".json"], "the order of the file names is the wrong one")
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 22)), [first, second])
+
+    def test_the_tenth_comes_after_the_ninth_and_other_quizzes_keep_their_places(self):
+        earlier = self.record("q-20261222-090000-alg_001")
+        other_topic = self.record("q-20261222-235930-alg_002")
+        later = self.record("q-20261222-235931-alg_001")
+        same = [self.record(self.FIRST)] + [self.record("%s-%d" % (self.FIRST, number)) for number in range(2, 12)]
+        self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 22)), [earlier, other_topic] + same + [later])
+
+    def test_the_order_is_the_same_for_quizzes_found_through_the_history(self):
+        # A quiz opened before the days whose files are read is found by its recording
+        # event, and those ids are put in order by the same key.
+        ids = [self.FIRST + "-10", self.FIRST + "-2", self.FIRST, "q-20261222-235929-trig_001-3",
+               self.FIRST + "-9"]
+        self.assertEqual(sorted(ids, key=store.quiz_id_order),
+                         ["q-20261222-235929-trig_001-3", self.FIRST, self.FIRST + "-2", self.FIRST + "-9",
+                          self.FIRST + "-10"])
+        self.assertEqual(sorted(["q-20261222-235930-placement-2", "q-20261222-235930-placement"],
+                                key=store.quiz_id_order),
+                         ["q-20261222-235930-placement", "q-20261222-235930-placement-2"])
 
 
 class PendingAndQuizRecords(StoreCase):

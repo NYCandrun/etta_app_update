@@ -1897,6 +1897,44 @@ class DaysLaterTest(ReplayCase):
                          ["review", "retry"])
         self.assertHealthy()
 
+    def test_status_lists_a_review_and_its_retry_added_in_one_second_in_the_order_they_were_taken(self):
+        # C419, after its review: the two ids differ only in the retry's "-2", and the day's
+        # quizzes were listed by file name, the retry first. The first quiz of the day gives the
+        # mastery the day started from, so the start shown was the one from after the review.
+        mine = self.mine
+        before = store.row(store.load(mine.home), "trig_001")["mastery"]
+        mine.quiz(at(35), "trig_001", with_set(review_quiz("MR"), 50), kind="review", wrong=("q1", "q2", "q3"))
+        mine.quiz(at(40), "trig_001", choice_quiz("MRT", 4, transfers=0), kind="retry")
+        self.other.note(at(24 * 60), "Studied on the phone")
+        last_minute = self.LATE + timedelta(seconds=90)             # 23:59:30
+        reply = self.replay(self.set_aside(), now=last_minute)
+        ids = [item["now"] for item in reply["carried"]]
+        self.assertEqual(ids, ["q-20261222-235930-trig_001", "q-20261222-235930-trig_001-2"])
+        self.assertEqual(store.quiz_ids_on(mine.home, clock.parse_date(self.TODAY)), ids)
+        done = self.status(last_minute + timedelta(seconds=5))["done_today"]
+        self.assertEqual([(quiz["kind"], quiz["score"]) for quiz in done["quizzes"]],
+                         [("review", "2 of 5 right"), ("retry", "4 of 4 right")])
+        now = store.row(store.load(mine.home), "trig_001")["mastery"]
+        self.assertEqual((before, done["concepts"][0]["mastery_start"]), (1.0, 100))
+        self.assertEqual(done["concepts"][0]["mastery_now"], round(now * 100))
+        self.assertLess(done["concepts"][0]["mastery_now"], 100, "it fell over the two quizzes")
+
+    def test_status_lists_quizzes_on_two_topics_added_in_one_second_in_the_order_they_were_taken(self):
+        # Their ids differ in the topic, and "alg_002" sorts before "trig_001": the ids do not
+        # say which was first. The day's recording events do, by their sequence numbers.
+        mine = self.mine
+        mine.quiz(at(35), "trig_001", review_quiz("MR"), kind="review")
+        mine.quiz(at(40), "alg_002", review_quiz("RA"), kind="review")
+        self.other.note(at(24 * 60), "Studied on the phone")
+        last_minute = self.LATE + timedelta(seconds=90)
+        reply = self.replay(self.set_aside(), now=last_minute)
+        ids = [item["now"] for item in reply["carried"]]
+        self.assertEqual(ids, ["q-20261222-235930-trig_001", "q-20261222-235930-alg_002"])
+        self.assertEqual(store.quiz_ids_on(mine.home, clock.parse_date(self.TODAY)), ids)
+        done = self.status(last_minute + timedelta(seconds=5))["done_today"]
+        self.assertEqual([quiz["title"] for quiz in done["quizzes"]],
+                         [store.load_quiz_record(mine.home, quiz_id)["title"] for quiz_id in ids])
+
     def test_a_real_action_after_a_sitting_added_just_before_midnight_finds_one_study_day(self):
         self.added_two_minutes_before_midnight()
         soon = self.LATE + timedelta(seconds=20)

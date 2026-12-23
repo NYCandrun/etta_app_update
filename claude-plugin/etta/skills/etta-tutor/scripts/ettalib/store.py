@@ -2447,8 +2447,26 @@ def save_quiz_record(home, record: typed.QuizRecord):
     return [rel]
 
 
+def quiz_id_order(quiz_id):
+    """The key that sorts quiz ids into the order their quizzes were opened.
+
+    An id is q-<date>-<time>-<name>, and a quiz opened in the second of a recorded one with
+    the same name gets that id with a number after it: "-2", then "-3" (quizflow._new_quiz_id).
+    The date and time have a fixed width, so the ids of different seconds sort as text. The
+    number does not: as text "...-trig_001-10" comes before "...-trig_001-2", and as file
+    names "...-trig_001-2.json" comes before "...-trig_001.json". So the key is the id
+    without its number, then the number (1 for the id that has none). Two quizzes with
+    different names opened in one second come out in the order of their names: their ids do
+    not say which was first (quiz_ids_on asks the history for that)."""
+    head, dash, last = quiz_id.rpartition("-")
+    if dash and head.count("-") >= 3 and last.isascii() and last.isdigit():
+        return (head, int(last))
+    return (quiz_id, 1)
+
+
 def quiz_ids_on(home, day):
-    """Ids of the quizzes recorded on the local day `day` (a date), in the order they were opened.
+    """Ids of the quizzes recorded on the local day `day` (a date), in the order they were
+    opened (quiz_id_order).
 
     An id carries the day its quiz was opened, and a quiz may be recorded on a later day (a
     sitting that runs past midnight, answers judged at the next sitting). So the quizzes
@@ -2460,11 +2478,23 @@ def quiz_ids_on(home, day):
     after it was opened. One opened before the days read above is found through the history:
     the day's own recording events name it (_recorded_in_history; a placement check is found
     by its id, since its event names no quiz), and its record's "date" decides in the same way.
+
+    The order is the ids' (quiz_id_order): by the second the quiz was opened in, and then by
+    the number a second quiz with the same id carries. Quizzes with different names opened in
+    one second (a sitting replayed just before midnight stamps all its events in one) are
+    told apart by the day's recording events: one quiz is open at a time, so the order they
+    were recorded in, which is their events' sequence numbers', is the order they were opened in.
     """
     wanted = day.isoformat()
     first_read = (day - timedelta(days=QUIZ_LOOKBACK_DAYS)).strftime("q-%Y%m%d-")
+    seqs = _recorded_in_history(home, wanted)
+
+    def order(quiz_id):
+        seq = seqs.get(quiz_id)
+        known = type(seq) is int
+        return (quiz_id[:len("q-YYYYMMDD-HHMMSS")], not known, seq if known else 0, quiz_id_order(quiz_id))
     out = []
-    for quiz_id in sorted(_recorded_in_history(home, wanted)):
+    for quiz_id in sorted(seqs, key=order):
         if quiz_id[:len(first_read)] >= first_read:
             continue            # opened on one of the days read below
         record = _read_json(os.path.join(home, _quiz_record_path(quiz_id)))
@@ -2475,13 +2505,15 @@ def quiz_ids_on(home, day):
         stamp = opened.strftime("%Y%m%d")
         folder = os.path.join(home, QUIZZES_DIR, "%s-%s" % (stamp[:4], stamp[4:6]))
         try:
-            names = sorted(os.listdir(folder))
+            names = os.listdir(folder)
         except OSError:
             continue
-        for name in names:
-            quiz_id = name[:-len(".json")]
-            if not (name.endswith(".json") and quiz_id.startswith("q-%s-" % stamp) and _QUIZ_ID.match(quiz_id)):
-                continue
+        ids = [name[:-len(".json")] for name in names if name.endswith(".json")]
+        # By the ids, not by the file names: ".json" sorts after the "-2" of a second quiz (C419).
+        for quiz_id in sorted((quiz_id for quiz_id in ids
+                               if quiz_id.startswith("q-%s-" % stamp) and _QUIZ_ID.match(quiz_id)),
+                              key=order):
+            name = quiz_id + ".json"
             record = _read_json(os.path.join(folder, name))
             recorded = record.get("date") if isinstance(record, dict) else None
             if (recorded if isinstance(recorded, str) else opened.isoformat()) == wanted:
@@ -2490,15 +2522,17 @@ def quiz_ids_on(home, day):
 
 
 def _recorded_in_history(home, wanted):
-    """The ids of the quizzes that this home's own recording events (RECORDING_EVENTS) dated
-    `wanted` ("YYYY-MM-DD") name. An event is in the day file of its own date, or in a later
-    one when the learner's date moved back (_day_file), so the day files before that date are
-    not read: for today that is one small file.
+    """{quiz id: the sequence number of its recording event} for the quizzes that this home's
+    own recording events (RECORDING_EVENTS) dated `wanted` ("YYYY-MM-DD") name. An event is
+    in the day file of its own date, or in a later one when the learner's date moved back
+    (_day_file), so the day files before that date are not read: for today that is one small
+    file.
 
     A "placement" event records a placement check and is the one recording event that does
-    not name its quiz. When the day holds one, every placement check on record is returned:
-    `quiz_ids_on` keeps the one whose record is dated that day."""
-    ids, placed = set(), False
+    not name its quiz. When the day holds one, every placement check on record is returned,
+    with no sequence number (None): `quiz_ids_on` keeps the one whose record is dated that
+    day."""
+    ids, placed = {}, False
     for path in _history_files(home):
         name = os.path.basename(path)
         if _DAY_FILE.match(name) and name[:len(wanted)] < wanted:
@@ -2509,9 +2543,10 @@ def _recorded_in_history(home, wanted):
             placed = placed or event.get("type") == "placement"
             quiz_id = _as_dict(event.get("payload")).get("quiz_id")
             if event.get("type") in RECORDING_EVENTS and isinstance(quiz_id, str) and _QUIZ_ID.match(quiz_id):
-                ids.add(quiz_id)
+                ids.setdefault(quiz_id, event.get("seq"))
     if placed:
-        ids.update(_placement_record_ids(home))
+        for quiz_id in _placement_record_ids(home):
+            ids.setdefault(quiz_id, None)
     return ids
 
 

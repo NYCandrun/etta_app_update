@@ -860,8 +860,9 @@ def _recent_transfer(records, row, cid):
     if row.get("last_testout"):
         ids.append(row["last_testout"])
     out = []
-    # Quiz ids begin q-YYYYMMDD-HHMMSS, so they sort by when the quiz was made.
-    for quiz_id in sorted(set(str(each) for each in ids), reverse=True):
+    # Quiz ids begin q-YYYYMMDD-HHMMSS, so they sort by when the quiz was made; the number
+    # a second quiz of the same second carries is read as a number (store.quiz_id_order).
+    for quiz_id in sorted(set(str(each) for each in ids), key=store.quiz_id_order, reverse=True):
         record = records.get(quiz_id)
         sheet = record.get("kind") in MULTI_CONCEPT_KINDS
         for question in record.get("questions") or []:

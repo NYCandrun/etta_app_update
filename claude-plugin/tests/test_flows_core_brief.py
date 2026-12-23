@@ -1005,6 +1005,16 @@ class RecentTransferTests(LearnerWithHistory):
         for purpose in ("lesson", "testout", "check"):
             self.assertNotIn("recent_transfer", self.build(purpose)["plan"])
 
+    def test_the_tenth_quiz_opened_in_one_second_is_newer_than_the_ninth(self):
+        # C419, after its review: as text "...-10" sorts before "...-9" (store.quiz_id_order).
+        ninth, tenth = QUIZ_ID + "-9", QUIZ_ID + "-10"
+        for quiz_id, prompt in ((ninth, "the ninth"), (tenth, "the tenth")):
+            record = quiz_record(quiz_id, TARGET, "standard", "2026-12-15", ["correct"] * 4, transfer=(1,))
+            record["questions"][1]["prompt"] = prompt
+            store.save_quiz_record(self.home, record)
+        self.set_row(TARGET, quiz_ids=[tenth, ninth])
+        self.assertEqual(self.build("quiz")["plan"]["recent_transfer"], ["the tenth", "the ninth"])
+
     def test_a_failed_test_out_counts_and_a_missing_record_is_skipped(self):
         testout = "q-20261220-090000-alg_008"
         store.save_quiz_record(self.home, quiz_record(testout, TARGET, "testout", "2026-12-20",
