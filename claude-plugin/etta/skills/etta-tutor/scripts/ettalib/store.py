@@ -84,7 +84,8 @@ record with `load`, change the state it was given in memory, and save it with
   the learner's files    save_quiz_record, write_text, remove_file
   files copied in whole  write_raw, remove_raw (the shared record and the import
                          only; never a tutor's own command)
-  an import in progress  begin_import, end_import (the import only)
+  an import in progress  begin_import, end_import, begin_import_journal, end_import_journal
+                         (the import only)
 
 Everything else reads. `probe` writes two test files and removes them again,
 and `writer` (or, outside it, a save) makes the lock file and removes it when it ends.
@@ -196,6 +197,13 @@ LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command 
 # until its own event is saved (begin_import, end_import). While it is there the folder holds
 # part of a record, and load refuses it. Like the lock file, it is never carried or exported.
 IMPORT_MARK_FILE = ".etta-importing"
+# The list an import keeps in the folder from before its first file arrives until its own event
+# is saved (begin_import_journal, end_import_journal): which export it is bringing in and which
+# of the learner's files it is the one to put there. A folder that holds it and no mark still
+# holds its own record whole, and loads; the list is what lets a later import of another export
+# take those files out again, and until an import finishes there no command changes the folder
+# (etta.refuse_beside_a_cut_import). Never carried or exported.
+IMPORT_JOURNAL_FILE = ".etta-import-journal"
 QUIZ_LOOKBACK_DAYS = constants.QUIZ_LOOKBACK_DAYS     # quiz_ids_on: the days a record file is looked for by name
 # unseal: the most a sealed text may unpack to. A quiz's answer key is some tens of kilobytes;
 # a sealed text that unpacks past this was not written by seal, and is refused before it can
@@ -2815,11 +2823,41 @@ def _keep_one_leftover(tmp, fixed):
 
 # --- an import in progress ----------------------------------------------------------------
 
+def begin_import_journal(home, journal):
+    """Keep the list of an import that is about to write its first file: write
+    .etta-import-journal, with `journal` in it (transfer._journal_for: the export's file name,
+    the digest that tells this export from every other, its learner, and the learner's files
+    the import is the one to put in the folder, each with its SHA-256). The import calls this
+    before any file of the export arrives, and end_import_journal once its own event is saved.
+    The folder loads as before while only the list is there."""
+    try:
+        _write_file(os.path.join(home, IMPORT_JOURNAL_FILE),
+                    _pretty_json(dict(journal, app="Etta", kind="import-journal")))
+    except OSError as exc:
+        raise _write_failed(exc)
+
+
+def import_journal(home):
+    """The list begin_import_journal left in the folder, or None when there is none. A list that
+    cannot be read gives an empty dict: the file being there says that an import began."""
+    path = os.path.join(home, IMPORT_JOURNAL_FILE)
+    if not os.path.lexists(path):
+        return None
+    return _as_dict(_read_json(path))
+
+
+def end_import_journal(home):
+    """Remove .etta-import-journal. Returns [its name], or [] when there was none;
+    E_WRITE_FAILED when the folder refuses."""
+    return _delete(home, IMPORT_JOURNAL_FILE, None)
+
+
 def begin_import(home, note):
     """Mark the folder as holding an import in progress: write .etta-importing, with `note` in
-    it (a dict of plain values: the export's file name under "file", which the refusal then
-    names, and the moment its learner's record began under "created_at", by which a later
-    import tells another learner's export from this one). The import calls this just before
+    it (the export's file name under "file", which the refusal then names; the moment its
+    learner's record began under "created_at"; from 1.16 the digest that tells this export
+    from every other under "archive", by which the import run again is known to be of the
+    same file). The import calls this just before
     it removes the folder's own record, and end_import once its own event is saved. Until
     then load refuses the folder."""
     try:

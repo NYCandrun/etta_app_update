@@ -1473,6 +1473,31 @@ WRITERS = (
 )
 
 
+def refuse_beside_a_cut_import(call):
+    """E_IMPORT_UNFINISHED for every command that writes, but `import`, in a folder where an
+    import was cut short before it replaced the folder's record (it holds the import's list,
+    .etta-import-journal, and no mark). Such a folder still holds its own record, and opens;
+    beside it are files of the export that was being brought in. A record studied there, an
+    export made there or a shared record linked there would take those files for its own, so
+    nothing is changed in it until an import finishes there: the same file goes on, and
+    another export has those files removed first (transfer._cut_import). A command that only
+    reads still answers. (With the mark in the folder, store.load refuses every command.)"""
+    if not call.has_home or call.args.handler not in WRITERS or call.args.handler is cmd_import:
+        return
+    journal = store.import_journal(call._home)
+    if journal is None or store.unfinished_import(call._home) is not None:
+        return
+    name = journal.get("file")
+    raise EttaError("E_IMPORT_UNFINISHED",
+                    "%s into this folder was cut short before it replaced the folder's record, so the folder "
+                    "holds files of that export beside its own record."
+                    % ("The import of %s" % name if isinstance(name, str) and name else "An import"),
+                    "Nothing was changed, and nothing is until an import finishes here. Run the import again in "
+                    "this folder (import <file> --apply): the same file goes on where it stopped, and another "
+                    "export file has the first one's files removed before it is brought in. Or run init on a "
+                    "new, empty folder and use that one.")
+
+
 def folder_to_lock(call):
     """The folder whose lock `run` holds for the whole of this command, or None: the command
     only reads (it is not one of WRITERS), or it was given no folder.
@@ -1552,6 +1577,7 @@ def run(argv):
         # loaded with the lock held (call.state loads on first use, inside the handler).
         with store.writer(folder_to_lock(call)):
             refuse_while_load_unfinished(call)
+            refuse_beside_a_cut_import(call)
             out = finish(call, dict({"ok": True}, **args.handler(call)))
             as_text(out)        # a reply that cannot be printed is a bug, and is reported as one
             return 0, out

@@ -12,12 +12,19 @@ What is promised:
     own history says was recorded, however long ago. A working copy is asked for no more than
     before, and a part the folder does not hold is still named as not held, not as lacking.
   - An export that is not complete never replaces a complete one made the same day.
+  - An import that was cut short is finished only with the same export file. Before its first
+    file arrives the import keeps a list of the files it is about to put in the folder
+    (.etta-import-journal), so that another export imported there later takes them out first,
+    and no file of one learner stays in another learner's record or export. Where the folder's
+    own record has already been replaced (the mark), another export is refused, and so is a
+    mark or a list that cannot be read.
   - An older JSON export imports under the rules of the zip: a quiz in progress in the fresh
     folder is named in the dry run and discarded when applied, in the same words, and a quiz
     record of the folder's own that differs is never overwritten.
   - A quiz recorded more than three days after it was opened is still in that day's summary.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -42,6 +49,7 @@ from ettalib.errors import EttaError  # noqa: E402
 from test_surfaces_transfer import json_export  # noqa: E402
 
 MARK = ".etta-importing"
+JOURNAL = ".etta-import-journal"
 IMPORT_NOW = "2026-05-12T12:00:00Z"
 
 
@@ -453,20 +461,404 @@ class ACutImport(Case):
         self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
         self.assertIn("new, empty folder", caught.exception.fix)
         self.assertEqual(hashes(home), before, "nothing was written")
-        # The first learner's own export still finishes there, a later one of theirs included.
+        # C062: this test once required a later export of the same learner to be applicable here
+        # ("The first learner's own export still finishes there, a later one of theirs
+        # included"). A file the learner removed before the later export then stayed in the
+        # folder from the cut one. Only the same file finishes a cut import now.
         _, later_zip = self.export(self.source, now=day(11, "13:00:00"))
-        self.assertIs(transfer.import_bundle(home, later_zip)["can_apply"], True)
+        later = transfer.import_bundle(home, later_zip)
+        self.assertIs(later["can_apply"], False)
+        self.assertIn("another export file (etta-export-2026-05-10.zip)", later["blocked"])
+        self.assertNotIn("another learner", later["blocked"])
+        self.assertEqual(hashes(home), before)
         self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
         self.assert_whole(home)
 
-    def test_a_mark_that_names_no_learner_does_not_stop_the_retry(self):
-        # A mark written by an earlier version says only the file's name.
-        home = self.fresh("Older")
-        self.cut(home, self.total)
-        with open(os.path.join(home, MARK), "w", encoding="utf-8") as handle:
-            json.dump({"app": "Etta", "kind": "import-in-progress", "file": "etta-export-2026-05-10.zip"}, handle)
+    def test_a_mark_that_does_not_name_its_export_stops_the_retry(self):
+        # C062: this test was "a mark that names no learner does not stop the retry", and once
+        # required the import to be applied over a mark that says only the file's name, as a
+        # version before 1.15 wrote it. A mark that does not say which export it stands for
+        # (one from before 1.16, or one that cannot be read) no longer permits anything: the
+        # folder cannot be told from one that holds part of another learner's record.
+        for name, mark in (("older", json.dumps({"app": "Etta", "kind": "import-in-progress",
+                                                 "file": "etta-export-2026-05-10.zip"})),
+                           ("as-1-15", json.dumps({"app": "Etta", "kind": "import-in-progress",
+                                                   "file": "etta-export-2026-05-10.zip",
+                                                   "created_at": self.whole["created_at"]})),
+                           ("torn", "{ torn")):
+            with self.subTest(mark=name):
+                home = self.fresh("Mark-" + name)
+                self.cut(home, self.total)
+                with open(os.path.join(home, MARK), "w", encoding="utf-8") as handle:
+                    handle.write(mark)
+                before = hashes(home)
+                dry = transfer.import_bundle(home, self.zip_path)
+                self.assertIs(dry["can_apply"], False)
+                self.assertIn("does not say which export file it was", dry["blocked"])
+                with self.assertRaises(EttaError) as caught:
+                    transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+                self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+                self.assertIn("new, empty folder", caught.exception.fix)
+                self.assertEqual(hashes(home), before, "nothing was written")
+
+    # --- C062: what a cut import leaves is never taken for another learner's --------------------
+
+    def ben(self, name="Other", began=day(2, "09:00:00")):
+        """Another learner, with one recorded quiz and a file of their own. Returns (home, the
+        export zip, the files of a folder that export was imported into and nothing else)."""
+        other = self.new_home(name, now=began, learner="Ben")
+        self.etta(other, "placement", "skip", now=day(3, "12:02:00"))
+        self.quiz_on(other, 4, "testout")
+        with open(os.path.join(other, "bens-own.txt"), "w", encoding="utf-8") as handle:
+            handle.write("Ben wrote this.\n")
+        _, other_zip = self.export(other, now=day(6, "13:00:00"))
+        clean = self.fresh(name + "-clean")
+        transfer.import_zip(clean, other_zip, now=moment(IMPORT_NOW))
+        return other, other_zip, hashes(clean)
+
+    def assert_only(self, home, expected, of_the_first):
+        """The folder holds the second learner's record and nothing of the first learner's: the
+        files of an import that was never cut, and an export of it that carries none of the
+        first learner's files and says it is whole."""
+        self.assertEqual(hashes(home), expected)
+        self.assertIs(self.etta(home, "doctor", now=IMPORT_NOW)["healthy"], True)
+        out, zip_path = self.export(home, now=day(13, "13:00:00"))
+        self.assertIs(out["complete"], True)
+        with zipfile.ZipFile(zip_path) as archive:
+            carried = set(archive.namelist())
+            state = json.loads(archive.read("state.json").decode("utf-8"))
+        self.assertEqual(state["learner"]["name"], "Ben")
+        self.assertEqual(sorted(carried & set(of_the_first)), [], "a file of the first learner's")
+
+    def firsts_own(self, other_zip):
+        """The first learner's files that the second learner's export does not hold."""
+        with zipfile.ZipFile(other_zip) as archive:
+            return [name for name in self.learner_files if name not in archive.namelist()]
+
+    def test_the_list_is_in_the_folder_before_the_first_file_of_the_export(self):
+        home = self.fresh("First")
+        self.cut(home, 1)                               # killed before any file of the export is written
+        self.assertEqual(sorted(set(hashes(home)) - set(hashes(self.fresh("Bare")))), [JOURNAL])
+        with open(os.path.join(home, JOURNAL), encoding="utf-8") as handle:
+            journal = json.load(handle)
+        self.assertEqual(sorted(journal), ["app", "archive", "file", "files", "kind", "learner"])
+        self.assertEqual((journal["app"], journal["kind"], journal["file"]),
+                         ("Etta", "import-journal", "etta-export-2026-05-10.zip"))
+        self.assertEqual(journal["learner"], {"created_at": self.whole["created_at"], "name": "Source"})
+        with zipfile.ZipFile(self.zip_path) as archive:
+            listed = json.loads(archive.read("etta-export.json").decode("utf-8"))
+            self.assertEqual(journal["archive"], hashlib.sha256(archive.read("etta-export.json")).hexdigest())
+        digests = {entry["path"]: entry["sha256"] for entry in listed["files"]}
+        self.assertEqual(journal["files"], [{"path": name, "sha256": digests[name]} for name in self.learner_files])
+        self.assertEqual(partkeys.why_not_carried(JOURNAL), partkeys.REASON_TEMPORARY)
+        self.assertEqual(self.opens(home)[0], None, "its own fresh record still opens")
+        # The import that goes through leaves no list behind.
         self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+        self.assertNotIn(JOURNAL, hashes(home))
         self.assert_whole(home)
+
+    def test_nothing_is_changed_in_a_folder_that_holds_a_cut_imports_files_until_an_import_finishes(self):
+        """Cut before the mark, the folder still opens as the fresh folder it is, with the first
+        learner's files beside its record. Studied in, exported or linked as it is, it would
+        take them for its own."""
+        home = self.fresh("Beside")
+        self.cut(home, len(self.learner_files))
+        self.assertEqual(self.etta(home, "status", now=IMPORT_NOW)["ok"], True, "a command that reads answers")
+        before = hashes(home)
+        for command in (("placement", "skip"), ("set", "daily_goal_minutes", "45"), ("export",),
+                        ("lesson", "start", "alg_001"), ("dashboard",), ("sync", "unlink")):
+            with self.subTest(command=command):
+                refused = self.etta(home, *command, now=IMPORT_NOW, code=2)
+                self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
+                self.assertIn("etta-export-2026-05-10.zip", refused["message"])
+                self.assertIn("before it replaced the folder's record", refused["message"])
+                self.assertIn("import <file> --apply", refused["fix"])
+        self.assertEqual(hashes(home), before, "and nothing was written")
+        self.assertIs(self.etta(home, "import", self.zip_path, now=IMPORT_NOW)["can_apply"], True)
+        self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
+        self.assertEqual(self.etta(home, "set", "daily_goal_minutes", "45", now=IMPORT_NOW)["ok"], True)
+
+    def test_as_reported_a_failure_at_the_mark_then_another_learners_export(self):
+        """The fault: the first learner's files were in the folder, the mark could not be
+        written, and the folder still opened as fresh. Another learner's export was then
+        applied, and its next export carried the first learner's quiz records as its own."""
+        _, other_zip, expected = self.ben()
+        mine = self.firsts_own(other_zip)
+        self.assertGreater(len(mine), 5)
+        home = self.fresh("Target")
+        refusal = EttaError("E_WRITE_FAILED", "Could not save to the learner's folder: disk full", "free space")
+        with mock.patch.object(store, "begin_import", side_effect=refusal):
+            with self.assertRaises(EttaError):
+                transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
+        self.assertEqual(sorted(set(mine) - set(hashes(home))), [], "the first learner's files are in the folder")
+        self.assertIsNone(self.opens(home)[0])
+        before = hashes(home)
+        dry = transfer.import_bundle(home, other_zip)
+        self.assertIs(dry["can_apply"], True)
+        # Every file the cut import put here, those included whose names the other export has too.
+        self.assertEqual(dry["would_remove"], {"file": "etta-export-2026-05-10.zip", "count": len(self.learner_files),
+                                               "paths": self.learner_files[:transfer.WOULD_REMOVE_SHOWN]})
+        self.assertEqual(sorted(set(mine) - set(dry["would_remove"]["paths"])), [])
+        self.assertEqual(hashes(home), before, "a dry run writes nothing")
+        report = self.etta(home, "import", other_zip, "--apply", now=IMPORT_NOW)
+        self.assertIs(report["applied"], True)
+        self.assertEqual(sorted(set(mine) - set(report["removed"])), [], "each is named as removed")
+        self.assertIn(JOURNAL, report["removed"])
+        self.assertEqual(sorted(set(report["removed"]) & set(report["dirty"])), [])
+        self.assertTrue(any("etta-export-2026-05-10.zip" in text and "were removed" in text
+                            for text in report["warnings"]), report.get("warnings"))
+        self.assert_only(home, expected, mine)
+
+    def test_killed_before_the_mark_at_any_file_then_another_learners_export(self):
+        _, other_zip, expected = self.ben()
+        mine = self.firsts_own(other_zip)
+        for at_write in range(1, len(self.learner_files) + 1):
+            with self.subTest(killed_before_file=at_write):
+                home = self.fresh("Early-%d" % at_write)
+                self.cut(home, at_write)
+                self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
+                self.assertIs(transfer.import_zip(home, other_zip, now=moment(IMPORT_NOW))["applied"], True)
+                self.assert_only(home, expected, mine)
+
+    def test_with_the_mark_in_another_learner_is_refused_whenever_their_record_began(self):
+        """The mark told learners apart by the second their records began, so a learner whose
+        record began in the same second as the first one's was let in."""
+        for name, began in (("another-time", day(2, "09:00:00")), ("the-same-second", day(3, "12:00:00"))):
+            with self.subTest(began=name):
+                other, other_zip, _ = self.ben("Ben-" + name, began=began)
+                if name == "the-same-second":
+                    self.assertEqual(store.load(other)["created_at"], self.whole["created_at"])
+                home = self.fresh("Marked-" + name)
+                self.cut(home, len(self.learner_files) + 2)
+                before = hashes(home)
+                dry = transfer.import_bundle(home, other_zip)
+                self.assertIs(dry["can_apply"], False)
+                self.assertIn("etta-export-2026-05-10.zip", dry["blocked"])
+                with self.assertRaises(EttaError) as caught:
+                    transfer.import_zip(home, other_zip, now=moment(IMPORT_NOW))
+                self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+                self.assertIn("with its own export file", caught.exception.fix)
+                self.assertIn("new, empty folder", caught.exception.fix)
+                self.assertEqual(hashes(home), before, "nothing was written")
+                # The original file still finishes it.
+                self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
+                self.assert_whole(home)
+
+    def test_a_mark_that_cannot_be_read_lets_no_export_in(self):
+        _, other_zip, _ = self.ben()
+        home = self.fresh("Torn-mark")
+        self.cut(home, len(self.learner_files) + 2)
+        with open(os.path.join(home, MARK), "w", encoding="utf-8") as handle:
+            handle.write("{ torn")
+        before = hashes(home)
+        for zip_path in (other_zip, self.zip_path):
+            with self.assertRaises(EttaError) as caught:
+                transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
+            self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+            self.assertIn("cannot be read or does not say which export file it was", caught.exception.message)
+            self.assertIn("new, empty folder", caught.exception.fix)
+        self.assertEqual(hashes(home), before)
+
+    def test_a_list_that_cannot_be_read_or_contradicts_the_mark_lets_no_export_in(self):
+        _, other_zip, _ = self.ben()
+        for name, at_write, text in (
+                ("torn-no-mark", 3, "{ torn"),
+                ("no-files-no-mark", 3, json.dumps({"app": "Etta", "kind": "import-journal", "archive": "0" * 64})),
+                ("torn-with-mark", len(self.learner_files) + 2, "{ torn"),
+                ("another-file-with-mark", len(self.learner_files) + 2,
+                 json.dumps({"app": "Etta", "kind": "import-journal", "archive": "0" * 64, "files": []}))):
+            with self.subTest(journal=name):
+                home = self.fresh("List-" + name)
+                self.cut(home, at_write)
+                with open(os.path.join(home, JOURNAL), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                before = hashes(home)
+                for zip_path in (other_zip, self.zip_path):
+                    self.assertIs(transfer.import_bundle(home, zip_path)["can_apply"], False)
+                    with self.assertRaises(EttaError) as caught:
+                        transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
+                    self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+                    self.assertIn(JOURNAL, caught.exception.message)
+                    self.assertIn("new, empty folder", caught.exception.fix)
+                self.assertEqual(hashes(home), before)
+
+    def test_a_file_changed_since_the_cut_import_wrote_it_is_not_removed(self):
+        _, other_zip, _ = self.ben()
+        home = self.fresh("Changed")
+        self.cut(home, len(self.learner_files))
+        changed = self.learner_files[0]
+        with open(os.path.join(home, *changed.split("/")), "a", encoding="utf-8") as handle:
+            handle.write("\nthe learner's own line\n")
+        before = hashes(home)
+        dry = transfer.import_bundle(home, other_zip)
+        self.assertIs(dry["can_apply"], False)
+        self.assertIn(changed, dry["blocked"])
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_zip(home, other_zip, now=moment(IMPORT_NOW))
+        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+        self.assertIn("has been changed since", caught.exception.message)
+        self.assertIn("move the named file out", caught.exception.fix)
+        self.assertEqual(hashes(home), before, "nothing was removed")
+
+    def test_a_file_the_fresh_folder_held_already_is_not_the_imports_to_remove(self):
+        _, other_zip, expected = self.ben()
+        home = self.fresh("Own")
+        shared = self.learner_files[0]
+        with zipfile.ZipFile(self.zip_path) as archive:
+            data = archive.read(shared)
+        os.makedirs(os.path.dirname(os.path.join(home, *shared.split("/"))))
+        with open(os.path.join(home, *shared.split("/")), "wb") as handle:
+            handle.write(data)                          # the same bytes: no obstacle to the import
+        self.cut(home, len(self.learner_files))
+        report = transfer.import_zip(home, other_zip, now=moment(IMPORT_NOW))
+        self.assertNotIn(shared, report["removed"])
+        self.assertEqual(hashes(home), dict(expected, **{shared: data}))
+
+    def test_a_later_export_of_the_same_learner_does_not_keep_a_file_removed_since(self):
+        """The reported case: the learner removed a file before a later export; brought in over
+        the cut import of the earlier one, the folder kept the file and exported it again."""
+        source, _ = self.studied_home("Remover", days=2)
+        page = os.path.join(source, "my-page.md")
+        with open(page, "w", encoding="utf-8") as handle:
+            handle.write("An earlier page.\n")
+        _, early_zip = self.export(source, now=day(5, "13:00:00"))
+        early = os.path.join(self.tmp, "early.zip")
+        shutil.copyfile(early_zip, early)
+        os.remove(page)
+        self.etta(source, "set", "daily_goal_minutes", "45", now=day(6, "12:00:00"))
+        _, later_zip = self.export(source, now=day(6, "13:00:00"))
+        clean = self.fresh("Later-clean")
+        transfer.import_zip(clean, later_zip, now=moment(IMPORT_NOW))
+        with zipfile.ZipFile(early) as archive:
+            writes = len(archive.namelist()) - 1
+            first_record = 1 + len([n for n in archive.namelist()[1:] if not transfer._is_record_file(n)])
+
+        def cut_early(home, at_write):
+            real, calls = store.write_raw, [0]
+
+            def write(*args, **kwargs):
+                calls[0] += 1
+                if calls[0] == at_write:
+                    raise Killed()
+                return real(*args, **kwargs)
+            with mock.patch.object(store, "write_raw", side_effect=write):
+                with self.assertRaises(Killed):
+                    transfer.import_zip(home, early, now=moment(IMPORT_NOW))
+        # Cut before the folder's own record was touched: the later export goes in cleanly.
+        home = self.fresh("Later-early")
+        cut_early(home, first_record - 1)               # killed before the last of the learner's files
+        self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
+        self.assertIn("my-page.md", hashes(home))
+        report = transfer.import_zip(home, later_zip, now=moment(IMPORT_NOW))
+        self.assertIn("my-page.md", report["removed"])
+        self.assertEqual(hashes(home), hashes(clean))
+        # Cut after it: only the earlier file finishes there.
+        home = self.fresh("Later-marked")
+        cut_early(home, writes)
+        before = hashes(home)
+        with self.assertRaises(EttaError) as caught:
+            transfer.import_zip(home, later_zip, now=moment(IMPORT_NOW))
+        self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+        self.assertIn("another export file (early.zip)", caught.exception.message)
+        self.assertEqual(hashes(home), before)
+        self.assertIs(transfer.import_zip(home, early, now=moment(IMPORT_NOW))["applied"], True)
+
+    def test_every_refused_write_of_an_import_leaves_a_folder_that_can_go_on(self):
+        """Each write the import makes, the list's own included, is refused in turn. The same
+        export then finishes there as an import that was never stopped; and another learner's
+        export either goes in with nothing of the first learner's, or is refused and changes
+        nothing."""
+        _, other_zip, expected_other = self.ben()
+        mine = self.firsts_own(other_zip)
+        clean = self.fresh("Stop-clean")
+        transfer.import_zip(clean, self.zip_path, now=moment(IMPORT_NOW))
+        expected = hashes(clean)
+
+        def stopped(home, stop):
+            reached = []
+
+            def gate(kind, path):
+                reached.append("%s %s" % (kind, os.path.relpath(path, home).replace(os.sep, "/")))
+                return len(reached) == stop
+            real_write, real_append, real_delete = store._write_file_at, store._append_line, store._delete
+
+            def write(path, data, mtime_ns):
+                if gate("write", path):
+                    raise OSError(28, "No space left on device")
+                return real_write(path, data, mtime_ns)
+
+            def append(path, line):
+                if gate("append", path):
+                    raise OSError(28, "No space left on device")
+                return real_append(path, line)
+
+            def delete(folder, rel, state):
+                if gate("delete", os.path.join(folder, *rel.split("/"))):
+                    raise EttaError("E_WRITE_FAILED", "Could not delete %s in the learner's folder." % rel,
+                                    "Check the folder is still connected and writable.")
+                return real_delete(folder, rel, state)
+            with mock.patch.object(store, "_write_file_at", side_effect=write), \
+                    mock.patch.object(store, "_append_line", side_effect=append), \
+                    mock.patch.object(store, "_delete", side_effect=delete):
+                code, out = etta.run(["--home", home, "--now", IMPORT_NOW, "import", self.zip_path, "--apply"])
+            return code, out, reached
+
+        stop, seen, let_in, refused = 0, [], 0, 0
+        while True:
+            stop += 1
+            home, twin = self.fresh("Stop-%d" % stop), self.fresh("Stop-%d-other" % stop)
+            code, out, reached = stopped(home, stop)
+            if len(reached) < stop:
+                break
+            stopped(twin, stop)
+            where = reached[stop - 1]
+            seen.append(where)
+            with self.subTest(refused=where, stop=stop):
+                if code != 0:
+                    self.assertEqual(out.get("code"), "E_WRITE_FAILED", out)
+                    self.assertTrue(out.get("fix"))
+                    again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
+                    self.assertIs(again["applied"], True)
+                elif MARK in hashes(home):
+                    # The last step failed quietly enough to answer: the mark alone is left.
+                    self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
+                # A stop at a safety copy may leave it unwritten, as for any other command.
+                self.assertEqual([rel for rel in sorted(set(hashes(home)) ^ set(expected))
+                                  if not rel.startswith("backups/") and rel != "state.json.bak"], [])
+                self.assertIs(self.etta(home, "doctor", now=IMPORT_NOW)["healthy"], True)
+                # The same stop, and then the other learner's export.
+                before = hashes(twin)
+                got, other = etta.run(["--home", twin, "--now", IMPORT_NOW, "import", other_zip, "--apply"])
+                if got == 0:
+                    let_in += 1
+                    self.assert_only(twin, expected_other, mine)
+                else:
+                    refused += 1
+                    self.assertEqual(other.get("code"), "E_HOME_NOT_EMPTY", other)
+                    self.assertEqual(hashes(twin), before)
+        self.assertEqual(seen[0], "write " + JOURNAL, "the list is the import's first write")
+        self.assertIn("delete " + JOURNAL, seen)
+        self.assertGreater(let_in, len(self.learner_files))
+        self.assertGreater(refused, 3)
+
+    def test_the_working_copy_is_told_to_carry_the_list_and_finishing_there_names_it(self):
+        with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
+            step = [line for line in handle if line.startswith("1. Make a working copy")]
+        self.assertIn("`%s`" % JOURNAL, step[0])
+        _, other_zip, _ = self.ben()
+        mine = self.firsts_own(other_zip)
+        home = self.fresh("Bridged")
+        self.cut(home, len(self.learner_files))
+        copy = os.path.join(self.tmp, "copy", "Etta")
+        os.makedirs(copy)
+        for rel in ("etta.json", "state.json", JOURNAL):
+            shutil.copy2(os.path.join(home, rel), os.path.join(copy, rel))
+        shutil.copytree(os.path.join(home, "history"), os.path.join(copy, "history"))
+        report = self.etta(copy, "import", other_zip, "--apply", now=IMPORT_NOW)
+        # The copy never held the first learner's files; they are named all the same, so that
+        # the tutor deletes them in the learner's own folder with the rest of `removed`.
+        self.assertEqual(sorted(set(mine) - set(report["removed"])), [])
+        self.assertIn(JOURNAL, report["removed"])
 
     def open_root(self, root, code=0):
         got, out = etta.run(["--now", IMPORT_NOW, "open", "--root", root])

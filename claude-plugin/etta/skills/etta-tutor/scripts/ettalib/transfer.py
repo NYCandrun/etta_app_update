@@ -57,28 +57,36 @@ report names it ("discarded_quiz").
 A zip is checked whole before anything is written: every member's path against the carried
 patterns (nothing absolute, no "..", nothing into .etta-sync/, backups/ or exports/), its size
 (IMPORT_FILE_MAX_BYTES a file, IMPORT_TOTAL_MAX_BYTES in all) and its SHA-256. Then the
-learner's files are written, the folder is marked as holding an import in progress
-(store.begin_import), the fresh home's own record files (marker, state, history, backups,
-pending quiz, archive) are removed, the exported record files are written verbatim with their
-recorded times (store.write_raw), the state and its copy first and the marker last, an
-"import" event is appended after the exported history's last sequence number, and the mark is
-removed (store.end_import). The history stays whole, so `rebuild` works on the imported home.
+import keeps a list of the learner's files it is about to put in the folder
+(store.begin_import_journal), those files are written, the folder is marked as holding an
+import in progress (store.begin_import), the fresh home's own record files (marker, state,
+history, backups, pending quiz, archive) are removed, the exported record files are written
+verbatim with their recorded times (store.write_raw), the state and its copy first and the
+marker last, an "import" event is appended after the exported history's last sequence number,
+and the list and the mark are removed (store.end_import_journal, store.end_import). The
+history stays whole, so `rebuild` works on the imported home.
 The applied report counts the record as it loads after the files are written, which includes
 changes the exported history holds beyond the exported state.json.
 
 An import whose process is killed partway never leaves a record that opens as if it were
 whole. While the mark is in the folder no command loads it (E_IMPORT_UNFINISHED), and the
-import can simply be run again there: a folder that holds the mark was fresh when that import
-began, so it counts as fresh, and the import starts over. Only an export of the same learner
-is taken there (the mark notes whose export was being imported): another learner's is refused,
-since the cut import has already written its learner's files. The order of the record's files is
-a second guard, for a folder whose mark was removed by hand: the state goes in before the
-history, so such a folder opens with the whole exported state or does not open at all.
+import can be run again there with the same export file: a folder that holds the mark was
+fresh when that import began, so it counts as fresh, and the import starts over. Only the
+same export is taken there (the mark and the list note its digest, the SHA-256 of its list of
+contents): any other is refused, another learner's and a later export of the same learner
+alike, since part of the first export's record is in the folder; a mark or a list that does
+not say is refused too (_cut_import). Where the import was cut before the mark, the folder's
+own fresh record is whole and the list names the files that are not its own: another export
+imported there has them removed first, so that no file of one learner stays in another's
+record. The order of the record's files is a second guard, for a folder whose mark was removed
+by hand: the state goes in before the history, so such a folder opens with the whole exported
+state or does not open at all.
 
 What a reviewer should hold this module to:
 
-  - It writes through store alone (write_raw, remove_raw, begin_import, end_import,
-    commit). It never opens a file of the home for writing itself.
+  - It writes through store alone (write_raw, remove_raw, begin_import_journal,
+    end_import_journal, begin_import, end_import, commit). It never opens a file of the
+    home for writing itself.
   - An export is one write. Everything before it happens in memory: choose the files
     (_choose), hash them (_hash_file), build the zip (_zip_bytes), check it as an import
     would (_check_before_writing). Only then is the zip written (_write_export). A refused
@@ -96,18 +104,23 @@ What a reviewer should hold this module to:
     _check, reached from check_zip for a file and from _check_before_writing for the bytes
     just built. There is no second validator.
   - An import checks everything before it writes any of the export's files (check_zip,
-    then _why_blocked, _in_the_way and _would_overwrite), and a dry run stops there.
+    then _cut_import, _why_blocked, _in_the_way and _would_overwrite), and a dry run stops
+    there.
+  - A note or a list of a cut import that cannot be read never permits an import, and an
+    export is told from another by its digest, never by its learner or its name.
   - Reading the home goes through store.load, in an export and in a dry run too. A load
     writes one thing only, a marker that went missing, so that is the one file a dry run
     can write, and the one file an export can write besides its zip. The one home that is
     not loaded is one that holds the mark of an import cut short (import_zip): it holds
     part of a record, and is taken as the fresh home it was when that import began.
   - An applied import of a zip writes in a fixed order (_replace_record, then import_zip):
-    the learner's files; the mark of an import in progress; the removal of the fresh
-    home's own record (the point of no return); the exported record, state.json and
-    state.json.bak first, then the archive and the pending quiz, then the history, and the
-    marker last; one commit of the "import" event; the removal of the mark. A failure
-    before the mark leaves the fresh record whole. From the mark on, a failure or a killed
+    the removal of what another export's cut import left; the list of the files this
+    import puts in the folder; the learner's files; the mark of an import in progress; the
+    removal of the fresh home's own record (the point of no return); the exported record,
+    state.json and state.json.bak first, then the archive and the pending quiz, then the
+    history, and the marker last; one commit of the "import" event; the removal of the list,
+    then of the mark. A failure before the mark leaves the fresh record whole, with the list
+    saying which files are not the folder's own. From the mark on, a failure or a killed
     process leaves a folder no command loads until the import is run again there.
   - A zip's files are checked against the listed SHA-256 twice: when the zip is checked,
     and again as each file is written (_write_member), so a zip that changes in between is
@@ -116,8 +129,8 @@ What a reviewer should hold this module to:
     written only through store, which refuses a path that leaves the home.
 
 Best read in this order: export_zip and the helpers after it (down to _write_export); then
-check_zip and _check with the checks they call; then import_zip, _why_zip_blocked,
-_replace_record and _write_member; then _export_say and describe_key, which only choose
+check_zip and _check with the checks they call; then import_zip, _cut_import,
+_why_zip_blocked, _replace_record and _write_member; then _export_say and describe_key, which only choose
 words.
 """
 
@@ -1041,19 +1054,24 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     Applying needs a fresh home that is not linked to a shared record (E_HOME_NOT_EMPTY
     otherwise), and one that holds no file of the learner's own that differs from the export's
     file at the same path: such a file is never overwritten (E_HOME_NOT_EMPTY, naming it; the
-    record's own files and the two views are replaced by design). The learner's files are
-    written first, so a failure there leaves the home as fresh as it was. Then the folder is
-    marked as holding an import in progress, the home's own record files (marker, state,
-    history, backups, pending quiz, archive) are removed and the exported record files written,
-    the marker last. Every file is written verbatim with its recorded modification time
+    record's own files and the two views are replaced by design). First the import keeps a list
+    of the learner's files it is about to put in the folder (store.begin_import_journal); then
+    those files are written, so a failure there leaves the home's own fresh record whole. Then
+    the folder is marked as holding an import in progress, the home's own record files (marker,
+    state, history, backups, pending quiz, archive) are removed and the exported record files
+    written, the marker last. Every file is written verbatim with its recorded modification time
     (store.write_raw). Finally an "import" event is committed after the exported history's
-    last sequence number, and the mark is removed; the time between the export and the import
-    is not counted as study time.
+    last sequence number, and the list and the mark are removed; the time between the export
+    and the import is not counted as study time.
 
     A home that holds the mark of an import cut short (store.unfinished_import) was fresh when
     that import began and holds part of a record now. It is not loaded: it counts as fresh, and
-    the import starts over in it. No quiz is named then: the home's own quiz in progress, if
-    it had one, was named by the dry run before the import that was cut short.
+    the import starts over in it, for the same export file only (_cut_import says what a cut
+    import left and what that allows). No
+    quiz is named then: the home's own quiz in progress, if it had one, was named by the dry
+    run before the import that was cut short. A home that holds the list and no mark still
+    holds its own fresh record: the same export goes on there, and another export has the files
+    the cut import wrote taken out first.
 
     {"applied", "exported_at", "export_version", "would_import" in a dry run: what the export's
      state.json holds; "imported" once applied: what the record holds as it loads after the
@@ -1062,8 +1080,12 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
      the export was not complete), "unknown_ids", "unknown_count", "would_discard_quiz" in a dry
      run that can be applied to a home holding a quiz in progress ({"quiz_id", "kind", "say"}:
      applying discards that quiz and its answers, so the learner is told first) and
-     "discarded_quiz" once it has been, and once applied "seq", "files_written", "dirty",
-     "removed" (which names the mark of an import cut short, when this import finished one),
+     "discarded_quiz" once it has been, "would_remove" in a dry run that can be applied to a
+     home where the import of another export was cut short before it replaced the record
+     ({"file": that export's name, "count", "paths": the first WOULD_REMOVE_SHOWN of the files
+     it left, which applying removes), and once applied "seq", "files_written", "dirty",
+     "removed" (which names the mark and the list of an import cut short, when this import
+     finished one, and every file another cut import left, with a warning that says so),
      and "times_not_kept" when a recorded time could not be restored}
     """
     from . import curriculum   # only needed here; keeps export usable on its own
@@ -1073,24 +1095,29 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     # Check the whole zip and the home, and say what applying would do. None of it is written yet.
     checked = check_zip(zip_path)
     incoming = checked["state"]
-    cut_short = store.unfinished_import(home) is not None
+    cut = _cut_import(home, zip_path, checked)
+    cut_short = cut["marked"]
     state = None if cut_short else store.load(home)
 
     kept_rows, unknown = _rows_and_unknown(incoming, cur)
-    blocked = _why_zip_blocked(home, state, checked)
+    blocked = _why_zip_blocked(home, state, checked, cut)
     quiz = None if blocked or cut_short else _quiz_in_progress(home)
     report = _zip_dry_report(checked, kept_rows, unknown, blocked)
     if quiz and not apply:
         report["would_discard_quiz"] = _would_discard(quiz)
+    if cut["left"] and not blocked and not apply:
+        report["would_remove"] = {"file": cut["file"], "count": len(cut["left"]),
+                                  "paths": cut["left"][:WOULD_REMOVE_SHOWN]}
     if not apply:
         return report               # the dry run ends here
     if blocked:
         raise EttaError("E_HOME_NOT_EMPTY", blocked[0], blocked[1])
 
-    # Applying. The files go in first (_replace_record holds the order, the mark of an import
-    # in progress and the point of no return); then the record is loaded as those files give
-    # it, the import's own event is committed on top, and the mark is removed.
-    written, removed, untimed = _replace_record(home, zip_path, checked)
+    # Applying. The files go in first (_replace_record holds the order, the list and the mark
+    # of an import in progress and the point of no return); then the record is loaded as those
+    # files give it, the import's own event is committed on top, and the list and the mark
+    # are removed.
+    written, removed, untimed = _replace_record(home, zip_path, checked, cut)
     loaded = store.load(home, finishing_import=True)
     # What was imported is the record as it loads now: the exported history may hold changes
     # that the exported state.json lacks (a save cut short, or a state read from its copy).
@@ -1103,7 +1130,13 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
     if unknown:
         report["unknown_note"] = _UNKNOWN_NOTE
     saved = _commit_zip_import(home, loaded, zip_path, checked, len(kept_rows), len(unknown), now)
+    store.end_import_journal(home)  # the list first: a folder never holds it without its import
     store.end_import(home)          # only now does a command load this folder again
+    if cut["listed"]:
+        # The list was in the folder before this import began, and so was the mark (below).
+        # Each is named as removed, so that a tutor finishing the import in a working copy
+        # deletes it in the learner's own folder too.
+        removed.append(store.IMPORT_JOURNAL_FILE)
     if cut_short:
         # The mark was in the folder before this import began. It is named as removed, so that a
         # tutor finishing the import in a working copy deletes it in the learner's own folder too,
@@ -1120,44 +1153,172 @@ def import_zip(home, zip_path, apply=True, now=None, cur=None):
         report["discarded_quiz"] = quiz
     if untimed:
         report["times_not_kept"] = untimed
-    notes = loaded.pop("_warnings", None)
+    notes = ([_removed_note(cut)] if cut["left"] else []) + (loaded.pop("_warnings", None) or [])
     if notes:
         report["warnings"] = notes
     return report
 
 
-def _why_zip_blocked(home, state, checked):
+def _removed_note(cut):
+    """The warning of an import that first took out what another cut import had left."""
+    return ("The import of another export file%s had been cut short in this folder before it replaced the "
+            "folder's record. The %s it had put here %s removed before this import; `removed` names %s."
+            % (_named(cut["file"]), _count(len(cut["left"]), "file", "files"),
+               "was" if len(cut["left"]) == 1 else "were", "it" if len(cut["left"]) == 1 else "each"))
+
+
+def _why_zip_blocked(home, state, checked, cut):
     """(message, fix) for the first thing that stops a checked export zip being applied to this
-    home, else None. Asked in this order: an import of another learner's export was cut short
-    here (_another_learners_import); the home is not fresh, or is linked (_why_blocked);
+    home, else None. Asked in this order: what an import cut short here left does not allow it
+    (_cut_import, under "blocked"); the home is not fresh, or is linked (_why_blocked);
     something in it is in the way of one of the export's paths (_in_the_way); it holds a file
-    of the learner's own that differs from the export's file at the same path (_would_overwrite)."""
-    return (_another_learners_import(home, checked) or _why_blocked(home, state)
+    of the learner's own that differs from the export's file at the same path (_would_overwrite;
+    the files another cut import left, which applying removes first, are not asked about)."""
+    leaving = set(cut["left"])
+    return (cut["blocked"] or _why_blocked(home, state)
             or _in_the_way(home, [entry["path"] for entry in checked["files"]])
             or _would_overwrite(home, [(entry["path"], entry["sha256"]) for entry in checked["files"]
-                                       if not _replaced_by_design(entry["path"])]))
+                                       if not _replaced_by_design(entry["path"])
+                                       and entry["path"] not in leaving]))
 
 
-def _another_learners_import(home, checked):
-    """(message, fix) when the folder holds the mark of an import cut short and that import was
-    of another learner's export than this one, else None.
+# Of the files another cut import left, how many a dry run names under "would_remove".
+WOULD_REMOVE_SHOWN = 20
+_DIGEST = re.compile(r"[0-9a-f]{64}", re.A)
 
-    A folder that holds the mark counts as fresh because the import that was cut is run again
-    there. That holds for the same learner's export only (the same file, or a later export of
-    theirs): the cut import has already written its learner's notes, quiz records and reports,
-    and another learner's record brought in on top would keep them as its own. Learners are
-    told apart by the moment their record began, which the mark notes (store.begin_import); a
-    mark that does not say (one written by an earlier version) stops nothing."""
-    note = store.unfinished_import(home)
-    began = note.get("created_at") if note else None
-    if not isinstance(began, str) or began == checked["learner"]["created_at"]:
+
+def _cut_import(home, zip_path, checked):
+    """What an import cut short in this folder left, and what that allows the import of the
+    checked export `checked` to do. Nothing is written.
+
+    Two files say that an import was cut short (store): the list the import keeps from before
+    its first file arrives (.etta-import-journal: the export's digest, and the learner's files
+    the import was the one to put in the folder), and the mark it keeps from just before it
+    removes the folder's own record (.etta-importing, which names the same digest). An export
+    is told from every other by the digest of its list of contents (check_zip's "digest"), not
+    by its learner or its name: two exports of one learner differ, and so do those of two
+    learners whose records began in the same second.
+
+      {"marked": whether the mark is there (the folder holds part of a record and is not loaded),
+       "listed": whether the list is there,
+       "resumes": whether the import that was cut was of this same export, and goes on,
+       "left": the paths the list of ANOTHER export names, where the folder's own record is
+               still whole (no mark): applying removes those that are here, unchanged since
+               that import wrote them, and names every one of them as removed, so that a
+               working copy's deletions reach the learner's own folder,
+       "file": the name of the export that was cut, when the list or the mark gives it,
+       "blocked": (message, fix) when this export may not be applied here, else None}
+
+    What is refused, the safer way in each case:
+      - a mark that cannot be read or names no digest (one written before 1.16 names none),
+        and a list that cannot be read or is of another export than the mark's: nothing says
+        whose files the folder holds, so nothing is let in;
+      - with the mark in, any other export than the one that was cut, a later export of the
+        same learner included: the folder's own record is gone, and what is in the folder is
+        part of that export;
+      - with only the list in and another export, a listed file that was changed since the cut
+        import wrote it: it is not removed, and it is not left for the other learner. (One of
+        the two views that is not the one that import wrote is the folder's own, and stays.)"""
+    note, journal = store.unfinished_import(home), store.import_journal(home)
+    out = {"marked": note is not None, "listed": journal is not None, "resumes": False, "left": [],
+           "file": None, "blocked": None}
+    if note is None and journal is None:
+        return out
+    for source in (note, journal):
+        name = source.get("file") if source else None
+        if out["file"] is None and isinstance(name, str) and name:
+            out["file"] = name
+    listed = _journal_files(journal)
+    mine = checked["digest"]
+    if note is not None:
+        cut = note.get("archive")
+        if not isinstance(cut, str) or not _DIGEST.fullmatch(cut):
+            out["blocked"] = _blocked_unreadable(
+                "the note it left (%s) cannot be read or does not say which export file it was (a note written "
+                "by a version of Etta before 1.16 does not)" % store.IMPORT_MARK_FILE,
+                "whether this is the file that import was bringing in")
+        elif journal is not None and (listed is None or journal.get("archive") != cut):
+            out["blocked"] = _blocked_unreadable(
+                "the list it kept of its files (%s) cannot be read or is of another export file than its "
+                "note names" % store.IMPORT_JOURNAL_FILE, "which files in this folder that import left")
+        elif cut != mine:
+            other = note.get("created_at") != checked["learner"]["created_at"]
+            out["blocked"] = (
+                "An import of another %s%s into this folder was cut short, so the folder holds part of %s, "
+                "and this export cannot be applied here."
+                % ("learner's export" if other else "export file", _named(out["file"]),
+                   "that learner's record" if other else "the record as that file holds it"),
+                "Finish the first import in this folder with its own export file (import <file> --apply), or "
+                "run init on a new, empty folder and import this file there. Nothing was changed.")
+        else:
+            out["resumes"] = True
+        return out
+    if listed is None:
+        out["blocked"] = _blocked_unreadable(
+            "the list it kept of its files (%s) cannot be read" % store.IMPORT_JOURNAL_FILE,
+            "which files in this folder that import left")
+    elif journal.get("archive") == mine:
+        out["resumes"] = True
+    else:
+        # A view that is not the one that import wrote is the folder's own, drawn before the
+        # import reached it or again since: it stays, and is no reason to refuse.
+        own_views = [rel for rel, digest in listed
+                     if partkeys.part_key(rel) == partkeys.VIEWS and _differs(home, rel, digest)]
+        changed = [rel for rel, digest in listed if rel not in own_views and _differs(home, rel, digest)]
+        if changed:
+            more = "" if len(changed) == 1 else " (and %d more)" % (len(changed) - 1)
+            out["blocked"] = (
+                "An import of another export file%s into this folder was cut short, and a file it put here has "
+                "been changed since, so Etta will not remove it: %s%s." % (_named(out["file"]), changed[0], more),
+                "Run init on a new, empty folder and import into that, or first move the named file out of "
+                "this folder. Nothing was changed.")
+        else:
+            out["left"] = [rel for rel, _digest in listed if rel not in own_views]
+    return out
+
+
+def _named(name):
+    """" (<the export's file name>)" for a message, or "" when the name is not known."""
+    return " (%s)" % name if isinstance(name, str) and name else ""
+
+
+def _blocked_unreadable(what, unknown):
+    """(message, fix) for a folder whose cut import left a note or a list that says too little."""
+    return ("An import into this folder was cut short, and %s, so Etta cannot tell %s." % (what, unknown),
+            "Run init on a new, empty folder and import this file there. Nothing was changed.")
+
+
+def _journal_files(journal):
+    """[(path, SHA-256)] of the files a cut import's list names, or None when the list is not
+    one this version wrote whole: no digest of its export, no list of files, or an entry that
+    is not a plain path Etta carries with a SHA-256. The list is read from the folder and is
+    data: a path that would leave the folder, or name one of the record's own files, makes the
+    whole list unreadable, and nothing is removed by it."""
+    if not isinstance(journal, dict) or not isinstance(journal.get("files"), list):
         return None
-    name = note.get("file")
-    return ("An import of another learner's export%s into this folder was cut short, so the folder holds "
-            "part of that learner's record, and this export cannot be applied here."
-            % (" (%s)" % name if isinstance(name, str) and name else ""),
-            "Finish the first import in this folder with its own export file (import <file> --apply), or "
-            "run init on a new, empty folder and import this file there. Nothing was changed.")
+    if not isinstance(journal.get("archive"), str) or not _DIGEST.fullmatch(journal["archive"]):
+        return None
+    files = []
+    for entry in journal["files"]:
+        rel = entry.get("path") if isinstance(entry, dict) else None
+        digest = entry.get("sha256") if isinstance(entry, dict) else None
+        if (not isinstance(rel, str) or _unsafe(rel) or _is_record_file(rel)
+                or not isinstance(digest, str) or not _DIGEST.fullmatch(digest)):
+            return None
+        files.append((rel, digest))
+    return files
+
+
+def _differs(home, rel, digest):
+    """Whether the folder holds, at `rel`, something other than the file with this SHA-256.
+    Nothing there is no difference: the file is gone already."""
+    target = os.path.join(home, *rel.split("/"))
+    if not os.path.lexists(target):
+        return False
+    try:
+        return not os.path.isfile(target) or os.path.islink(target) or _hash_file(home, rel)["sha256"] != digest
+    except (EttaError, TypeError):
+        return True                     # unreadable: not known to be the file that import wrote
 
 
 def _zip_dry_report(checked, kept_rows, unknown, blocked):
@@ -1278,7 +1439,7 @@ def unpack_zip(zip_path, folder):
             written.append(rel)
             if not kept:
                 untimed.append(rel)
-    out = {key: value for key, value in checked.items() if key != "state"}
+    out = {key: value for key, value in checked.items() if key not in ("state", "digest")}
     out.update({"dirty": written, "times_not_kept": untimed})
     return out
 
@@ -1297,7 +1458,9 @@ def check_zip(zip_path):
     a newer version of Etta) or E_OLDER_SCHEMA (its record is in a data format older than this
     version reads). Returns {"path", "export_version", "exported_at", "learner":
     {"created_at", "name"}, "files": [{"path", "size", "sha256", "mtime_ns"}] in the list's
-    order, "bytes", "carried": counts by kind, "complete", "left_out", "state"}.
+    order, "bytes", "carried": counts by kind, "complete", "left_out", "state", "digest": the
+    SHA-256 of the list of contents as the zip holds it, which names every file with its own
+    SHA-256 and so tells this export from every other (_cut_import)}.
     """
     return _check(str(zip_path), None)
 
@@ -1310,6 +1473,7 @@ def _check(path, data):
         if not infos or infos[0].filename != MANIFEST_NAME:
             raise _not_an_export(path)
         manifest = _read_manifest(path, archive, infos[0])
+        digest = _hash_member(path, archive, infos[0], False)[0]
         entries = _listed_files(path, manifest)
         members = _members_by_name(path, infos[1:], entries)
         total = _check_sizes(path, entries, members)
@@ -1329,6 +1493,7 @@ def _check(path, data):
         "left_out": [_plain_entry(item) for item in left_out if isinstance(item, dict)]
         if isinstance(left_out, list) else [],
         "state": state,
+        "digest": digest,
     }
 
 
@@ -1704,19 +1869,27 @@ def _own_record_files(home):
     return found
 
 
-def _replace_record(home, zip_path, checked):
-    """Write the export into the home. Returns (paths written, paths removed, paths whose
-    recorded time was not restored).
+def _replace_record(home, zip_path, checked, cut):
+    """Write the export into the home. `cut` is what an import cut short here left (_cut_import).
+    Returns (paths written, paths removed, paths whose recorded time was not restored).
 
     The order is fixed, and each step leaves the home in a state the next command can deal with:
 
+      0. what the cut import of another export left is removed (`cut["left"]`: the files its
+         list names; each was checked to be as that import wrote it), and then the list of
+         this import is written over that one (store.begin_import_journal): the export's
+         digest and the learner's files this import is the one to put here, before the first
+         of them arrives. An import that goes on after a cut of its own keeps the list it has.
+         A failure or a killed process here or in step 1 leaves the home's own fresh record
+         whole, with a list that says exactly which files are not its own;
       1. the learner's files (notes, reports, charts, project files). A failure here leaves the
          home's own fresh record whole, and the import can be run again (_fix_import_again);
       2. the folder is marked as holding an import in progress (store.begin_import), and then
          the home's own record files are removed. This is the point of no return: from the mark
          on, a failure or a killed process leaves part of a record, which no command loads
-         until the import is run again (_fix_new_folder). The caller removes the mark, once
-         the import's own event is saved;
+         until the import is run again with the same file (_fix_new_folder). The caller removes
+         the list and the mark, once the import's own event is saved. An import that goes on
+         after a cut keeps the mark it has;
       3. the exported record files, in _RECORD_ORDER: state.json, state.json.bak, archive,
          pending quiz, history, and the marker last. The state goes in before the history, so
          that a folder cut short here never holds a history that rebuilds a shortened record,
@@ -1728,6 +1901,18 @@ def _replace_record(home, zip_path, checked):
                           key=lambda entry: _record_order(entry["path"]))
     own = _own_record_files(home)
     written, removed, untimed = [], [], []
+    try:
+        # 0. What another cut import left goes, and this import's own list is in the folder
+        # before its first file.
+        for rel in cut["left"]:
+            store.remove_raw(home, rel)
+        # Named whether or not it was here: in a working copy it was not, and the tutor
+        # deletes what `removed` names in the learner's own folder.
+        removed.extend(cut["left"])
+        if not cut["marked"] and not (cut["listed"] and cut["resumes"]):
+            store.begin_import_journal(home, _journal_for(home, zip_path, checked, learner_files))
+    except EttaError as exc:
+        raise EttaError(exc.code, exc.message, _fix_import_again())
     with _open_zip(zip_path) as archive:
         # 1. The learner's files first: if this fails, the home still holds its own fresh record.
         for entry in learner_files:
@@ -1737,13 +1922,13 @@ def _replace_record(home, zip_path, checked):
                 untimed.append(rel)
         # 2. The point of no return: the folder is marked, and the fresh home's own record goes.
         try:
-            store.begin_import(home, {"file": os.path.basename(str(zip_path)),
-                                      "created_at": checked["learner"]["created_at"]})
+            if not cut["marked"]:
+                store.begin_import(home, {"file": os.path.basename(str(zip_path)),
+                                          "created_at": checked["learner"]["created_at"],
+                                          "archive": checked["digest"]})
         except EttaError as exc:
-            # With no mark in the folder, nothing of the home's own record was touched. (A mark
-            # is there already when this import is one run again after it was cut short.)
-            cut_short = store.unfinished_import(home) is not None
-            raise EttaError(exc.code, exc.message, _fix_new_folder() if cut_short else _fix_import_again())
+            # With no mark in the folder, nothing of the home's own record was touched.
+            raise EttaError(exc.code, exc.message, _fix_import_again())
         try:
             for rel in own:
                 removed.extend(store.remove_raw(home, rel))
@@ -1756,6 +1941,21 @@ def _replace_record(home, zip_path, checked):
             if not kept:
                 untimed.append(rel)
     return written, removed, untimed
+
+
+def _journal_for(home, zip_path, checked, learner_files):
+    """The list an import keeps from before its first file arrives (store.begin_import_journal):
+    the export's file name and digest, its learner, and the learner's files this import is the
+    one to put in the folder, each with the SHA-256 it will have there. A file the folder holds
+    already is its own and is not listed (it is the same as the export's, or the import is
+    refused: _would_overwrite); the two views are listed whatever the folder holds, because an
+    import writes over them and the engine draws them again."""
+    files = [{"path": entry["path"], "sha256": entry["sha256"]} for entry in learner_files
+             if partkeys.part_key(entry["path"]) == partkeys.VIEWS
+             or not os.path.lexists(os.path.join(home, *entry["path"].split("/")))]
+    return {"file": os.path.basename(str(zip_path)), "archive": checked["digest"],
+            "learner": {"created_at": checked["learner"]["created_at"], "name": checked["learner"]["name"]},
+            "files": files}
 
 
 def _write_member(home, zip_path, archive, entry, fix):
