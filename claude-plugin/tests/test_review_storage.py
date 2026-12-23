@@ -1578,6 +1578,43 @@ class ACutImport(Case):
             handle.write(json.dumps(other, ensure_ascii=False, separators=(",", ":")) + "\n")
         self.assertIn("1 change that the export does not hold", transfer.import_bundle(home, zip_path)["blocked"])
 
+    def test_an_export_whose_history_holds_a_line_separator_in_a_text_can_be_finished_after_a_cut(self):
+        """C058, third round: `set goal` and `set name` keep a U+2028 the learner pasted, raw,
+        in their history line. The folder's history is split on the newline alone
+        (store.line_events), but the import read the export's by str.splitlines, which splits
+        at that character too: the export's own line was never found among the export's
+        lines, so a cut import of such an export could not be finished, and was told the
+        folder "has been used since"."""
+        source, _ = self.studied_home("Pasted", days=2)
+        self.etta(source, "set", "goal", now=day(5, "12:00:00"),
+                  data="Pass the entrance exam\u2028and understand orbits")
+        self.etta(source, "set", "name", now=day(5, "12:01:00"), data="Ann\u2029Lee")
+        history = b"".join(data for rel, data in sorted(hashes(source).items()) if rel.startswith("history/"))
+        self.assertIn("\u2028".encode("utf-8"), history, "kept raw in the history line")
+        self.assertIn("\u2029".encode("utf-8"), history)
+        out, zip_path = self.export(source)
+        self.assertIs(out["complete"], True)
+        for name, target in (("event", "commit"), ("mark", "end_import")):
+            with self.subTest(killed_before=target):
+                home = self.fresh("Pasted-" + name)
+                with mock.patch.object(store, target, side_effect=Killed()):
+                    with self.assertRaises(Killed):
+                        transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
+                store._release_lock(home, None)
+                self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
+                dry = transfer.import_bundle(home, zip_path)
+                self.assertEqual((dry["can_apply"], dry.get("blocked")), (True, None))
+                self.assertIs(self.etta(home, "import", zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
+                self.assertEqual(store.load(home)["learner"]["goal"], "Pass the entrance exam\u2028and understand orbits")
+        # A line the export does not hold is still study, whatever characters it carries.
+        home = self.fresh("Pasted-studied")
+        with mock.patch.object(store, "end_import", side_effect=Killed()):
+            with self.assertRaises(Killed):
+                transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
+        store._release_lock(home, None)
+        self.studied_in_since(home)
+        self.assertIn("1 change that the export does not hold", transfer.import_bundle(home, zip_path)["blocked"])
+
     def test_a_closing_save_the_folder_refuses_is_told_as_an_import_that_did_not_finish(self):
         """C417 meets the import (second round). The import's own event was in the history and
         its state could not be written: the error said the change was saved and to run

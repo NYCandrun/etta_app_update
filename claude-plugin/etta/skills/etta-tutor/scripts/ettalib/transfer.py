@@ -1568,22 +1568,23 @@ def _export_history(zip_path, checked):
     """(every line of the history an export zip carries, each as _event_text gives it; the
     sequence number of the export's last change: the state's own, or the history's last when
     that is later). Every line, and not one for each number: a history may hold one number
-    twice (two commands saved at once), and each of those lines is the export's."""
+    twice (two commands saved at once), and each of those lines is the export's.
+
+    A member is read by the one rule for a history line, the rule the folder's own day files
+    are read by (store.line_events): a line ends at a newline and nowhere else. A text the
+    learner gave (a goal, a name) may hold U+2028 or another character that str.splitlines
+    also breaks at, and it is kept raw in its line."""
     lines_held, numbers = set(), []
     with _open_zip(zip_path) as archive:
         for entry in checked["files"]:
             if not (partkeys.part_key(entry["path"]) or "").startswith(partkeys.LOG + "-"):
                 continue
             try:
-                lines = archive.read(entry["path"]).decode("utf-8").splitlines()
-            except (KeyError, UnicodeDecodeError) + ZIP_READ_ERRORS:
+                data = archive.read(entry["path"])
+            except (KeyError,) + ZIP_READ_ERRORS:
                 continue
-            for line in lines:
-                try:
-                    event = json.loads(line)
-                except (ValueError, RecursionError):
-                    continue
-                if isinstance(event, dict) and type(event.get("seq")) is int:
+            for event in store.line_events(data.split(b"\n")):
+                if event is not None:
                     lines_held.add(_event_text(event))
                     numbers.append(event["seq"])
     return lines_held, max([_last_seq(checked["state"])] + numbers)
