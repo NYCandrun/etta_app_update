@@ -430,4 +430,4 @@ rebuild [--apply]                        rebuild state from history; reports dif
 doctor                                   environment + data health: python version, zoneinfo/sqlite3/zlib availability, home writable, state checksum, curriculum validate, the history's events with its missing changes and holes, quiz records missing or unreadable (the export's own rule, transfer.record_check), pending quiz age (a damaged one is not healthy), quiz record files behind the history (SPEC-2 3.7)
 curriculum validate
 ```
-A.json for submit is {"answers":{"q1":"b",...}} (a bare {"q1":"b"} object is accepted too). J.json for record is {"judgments":{...},"felt":"hard"} (felt may also come from the flag).
+A.json for submit and for save is {"answers":{"q1":"b",...}} (a bare {"q1":"b"} object is accepted too; a file in both forms at once, or whose "answers" is not an object, is refused with E_BAD_FILE and nothing is changed: `quizflow._answers_given`, which both commands ask). J.json for record is {"judgments":{...},"felt":"hard"} (felt may also come from the flag).

@@ -1156,9 +1156,7 @@ def save(home, state, answers, now):
                         "quiz submit with a file replaces the answers; otherwise judge them and call "
                         "quiz record.")
     public = pending["public"]
-    if isinstance(answers, dict) and isinstance(answers.get("answers"), dict):
-        answers = answers["answers"]
-    given = _by_question(answers, public, "answers")
+    given = _by_question(_answers_given(answers), public, "answers")
     kept = _saved_answers(pending)
     added = []
     for q in public:
@@ -1242,13 +1240,42 @@ def _credited_then(pending: typed.PendingQuiz):
     return [qid for qid, keyed in sealed.items() if isinstance(keyed, dict) and keyed.get("verdict") == "correct"]
 
 
+def _answers_given(obj):
+    """What an answers file holds, for `save` and `submit` alike: the object under "answers"
+    in {"answers": {"q1": ..., "q2": ...}}, or the file itself in its bare form {"q1": ...,
+    "q2": ...}.
+
+    Refused (E_BAD_FILE) in a file that is new: an "answers" that is not an object, which
+    was refused as a question named "answers" that the quiz does not have, and anything
+    beside "answers", which was dropped without a word (an answer written beside the map it
+    belongs in became a blank). A replay sends what an engine already took, and it is read
+    as it was read then."""
+    if not isinstance(obj, dict) or "answers" not in obj:
+        return obj
+    inner = obj["answers"]
+    if store.replaying():
+        return inner if isinstance(inner, dict) else obj
+    if not isinstance(inner, dict):
+        raise EttaError("E_BAD_FILE",
+                        'The answers file holds "answers": %s, which is not a JSON object keyed by '
+                        "question id." % _clip(json.dumps(inner), 120),
+                        'Write {"answers": {"q1": ..., "q2": ...}}, or the bare {"q1": ..., "q2": ...}, '
+                        "and run the command again. Nothing was changed.")
+    beside = ['"%s"' % key for key in obj if key != "answers"]
+    if beside:
+        raise EttaError("E_BAD_FILE",
+                        'The answers file holds "answers" and, beside it, %s: beside "answers" nothing '
+                        "is read, so %s would be dropped." % (_names(beside), _names(beside)),
+                        'Put every answer inside "answers", or write the bare {"q1": ..., "q2": ...} '
+                        'with no "answers" key, and run the command again. Nothing was changed.')
+    return inner
+
+
 def _answers(obj, questions: List[typed.Question], blank_rest, saved=None):
-    """{question id: answer text} for every question, from an answers file laid over the
-    answers saved earlier (`saved`)."""
-    if isinstance(obj, dict) and isinstance(obj.get("answers"), dict):
-        obj = obj["answers"]
+    """{question id: answer text} for every question, from an answers file (_answers_given)
+    laid over the answers saved earlier (`saved`)."""
     given = dict(saved or {})
-    given.update(_by_question(obj, questions, "answers"))
+    given.update(_by_question(_answers_given(obj), questions, "answers"))
     missing = [q["id"] for q in questions if q["id"] not in given]
     if missing and not blank_rest:
         raise EttaError("E_INCOMPLETE", "No answer for: %s." % ", ".join(missing),

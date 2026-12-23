@@ -12,6 +12,7 @@ concept therefore carries a number of its own in its tag ("B 102", not "B").
 import json
 import os
 import unittest
+from unittest import mock
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC, SECOND, START,
@@ -370,6 +371,28 @@ class SaveAnswers(QuizCase):
         self.assertEqual(recorded["score"]["correct"], 9)
         self.assertNotIn("saved_answers", store.read_pending(self.home) or {})
 
+    def test_a_file_in_both_forms_at_once_is_refused_and_nothing_is_saved(self):
+        # C442: quiz save reads the answers file as quiz submit does, and dropped the same way.
+        error = self.assertRaisesCode("E_BAD_FILE", quizflow.save, self.home, self.state,
+                                      {"answers": {"q1": "b"}, "q6": "12"}, START)
+        self.assertEqual(error.message, 'The answers file holds "answers" and, beside it, "q6": beside "answers" '
+                                        'nothing is read, so "q6" would be dropped.')
+        error = self.assertRaisesCode("E_BAD_FILE", quizflow.save, self.home, self.state, {"answers": "b"}, START)
+        self.assertEqual(error.message, 'The answers file holds "answers": "b", which is not a JSON object '
+                                        "keyed by question id.")
+        self.assertIn("Nothing was changed.", error.fix)
+        status = quizflow.status(self.home, self.state, later(minutes=5))
+        self.assertEqual((status["phase"], status["answered"]), ("awaiting_answers", []))
+        self.assertEqual(self.events("quiz_save"), [])
+        self.assertEqual(quizflow.save(self.home, self.state, {"q1": "b", "q6": "12"}, START)["saved"], ["q1", "q6"])
+        self.assertEqual(quizflow.save(self.home, self.state, {"answers": {"q2": "b"}}, START)["saved"], ["q2"])
+
+    def test_the_two_commands_ask_one_function_what_the_file_holds(self):
+        with mock.patch.object(quizflow, "_answers_given", side_effect=quizflow._answers_given) as asked:
+            quizflow.save(self.home, self.state, {"answers": {"q1": "b"}}, START)
+            self.submit(answers_for(standard_quiz()))
+        self.assertEqual(asked.call_count, 2)
+
     def test_saving_is_refused_once_the_answers_are_in(self):
         self.submit(answers_for(standard_quiz()))
         self.assertRaisesCode("E_ANSWERS_IN", quizflow.save, self.home, self.state, {"q1": "b"}, START)
@@ -622,6 +645,52 @@ class Submit(QuizCase):
         answers["q6"] = 31337                     # a JSON number
         reply = self.submit(answers)              # no {"answers": ...} wrapper
         self.assertEqual(reply["auto_correct"], ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
+
+    def test_a_file_in_both_forms_at_once_is_refused_and_names_what_it_would_drop(self):
+        # C442: {"answers": {...}, "q9": ..., "q10": ...} was read as its "answers" alone, and the
+        # answers beside them were dropped without a word (a blank, or E_INCOMPLETE for answers
+        # the file held).
+        answers = answers_for(self.quiz)
+        mixed = {"answers": dict(answers["answers"]), "Q9": answers["answers"]["q9"],
+                 "q10": answers["answers"]["q10"]}
+        del mixed["answers"]["q9"], mixed["answers"]["q10"]
+        for blank_rest in (False, True):
+            error = self.assertRaisesCode("E_BAD_FILE", self.submit, mixed, blank_rest=blank_rest)
+            self.assertEqual(error.message,
+                             'The answers file holds "answers" and, beside it, "Q9" and "q10": beside '
+                             '"answers" nothing is read, so "Q9" and "q10" would be dropped.')
+            self.assertEqual(error.fix,
+                             'Put every answer inside "answers", or write the bare {"q1": ..., "q2": ...} '
+                             'with no "answers" key, and run the command again. Nothing was changed.')
+        self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_answers")
+        self.assertEqual(self.events("quiz_submit"), [])
+        self.assertEqual(self.submit(answers)["auto_correct"],
+                         ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
+
+    def test_answers_that_are_not_an_object_are_refused_by_name(self):
+        # C442: {"answers": "b"} was refused as a question this quiz does not have, named
+        # "answers" ("This quiz has q1 to q10"), which says nothing of what is wrong.
+        for held, shown in (("b", '"b"'), (["b", "4"], '["b", "4"]'), (None, "null"), (7, "7"), (True, "true")):
+            error = self.assertRaisesCode("E_BAD_FILE", self.submit, {"answers": held}, blank_rest=True)
+            self.assertEqual(error.message, 'The answers file holds "answers": %s, which is not a JSON object '
+                                            "keyed by question id." % shown)
+            self.assertEqual(error.fix, 'Write {"answers": {"q1": ..., "q2": ...}}, or the bare {"q1": ..., '
+                                        '"q2": ...}, and run the command again. Nothing was changed.')
+        self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_answers")
+        self.assertEqual(self.events("quiz_submit"), [])
+
+    def test_each_of_the_two_forms_of_the_file_is_still_read(self):
+        answers = answers_for(self.quiz)
+        self.assertEqual(self.submit(answers)["auto_correct"], self.submit(answers["answers"])["auto_correct"])
+        self.assertEqual(len(self.submit({"answers": {}}, blank_rest=True)["blank"]), 10)
+        self.assertEqual(len(self.submit({}, blank_rest=True)["blank"]), 10)
+
+    def test_a_file_in_both_forms_is_read_in_a_replay_as_it_was_read_then(self):
+        # The check is for a file that is new. A replay sends what an engine already took.
+        answers = answers_for(self.quiz)
+        with store.replay_origin("2026-12-20T15:00:00Z"):
+            reply = self.submit(dict(answers, q1="what an older engine dropped"))
+        self.assertIn("q1", reply["auto_correct"])
 
     def test_an_answer_that_is_not_text_is_refused(self):
         answers = answers_for(self.quiz)
