@@ -349,7 +349,7 @@ def cmd_open(call):
     """
     roots = call.args.root or []
     if call.has_home and not roots:
-        return with_upgrade(call, status_payload(call))
+        return with_cut_import_notice(call, with_upgrade(call, status_payload(call)))
     looked_in = None
     if roots:
         for root in roots:
@@ -363,13 +363,27 @@ def cmd_open(call):
         homes, looked_in, suggest = found["homes"], found["looked_in"], found["suggest_home"]
     if len(homes) == 1:
         call.use(os.path.abspath(homes[0]["home"]))
-        return with_upgrade(call, dict({"found": 1}, **status_payload(call)))
+        return with_cut_import_notice(call, with_upgrade(call, dict({"found": 1}, **status_payload(call))))
     if homes:
         out = {"found": len(homes), "homes": homes}
     else:
         out = {"found": 0, "suggest_home": suggest, "probe": store.probe(suggest)}
     if looked_in is not None:
         out["looked_in"] = looked_in
+    return out
+
+
+def with_cut_import_notice(call, out):
+    """`open`'s reply, with a warning when the folder is fresh and holds the list of an import
+    that was cut short before it replaced the folder's record (transfer.cut_import_notice):
+    the tutor learns it before setup starts, whose first command removes what the import left
+    (clear_what_a_cut_import_left)."""
+    if store.import_journal(call.home) is None:
+        return out
+    from ettalib import transfer
+    notice = transfer.cut_import_notice(call.home, call.state)
+    if notice:
+        out["warnings"] = list(out.get("warnings") or []) + [notice]
     return out
 
 

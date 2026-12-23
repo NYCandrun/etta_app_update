@@ -1350,6 +1350,44 @@ class ACutImport(Case):
         found = self.open_root(os.path.dirname(home))
         self.assertEqual((found["found"], found["first_run"]), (1, True))
 
+    def test_open_says_that_an_import_was_cut_short_in_a_fresh_folder_before_setup_starts(self):
+        """Second round: the instructions said `open` answers E_IMPORT_UNFINISHED in a folder
+        whose import stopped before the mark. It answers as for any fresh folder, and the
+        first command of a setup then removes what the import left: so `open` says, once and
+        before that, that the import can still be finished."""
+        home = self.fresh("Open-told")
+        self.cut(home, len(self.learner_files))
+        before = hashes(home)
+        told = ("The import of etta-export-2026-05-10.zip into this folder was cut short before it replaced the "
+                "folder's record, and nothing has been learned here since. If the learner meant to bring that "
+                "record here, run the import again before anything else (import <file> --apply): the same file "
+                "goes on where it stopped. Otherwise go on: the next command that changes this folder removes "
+                "the files that import left.")
+        for found in (self.open_root(os.path.dirname(home)), self.etta(home, "open", now=IMPORT_NOW)):
+            self.assertIs(found["first_run"], True)
+            self.assertEqual(found["warnings"], [told])
+        self.assertEqual(hashes(home), before, "`open` removes nothing")
+        self.etta(home, "set", "daily_goal_minutes", "45", now=IMPORT_NOW)
+        self.assertNotIn("warnings", self.etta(home, "open", now=IMPORT_NOW))
+        # A folder that holds progress is not asked to finish an import: none can finish there.
+        went_on = self.fresh("Open-went-on")
+        self.cut(went_on, len(self.learner_files))
+        copy = self.copy_without_the_list(went_on)
+        self.carry_back(copy, went_on, self.etta(copy, "placement", "skip", now=day(12, "13:00:00")))
+        self.assertNotIn("warnings", self.etta(went_on, "open", now=day(12, "13:05:00")))
+        # With the mark in, `open` is refused like every command.
+        marked = self.fresh("Open-marked")
+        self.cut(marked, self.total)
+        self.assertEqual(self.etta(marked, "open", now=IMPORT_NOW, code=2)["code"], "E_IMPORT_UNFINISHED")
+
+    def test_the_instructions_say_what_open_answers_with_the_mark_and_without_it(self):
+        with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
+            text = [line for line in handle if line.startswith("`ETTA import <file>` is a dry run")][0]
+        with_mark, without = text.split("Where the import stopped before it replaced the folder's record", 1)
+        self.assertIn("refuses every command with `E_IMPORT_UNFINISHED`, `open` included", with_mark)
+        self.assertNotIn("E_IMPORT_UNFINISHED", without)
+        self.assertIn("`open` answers as for any folder", without)
+
     def test_an_abandoned_cut_folder_beside_a_good_record_does_not_become_a_second_choice(self):
         # The learner followed the advice to import into a new folder; the cut folder is still there.
         root = os.path.join(self.tmp, "Both")

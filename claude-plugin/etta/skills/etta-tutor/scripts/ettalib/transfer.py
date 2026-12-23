@@ -1385,6 +1385,23 @@ def clear_cut_import(home, state):
     return out
 
 
+def cut_import_notice(home, state):
+    """What `open` says of a fresh folder that holds the list of a cut import and no mark, or
+    None for any other folder. Such a folder opens as the fresh folder it is, and the first
+    command that changes it removes what the import left (clear_cut_import); so the tutor is
+    told first, once, that the import can still be finished there. A folder that holds
+    progress is told nothing: no import can finish in it."""
+    journal = store.import_journal(home)
+    if journal is None or store.unfinished_import(home) is not None or not _is_fresh(_as_dict(state)):
+        return None
+    name = journal.get("file")
+    return ("%s into this folder was cut short before it replaced the folder's record, and nothing has been "
+            "learned here since. If the learner meant to bring that record here, run the import again before "
+            "anything else (import <file> --apply): the same file goes on where it stopped. Otherwise go on: "
+            "the next command that changes this folder removes the files that import left."
+            % ("The import of %s" % name if isinstance(name, str) and name else "An import"))
+
+
 def end_cut_import(home, cleared, dirty):
     """Remove the list of a cut import, once the command that clear_cut_import ran before has
     done its work: until then a command that failed leaves the list, and the next one names
