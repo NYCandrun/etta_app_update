@@ -671,7 +671,9 @@ OFFERED = {
     "init": NOTHING,                    # a new folder is not linked yet
     "status": BRIEF,
     "session": NOTHING, "brief": NOTHING, "concept": NOTHING, "outline": NOTHING, "search": NOTHING,
-    "lesson start": LATER, "lesson done": RECORDED, "lesson notes": LATER,
+    # C411: "lesson notes" was LATER here (the page went with the next save). The correction is
+    # recorded as an event of its own now, so it is offered to the shared record like any other.
+    "lesson start": LATER, "lesson done": RECORDED, "lesson notes": RECORDED,
     "note": RECORDED,
     "next": RECORDED,                   # when it adds or clears a request
     "mistakes": NOTHING,
@@ -775,8 +777,10 @@ class LinkedReplies(LinkedTest):
                 (["quiz", "amend", recorded["quiz_id"], "--file", drifted], RECORDED),
                 (["lesson", "start", CONCEPT], LATER),
                 (["lesson", "done", CONCEPT, "--rungs", "1", "--worked", "analogy"], RECORDED),
-                # C082: a corrected lesson page is a learner's file, as a chart is
-                (["lesson", "notes", CONCEPT, "--notes-file", self.files.write("The corrected page.", "page")], LATER),
+                # C411: this line once required LATER ("C082: a corrected lesson page is a learner's
+                # file, as a chart is"). The correction is an event now and is saved at once.
+                (["lesson", "notes", CONCEPT, "--notes-file", self.files.write("The corrected page.", "page")],
+                 RECORDED),
                 (["note", "--file", self.files.write({"text": "Likes vectors."})], RECORDED),
                 (["set", "daily_goal_minutes", "45"], RECORDED),
                 (["set", "name", "--file", self.files.write({"text": "Ada L"})], RECORDED),

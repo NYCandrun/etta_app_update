@@ -973,13 +973,25 @@ class LearnerText(CliCase):
         out = self.etta("lesson", "notes", "Real", "Number", "System", "--notes-file",
                         self.write("notes.md", "the corrected page"), now=later)
         self.assertEqual(list(out), ["ok", "concept", "notes_path", "lesson_done", "dirty"])
+        # C411: this test once required "dirty" to name the page alone, the state to be the same
+        # and the history to hold no line for the correction. The correction is now saved as one
+        # "lesson_notes" event, so that a shared record learns of the page; it still records no
+        # lesson: no row field, XP, streak or badge moves.
         self.assertEqual((out["notes_path"], out["lesson_done"], out["dirty"]),
-                         (done["notes_path"], "2026-12-21", [done["notes_path"]]))
+                         (done["notes_path"], "2026-12-21",
+                          ["history/2026-12/2026-12-30.jsonl", "state.json", done["notes_path"]]))
         page = self.read(out["notes_path"])
         self.assertTrue(page.endswith("*Corrected 2026-12-30.*\n\nthe corrected page\n"), page[-60:])
         self.assertIn("alg_001 \u00b7 2026-12-21", page)
-        self.assertEqual((self.state(), self.read("history/2026-12/2026-12-21.jsonl")), (before, history))
-        self.assertEqual(os.listdir(os.path.join(self.home, "history", "2026-12")), ["2026-12-21.jsonl"])
+        after = self.state()
+        self.assertEqual(sorted(key for key in set(before) | set(after)
+                                if before.get(key) != after.get(key) and not key.startswith("_")),
+                         ["activity", "seq", "updated_at"])
+        self.assertEqual(after["activity"]["seconds"], before["activity"]["seconds"])
+        self.assertEqual(self.read("history/2026-12/2026-12-21.jsonl"), history)
+        added = [json.loads(line) for line in self.read("history/2026-12/2026-12-30.jsonl").splitlines()]
+        self.assertEqual([(event["type"], sorted(event["payload"])) for event in added],
+                         [("lesson_notes", ["concept", "notes", "now", "was"])])
         self.assertEqual(self.state()["streak"]["last_active"], "2026-12-21")
         self.fails("E_USAGE", "lesson", "notes", "alg_001", now=later)        # the page is asked for
 

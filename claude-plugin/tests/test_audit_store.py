@@ -1516,6 +1516,7 @@ class EveryStopPoint(unittest.TestCase):
     (a history line) or store._delete, so failing the k-th call of those three, for every k,
     reaches every stop point. The case-by-case tests of the quiz commands, the import and the
     shared record are in their own files; lesson notes and project reviews had none.
+    A corrected lesson page (`lesson notes`) is held to the same rules since C411.
 
     KNOWN holds the stop points that break rule 5 or 6 today, each with the issue that owns
     it. One that starts to hold fails here too, so that its entry is taken out with the fix.
@@ -1614,14 +1615,20 @@ class EveryStopPoint(unittest.TestCase):
             code, out = self.run_etta(home, *args)
         return code, out, reached
 
-    def sweep(self, name, args, at_least):
-        control = self.new_home()
+    def sweep(self, name, args, at_least, first_run=None):
+        """`first_run`: a command run in each new home before the one that is stopped."""
+        def new_home():
+            home = self.new_home()
+            if first_run:
+                self.assertEqual(self.run_etta(home, *first_run, now="2026-12-21T10:02:00Z")[0], 0)
+            return home
+        control = new_home()
         self.assertEqual(self.run_etta(control, *args)[0], 0)
         want = self.left(control)
         stop, checked = 0, 0
         while True:
             stop += 1
-            home = self.new_home()
+            home = new_home()
             code, first, reached = self.stopped(home, args, stop)
             if len(reached) < stop:
                 break                       # the command makes fewer writes than this
@@ -1667,6 +1674,14 @@ class EveryStopPoint(unittest.TestCase):
     def test_lesson_done_with_a_notes_page(self):
         # The notes page, the history line, state.json.bak, state.json.
         self.sweep("lesson done", ("lesson", "done", "alg_001", "--notes-file", self.inputs["notes"]), 4)
+
+    def test_a_corrected_lesson_page(self):
+        # C411: the page, the history line, state.json.bak, state.json. The correction is saved
+        # as one event, so it has the stop points of `lesson done`; it used to write the page
+        # and nothing else.
+        self.sweep("lesson notes", ("lesson", "notes", "alg_001", "--notes-file", self.inputs["notes"]), 4,
+                   first_run=("lesson", "done", "alg_001", "--notes-file",
+                              self.put("first.md", "Slope is run over rise.\n")))
 
     def test_a_note_about_the_learner(self):
         self.sweep("note", ("note", "--file", self.inputs["note"]), 3)

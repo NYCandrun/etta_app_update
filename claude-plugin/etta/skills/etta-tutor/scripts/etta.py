@@ -33,11 +33,11 @@ The shared learner record (docs/design/SYNC.md). A folder can also be linked to
 a record kept in a private page in the learner's Claude account; it is linked
 when its .etta-sync/link.json exists. On a linked folder only:
   - a command that records a change (quiz record, quiz amend, quiz save, lesson done,
-    project record, note, set, next when it adds or clears a request, placement skip and
-    the placement quiz, import, rebuild --apply, and open when it records a curriculum
-    upgrade) adds
+    lesson notes, project record, note, set, next when it adds or clears a request,
+    placement skip and the placement quiz, import, rebuild --apply, and open when it
+    records a curriculum upgrade) adds
     "sync": {"step": the write that saves it}; a step toward a recorded change
-    (quiz new, quiz submit, quiz discard, lesson start, lesson notes, project brief,
+    (quiz new, quiz submit, quiz discard, lesson start, project brief,
     chart, dashboard) adds "sync": "later"; while an earlier save's outcome is unknown,
     either adds "sync": {"then": "sync next --check"}
   - open and status add "sync": {"linked", "unsaved", "unknown_outcome"}
@@ -627,12 +627,13 @@ def cmd_lesson_done(call):
 
 
 def cmd_lesson_notes(call):
-    """`lesson notes`: replace a finished lesson's saved page with a corrected one. Nothing
-    else changes and nothing is recorded, so the page goes with the next save."""
+    """`lesson notes`: replace a finished lesson's saved page with a corrected one. It records
+    no lesson; the correction itself is saved as one event, so on a linked folder it is offered
+    to the shared record like any other recorded change."""
     from ettalib import lessons
     out = lessons.rewrite_notes(call.home, call.state, call.cur, call.concept(call.args.concept), call.now,
                                 read_text(call.args.notes_file))
-    return with_sync(call, out, recorded=False)
+    return with_sync(call, out)
 
 
 def cmd_note(call):

@@ -2,6 +2,7 @@
 with the small test curriculum."""
 
 import copy
+import hashlib
 import os
 import unittest
 from datetime import timedelta
@@ -123,7 +124,11 @@ class RequestTests(HomeCase):
 class LessonNotesTests(HomeCase):
     """C082: correcting a saved lesson page used to mean running `lesson done` again, which
     also recorded a lesson taken that day (the lesson date, the streak, a history event, and
-    through the lesson date a shorter next review). `lesson notes` rewrites the page only."""
+    through the lesson date a shorter next review). `lesson notes` rewrites the page and
+    records no lesson. C411: it does record that the page was replaced, as one event of its
+    own, so that a shared record and an export know of the page."""
+
+    PAGE = "lessons/algebra/alg_001-real-numbers.md"
 
     def folder_bytes(self):
         found = {}
@@ -132,25 +137,63 @@ class LessonNotesTests(HomeCase):
                 path = os.path.join(folder, name)
                 if os.sep + "lessons" + os.sep not in path:
                     with open(path, "rb") as handle:
-                        found[os.path.relpath(path, self.home)] = handle.read()
+                        found[os.path.relpath(path, self.home).replace(os.sep, "/")] = handle.read()
         return found
+
+    def page_digest(self):
+        with open(os.path.join(self.home, *self.PAGE.split("/")), "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
 
     def test_a_corrected_page_replaces_the_page_and_changes_nothing_else(self):
         state = self.new_state()
         lessons.start(self.home, state, self.cur, OPEN, NOW)
         done = lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
-        before, kept = self.folder_bytes(), copy.deepcopy(state)
+        before, kept, events, was = self.folder_bytes(), copy.deepcopy(state), self.events(), self.page_digest()
         out = lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=9), "corrected version\n")
+        # C411: this test once required "dirty" to name the page alone, every other file of the
+        # folder to be byte for byte the same and the state to be unchanged: the corrected page
+        # was written and nothing was saved. The correction is now one event, "lesson_notes",
+        # so the save's own files are named too and the state moves on by that one save.
         self.assertEqual(out, {"concept": {"id": OPEN, "title": "Real Numbers"},
                                "notes_path": done["notes_path"], "lesson_done": "2026-12-21",
-                               "dirty": [done["notes_path"]]})
+                               "dirty": ["history/2026-12/2026-12-30.jsonl", "state.json", done["notes_path"]]})
         text = self.read(out["notes_path"])
         self.assertNotIn("first version", text)
         self.assertTrue(text.endswith("---\n\n*Corrected 2026-12-30.*\n\ncorrected version\n"), text[-80:])
         self.assertIn(OPEN + " \u00b7 2026-12-21", text, "the header keeps the day of the lesson")
-        self.assertEqual(self.folder_bytes(), before, "the record and its history are byte for byte the same")
-        self.assertEqual(state, kept)
         self.assertEqual(os.listdir(os.path.join(self.home, "lessons", "algebra")), ["alg_001-real-numbers.md"])
+        # One event, which names the page and what it held before and holds now.
+        added = self.events()[len(events):]
+        self.assertEqual([(event["type"], event["payload"]) for event in added],
+                         [("lesson_notes", {"concept": OPEN, "notes": self.PAGE, "was": was,
+                                            "now": self.page_digest()})])
+        self.assertNotEqual(was, self.page_digest())
+        self.assertEqual((added[0]["patch"]["concepts"], added[0]["patch"]["activity"]["seconds"]), ({}, {}),
+                         "the save changed no concept's row and counted no study time")
+        # No credit of any kind: the record is the same but for the count and time of its last save.
+        saved = {"seq": kept["seq"] + 1, "updated_at": "2026-12-30T15:00:00Z",
+                 "activity": dict(kept["activity"], last_event_at="2026-12-30T15:00:00Z",
+                                  last_event_kind="lesson_notes")}
+        def public(record):
+            """The record without what store.commit keeps beside it in memory."""
+            return {key: value for key, value in record.items() if not key.startswith("_")}
+        self.assertEqual(public(state), public(dict(kept, **saved)))
+        self.assertEqual(state["activity"]["seconds"], kept["activity"]["seconds"])
+        # And of the folder's other files, only the save's own differ.
+        after = self.folder_bytes()
+        changed = sorted(rel for rel in set(before) | set(after) if before.get(rel) != after.get(rel))
+        self.assertEqual([rel for rel in changed if not rel.startswith("backups/")],
+                         ["history/2026-12/2026-12-30.jsonl", "state.json", "state.json.bak"])
+        self.assertEqual(len(after["history/2026-12/2026-12-30.jsonl"].splitlines()), 1)
+
+    def test_a_correction_sent_again_is_saved_again_and_says_the_page_did_not_change(self):
+        state = self.new_state()
+        lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
+        when = NOW + timedelta(days=9)
+        lessons.rewrite_notes(self.home, state, self.cur, OPEN, when, "corrected version")
+        lessons.rewrite_notes(self.home, state, self.cur, OPEN, when + timedelta(minutes=1), "corrected version")
+        first, second = [event["payload"] for event in self.events()[-2:]]
+        self.assertEqual((second["was"], second["now"]), (first["now"], first["now"]))
 
     def test_a_page_is_corrected_only_for_a_finished_lesson_and_with_text(self):
         state = self.new_state()
@@ -171,8 +214,25 @@ class LessonNotesTests(HomeCase):
     def test_a_lesson_finished_without_a_page_can_be_given_one(self):
         state = self.new_state()
         lessons.done(self.home, state, self.cur, OPEN, NOW)
+        self.assertEqual(state["concepts"][OPEN]["notes"], "")
         out = lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=1), "the page")
         self.assertIn("the page", self.read(out["notes_path"]))
+        # C411: the event says that no page was there before, and the record names the new one.
+        last = self.events()[-1]
+        self.assertEqual((last["type"], last["payload"]),
+                         ("lesson_notes", {"concept": OPEN, "notes": self.PAGE, "was": None,
+                                           "now": self.page_digest()}))
+        self.assertEqual(self.reload()["concepts"][OPEN]["notes"], self.PAGE)
+        self.assertEqual(last["patch"]["concepts"], {OPEN: dict(self.reload()["concepts"][OPEN])})
+
+    def test_a_page_of_a_lesson_finished_before_1_16_is_recorded_when_it_is_corrected(self):
+        state = self.new_state()
+        lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
+        del state["concepts"][OPEN]["notes"]            # as 1.15 saved the row
+        store.commit(self.home, state, "test_setup", {}, NOW)
+        before = copy.deepcopy(state["concepts"][OPEN])
+        lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=1), "the page")
+        self.assertEqual(self.reload()["concepts"][OPEN], dict(before, notes=self.PAGE))
 
 
 class LessonDoneTests(HomeCase):

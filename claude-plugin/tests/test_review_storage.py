@@ -944,6 +944,16 @@ class TheExportOfAWorkingCopy(Case):
         self.assertEqual(doctor["home"]["lesson_pages_not_recorded"], 1)
         self.assertNotIn("lesson_pages_missing", doctor["home"])
 
+    def test_a_page_corrected_since_is_named_by_the_record_and_asked_for(self):
+        # C411: `lesson notes` records the page it writes, as `lesson done` does.
+        home = self.as_saved_by_1_15(self.learner())
+        self.etta(home, "lesson", "notes", "alg_001", "--notes-file",
+                  self.put("The corrected page."), now=day(3, "12:50:00"))
+        self.assertEqual(store.load(home)["concepts"]["alg_001"]["notes"], self.PAGE)
+        out, _ = self.export(self.working_copy(home), now=day(3, "13:10:00"))
+        self.assertEqual((out["complete"], self.lacking(out)), (False, {"lesson_pages": [self.PAGE]}))
+        self.assertNotIn("lesson_pages_not_recorded", out)
+
     def test_a_part_this_folder_does_not_hold_is_not_asked_for(self):
         home = self.learner(project=True)
         os.makedirs(os.path.join(home, ".etta-sync"))
