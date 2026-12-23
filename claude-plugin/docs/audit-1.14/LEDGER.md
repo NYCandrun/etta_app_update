@@ -15,6 +15,7 @@ Every stage is pushed when it ends, and every fix is a commit of its own that na
 | Stage 4 quiz-results track complete, and the instruction files (6a) | `1856108` |
 | Stage 4 complete (merged by hand, no test run; two test files await reconciliation), leftovers sweep, dead code | `38ec4b7` |
 | Stage 5 complete (learner rules out of the command-line file, one function per quiz-result fact, documents and public pages) | `9cf6a58` |
+| End pass (tests owed, one review by area, the teaching check on 1.15) and release 1.15.0; public repository commit 1ba85ee | `c6bb4a2` |
 
 ## Every issue
 
