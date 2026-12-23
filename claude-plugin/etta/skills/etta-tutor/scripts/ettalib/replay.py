@@ -1547,7 +1547,10 @@ class _Replay(object):
     def _lesson_notes(self, cid):
         """The lesson notes set aside for a concept, without the header the engine writes (it is
         written again with the replay's date). When the newer record has its own, different notes
-        for the same concept, both are kept, its own first."""
+        for the same concept, both are kept, its own first. When one of the two pages holds the
+        whole of the other, the longer one is kept, and nothing is written twice: a page that is
+        only a part of the saved one never replaces it, and a step run again after a call that
+        stopped once the page was written meets its own first pass and leaves it as it is."""
         mine = None
         for entry in self.manifest.get("files") or []:
             path = entry.get("path") or ""
@@ -1560,9 +1563,11 @@ class _Replay(object):
         meta = self.cur.meta(cid)
         theirs = _notes_body(_read_text(self.home, "lessons/%s/%s-%s.md" % (meta["domain"], cid,
                                                                              store.slug(meta["title"]))))
-        if theirs and theirs != mine and mine not in theirs:
-            return theirs + "\n\n" + mine
-        return mine
+        if not theirs or theirs in mine:
+            return mine
+        if mine in theirs:
+            return theirs
+        return theirs + "\n\n" + mine
 
     def _do_note(self, step, state, stamp):
         """Add the note (or what the learner asked for) again. The words said are the engine's

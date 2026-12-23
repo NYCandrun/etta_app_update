@@ -729,6 +729,75 @@ class NeverTwiceTest(ReplayCase):
         self.assertLess(text.index("The other device's notes."), text.index("This device's notes."))
         self.assertHealthy()
 
+    # C424: when one of the two pages held the whole of the other, the replay returned the
+    # incoming page alone, so a page that was only the first sentence of the saved one replaced
+    # it, and a second pass over a page the first pass had already put together took the
+    # other device's half out again. One page that contains the other: the longer one is kept.
+
+    FIRST = "A square is nonnegative."
+    REST = "Check the sign in front of the square."
+
+    def page_after(self, saved, incoming, **replay_options):
+        """The body of the lesson page after the other device taught the lesson with the page
+        `saved` and this device's sitting, taught with `incoming`, is replayed onto it."""
+        self.other.lesson(at(40), "alg_008", saved)
+        self.mine.lesson(at(45), "alg_008", incoming)
+        reply = self.replay(self.set_aside(), **replay_options)
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
+        return self.page()
+
+    def page(self):
+        meta = CUR.meta("alg_008")
+        path = self.mine.path("lessons/%s/alg_008-%s.md" % (meta["domain"], store.slug(meta["title"])))
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(text.count("# " + meta["title"]), 1, "one header")
+        return text.split("\n---\n\n", 1)[1].strip()
+
+    def test_an_incoming_lesson_page_that_is_part_of_the_saved_one_does_not_replace_it(self):
+        whole = self.FIRST + "\n\n" + self.REST
+        self.assertEqual(self.page_after(whole, self.FIRST), whole)
+        self.assertHealthy()
+
+    def test_a_saved_lesson_page_that_is_part_of_the_incoming_one_is_kept_once_inside_it(self):
+        whole = self.FIRST + "\n\n" + self.REST
+        self.assertEqual(self.page_after(self.FIRST, whole), whole)
+        self.assertHealthy()
+
+    def test_the_same_lesson_page_on_both_devices_is_kept_once(self):
+        self.assertEqual(self.page_after(self.FIRST, self.FIRST), self.FIRST)
+
+    def test_two_lesson_pages_with_nothing_in_common_are_both_kept_the_saved_one_first(self):
+        self.assertEqual(self.page_after(self.FIRST, self.REST), self.FIRST + "\n\n" + self.REST)
+
+    def test_a_lesson_whose_page_was_written_before_the_call_stopped_keeps_both_pages_when_resumed(self):
+        # lesson done writes the page first and saves its event after. A call stopped between
+        # the two leaves the page put together and no event, so the step is run again: it then
+        # meets its own first pass, a saved page that holds the incoming one whole.
+        self.other.lesson(at(40), "alg_008", self.FIRST)
+        self.mine.lesson(at(45), "alg_008", self.REST)
+        aside = self.set_aside()
+        real = store.commit
+        stopped = []
+
+        def commit(home, state, kind, *args, **kwargs):
+            if kind == "lesson_done" and not stopped:
+                stopped.append(1)
+                raise EttaError("E_WRITE_FAILED", "The disk is full.", "Free some space.")
+            return real(home, state, kind, *args, **kwargs)
+
+        with mock.patch.object(store, "commit", commit):
+            with self.assertRaises(EttaError):
+                self.replay(aside)
+        self.assertEqual(self.page(), self.FIRST + "\n\n" + self.REST, "the first pass put the page together")
+        self.assertEqual([event["type"] for event in self.replayed()], ["lesson_start"])
+        reply = self.replay(aside)
+        self.assertTrue(reply["done"])
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
+        self.assertEqual(self.page(), self.FIRST + "\n\n" + self.REST)
+        self.assertEqual([event["type"] for event in self.replayed()], ["lesson_start", "lesson_done"])
+        self.assertHealthy()
+
     def test_a_project_passed_on_both_devices_earns_its_xp_once(self):
         self.other.project(at(40))
         self.mine.project(at(45), work="A different model.\n")
