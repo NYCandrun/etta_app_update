@@ -128,9 +128,11 @@ _SAVED_ITEM = {"quiz_record": "the quiz recorded", "testout_failed": "the test-o
 # --- small helpers ------------------------------------------------------------------------------
 
 def _usage(message, fix=None):
-    """The error for a wrong command line. The default fix points to the list of sync commands."""
+    """The error for a wrong command line. The default fix points to the two files that list
+    the sync commands: the moves (`sync link`, `sync unlink`) and the others."""
     return EttaError("E_USAGE", "Wrong command line: %s." % message,
-                     fix or "See the sync commands in references/sync.md. Nothing was changed.")
+                     fix or "See the sync commands in references/sync-moves.md and references/sync-problems.md. "
+                            "Nothing was changed.")
 
 
 def _etta_home(home, what="This sync command"):

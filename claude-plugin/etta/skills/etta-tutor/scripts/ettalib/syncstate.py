@@ -546,7 +546,7 @@ def not_linked(home):
     return EttaError(NOT_LINKED, "The Etta folder %s is not linked to a shared record." % home,
                      "Nothing needs saving: this folder keeps the record on its own. To keep it in the "
                      "learner's Claude account as well, create or find the shared record and run `sync link`, "
-                     "as references/sync.md says. Nothing was changed.")
+                     "as references/sync-moves.md says. Nothing was changed.")
 
 
 def write_link(home, link, state=None, replace=False):

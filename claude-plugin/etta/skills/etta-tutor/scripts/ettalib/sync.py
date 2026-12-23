@@ -418,8 +418,8 @@ def _existing_home(home):
                         "reset." % home,
                         "Load the record again with `sync next --start --slug <the record page's slug, as earlier "
                         "steps named it> --root <the same folder as before>`. The shared record is safe up to its "
-                        "last save; re-enter anything since then from the conversation, as references/sync.md "
-                        "says.")
+                        "last save; re-enter anything since then from the conversation, as "
+                        "references/sync-problems.md says.")
     return home
 
 
@@ -1154,7 +1154,7 @@ def _loaded(machine, stage):
             raise EttaError(syncpack.DAMAGED,
                             "The record page lists this learner, but their saved record is not in it.",
                             "Nothing was loaded. Check the record page's link with the learner; if the record was "
-                            "deleted, start again from an export file (references/sync.md).")
+                            "deleted, start again from an export file (references/sync-moves.md).")
         return None             # a linked folder whose record has no head yet: the save makes the first
     link = None
     fresh = machine.ctx.get("fresh")
