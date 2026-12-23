@@ -1,38 +1,30 @@
 """What counts as British English, and where a piece of text has any.
 
-Etta is written in American English throughout. This module is the one definition of what is
-British: spelling, wording and day-first dates. The engine uses it to refuse a quiz the tutor
-wrote with British wording in it; the development tools use it to check every file, and they
-also hold Etta's own files to a house style (HOUSE_STYLE, HOUSE_WORDING) that a quiz is not
-held to.
+Etta is written in American English throughout. The engine uses this module to refuse a quiz the
+tutor wrote with British spelling, wording or day-first dates in it. HOUSE_STYLE and HOUSE_WORDING
+are a stricter style for Etta's own files, which are checked during development. A quiz is not
+held to it, and no command uses it.
 
 A rule belongs here only if it can never fire on correct American mathematics or physics, because
 the engine acts on it without reading the sentence. "In brackets" is not British when the sentence
-is about a closed interval or a matrix, and "a full stop" is not punctuation when a car comes to
-one, so neither is listed. Wording that depends on its context is left to the tutor, who is told
-to write in American English and can read the sentence. `tests/test_american_english.py` holds
-ordinary sentences that must stay accepted.
-
-Spelling is matched inside names too, so `E_BAD_JUDGEMENT` and `judgements_for` are caught.
+is about a closed interval or a matrix, so it is not listed. Wording that depends on its context
+is left to the tutor, who is told to write in American English and can read the sentence.
 """
 
 import re
 
-# Words that look British to the patterns below and are not: an HTML attribute, LaTeX commands,
-# and names that are spelled this way in American writing too.
+# Not British, though the patterns below match them: an HTML attribute, LaTeX commands, and names
+# that are spelled this way in American writing too.
 ALLOWED = ("labelledby", "mathsf", "mathscr", "square kilometre array",
            "cubic kilometre neutrino telescope", "encyclopaedia britannica", "fibre channel",
            "theory of colours")
 
-# (British pattern, the American form). Matched without regard to case, anywhere in a word, and
-# the tutor is told to write the word with the pattern swapped for the American form. So a
-# pattern must be one that no American word holds: "diall" is inside "radially" and "maths"
-# inside "polymaths", which is why a doubled letter counts only before an ending ("dialled",
-# "dialling") and a whole word only when it stands alone.
+# (British pattern, the American form). Matched without regard to case, anywhere in a word, so a
+# pattern must be one that no American word holds: "diall" is inside "radially" and "maths" inside
+# "polymaths", which is why a doubled letter counts only before an ending and a whole word only
+# when it stands alone.
 # Lower case only (?-i:...) where the word is also part of a name: the "New General Catalogue",
-# "Sydney Harbour", the shuttle "Endeavour", "Earl Grey", the "Rogers Centre", "Ford's Theatre",
-# the "Labour Party", the "World Food Programme", "Sulphur Springs", "The Cincinnati Enquirer",
-# the "Ministry of Defence".
+# "Sydney Harbour", the "Labour Party", "The Cincinnati Enquirer".
 SPELLING = [
     (r"(?-i:catalogue)", "catalog"),
     # Not before "s": "analyses", "paralyses" and "catalyses" are American plurals.
@@ -57,8 +49,7 @@ SPELLING = [
     (r"(?-i:theatre)", "theater"), (r"(?<![a-z])fibre(?=s?(?![a-z]))", "fiber"), (r"calibre", "caliber"),
     (r"(?-i:defence)", "defense"), (r"offence", "offense"), (r"licence", "license"),
     (r"enrol(?!l)", "enroll"), (r"fulfil(?!l)", "fulfill"), (r"skilful", "skillful"),
-    # At the start of a word or after a shade ("darkgrey"), and not "greyhound" or the "greylag"
-    # goose, which are spelled this way in American English.
+    # At the start of a word or after a shade ("darkgrey"), and not "greyhound" or "greylag".
     (r"(?<![a-z])(?-i:((?:dark|light|slate|dim)*)grey)(?!hound|lag)", r"\1gray"),
     (r"judgement", "judgment"), (r"acknowledgement", "acknowledgment"),
     (r"learnt", "learned"), (r"misspelt", "misspelled"), (r"dreamt", "dreamed"),
@@ -92,9 +83,8 @@ SPELLING = [
     (r"mediaeval", "medieval"), (r"anaemi", "anemi"), (r"paediatric", "pediatric"),
 ]
 
-# House style: each of these is correct American as well ("work backwards", "3 cups of spelt
-# flour", "40 tons of rubbish", "the analogue of Coulomb's law"), so a quiz is never refused
-# for one, but Etta's own files keep the other form. `problems_in` reports them unless told not to.
+# Each of these is correct American as well ("work backwards", "40 tons of rubbish"), so a quiz is
+# never refused for one, but Etta's own files keep the other form.
 HOUSE_STYLE = [
     (r"analogue", "analog"),
     (r"afterwards", "afterward"), (r"backwards", "backward"), (r"towards", "toward"),
@@ -103,16 +93,14 @@ HOUSE_STYLE = [
     (r"(?<![a-z])spelt(?![a-z])", "spelled"), (r"(?<![a-z])rubbish(?![a-z])", "garbage or nonsense"),
 ]
 
-# House style in wording, matched like WORDING. "She was working on paper all day" is correct
-# American, so a quiz is never refused for it; Etta's own words to a learner say "work on paper".
+# The same for wording ("She was working on paper all day" is correct American).
 HOUSE_WORDING = [
     (r"working on paper( is| was)? welcome", "work on paper"),
 ]
 
-# The words above that count in lower case only are capitalized in names ("Rogers Centre",
-# "Labour Party"), but also at the start of a sentence or a heading ("Centre of mass",
-# "Sulphur burns with a blue flame"). There the British spelling still counts when a
-# lower-case word follows, which a name's next word is not ("Centre Pompidou").
+# Words that count in lower case only above, because they are capitalized in names. At the start of
+# a sentence or a heading ("Centre of mass") the British spelling still counts when a lower-case
+# word follows, which a name's next word is not ("Centre Pompidou").
 SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
                   "Programme": "Program", "Sulphur": "Sulfur", "Catalogue": "Catalog",
                   "Defence": "Defense"}
@@ -122,18 +110,16 @@ SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
 # "in brackets" (square brackets), "trapezium" (a different shape in American usage, and a star
 # cluster), "a full stop", "straight away from", "carried on", "A level curve", "the working
 # fluid", "autumn", "timetable", "fortnight", "holidays", "in future lessons", "different to an
-# observer", "shall I", "one-off", "revise for", "queue up" (jobs and packets do), and "work" or
-# a "question" being "marked" (work is a quantity that a diagram marks W, and a question can be
-# marked with a star).
+# observer", "shall I", "one-off", "revise for", "queue up", and "work" or a "question" being
+# "marked" (a diagram marks work W, and a question can be marked with a star).
 #
 # Several phrases are British only in some sentences, so each counts only with what follows it.
-# "Show your working." is British; "her working for 6 hours", "his working out 3 days a week"
-# and "the working and reference electrodes" are not.
+# "Show your working." is British; "her working for 6 hours" and "the working and reference
+# electrodes" are not.
 _AFTER_WORKING = r"(?= (to|is|was|shows?|here|below|above|so|if)\b|[.,;:!?)]|$)"
-# The same noun without "your": "show all working", "a line of working", "units and working
-# included", "full working". Each counts only where a clause ends or one of a few plain words
-# follows: "show working pressures", "the line of working people", "units and working fluids"
-# and "a full working day" have a noun after them.
+# The same noun without "your" ("show all working", "units and working included") counts only where
+# a clause ends or one of a few plain words follows: "show working pressures" and "a full working
+# day" have a noun after them.
 _WORK_SHOWN = r"(?= (included|shown)\b|[.,;:!?)]|$)"
 _CLAUSE_END = r"(?=[.,;:!?)]|$)"
 # "Full marks for a correct setup" and "half marks on question 10" give credit. "The top marks
@@ -183,10 +169,9 @@ WORDING = [
 
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December"
           "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec")
-# "21 December" and "21st of December": the American order is "December 21". "The 4th of July"
-# is the holiday. A plain number before a month is a date only when the clause ends there, or a
-# year, a time or one of a few plain words follows: "In week 3 April sold 12 cars" has a count
-# and a name, and "Dec +41" is a declination.
+# "21 December" and "21st of December". "The 4th of July" is the holiday. A plain number before a
+# month is a date only when the clause ends there, or a year, a time or one of a few plain words
+# follows: "In week 3 April sold 12 cars" has a count and a name, and "Dec +41" is a declination.
 DAY_FIRST = re.compile(
     r"\b(?!4th of July\b)\d{1,2}(?:st|nd|rd|th) (?:of )?(?:%(months)s)\b"
     r"|\b\d{1,2} (?:%(months)s)\b"
@@ -203,10 +188,8 @@ _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s)[^A-Za-z]{0,4}(%s)(s?)(?= [a-z])" %
 
 
 def problems_in(text, house_style=True):
-    """[(line number, what was found, what to use instead)] for one piece of text.
-
-    `house_style` adds the HOUSE_STYLE and HOUSE_WORDING forms, for Etta's own files. The
-    engine leaves them out when it reads a quiz the tutor wrote."""
+    """[(line number, what was found, what to use instead)] for one piece of text. `house_style`
+    adds HOUSE_STYLE and HOUSE_WORDING, which the engine leaves out when it reads a quiz."""
     spelling = _SPELLING + _HOUSE_STYLE if house_style else _SPELLING
     wording = _WORDING + _HOUSE_WORDING if house_style else _WORDING
     found = []
@@ -247,10 +230,9 @@ def _word_around(line, match):
 
 
 def american_forms(texts, limit=4):
-    """What to write instead, for up to `limit` distinct problems in several pieces of text
-    the tutor wrote (a quiz, so the house style is not asked of it).
-    Only the American forms are given: the words to change are the writer's own, and a reply
-    that repeated them would put them in front of the tutor a second time."""
+    """What to write instead, for up to `limit` distinct problems in the texts of a quiz the tutor
+    wrote. Only the American forms are given: a reply that repeated the British words would put
+    them in front of the tutor a second time."""
     use = []
     for text in texts:
         if not isinstance(text, str):

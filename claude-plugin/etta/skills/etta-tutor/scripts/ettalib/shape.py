@@ -1,67 +1,32 @@
 """The shape of the learner's record: every section, setting and field the engine stores,
-and what each may hold. One table, read by everything that needs to know.
-
-Before this module nothing declared what the state holds. Any value that could be written
-as JSON was saved and called healthy, the fields of a concept's row were listed by hand in
-several modules, and a field added in one list and missed in another failed without a word.
-
-The tables below are that declaration. Each line is one field:
+and what each may hold. The tables below are the one declaration, and each line is one field:
 
     Field(name, kind, marks..., default=..., limits=...)
 
-  kind      what the field may hold: TEXT, WHOLE (a whole number), NUMBER, FLAG (true or
-            false), DATE (YYYY-MM-DD text), TIME (ISO time text), ANYTHING, or a kind built
-            from others: Many(kind) for a list, Keyed(kind) for a table whose names are
-            the learner's own (concept ids, dates), and a tuple of Fields for a table with
+  kind      what the field may hold: TEXT, WHOLE, NUMBER, FLAG, DATE, TIME or ANYTHING, or a
+            kind built from others: Many(kind) for a list, Keyed(kind) for a table whose names
+            are the learner's own (concept ids, dates), and a tuple of Fields for a table with
             named fields.
-  marks     VALUE: the engine works with what the field holds without asking first, so
-            the field may not hold nothing (None) when it is there, and a wrong kind of
-            value in it, or in an entry of it, stops commands. STOPS: the field may hold
-            nothing, but a wrong kind of value in the field itself stops commands (an entry
-            of the wrong kind in its list or table does not). And, for a field of a
-            concept's row, the hand-kept lists it used to be written into: SPARSE, PLAN,
-            SCHEDULE, TRACKING (see ROW).
-  default   for a field of a concept's row marked SPARSE or PLAN: what a row that was never
-            written holds. A default other than None also means VALUE.
+  marks     VALUE or STOPS: whether a wrong value stops commands (see the marks below). And, for
+            a field of a concept's row, the tables other modules read from ROW: SPARSE, PLAN,
+            SCHEDULE, TRACKING.
+  default   for a field marked SPARSE or PLAN: what a row that was never written holds. A
+            default other than None also means VALUE.
   limits    (lowest, highest) for a number, both allowed.
 
-To add a field the engine stores, add one line to the table of the thing it belongs to: ROW
-for a concept's row, MISTAKE for a kept mistake, PLACEMENT for the recorded placement, EVENT
-for a history event, and so on. Nothing else lists the fields: the row tables of store,
-session and quizflow are read from ROW by its marks, the checks below walk the tables, and
-the end-to-end tests (tests/test_e2e_journey.py, tests/test_e2e_scenarios.py) fail on any
-field a journey stores that no line here names.
+To add a field the engine stores, add one line to the table of the thing it belongs to. Nothing
+else lists the fields.
 
-What the checks do with the table:
+A field no table names is never refused by problems(): it may be a newer engine's. Nor is a
+missing field. `store` asks before a save, and refuses a wrong value that the change being saved
+brought in. `doctor` reports every wrong value. The import refuses only those that stop commands,
+since an export may be a learner's only copy.
 
-  problems(value, kind)     plain sentences, one for each declared field that holds the wrong
-                            kind of value. A field no table names passes: a newer engine's
-                            field, or a row of a concept no longer taught, is never refused.
-                            A field that is missing passes too. With `breaking`, only the
-                            wrong values that stop commands: those in a field marked VALUE
-                            or STOPS.
-  wrong_values(value, kind) the same, each sentence with the wrong value itself, for the
-                            save, which has to tell one wrong value from another.
-  undeclared(value, kind)   the fields no table names, for the tests.
-  lacking(value, kind, mark)  the fields that carry a mark and are not there. The record's own
-                            tables are never asked this (a field that is missing passes);
-                            it is for the two tables below.
+Two files of a linked folder's sync state are declared with the same lines, in the modules that
+own them: syncsave.PLAN and sync.JOB. One engine on one device writes and reads them, so there a
+missing field (lacking) or one no line names (undeclared) also counts as damage.
 
-Who asks: `store` before a save (a wrong kind that the change being saved brought in is a
-bug, refused before the first write; one that was already in the record when it was loaded
-is left as it is), `doctor` (reported, and not healthy), and the import (a wrong value that
-stops commands is refused in the dry run, so a damaged or hand-made export never becomes a
-record that does not open; one that stops nothing is let through, since an export may be a
-learner's only copy, and `doctor` reports it in the new folder).
-
-Two files of a linked folder's sync state are declared with the same lines, each in the
-module that owns it: syncsave.PLAN (out/plan.json, the save in progress) and sync.JOB (the
-job in step.json). Those files are written and read by one engine on one device, so there
-every field is always written, and a file with a field missing, a field no line names or a
-wrong kind of value is not taken up (syncsave.plan_problem, sync.job_problem).
-
-This module knows the engine's numbers (constants) and how a date reads (clock), and
-nothing else: any other module may import it.
+Any module may import this one: it imports only constants and clock.
 """
 
 import copy
@@ -108,8 +73,6 @@ TRACKING = "tracking"       # quizflow.TRACKING_FIELDS: what the quiz flow keeps
 
 
 class Field:
-    """One field of a table: its name, what it may hold, its marks, and for a field of a
-    concept's row its default."""
     __slots__ = ("name", "kind", "marks", "default", "limits")
 
     def __init__(self, name, kind, *marks, default=None, limits=None):
@@ -121,8 +84,8 @@ class Field:
 
     @property
     def needs_value(self):
-        """Whether the engine works with this field's value as it is: None is then a wrong
-        value for it, and a wrong kind of value in it stops commands."""
+        """Whether the engine works with this field's value without asking first: None is then a
+        wrong value for it, and a wrong kind of value in it stops commands."""
         return VALUE in self.marks or self.default is not None
 
     @property
@@ -158,7 +121,6 @@ LEARNER = (
     Field("preferences", Many(NOTE), STOPS),
 )
 
-# The placement the record holds (onboarding.placement).
 PLACEMENT = (
     Field("date", DATE),
     Field("correct", WHOLE),
@@ -221,15 +183,12 @@ EXPLAIN = (
     Field("worked", TEXT),
 )
 
-# A concept's row. The order of the lines is the order of the fields in the tables read from
-# it, and so in every row the engine fills in: keep it. The lines marked SPARSE come first,
-# in the order store.row gives them, then the rest of PLAN, then TRACKING in the order a
-# correction puts the fields back; a new field goes at the end unless it belongs to one of
-# those tables.
+# A concept's row. The order of the lines is the order of the fields in the tables read from it,
+# and so in every row the engine fills in: keep it. A new field goes at the end, unless it
+# belongs to SPARSE, PLAN or TRACKING, whose fields stand together.
 #
-# A default goes with SPARSE or PLAN only. Marking a field SPARSE changes what is saved:
-# store.set_row leaves out a value equal to its default, so do not mark a field that
-# records hold today (a "recent" that is an empty list is stored as one).
+# Marking a field SPARSE changes what is saved: store.set_row leaves out a value equal to its
+# default. So do not mark a field that records hold today (an empty "recent" is stored).
 ROW = (
     Field("mastery", NUMBER, SPARSE, PLAN, SCHEDULE, default=0.0),
     Field("ease", NUMBER, SPARSE, PLAN, SCHEDULE, default=constants.EASE_DEFAULT),
@@ -256,14 +215,13 @@ ROW = (
     Field("testouts", DAY_COUNT),
     Field("last_quiz", TEXT, STOPS),
     Field("last_testout", TEXT, STOPS),
-    # From 1.16: the newest test-outs on the concept that were too short to count, so that
-    # their questions are not asked again once a later test-out is the row's last
-    # (quizflow._note_testout_sat). Not there on a row no such test-out was sat on since.
+    # From 1.16: the newest test-outs on the concept that were too short to count, so that their
+    # questions are not asked again (quizflow._note_testout_sat). Often not there.
     Field("short_testouts", Many(TEXT), STOPS),
     Field("review_xp_date", DATE),
     Field("explain", EXPLAIN, STOPS),
     # From 1.16: the lesson's notes page, relative to the home, or "" for a lesson finished
-    # without one (lessons.NOTES_FIELD). Not there for a lesson finished before 1.16.
+    # without one. Not there for a lesson finished before 1.16.
     Field("notes", TEXT),
 )
 
@@ -329,7 +287,7 @@ CURRICULUM = (
     Field("version", WHOLE),
 )
 
-# The state: what state.json holds.
+# What state.json holds.
 STATE = (
     Field("schema_version", WHOLE, VALUE),
     Field("skill_version", TEXT),
@@ -353,8 +311,8 @@ STATE = (
     Field("requests", Many(REQUEST), STOPS),
 )
 
-# One event of the history: a line of history/YYYY-MM/YYYY-MM-DD.jsonl. What a payload
-# holds depends on the event's type and is not declared here.
+# One line of a history day file. What a payload holds depends on the event's type and is
+# not declared here (typed.py declares those of the quiz events).
 EVENT = (
     Field("seq", WHOLE, VALUE),
     Field("at", TIME, VALUE),
@@ -371,13 +329,13 @@ EVENT = (
 # --- the tables other modules read -------------------------------------------------------------
 
 def row_defaults(mark):
-    """{field: default} for the fields of a concept's row that carry `mark` (SPARSE or PLAN),
-    in the table's order. A new copy each time."""
+    """{field: default} for the fields of ROW that carry `mark` (SPARSE or PLAN), in the table's
+    order. A new copy each time."""
     return {field.name: copy.deepcopy(field.default) for field in ROW if mark in field.marks}
 
 
 def row_fields(mark):
-    """The names of the fields of a concept's row that carry `mark`, in the table's order."""
+    """The names of the fields of ROW that carry `mark`, in the table's order."""
     return tuple(field.name for field in ROW if mark in field.marks)
 
 
@@ -388,21 +346,16 @@ SHOWN_CHARS = 40            # of a wrong value that is text, in a sentence about
 
 def problems(value, kind=STATE, breaking=False):
     """Plain sentences, one for each declared field of `value` that holds the wrong kind of
-    value: [] when all is well. `kind` is the table `value` is read by: the state's by
-    default, or EVENT for one history event.
-
-    A field no table names passes, and so does one that is missing. None passes where a
-    field may hold nothing. With `breaking`, only the wrong values that stop commands are
-    given: those in a field the engine works with as it is (Field.needs_value) or in the
-    entries of such a field, and a wrong kind of value in a field marked STOPS itself."""
+    value: [] when all is well. `kind` is the table `value` is read by. With `breaking`, only the
+    wrong values that stop commands: those in a field that needs a value (Field.needs_value) or
+    in its entries, and a wrong kind of value in a field marked STOPS itself."""
     return [sentence for sentence, _ in wrong_values(value, kind, breaking)]
 
 
 def wrong_values(value, kind=STATE, breaking=False):
-    """What problems() finds, each sentence with the wrong value it is about: a list of
-    (sentence, value) pairs. For a reader that has to tell one wrong value from another: a
-    sentence names every table as "a table", every list as "a list" and a long text by its
-    first SHOWN_CHARS characters, so two different wrong values can read the same."""
+    """What problems() finds, as (sentence, wrong value) pairs. For a reader that has to tell one
+    wrong value from another: a sentence calls every table "a table" and cuts a long text, so
+    two different wrong values can read the same."""
     found = []
     _check(value, kind, "", found, True)
     return [(sentence, held) for sentence, stops, held in found if stops or not breaking]
@@ -410,25 +363,23 @@ def wrong_values(value, kind=STATE, breaking=False):
 
 def undeclared(value, kind=STATE):
     """The fields of `value` that no table names, each as the path to it ("xp.bonus",
-    "concepts.alg_001.mistakes[0].tag"): [] when every field is declared. For the tests that
-    hold the tables to what the engine stores."""
+    "concepts.alg_001.mistakes[0].tag")."""
     out = []
     _unknown(value, kind, "", out)
     return out
 
 
 def lacking(value, kind, mark):
-    """The fields that carry `mark` and that `value` (read as `kind`) does not have, each as
-    the path to it: [] when it has them all. For a table whose marked fields are always
-    written (syncsave.PLAN, sync.JOB)."""
+    """The fields that carry `mark` and that `value` (read as `kind`) does not have, each as the
+    path to it. For a table whose marked fields are always written (syncsave.PLAN, sync.JOB)."""
     out = []
     _lacking(value, kind, mark, "", out)
     return out
 
 
 def _lacking(value, kind, mark, where, out):
-    """Add to `out` the path of each field of `kind` that carries `mark` and is not in `value`.
-    A value of the wrong kind has no fields to look for: problems() reports it."""
+    """lacking, for the part of the value at the path `where`. A value of the wrong kind has no
+    fields to look for: problems() reports it."""
     if isinstance(kind, tuple):
         if not isinstance(value, dict):
             return
@@ -447,13 +398,10 @@ def _lacking(value, kind, mark, where, out):
 
 
 def _check(value, kind, where, out, stops, itself=None):
-    """Add to `out` a (sentence, whether it stops commands, the wrong value) triple for each
-    wrong value in `value`, which is read as `kind` and stands at the path `where` ("" for
-    the whole).
-    `stops` says whether the field `value` is in, or is an entry of, is one the engine works
-    with as it is. `itself` says whether a wrong kind of `value` itself stops commands, when
-    that differs from `stops` (a field marked STOPS): the entries of `value` still go by
-    `stops`."""
+    """Add to `out` a (sentence, whether it stops commands, the wrong value) triple for each wrong
+    value in `value`, which is read as `kind` and stands at the path `where` ("" for the whole).
+    `stops` says whether a wrong value in an entry of `value` stops commands, and `itself`
+    whether a wrong kind of `value` itself does, when that differs (a field marked STOPS)."""
     itself = stops if itself is None else itself
     if isinstance(kind, tuple):
         if not isinstance(value, dict):
@@ -508,8 +456,7 @@ def _is(value, kind):
 
 
 def _unknown(value, kind, where, out):
-    """Add to `out` the path of each field in `value` (read as `kind`) that no table names.
-    A value of the wrong kind has no fields to look through: problems() reports it."""
+    """undeclared, for the part of the value at the path `where`."""
     if isinstance(kind, tuple):
         if not isinstance(value, dict):
             return
@@ -536,7 +483,6 @@ def _wrong(where, value, belongs):
 
 
 def _words(kind):
-    """What a kind is called in a sentence."""
     if isinstance(kind, tuple):
         return "a table of fields"
     if isinstance(kind, Many):
