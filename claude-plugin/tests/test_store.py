@@ -710,6 +710,31 @@ class DeclaredShape(StoreCase):
         self.assertEqual(shape.lacking({"plan": "p1", "awaiting": 3, "calls": "none"}, table, "always"), [])
         self.assertEqual(shape.lacking("not a table", table, "always"), [])
 
+    def test_the_learners_stated_preferences_are_a_declared_field(self):
+        # C439: `note --preference` keeps learner.preferences, and no line of the table named
+        # it. So nothing looked at what it held: a wrong value there was saved, checksummed
+        # and called healthy, and the status left the preferences out without a word. The
+        # record a published 1.15.0 wrote (tests/test_stored_records.py) showed the gap.
+        self.init()
+        self.assertIn("preferences", [field.name for field in shape.LEARNER])
+
+        def wrong(state):
+            state["learner"]["preferences"] = "plain text on the phone"
+        self.assert_refused(wrong, "preferences")
+        state = store.load(self.home)
+        state["learner"]["preferences"] = [{"date": "2026-12-20", "text": "plain text on the phone"}]
+        store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:04:00Z"))
+        after = store._without_transient(store.load(self.home))
+        self.assertEqual((shape.problems(after), shape.undeclared(after)), ([], []))
+
+        # One that was already in the record when it was loaded is reported, not repaired.
+        def damage(state):
+            state["learner"]["preferences"] = 7
+        self.bad_state(damage)
+        known = shape.problems(store._without_transient(store.load(self.home)), breaking=True)
+        self.assertEqual(len(known), 1, known)
+        self.assertIn("preferences", known[0])
+
     def test_a_wrong_kind_of_value_is_refused_before_anything_is_written(self):
         # As reproduced: these three were saved, checksummed and called healthy.
         self.init()

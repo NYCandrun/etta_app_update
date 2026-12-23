@@ -153,6 +153,7 @@ LEARNER = (
     Field("target", TEXT, STOPS),
     Field("interests", Many(TEXT)),
     Field("notes", Many(NOTE), STOPS),
+    Field("preferences", Many(NOTE), STOPS),
 )
 
 # The placement the record holds (onboarding.placement).
