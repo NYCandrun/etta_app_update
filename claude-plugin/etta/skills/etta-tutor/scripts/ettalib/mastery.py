@@ -1,26 +1,17 @@
 """Mastery score for one concept, computed from its window of recent answers.
 
-A window entry is a small int: bit 0 = answered correctly, bit 1 = it was a
-transfer question (0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer).
-Only the newest WINDOW answers count.
+A window entry is a small int: bit 0 = answered correctly, bit 1 = it was a transfer question (0
+wrong, 1 correct, 2 wrong transfer, 3 correct transfer). Only the newest WINDOW answers count.
 
     mastery = 0.75 * accuracy + 0.25 * transfer
 
-accuracy  share of the window answered correctly
-transfer  accuracy on the "transfer" questions (the idea used in a new
-          setting); while the window holds fewer than MIN_TRANSFER_ROWS of
-          them it is taken to be the plain accuracy
-While the window holds fewer than MIN_EVIDENCE_ROWS answers the score is capped
-just under the gate, and the result is rounded to MASTERY_DECIMALS places so
-that a comparison with GATE never turns on a floating-point crumb.
+  accuracy  share of the window answered correctly
+  transfer  accuracy on the transfer questions (the idea used in a new setting); while the
+            window holds fewer than MIN_TRANSFER_ROWS of them, the plain accuracy
 
-(The desktop apps also scored "consistency" as 1 - 4p(1-p). That term is a
-function of accuracy alone - it scored 8/10 at 0.36 and 0/10 at 1.0 - so the
-engine leaves it out.)
-
-The helpers at the end say how mastery is shown (`shown`, `percent_shown`) and
-what perfect answers could still do for a concept not complete yet
-(`retry_transfer_needed`, `outlook`), so the tutor never has to guess.
+While the window holds fewer than MIN_EVIDENCE_ROWS answers the score is capped just under the gate.
+The result is rounded to MASTERY_DECIMALS places, so that a comparison with GATE never turns on a
+floating-point crumb.
 """
 
 import math
@@ -88,11 +79,8 @@ def band(mastery):
 
 
 def decayed(mastery, days, ease):
-    """Mastery after `days` of forgetting; a higher ease forgets more slowly.
-
-    `days` of None, zero or less means no decay. The engine counts the days a
-    review is overdue (see session.py), not the days since the last quiz.
-    """
+    """Mastery after `days` of forgetting; a higher ease forgets more slowly. `days` counts the days
+    a review is overdue, not the days since the last quiz; None, zero or less means no decay."""
     if days is None or days <= 0:
         return _clamp01(mastery)
     factor = math.exp(-float(days) / (C.DECAY_TAU_DAYS * max(ease, 1.0)))
@@ -100,9 +88,9 @@ def decayed(mastery, days, ease):
 
 
 def shown(value, completed):
-    """Mastery for display: two decimal places, rounded half up, but never at or above
-    the gate while the concept is not completed (0.7996 shows as 0.79, not 0.80), so a
-    shown number never claims a completion the engine has not granted."""
+    """Mastery for display: two decimal places, rounded half up, but never at or above the gate
+    while the concept is not completed (0.7996 shows as 0.79, not 0.80), so a shown number never
+    claims a completion the engine has not granted."""
     scale = 10 ** SHOWN_DECIMALS
     hundredths = _scaled(value, scale)
     if not completed and hundredths >= _scaled(C.GATE, scale):
@@ -111,8 +99,7 @@ def shown(value, completed):
 
 
 def percent_shown(value, completed):
-    """Mastery as a whole percentage by the same rule as `shown`: rounded half up, and
-    never the gate's percentage or more while the concept is not completed (0.7996 is 79)."""
+    """Mastery as a whole percentage, by the same rule as `shown` (0.7996 is 79)."""
     percent = _scaled(value, PERCENT)
     if not completed and percent >= _scaled(C.GATE, PERCENT):
         percent = _scaled(C.GATE, PERCENT) - 1
@@ -145,24 +132,23 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
             review_n=C.QUIZ_KINDS["review"][0]):
     """What perfect answers could still do for a concept not complete yet; None once it is.
 
-    {"retry": {"n", "n_transfer", "best", "completes"},
-     "review": {"n", "best", "completes_with"},
-     "perfect_quizzes_needed"}
+        {"retry": {"n", "n_transfer", "best", "completes"},
+         "review": {"n", "best", "completes_with"},
+         "perfect_quizzes_needed"}
 
-    retry   a retry of `retry_n` questions; when no mix of them can complete the concept,
-            one of `retry_max` questions if that can. `n_transfer` is the fewest questions
-            in a new setting that let n right answers complete it; when none can, the
-            retry is practice of `retry_n` questions, PRACTICE_TRANSFER of them in a new
-            setting. `best` is the mastery n right answers of that mix would give.
-    review  a five-question review with one question in a new setting (the brief's plan):
-            `best` is the mastery five right answers would give, and
-            `completes_with` is "4 of 5 with the transfer question right" when that would
-            reach the gate, else "5 of 5" when that would, else None.
-    perfect_quizzes_needed  the fewest perfect five-question reviews (one transfer question
-            each) that reach the gate, up to PERFECT_QUIZZES_MAX; None beyond that.
+      retry   a retry of `retry_n` questions, or of `retry_max` when only that can complete the
+              concept. "n_transfer" is the fewest questions in a new setting that let n right
+              answers complete it; when none can, the retry is practice of `retry_n` questions,
+              PRACTICE_TRANSFER of them in a new setting. "best" is the mastery n right answers
+              of that mix would give.
+      review  a review of `review_n` (five) questions, REVIEW_TRANSFER (one) of them in a new
+              setting. "best" is the mastery five right answers would give; "completes_with" is
+              "4 of 5 with the transfer question right" when that would reach the gate, else
+              "5 of 5" when that would, else None.
+      perfect_quizzes_needed  the fewest perfect reviews of that kind that reach the gate, up to
+              PERFECT_QUIZZES_MAX; None beyond that.
 
-    Forgetting is left out: it lowers only a review that is overdue.
-    """
+    Forgetting is left out: it lowers only a review that is overdue."""
     if completed:
         return None
     window = list(window or [])

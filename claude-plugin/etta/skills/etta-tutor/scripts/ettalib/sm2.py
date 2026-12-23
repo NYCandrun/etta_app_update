@@ -1,39 +1,27 @@
 """SM-2 spaced-repetition scheduling: when a concept comes back for review.
 
-Each concept carries an ease (how durable it is for this learner, 1.3..3.5)
-and an interval in days (1..180). One update is made per recorded quiz: the
-quiz is graded by its fraction correct, run through the SM-2 table the
-desktop apps used (`apply`), and then the chat-tutor rules documented in
-`update_etta2` are applied.
+Each concept carries an ease (how durable it is for this learner, 1.3 to 3.5) and an interval in
+days (1 to 180). A recorded quiz makes one update: `update_etta2`, or `update_milestone` for a
+concept's share of a milestone sheet (quizflow._schedule_update chooses). The first review date of a
+placed concept is set by placement.mark.
 
-That is the update after every quiz but one. A concept's share of a milestone sheet has
-a rule of its own, `update_milestone`; `quizflow._schedule_update` chooses between the
-two and has no rule of its own. The first review date of a placed concept is set where
-it is placed (`placement.mark`).
+This module works out the schedule fields of a concept's row: ease, interval, due, streak, attempts,
+last_attempt and last_correct. It never touches mastery or the window of answers, reads no file and
+writes nothing: every function is a calculation, and the quiz flow writes the fields.
 
-This module works out the schedule fields of a concept's row after a quiz: ease,
-interval, due, streak, attempts, last_attempt and last_correct. It never touches mastery
-or the window of answers (the mastery module's), reads no file and writes nothing: every
-function is a calculation, and `update_etta2` returns the fields for the quiz flow to write.
-
-What a reviewer should hold this module to:
-  - `update_etta2` applies its rules in the order its docstring lists them; the order
-    is the behavior (the same-day guard must stay last);
+Rules that must always hold for `update_etta2`:
+  - it applies its rules in the order its docstring lists them; the order is the behavior (the
+    same-day guard must stay last);
   - a concept left under the gate comes back the next day;
-  - a second quiz on one day never lengthens the interval or raises the ease, and a
-    pass then leaves a streak of one or more as it is;
-  - a pass before the due date that leaves the concept held never brings the next review
-    sooner than it already was, unless the learner said it felt hard, took the lesson again
-    since the last quiz, or had never been quizzed on the concept;
-  - a quiz that is not a pass never moves the next review later than it already was;
-  - intervals are whole days, rounded half up as the desktop apps rounded them (`grow`);
-    for a row whose stored values are in range, the interval stays within INTERVAL_MIN
-    and INTERVAL_MAX and the ease within EASE_MIN and EASE_MAX.
-
-Reading order: `grow` and `apply` (the table), `share_passed` and `is_pass` (the one
-statement of what a pass is, which the quiz flow asks too), then `update_etta2`
-with the three decisions it names (`_passed`, `_streak_after`, `_quality`), the two
-readings of the review date (`_held_interval`, `_early`) and `_retaught`.
+  - a second quiz on one day never lengthens the interval or raises the ease, and a pass then leaves
+    a streak of one or more as it is;
+  - a pass before the due date that leaves the concept held never brings the next review sooner than
+    it already was, unless the learner said it felt hard, took the lesson again since the last quiz,
+    or had never been quizzed on the concept;
+  - a quiz taken before the due date and not passed never moves the next review later than it
+    already was;
+  - intervals are whole days, rounded half up; for a row whose stored values are in range, the
+    interval stays within INTERVAL_MIN and INTERVAL_MAX and the ease within EASE_MIN and EASE_MAX.
 """
 
 import math
@@ -48,13 +36,13 @@ def grow(interval, ease):
     if interval <= 1:
         days = C.FIRST_GROWTH_DAYS
     else:
-        # Rust's round() is half-away-from-zero; Python's round() is not.
+        # Half up: Python's round() would take 2.5 to 2.
         days = int(math.floor(interval * ease + 0.5))
     return max(C.INTERVAL_MIN, min(C.INTERVAL_MAX, days))
 
 
 def apply(quality, ease, interval):
-    """The app's SM-2 table: (new ease, new interval) for one review."""
+    """The SM-2 table: (new ease, new interval) for one review."""
     if quality == "failed":
         return _ease_down(ease), C.INTERVAL_MIN
     if quality == "hard":
@@ -71,11 +59,9 @@ def apply(quality, ease, interval):
 def share_passed(n_correct, n_total):
     """Did the learner pass one concept's share of a mixed sheet?
 
-    A share is small (2 to 4 questions), so PASS_FRACTION alone would demand
-    perfection where a five-question review allows one slip. On a share of
-    MIXED_SHARE_MIN_QUESTIONS or more, MIXED_SHARE_SLIPS wrong answer still
-    passes; a smaller share must be all right.
-    """
+    A share is small (2 to 4 questions), so PASS_FRACTION alone would demand perfection where a
+    five-question review allows one slip. On a share of MIXED_SHARE_MIN_QUESTIONS or more,
+    MIXED_SHARE_SLIPS wrong answer still passes; a smaller share must be all right."""
     if n_total <= 0:
         return False
     if n_total >= C.MIXED_SHARE_MIN_QUESTIONS:
@@ -84,10 +70,10 @@ def share_passed(n_correct, n_total):
 
 
 def is_pass(n_correct, n_total, share=False):
-    """Is this many answers right, out of the `n_total` that count, a pass? PASS_FRACTION of
-    them or more; for one concept's share of a mixed sheet (`share`), by share_passed.
-    Never with no answer counted. The schedule (update_etta2) and the quiz flow's account
-    of a quiz's outcome both ask here."""
+    """Is this many answers right, out of the `n_total` that count, a pass? PASS_FRACTION of them or
+    more; for one concept's share of a mixed sheet (`share`), by share_passed. Never with no answer
+    counted. The one statement of what a pass is: the quiz flow's account of a quiz's outcome asks
+    here too."""
     if n_total <= 0:
         return False
     if share:
@@ -96,33 +82,28 @@ def is_pass(n_correct, n_total, share=False):
 
 
 def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=False):
-    """One schedule update for a recorded quiz.
+    """One schedule update for a recorded quiz. Returns (fields to write onto the concept row,
+    quality).
 
-    `felt` is the learner's own report ("hard", "ok" or None). `mastery_after`
-    is the concept's mastery including this quiz; `row` is the concept as it
-    stood before the quiz. `share` marks one concept's share of a mixed sheet,
-    judged by `share_passed` (a slip that still passes is "good", never "easy").
-    Returns (fields to write onto the concept row, quality).
+    `row` is the concept as it stood before the quiz, and `mastery_after` its mastery including this
+    quiz. `felt` is the learner's own report ("hard", "ok" or None). `share` marks one concept's
+    share of a mixed sheet, judged by share_passed (a slip that still passes is "good", never
+    "easy").
 
-    Growth starts from the days actually held: the stored interval, or the part
-    of it that has passed when the review comes before its due date. A review
-    taken early (a re-teach the learner asked for) therefore grows from the
-    time it was really held, not from a wait that never happened, and the
-    expert rule's push applies only to a review taken on or after its due date. A second
-    pass on the same day does not add to the streak, so cramming cannot earn
-    an "easy" later.
+    Growth starts from the days actually held (_held_interval): the stored interval, or the part of
+    it that has passed when the review comes before its due date, not a wait that never happened.
 
-    Rules, in order: the quality from the fraction right (and `felt`); the
-    app's SM-2 table, or half the interval for a near miss (before the due date, no
-    more than the days it had left, so a miss never moves the review later); a pass
-    before the due date keeps at least the days it had left (the comment there names
-    the exceptions); back tomorrow while
-    mastery is under the gate; the expert rule (a passed quiz on a concept
-    quizzed before, leaving mastery at EXPERT_MASTERY or more, waits at least
-    EXPERT_MIN_INTERVAL_DAYS - unless the learner said it felt hard, which is
-    a reason to see it again sooner, not later); and last the same-day guard, so a second quiz on
-    one day never pushes the next review further out.
-    """
+    The rules, in order; the comments in the code give the reasons:
+      - the quality, from the fraction right and `felt`;
+      - the SM-2 table (`apply`), or half the interval for a near miss (before the due date, no more
+        than the days it had left);
+      - a pass before the due date keeps at least the days it had left, with three exceptions;
+      - back tomorrow while mastery is under the gate;
+      - the expert rule: a passed quiz, not before its due date, on a concept quizzed before,
+        leaving mastery at EXPERT_MASTERY or more, waits at least EXPERT_MIN_INTERVAL_DAYS, unless
+        the learner said it felt hard;
+      - the same-day guard: a second quiz on one day never lengthens the interval or raises the
+        ease."""
     if n_total <= 0:
         raise ValueError("a quiz needs at least one question")
     old_ease = row.get("ease", C.EASE_DEFAULT)
@@ -160,18 +141,16 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
         interval = max(interval, min(C.INTERVAL_MAX, days_left))
 
     if not mastery_calc.at_gate(mastery_after):
-        # Not yet held, so it returns tomorrow for a short review.
         interval = C.INTERVAL_MIN
 
     if (passed and felt != "hard" and row.get("attempts", 0) >= 1 and not early
             and mastery_calc.round_mastery(mastery_after) >= C.EXPERT_MASTERY):
-        # The older app's expert rule, made honest: a concept this solid is not
-        # skipped, but its next review is pushed out at least this far.
+        # A concept this solid is not skipped, but its next review is pushed out at least this far.
         interval = min(C.INTERVAL_MAX, max(interval, C.EXPERT_MIN_INTERVAL_DAYS))
 
     if same_day:
-        # A second quiz on the same day is cramming, not spaced recall: it may
-        # shorten the schedule but never push the next review further out.
+        # A second quiz on the same day is cramming, not spaced recall: it may shorten the interval but never
+        # lengthen it.
         interval = min(interval, old_interval)
         ease = min(ease, old_ease)
 
@@ -179,24 +158,20 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
 
 
 def update_milestone(row, all_right, today, mastery_after):
-    """The schedule of a concept after its share of a milestone sheet: (fields, quality).
-    The milestone rule nudges the schedule in proportion and never pushes a review out.
+    """The schedule of a concept after its share of a milestone sheet: (fields, quality). It nudges
+    the schedule in proportion and never moves a coming review later (one already due may move to
+    tomorrow). Attempts and streak are left alone; the dates record the sitting.
 
-    All right: ease up by MILESTONE_EASE_UP (capped), the due date unchanged.
-    Anything wrong (one wrong answer in two is weak evidence, so this is a slip, not a
-    reset): ease down by MILESTONE_EASE_DOWN (floored), and the interval multiplied by
-    MILESTONE_SLIP_INTERVAL_FACTOR (halved, never below INTERVAL_MIN). The review comes
-    that many days after the milestone, or sooner if it was already due sooner, and
-    never before tomorrow, since the milestone has just asked about it.
-    Attempts and streak are left alone; the dates record the sitting.
+    All right: ease up by MILESTONE_EASE_UP, the due date unchanged. Anything wrong (one wrong
+    answer in two is weak evidence, so this is a slip, not a reset): ease down by
+    MILESTONE_EASE_DOWN and the interval multiplied by MILESTONE_SLIP_INTERVAL_FACTOR. The review
+    comes that many days after the milestone, or sooner if it was already due sooner, but never
+    before tomorrow, since the milestone has just asked about it.
 
-    One rule stands above these: the milestone's answers count toward mastery, and when
-    they leave it under the gate (`mastery_after`) the concept is no longer held and
-    whatever rests on it waits. As after every other quiz (update_etta2) it comes back
-    tomorrow with an interval of INTERVAL_MIN, however long its interval was. This also
-    covers the rare milestone answered all right that still lowers mastery, because
-    older right answers left the window.
-    """
+    One rule stands above these: when the milestone's answers leave mastery under the gate
+    (`mastery_after`), the concept is no longer held and comes back tomorrow, as after every other
+    quiz. This also covers the rare milestone answered all right that still lowers mastery, because
+    older right answers left the window."""
     day = _iso(today)
     if all_right:
         fields, quality = {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
