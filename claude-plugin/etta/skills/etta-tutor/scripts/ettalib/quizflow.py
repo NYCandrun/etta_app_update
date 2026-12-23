@@ -2776,7 +2776,9 @@ def _save_files(home, cur, quiz: typed.QuizRecord):
 
     The record is written last, because it is what says that a question was amended or
     relabeled: whichever write fails, the record on file is still the earlier one, so the
-    repeated command writes both files again (for an amendment, see _owed_files)."""
+    repeated command writes both files again (for a correction or a relabel that the
+    history already holds, quizlog.owed finds it, and the `owed` branch of _grade_and_save
+    or of _relabel writes the files and saves nothing a second time)."""
     report_path = store.quiz_record_path(quiz.get("quiz_id"))[:-len(".json")] + ".md"
     depth = report_path.count("/")
     report = store.write_text(home, report_path, _report(quiz, "../" * depth, cur))

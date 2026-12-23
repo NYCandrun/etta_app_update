@@ -854,6 +854,19 @@ class TheAutomaticCheck(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(top, "claude-plugin", "tools", "check.py")))
 
 
+class ThePluginReadme(unittest.TestCase):
+    """C434: the page said "about 3,200" tests when the suite had over 4,000. A number
+    written by hand goes out of date with the next test, so the page names the command that
+    prints it."""
+
+    def test_the_tests_row_gives_no_number_and_names_the_command_that_prints_it(self):
+        with open(os.path.join(os.path.dirname(TESTS_DIR), "README.md"), encoding="utf-8") as handle:
+            rows = [line for line in handle.read().splitlines() if line.startswith("| `tests/` |")]
+        self.assertEqual(len(rows), 1)
+        self.assertNotRegex(rows[0], r"\d", "a count of the tests, or another number that will go out of date")
+        self.assertIn("`tools/check.py`", rows[0])
+
+
 TYPECHECK = os.path.join(_paths.TOOLS_DIR, "typecheck.py")
 
 

@@ -145,7 +145,7 @@ class Judgment(TypedDict, total=False):
     error_pattern: Any                  # stored as a result's "pattern"
     note: Any
     set_aside: Any                      # a right answer left out of the count: a reason in grading.SET_ASIDE
-    not_transfer: Any                   # a right answer counted as an ordinary question
+    not_transfer: Any                   # a transfer question counted as an ordinary one, right or wrong
 
 
 class Change(TypedDict, total=False):
@@ -184,7 +184,7 @@ class LoweringMarks(TypedDict, total=False):
     """What a judgment may add to a result that lowers what the answer counts for
     (grading.lowering_marks)."""
     set_aside: str                      # a right answer left out of the count, and why
-    not_transfer: bool                  # a right answer counted as an ordinary question
+    not_transfer: bool                  # a transfer question counted as an ordinary one, right or wrong
 
 
 class Graded(_GradedAlways, LoweringMarks, total=False):

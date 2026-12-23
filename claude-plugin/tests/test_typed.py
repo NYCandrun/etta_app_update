@@ -33,7 +33,7 @@ from test_quizflow_support import (
 from test_typed_support import (
     ANNOTATED, DECLARED_ELSEWHERE, PAYLOADS, ArgumentWatch, always, declared_arguments, is_typed_dict, problems,
     quiz_problems)
-from _paths import SCRIPTS_DIR
+from _paths import DESIGN_DIR, SCRIPTS_DIR
 from ettalib import constants as C
 from ettalib import grading, placement, quizflow, quizlog, quizschema, store, typed
 
@@ -50,7 +50,7 @@ ONLY_SOMETIMES = {
     },
     "Result": {
         "set_aside": "a right answer the tutor left out of the count (grading.lowering_marks)",
-        "not_transfer": "a right answer counted as an ordinary question (grading.lowering_marks)",
+        "not_transfer": "a transfer question counted as an ordinary one, right or wrong (grading.lowering_marks)",
     },
 }
 
@@ -78,6 +78,32 @@ class TheModuleItself(unittest.TestCase):
             with self.subTest(kind=kind.__name__):
                 self.assertTrue(typing.get_type_hints(kind) or kind.__name__ == "QuizSubmitPayload")
                 self.assertEqual(problems({}, kind) if not (always(kind) or ()) else [], [])
+
+    def test_the_notes_on_the_transfer_mark_do_not_say_it_is_for_a_right_answer_only(self):
+        # C434: "not_transfer" corrects the question's label whatever the answer was
+        # (grading.lowering_marks; a miss wrongly flagged as a new setting becomes an
+        # ordinary miss, tests/test_quizflow_amend.py). The notes said "a right answer".
+        with open(os.path.join(SCRIPTS_DIR, "ettalib", "typed.py"), encoding="utf-8") as handle:
+            notes = [line.split("#", 1)[1] for line in handle
+                     if line.strip().startswith("not_transfer:") and "#" in line]
+        self.assertEqual(len(notes), 2)
+        for note in notes + [ONLY_SOMETIMES["Result"]["not_transfer"]]:
+            self.assertNotIn("right answer", note)
+            self.assertIn("right or wrong", note)
+        question = {"id": "q9", "is_transfer": True}
+        for verdict in ("correct", "incorrect"):
+            self.assertEqual(grading.lowering_marks(question, verdict, {"not_transfer": True}),
+                             {"not_transfer": True})
+
+    def test_the_architecture_document_does_not_say_the_quiz_has_no_declared_shape(self):
+        # C434: section 7 still said "The quiz record and the quiz events have no shared
+        # schema", which section 5 of the same document contradicts since typed.py.
+        with open(os.path.join(os.path.dirname(DESIGN_DIR), "ARCHITECTURE.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        limits = text.split("## 7. Known limits")[1]
+        self.assertNotIn("have no shared schema", text)
+        self.assertIn("`ettalib/typed.py`", limits)
+        self.assertIn("`replay.py`", limits.split("`ettalib/typed.py`")[1][:1200])
 
     def test_every_class_says_what_it_is(self):
         # A class a reader meets by name has a line of its own; the "Always" halves and the

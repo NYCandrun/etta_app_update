@@ -20,6 +20,7 @@ import ast
 import datetime
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import tokenize
 import unittest
 
 import _paths
@@ -334,8 +336,9 @@ MODULES_THAT_MAY_CHANGE_FILES = {"store", "etta", "replayaside", "sync", "synccm
 # TRACKING_FIELDS from the quiz record. So a field the quiz writes and neither list names
 # would keep the first grading's value through every correction. The two lists below hold
 # the fields that are written and are on neither, each with the rule that stands in for
-# being put back. A new field belongs on one of quizflow's lists; it goes here only when
-# it has such a rule, written beside it.
+# being put back. A new field belongs on one of quizflow's lists, which it joins by its
+# mark in shape.ROW (shape.SCHEDULE or shape.TRACKING); it goes here only when it has such
+# a rule, written beside it.
 #
 # What quizflow._update_concept writes for a quiz that counts:
 NOT_PUT_BACK_AFTER_A_QUIZ = {
@@ -750,10 +753,55 @@ def row_writes(modules, imports, module, function, name, found=None):
     return found
 
 
+class DescriptionsPointAtWhatIsThere(unittest.TestCase):
+    """C434: a description that sends its reader to a function by name is only of use while
+    the function is there. quizflow._save_files sent the reader to `_owed_files`, which no
+    module has."""
+
+    NAME = re.compile(r"(?<![\w.\"'/\-{<])_[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b(?!\.)")
+
+    def test_every_private_name_a_description_mentions_is_one_the_engine_has(self):
+        has, said = set(), []
+        for path in engine_files():
+            with open(path, encoding="utf-8") as handle:
+                source = handle.read()
+            for node in ast.walk(ast.parse(source, path, feature_version=(3, 8))):
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    has.add(node.name)
+                elif isinstance(node, ast.Name):
+                    has.add(node.id)
+                elif isinstance(node, ast.Attribute):
+                    has.add(node.attr)
+                elif isinstance(node, ast.arg):
+                    has.add(node.arg)
+                elif isinstance(node, ast.keyword) and node.arg:
+                    has.add(node.arg)
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    has.add(node.value)                 # a key of a table ("_log_gap") is there too
+                    said.append((path, node.lineno, node.value))
+            for token in tokenize.generate_tokens(io.StringIO(source).readline):
+                if token.type == tokenize.COMMENT:
+                    said.append((path, token.start[0], token.string))
+        self.assertGreater(len(said), 3000)
+        named = [(name, "%s, line %d" % (os.path.basename(path), line))
+                 for path, line, text in said for name in self.NAME.findall(text)]
+        self.assertGreater(len({name for name, _where in named}), 200, "the check no longer finds the names")
+        self.assertEqual(sorted((name, where) for name, where in named if name not in has), [],
+                         "a description names something the engine does not have")
+
+    def test_the_check_finds_a_name_that_is_not_there(self):
+        self.assertEqual(self.NAME.findall("for an amendment, see _owed_files). And quizlog._log_of, "
+                                           'the key "_log_gap", a path like etta/_parts_here, and __init__'),
+                         ["_owed_files"])
+
+
 class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
     """C381: each daily rule keeps a small memory of its own on a concept's row, and a
-    correction puts them back from two lists kept by hand (quizflow.SCHEDULE_FIELDS and
-    TRACKING_FIELDS). A field that is written and left off them is caught here."""
+    correction puts them back from two lists (quizflow.SCHEDULE_FIELDS and TRACKING_FIELDS).
+    The lists are not kept by hand: both are read from the one table of a row's fields,
+    shape.ROW, by the mark each field carries (shape.SCHEDULE, shape.TRACKING), so a field
+    gets on one by being marked there. A field that is written and carries neither mark is
+    caught here."""
 
     @classmethod
     def setUpClass(cls):
@@ -887,7 +935,8 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
                          "a field is named twice on quizflow's two lists")
         self.assertEqual(sorted(written - put_back - set(NOT_PUT_BACK_AFTER_A_QUIZ)), [],
                          "quizflow._update_concept writes a row field that a correction would not put "
-                         "back: add it to quizflow.SCHEDULE_FIELDS or TRACKING_FIELDS (and say so in "
+                         "back: mark it shape.SCHEDULE or shape.TRACKING in shape.ROW, which puts it on "
+                         "quizflow.SCHEDULE_FIELDS or TRACKING_FIELDS (and say so in "
                          "docs/design/SPEC.md), or give it a rule of its own and list it in "
                          "NOT_PUT_BACK_AFTER_A_QUIZ with that rule")
         self.assertEqual(sorted(put_back & set(NOT_PUT_BACK_AFTER_A_QUIZ)), [],
