@@ -1601,13 +1601,17 @@ def _refuse_wrong_kinds(state):
     and the save goes on, since the learner's next change may be the one that sets it right.
     That holds wherever the value now stands in its row or its section (_whatever_its_place):
     a quiz puts its entry first in a row's "recent", so the entries already there move along
-    by one, and it may keep the list as it stood in the row's "recent_at_day_start"."""
-    found = wrong_kinds(state)
+    by one, and it may keep the list as it stood in the row's "recent_at_day_start".
+
+    "Already in the record" means the same value, not one that a sentence names in the same
+    words (_the_value_itself): a change from one wrong table to another is this change's doing."""
+    found = shape.wrong_values(_without_transient(state))
     if not found:
         return
     base = state.get("_base")
-    known = {_whatever_its_place(problem) for problem in wrong_kinds(base)} if isinstance(base, dict) else ()
-    new = [problem for problem in found if _whatever_its_place(problem) not in known]
+    known = ({_the_value_itself(problem, value) for problem, value in shape.wrong_values(_without_transient(base))}
+             if isinstance(base, dict) else ())
+    new = [problem for problem, value in found if _the_value_itself(problem, value) not in known]
     if not new:
         return
     more = len(new) - WRONG_KINDS_NAMED
@@ -1615,6 +1619,18 @@ def _refuse_wrong_kinds(state):
                     "The change to be saved puts the wrong kind of value in the record: %s%s."
                     % ("; ".join(new[:WRONG_KINDS_NAMED]), "; and %d more" % more if more > 0 else ""),
                     "This is a bug in the skill's scripts. Nothing was written.")
+
+
+def _the_value_itself(problem, value):
+    """What tells one wrong value of a record from another, for _refuse_wrong_kinds: where it
+    stands and what belongs there (_whatever_its_place), and the value in full. The sentence
+    alone does not: shape names every table "a table", every list "a list", and a long text
+    by its first characters. The value is written as JSON so that 1, 1.0 and true differ."""
+    try:
+        told = json.dumps(value, sort_keys=True, default=repr)
+    except (TypeError, ValueError):     # nothing JSON could have given: this save put it there
+        told = repr(value)
+    return _whatever_its_place(problem), told
 
 
 def _whatever_its_place(problem):

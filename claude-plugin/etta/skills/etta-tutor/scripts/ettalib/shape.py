@@ -40,6 +40,8 @@ What the checks do with the table:
                             A field that is missing passes too. With `breaking`, only the
                             wrong values that stop commands: those in a field marked VALUE
                             or STOPS.
+  wrong_values(value, kind) the same, each sentence with the wrong value itself, for the
+                            save, which has to tell one wrong value from another.
   undeclared(value, kind)   the fields no table names, for the tests.
   lacking(value, kind, mark)  the fields that carry a mark and are not there. The record's own
                             tables are never asked this (a field that is missing passes);
@@ -385,9 +387,17 @@ def problems(value, kind=STATE, breaking=False):
     field may hold nothing. With `breaking`, only the wrong values that stop commands are
     given: those in a field the engine works with as it is (Field.needs_value) or in the
     entries of such a field, and a wrong kind of value in a field marked STOPS itself."""
+    return [sentence for sentence, _ in wrong_values(value, kind, breaking)]
+
+
+def wrong_values(value, kind=STATE, breaking=False):
+    """What problems() finds, each sentence with the wrong value it is about: a list of
+    (sentence, value) pairs. For a reader that has to tell one wrong value from another: a
+    sentence names every table as "a table", every list as "a list" and a long text by its
+    first SHOWN_CHARS characters, so two different wrong values can read the same."""
     found = []
     _check(value, kind, "", found, True)
-    return [sentence for sentence, stops in found if stops or not breaking]
+    return [(sentence, held) for sentence, stops, held in found if stops or not breaking]
 
 
 def undeclared(value, kind=STATE):
@@ -429,8 +439,9 @@ def _lacking(value, kind, mark, where, out):
 
 
 def _check(value, kind, where, out, stops, itself=None):
-    """Add to `out` a (sentence, whether it stops commands) pair for each wrong value in
-    `value`, which is read as `kind` and stands at the path `where` ("" for the whole).
+    """Add to `out` a (sentence, whether it stops commands, the wrong value) triple for each
+    wrong value in `value`, which is read as `kind` and stands at the path `where` ("" for
+    the whole).
     `stops` says whether the field `value` is in, or is an entry of, is one the engine works
     with as it is. `itself` says whether a wrong kind of `value` itself stops commands, when
     that differs from `stops` (a field marked STOPS): the entries of `value` still go by
@@ -438,7 +449,7 @@ def _check(value, kind, where, out, stops, itself=None):
     itself = stops if itself is None else itself
     if isinstance(kind, tuple):
         if not isinstance(value, dict):
-            out.append((_wrong(where, value, "a table of fields"), itself))
+            out.append((_wrong(where, value, "a table of fields"), itself, value))
             return
         for field in kind:
             if field.name not in value:
@@ -446,28 +457,28 @@ def _check(value, kind, where, out, stops, itself=None):
             held, path = value[field.name], _join(where, field.name)
             if held is None:
                 if field.needs_value:
-                    out.append((_wrong(path, held, _words(field.kind)), True))
+                    out.append((_wrong(path, held, _words(field.kind)), True, held))
                 continue
             before = len(out)
             _check(held, field.kind, path, out, field.needs_value, field.stops)
             if field.limits is not None and len(out) == before \
                     and not field.limits[0] <= held <= field.limits[1]:
                 out.append(("%s holds %s, which is not from %d to %d" % ((path, _shown(held)) + tuple(field.limits)),
-                            field.stops))
+                            field.stops, held))
     elif isinstance(kind, Many):
         if not isinstance(value, list):
-            out.append((_wrong(where, value, "a list"), itself))
+            out.append((_wrong(where, value, "a list"), itself, value))
             return
         for index, item in enumerate(value):
             _check(item, kind.kind, "%s[%d]" % (where, index), out, stops)
     elif isinstance(kind, Keyed):
         if not isinstance(value, dict):
-            out.append((_wrong(where, value, "a table"), itself))
+            out.append((_wrong(where, value, "a table"), itself, value))
             return
         for name, item in value.items():
             _check(item, kind.kind, _join(where, name), out, stops)
     elif not _is(value, kind):
-        out.append((_wrong(where, value, kind), itself))
+        out.append((_wrong(where, value, kind), itself, value))
 
 
 def _is(value, kind):

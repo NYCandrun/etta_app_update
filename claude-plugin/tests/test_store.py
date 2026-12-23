@@ -872,6 +872,43 @@ class DeclaredShape(StoreCase):
         self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][0].update(quiz_id=7),
                             "concepts.alg_001.recent[0].quiz_id")
 
+    def test_a_wrong_value_changed_to_another_that_is_named_in_the_same_words_is_refused(self):
+        # C438: the save told a wrong value that was already there from one the change put
+        # there by the sentence that names it, and a sentence names every table as "a table",
+        # every list as "a list", and a long text by its first characters. So a change from
+        # one wrong value to another of the same kind passed as no change at all.
+        self.init()
+        long_text = "a date that runs on well past what a sentence shows of it, "
+        quiz = {"date": "2026-12-20", "kind": "standard", "passed": True, "percent": 90, "quiz_id": "q-1"}
+        self.commit_row("2026-12-20T15:03:00Z", attempts=1, recent=[dict(quiz)])
+
+        def damage(state):
+            state["learner"]["name"] = {"first": "Ada"}
+            state["settings"]["daily_goal_minutes"] = [20]
+            if state["concepts"].get("alg_001"):      # the copy from before the quiz holds no row yet
+                state["concepts"]["alg_001"]["recent"][0]["date"] = long_text + "first"
+        self.bad_state(damage)
+        state = store.load(self.home)
+        self.assertEqual(sorted(shape.problems(store._without_transient(state)))[1:],
+                         ["learner.name holds a table, where text belongs",
+                          "settings.daily_goal_minutes holds a list, where a whole number belongs"])
+        self.assert_refused(lambda state: state["learner"].update(name={"first": "Grace"}),
+                            "learner.name holds a table")
+        self.assert_refused(lambda state: state["settings"].update(daily_goal_minutes=[45]),
+                            "settings.daily_goal_minutes holds a list")
+        self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][0].update(date=long_text + "second"),
+                            "concepts.alg_001.recent[0].date")
+        # The values as they were still stop no save, wherever a change moves them in their
+        # row, and a wrong value may always be set right.
+        state = store.load(self.home)
+        row = store.row(state, "alg_001")
+        row["recent"].insert(0, dict(quiz, date="2026-12-21", quiz_id="q-2"))
+        store.set_row(state, "alg_001", row)
+        self.assertEqual(store.commit(self.home, state, "quiz_record", {}, now=at("2026-12-21T15:03:00Z"))["seq"], 2)
+        state = store.load(self.home)
+        state["learner"]["name"] = "Ada"
+        self.assertEqual(store.commit(self.home, state, "setting", {}, now=at("2026-12-21T15:04:00Z"))["seq"], 3)
+
     def test_a_field_the_table_does_not_name_is_saved_and_never_a_problem(self):
         # A newer engine's field, or one of a concept this course no longer teaches.
         self.init()
