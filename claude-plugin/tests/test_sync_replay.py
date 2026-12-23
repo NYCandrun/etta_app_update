@@ -22,10 +22,11 @@ What is checked:
   actions of one kind in one second on two devices are two actions (C007);
 - XP is never granted twice;
 - a corrected lesson page (`lesson notes`) replaces the page it corrected, is left out where the
-  record's page already holds its text, and is kept beside a page the other device changed, the
-  record's own first; a lesson finished and then corrected in one sitting ends with the
-  corrected page once; a correction stopped after its page was written ends as one that ran
-  through (C411);
+  record's page is that very text, and is kept beside a page the other device changed, the
+  record's own first, with the learner told, also when one version holds the other whole (a
+  removed sentence is never kept or put back without a word); a lesson finished and then
+  corrected in one sitting ends with the corrected page once; a correction stopped after its
+  page was written ends as one that ran through (C411);
 - a replay interrupted at any point (between events, after an event landed but before its
   progress was kept, before it landed, or with its progress file lost) is resumed without loss
   or repetition;
@@ -1095,13 +1096,85 @@ class CorrectedPageTest(ReplayCase):
         self.nothing_was_added(self.replay(self.set_aside(), now=at(48 * 60)), lines)
         self.assertEqual(self.digest(), page)
 
-    def test_a_correction_whose_text_the_newer_record_s_page_holds_whole_is_already_there(self):
+    # C411, after its review: when each device changed the page, one text holding the other
+    # whole says nothing of which is right. A sentence one device took out is in the longer
+    # text still, so "the longer one is the page" kept a removed sentence, or put one back,
+    # and no word was said. Both versions are kept and the learner is told, whichever holds
+    # the other; the tutor is told to read the page and write it again (engine.md).
+    WRONG = "The square root of 9 is either 3 or -3."
+    RIGHT = "Square roots: the symbol means the non-negative root."
+    EXTRA = "Practice: find the square root of 49."
+
+    def both_versions_were_kept(self, reply, theirs, mine):
+        self.assertTrue(reply["done"])
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson notes"])
+        self.assertEqual(reply["not_carried"], [])
+        self.assertEqual(reply["already"], 0)
+        self.assertEqual(self.body(), self.MARK + theirs + "\n\n" + mine)
+        self.assertEqual(reply["say"], "Added to your record: %s%s." % (self.ADDED, self.BOTH))
+        self.assertEqual(reply["carried"][0]["text"],
+                         "The notes for the lesson on %s were changed on both devices. The page now holds both "
+                         "versions, your other device's first." % self.TITLE)
+        self.assertEqual(len(self.corrections()), 1)
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_a_sentence_taken_out_here_while_the_other_device_added_a_line_is_not_kept_without_a_word(self):
+        both = self.RIGHT + "\n\n" + self.WRONG
+        self.taught_on_both(both)
+        self.other.correct(at(40), self.CID, both + "\n\n" + self.EXTRA)
+        self.mine.correct(at(45), self.CID, self.RIGHT)
+        self.both_versions_were_kept(self.replay(self.set_aside()), both + "\n\n" + self.EXTRA, self.RIGHT)
+
+    def test_a_sentence_the_other_device_took_out_is_not_put_back_without_a_word(self):
+        both = self.RIGHT + "\n\n" + self.WRONG
+        self.taught_on_both(both)
+        self.other.correct(at(40), self.CID, self.RIGHT)
+        self.mine.correct(at(45), self.CID, both + "\n\n" + self.EXTRA)
+        self.both_versions_were_kept(self.replay(self.set_aside()), self.RIGHT, both + "\n\n" + self.EXTRA)
+
+    def test_a_sentence_taken_out_here_is_not_kept_without_a_word_though_the_sitting_holds_other_work(self):
+        both = self.RIGHT + "\n\n" + self.WRONG
+        self.taught_on_both(both)
+        self.other.correct(at(40), self.CID, both + "\n\n" + self.EXTRA)
+        self.mine.correct(at(45), self.CID, self.RIGHT)
+        self.mine.note(at(46), "Prefers short sessions")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson notes", "note"])
+        self.assertEqual(reply["already"], 0)
+        self.assertIn(self.ADDED + self.BOTH, reply["say"])
+        self.assertEqual(self.body(), self.MARK + both + "\n\n" + self.EXTRA + "\n\n" + self.RIGHT)
+
+    # The two tests below held the silent rule. Before the review of C411 the first required
+    # that nothing was added and nothing said (the record's page, which holds the corrected
+    # text whole, was left as it was), and the second that the sitting's page, which holds the
+    # record's whole, replaced it under the words of a plain correction ("Added to your
+    # record: the corrected notes for the lesson on ..."). Each device changed the page in
+    # both, so both now keep the two versions and say so.
+    def test_a_correction_whose_text_the_newer_record_s_page_holds_whole_is_kept_beside_it_and_said(self):
         self.taught_on_both(self.ORIGINAL)
         self.other.correct(at(40), self.CID, self.CORRECTED + "\n\n" + self.THEIRS)
         self.mine.correct(at(45), self.CID, self.CORRECTED)
-        lines = history_lines(self.other.home)
-        self.nothing_was_added(self.replay(self.set_aside()), lines)
-        self.assertEqual(self.body(), self.MARK + self.CORRECTED + "\n\n" + self.THEIRS)
+        self.both_versions_were_kept(self.replay(self.set_aside()), self.CORRECTED + "\n\n" + self.THEIRS,
+                                     self.CORRECTED)
+
+    def test_a_correction_that_holds_the_whole_of_the_newer_record_s_page_is_kept_beside_it_and_said(self):
+        self.taught_on_both(self.ORIGINAL)
+        self.other.correct(at(40), self.CID, self.THEIRS)
+        self.mine.correct(at(45), self.CID, self.THEIRS + "\n\n" + self.CORRECTED)
+        self.both_versions_were_kept(self.replay(self.set_aside()), self.THEIRS,
+                                     self.THEIRS + "\n\n" + self.CORRECTED)
+
+    def test_a_sitting_s_pieces_end_as_one_go_when_one_version_of_the_page_holds_the_other(self):
+        both = self.RIGHT + "\n\n" + self.WRONG
+        self.taught_on_both(both)
+        self.other.correct(at(40), self.CID, both + "\n\n" + self.EXTRA)
+        self.mine.correct(at(45), self.CID, self.RIGHT)
+        aside = self.set_aside()
+        whole = self.whole()
+        self.stopped_before_the_event_was_saved(aside)
+        self.ends_as_in_one_go(aside, whole)
+        self.assertEqual(self.body(), self.MARK + both + "\n\n" + self.EXTRA + "\n\n" + self.RIGHT)
 
     def test_a_correction_replayed_once_is_not_replayed_again(self):
         self.taught_on_both(self.ORIGINAL)
@@ -1140,13 +1213,6 @@ class CorrectedPageTest(ReplayCase):
         self.assertPlain(reply)
         self.assertHealthy()
 
-    def test_a_correction_that_holds_the_whole_of_the_newer_record_s_page_is_kept_once_and_alone(self):
-        self.taught_on_both(self.ORIGINAL)
-        self.other.correct(at(40), self.CID, self.THEIRS)
-        self.mine.correct(at(45), self.CID, self.THEIRS + "\n\n" + self.CORRECTED)
-        reply = self.replay(self.set_aside())
-        self.assertEqual(reply["say"], "Added to your record: %s." % self.ADDED)
-        self.assertEqual(self.body(), self.MARK + self.THEIRS + "\n\n" + self.CORRECTED)
 
     def test_a_correction_for_a_lesson_the_newer_record_does_not_hold_as_finished_is_named_not_added(self):
         # No command leaves a sitting like this one (a lesson finished before the devices parted

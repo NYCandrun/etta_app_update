@@ -84,11 +84,12 @@ What each event becomes (the table of section 7.1):
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
   lesson_notes                  lesson notes with the page set aside (the last one the sitting
                                 wrote), when the record's page is the one the correction
-                                replaced or the lesson has no page there. Another page that
-                                already holds the corrected text is left, and nothing is said.
-                                Any other page (each device changed it) keeps both texts, the
-                                record's own first, and the learner is told. It gives no
-                                lesson, XP or streak
+                                replaced or the lesson has no page there. A page that is the
+                                corrected one already is left, and nothing is said; so is
+                                the page when the sitting's own lesson brought it. Any other
+                                page (each device changed it) keeps both versions, the
+                                record's own first, also when one holds the other whole, and
+                                the learner is told. It gives no lesson, XP or streak
   note, preference              note (a preference with --preference), unless the record was
                                 told the same since the common point and still keeps it, or
                                 was told it later and has let it go since
@@ -1687,19 +1688,22 @@ class _Replay(object):
 
         The corrected text is the page set aside, as the tutor wrote it (_page_text); the
         event names the page's bytes before the correction ("was") and after it ("now").
-        What is done depends on the page this record has, asked in this order:
-          - it is the corrected page already (its bytes are "now", or its text is the
-            corrected text): nothing is written and nothing is said;
-          - it is the page the correction replaced (its bytes are "was"): the corrected text
-            replaces it, also when the correction only took something out of the page;
-          - it is another page that holds the corrected text whole: nothing is written and
-            nothing is said. So a correction made again after the lesson's own step saved
-            the corrected page beside the record's own (_do_lesson_done) adds nothing;
-          - there is no page, or the corrected text holds all of it: the corrected text
-            replaces it;
-          - it is anything else (each device changed the page): both are kept, this record's
-            own first, as for the two pages of one lesson (_lesson_notes), and the item says
-            so.
+        What is done is asked in this order:
+          - the sitting's own lesson on that concept brought the page (_came_with_lesson):
+            the page set aside is the last one the sitting wrote, so it went in with the
+            lesson, corrected, and whatever that step made of it stands. Nothing is written
+            and nothing is said;
+          - this record's page is the corrected page already (its bytes are "now", or its
+            text is the corrected text): nothing is written and nothing is said;
+          - it is the page the correction replaced (its bytes are "was"), or there is no
+            page: the corrected text is the page, also when the correction only took
+            something out of it;
+          - it is anything else: each device changed the page. Both versions are kept, this
+            record's own first, and the item says so. That holds as well when one version
+            has the whole of the other in it: a sentence one device took out is in the
+            longer text still, so keeping the longer one alone would keep it, or put it
+            back, without a word (C411, after its review). The tutor is told to read such a
+            page and write it again (references/engine.md).
         A lesson that is not finished in this record has no page to correct: the correction
         is named as not added (the page itself is copied with the other files where the
         record has none), unless the sitting's own lesson was named as not added just before.
@@ -1725,12 +1729,12 @@ class _Replay(object):
         here = _page_text(_read_text(self.home, place))
         resumed = "page_was" in step
         replaced = digest is not None and digest == step.get("was")
-        if not resumed and ((digest is not None and digest == step.get("now")) or here == mine
-                            or (not replaced and here and mine in here)):
+        if not resumed and (self._came_with_lesson(cid) or here == mine
+                            or (digest is not None and digest == step.get("now"))):
             return ALREADY, None
         if resumed and digest != step["page_was"] and here and mine in here:
             text = here                             # this step's own first pass wrote the page
-        elif replaced or not here or here in mine:
+        elif replaced or not here:
             text = mine
         else:
             text = here + "\n\n" + mine
@@ -1740,6 +1744,14 @@ class _Replay(object):
         out = lessons.rewrite_notes(self.home, state, self.cur, cid, stamp, text, was=step["page_was"])
         self._note_files(out)
         return CARRIED, self._notes_item(step, cid)
+
+    def _came_with_lesson(self, cid):
+        """Whether the sitting's own lesson on a concept, replayed before this step, brought
+        the page set aside: its lesson_done step was carried with the notes (the step's
+        "notes": _mark_describing)."""
+        return any(other.get("action") == "lesson_done" and other.get("concept") == cid
+                   and other.get("notes") and other.get("outcome") == CARRIED
+                   for other in self.progress["steps"])
 
     def _lesson_named(self, cid):
         """Whether this sitting's own lesson on a concept has been named as not added."""
