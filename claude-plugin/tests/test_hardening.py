@@ -351,9 +351,9 @@ NOT_PUT_BACK_AFTER_A_QUIZ = {
 # (quizflow._note_failed_testout and _note_testout_sat): a correction takes back its
 # mistakes (_restore_mistakes) and leaves the sitting, which happened whatever its result
 # becomes. C413, the one exception: a correction that leaves the test-out with too few
-# answers to count puts the sitting's three fields (quizflow.TESTOUT_SAT_FIELDS) back as
-# they stood before it (_restore_testout_sat), and the grading notes it again as one that
-# does not count.
+# answers to count puts the sitting's fields (quizflow.TESTOUT_SAT_FIELDS) back as they
+# stood before it (_restore_testout_sat), and the grading notes it again as one that does
+# not count.
 LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
     "mistakes": "taken back by quizflow._restore_mistakes",
     "last_testout": "stays: the test-out was sat, and naming it here keeps the day's count from "
@@ -361,7 +361,12 @@ LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
     "testouts": "stays: the day's count of test-outs sat, which takes each quiz once; taken back "
                 "when a correction leaves the test-out too short to count",
     "quiz_ids": "stays: its questions are not asked again; taken back when a correction leaves the "
-                "test-out too short to count (last_testout still keeps its questions out)",
+                "test-out too short to count (short_testouts then keeps its questions out)",
+    # C413, after the review: last_testout alone forgot a short test-out once another was sat.
+    "short_testouts": "written only for a test-out too short to count, which stays so whatever a "
+                      "later correction does: its questions are not asked again; put back with the "
+                      "other three when a correction leaves a test-out too short, and then written "
+                      "again for that test-out",
 }
 # How a function may use a row without changing a field of it.
 ROW_METHODS_THAT_ONLY_READ = {"get", "items", "keys", "values"}

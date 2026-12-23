@@ -256,6 +256,10 @@ ROW = (
     Field("testouts", DAY_COUNT),
     Field("last_quiz", TEXT, STOPS),
     Field("last_testout", TEXT, STOPS),
+    # From 1.16: the newest test-outs on the concept that were too short to count, so that
+    # their questions are not asked again once a later test-out is the row's last
+    # (quizflow._note_testout_sat). Not there on a row no such test-out was sat on since.
+    Field("short_testouts", Many(TEXT), STOPS),
     Field("review_xp_date", DATE),
     Field("explain", EXPLAIN, STOPS),
     # From 1.16: the lesson's notes page, relative to the home, or "" for a lesson finished

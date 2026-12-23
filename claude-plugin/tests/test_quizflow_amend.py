@@ -12,9 +12,9 @@ from unittest import mock
 
 from test_quizflow_support import (
     CUR, FIRST, KEY_EXPLANATION, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
-    completed_row, day, free, judgments_for, later, mc, standard_quiz)
+    completed_row, day, free, judgments_for, later, mc, standard_quiz, with_set)
 from ettalib import constants as C
-from ettalib import placement, quizflow, session, sm2, store
+from ettalib import placement, quizflow, session, shape, sm2, store
 
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 BOTH = {"q1": KEY_ERROR, "q10": KEY_ERROR}
@@ -1224,6 +1224,110 @@ class AmendPlacement(AmendCase):
             self.assertIn("credited a concept they do not know", error.fix)
             self.assertIn("quiz new CONCEPT --kind standard", error.fix)
         self.assertEqual(self.saved(), before)
+
+
+class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
+    """C413, the review's first finding: a test-out too short to count was remembered in the
+    row's `last_testout` alone, which the next test-out overwrites. So once another test-out
+    was sat, `quiz new` took the short one's very questions again, whose answers its review
+    had shown the learner, and a passed test-out places a chain of concepts. The correction
+    that leaves a counted test-out too short takes it out of `quiz_ids` (it no longer counts
+    toward the wait), so the same happened there, where 1.15.0 refused. Such a test-out is
+    now kept in the row's `short_testouts` as well, which the fresh-questions check reads and
+    neither the day's count nor the wait does."""
+
+    CID = "alg_010"
+    TITLE = "Solving One-Variable Linear Equations"
+    REPEATS = {qid: {"basis": "repeat"} for qid in ("q4", "q5", "q6")}
+
+    def short_by_a_correction(self, quiz):
+        """Day 0: a test-out, 5 of 8, which counts; then a correction leaves 5 answers."""
+        failed = self.sit(cid=self.CID, kind="testout", quiz=quiz, wrong=("q1", "q2", "q3"))
+        self.assertEqual(self.row(self.CID)["quiz_ids"], [failed["quiz_id"]])
+        amended = self.amend(failed["quiz_id"], self.REPEATS, now=later(hours=1))
+        self.assertEqual((amended["score"]["correct"], amended["score"]["total"]), (2, 5))
+        return failed["quiz_id"]
+
+    def short_when_recorded(self, quiz):
+        """Day 0: a test-out of 8 with three questions set aside as repeats when it is recorded."""
+        self.new(self.CID, "testout", quiz)
+        self.submit(answers_for(quiz, ("q1",)))
+        reply = self.record({qid: {"set_aside": "repeat"} for qid in self.REPEATS})
+        self.assertEqual((reply["score"]["correct"], reply["score"]["total"], reply["passed"]), (4, 5, False))
+        return reply["quiz_id"]
+
+    def assertItsQuestionsStayOut(self, route):
+        first = with_set(choice_quiz("T 47", 8, 2), 100)
+        short_id = route(first)
+        row = self.row(self.CID)
+        self.assertEqual((row.get("testouts"), row.get("quiz_ids"), row["last_testout"], row["short_testouts"]),
+                         (None, None, short_id, [short_id]))
+        # Day 1: a fresh test-out, which is taken at once and fails. It is now the row's last.
+        second = self.sit(cid=self.CID, kind="testout", quiz=with_set(choice_quiz("U 53", 8, 2), 200),
+                          wrong=("q1", "q2", "q3"), now=later(days=1))
+        row = self.row(self.CID)
+        self.assertEqual((row["testouts"], row["quiz_ids"], row["last_testout"], row["short_testouts"]),
+                         ({"date": day(1), "n": 1}, [second["quiz_id"]], second["quiz_id"], [short_id]))
+        # The short one counts toward neither the day nor the wait: one failure, one day.
+        self.assertTrue(second["say"].endswith("Another test-out on it opens tomorrow, with new questions."),
+                        second["say"])
+        self.assertIsNone(session.testout_waits(self.state, CUR, self.CID, later(days=2).date()))
+        # Day 8: the first test-out's questions, word for word, and then one of them among new ones.
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, self.CID, "testout", first, later(days=8))
+        self.assertEqual(error.message, "These are the same questions as the %s test-out of %s."
+                         % (self.TITLE, TODAY))
+        mostly_new = with_set(choice_quiz("V 59", 8, 2), 300)
+        mostly_new[2] = first[2]
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, self.CID, "testout", mostly_new, later(days=8))
+        self.assertEqual(error.message, "q3 repeats a question word for word from the %s test-out of %s."
+                         % (self.TITLE, TODAY))
+        self.new(self.CID, "testout", with_set(choice_quiz("V 59", 8, 2), 300), later(days=8))
+
+    def test_one_a_correction_left_too_short_stays_out_after_the_next_test_out(self):
+        self.assertItsQuestionsStayOut(self.short_by_a_correction)
+
+    def test_one_too_short_when_it_was_recorded_stays_out_after_the_next_test_out(self):
+        # The same gap, older than C413: nothing but `last_testout` ever named this sitting.
+        self.assertItsQuestionsStayOut(self.short_when_recorded)
+
+    def test_a_correction_sent_again_keeps_it_once(self):
+        short_id = self.short_by_a_correction(with_set(choice_quiz("T 47", 8, 2), 100))
+        self.amend(short_id, {"q8": {"basis": "not_transfer"}}, now=later(hours=2))
+        row = self.row(self.CID)
+        self.assertEqual((row.get("testouts"), row.get("quiz_ids"), row["last_testout"], row["short_testouts"]),
+                         (None, None, short_id, [short_id]))
+
+    def test_the_row_keeps_the_newest_few(self):
+        ids = []
+        for n in range(C.QUIZ_IDS_KEPT + 2):
+            quiz = with_set(choice_quiz("T 47", 8, 2), 100 * (n + 1))
+            self.new(self.CID, "testout", quiz, later(hours=n))
+            self.submit(answers_for(quiz, ("q1",)), later(hours=n))
+            ids.append(self.record({qid: {"set_aside": "repeat"} for qid in self.REPEATS},
+                                   now=later(hours=n))["quiz_id"])
+        self.assertEqual(self.row(self.CID)["short_testouts"], ids[::-1][:C.QUIZ_IDS_KEPT])
+
+    def test_a_row_of_1_15_which_has_no_such_list_works_as_it_did(self):
+        # A row an earlier engine wrote names a short test-out in `last_testout` only.
+        first = with_set(choice_quiz("T 47", 8, 2), 100)
+        short_id = self.short_when_recorded(first)
+        row = self.row(self.CID)
+        del row["short_testouts"]
+        self.state["concepts"][self.CID] = {name: value for name, value in row.items()
+                                            if name in ("last_testout", "mistakes")}
+        store.commit(self.home, self.state, "test_setup", {}, START)
+        self.assertNotIn("short_testouts", self.saved()["concepts"][self.CID])
+        self.assertRaisesCode("E_STALE_QUIZ", self.new, self.CID, "testout", first, later(hours=1))
+        again = self.short_when_recorded(with_set(choice_quiz("U 53", 8, 2), 200))
+        self.assertEqual(self.row(self.CID)["short_testouts"], [again])
+        self.assertEqual(shape.problems(self.saved()), [])
+        self.assertEqual(shape.undeclared(self.saved()), [])
+
+    def test_a_test_out_that_counts_is_not_on_the_list(self):
+        failed = self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("T 47", 8, 2), wrong=("q1", "q2", "q3"))
+        self.assertNotIn("short_testouts", self.row(self.CID))
+        self.amend(failed["quiz_id"], {"q4": {"basis": "invalid"}}, now=later(minutes=20))
+        self.assertNotIn("short_testouts", self.row(self.CID))
 
 
 if __name__ == "__main__":

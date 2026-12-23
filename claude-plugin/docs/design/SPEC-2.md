@@ -532,10 +532,15 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   a test-out may ask (6), because questions were set aside (as repeats or, since 1.15, for a wrong
   key), is not a pass however many were right, at first grading, after an amendment and in a
   replay alike; that sitting is kept in
-  `last_testout` only, so it neither counts against the day nor toward the wait, and a fresh test-out
-  can follow at once. A failed test-out that counted and that a correction then leaves that short is
+  `last_testout` and, from 1.16, in the row's `short_testouts` (the newest six such test-outs), never in
+  `quiz_ids` or the day's count, so it neither counts against the day nor toward the wait, and a fresh
+  test-out can follow at once; the fresh-questions check reads `short_testouts` as it reads `quiz_ids`
+  and `last_testout` (`quizflow._row_quiz_ids`), so its questions stay out once a later test-out is the
+  row's last (before, `last_testout` alone named it, and the next test-out took its place). A row of
+  1.15 has no such list and is read as it was. A failed test-out that counted and that a correction then leaves that short is
   taken out of both counts again (`quizflow._restore_testout_sat` puts the day's count and `quiz_ids`
-  back as the record's `before` holds them), so the row is the one the same answers would have left
+  back as the record's `before` holds them, and the sitting is then noted as one too short to count, in
+  `last_testout` and `short_testouts`), so the row is the one the same answers would have left
   had the question been set aside when the quiz was first recorded.
 - (final) Failed test-out trace: a failed test-out changes no mastery, schedule or `recent` (the history
   keeps its `testout_failed` event), but the row keeps `"testouts": {"date","n"}`, `last_testout` (the

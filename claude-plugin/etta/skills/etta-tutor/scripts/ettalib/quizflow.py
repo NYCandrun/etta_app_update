@@ -696,8 +696,9 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
 
     Earlier means, for each of these concepts: the recorded quizzes in its `quiz_ids` (the
     last QUIZ_IDS_KEPT that touched it: standard, review, retry, check and test-out quizzes,
-    and mixed and milestone shares), its last test-out, and, since there is no daily limit
-    on quizzes, every quiz on it recorded on the learner's local `today`. A row saved
+    and mixed and milestone shares), its last test-out, the test-outs too short to count
+    that its row keeps (`short_testouts`), and, since there is no daily limit on quizzes,
+    every quiz on it recorded on the learner's local `today`. A row saved
     before `quiz_ids` was kept is read from its last quiz and last test-out, as before.
     A quiz filed under another concept, or under none, is earlier for a concept too in
     the questions it asked about it (their "concept_id"): the placement check's question
@@ -770,14 +771,17 @@ def _unread_warning(quiz_ids):
 def _row_quiz_ids(state, concepts):
     """The quizzes these concepts' rows remember, as (quiz id, True) pairs: each row's
     `quiz_ids` (or, on a row from before that list was kept, its last quiz), then its last
-    test-out. True says the quiz is known to be about the concept. An id may be listed
-    twice, and may be None."""
+    test-out, then the test-outs too short to count that it keeps (`short_testouts`, which
+    a row has only once such a test-out was sat: _note_testout_sat). True says the quiz is
+    known to be about the concept. An id may be listed twice, and may be None."""
     ids = []
     for cid in concepts:
         row = store.row(state, cid)
         kept = row.get("quiz_ids")
         recorded = list(kept) if isinstance(kept, list) else [row.get("last_quiz")]
-        ids.extend((quiz_id, True) for quiz_id in recorded + [row.get("last_testout")])
+        short = row.get("short_testouts")
+        recorded += [row.get("last_testout")] + (list(short) if isinstance(short, list) else [])
+        ids.extend((quiz_id, True) for quiz_id in recorded)
     return ids
 
 
@@ -2022,14 +2026,17 @@ def _note_testout_sat(row, quiz: typed.EitherQuiz):
     pass on a capstone left for later): the day's count, and the quiz itself in
     `last_testout` and `quiz_ids`. Counted once however often it is called for one quiz.
 
-    A test-out too short to count (_testout_short) is kept in `last_testout` only, which
-    still keeps its questions from being asked again: it is not counted against the day,
-    so a fresh one can follow at once, and it is not one of the test-outs the growing wait
-    counts (session's testout_reopens reads `quiz_ids` and `testouts`). This is the one
-    place that says whether a sitting counts against the day and the wait; quiz new and
-    the reply's promise read what it leaves, through session.testout_waits."""
+    A test-out too short to count (_testout_short) is kept in `last_testout` and in
+    `short_testouts` (the newest QUIZ_IDS_KEPT of them), not in `quiz_ids`: it is not
+    counted against the day, so a fresh one can follow at once, and it is not one of the
+    test-outs the growing wait counts (session's testout_reopens reads `quiz_ids` and
+    `testouts`). Its questions are still not asked again, now or once a later test-out is
+    the row's last: the fresh-questions check reads `short_testouts` too (_row_quiz_ids).
+    This is the one place that says whether a sitting counts against the day and the wait;
+    quiz new and the reply's promise read what it leaves, through session.testout_waits."""
     if _testout_short(quiz):
         row["last_testout"] = quiz["quiz_id"]
+        row["short_testouts"] = _newest_first(quiz["quiz_id"], row.get("short_testouts"))
         return
     if row.get("last_testout") != quiz["quiz_id"]:
         row["testouts"] = session.count_one_more(row.get("testouts"), quiz["date"])
@@ -2044,6 +2051,14 @@ def _with_quiz(row, quiz_id):
     earlier = row.get("quiz_ids")
     if not isinstance(earlier, list):
         earlier = [row.get("last_quiz"), row.get("last_testout")]
+    return _newest_first(quiz_id, earlier)
+
+
+def _newest_first(quiz_id, earlier):
+    """`quiz_id` put first on a row's list of quiz ids (`quiz_ids`, `short_testouts`), once,
+    and the list cut to its newest QUIZ_IDS_KEPT. What is not a quiz id is dropped, and a
+    list the row does not have yet starts here."""
+    earlier = earlier if isinstance(earlier, list) else []
     ids = [quiz_id] + [qid for qid in earlier if isinstance(qid, str) and qid and qid != quiz_id]
     return ids[:QUIZ_IDS_KEPT]
 
@@ -3949,15 +3964,16 @@ def _bad_amend(message):
 
 
 # What a test-out that did not become a quiz notes on its concept's row (_note_testout_sat).
-TESTOUT_SAT_FIELDS = ("testouts", "quiz_ids", "last_testout")
+TESTOUT_SAT_FIELDS = ("testouts", "quiz_ids", "last_testout", "short_testouts")
 
 
 def _restore_testout_sat(state, quiz: typed.QuizRecord, cid):
     """Take a test-out that did not become a quiz off its concept's row again, when the
     correction being made leaves it too short to count (_testout_short): the day's count,
-    `quiz_ids` and `last_testout` go back to the record's "before", and the grading that
-    follows notes the sitting as it now stands (_note_testout_sat), as it would have been
-    noted had the answer been left out when it was first recorded. So it no longer counts
+    `quiz_ids`, `last_testout` and `short_testouts` go back to the record's "before", and
+    the grading that follows notes the sitting as it now stands (_note_testout_sat: in
+    `last_testout` and `short_testouts`, so its questions are still not asked again), as it
+    would have been noted had the answer been left out when it was first recorded. So it no longer counts
     against the day or the wait (C413: it stayed counted, and the fresh test-out the
     reply promised was refused). One that still counts is left as it is: it is counted
     once, whatever a correction makes of its result.
