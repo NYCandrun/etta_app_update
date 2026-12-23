@@ -1361,14 +1361,17 @@ def _judging_lists(pending: typed.PendingQuiz, questions: List[typed.Question],
 def record(home: str, state, cur, judgments, felt, now):
     """Grade the submitted quiz for good and save everything it changes, in one commit."""
     pending = _submitted(home, now)
-    judgments, felt = _judgments(judgments, felt)
-    questions = store.unseal(pending["sealed"])
-    today = clock.today(state.get("settings"), now)
     # Judgments being replayed were accepted when they were first sent, perhaps by an engine
     # that did not yet refuse what it does not read: they are taken as they were then.
     fresh = not store.replaying()
     if fresh:
+        _refuse_two_forms(judgments)
+    judgments, felt = _judgments(judgments, felt)
+    questions = store.unseal(pending["sealed"])
+    today = clock.today(state.get("settings"), now)
+    if fresh:
         _refuse_unread_keys(_by_question(judgments, questions, "judgments"))
+    checked = _checked_now(pending, questions)
     # Not yet a whole record: the score, the pass, the log and the review follow (_whole).
     quiz: typed.QuizBeingGraded = {
         "quiz_id": pending["quiz_id"], "kind": pending["kind"], "concept": pending["concept"],
@@ -1376,7 +1379,7 @@ def record(home: str, state, cur, judgments, felt, now):
         "created_at": pending["created_at"], "recorded_at": clock.iso(now),
         "hash": pending["hash"], "felt": felt, "questions": questions,
         "answers": _given(pending),
-        "results": _results(questions, _given(pending), _checked_now(pending, questions),
+        "results": _results(questions, _given(pending), checked,
                             judgments, credited_then=_credited_then(pending)),
     }
     if pending.get("concepts"):
@@ -1385,6 +1388,8 @@ def record(home: str, state, cur, judgments, felt, now):
         # After _results: a free response whose judgment is a bare number is first asked for
         # its score (E_MISSING_JUDGMENT).
         _refuse_unread_judgments(_by_question(judgments, questions, "judgments"))
+        _refuse_unmeant_judgments(questions, checked, _by_question(judgments, questions, "judgments"),
+                                  quiz["results"])
     _refuse_empty(quiz, "E_BAD_JUDGMENT")
     _set_score(quiz)
     # The judgments as they were sent, kept with the first results they gave.
@@ -1417,9 +1422,35 @@ def record(home: str, state, cur, judgments, felt, now):
     return out
 
 
+def _refuse_two_forms(obj):
+    """Refuse (E_BAD_JUDGMENT) a judgments file that is in neither of its two forms
+    (_judgments): one whose "judgments" is not an object, which would be read as no
+    judgments at all, and one that holds anything but "felt" beside "judgments", which
+    would be dropped without a word (a key correction written beside the map it belongs
+    in). `obj` is the file as it was read; a file with no "judgments" key is the bare form."""
+    if not isinstance(obj, dict) or "judgments" not in obj:
+        return
+    if not isinstance(obj["judgments"], dict):
+        raise EttaError("E_BAD_JUDGMENT",
+                        'The judgments file holds "judgments": %s, which is not a JSON object keyed by '
+                        "question id." % _clip(json.dumps(obj["judgments"]), 120),
+                        'Write {"judgments": {"q1": {...}, "q2": {...}}}, or the bare {"q1": {...}, "q2": '
+                        "{...}}; when nothing needs judging, call quiz record with no file. Nothing was "
+                        "recorded.")
+    beside = ['"%s"' % key for key in obj if key not in ("judgments", "felt")]
+    if beside:
+        raise EttaError("E_BAD_JUDGMENT",
+                        'The judgments file holds "judgments" and, beside it, %s: beside "judgments" only '
+                        '"felt" is read, so %s would be dropped.' % (_names(beside), _names(beside)),
+                        'Put every question\'s judgment inside "judgments", or write the bare {"q1": {...}, '
+                        '"q2": {...}} with no "judgments" key, and call quiz record again. Nothing was '
+                        "recorded.")
+
+
 def _judgments(obj, felt):
     """(judgments by question, felt) from a judgments file: {"judgments": {...}, "felt": ...}
-    or the bare {question id: judgment} object. The `felt` argument wins over the file's."""
+    or the bare {question id: judgment} object. The `felt` argument wins over the file's.
+    A file that is new has been held to those two forms (_refuse_two_forms)."""
     obj = dict(obj) if isinstance(obj, dict) else ({} if obj is None else obj)
     if isinstance(obj, dict):
         from_file = obj.pop("felt", None)     # always taken out: it is not a question id
@@ -1458,6 +1489,126 @@ def _refuse_unread_judgments(judged):
                             "%s: a judgment is a JSON object, not %s." % (qid, _clip(json.dumps(judgment), 80)),
                             'Write it as {"%s": {"error_pattern": "...", "note": "..."}}, with the keys '
                             "that apply, and call quiz record again. Nothing was recorded." % qid)
+
+
+# The keys of a judgment or a change whose value is one of a few words, and those words.
+_SAYS_A_VERDICT = ("verdict", "override")
+_VERDICTS = ("correct", "incorrect")
+_TEXT_KEYS = ("feedback", "error_pattern", "note")
+
+
+def _refuse_unmeant_judgments(questions: List[typed.Question], keyed: Dict[str, Optional[typed.KeyedResult]],
+                              judged, results: List[typed.Result]) -> None:
+    """Refuse (E_BAD_JUDGMENT) a judgment that grading reads as something other than it
+    says, where until now nothing was said: the answer was recorded as the key had it, and
+    the tutor's correction was lost.
+
+    - A value that is not one grading reads: a "verdict" or an "override" in other words
+      than "correct" and "incorrect" ("Correct", true), a "basis" that is none of
+      grading.OVERRIDE_BASES, a "score" that is no number from 0 to 1, a "feedback", an
+      "error_pattern" or a "note" that is not text. null is nothing said, as a null judgment is.
+    - Two verdicts in one judgment: "verdict", "override" and what a "score" counts as
+      (_said) must agree. A written answer may carry an override, a basis and a score that
+      agree: grading's own advice for a wrong key asks for that.
+    - A "score" on an answer that is not scored (the key decided it, or it was left blank)
+      that says otherwise than the result.
+    - A "basis" with no "override" where the key gave a verdict: it is the basis of nothing.
+      One beside "set_aside" is let through: that judgment did what it says.
+
+    `keyed` is what the key says of each answer (None for a written answer that was
+    given), `judged` {question id: judgment} and `results` the final results, which exist
+    by now: whatever grading.apply_judgment refuses itself was refused first, in its own
+    words. The checks are here and not there because quizlog.first_judgments runs
+    apply_judgment again on the judgments a record keeps, and a judgment an older engine
+    took must still give its first result."""
+    final = {result["id"]: result for result in results}
+    for q in questions:
+        qid = q["id"]
+        judgment = judged.get(qid)
+        if not isinstance(judgment, dict):
+            continue
+        _refuse_unread_values(qid, judgment)
+        said = _said(judgment)
+        if len({verdict for _words, verdict in said}) > 1:
+            raise EttaError("E_BAD_JUDGMENT",
+                            "%s: its judgment says two things: %s." % (qid, ", and ".join(
+                                words for words, _verdict in said)),
+                            "Decide which is meant and send only what says it; for a written answer the "
+                            '"score" alone decides. Then call quiz record again. Nothing was recorded.')
+        key_said = keyed[qid]
+        if key_said is None or key_said["verdict"] not in _VERDICTS:
+            continue        # a written answer, or one the tutor decides: the judgment decided it
+        blank = key_said["learner_answer"] == grading.BLANK
+        stands = final[qid]["verdict"]
+        credit = ('To credit it write {"override": "correct", "basis": "key_error" or "equivalent_answer"}; '
+                  "if the answer is wrong, remove %s. Then call quiz record again. Nothing was recorded.")
+        leave_out = ('If the key was wrong, so that this answer should not have been credited, write '
+                     '"set_aside": "invalid" instead; otherwise remove %s. Then call quiz record again. '
+                     "Nothing was recorded.")
+        where = ("%s was left blank" if blank else "%s matched the answer key" if key_said["verdict"] == "correct"
+                 else "%s was marked incorrect by the answer key") % qid
+        for words, verdict in said:
+            if verdict != stands:           # only a "score" can still differ here
+                raise EttaError("E_BAD_JUDGMENT",
+                                "%s, and its judgment gives %s: %s, so it would stay %s."
+                                % (where, words, "there is nothing to credit" if blank
+                                   else "only a written answer is scored", stands),
+                                ('Remove "score" from this judgment and call quiz record again. Nothing was '
+                                 "recorded.") if blank
+                                else (leave_out if stands == "correct" else credit) % '"score"')
+        if (judgment.get("basis") is not None and judgment.get("override") is None
+                and judgment.get("set_aside") is None):
+            if key_said["verdict"] == "correct":
+                raise EttaError("E_BAD_JUDGMENT",
+                                '%s, and its judgment gives a "basis" with no "override": a basis is read '
+                                "only with an override." % where, leave_out % '"basis"')
+            raise EttaError("E_BAD_JUDGMENT",
+                            '%s, and its judgment gives a "basis" with no "override", so it would stay '
+                            "incorrect." % where,
+                            ('Remove "basis" from this judgment and call quiz record again. Nothing was '
+                             "recorded.") if blank else credit % '"basis"')
+
+
+def _refuse_unread_values(qid, judgment) -> None:
+    """Refuse (E_BAD_JUDGMENT) a judgment's value that grading does not read: see
+    _refuse_unmeant_judgments. A key that is not there, or holds null, says nothing."""
+    takes = None
+    for key in _SAYS_A_VERDICT + ("basis", "score") + _TEXT_KEYS:
+        value = judgment.get(key)
+        if value is None:
+            continue
+        if key in _SAYS_A_VERDICT and value not in _VERDICTS:
+            takes = '"correct" or "incorrect"'
+        elif key == "basis" and not (isinstance(value, str) and value in grading.OVERRIDE_BASES):
+            takes = " or ".join('"%s"' % basis for basis in grading.OVERRIDE_BASES)
+        elif key == "score" and not grading.usable_score(value):
+            takes = "a number from 0 to 1"
+        elif key in _TEXT_KEYS and not isinstance(value, str):
+            takes = "text"
+        if takes:
+            raise EttaError("E_BAD_JUDGMENT",
+                            '%s: "%s" takes only %s, not %s.' % (qid, key, takes, _clip(json.dumps(value), 80)),
+                            "Write it in those exact words (lower case, in quotes), or leave it out, and "
+                            "call quiz record again. Nothing was recorded." if key in _SAYS_A_VERDICT + ("basis",)
+                            else "Correct it, or leave it out, and call quiz record again. Nothing was "
+                                 "recorded.")
+
+
+def _said(judgment):
+    """What a judgment, or a change of `quiz amend`, says the answer is: [(its words as they
+    were sent, "correct" or "incorrect")], from "verdict", "override" and "score" (a score
+    counts as right from FREE_RESPONSE_PASS, on the whole number). A value that says
+    neither is left out."""
+    said = [('"%s": "%s"' % (key, judgment[key]), judgment[key]) for key in _SAYS_A_VERDICT
+            if isinstance(judgment.get(key), str) and judgment[key] in _VERDICTS]
+    score = judgment.get("score")
+    if grading.usable_score(score):
+        verdict = "correct" if score >= C.FREE_RESPONSE_PASS else "incorrect"
+        words = '"score": %s, which counts as %s' % (json.dumps(score), verdict)
+        if len({v for _w, v in said} | {verdict}) > 1:
+            words += " (a written answer counts as right from %s)" % _decimal(C.FREE_RESPONSE_PASS)
+        said.append((words, verdict))
+    return said
 
 
 def _results(questions: List[typed.Question], answers: Dict[str, str],
@@ -2996,6 +3147,7 @@ def amend(home: str, state, cur, quiz_id, changes, now):
         # A change that is new. One that was already accepted (an owed one, or one brought
         # in from another copy of the record) is taken as it was sent then.
         _refuse_unread_change_keys(named)
+        _refuse_unmeant_changes(quiz, named)
     if relabels:
         return _relabel(home, state, cur, quiz, named, now, owed)
     if owed is not None:
@@ -3104,6 +3256,62 @@ def _refuse_unread_change_keys(changes):
                         "A correction holds only: %s. A relabel holds only: %s. Correct the names and "
                         "send the changes again. Nothing was changed."
                         % (", ".join(CORRECTION_KEYS), ", ".join(RELABEL_KEYS)))
+
+
+def _refuse_unmeant_changes(quiz: typed.QuizRecord, changes) -> None:
+    """Refuse (E_BAD_AMEND) a correction that _amend_results would apply as something other
+    than it says, where until now nothing was said. A question is corrected once, so what
+    the change had meant could not be sent again.
+
+    - "feedback" that is not text: it was dropped, and the earlier feedback with it.
+    - A basis of LOWERING_BASES changes neither the verdict nor the score, so a "verdict"
+      or a "score" beside it must be the one the answer has: "not_transfer" with "verdict":
+      "correct" on a missed question was taken as the label's correction alone.
+    - Any other basis, on a question that is not a written answer: only "verdict" is read,
+      so a "score" that is no score, or that counts as incorrect beside "verdict":
+      "correct" (_said), is refused. On a written answer _amend_results compares the two.
+
+    `changes` is {question id: change}. A change with no basis that is known is left to the
+    refusal that asks for one, and a relabel has its own keys. As with a judgment
+    (_refuse_unmeant_judgments), null says nothing, and the check is for a change that is
+    new: one the history already holds is applied as it was read then."""
+    kinds = {q["id"]: q["type"] for q in quiz["questions"]}
+    results = {result["id"]: result for result in quiz["results"]}
+    for qid, change in changes.items():
+        if not isinstance(change, dict) or not _known_basis(change.get("basis")) or change["basis"] == RELABEL:
+            continue
+        feedback, score = change.get("feedback"), change.get("score")
+        if feedback is not None and not isinstance(feedback, str):
+            raise _bad_amend('%s: "feedback" takes only text, not %s.' % (qid, _clip(json.dumps(feedback), 80)))
+        result = results[qid]
+        if change["basis"] in LOWERING_BASES:
+            given, stands = [], result["verdict"]
+            if change.get("verdict") not in (None, result["verdict"]):
+                given.append('"verdict": %s' % _clip(json.dumps(change["verdict"]), 40))
+            if score is not None and not (grading.usable_score(score) and float(score) == result["score"]):
+                given.append('"score": %s' % _clip(json.dumps(score), 40))
+                stands += ", score %s" % _score_named(result["score"])
+            if given:
+                raise EttaError("E_BAD_AMEND",
+                                "%s: basis %s changes neither the verdict nor the score, and the change gives "
+                                "%s for an answer that stands as %s."
+                                % (qid, change["basis"], " and ".join(given), stands),
+                                "A question is corrected only once, so send the one change that is meant: a "
+                                "correction that raises the result (basis key_error, equivalent_answer or "
+                                'regrade) without this basis, or this basis with "verdict" and "score" left '
+                                "out. Nothing was changed.")
+        elif kinds[qid] != "free_response" and score is not None:
+            if not grading.usable_score(score):
+                raise _bad_amend('%s: "score" takes only a number from 0 to 1, not %s.'
+                                 % (qid, _clip(json.dumps(score), 40)))
+            said = _said(change)
+            if len({verdict for _words, verdict in said}) > 1:
+                raise EttaError("E_BAD_AMEND",
+                                "%s: its change says two things: %s." % (qid, ", and ".join(
+                                    words for words, _verdict in said)),
+                                '%s is not a written answer, so only its "verdict" is read: leave "score" '
+                                "out, or send no change for it if the answer is wrong. Nothing was changed."
+                                % qid)
 
 
 def _concepts_to_amend(state, cur, quiz: typed.QuizRecord, quiz_id, named, in_time=False):

@@ -105,6 +105,186 @@ class RecordRefusals(QuizCase):
         del judgments["judgments"]["q6"]
         self.assertEqual(self.record(judgments)["score"]["correct"], 9)
 
+    # --- C421: a judgments file that loses a correction without a word ---------------------
+    # The file is a plain map of question judgments, or that map under "judgments" with "felt"
+    # beside it. A file in both forms at once was read as the second, and what stood beside
+    # "judgments" was dropped: a key correction for q1 was lost, the quiz was recorded 8 of 10
+    # where the tutor had judged it 9 of 10, and nothing said so.
+
+    Q1_CREDITED = {"override": "correct", "basis": "key_error", "feedback": "My key was wrong."}
+
+    def assertNothingRecorded(self):
+        self.assertEqual(self.state["concepts"], {})
+        self.assertEqual(self.events("quiz_record"), [])
+        self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_judgment")
+
+    def test_a_file_in_both_forms_at_once_is_refused_and_names_what_it_would_drop(self):
+        self.submit(answers_for(self.quiz, wrong=("q1", "q2")))
+        inner = {"q2": {"note": "chose the first"}, "q8": {"score": 1}}
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, {"judgments": inner, "q1": self.Q1_CREDITED})
+        self.assertEqual(error.message, 'The judgments file holds "judgments" and, beside it, "q1": beside '
+                                        '"judgments" only "felt" is read, so "q1" would be dropped.')
+        self.assertEqual(error.fix, 'Put every question\'s judgment inside "judgments", or write the bare '
+                                    '{"q1": {...}, "q2": {...}} with no "judgments" key, and call quiz record '
+                                    "again. Nothing was recorded.")
+        self.assertNothingRecorded()
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record,
+                                      {"judgments": inner, "felt": "hard", "Q1": self.Q1_CREDITED, "notes": "x"})
+        self.assertIn('beside it, "Q1" and "notes":', error.message)
+        self.assertNothingRecorded()
+        # "felt" beside "judgments" is the form the instructions show, and it is read.
+        reply = self.record({"judgments": dict(inner, q1=self.Q1_CREDITED), "felt": "hard"})
+        self.assertEqual(reply["score"]["correct"], 9)
+        self.assertEqual(store.load_quiz_record(self.home, reply["quiz_id"])["felt"], "hard")
+
+    def test_each_of_the_two_forms_of_the_file_is_still_read(self):
+        inner = {"q1": self.Q1_CREDITED, "q2": {"note": "chose the first"}, "q8": {"score": 1}}
+        for form in (inner, {"judgments": inner}, dict(inner, felt="ok"), {"judgments": inner, "felt": "ok"}):
+            with self.subTest(form=sorted(form)):
+                QuizCase.setUp(self)
+                self.new(quiz=self.quiz)
+                self.submit(answers_for(self.quiz, wrong=("q1", "q2")))
+                self.assertEqual(self.record(form)["score"], {"correct": 9, "total": 10, "percent": 90})
+
+    def test_judgments_that_are_not_an_object_are_refused_not_read_as_none(self):
+        # `"judgments": []` (or null, "", 0, false) was read as no judgments at all.
+        self.submit(answers_for(self.quiz, wrong=("q1",), blank=("q8",)))      # nothing here needs a judgment
+        for value, shown in (([], "[]"), (None, "null"), ("", '""'), (0, "0"), (False, "false"),
+                             ([{"q1": self.Q1_CREDITED}], '[{"q1": {"override": "correct", "basis": "key_error", '
+                                                          '"feedback": "My key was wrong."}}]')):
+            error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, {"judgments": value, "felt": "ok"})
+            self.assertEqual(error.message, 'The judgments file holds "judgments": %s, which is not a JSON object '
+                                            "keyed by question id." % shown)
+            self.assertIn("call quiz record with no file", error.fix)
+            self.assertIn("Nothing was recorded", error.fix)
+            self.assertNothingRecorded()
+        self.assertEqual(self.record({"judgments": {}, "felt": "ok"})["score"]["correct"], 8)
+
+    def test_a_file_an_older_engine_took_in_both_forms_is_replayed_as_it_was_read_then(self):
+        # The check is for a file that is new. A replay sends what an engine already accepted.
+        self.submit(answers_for(self.quiz, wrong=("q1",)))
+        with store.replay_origin("2026-12-20T15:00:00Z"):
+            reply = self.record({"judgments": {"q8": {"score": 1}}, "q1": self.Q1_CREDITED})
+        self.assertEqual(reply["score"]["correct"], 9)
+
+    def judged(self, qid, judgment, wrong=("q1",), blank=(), uncertain=False):
+        """The refusal of one judgment of a quiz whose q1 is wrong by the key (q2 right)."""
+        QuizCase.setUp(self)
+        self.new(quiz=self.quiz)
+        answers = answers_for(self.quiz, wrong=wrong, blank=blank)
+        if uncertain:
+            answers["answers"]["q6"] = "2x + 1"                 # the checker cannot read this
+        self.submit(answers)
+        judgments = {} if blank else {"q8": {"score": 1}}
+        if uncertain:
+            judgments["q6"] = {"verdict": "correct"}
+        judgments[qid] = dict(judgments.get(qid) or {}, **judgment) if qid != "q6" else judgment
+        return judgments
+
+    def refused(self, qid, judgment, **how):
+        judgments = self.judged(qid, judgment, **how)
+        error = self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
+        self.assertIn("Nothing was recorded", error.fix)
+        self.assertNothingRecorded()
+        return error
+
+    def taken(self, qid, judgment, **how):
+        return self.record(self.judged(qid, judgment, **how))
+
+    def test_a_basis_with_no_override_is_refused_where_the_key_decided(self):
+        # {"basis": "key_error"} on an answer the key marked wrong left it wrong, without a word.
+        for judgment in ({"basis": "key_error"}, {"override": None, "basis": "key_error", "feedback": "x"}):
+            error = self.refused("q1", judgment)
+            self.assertEqual(error.message, 'q1 was marked incorrect by the answer key, and its judgment gives '
+                                            'a "basis" with no "override", so it would stay incorrect.')
+            self.assertEqual(error.fix, 'To credit it write {"override": "correct", "basis": "key_error" or '
+                                        '"equivalent_answer"}; if the answer is wrong, remove "basis". Then '
+                                        "call quiz record again. Nothing was recorded.")
+        error = self.refused("q2", {"basis": "key_error"})
+        self.assertEqual(error.message, 'q2 matched the answer key, and its judgment gives a "basis" with no '
+                                        '"override": a basis is read only with an override.')
+        self.assertIn('"set_aside": "invalid"', error.fix)
+        # What is read stays as it was: an override with its basis, and a right answer left out.
+        self.assertEqual(self.taken("q1", {"override": "correct", "basis": "key_error"})["score"]["correct"], 10)
+        self.assertEqual(self.taken("q2", {"set_aside": "invalid", "basis": "key_error"})["score"],
+                         {"correct": 8, "total": 9, "percent": 89})
+
+    def test_a_verdict_an_override_or_a_basis_in_other_words_is_refused(self):
+        # Only the exact text is read, so {"verdict": "Correct"} and {"verdict": true} on an
+        # answer the key marked wrong left it wrong, without a word.
+        for key, value, shown in (("verdict", "Correct", '"Correct"'), ("verdict", True, "true"),
+                                  ("verdict", "right", '"right"'), ("override", "yes", '"yes"')):
+            error = self.refused("q2" if key == "override" else "q1", {key: value})
+            self.assertEqual(error.message, '%s: "%s" takes only "correct" or "incorrect", not %s.'
+                             % ("q2" if key == "override" else "q1", key, shown))
+            self.assertIn("in those exact words", error.fix)
+        error = self.refused("q6", {"verdict": "correct", "basis": "regrade"}, uncertain=True)
+        self.assertEqual(error.message, 'q6: "basis" takes only "key_error" or "equivalent_answer", not "regrade".')
+
+    def test_a_judgment_that_says_correct_and_incorrect_at_once_is_refused(self):
+        # A written answer: the score decided and the verdict beside it was ignored. An answer
+        # the checker could not read: "verdict" won over "override". Neither said so.
+        error = self.refused("q8", {"score": 0.5, "verdict": "correct"})
+        self.assertEqual(error.message, 'q8: its judgment says two things: "verdict": "correct", and "score": 0.5, '
+                                        "which counts as incorrect (a written answer counts as right from 0.7).")
+        self.assertEqual(error.fix, "Decide which is meant and send only what says it; for a written answer the "
+                                    '"score" alone decides. Then call quiz record again. Nothing was recorded.')
+        error = self.refused("q8", {"score": 0.9, "override": "incorrect"})
+        self.assertIn('"override": "incorrect", and "score": 0.9, which counts as correct', error.message)
+        error = self.refused("q6", {"verdict": "incorrect", "override": "correct"}, uncertain=True)
+        self.assertEqual(error.message, 'q6: its judgment says two things: "verdict": "incorrect", and '
+                                        '"override": "correct".')
+        error = self.refused("q1", {"override": "correct", "basis": "key_error", "verdict": "incorrect"})
+        self.assertIn('"verdict": "incorrect", and "override": "correct"', error.message)
+        # The engine's own advice for a written answer under a wrong key stays legal.
+        reply = self.taken("q8", {"override": "correct", "basis": "key_error", "score": 0.8})
+        self.assertEqual(reply["score"]["partial_credit"], [{"question": 8, "score": 0.8, "counted": "right"}])
+        self.assertEqual(self.taken("q6", {"verdict": "correct", "override": "correct"}, uncertain=True)
+                         ["score"]["correct"], 9)
+
+    def test_a_score_that_says_otherwise_than_the_key_decided_is_refused(self):
+        # Only a written answer is scored: {"score": 1} on a wrong choice left it wrong.
+        error = self.refused("q1", {"score": 1})
+        self.assertEqual(error.message, 'q1 was marked incorrect by the answer key, and its judgment gives '
+                                        '"score": 1, which counts as correct: only a written answer is scored, '
+                                        "so it would stay incorrect.")
+        self.assertIn('{"override": "correct", "basis": "key_error" or "equivalent_answer"}', error.fix)
+        error = self.refused("q2", {"score": 0})
+        self.assertEqual(error.message, 'q2 matched the answer key, and its judgment gives "score": 0, which '
+                                        "counts as incorrect: only a written answer is scored, so it would stay "
+                                        "correct.")
+        self.assertIn('"set_aside": "invalid"', error.fix)
+        error = self.refused("q8", {"score": 0.9}, blank=("q8",))
+        self.assertEqual(error.message, 'q8 was left blank, and its judgment gives "score": 0.9, which counts as '
+                                        "correct: there is nothing to credit, so it would stay incorrect.")
+        error = self.refused("q1", {"score": "high"})
+        self.assertEqual(error.message, 'q1: "score" takes only a number from 0 to 1, not "high".')
+        # A score that says what the key said changes nothing and is let through, as before.
+        self.assertEqual(self.taken("q1", {"score": 0, "error_pattern": "sign_slip"})["score"]["correct"], 9)
+        self.assertEqual(self.taken("q2", {"score": 1})["score"]["correct"], 9)
+        self.assertEqual(self.taken("q8", {"score": 0}, blank=("q8",))["score"]["correct"], 8)
+
+    def test_words_that_are_not_text_are_refused_not_dropped(self):
+        for key, value, shown in (("feedback", ["a", "b"], '["a", "b"]'), ("error_pattern", 5, "5"),
+                                  ("note", {"what": "slip"}, '{"what": "slip"}'), ("feedback", True, "true")):
+            error = self.refused("q1", {key: value})
+            self.assertEqual(error.message, 'q1: "%s" takes only text, not %s.' % (key, shown))
+        # null is nothing said, as a null judgment is.
+        reply = self.taken("q1", {"feedback": None, "error_pattern": None, "note": None, "verdict": None,
+                                  "override": None, "basis": None, "score": None})
+        self.assertEqual(reply["score"]["correct"], 9)
+
+    def test_a_judgment_an_older_engine_took_is_replayed_as_it_was_read_then(self):
+        # None of these checks is in grading.apply_judgment, which quizlog.first_judgments runs
+        # again on the judgments a record keeps: a stored judgment still gives its first result.
+        judgments = self.judged("q1", {"basis": "key_error", "score": 1, "verdict": "Correct", "feedback": 7})
+        with store.replay_origin("2026-12-20T15:00:00Z"):
+            reply = self.record(judgments)
+        self.assertEqual(reply["score"]["correct"], 9)
+        from ettalib import quizlog
+        record = store.load_quiz_record(self.home, reply["quiz_id"])
+        self.assertEqual(quizlog.first_judgments(record)["judgments"]["q1"], judgments["q1"])
+
     def test_a_wrong_answer_left_without_a_diagnosis_is_named_in_the_reply(self):
         # C393: recorded all the same (a refusal would invite an invented label), but said, so
         # that a skipped diagnosis does not pass unseen into later briefs.

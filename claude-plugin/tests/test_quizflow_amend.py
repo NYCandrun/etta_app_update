@@ -235,6 +235,33 @@ class AmendRules(AmendCase):
         with store.replay_origin("2026-12-20T15:00:00Z"):
             self.assertEqual(self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, feedbak="x")})["amended"], ["q1"])
 
+    # --- C421: a change that says something `quiz amend` does not do ------------------------
+
+    def test_feedback_that_is_not_text_is_refused_not_dropped(self):
+        # It was dropped, and the feedback of the first grading was taken out with it: a
+        # question is corrected once, so the words could not be sent again.
+        for value, shown in ((["You were right."], '["You were right."]'), (7, "7"), ({"en": "x"}, '{"en": "x"}')):
+            error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, feedback=value)})
+            self.assertEqual(error.message, 'q1: "feedback" takes only text, not %s.' % shown)
+            self.assertIn("Nothing was changed", error.fix)
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q4": {"basis": "repeat", "feedback": ["x"]}})
+        self.assertEqual(error.message, 'q4: "feedback" takes only text, not ["x"].')
+        # null is no feedback, as leaving it out is.
+        self.assertEqual(self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, feedback=None)})["amended"], ["q1"])
+
+    def test_a_score_on_an_answer_that_is_not_written_is_refused_when_it_says_otherwise(self):
+        # The score was ignored: {"verdict": "correct", "score": 0.5} made a wrong choice right.
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, score=0.5)})
+        self.assertEqual(error.message, 'q1: its change says two things: "verdict": "correct", and "score": 0.5, '
+                                        "which counts as incorrect (a written answer counts as right from 0.7).")
+        self.assertEqual(error.fix, 'q1 is not a written answer, so only its "verdict" is read: leave "score" '
+                                    "out, or send no change for it if the answer is wrong. Nothing was changed.")
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, score="high")})
+        self.assertEqual(error.message, 'q1: "score" takes only a number from 0 to 1, not "high".')
+        # A score that says what the verdict says changes nothing and is let through, as before.
+        reply = self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, score=1)})
+        self.assertEqual((reply["amended"], reply["score"]["correct"]), (["q1"], 7))
+
     def test_one_bad_change_stops_them_all(self):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": KEY_ERROR, "q4": KEY_ERROR})
         self.assertNotIn("amended", store.load_quiz_record(self.home, self.quiz_id))
@@ -627,6 +654,60 @@ class AmendLowering(AmendCase):
         del changes["q10"]
         reply = self.amend(first["quiz_id"], changes)
         self.assertEqual(reply["score"], {"correct": 1, "total": 1, "percent": 100})
+
+    # --- C421: a basis that changes no verdict, sent with a verdict the answer does not have ---
+    # {"basis": "not_transfer", "verdict": "correct"} on a missed question replied
+    # "amended": ["q9"] and left q9 wrong: the basis corrects the label only
+    # (test_a_miss_wrongly_flagged_as_a_new_setting_becomes_an_ordinary_miss, and amending.md:
+    # these bases "need no verdict"). A question is corrected once, so the credit the tutor
+    # had meant was then refused for good (E_ALREADY_AMENDED).
+
+    FIX = ('A question is corrected only once, so send the one change that is meant: a correction that raises '
+           'the result (basis key_error, equivalent_answer or regrade) without this basis, or this basis '
+           'with "verdict" and "score" left out. Nothing was changed.')
+
+    def test_a_basis_that_changes_no_verdict_is_refused_with_a_verdict_the_answer_does_not_have(self):
+        first = self.sit(wrong=("q3", "q9"))
+        before = self.saved()
+        for qid, change, message in (
+                ("q9", {"basis": "not_transfer", "verdict": "correct"},
+                 'q9: basis not_transfer changes neither the verdict nor the score, and the change gives '
+                 '"verdict": "correct" for an answer that stands as incorrect.'),
+                ("q10", {"basis": "not_transfer", "verdict": "incorrect", "feedback": "Not a new setting."},
+                 'q10: basis not_transfer changes neither the verdict nor the score, and the change gives '
+                 '"verdict": "incorrect" for an answer that stands as correct.'),
+                ("q4", {"basis": "invalid", "verdict": "incorrect"},
+                 'q4: basis invalid changes neither the verdict nor the score, and the change gives '
+                 '"verdict": "incorrect" for an answer that stands as correct.'),
+                ("q8", {"basis": "repeat", "score": 0.5},
+                 'q8: basis repeat changes neither the verdict nor the score, and the change gives '
+                 '"score": 0.5 for an answer that stands as correct, score 1.00.')):
+            error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {qid: change})
+            self.assertEqual(error.message, message)
+            self.assertEqual(error.fix, self.FIX)
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(self.events("quiz_amend"), [])
+        # Refused, so nothing was used up: the credit that was meant can still be sent.
+        reply = self.amend(first["quiz_id"], {"q9": KEY_ERROR})
+        self.assertEqual((reply["amended"], reply["score"]["correct"]), (["q9"], 9))
+
+    def test_a_basis_that_changes_no_verdict_takes_the_verdict_the_answer_already_has(self):
+        first = self.sit(wrong=("q3", "q9"))
+        reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer", "verdict": "incorrect"},
+                                              "q4": {"basis": "invalid", "verdict": "correct", "score": 1}})
+        self.assertEqual(reply["amended"], ["q9", "q4"])
+        self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
+
+    def test_such_a_change_an_older_engine_took_is_replayed_as_it_was_read_then(self):
+        # The check is for a change that is new: one in the history is applied as it was then.
+        first = self.sit(wrong=("q3", "q9"))
+        with store.replay_origin("2026-12-20T15:00:00Z"):
+            reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer", "verdict": "correct",
+                                                         "feedback": ["x"]}})
+        self.assertEqual(reply["amended"], ["q9"])
+        result = [item for item in store.load_quiz_record(self.home, first["quiz_id"])["results"]
+                  if item["id"] == "q9"][0]
+        self.assertEqual((result["verdict"], result["not_transfer"]), ("incorrect", True))
 
     def test_a_lowering_mark_that_raises_mastery_says_why(self):
         # C079: 8 of 10 with one of the two new-setting answers right is 73%. Marking that
