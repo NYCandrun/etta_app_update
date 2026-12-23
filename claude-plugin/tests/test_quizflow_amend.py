@@ -277,6 +277,24 @@ class AmendRules(AmendCase):
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": 0.6, "verdict": "correct"}})
         self.assertIn("contradicts", error.message)
 
+    def test_a_refused_score_under_the_bar_is_never_named_as_the_bar(self):
+        # C422: the refusal printed the score to two decimal places, so a 0.699 sent with
+        # "verdict": "correct" read "a score of 0.70 is incorrect (0.70 is needed)". A score
+        # that two places cannot hold is named in full, as it was sent.
+        for score, named in ((0.699, "0.699"), (16 / 23.0, "0.6956521739130435"), (0.6951, "0.6951"),
+                             (0.7 * 3 / 3, "0.6999999999999998"), (0.6, "0.60"), (0.69, "0.69")):
+            error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": score,
+                                                                     "verdict": "correct"}})
+            self.assertEqual(error.message, 'q8: a score of %s is incorrect (0.70 is needed), which contradicts '
+                                            '"verdict": \'correct\'.' % named)
+        # The other way round is said the same way, and the bar itself is a pass.
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": 0.7049,
+                                                                 "verdict": "incorrect"}})
+        self.assertEqual(error.message, 'q8: a score of 0.7049 is correct (0.70 is needed), which contradicts '
+                                        '"verdict": \'incorrect\'.')
+        reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.7, "verdict": "correct"}})
+        self.assertEqual(reply["score"]["partial_credit"], [{"question": 8, "score": 0.7, "counted": "right"}])
+
     def test_free_response_marked_correct_without_a_score_gets_full_marks(self):
         reply = self.amend(self.quiz_id, {"q8": {"verdict": "correct", "basis": "regrade"}})
         self.assertEqual(reply["score"], {"correct": 7, "total": 10, "percent": 70})
@@ -463,6 +481,28 @@ class AmendWrittenAnswers(AmendCase):
         report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
         self.assertIn("**Score: 4 of 5 right (80%)** - Pass", report)
         self.assertIn("Partial credit: question 5 earned 0.5 of its credit (counted as wrong).", report)
+
+
+    def test_a_score_that_stands_under_the_bar_is_never_named_as_the_bar(self):
+        # C422: "an amendment can only raise a result (it stands at incorrect, score 0.70)" was
+        # said of a written answer that stood at 0.699, which is why it was incorrect.
+        quiz = standard_quiz("A")
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz))
+        first = self.record({"q8": {"score": 0.699}})
+        self.assertEqual(first["score"]["partial_credit"], [{"question": 8, "score": 0.699, "counted": "wrong"}])
+        for score in (0.699, 0.6951, 0.5):
+            error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"],
+                                          {"q8": {"basis": "regrade", "score": score}})
+            self.assertEqual(error.message, "q8: an amendment can only raise a result (it stands at incorrect, "
+                                            "score 0.699).")
+        report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
+        self.assertIn("Partial credit: question 8 earned just under 0.7 of its credit (counted as wrong).", report)
+        # A regrade that stays under the bar is still shown under it, and one at the bar as the bar.
+        reply = self.amend(first["quiz_id"], {"q8": {"basis": "regrade", "score": 0.6999}})
+        self.assertEqual(reply["score"]["partial_credit"], [{"question": 8, "score": 0.6999, "counted": "wrong"}])
+        report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
+        self.assertIn("Partial credit: question 8 earned just under 0.7 of its credit (counted as wrong).", report)
 
 
 class AmendLowering(AmendCase):

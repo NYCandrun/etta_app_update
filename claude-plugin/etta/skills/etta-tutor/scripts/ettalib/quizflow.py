@@ -2901,7 +2901,7 @@ def _counted_note(result: typed.Result):
 def _partial_credit_line(partial_credit):
     """The report's line on written answers that earned part of their credit."""
     each = ["question %d earned %s of its credit (counted as %s)" % (
-        item["question"], _decimal(item["score"]), item["counted"]) for item in partial_credit]
+        item["question"], _credit_shown(item["score"]), item["counted"]) for item in partial_credit]
     return ("Partial credit: %s. A written answer counts as right from %s. Partial credit shows how much of "
             "its credit an answer earned; it does not change the count or the pass."
             % ("; ".join(each), _decimal(C.FREE_RESPONSE_PASS)))
@@ -2910,6 +2910,25 @@ def _partial_credit_line(partial_credit):
 def _decimal(value):
     """0.5 as "0.5", 0.75 as "0.75", 1.0 as "1"."""
     return ("%.2f" % value).rstrip("0").rstrip(".")
+
+
+def _credit_shown(score):
+    """A written answer's score as the report shows it: to two decimal places (_decimal),
+    but never as the score that counts as right, or more, while it is under it. 0.699 and
+    16/23 round to 0.7, the very number the line's next sentence says counts as right, so
+    they read "just under 0.7". Display only: the decision is made on the whole number
+    (grading.apply_judgment), and the score's "partial_credit" keeps it as it was sent."""
+    if score < C.FREE_RESPONSE_PASS <= float(_decimal(score)):
+        return "just under %s" % _decimal(C.FREE_RESPONSE_PASS)
+    return _decimal(score)
+
+
+def _score_named(score):
+    """A written answer's score as a refusal names it to the tutor: to two decimal places
+    when that is the very number ("0.60"), and in full when it is not (0.699 as "0.699", not
+    "0.70", which would name a score under the passing one as the passing one)."""
+    short = "%.2f" % score
+    return short if float(short) == float(score) else repr(float(score))
 
 
 # --- amend -------------------------------------------------------------------------------
@@ -3322,11 +3341,11 @@ def _amend_results(quiz: typed.QuizRecord, changes: Dict[str, typed.Change], now
                                 _INVALID_HINT if result["verdict"] == "correct" else ""))
         verdict = "correct" if new_score >= C.FREE_RESPONSE_PASS else "incorrect"
         if change.get("verdict") not in (None, verdict):
-            raise _bad_amend('%s: a score of %.2f is %s (%.2f is needed), which contradicts "verdict": %r.'
-                             % (qid, new_score, verdict, C.FREE_RESPONSE_PASS, change["verdict"]))
+            raise _bad_amend('%s: a score of %s is %s (%.2f is needed), which contradicts "verdict": %r.'
+                             % (qid, _score_named(new_score), verdict, C.FREE_RESPONSE_PASS, change["verdict"]))
         if not new_score > result["score"]:
-            raise _bad_amend("%s: an amendment can only raise a result (it stands at %s, score %.2f)."
-                             % (qid, result["verdict"], result["score"]))
+            raise _bad_amend("%s: an amendment can only raise a result (it stands at %s, score %s)."
+                             % (qid, result["verdict"], _score_named(result["score"])))
         log[qid] = {"basis": change["basis"], "at": clock.iso(now),
                     "was": {"verdict": result["verdict"], "score": result["score"]}}
         if verdict != result["verdict"]:

@@ -1200,6 +1200,63 @@ class OneScoreScale(QuizCase):
         self.assertIn("**Score: 9 of 10 right (90%)** - Pass", report)
         self.assertIn("Partial credit: question 10 earned 0.5 of its credit (counted as wrong).", report)
 
+    # C422: the report printed a score to two decimal places, so 0.699, 0.6951 and 16/23 all
+    # read "earned 0.7 of its credit (counted as wrong). A written answer counts as right from
+    # 0.7." The decision was right (it is made on the whole number); the line contradicted it.
+    UNDER_THE_BAR = "just under 0.7"
+    SCORES_AND_HOW_THEY_READ = (       # the score sent, how it counts, how the report shows it
+        (0.69, "wrong", "0.69"),
+        (0.694, "wrong", "0.69"),
+        (16 / 23.0, "wrong", UNDER_THE_BAR),
+        (0.6951, "wrong", UNDER_THE_BAR),
+        (0.699, "wrong", UNDER_THE_BAR),
+        (0.7 * 3 / 3, "wrong", UNDER_THE_BAR),      # 0.6999999999999998
+        (0.7, "right", "0.7"),
+        (0.7049, "right", "0.7"),
+        (0.75, "right", "0.75"))
+
+    def test_the_report_never_shows_a_score_under_the_bar_as_the_bar(self):
+        quiz = [free("A explain %d" % n, transfer=n > 7) for n in range(1, 10)]
+        self.new(quiz=quiz)
+        self.submit(answers_for(quiz))
+        sent = {"q%d" % n: {"score": score}
+                for n, (score, _counted, _shown) in enumerate(self.SCORES_AND_HOW_THEY_READ, start=1)}
+        self.assertLess(sent["q6"]["score"], C.FREE_RESPONSE_PASS, "the sixth row is a score under the bar")
+        reply = self.record(sent)
+        # The decision is made on the number as it was sent, and the reply keeps that number.
+        self.assertEqual(reply["score"], {"correct": 3, "total": 9, "percent": 33, "partial_credit": [
+            {"question": n, "score": score, "counted": counted}
+            for n, (score, counted, _shown) in enumerate(self.SCORES_AND_HOW_THEY_READ, start=1)]})
+        self.assertEqual([entry["verdict"] for entry in reply["review"]], ["incorrect"] * 6 + ["correct"] * 3)
+        line = next(part for part in self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]).split("\n\n")
+                    if part.startswith("Partial credit"))
+        self.assertEqual(line, "Partial credit: " + "; ".join(
+            "question %d earned %s of its credit (counted as %s)" % (n, shown, counted)
+            for n, (_score, counted, shown) in enumerate(self.SCORES_AND_HOW_THEY_READ, start=1))
+            + ". A written answer counts as right from 0.7. Partial credit shows how much of its credit an "
+              "answer earned; it does not change the count or the pass.")
+        # No score counted as wrong reads as the number the next sentence calls right.
+        self.assertNotIn("earned 0.7 of its credit (counted as wrong)", line)
+
+    def test_one_score_under_the_bar_decides_the_quiz_and_the_report_says_which_way(self):
+        # The audit's table: one written answer and one other miss put eight questions at the
+        # passing score, so the written score alone decides, and the report must not blur it.
+        for score, counted, shown in self.SCORES_AND_HOW_THEY_READ:
+            with self.subTest(score=score):
+                QuizCase.setUp(self)        # a fresh learner for each row
+                quiz = choice_quiz("A", 8, 2)
+                quiz[0] = free("A explain 1")
+                self.new(quiz=quiz)
+                self.submit(answers_for(quiz, wrong=("q2",)))
+                reply = self.record({"q1": {"score": score}})
+                right = counted == "right"
+                self.assertEqual((reply["score"]["correct"], reply["passed"]), (7, True) if right else (6, False))
+                report = self.read("quizzes/2026-12/%s.md" % reply["quiz_id"])
+                self.assertIn("**Score: %s" % ("7 of 8 right (88%)** - Pass" if right
+                                               else "6 of 8 right (75%)** - Not a pass yet"), report)
+                self.assertIn("Partial credit: question 1 earned %s of its credit (counted as %s). A written "
+                              "answer counts as right from 0.7." % (shown, counted), report)
+
     def test_a_test_out_with_a_half_mark_is_judged_on_the_count(self):
         quiz = choice_quiz("T", 8, 2)
         quiz[2] = free("T explain 3")
