@@ -1056,14 +1056,15 @@ class CorrectedPageTest(ReplayCase):
     def corrections(self):
         return [event for event in self.replayed() if event["type"] == "lesson_notes"]
 
-    def as_1_15_wrote_it(self, device):
-        """The device's last event, a lesson finished, without the name of its page: 1.15.0
-        never wrote one there, also when the lesson saved a page."""
+    def as_1_15_wrote_it(self, device, page=True):
+        """The device's last event, a lesson finished, with no word of a page: 1.15.0 never
+        wrote one there, whether the lesson saved a page (`page`) or not."""
         path = store.history_paths(device.home)[-1]
         with open(path, "rb") as handle:
             lines = handle.read().split(b"\n")
         event = json.loads(lines[-2].decode("utf-8"))
-        self.assertEqual((event["type"], event["payload"].pop("notes")), ("lesson_done", self.PAGE))
+        self.assertEqual((event["type"], event["payload"].pop("notes")),
+                         ("lesson_done", self.PAGE if page else ""))
         lines[-2] = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         with open(path, "wb") as handle:
             handle.write(b"\n".join(lines))
@@ -1078,17 +1079,21 @@ class CorrectedPageTest(ReplayCase):
     # newer record's correction replaced ("was"), the sitting wrote nothing there.
 
     def test_a_lesson_taught_again_without_notes_does_not_put_back_the_page_the_other_device_corrected(self):
+        # The sitting's event is one 1.15.0 wrote, which does not say that it wrote no page
+        # (a 1.16 event does, and is tested further down): the page's bytes decide.
         self.taught_on_both(self.WRONG)
         self.other.correct(at(40), self.CID, self.RIGHT)
         self.mine.lesson(at(45), self.CID, None)
+        self.as_1_15_wrote_it(self.mine, page=False)
         aside = self.set_aside()
         corrected = self.digest()
         reply = self.replay(aside)
         self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
         self.assertEqual(self.digest(), corrected, "the corrected page is as the other device left it")
         self.assertEqual(self.body(), self.MARK + self.RIGHT)
+        # C411, F1: this asked that the replayed lesson_done hold no "notes"; it now says "".
         self.assertEqual([(event["type"], event["payload"].get("notes")) for event in self.replayed()],
-                         [("lesson_start", None), ("lesson_done", None)])
+                         [("lesson_start", None), ("lesson_done", "")])
         self.assertIn("the lesson on " + self.TITLE, reply["say"])
         self.assertPlain(reply)
         self.assertHealthy(self.mine.home)
@@ -1098,6 +1103,7 @@ class CorrectedPageTest(ReplayCase):
         self.other.correct(at(40), self.CID, self.RIGHT + "\n\n" + self.WRONG)
         self.other.correct(at(42), self.CID, self.RIGHT)
         self.mine.lesson(at(45), self.CID, None)
+        self.as_1_15_wrote_it(self.mine, page=False)
         aside = self.set_aside()
         corrected = self.digest()
         self.replay(aside)
@@ -1122,15 +1128,78 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.body(), self.MARK + self.RIGHT + "\n\n" + self.EXTRA)
         self.assertHealthy(self.mine.home)
 
-    def test_without_a_correction_on_the_newer_record_a_lesson_taught_again_brings_the_page_as_before(self):
+    def test_a_lesson_whose_event_says_nothing_of_a_page_brings_the_page_as_before_where_no_correction_names_it(self):
         # Nothing on the newer record says which bytes its page replaced (the other device
-        # taught the lesson again with new notes): what the page set aside is cannot be
+        # taught the lesson again with new notes), and the sitting's event, written by
+        # 1.15.0, does not say whether it wrote a page: what the page set aside is cannot be
         # told, so both pages are kept, as they were.
+        # C411, F1: this test held the same for a sitting written by 1.16
+        # (test_without_a_correction_on_the_newer_record_a_lesson_taught_again_brings_the_page_as_before).
+        # Its event now says that it wrote no page, and the test for it is the next one.
         self.taught_on_both(self.WRONG)
         self.other.lesson(at(40), self.CID, self.RIGHT)
         self.mine.lesson(at(50), self.CID, None)
+        self.as_1_15_wrote_it(self.mine, page=False)
         self.replay(self.set_aside())
         self.assertEqual(self.body(), self.RIGHT + "\n\n" + self.WRONG)
+
+    # From 1.16 a lesson finished without notes says so in its event ("notes" is ""), and
+    # the replay then brings no page, whatever page the folder set aside with the lesson.
+
+    def untouched_after_a_lesson_without_notes(self, expected):
+        """A sitting that taught the lesson again without notes is replayed: the lesson is
+        added under the plain sentence, and the record's page is byte for byte as it was."""
+        self.mine.lesson(at(50), self.CID, None)
+        self.assertEqual(self.mine.events()[-1]["payload"]["notes"], "", "the event says it wrote no page")
+        aside = self.set_aside()
+        page = self.digest()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
+        self.assertEqual(reply["say"], "Added to your record: the lesson on %s." % self.TITLE)
+        self.assertEqual(self.digest(), page, "the record's page is untouched")
+        self.assertEqual(self.body(), expected)
+        self.assertEqual([(event["type"], event["payload"].get("notes")) for event in self.replayed()],
+                         [("lesson_start", None), ("lesson_done", "")])
+        self.assertPlain(reply)
+        self.assertHealthy(self.mine.home)
+
+    def test_a_lesson_taught_again_without_notes_leaves_the_page_the_other_device_wrote_by_teaching_it_again(self):
+        self.taught_on_both(self.WRONG)
+        self.other.lesson(at(40), self.CID, self.RIGHT)
+        self.untouched_after_a_lesson_without_notes(self.RIGHT)
+
+    def test_a_lesson_taught_again_without_notes_leaves_the_page_the_other_device_corrected_under_1_15(self):
+        # 1.15.0 wrote the corrected page and no event, so nothing names the page it replaced.
+        self.taught_on_both(self.WRONG)
+        other = self.other
+        meta, taught = CUR.meta(self.CID), other.state()["concepts"][self.CID]["lesson_done"]
+        lessons._write_notes(other.home, CUR, meta, self.CID, taught, self.RIGHT, corrected=taught)
+        other.note(at(40), "Asks for diagrams")
+        self.assertEqual([event["type"] for event in other.events() if event["type"] == "lesson_notes"], [])
+        self.untouched_after_a_lesson_without_notes(self.MARK + self.RIGHT)
+
+    def test_the_page_comes_with_the_lesson_that_wrote_it_when_a_later_one_in_the_sitting_wrote_none(self):
+        # The page was brought by the last lesson finished on the concept. That one now
+        # says it wrote no page, so the page comes with the one before it, which wrote it.
+        self.taught_on_both(self.WRONG)
+        self.other.note(at(35), "Asks for diagrams")
+        self.mine.lesson(at(40), self.CID, self.EXTRA)
+        self.mine.lesson(at(50), self.CID, None)
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.body(), self.WRONG + "\n\n" + self.EXTRA)
+        self.assertEqual([event["payload"].get("notes") for event in self.replayed()
+                          if event["type"] == "lesson_done"], [self.PAGE, ""])
+        self.assertPlain(reply)
+        self.assertHealthy(self.mine.home)
+
+    def test_the_page_comes_with_a_lesson_1_15_wrote_when_a_later_one_in_the_sitting_wrote_none(self):
+        self.taught_on_both(self.WRONG)
+        self.other.note(at(35), "Asks for diagrams")
+        self.mine.lesson(at(40), self.CID, self.EXTRA)
+        self.as_1_15_wrote_it(self.mine)
+        self.mine.lesson(at(50), self.CID, None)
+        self.replay(self.set_aside())
+        self.assertEqual(self.body(), self.WRONG + "\n\n" + self.EXTRA)
 
     def credit(self, home):
         """Everything of the record a corrected page must leave alone."""

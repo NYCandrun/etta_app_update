@@ -94,6 +94,12 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     is written, the concept's row names it ("notes") and so does the event's payload.
     A lesson finished for the first time without one is recorded as having no page
     ("notes" is ""), so that an export never has to wonder whether one is missing.
+
+    The event's "notes" is there every time: the page this command wrote, or "" when it
+    wrote none (a lesson taught again without notes; the row then goes on naming the page
+    the lesson has). An event written by 1.15.0 has no "notes", also when it wrote a page,
+    so only the "" says that none was written: the replay of a sitting goes by it
+    (replay._mark_describing).
     """
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
@@ -137,8 +143,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
         payload["again"] = True
     if badges:
         payload["badges"] = [badge["id"] for badge in badges]
-    if notes_path:
-        payload["notes"] = notes_path
+    payload["notes"] = notes_path or ""         # "": this lesson wrote no page
     saved = store.commit(home, state, "lesson_done", payload, now)
 
     out = {"concept": {"id": cid, "title": meta["title"]},

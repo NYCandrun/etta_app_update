@@ -258,6 +258,22 @@ class LessonDoneTests(HomeCase):
         self.assertEqual([e["payload"]["xp"] for e in self.events() if e["type"] == "lesson_done"],
                          [C.LESSON_XP, 0, 0, 0])
 
+    def test_a_lesson_finished_without_notes_says_in_its_event_that_it_wrote_no_page(self):
+        # C411: a lesson_done named its page only when it wrote one, and said nothing when
+        # it wrote none. Nor does an event written by 1.15.0 say anything, also when it did
+        # write a page, so a replay could not tell the two apart. Now the event says "".
+        state = self.new_state()
+        lessons.start(self.home, state, self.cur, OPEN, NOW)
+        lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=5))
+        with_page = lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=9), notes_text="A page.")
+        lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=12))
+        done = [event["payload"] for event in self.events() if event["type"] == "lesson_done"]
+        self.assertEqual([payload["notes"] for payload in done], ["", with_page["notes_path"], ""])
+        self.assertEqual(list(done[0]), ["concept", "rungs", "worked", "xp", "notes"], "after the fields it had")
+        # The row goes on naming the page the lesson has: the last lesson wrote none, and
+        # the page of the one before it is still the lesson's page.
+        self.assertEqual(self.reload()["concepts"][OPEN]["notes"], with_page["notes_path"])
+
     def test_done_records_dates_and_touches_the_streak(self):
         state = self.new_state()
         lessons.start(self.home, state, self.cur, OPEN, NOW)

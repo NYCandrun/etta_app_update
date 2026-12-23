@@ -1252,7 +1252,9 @@ class TheExportOfAWorkingCopy(Case):
         self.etta(other, "lesson", "done", "alg_001", now=day(3, "12:31:00"))
         self.assertEqual(store.load(other)["concepts"]["alg_001"]["notes"], "")
         last = list(store.iter_events(other))[-1]
-        self.assertEqual((last["type"], "notes" in last["payload"]), ("lesson_done", False))
+        # C411: this asked that the event hold no "notes" at all. It now says that the lesson
+        # wrote no page, as the row does, so a replay can tell it from an event of 1.15.0.
+        self.assertEqual((last["type"], last["payload"]["notes"]), ("lesson_done", ""))
         out, _ = self.export(self.working_copy(other, "NoPageCopy"), now=day(3, "13:00:00"))
         self.assertEqual((out["complete"], self.lacking(out)), (True, {}))
         self.assertNotIn("lesson_pages_not_recorded", out)

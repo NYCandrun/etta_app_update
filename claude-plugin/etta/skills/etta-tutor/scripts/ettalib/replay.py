@@ -81,9 +81,11 @@ What each event becomes (the table of section 7.1):
                                 way is left as it is and named. So is a mistake a relabel
                                 names that the record there has since marked right: the
                                 other mistakes of that relabel are still relabeled
-  lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
-                                (not the notes when the page set aside is one this
-                                record's own correction replaced: the lesson wrote none)
+  lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy.
+                                The notes go with the last lesson finished on the concept
+                                whose event does not say that it wrote no page, and not
+                                at all when the page set aside is one this record's own
+                                correction replaced: the lesson wrote none
   lesson_notes                  lesson notes with the page set aside (the last one the sitting
                                 wrote), when the record's page is the one the correction
                                 replaced or the lesson has no page there. A page that is the
@@ -230,9 +232,12 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        step is planned.
     "concept", "rungs", "worked"
                        on lesson_start and lesson_done.
-    "notes"            on a lesson_done of this record that a set-aside lesson_done was found
-                       in by its origin: whether it names a page (lessons.done writes the
-                       field only when it wrote one). Only that it is there is read.
+    "notes"            on lesson_done: the page the lesson wrote, or "" when it wrote none
+                       (lessons.done, from 1.16; an event of 1.15.0 has no such field, also
+                       when the lesson wrote a page). On a set-aside lesson_done only the ""
+                       is read: that lesson brings no page (_step_for, _mark_describing).
+                       On a lesson_done of this record that a set-aside lesson_done was
+                       found in by its origin, only whether it names a page is read.
     "concept", "was", "now"
                        on lesson_notes: the SHA-256 (hex) of the page's bytes before the
                        correction (or null: there was no page) and after it. They are
@@ -758,6 +763,10 @@ class _Replay(object):
             step.update(action=kind, concept=payload.get("concept"))
             if kind == "lesson_done":
                 step.update(rungs=payload.get("rungs"), worked=payload.get("worked"))
+                if payload.get("notes") == "":
+                    # The event says that this lesson wrote no page (lessons.done, from 1.16).
+                    # One with no "notes" at all was written by 1.15.0 and cannot tell.
+                    step["no_page"] = True
             return step
         if kind == "lesson_notes":
             # The digests of the page before and after the correction, as its event names them.
@@ -980,8 +989,14 @@ class _Replay(object):
     @staticmethod
     def _mark_describing(steps):
         """The step that describes each quiz and each lesson: a quiz's last step (its record, or
-        for the quiz in progress its submit or start), a lesson's done (or its start alone)."""
-        last = {}
+        for the quiz in progress its submit or start), a lesson's done (or its start alone).
+
+        And the step that brings each lesson's page ("notes"): the last lesson finished on
+        the concept whose event does not say that it wrote none ("no_page", _step_for). The
+        page set aside is the last one the sitting wrote, so it goes with the last lesson
+        that may have written it. Where every lesson finished on the concept says it wrote
+        no page, the sitting wrote none, and no step brings the page the folder had."""
+        last, page = {}, {}
         for step in steps:
             if step["status"] != "todo":
                 continue
@@ -991,10 +1006,12 @@ class _Replay(object):
                 key = ("lesson", step.get("concept"))
                 if step["action"] == "lesson_done" or last.get(key, {}).get("action") != "lesson_done":
                     last[key] = step
-        for (what, _key), step in last.items():
+                if step["action"] == "lesson_done" and not step.get("no_page"):
+                    page[step.get("concept")] = step
+        for step in last.values():
             step["describe"] = True
-            if what == "lesson" and step["action"] == "lesson_done":
-                step["notes"] = True          # the notes file holds the last lesson's notes
+        for step in page.values():
+            step["notes"] = True              # the notes file holds this lesson's notes
         for step in steps:
             step.setdefault("describe", step["action"] in CHANGE_TYPES + ("lesson_notes", "note", "setting",
                                                                           "project_record"))
@@ -1655,7 +1672,8 @@ class _Replay(object):
 
     def _do_lesson_done(self, step, state, stamp):
         """Finish the lesson again on this record, with its rungs and worked strategy, and with
-        its notes when this is the last lesson done on that concept in the sitting."""
+        its notes when this is the lesson that brings the page (_mark_describing): the last
+        one finished on that concept in the sitting that may have written it."""
         cid = self._concept(step)
         notes = self._lesson_notes(cid) if step.get("notes") else None
         rungs = step.get("rungs") if type(step.get("rungs")) is int else 0
@@ -1694,7 +1712,9 @@ class _Replay(object):
         """The lesson page set aside for a concept, as text, or None when the sitting has none.
         It is the last one the sitting wrote: the lesson's own, or a correction of it. Where
         the sitting wrote none (a lesson taught again without notes), it is the page the
-        folder had before, which is set aside all the same (replayaside._named_files)."""
+        folder had before, which is set aside all the same (replayaside._named_files): no
+        lesson step asks for it when the lesson's event says it wrote no page
+        (_mark_describing), and _page_replaced_here looks at it when the event cannot tell."""
         path = self._page_path_set_aside(cid)
         return _read_text(self.files_dir, path) if path else None
 
@@ -1712,19 +1732,21 @@ class _Replay(object):
         correction on this record replaced since the common point: the "was" of one of its
         lesson_notes events for that concept.
 
-        That is the one sure sign that the sitting's lesson wrote no page. A lesson taught
-        again without notes leaves the page as it was, and the page is set aside with the
-        lesson all the same. Kept beside this record's page, it put back the very text the
-        other device's correction took out, under the words of a lesson added. The event
-        cannot tell: from 1.16 a lesson_done names the page it wrote, but one written by
-        1.15.0 names none even when it wrote one, and 1.15.0 can open and add to a record
-        that 1.16 wrote. The row cannot tell either, for the same reason. The bytes can: a page
-        the sitting wrote that is the same, byte for byte, as the one the correction replaced
-        holds nothing the correction did not have in front of it.
+        That is the one sure sign that a lesson wrote no page when its event does not say.
+        A lesson taught again without notes leaves the page as it was, and the page is set
+        aside with the lesson all the same. Kept beside this record's page, it put back the
+        very text the other device's correction took out, under the words of a lesson added.
+        From 1.16 the event says so itself ("notes" is ""), and the step then never asks for
+        the page (_mark_describing). An event written by 1.15.0 has no "notes", also when
+        the lesson wrote a page, and 1.15.0 can open and add to a record that 1.16 wrote, so
+        the row cannot tell either. The bytes can: a page the sitting wrote that is the
+        same, byte for byte, as the one the correction replaced holds nothing the correction
+        did not have in front of it.
 
-        Where the newer record's page was changed in another way (the other device taught
-        the lesson again with new notes, which names no earlier page), nothing says what
-        the page set aside is, and both pages are kept as before (_lesson_notes)."""
+        For such an event, where the newer record's page was changed in another way (the
+        other device taught the lesson again with new notes, or corrected the page under
+        1.15.0, which wrote no event for it), nothing says what the page set aside is, and
+        both pages are kept as before (_lesson_notes)."""
         path = self._page_path_set_aside(cid)
         data = _read_bytes(self.files_dir, path) if path else None
         if data is None:

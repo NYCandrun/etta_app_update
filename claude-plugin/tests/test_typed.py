@@ -567,7 +567,7 @@ READ_BY_HAND = {
     "concept": "lesson_start, lesson_done, lesson_notes",
     "rungs": "lesson_start, lesson_done",
     "worked": "lesson_start, lesson_done",
-    "notes": "lesson_done (this record's own event: whether the lesson saved a page)",
+    "notes": "lesson_done (set aside: whether it says it wrote no page; this record's own: whether it names one)",
     "was": "lesson_notes (and this record's own: the page a correction here replaced)",
     "now": "lesson_notes",
     "text": "note, preference",
