@@ -176,7 +176,8 @@ _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augu
 
 # What each kind of event counts as, in the summary of a side's work.
 _COUNTED = {"quiz_record": "quizzes", "testout_failed": "quizzes", "quiz_amend": "corrections",
-            "lesson_done": "lessons", "note": "notes", "setting": "settings", "project_record": "projects",
+            "lesson_done": "lessons", "lesson_notes": "pages_corrected", "note": "notes", "setting": "settings",
+            "project_record": "projects",
             "placement": "placements", "placement_skip": "placements"}
 _QUIZ_ENDS = ("quiz_record", "testout_failed", "quiz_discard", "quiz_expired")
 _UNNAMED = ("quiz_new", "quiz_submit", "quiz_discard", "quiz_expired", "lesson_start", "init")  # steps, or the start
@@ -184,13 +185,17 @@ _THINGS = (("quizzes", "a quiz", "quizzes"),
            ("corrections", "a quiz correction", "quiz corrections"),
            ("lessons", "a lesson", "lessons"),
            ("lessons_started", "a lesson begun", "lessons begun"),
+           ("pages_corrected", "a corrected lesson page", "corrected lesson pages"),
            ("quizzes_in_progress", "a quiz in progress", "quizzes in progress"),
            ("notes", "a note", "notes"),
            ("settings", "a change of settings", "changes of settings"),
            ("projects", "a project review", "project reviews"),
            ("placements", "a placement", "placements"),
            ("other", "a change of another kind", "changes of other kinds"))
-COUNT_FIELDS = tuple(field for field, _one, _many in _THINGS)
+# The counts in the order a reply gives them: the order of the words, but for the count added
+# in 1.16, which follows the ones a reader of the reply already knew.
+_COUNTED_LATER = ("pages_corrected",)
+COUNT_FIELDS = tuple(field for field, _one, _many in _THINGS if field not in _COUNTED_LATER) + _COUNTED_LATER
 
 _HASH_CHUNK = 1 << 20
 
@@ -321,7 +326,7 @@ def summary_of_work(events, words=None):
       finished, "quizzes_in_progress": quizzes started and neither recorded nor dropped,
       "notes", "settings": changes of settings, "projects": project reviews, "placements",
       "other": work of any other kind (the steps of a quiz or a lesson, and the record's own
-      start, are not counted apart),
+      start, are not counted apart), "pages_corrected": lesson pages corrected,
       "words": all of it in plain words, as "4 quizzes and a note from December 10 to 12"
     }"""
     words = words or _Words(SOURCE_SHARED, {}, clock.now())

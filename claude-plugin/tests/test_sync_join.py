@@ -473,10 +473,11 @@ class CompareTest(JoinCase):
         out = syncjoin.summary_of_work(events, words)
         self.assertEqual(out["events"], 18)
         self.assertEqual(out["imports"], 1)
+        # C411: the counts have one more field, for corrected lesson pages (none here).
         self.assertEqual(dict((field, out[field]) for field in syncjoin.COUNT_FIELDS),
                          {"quizzes": 2, "corrections": 1, "lessons": 1, "lessons_started": 1,
                           "quizzes_in_progress": 1, "notes": 1, "settings": 2, "projects": 1, "placements": 1,
-                          "other": 1})
+                          "other": 1, "pages_corrected": 0})
         self.assertEqual((out["first_date"], out["last_date"]), ("2026-11-30", "2026-12-02"),
                          "an import is not work, so its date does not count")
         self.assertEqual(out["words"], "2 quizzes, a quiz correction, a lesson, a lesson begun, a quiz in "
@@ -485,6 +486,22 @@ class CompareTest(JoinCase):
         self.assertEqual(syncjoin.summary_of_work([event(1, "import", "2026-12-02")], words)["words"], "nothing")
         self.assertEqual(syncjoin.summary_of_work([event(1, "init", "2026-12-02")], words)["words"],
                          "nothing that counts as study")
+
+    def test_a_corrected_lesson_page_is_counted_and_named_as_one_and_not_as_a_change_of_another_kind(self):
+        # C411: `lesson notes` saves an event of its own, which the summary counted under "other".
+        def event(seq, kind, day, **payload):
+            return {"seq": seq, "type": kind, "date": day, "at": day + "T12:00:00Z", "payload": payload}
+        words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)
+        out = syncjoin.summary_of_work([event(1, "lesson_notes", "2026-12-02", concept="a")], words)
+        self.assertEqual((out["events"], out["pages_corrected"], out["other"]), (1, 1, 0))
+        self.assertEqual(out["words"], "a corrected lesson page on December 2")
+        events = [event(1, "lesson_start", "2026-12-01", concept="a"), event(2, "lesson_done", "2026-12-01", concept="a"),
+                  event(3, "lesson_notes", "2026-12-02", concept="a"), event(4, "lesson_notes", "2026-12-02", concept="b"),
+                  event(5, "note", "2026-12-02")]
+        out = syncjoin.summary_of_work(events, words)
+        self.assertEqual(out["words"], "a lesson, 2 corrected lesson pages and a note from December 1 to 2")
+        # A reader of the reply finds every count it knew where it was: the new one follows them.
+        self.assertEqual(list(out)[-3:], ["other", "pages_corrected", "words"])
 
     def test_dates_name_the_year_only_when_it_is_needed(self):
         words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)

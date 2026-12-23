@@ -577,6 +577,24 @@ class Unlinking(MovesTest):
         self.assertIn("your shared record stops at the note written on %s" % day, out["say"])
         self.assertEqual(notes_of(self.home), ["Saved on Monday.", "Written when the store was full."])
 
+    def test_an_unlink_whose_save_cannot_be_made_names_a_corrected_lesson_page_as_the_last_thing_saved(self):
+        # C411: `lesson notes` saves an event of its own, which was worded "the last change saved".
+        home = self.home
+        for minute, call in ((2, lambda state: D.lessons.start(home, state, D.CUR, "alg_001", self.at(2))),
+                             (3, lambda state: D.lessons.done(home, state, D.CUR, "alg_001", self.at(3),
+                                                              notes_text="The page.")),
+                             (5, lambda state: D.lessons.rewrite_notes(home, state, D.CUR, "alg_001", self.at(5),
+                                                                       "The corrected page."))):
+            D.stamp(home, call(store.load(home)).get("dirty"), self.at(minute))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.save_recorded()[1]["step"], "ready")
+        D.note(home, "Written when the store was full.", self.at(6, days=1))
+        self.computer.surface.refuse("quota", times=10)
+        self.computer.now = self.at(7, days=1)
+        out = self.unlink_all(self.computer, synccmds.KEEP_FOLDER)
+        self.assertIn("your shared record stops at the lesson page corrected on January %d" % self.at(5).day,
+                      out["say"])
+
     def test_both_to_shared_only_says_the_folder_is_a_snapshot(self):
         # C366: the sentence is given only once `sync verify` has checked the head this folder is
         # based on, so the move is played as references/sync-moves.md now tells it: the closing save,

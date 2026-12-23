@@ -166,7 +166,10 @@ def _record_explaining(row, rungs, strategy):
         row["explain"] = explain
 
 
-def rewrite_notes(home, state, cur, cid, now, notes_text):
+_AS_FOUND = object()       # rewrite_notes: the page's bytes before are read from the folder
+
+
+def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
     """Replace the saved notes page of a finished lesson with a corrected one, and record
     that it was replaced. The page keeps the day of the lesson in its header, under it a
     line with the day it was corrected. It records no lesson: no mastery, schedule, streak,
@@ -187,6 +190,9 @@ def rewrite_notes(home, state, cur, cid, now, notes_text):
     only for a lesson that had no page or was finished before the record named its page.
     The page is written first, as `lesson done` writes it: if the save then fails, the
     page is the corrected one and no event says so, and the command sent again saves it.
+    `was` is given only by the replay of a sitting (replay._Replay._do_lesson_notes), which
+    notes the page's digest before it first runs this: run again after such a stop, its event
+    still names the page the correction replaced, and not its own first pass.
     Returns {"concept", "notes_path", "lesson_done", "dirty"}.
     """
     meta = cur.meta(cid)
@@ -202,7 +208,8 @@ def rewrite_notes(home, state, cur, cid, now, notes_text):
     row = store.row(state, cid)
     row[NOTES_FIELD] = _notes_place(meta, cid)
     store.set_row(state, cid, row)
-    was = _page_digest(home, _notes_place(meta, cid))
+    if was is _AS_FOUND:
+        was = _page_digest(home, _notes_place(meta, cid))
     path = _write_notes(home, cur, meta, cid, str(taught)[:10], notes_text, corrected=corrected)
     saved = store.commit(home, state, "lesson_notes",
                          {"concept": cid, "notes": path, "was": was, "now": _page_digest(home, path)}, now)

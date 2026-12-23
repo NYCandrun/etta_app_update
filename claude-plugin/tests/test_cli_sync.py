@@ -1030,6 +1030,43 @@ class ThroughTheCommandLine(LinkedTest):
         self.assertSameRecord(self.home, phone.home)
         self.assertEqual(sorted(notes_of(self.home)), ["From the computer.", "From the phone."])
 
+    def test_a_lesson_page_corrected_on_the_device_that_saves_second_reaches_every_device(self):
+        # C411: the corrected page was left behind when the sitting was set aside and replayed,
+        # and the learner was told to update Etta.
+        def page(name, text):
+            path = os.path.join(self.files.folder, name)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+            return path
+        wrong = "The square root of 9 is either 3 or -3."
+        right = "The square root of 9 is 3. Both 3 and -3 solve x squared equals 9."
+        self.computer.command(["lesson", "start", CONCEPT], self.at(10))
+        done = self.computer.command(["lesson", "done", CONCEPT, "--notes-file", page("page.md", wrong)], self.at(15))
+        self.assertEqual(self.computer.carry(done)["step"], "ready")
+        phone = self.phone()
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        computer_note = self.computer.command(["note", "--file", self.files.write({"text": "From the computer."})],
+                                              self.at(61))
+        self.assertEqual(self.computer.carry(computer_note)["step"], "ready")
+        corrected = phone.command(["lesson", "notes", CONCEPT, "--notes-file", page("corrected.md", right)],
+                                  self.at(62))
+        self.check_field(corrected, RECORDED, ["lesson", "notes"])
+        self.assertEqual(phone.carry(corrected)["step"], "ready", phone.steps[-3:])
+        said = phone.said_text()
+        self.assertIn("Your other device saved some work", said)
+        self.assertIn("Added to your record: the corrected notes for the lesson on %s." % done["concept"]["title"],
+                      said)
+        self.assertNotIn("update Etta", said)
+        self.computer.now = self.at(90)
+        self.assertEqual(self.computer.start()["step"], "ready")
+        self.assertSameRecord(self.home, phone.home)
+        for home in (self.home, phone.home):
+            with open(os.path.join(home, *done["notes_path"].split("/")), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertEqual((text.count(right), text.count(wrong), text.count("*Corrected ")), (1, 0, 1), text)
+        self.assertEqual(notes_of(self.home), ["From the computer."])
+        self.assertSaved()
+
     def test_a_lost_reply_and_a_stopped_sitting_are_settled_without_writing_twice(self):
         self.computer.surface.lose_reply(on="write")
         note = self.computer.command(["note", "--file", self.files.write({"text": "Reply lost."})], self.at(10))

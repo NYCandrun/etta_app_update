@@ -485,6 +485,20 @@ class SetAsideTest(AsideCase):
         self.assertEqual(whys["charts/slope-field.svg"], replayaside.WHY_CHANGED)
         self.assertEqual(len(out["files"]), len(named) + 1)
 
+    def test_a_corrected_lesson_page_is_set_aside_for_its_event_whatever_its_time(self):
+        # C411: only a lesson_done event named its lesson's page. A page corrected after the
+        # common point (a lesson_notes event) was set aside for its date alone, so one with an
+        # old date was left out, and the replay had no corrected text to add.
+        computer = self.computer
+        point = computer.last_seq()                    # the lesson is finished on both sides
+        page = self.lesson_out["notes_path"]
+        computer.command(at(95), lambda state: lessons.rewrite_notes(computer.home, state, CUR, "alg_003", at(95),
+                                                                     "The corrected page."))
+        computer.stamp([page], at(-600))
+        replayaside.set_aside(computer.home, point, self.aside_path())
+        whys = {entry["path"]: entry["why"] for entry in replayaside.read_aside(self.aside_path())["files"]}
+        self.assertEqual(whys.get(page), replayaside.WHY_NAMED)
+
     def test_quiz_figures_are_named_by_their_quiz(self):
         figure = "charts/%s-q3.svg" % self.computer_quiz
         self.computer.write(figure, "<svg>figure</svg>\n", at(-600))

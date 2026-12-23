@@ -82,6 +82,13 @@ What each event becomes (the table of section 7.1):
                                 names that the record there has since marked right: the
                                 other mistakes of that relabel are still relabeled
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
+  lesson_notes                  lesson notes with the page set aside (the last one the sitting
+                                wrote), when the record's page is the one the correction
+                                replaced or the lesson has no page there. Another page that
+                                already holds the corrected text is left, and nothing is said.
+                                Any other page (each device changed it) keeps both texts, the
+                                record's own first, and the learner is told. It gives no
+                                lesson, XP or streak
   note, preference              note (a preference with --preference), unless the record was
                                 told the same since the common point and still keeps it, or
                                 was told it later and has let it go since
@@ -170,9 +177,9 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        how a step cut short is found again (_landed). An event without one
                        is never taken for another.
   "type"               compared with QUIZ_TYPES, RECORD_TYPES, SILENT_TYPES and
-                       REQUEST_TYPE, and with lesson_start, lesson_done, note, preference,
-                       setting and project_record. An event of any other type is named to the learner as
-                       one this version does not know.
+                       REQUEST_TYPE, and with lesson_start, lesson_done, lesson_notes, note,
+                       preference, setting and project_record. An event of any other type is
+                       named to the learner as one this version does not know.
   "at"                 ISO time text: the time of the action, unless the payload holds
                        "replayed_from", which then is (_original_text).
   "patch", "full"      read for one thing: the list of what the learner asked to do next
@@ -202,6 +209,11 @@ From a history event (set aside in events.jsonl, or in this folder's history):
                        step is planned.
     "concept", "rungs", "worked"
                        on lesson_start and lesson_done.
+    "concept", "was", "now"
+                       on lesson_notes: the SHA-256 (hex) of the page's bytes before the
+                       correction (or null: there was no page) and after it. They are
+                       compared with the record's page as it stands (_do_lesson_notes).
+                       The corrected text itself is read from the page set aside.
     "text"             on note and preference.
     "key", "value"     on setting.
     "id", "kind"       on request: the concept asked for, and "lesson" or "testout"
@@ -323,12 +335,15 @@ The best order to read it in.
   5. _judgments and _change_quiz, with quizlog.py beside them: how a recorded grading, a
      correction and a relabel are repeated.
   6. _copy_files, then result and _say: the files, and what is said. The item for each
-     thing carried is built in one place (_quiz_item, _open_item, _lesson_item, _note_item,
-     _setting_item, _project_item), whether its step ran to the end or was found landed.
+     thing carried is built in one place (_quiz_item, _open_item, _lesson_item, _notes_item,
+     _note_item, _setting_item, _project_item), whether its step ran to the end or was
+     found landed.
 """
 
+import hashlib
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import clock, curriculum, gamify, lessons, partkeys, projects, quizflow, quizlog, replayaside, settings, store
@@ -401,7 +416,7 @@ REQUEST_WORDS = {"lesson": "for the lesson on %s", "testout": "to test out of %s
 _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
              "quiz_record": RECORD_TYPES, "quiz_amend": ("quiz_amend",), "quiz_relabel": ("quiz_relabel",),
              "lesson_start": ("lesson_start",), "lesson_done": ("lesson_done",),
-             "note": ("note", "preference"),
+             "lesson_notes": ("lesson_notes",), "note": ("note", "preference"),
              "setting": ("setting",), "project_record": ("project_record",)}
 
 # Engine refusals that are about the folder, not about the event: the replay stops, keeps its
@@ -697,6 +712,10 @@ class _Replay(object):
             if kind == "lesson_done":
                 step.update(rungs=payload.get("rungs"), worked=payload.get("worked"))
             return step
+        if kind == "lesson_notes":
+            # The digests of the page before and after the correction, as its event names them.
+            step.update(action=kind, concept=payload.get("concept"), was=payload.get("was"), now=payload.get("now"))
+            return step
         if kind in ("note", "preference"):
             step.update(action="note", text=payload.get("text"), preference=kind == "preference")
             heard = known.heard(kind, payload.get("text"))
@@ -928,7 +947,8 @@ class _Replay(object):
             if what == "lesson" and step["action"] == "lesson_done":
                 step["notes"] = True          # the notes file holds the last lesson's notes
         for step in steps:
-            step.setdefault("describe", step["action"] in CHANGE_TYPES + ("note", "setting", "project_record"))
+            step.setdefault("describe", step["action"] in CHANGE_TYPES + ("lesson_notes", "note", "setting",
+                                                                          "project_record"))
 
     def _named(self, step, kind):
         """The item naming an event that is not replayed (placement, import and the like)."""
@@ -1595,29 +1615,107 @@ class _Replay(object):
         return CARRIED, self._lesson_item(step, cid, started=False)
 
     def _lesson_notes(self, cid):
-        """The lesson notes set aside for a concept, without the header the engine writes (it is
-        written again with the replay's date). When the newer record has its own, different notes
-        for the same concept, both are kept, its own first. When one of the two pages holds the
-        whole of the other, the longer one is kept, and nothing is written twice: a page that is
-        only a part of the saved one never replaces it, and a step run again after a call that
-        stopped once the page was written meets its own first pass and leaves it as it is."""
-        mine = None
+        """The lesson notes set aside for a concept, without what the engine writes on the page:
+        the header (it is written again with the replay's date) and, when the sitting corrected
+        the page after the lesson, the line that gives the day of the correction (the page is
+        saved here as the page of the lesson, on the day the lesson has in this record). When
+        the newer record has its own, different notes for the same concept, both are kept, its
+        own first. When one of the two pages holds the whole of the other, the longer one is
+        kept, and nothing is written twice: a page that is only a part of the saved one never
+        replaces it, and a step run again after a call that stopped once the page was written
+        meets its own first pass and leaves it as it is. The two are compared as the tutor
+        wrote them (_page_text)."""
+        mine = _page_text(self._page_set_aside(cid))
+        if not mine:
+            return None
+        page = _read_text(self.home, self._page_place(cid))
+        theirs = _page_text(page)
+        if not theirs or theirs in mine:
+            return mine
+        if mine in theirs:
+            return _notes_body(page)
+        return _notes_body(page) + "\n\n" + mine
+
+    def _page_set_aside(self, cid):
+        """The lesson page set aside for a concept, as text, or None when the sitting has none.
+        It is the last one the sitting wrote: the lesson's own, or a correction of it."""
         for entry in self.manifest.get("files") or []:
             path = entry.get("path") or ""
             parts = path.split("/")
             if len(parts) == 3 and parts[0].lower() == "lessons" and parts[2].startswith(cid + "-"):
-                mine = _notes_body(_read_text(self.files_dir, path))
-                break
-        if not mine:
-            return None
+                return _read_text(self.files_dir, path)
+        return None
+
+    def _page_place(self, cid):
+        """Where this record keeps a concept's lesson page, relative to the home."""
         meta = self.cur.meta(cid)
-        theirs = _notes_body(_read_text(self.home, "lessons/%s/%s-%s.md" % (meta["domain"], cid,
-                                                                             store.slug(meta["title"]))))
-        if not theirs or theirs in mine:
-            return mine
-        if mine in theirs:
-            return theirs
-        return theirs + "\n\n" + mine
+        return "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
+
+    def _do_lesson_notes(self, step, state, stamp):
+        """Correct the lesson's page again on this record, through the function `lesson notes`
+        runs (lessons.rewrite_notes): one lesson_notes event, and no lesson, XP or streak.
+
+        The corrected text is the page set aside, as the tutor wrote it (_page_text); the
+        event names the page's bytes before the correction ("was") and after it ("now").
+        What is done depends on the page this record has, asked in this order:
+          - it is the corrected page already (its bytes are "now", or its text is the
+            corrected text): nothing is written and nothing is said;
+          - it is the page the correction replaced (its bytes are "was"): the corrected text
+            replaces it, also when the correction only took something out of the page;
+          - it is another page that holds the corrected text whole: nothing is written and
+            nothing is said. So a correction made again after the lesson's own step saved
+            the corrected page beside the record's own (_do_lesson_done) adds nothing;
+          - there is no page, or the corrected text holds all of it: the corrected text
+            replaces it;
+          - it is anything else (each device changed the page): both are kept, this record's
+            own first, as for the two pages of one lesson (_lesson_notes), and the item says
+            so.
+        A lesson that is not finished in this record has no page to correct: the correction
+        is named as not added (the page itself is copied with the other files where the
+        record has none), unless the sitting's own lesson was named as not added just before.
+
+        Run again after a call that stopped once the page was written and before the event
+        was saved, the step finds its own first pass: the step keeps, before the page is
+        touched, the digest the page then had ("page_was") and whether both texts were kept
+        ("both_kept"), so the event it saves and the words it gives are those of a step that
+        ran through."""
+        cid = step.get("concept")
+        known = isinstance(cid, str) and self.cur.has(cid)
+        if not known or not store.row(state, cid).get("lesson_done"):
+            if self._lesson_named(cid):
+                return SKIPPED, None
+            self._concept(step)
+            raise _NotCarried("that lesson is not finished in this record", "E_USAGE")
+        mine = _page_text(self._page_set_aside(cid))
+        if not mine:
+            raise _NotCarried("its page was not found among the work set aside")
+        place = self._page_place(cid)
+        data = _read_bytes(self.home, place)
+        digest = hashlib.sha256(data).hexdigest() if data is not None else None
+        here = _page_text(_read_text(self.home, place))
+        resumed = "page_was" in step
+        replaced = digest is not None and digest == step.get("was")
+        if not resumed and ((digest is not None and digest == step.get("now")) or here == mine
+                            or (not replaced and here and mine in here)):
+            return ALREADY, None
+        if resumed and digest != step["page_was"] and here and mine in here:
+            text = here                             # this step's own first pass wrote the page
+        elif replaced or not here or here in mine:
+            text = mine
+        else:
+            text = here + "\n\n" + mine
+        if not resumed:
+            step.update(page_was=digest, both_kept=text is not mine)
+            self.save()
+        out = lessons.rewrite_notes(self.home, state, self.cur, cid, stamp, text, was=step["page_was"])
+        self._note_files(out)
+        return CARRIED, self._notes_item(step, cid)
+
+    def _lesson_named(self, cid):
+        """Whether this sitting's own lesson on a concept has been named as not added."""
+        return any(other.get("action") == "lesson_done" and other.get("concept") == cid
+                   and other.get("outcome") == NOT_CARRIED and other.get("item")
+                   for other in self.progress["steps"])
 
     def _do_note(self, step, state, stamp):
         """Add the note (or what the learner asked for) again, unless the record was told the
@@ -1800,6 +1898,10 @@ class _Replay(object):
             title = self._title(step.get("concept"))
             return self._item("lesson", step, "The lesson on %s from %s could not be added: %s." % (title, when, reason),
                               concept=step.get("concept"), code=code)
+        if step["action"] == "lesson_notes":
+            return self._item("lesson notes", step, "The corrected notes for the lesson on %s from %s could not be "
+                              "added: %s." % (self._title(step.get("concept")), when, reason),
+                              concept=step.get("concept"), code=code)
         if step["action"] == "note":
             return self._item("note", step, 'The note "%s" could not be added: %s.' % (step.get("text"), reason),
                               code=code)
@@ -1902,6 +2004,20 @@ class _Replay(object):
         return self._item("lesson", step, "The lesson on %s from %s was added." % (title, self._date_of(step)),
                           part="the lesson on %s" % title, concept=cid)
 
+    def _notes_item(self, step, cid):
+        """The item of a corrected lesson page carried. When the record's page was neither the
+        one the correction replaced nor the corrected one (the step's "both_kept"), it says
+        that the page holds both."""
+        title = self._title(cid)
+        part = "the corrected notes for the lesson on %s" % title
+        if step.get("both_kept"):
+            return self._item("lesson notes", step, "The notes for the lesson on %s were changed on both devices. "
+                              "The page now holds both versions, your other device's first." % title,
+                              part=part + " (the page was changed on both devices, so it now holds both versions, "
+                              "your other device's first)", concept=cid)
+        return self._item("lesson notes", step, "The corrected notes for the lesson on %s from %s were added."
+                          % (title, self._date_of(step)), part=part, concept=cid)
+
     def _note_item(self, step, text):
         """The item of a note carried, or of what the learner asked for, in the engine's own copy
         of its text."""
@@ -1938,6 +2054,8 @@ class _Replay(object):
         action = step["action"]
         if action in ("lesson_start", "lesson_done") and step.get("describe"):
             return self._lesson_item(step, step.get("concept"), started=action == "lesson_start")
+        if action == "lesson_notes":
+            return self._notes_item(step, step.get("concept"))
         if action == "note":
             return self._note_item(step, payload.get("text") or step.get("text"))
         if action == "setting":
@@ -2364,6 +2482,19 @@ def _notes_body(text):
     if text.startswith("# ") and marker in text:
         text = text.split(marker, 1)[1]
     return text.strip() or None
+
+
+_CORRECTED_LINE = re.compile(r"\A\*Corrected \d{4}-\d{2}-\d{2}\.\*\s*")
+
+
+def _page_text(text):
+    """A lesson page as the tutor wrote it: without the header (_notes_body) and, on a corrected
+    page, without the line under the header that gives the day of the correction
+    (lessons.rewrite_notes writes it: "*Corrected 2026-12-21.*"). None when nothing is left."""
+    body = _notes_body(text)
+    if not body:
+        return None
+    return _CORRECTED_LINE.sub("", body, count=1).strip() or None
 
 
 def _quiz_file_of(path, skip):

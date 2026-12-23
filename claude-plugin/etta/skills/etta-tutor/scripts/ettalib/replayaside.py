@@ -559,7 +559,7 @@ def _named_files(events):
             named.quiz_ids.add(quiz_id)
         kind = event.get("type")
         concept = payload.get("concept")
-        if kind == "lesson_done" and _plain_name(concept):
+        if kind in ("lesson_done", "lesson_notes") and _plain_name(concept):
             named.lesson_concepts.add(concept)
         project = payload.get("project")
         if kind == "project_record" and _plain_name(project):
@@ -581,7 +581,8 @@ class _Named(object):
     """The learner files that events set aside wrote, and that a replay reads:
       - each quiz's record and report (quizzes/YYYY-MM/<quiz id>.json and .md) and its
         figures (charts/<quiz id>-<question>.svg);
-      - each finished lesson's notes (lessons/<subject>/<concept>-<title>.md);
+      - the notes of each lesson finished, and of each lesson whose page was corrected
+        (lessons/<subject>/<concept>-<title>.md);
       - each project record's feedback and evaluation files, and the files it reviewed
         (projects/<project>/<name>).
     The engine's own folder names are compared in lower case, as partkeys compares them."""

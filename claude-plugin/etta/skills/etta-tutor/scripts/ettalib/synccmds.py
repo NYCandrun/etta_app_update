@@ -123,7 +123,8 @@ _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augu
 
 # What the last saved item was, by the kind of its event (for `sync unlink`'s words).
 _SAVED_ITEM = {"quiz_record": "the quiz recorded", "testout_failed": "the test-out recorded",
-               "quiz_amend": "the quiz corrected", "lesson_done": "the lesson finished", "note": "the note written",
+               "quiz_amend": "the quiz corrected", "lesson_done": "the lesson finished",
+               "lesson_notes": "the lesson page corrected", "note": "the note written",
                "setting": "the settings changed", "project_record": "the project reviewed",
                "placement": "the placement finished", "placement_skip": "the placement skipped"}
 
