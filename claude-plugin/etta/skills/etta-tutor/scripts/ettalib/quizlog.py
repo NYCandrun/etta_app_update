@@ -48,8 +48,9 @@ WHAT THIS MODULE OWNS
 
 Writing "log" (begin, add) and the two event fields (event_fields); every reading of them;
 and the three questions built on them: which judgments give a quiz's first results again
-(first_judgments), which changes an event committed (event_ref, changes_of), and whether a
-record file is behind its history (owed).
+(first_judgments, with the answers the key credited then and no longer does), which changes
+an event committed (event_ref, changes_of), and whether a record file is behind its history
+(owed).
 
 WHAT IT MUST NEVER DO
 
@@ -177,7 +178,13 @@ def first_judgments(record: typed.QuizRecord):
     answer counts for ("set_aside" and "not_transfer"), which decide the score and the
     credit as much as the verdict does. A record of a shape this code does not expect (a
     question that is not an object, a result without a verdict, a record changed by hand)
-    is refused the same way, by the exceptions caught below."""
+    is refused the same way, by the exceptions caught below.
+
+    One result is repeated as it was and not worked out again: an answer the key credited
+    at first grading with nothing sent for it, which the checker as it is now no longer
+    credits (_key_credited_alone). Its question id is named under KEY_CREDITED beside
+    "judgments", and no judgment is made up for it: `quiz record` credits it again when a
+    replay sends this (quizflow.record). The key is left out when there is no such answer."""
     questions = record.get("questions")
     answers = record.get("answers")
     results = {result.get("id"): result for result in record.get("results") or [] if isinstance(result, dict)}
@@ -185,12 +192,16 @@ def first_judgments(record: typed.QuizRecord):
     if log is None or not isinstance(questions, list) or not isinstance(answers, dict):
         return None
     out = {}
+    credited = []
     try:
         for question in questions:
             qid = question.get("id")
             result = results.get(qid)
             if result is None or qid not in answers:
                 return None
+            if _key_credited_alone(question, answers[qid], log[0]):
+                credited.append(qid)
+                continue
             judgment = _judgment_as_sent(question, answers[qid], log[0])
             if judgment is None:
                 return None
@@ -198,7 +209,24 @@ def first_judgments(record: typed.QuizRecord):
                 out[qid] = judgment
     except (EttaError, KeyError, TypeError, ValueError, AttributeError):
         return None
-    return {"judgments": out}
+    found: Dict[str, object] = {"judgments": out}
+    if credited:
+        found[KEY_CREDITED] = credited
+    return found
+
+
+# Beside "judgments" in what first_judgments gives: the ids of the answers the key credited
+# at first grading that the checker no longer credits. Read by `quiz record` in a replay
+# alone (key_credited); in a judgments file the tutor sends, it is refused like any other
+# key beside "judgments".
+KEY_CREDITED = "key_credited"
+
+
+def key_credited(found):
+    """The question ids that `found` (what first_judgments gave) names as credited by the
+    key at first grading; none when it names none, or is not what first_judgments gives."""
+    named = _dict(found).get(KEY_CREDITED)
+    return [qid for qid in named if isinstance(qid, str)] if isinstance(named, list) else []
 
 
 def override_basis(record: typed.QuizRecord, qid):
@@ -231,14 +259,47 @@ def _judgment_as_sent(question, answer, recording):
     keeps."""
     qid = question["id"]
     judgment = _dict(recording["judgments"].get(qid))
-    kept = recording["results"][qid]
-    first = _FirstResult(kept["verdict"], kept["score"], kept["pattern"], kept["note"],
-                         bool(kept["overridden"]), kept.get("set_aside") or None, bool(kept.get("not_transfer")))
+    first = _first_kept(recording, qid)
     objective = grading.grade_objective(question, answer)
     again = grading.apply_judgment(question, objective, judgment)
     if not _gives_again(again, first, _override_still_needed(first, objective)):
         return None
     return judgment
+
+
+def _first_kept(recording, qid):
+    """The result the log's first entry keeps for one question."""
+    kept = recording["results"][qid]
+    return _FirstResult(kept["verdict"], kept["score"], kept["pattern"], kept["note"],
+                        bool(kept["overridden"]), kept.get("set_aside") or None, bool(kept.get("not_transfer")))
+
+
+def _key_credited_alone(question, answer, recording):
+    """Whether the key credited this answer at first grading with nothing sent for it, and
+    the checker as it is now does not (it leaves the answer to the tutor, or marks it wrong).
+
+    The log's first entry shows it: it holds no judgment for the question, and the result
+    it keeps is the key's plain credit (correct, the whole score, no label, no override,
+    neither mark). With nothing sent, only the checker gives that result, so the checker of
+    the day did, and it has been made stricter since ("(3*4+2^3)" typed back for "Compute
+    3*4+2^3" was credited by 1.15.0 and is now left to the tutor). The learner sat that quiz
+    and was given that result, and nobody can be asked for a verdict now, so the answer is
+    repeated as it was graded then, and the sitting is carried with the score it had.
+
+    Nothing else is let through by this. A judgment of any kind was sent for the question,
+    or the first result is anything but that plain credit: the judgment must give the
+    first result again (_judgment_as_sent). A written answer is never the key's to credit,
+    and a blank is credited by nothing."""
+    qid = question["id"]
+    if recording["judgments"].get(qid) not in (None, {}):
+        return False
+    first = _first_kept(recording, qid)
+    if ((first.verdict, first.score, first.pattern, first.note) != ("correct", 1.0, None, None)
+            or first.overridden or first.set_aside is not None or first.not_transfer):
+        return False
+    objective = grading.grade_objective(question, answer)
+    return (objective is not None and objective["verdict"] != "correct"
+            and objective["learner_answer"] != grading.BLANK)
 
 
 def _override_still_needed(first, objective):

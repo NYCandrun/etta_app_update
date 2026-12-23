@@ -261,3 +261,37 @@ Version 1.15 starts clean: it writes data format 2 and reads no folder, export o
 - It is not counted as behind its history (`quizlog.owed` gives `None`), and `quiz review` reads it as before.
 
 **What this changes in section 8.** Items 2 and 3 of "What differs from section 6" no longer apply: `held_changes` reads the log's entries alone (a mistake that already carries the label a relabel would give it still counts as already there), and an event without `log_n` is not read. The first of the three defects the review found cannot happen in a folder of format 2, since no engine without the log opens one; its tests now show that a change finished by the same command is not waiting and that the quiz takes its next change. Two open items of section 5 can no longer arise, because no sitting or record of an earlier engine is read: an earlier-engine pass corrected to a fail (SR4, repeated under "What is still open" in section 8), and a record relabeled by the earlier engine and never corrected since. Of the open item of section 8 that ends with `_catch_up_relabels`, that function is gone; rules 5 to 8 of section 5 and the `before` and `after` copies are as they were. `tests/fixtures/quiz_before_log.json` and the tests that compared the engine's files with it are gone; `tests/test_review_corrections.py` holds the tests of a record without its log in their place.
+
+## 12. Since version 1.16: an answer the key credited at first grading is repeated as credited
+
+**The rule a replay goes by.** A recorded quiz is replayed by sending entry 1's judgments to `quiz record` again. Before the quiz is started, `quizlog.first_judgments` checks, question by question, that those judgments give entry 1's results under the checker as it is now: the same verdict, score and pattern, an override where one is still needed, and the two marks (`set_aside`, `not_transfer`). When one question does not, the quiz is named as not carried ("its grading could not be repeated exactly. You can take it again."), and its record and report are kept as files. That is what "repeated exactly" means, and it is unchanged but for the one case below.
+
+**What went wrong.** After 1.15.0 the checker was made stricter in two places: an answer that types the question back inside parentheses (`(3*4+2^3)` for "Compute 3*4+2^3"), and a sum that is not 0 where the key is 0 (`1 + 10^(-20) - 1`), are now left to the tutor. Version 1.15.0 credited both by the key, so the tutor was never asked about them and sent nothing. When such a sitting was set aside and replayed by the present engine, the checker no longer credited the answer and there was no verdict to send, so the whole sitting was named as not carried: a quiz the learner sat and passed was dropped, and the learner was told to take it again, because the checker had changed later (C412, C431).
+
+**The rule now.** One result is repeated as it was graded and not worked out again. It is the case where entry 1 of the log shows all of these (`quizlog._key_credited_alone`):
+
+- no judgment was sent for the question;
+- the first result is the key's plain credit: `correct`, score 1.0, no pattern or note, not an override, neither mark;
+- the answer is one the key checks (multiple choice or fill-in) and was not left blank;
+- the checker as it is now does not credit it: it leaves it to the tutor, or marks it wrong.
+
+With nothing sent, only the checker gives that result, so the checker of the day did. `first_judgments` then names the question under `key_credited`, beside `judgments`, and makes up no judgment for it. `quizflow.record` reads that name in a replay alone and credits the answer as the key did then (`_as_first_credited`, `grading.credited`), so the sitting is carried with the score it had. Entry 1 of the replayed record holds what the first one held (no judgment, the plain credit), so the record replays the same way again.
+
+**What does not qualify.** Everything else must still give its first result again, as before:
+
+- A question a judgment was sent for, whatever the judgment held (a verdict, an override, feedback alone, a mark).
+- A first result that is anything but the plain credit.
+- An answer the key marked wrong then with nothing sent, which the checker now leaves to the tutor or credits: no verdict was sent, and none is made up; the learner is not given credit the first grading did not give.
+- An answer the tutor credited by a verdict then (the checker of the day left it to the tutor) that the checker now marks wrong: a verdict is no override.
+- A blank, and a written answer.
+
+**The other direction already carried.** An answer 1.15.0 left to the tutor, which the tutor credited and the checker now credits by the key (`(-3)` for "Compute 5 + (-3) - 5", `3/4` where the key is `(3/4)`), gives its first result again with the verdict as it was sent, and is carried with nothing named as credited then.
+
+**Only a replay grades a recorded quiz again.** `doctor` decides whether a record file is behind its history from the log's length and the events' `log_n` (`quizlog.owed_among`); `quiz amend` works on the stored results; `rebuild` reads the history's events; `quiz review` reads the record. None of them runs the checker on a recorded answer, so a record graded by an earlier checker is not behind, and is corrected and reviewed like any other.
+
+**What the tutor can and cannot do.** Nothing changed for the tutor. `key_credited` in a judgments file the tutor sends is refused like any other key beside `judgments` (`E_BAD_JUDGMENT`), and as a question the quiz does not have in the bare form.
+
+**What is taken on trust, and what is still open.**
+
+- The rule believes the log. A wrong answer that a faulty checker credited stays credited when its sitting is replayed, as it stays credited on the device that graded it; where the question or its key was at fault, basis `invalid` leaves it out on either device. A log changed by hand to show such a credit is believed too, like everything else in a learner's own folder.
+- A sitting is still named as not carried when the checker changed in one of the ways listed under "What does not qualify". The one most likely to be met is an answer the key marked wrong then that a better checker now credits.

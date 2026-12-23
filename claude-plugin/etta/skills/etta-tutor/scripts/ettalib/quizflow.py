@@ -1227,8 +1227,27 @@ def _checked_now(pending: typed.PendingQuiz,
     length of time. The checker those verdicts came from may since have been corrected (it
     once credited "5 mW" for the option "5 MW", and a blank for the key "="), so `record` and
     the lists `quiz submit` shows again never read a verdict from the file: they check the
-    answers again. For answers submitted by this engine the two are the same."""
+    answers again. For answers submitted by this engine the two are the same. (A quiz that
+    was recorded once and is recorded again by a replay is another matter: what the key
+    credited then stays credited, _as_first_credited.)"""
     return {q["id"]: grading.grade_objective(q, _given(pending)[q["id"]]) for q in questions}
+
+
+def _as_first_credited(checked: Dict[str, Optional[typed.KeyedResult]],
+                       key_credited) -> Dict[str, Optional[typed.KeyedResult]]:
+    """`checked` (_checked_now) with the answers named in `key_credited` credited.
+
+    For a quiz a replay records again. The key credited those answers when the quiz was
+    first recorded, nothing was sent for them, and the checker has been made stricter
+    since (quizlog.first_judgments finds them in the record's log). The learner was given
+    that result, and no tutor is there to be asked for a verdict, so they count as they
+    did then and the sitting keeps its score. Never a blank, and never a written answer."""
+    out = dict(checked)
+    for qid in key_credited:
+        keyed = out.get(qid)
+        if keyed is not None and keyed["verdict"] != "correct" and keyed["learner_answer"] != grading.BLANK:
+            out[qid] = grading.credited(keyed)
+    return out
 
 
 def _given(pending: typed.PendingQuiz) -> Dict[str, str]:
@@ -1398,12 +1417,15 @@ def record(home: str, state, cur, judgments, felt, now):
     fresh = not store.replaying()
     if fresh:
         _refuse_two_forms(judgments)
+    # Named by a replay alone, beside the judgments: the answers the key credited when the
+    # quiz was first recorded and the checker no longer does.
+    key_credited = [] if fresh else quizlog.key_credited(judgments)
     judgments, felt = _judgments(judgments, felt)
     questions = store.unseal(pending["sealed"])
     today = clock.today(state.get("settings"), now)
     if fresh:
         _refuse_unread_keys(_by_question(judgments, questions, "judgments"))
-    checked = _checked_now(pending, questions)
+    checked = _as_first_credited(_checked_now(pending, questions), key_credited)
     # Not yet a whole record: the score, the pass, the log and the review follow (_whole).
     quiz: typed.QuizBeingGraded = {
         "quiz_id": pending["quiz_id"], "kind": pending["kind"], "concept": pending["concept"],

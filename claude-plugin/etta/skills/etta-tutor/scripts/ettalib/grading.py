@@ -106,6 +106,14 @@ def _result(verdict, correct_answer, learner_answer, misconception=None) -> type
     }
 
 
+def credited(objective: typed.KeyedResult) -> typed.KeyedResult:
+    """The key's result for an answer as it was when the key credited it: `objective`, what
+    the checker says of the answer now, with the credit in place of its verdict. For a quiz
+    recorded once and recorded again by a replay, where the checker has been made stricter
+    in between (quizlog.first_judgments names the answers)."""
+    return _result("correct", objective["correct_answer"], objective["learner_answer"])
+
+
 def _grade_multiple_choice(question: typed.Question, text) -> typed.KeyedResult:
     """Right only when the option the learner chose is the one option marked correct. A
     wrong option's misconception travels with the result; an answer that names no option

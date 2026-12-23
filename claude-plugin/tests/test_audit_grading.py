@@ -22,6 +22,7 @@ checks that the shared record's replay, which grades stored records again with t
 current checker, still rebuilds a record written before these fixes and one written after.
 """
 
+import copy
 import json
 import os
 import sys
@@ -842,19 +843,87 @@ class Replay(SheetCase):
     def assertNotCarried(self, record):
         self.assertIsNone(quizlog.first_judgments(record))
 
+    def assertCreditedAsThen(self, record):
+        """The record is carried with no judgment for q1, which is named as an answer the
+        key credited at first grading: `quiz record` repeats that credit in a replay."""
+        self.assertEqual(quizlog.first_judgments(record), {"judgments": {}, "key_credited": ["q1"]})
+
     def test_a_result_the_old_checker_credited_by_itself_is_not_given_a_judgment_nobody_sent(self):
         # C165: these were carried by a judgment worked out from the result (a wrong key, or
-        # the tutor's verdict). The tutor sent none, so none is sent now: the checker no
-        # longer gives the first result by itself, and the quiz is named as not carried.
-        self.assertNotCarried(record_of(choice("Which?", MEGAWATTS, "5 MW"), "5 mW", "correct"))
-        self.assertNotCarried(record_of(fill("11 divided by 2?", "5.5"), "1 1/2", "correct"))
-        self.assertNotCarried(record_of(fill("10^9 + 7?", "1000000007"), "1000000008", "correct"))
-        self.assertNotCarried(record_of(fill("x is at most 3", "<="), "<", "correct"))
-        self.assertNotCarried(record_of(fill("30 plus 4?", "34"), "3 4", "correct"))
-        self.assertNotCarried(record_of(fill("3 minus 3?", "0"), "1/(1/0)", "correct"))
-        self.assertNotCarried(record_of(fill("Net force in N?", "0"), "1.6*10^(-19)", "correct"))
+        # the tutor's verdict). The tutor sent none, so none is sent now.
+        #
+        # C412, C431: this test once required more, that such a quiz be named as not carried
+        # ("the checker no longer gives the first result by itself"). A sitting the learner
+        # sat and passed was then dropped whenever the checker was made stricter. The quiz is
+        # now carried: still with no judgment, and with the answer named as one the key
+        # credited then, so that the sitting keeps the score it had.
+        self.assertCreditedAsThen(record_of(choice("Which?", MEGAWATTS, "5 MW"), "5 mW", "correct"))
+        self.assertCreditedAsThen(record_of(fill("11 divided by 2?", "5.5"), "1 1/2", "correct"))
+        self.assertCreditedAsThen(record_of(fill("10^9 + 7?", "1000000007"), "1000000008", "correct"))
+        self.assertCreditedAsThen(record_of(fill("x is at most 3", "<="), "<", "correct"))
+        self.assertCreditedAsThen(record_of(fill("30 plus 4?", "34"), "3 4", "correct"))
+        self.assertCreditedAsThen(record_of(fill("3 minus 3?", "0"), "1/(1/0)", "correct"))
+        self.assertCreditedAsThen(record_of(fill("Net force in N?", "0"), "1.6*10^(-19)", "correct"))
         # What the checker still credits by itself is carried with nothing to send.
         self.assertCarried(record_of(fill("11 divided by 2?", "5.5"), "5 1/2", "correct"), {})
+
+    def test_an_answer_the_key_of_1_15_credited_and_the_checker_now_leaves_to_the_tutor_is_credited_as_then(self):
+        # C412: the question typed back inside parentheses. C431: a sum that is not 0.
+        # Version 1.15.0 credited both by the key, so the tutor was never asked and sent
+        # nothing; the checker now leaves both to the tutor.
+        for prompt, key, answer in (("Compute 3*4+2^3", "20", "(3*4+2^3)"),
+                                    ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")):
+            question = fill(prompt, key)
+            self.assertEqual(grading.grade_objective(canonical(question), answer)["verdict"], "uncertain")
+            self.assertCreditedAsThen(record_of(question, answer, "correct"))
+
+    def test_only_an_answer_the_key_credited_with_nothing_sent_is_repeated_as_it_was(self):
+        # C412, C431: the rule above is for that case alone. Everything else must still
+        # give its first result again under the checker as it is now.
+        typed_back = fill("Compute 3*4+2^3", "20")
+        credited = record_of(typed_back, "(3*4+2^3)", "correct")
+        self.assertCreditedAsThen(credited)
+
+        def changed(change):
+            record = copy.deepcopy(credited)
+            change(record)
+            return record
+
+        def first(record):
+            return record["log"][0]["results"]["q1"]
+
+        # Something was sent for it: a verdict, a note for the learner, a mark.
+        for sent in ({"verdict": "incorrect", "error_pattern": "types_the_question_back"},
+                     {"feedback": "Work it out."}, {"set_aside": "repeat"}, {"not_transfer": True}):
+            self.assertNotCarried(changed(lambda record: record["log"][0]["judgments"].update(q1=sent)))
+        # The first result is not the key's plain credit.
+        for field, value in (("verdict", "incorrect"), ("score", 0.0), ("score", 0.5), ("overridden", True),
+                             ("set_aside", "repeat"), ("not_transfer", True), ("pattern", "a_label"),
+                             ("note", "typed the question back")):
+            with self.subTest(field=field, value=value):
+                self.assertNotCarried(changed(lambda record: first(record).update({field: value})))
+        # The key marked it wrong then, and the checker now leaves it to the tutor: nobody
+        # sent a verdict, and none is made up.
+        self.assertNotCarried(record_of(typed_back, "(3*4+2^3)", "incorrect"))
+        self.assertNotCarried(record_of(fill("30 plus 4?", "34"), "3 4", "incorrect"))
+        # A written answer is never the key's to credit, and a blank is nobody's.
+        self.assertNotCarried(record_of(written("Explain why 3*4+2^3 is 20."), "Powers come first.", "correct"))
+        self.assertNotCarried(record_of(typed_back, "", "correct"))
+        # The tutor credited it then (the checker of the day left it to the tutor), and the
+        # checker now marks it wrong: the verdict that was sent is no override.
+        self.assertNotCarried(record_of(fill("3 plus 4?", "7"), "8", "correct", sent={"verdict": "correct"}))
+
+    def test_an_answer_the_tutor_credited_and_the_key_now_credits_is_carried_with_what_was_sent(self):
+        # The other way round (C412): 1.15.0 sent "(-3)" and "3/4" to the tutor as the
+        # question typed back, the tutor credited them, and the checker now credits them by
+        # the key. The verdict is sent as it was, and nothing is named as credited then.
+        sent = {"verdict": "correct"}
+        for question, answer in ((fill("Compute 5 + (-3) - 5.", "-3"), "(-3)"),
+                                 (fill("Which is larger, 3/4 or 2/3?", "(3/4)"), "3/4")):
+            self.assertEqual(grading.grade_objective(canonical(question), answer)["verdict"], "correct")
+            record = record_of(question, answer, "correct", sent=sent)
+            self.assertEqual(quizlog.first_judgments(record), {"judgments": {"q1": sent}})
+            self.assertCarried(record, {"q1": sent})
 
     def test_a_wrong_result_the_checker_now_leaves_to_the_tutor_is_carried_as_wrong(self):
         # The tutor's judgment said the answer was wrong and why; the checker now leaves the

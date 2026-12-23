@@ -50,6 +50,11 @@ Three defects an independent review of the log found, each made to happen here
   change to the same quiz; and a change that must wait for another one's file is named in
   words for the learner, without a quiz id or a time.
 
+A sitting graded by an earlier checker (C412, C431)
+- an answer the key credited then, with nothing sent for it, that the checker now leaves to
+  the tutor: the sitting is carried with the score it had, and the device that sat it stays
+  in good order (ASittingAnEarlierCheckerGraded).
+
 Standard library only.
 """
 
@@ -71,11 +76,11 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
-from ettalib import projects, quizflow, quizlog, replay, store, syncids  # noqa: E402
+from ettalib import grading, projects, quizflow, quizlog, replay, store, syncids  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_audit_quiz_b import unwritable  # noqa: E402
-from test_quizflow_support import CUR, answers_for, choice_quiz, standard_quiz, with_set  # noqa: E402
+from test_quizflow_support import CUR, answers_for, choice_quiz, fib, mc, standard_quiz, with_set  # noqa: E402
 from test_sync_replay import PID, RESULT, Device, ReplayCase, at, iso, read_events  # noqa: E402
 
 # Left out when two folders are compared file by file: the safety copies and the sync folder.
@@ -1900,6 +1905,178 @@ class AReplayedChangeWhoseFileCouldNotBeWritten(ReplayCase):
         self.mine.amend(at(200), quiz_id, copy.deepcopy(AMEND))
         self.mine.amend(at(201), quiz_id, copy.deepcopy(RELABEL))
         self.assertHealthy()
+
+
+# --- a sitting graded by an earlier checker ------------------------------------------------------
+
+@contextlib.contextmanager
+def the_checker_said(said):
+    """The checker as an earlier engine had it, for the commands inside: `said` is {answer:
+    the key's verdict then} ("correct", "incorrect" or "uncertain") for answers it read
+    otherwise than the checker does now. Every other answer is checked as it is now."""
+    now = grading.grade_objective
+
+    def then(question, answer):
+        result = now(question, answer)
+        if result is not None and answer in said:
+            result = dict(result, verdict=said[answer], score={"correct": 1.0, "incorrect": 0.0}.get(said[answer]))
+        return result
+    with mock.patch.object(grading, "grade_objective", then):
+        yield
+
+
+REVIEWED = "alg_002"        # completed, and due for review on the first day
+REVIEW_WORDS = "review of Order of Operations"
+TYPED_BACK = ("Compute 3*4+2^3", "20", "(3*4+2^3)")             # C412: 1.15.0 credited it by the key
+NOT_ZERO = ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")     # C431: and this
+THE_KEYS_OWN = ("Compute 5 + (-3) - 5", "-3", "(-3)")           # C412: 1.15.0 sent it to the tutor
+FIVE_OF_FIVE = {"correct": 5, "total": 5, "percent": 100}
+
+
+class ASittingAnEarlierCheckerGraded(ReplayCase):
+    """C412, C431: the checker was made stricter after 1.15.0 (a question typed back inside
+    parentheses, a sum that is not 0, are now left to the tutor). A sitting graded before
+    that holds an answer the key credited, so the tutor was never asked and sent nothing.
+    Replayed onto the other device's record, the answer could not be credited again and no
+    verdict was there to send: the whole sitting was named as not carried ("its grading
+    could not be repeated exactly") and the learner was told to take it again."""
+
+    def sat(self, case, said, judgments=None, others="b"):
+        """This device sits a five-question review whose third answer the checker of the day
+        read as `said`. Returns (quiz id, the lists `quiz submit` gave the tutor)."""
+        prompt, key, answer = case
+        quiz = [mc("EC one"), mc("EC two"), dict(fib(prompt), blanks=[key]), mc("EC four"),
+                mc("EC five", transfer=True)]
+        answers = {"answers": dict({"q%d" % n: others for n in (1, 2, 4, 5)}, q3=answer)}
+        home = self.mine.home
+        with the_checker_said({answer: said}):
+            new = self.mine.command(at(40), lambda state: quizflow.new(home, state, CUR, REVIEWED, "review",
+                                                                       copy.deepcopy(quiz), at(40)))
+            lists = self.mine.command(at(41), lambda state: quizflow.submit(home, state, CUR, answers, at(41)))
+            self.mine.command(at(42), lambda state: quizflow.record(home, state, CUR, copy.deepcopy(judgments),
+                                                                    None, at(42)))
+        return new["quiz_id"], lists
+
+    def row(self):
+        return store.row(store.load(self.mine.home), REVIEWED)
+
+    def assertCarriedAsItWas(self, case):
+        """The key credited the answer then and the checker now leaves it to the tutor: the
+        sitting is replayed with the result, the record, the report and the row it had."""
+        quiz_id, lists = self.sat(case, "correct")
+        self.assertEqual((lists["auto_correct"], lists["to_verify"], lists["to_judge"]),
+                         (["q1", "q2", "q3", "q4", "q5"], [], []), "the tutor was asked nothing")
+        record, report, row = record_of(self.mine, quiz_id), report_of(self.mine, quiz_id), self.row()
+        self.assertEqual((record["score"], record["passed"], record["log"][0]["judgments"]), (FIVE_OF_FIVE, True, {}))
+        self.assertEqual(grading.grade_objective(record["questions"][2], case[2])["verdict"], "uncertain",
+                         "the checker as it is now leaves it to the tutor")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["not_carried"], [], reply["say"])
+        self.assertPlain(reply)
+        self.assertEqual([item["text"] for item in reply["carried"]],
+                         ["The %s from December 21 was added (5 of 5)." % REVIEW_WORDS])
+        self.assertEqual(reply["say"], "Added to your record: the %s (5 of 5)." % REVIEW_WORDS)
+        # The other device did nothing meanwhile, so the replay must give the very same record.
+        self.assertEqual(record_of(self.mine, quiz_id), record)
+        self.assertEqual(report_of(self.mine, quiz_id), report)
+        self.assertEqual(self.row(), row)
+        self.assertEqual(record_of(self.mine, quiz_id)["log"][0]["judgments"], {}, "no judgment was made up")
+        self.assertHealthy()
+        return quiz_id
+
+    def test_the_question_typed_back_in_parentheses_which_the_key_credited_then_is_carried(self):
+        self.assertCarriedAsItWas(TYPED_BACK)
+
+    def test_a_sum_that_is_not_zero_which_the_key_credited_then_is_carried(self):
+        self.assertCarriedAsItWas(NOT_ZERO)
+
+    def test_a_sitting_replayed_once_is_replayed_again_from_the_record_the_replay_wrote(self):
+        # The replayed record says what the first one said: the key credited the answer and
+        # nothing was sent. Set aside again on another day's conflict, it carries again.
+        quiz_id = self.assertCarriedAsItWas(TYPED_BACK)
+        self.assertEqual(quizlog.first_judgments(record_of(self.mine, quiz_id)),
+                         {"judgments": {}, "key_credited": ["q3"]})
+
+    def test_a_correction_made_since_is_carried_with_it(self):
+        # The correction is of the very answer the key credited then: the tutor saw later
+        # that the question repeated an earlier one, and set it aside.
+        quiz_id, _lists = self.sat(TYPED_BACK, "correct")
+        self.mine.amend(at(50), quiz_id, {"q3": dict(REPEAT)})
+        record = record_of(self.mine, quiz_id)
+        self.assertEqual(record["score"], {"correct": 4, "total": 4, "percent": 100})
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["not_carried"], [], reply["say"])
+        self.assertEqual([item["part"] for item in reply["carried"]],
+                         ["the %s (5 of 5)" % REVIEW_WORDS, "the correction to the " + REVIEW_WORDS])
+        self.assertEqual(record_of(self.mine, quiz_id), record)
+        self.assertHealthy()
+
+    def test_the_device_that_sat_it_is_not_behind_and_can_still_correct_it(self):
+        # Nothing but a replay grades a recorded quiz again: on the device that holds the
+        # sitting, `doctor`, `rebuild`, `quiz review` and a correction read the stored result.
+        quiz_id, _lists = self.sat(TYPED_BACK, "correct", others="a")
+        self.assertEqual(record_of(self.mine, quiz_id)["score"], {"correct": 1, "total": 5, "percent": 20})
+        self.assertEqual(quizflow.records_behind(self.mine.home), [])
+        self.assertHealthy()
+        self.mine.amend(at(50), quiz_id, {"q1": dict(KEY_ERROR)})
+        record = record_of(self.mine, quiz_id)
+        self.assertEqual(record["score"], {"correct": 2, "total": 5, "percent": 40})
+        self.assertEqual([(result["verdict"], result["overridden"]) for result in record["results"]][2],
+                         ("correct", False))
+        code, out = etta.run(["--home", self.mine.home, "--now", iso(at(60)), "quiz", "review", quiz_id])
+        self.assertEqual((code, out["score"]), (0, record["score"]), out)
+        self.assertEqual(quizflow.records_behind(self.mine.home), [])
+        self.assertHealthy()
+
+    def test_what_the_tutor_credited_then_and_the_key_credits_now_is_carried_as_it_was_sent(self):
+        # The other way round: 1.15.0 took "(-3)" for the question typed back and asked the
+        # tutor, who credited it. The checker now credits it by the key.
+        sent = {"judgments": {"q3": {"verdict": "correct"}}}
+        quiz_id, lists = self.sat(THE_KEYS_OWN, "uncertain", sent)
+        self.assertEqual([item["id"] for item in lists["to_verify"] + lists["to_judge"]], ["q3"])
+        record, report, row = record_of(self.mine, quiz_id), report_of(self.mine, quiz_id), self.row()
+        self.assertEqual((record["score"], record["log"][0]["judgments"]), (FIVE_OF_FIVE, sent["judgments"]))
+        self.assertEqual(grading.grade_objective(record["questions"][2], "(-3)")["verdict"], "correct")
+        self.assertEqual(quizlog.first_judgments(record), sent, "nothing is named as credited then")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["not_carried"], [], reply["say"])
+        self.assertEqual([item["text"] for item in reply["carried"]],
+                         ["The %s from December 21 was added (5 of 5)." % REVIEW_WORDS])
+        self.assertEqual((record_of(self.mine, quiz_id), report_of(self.mine, quiz_id), self.row()),
+                         (record, report, row))
+        self.assertHealthy()
+
+    def test_an_answer_the_key_marked_wrong_then_is_not_credited_and_the_sitting_is_named(self):
+        # Only the key's own credit is repeated. An answer the key marked wrong then, with
+        # nothing sent, that the checker now leaves to the tutor still has no verdict.
+        quiz_id, _lists = self.sat(TYPED_BACK, "incorrect")
+        self.assertEqual(record_of(self.mine, quiz_id)["score"], {"correct": 4, "total": 5, "percent": 80})
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["not_carried"]), ["quiz"])
+        self.assertEqual(reply["not_carried"][0]["text"],
+                         "The %s from December 21 could not be added: its grading could not be repeated "
+                         "exactly. You can take it again." % REVIEW_WORDS)
+        self.assertKeptOnly(reply, quiz_id)
+
+    def test_the_tutor_cannot_have_an_answer_credited_that_way(self):
+        # What a replay sends beside the judgments is read in a replay alone. From the
+        # tutor it is refused like anything else beside "judgments", and the answer the
+        # checker leaves to the tutor still needs the tutor's verdict.
+        home = self.mine.home
+        quiz = [mc("EC one"), mc("EC two"), dict(fib(TYPED_BACK[0]), blanks=[TYPED_BACK[1]]), mc("EC four"),
+                mc("EC five", transfer=True)]
+        answers = {"answers": {"q1": "b", "q2": "b", "q3": TYPED_BACK[2], "q4": "b", "q5": "b"}}
+        self.mine.command(at(40), lambda state: quizflow.new(home, state, CUR, REVIEWED, "review", quiz, at(40)))
+        lists = self.mine.command(at(41), lambda state: quizflow.submit(home, state, CUR, answers, at(41)))
+        self.assertEqual([item["id"] for item in lists["to_verify"] + lists["to_judge"]], ["q3"])
+        for sent, code in (({"judgments": {}, "key_credited": ["q3"]}, "E_BAD_JUDGMENT"),
+                           ({"key_credited": ["q3"]}, "E_UNKNOWN_QUESTION"),
+                           ({"judgments": {}}, "E_MISSING_JUDGMENT")):
+            with self.assertRaises(EttaError) as caught:
+                self.mine.command(at(42), lambda state: quizflow.record(home, state, CUR, copy.deepcopy(sent),
+                                                                        None, at(42)))
+            self.assertEqual(caught.exception.code, code, caught.exception.message)
+        self.assertEqual(events_of(self.mine, "quiz_record"), [])
 
 
 if __name__ == "__main__":
