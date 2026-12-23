@@ -588,6 +588,20 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
                 self.assertEqual((reply["score"], reply["passed"]),
                                  ({"correct": 6, "total": 8, "percent": 75}, False))
 
+    def test_the_note_says_only_what_the_checker_could_tell(self):
+        # C446: without its parentheses "3-(x-2)" reads like the mistake "3-x-2". C447: of an
+        # answer the checker cannot read, the note said that it equals the key in value.
+        for answer, note in (("3 - x - 2", None), ("3 - (x - 2)", quizflow.REPEATS_NOTE)):
+            with self.subTest(answer=answer):
+                QuizCase.setUp(self)
+                quiz = choice_quiz("A", 8, 2)
+                quiz[0] = blank("Simplify 3 - (x - 2).", "5 - x", explanation="3 - x + 2 = 5 - x.")
+                self.new(quiz=quiz)
+                answers = answers_for(quiz)
+                answers["answers"]["q1"] = answer
+                item, = self.submit(answers)["to_judge"]
+                self.assertEqual((item["id"], item.get("note")), ("q1", note))
+
     def test_the_computed_answer_is_credited_with_or_without_parentheses(self):
         # A control: 1.15.0 credited these too, so this test passes with or without the fix.
         # It holds the fix to the question typed back, and fails if it reaches further.

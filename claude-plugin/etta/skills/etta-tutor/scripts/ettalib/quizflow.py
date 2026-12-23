@@ -269,10 +269,13 @@ SHEET_HAS_NO_PASS = {"mixed": "A mixed review has no pass of its own: each topic
 # On a to_verify item whose multiple-choice answer named no option (grading.names_no_option).
 NO_OPTION_NOTE = ("This answer names no option, so the key marked it wrong as typed. Decide which option the "
                   "learner meant; if it is the right one, override with basis equivalent_answer.")
-# On a to_judge item whose answer equals the key in value but only writes back the prompt's
-# own expression (grading.restates_prompt).
+# On a to_judge item whose answer only writes back the prompt's own expression
+# (grading.restates_prompt): the first when it equals the key in value, the second when the
+# checker could not tell.
 RESTATES_NOTE = ("This answer equals the key in value, but it only writes back an expression the prompt shows. "
                  "It is correct only if the question did not ask for that expression to be worked out.")
+REPEATS_NOTE = ("This answer repeats an expression the prompt shows, and the checker could not tell whether it "
+                "equals the key.")
 RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns the judging "
                "lists again; then call quiz record.")
 # What `quiz record` adds to its reply when the result is saved and the copy in progress stayed.
@@ -1388,7 +1391,7 @@ def _judging_lists(pending: typed.PendingQuiz, questions: List[typed.Question],
                 item["misconception"] = keyed["misconception"]
             item["explanation"] = q["explanation"]
             if keyed is not None and grading.restates_prompt(q, answer):
-                item["note"] = RESTATES_NOTE
+                item["note"] = RESTATES_NOTE if grading.equals_key(q, answer) else REPEATS_NOTE
             to_judge.append(_without_empty(item))
         elif keyed["verdict"] == "correct":
             auto_correct.append(qid)
