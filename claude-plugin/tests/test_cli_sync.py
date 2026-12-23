@@ -856,6 +856,27 @@ class LinkedReplies(LinkedTest):
         self.assertEqual(self.computer.command(["sync", "status"], self.at(7))["kept_here_not_told"], [])
         self.assertFalse(os.path.exists(lock))
 
+    def test_a_sitting_begun_with_a_root_holds_the_lock_of_the_working_copy_it_finds(self):
+        # End review (C067): `sync next --start --root` names no --home, so `run` holds no lock
+        # for it. In a chat whose working copy is already there it settles a save, replays a
+        # sitting set aside and writes this folder's sync files all the same, and did so while
+        # another command held the folder.
+        phone = self.phone()
+        self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
+        argv = ["sync", "next", "--start", "--surface", "chat", "--slug", self.fake.slug, "--root", self.sandbox,
+                "--record", self.rec]
+        lock = os.path.join(phone.home, store.LOCK_FILE)
+        with open(lock, "wb") as handle:
+            handle.write(b"4242 another-command\n")
+        before = snapshot(phone.home)
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
+            self.cli.fails("E_BUSY", argv, now=self.at(70))
+        self.assertEqual(snapshot(phone.home), before, "nothing was written while another command held the folder")
+        os.remove(lock)
+        again = self.cli.ok(argv, now=self.at(71))
+        self.assertEqual((again["step"], again["home"]), ("read", phone.home))
+        self.assertFalse(os.path.exists(lock))
+
     def test_open_saves_the_curriculum_upgrade_it_records(self):
         state = store.load(self.home)
         state["curriculum"] = {"id": "astrolabe-421", "version": 3}      # as an older Etta wrote it

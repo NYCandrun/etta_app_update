@@ -597,9 +597,14 @@ def _linked_to(folder, slug, rec):
     return link is not None and link["slug"] == slug and link["rec"] == rec
 
 
+@store.as_writer
 def _linked_start(home, surface, now, cur):
     """Begin a sitting in a linked folder: finish a load that was interrupted, then run the start
-    job (settle, replay, load, save, cleanup, ready). The sitting begins now."""
+    job (settle, replay, load, save, cleanup, ready). The sitting begins now.
+
+    It holds the folder's lock itself (store.as_writer): a chat begins its sitting with --root
+    and no --home, so the command line holds no lock for it, and this call may settle a save
+    and replay a sitting set aside in the working copy it finds."""
     step = syncstate.read_step(home, damaged_as_missing=True)
     machine = _Machine(home, step, surface, now, cur)
     machine.began = clock.iso(now)

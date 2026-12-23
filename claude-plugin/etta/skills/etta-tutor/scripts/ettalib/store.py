@@ -1641,7 +1641,9 @@ def as_writer(function):
     that folder's lock held for its whole length (writer). The join and the load of the shared
     record are marked with it (@store.as_writer): each checks the folder's files and then moves
     other files over them, and a save another command made in between would be written over
-    with nothing said. Under a command that already holds the lock it changes nothing."""
+    with nothing said. So is the start of a sitting in a linked folder (sync._linked_start),
+    which a chat runs with no --home, so that the command line holds no lock for it. Under a
+    command that already holds the lock it changes nothing."""
     @functools.wraps(function)
     def held(home, *args, **kwargs):
         with writer(home):
