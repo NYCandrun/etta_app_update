@@ -16,7 +16,8 @@ What is checked:
   original time and a minute after the newest event (without the minute where it would date the
   event after today);
 - what the newer record already holds is dropped first (every event by its origin, the id it
-  keeps wherever it is copied or replayed; notes also by text, settings by name and value), so
+  keeps wherever it is copied or replayed; settings by name and value; notes and preferences
+  also by text, while the record still keeps it or heard it later than the sitting), so
   a sitting that did land, or was replayed before, is never replayed onto itself, and two
   actions of one kind in one second on two devices are two actions (C007);
 - XP is never granted twice;
@@ -630,6 +631,119 @@ class AlreadyThereTest(ReplayCase):
         notes = [note["text"] for note in store.load(self.mine.home)["learner"]["notes"]]
         self.assertEqual(notes.count("Same words"), 1)
         self.assertEqual([event["type"] for event in self.replayed()], ["note"])
+
+    # C425: a note or a preference was dropped as already there whenever any event of the newer
+    # record since the common point held its text. The record keeps five preferences (twelve
+    # notes): one it had held and since let go, pushed out by newer ones, was so skipped
+    # without a word when the learner asked for it again. The text is now looked for in the
+    # profile as it stands when the step's turn comes, and what the learner said again after
+    # the record last heard it is kept.
+
+    WANTED = "Use high contrast diagrams."
+
+    def prefer(self, device, when, text):
+        return device.command(when, lambda state: lessons.add_note(device.home, state, text, when, preference=True))
+
+    def preferences(self):
+        return [item["text"] for item in store.load(self.mine.home)["learner"].get("preferences") or []]
+
+    def in_the_next_brief(self):
+        code, out = etta.run(["--home", self.mine.home, "--now", iso(at(300)), "brief", "alg_001", "--for", "lesson"])
+        self.assertEqual(code, 0, out)
+        return out["profile"]["preferences"]
+
+    def pushed_out_on_the_other_device(self, first=41):
+        """The other device is told the preference, then five more: it no longer holds it."""
+        self.prefer(self.other, at(40), self.WANTED)
+        for number in range(C.PREFERENCES_KEPT):
+            self.prefer(self.other, at(first + number), "Use example %d" % number)
+        self.assertNotIn(self.WANTED, [item["text"] for item in self.other.state()["learner"]["preferences"]])
+
+    def test_a_preference_said_again_after_the_other_device_let_it_go_is_kept(self):
+        self.pushed_out_on_the_other_device()
+        self.prefer(self.mine, at(60), self.WANTED)
+        reply = self.replay(self.set_aside())
+        self.assertEqual(reply["already"], 0)
+        self.assertEqual([item["text"] for item in reply["carried"]],
+                         ['What you asked for ("%s") was kept.' % self.WANTED])
+        self.assertEqual(self.preferences()[0], self.WANTED, "the newest thing the learner asked for")
+        self.assertEqual(len(self.preferences()), C.PREFERENCES_KEPT)
+        self.assertEqual(self.in_the_next_brief()[0], self.WANTED)
+        self.assertEqual([event["type"] for event in self.replayed()], ["preference"])
+        self.assertHealthy()
+
+    def test_a_preference_the_other_device_heard_later_and_then_let_go_is_not_brought_back(self):
+        # The sitting's request is the older one: the other device heard it again afterward and
+        # five newer requests then pushed it out. An old sitting does not push a newer one out.
+        self.prefer(self.mine, at(35), self.WANTED)
+        self.pushed_out_on_the_other_device()
+        before = [item["text"] for item in self.other.state()["learner"]["preferences"]]
+        reply = self.replay(self.set_aside())
+        self.assertEqual((reply["carried"], reply["not_carried"], reply["already"]), ([], [], 1))
+        self.assertEqual(self.preferences(), before)
+        self.assertNotIn(self.WANTED, self.in_the_next_brief())
+        self.assertEqual(self.replayed(), [])
+
+    def test_a_preference_the_other_device_still_holds_is_not_said_twice_in_either_order(self):
+        for mine_at in (35, 60):
+            with self.subTest(mine_at=mine_at):
+                shutil.rmtree(self.tmp, True)
+                ReplayCase.setUp(self)
+                self.prefer(self.mine, at(mine_at), self.WANTED)
+                self.prefer(self.other, at(40), self.WANTED)
+                for number in range(C.PREFERENCES_KEPT - 1):
+                    self.prefer(self.other, at(41 + number), "Use example %d" % number)
+                before = [item["text"] for item in self.other.state()["learner"]["preferences"]]
+                self.assertEqual(before[-1], self.WANTED)
+                reply = self.replay(self.set_aside())
+                self.assertEqual((reply["carried"], reply["already"]), ([], 1))
+                self.assertEqual(self.preferences(), before)
+                self.assertIn(self.WANTED, self.in_the_next_brief())
+                self.assertEqual(self.replayed(), [])
+
+    def test_a_preference_the_sitting_s_own_earlier_requests_pushed_out_is_kept_when_said_again(self):
+        # The record holds the preference when the replay is planned. Two requests of the
+        # sitting itself then push it out, and after them the learner asks for it again: by
+        # the time that step's turn comes the record has let it go, and the request is newer.
+        self.prefer(self.other, at(40), self.WANTED)
+        for number in range(C.PREFERENCES_KEPT - 2):
+            self.prefer(self.other, at(41 + number), "Use example %d" % number)
+        self.prefer(self.mine, at(50), "Short sessions")
+        self.prefer(self.mine, at(51), "No timed quizzes")
+        self.prefer(self.mine, at(60), self.WANTED)
+        reply = self.replay(self.set_aside())
+        self.assertEqual(len(reply["carried"]), 3)
+        self.assertEqual(self.preferences()[:3], [self.WANTED, "No timed quizzes", "Short sessions"])
+        self.assertEqual(self.in_the_next_brief()[0], self.WANTED)
+
+    def test_a_note_said_again_after_the_other_device_let_it_go_is_kept_and_an_older_one_is_not(self):
+        for mine_at, kept in ((60, True), (35, False)):
+            with self.subTest(mine_at=mine_at):
+                shutil.rmtree(self.tmp, True)
+                ReplayCase.setUp(self)
+                self.mine.note(at(mine_at), "Mixes up signs")
+                self.other.note(at(40), "Mixes up signs")
+                for number in range(C.NOTES_KEPT):
+                    self.other.note(at(41 + number), "Note %d" % number)
+                reply = self.replay(self.set_aside())
+                notes = [note["text"] for note in store.load(self.mine.home)["learner"]["notes"]]
+                self.assertEqual("Mixes up signs" in notes, kept)
+                self.assertEqual(len(reply["carried"]), 1 if kept else 0)
+                self.assertEqual(reply["already"], 0 if kept else 1)
+
+    def test_a_sitting_brought_back_again_after_its_preference_was_let_go_does_not_bring_it_back(self):
+        # The very same request, replayed once already: found by its origin, a retry and no more.
+        self.prefer(self.mine, at(60), self.WANTED)
+        self.other.note(at(45), "Asks for diagrams")
+        aside = self.set_aside()
+        self.assertEqual(len(self.replay(aside, now=at(100))["carried"]), 1)
+        for number in range(C.PREFERENCES_KEPT):
+            self.prefer(self.mine, at(110 + number), "Use example %d" % number)
+        self.assertNotIn(self.WANTED, self.preferences())
+        os.remove(os.path.join(aside, replay.REPLAY_FILE))
+        again = self.replay(aside, now=at(200))
+        self.assertEqual((again["carried"], again["already"]), ([], 1))
+        self.assertNotIn(self.WANTED, self.preferences())
 
     # C007: test_lessons_are_matched_by_concept_type_and_time stood here. It pinned the rule
     # that an event of the same type, time and concept on the other device is the same action.

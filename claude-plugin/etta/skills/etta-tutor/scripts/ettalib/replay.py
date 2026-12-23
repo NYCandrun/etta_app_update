@@ -24,8 +24,11 @@ event's line is copied, and an event replayed here takes the origin of the event
 type with that origin, and by nothing else: not by its time, its topic or its quiz id. Two
 devices can do the same kind of thing in the same second (correct one quiz, review one
 project, teach one lesson): those are two actions, and both are kept. Two kinds of event are
-also dropped for what they say: a note whose text the record holds, and a setting when the
-record's latest change left it at that value. One event the record holds is not dropped: a
+also dropped for what they say. A setting, when the record's latest change left it at that
+value. And a note or a preference whose text the record was told since the common point,
+when the record still keeps it as the step's turn comes, or was told it later than the
+sitting was: the record keeps only a few of each, so one it has let go and the learner then
+asked for again is added (_note_stands). One event the record holds is not dropped: a
 correction or a relabel whose event was saved while its quiz's record file could not be
 written. Its step is planned, and quiz amend, sent the same change again, writes the file
 and saves nothing twice. A value the newer record held and has since changed is not a match:
@@ -79,7 +82,9 @@ What each event becomes (the table of section 7.1):
                                 names that the record there has since marked right: the
                                 other mistakes of that relabel are still relabeled
   lesson_start, lesson_done     the same commands with the set-aside notes, rungs and strategy
-  note, preference              note (a preference with --preference)
+  note, preference              note (a preference with --preference), unless the record was
+                                told the same since the common point and still keeps it, or
+                                was told it later and has let it go since
   setting                       set with the same value, stored through settings.apply as the
                                 command stores it. A setting both devices changed is named;
                                 the later change, by its original time, stands. A fixed
@@ -694,6 +699,11 @@ class _Replay(object):
             return step
         if kind in ("note", "preference"):
             step.update(action="note", text=payload.get("text"), preference=kind == "preference")
+            heard = known.heard(kind, payload.get("text"))
+            if heard is not None:
+                # The newer record was told the same thing since the common point. Whether it
+                # still keeps it is asked when this step's turn comes (_note_stands).
+                step["heard"] = heard
             return step
         if kind == "setting":
             key, value = payload.get("key"), payload.get("value")
@@ -1610,12 +1620,41 @@ class _Replay(object):
         return theirs + "\n\n" + mine
 
     def _do_note(self, step, state, stamp):
-        """Add the note (or what the learner asked for) again. The words said are the engine's
-        own copy of the text, as it stored it."""
+        """Add the note (or what the learner asked for) again, unless the record was told the
+        same thing since the common point and that still stands (_note_stands). The words
+        said are the engine's own copy of the text, as it stored it."""
         preference = bool(step.get("preference"))
+        if step.get("heard") is not None and self._note_stands(step, state, preference):
+            return ALREADY, None
         out = lessons.add_note(self.home, state, step.get("text") or "", stamp, preference=preference)
         self._note_files(out)
         return CARRIED, self._note_item(step, out["preference" if preference else "note"]["text"])
+
+    def _note_stands(self, step, state, preference):
+        """Whether a note or a preference needs no adding: the newer record's events since the
+        common point hold the same text (the step's "heard": the latest original time of one),
+        and either the record still keeps that text, or the record heard it later than the
+        sitting did.
+
+        The record keeps a few of each, newest first (PREFERENCES_KEPT, NOTES_KEPT), so a text
+        it was told may have been pushed out since. This is asked when the step's turn comes,
+        of the profile as it then stands, because earlier steps of the same sitting change
+        it. Three cases:
+          - the profile holds the text: nothing to add, and it is not said twice;
+          - it does not, and the sitting said it after the record last heard it: the
+            learner asked again for something the record has let go, so it is added, as the
+            newest;
+          - it does not, and the sitting said it before (or in the same second): the record
+            heard it later and newer ones have pushed it out since. Adding it now would put
+            an older request above those and push the oldest of them out, so it is left.
+        The very same action replayed again never comes here: it is found by its origin
+        (_Known.match)."""
+        text = " ".join(str(step.get("text") or "").split())        # as lessons.add_note stores it
+        learner = state.get("learner") if isinstance(state.get("learner"), dict) else {}
+        kept = learner.get("preferences" if preference else "notes")
+        if any(isinstance(item, dict) and item.get("text") == text for item in kept or []):
+            return True
+        return _time_key(step.get("at")) <= step["heard"]
 
     def _do_setting(self, step, state, stamp):
         """Apply the setting, unless the other device changed the same setting later (by original
@@ -2027,12 +2066,13 @@ class _Known(object):
     def __init__(self, newer):
         """Index `newer`, which is in sequence order:
           by_origin {(type, origin): the first event of that type with that origin}
-          notes     {(type, text): the first note or preference with that text}
+          heard_at  {(type, text): the latest original time of a note or a preference with
+                    that text}
           latest    {setting name: the last event that changed it}
           changes   {setting name: [{"at", "value"}], every change to it, in order}
           quiz_ids  the quiz ids its events name: the quizzes the other device did something with"""
         self.by_origin = {}
-        self.notes = {}
+        self.heard_at = {}
         self.latest = {}
         self.changes = {}
         self.quiz_ids = set()
@@ -2044,7 +2084,8 @@ class _Known(object):
             if isinstance(payload.get("quiz_id"), str):
                 self.quiz_ids.add(payload["quiz_id"])
             if kind in ("note", "preference") and isinstance(payload.get("text"), str):
-                self.notes.setdefault((kind, payload["text"]), event)
+                key = (kind, payload["text"])
+                self.heard_at[key] = max(self.heard_at.get(key, ""), _time_key(_original_text(event)))
             if kind == "setting" and isinstance(payload.get("key"), str):
                 self.latest[payload["key"]] = event     # in sequence order: the record's value now
                 self.changes.setdefault(payload["key"], []).append(
@@ -2059,18 +2100,23 @@ class _Known(object):
         two actions of one kind in one second on two devices are two actions. This is the
         one place that decides whether the record already holds a set-aside event.
 
-        Two kinds of event are also dropped for what they say, with another origin: a note
-        or a preference whose text the record holds, and a setting the record holds at that
-        value (_same_setting)."""
+        One kind of event is also dropped here for what it says, with another origin: a
+        setting the record holds at that value (_same_setting). A note or a preference whose
+        text the record was told is not settled here: whether the record still keeps it is
+        asked when its step's turn comes (heard, _Replay._note_stands)."""
         kind, payload = event.get("type"), _payload(event)
         same = self.by_origin.get((kind, _origin(event))) if _origin(event) is not None else None
         if same is not None:
             return same
-        if kind in ("note", "preference"):
-            return self.notes.get((kind, payload.get("text")))
         if kind == "setting":
             return self._same_setting(payload)
         return None
+
+    def heard(self, kind, text):
+        """The latest original time at which the newer record's events since the common point
+        hold a note or a preference (`kind`) with this text, in the form of _time_key, or
+        None when none does."""
+        return self.heard_at.get((kind, text)) if isinstance(text, str) else None
 
     def _same_setting(self, payload):
         """A setting whose own event the record does not hold is already there when the
