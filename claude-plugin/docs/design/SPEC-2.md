@@ -525,13 +525,18 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   after the second, 7 from the third on, because a daily retake of a subject's test-out passes by
   chance within a week or two. No field is added: while a concept has never been quizzed its `quiz_ids`
   are exactly the test-outs that did not become a quiz and `testouts.date` is the day of the last one
-  (`session.testout_reopens`, asked by `quiz new`, by the plan for a requested test-out and by the
-  `E_LOCKED` fix). And an evidence floor: a test-out left with fewer counted answers than the fewest
+  (`session.testout_reopens`, asked by the `E_LOCKED` fix and, with the day's limit, by
+  `session.testout_waits`: the one function `quiz new` refuses on, the plan for a requested test-out
+  follows, and the reply to a test-out that was not passed names, so the day it promises is the day
+  `quiz new` takes one). And an evidence floor: a test-out left with fewer counted answers than the fewest
   a test-out may ask (6), because questions were set aside (as repeats or, since 1.15, for a wrong
   key), is not a pass however many were right, at first grading, after an amendment and in a
   replay alike; that sitting is kept in
   `last_testout` only, so it neither counts against the day nor toward the wait, and a fresh test-out
-  can follow at once.
+  can follow at once. A failed test-out that counted and that a correction then leaves that short is
+  taken out of both counts again (`quizflow._restore_testout_sat` puts the day's count and `quiz_ids`
+  back as the record's `before` holds them), so the row is the one the same answers would have left
+  had the question been set aside when the quiz was first recorded.
 - (final) Failed test-out trace: a failed test-out changes no mastery, schedule or `recent` (the history
   keeps its `testout_failed` event), but the row keeps `"testouts": {"date","n"}`, `last_testout` (the
   quiz id, whose questions then count as stale) and, except on a capstone, its diagnosed mistakes merged

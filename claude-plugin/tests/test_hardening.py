@@ -349,14 +349,19 @@ NOT_PUT_BACK_AFTER_A_QUIZ = {
 }
 # What a test-out that did not become a quiz on its concept leaves on the row
 # (quizflow._note_failed_testout and _note_testout_sat): a correction takes back its
-# mistakes and nothing else (_restore_mistakes), since the sitting happened whatever its
-# result becomes.
+# mistakes (_restore_mistakes) and leaves the sitting, which happened whatever its result
+# becomes. C413, the one exception: a correction that leaves the test-out with too few
+# answers to count puts the sitting's three fields (quizflow.TESTOUT_SAT_FIELDS) back as
+# they stood before it (_restore_testout_sat), and the grading notes it again as one that
+# does not count.
 LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
     "mistakes": "taken back by quizflow._restore_mistakes",
     "last_testout": "stays: the test-out was sat, and naming it here keeps the day's count from "
                     "taking it twice",
-    "testouts": "stays: the day's count of test-outs sat, which takes each quiz once",
-    "quiz_ids": "stays: its questions are not asked again",
+    "testouts": "stays: the day's count of test-outs sat, which takes each quiz once; taken back "
+                "when a correction leaves the test-out too short to count",
+    "quiz_ids": "stays: its questions are not asked again; taken back when a correction leaves the "
+                "test-out too short to count (last_testout still keeps its questions out)",
 }
 # How a function may use a row without changing a field of it.
 ROW_METHODS_THAT_ONLY_READ = {"get", "items", "keys", "values"}
@@ -952,7 +957,12 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
         self.assertEqual(sorted(found["fields"] ^ set(LEFT_BY_A_TEST_OUT_THAT_WAS_SAT)), [],
                          "what a test-out that was only sat writes on the row, and "
                          "LEFT_BY_A_TEST_OUT_THAT_WAS_SAT, must name the same fields: a correction takes "
-                         "back the mistakes alone (quizflow._restore_mistakes)")
+                         "back the mistakes (quizflow._restore_mistakes)")
+        # C413: and the sitting itself, when the correction leaves the test-out too short to
+        # count, by the fields _note_testout_sat writes and no fewer.
+        self.assertEqual(sorted(also["fields"] ^ set(quizflow.TESTOUT_SAT_FIELDS)), [],
+                         "quizflow.TESTOUT_SAT_FIELDS must name what _note_testout_sat writes on the "
+                         "row: _restore_testout_sat puts those fields back")
 
 
 class TestsFindTheSkillOneWay(unittest.TestCase):

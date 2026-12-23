@@ -687,8 +687,18 @@ def testout_offer(state, cur, cid, today):
 
 def testout_reopens(state, cur, cid, today):
     """The first day a test-out on this concept is open again when that is after `today`,
-    else None (see _View.testout_reopens). quiz new and the plan both ask here."""
+    else None (see _View.testout_reopens): the wait after one that was not passed, without
+    the day's limit. For saying when that wait ends; whether a test-out may be sat is
+    testout_waits."""
     return _View(state, cur, today).testout_reopens(cid)
+
+
+def testout_waits(state, cur, cid, today):
+    """The first day another test-out on this concept may be sat when that is after `today`,
+    else None (see _View.testout_waits). quiz new refuses on it, the plan leaves a test-out
+    out on it, and the reply to a test-out that was not passed names it: one answer, so
+    what the learner is told is what the next `quiz new` does."""
+    return _View(state, cur, today).testout_waits(cid)
 
 
 def _names_of(items):
@@ -1291,6 +1301,17 @@ class _View:
         """Test-outs on this concept recorded on the learner's local today (counted_today)."""
         return counted_today(self.row(cid), TESTOUT_KIND, self.today)
 
+    def testout_waits(self, cid):
+        """The first day another test-out on this concept may be sat when that is after
+        today, else None, by the two rules that make a test-out wait: the growing wait after
+        one that was not passed (testout_reopens), and TESTOUTS_PER_DAY, which leaves
+        tomorrow at the earliest once today's are used (testouts_today). A test-out too
+        short to count is in neither count, so nothing waits on it."""
+        opens = self.testout_reopens(cid)
+        if opens is None and self.testouts_today(cid) >= C.TESTOUTS_PER_DAY:
+            opens = clock.add_days(self.today, 1)
+        return opens
+
     def milestone(self):
         """The dictionary the module's milestone() returns (its docstring describes it)."""
         record = self.state.get("milestones") or {}
@@ -1761,9 +1782,9 @@ def _testout_open(view, cid):
     it (already quizzed, today's test-outs on it used, still waiting after one that was not
     passed, or outside the learner's subjects), nor once its lesson has begun."""
     row = view.row(cid)
-    if row["attempts"] > 0 or view.testouts_today(cid) >= C.TESTOUTS_PER_DAY or _lesson_begun(view, cid):
+    if row["attempts"] > 0 or _lesson_begun(view, cid):
         return False
-    return view.testout_reopens(cid) is None and not _outside(view, cid)
+    return view.testout_waits(cid) is None and not _outside(view, cid)
 
 
 def _with_requests(view, candidates, asked):

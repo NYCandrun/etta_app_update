@@ -632,16 +632,16 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
             raise EttaError("E_ALREADY_ATTEMPTED",
                             "%s has already been quizzed, so there is nothing to test out of." % title,
                             "Use --kind standard (or review).")
-        # One rule with the plan (session.testout_reopens): a day at the least, and longer
-        # after each test-out that was not passed, so a subject cannot be guessed at daily.
-        opens = session.testout_reopens(state, cur, concept, today)
-        fix = "Learn it with a lesson, or test out %s with fresh questions." % (
-            _when(opens, today) if opens else "tomorrow")
-        if session.counted_today(row, session.TESTOUT_KIND, today) >= C.TESTOUTS_PER_DAY:
-            raise EttaError("E_TESTOUT_LIMIT",
-                            "%s was already tested out of today (%d a day)." % (title, C.TESTOUTS_PER_DAY),
-                            fix)
+        # One rule with the plan and with what the reply to a test-out promises
+        # (session.testout_waits): a day at the least, and longer after each test-out that
+        # was not passed, so a subject cannot be guessed at daily.
+        opens = session.testout_waits(state, cur, concept, today)
         if opens:
+            fix = "Learn it with a lesson, or test out %s with fresh questions." % _when(opens, today)
+            if session.counted_today(row, session.TESTOUT_KIND, today) >= C.TESTOUTS_PER_DAY:
+                raise EttaError("E_TESTOUT_LIMIT",
+                                "%s was already tested out of today (%d a day)." % (title, C.TESTOUTS_PER_DAY),
+                                fix)
             waits = [str(days) for days in C.TESTOUT_WAIT_DAYS]
             raise EttaError("E_TESTOUT_LIMIT",
                             "%s was last tested out of on %s without a pass, and its next test-out opens %s "
@@ -1871,7 +1871,7 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
         # _stand_behind notes this test-out on it.
         placement.mark(state, was["seeds"], quiz_day, quiz["quiz_id"])
         quiz["seeded"] = quiz.get("seeded", []) + was["seeds"]
-        _update_concepts(state, cur, quiz, cids, quiz_day, left, first)
+        _update_concepts(state, cur, quiz, cids, quiz_day, left)
         if kind == "testout":
             credited = _credit(state, cur, quiz, was["seeds"], quiz_day)
             _stand_behind(state, cur, quiz)
@@ -1880,7 +1880,7 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
             _count_milestone(state, quiz_day)
         earned = _award_xp(state, cur, quiz, cids, quiz_day, today, first)
     else:
-        _note_failed_testout(state, cur, quiz, cids, quiz_day, first)
+        _note_failed_testout(state, cur, quiz, cids, quiz_day)
         if first:
             event_type = "testout_failed"
     _keep_tagged_mistakes(state, quiz)
@@ -1931,7 +1931,7 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
     return reply
 
 
-def _update_concepts(state, cur, quiz: typed.EitherQuiz, cids, quiz_day, left, first):
+def _update_concepts(state, cur, quiz: typed.EitherQuiz, cids, quiz_day, left):
     """Fold a counted quiz into the row of each concept in `cids` (_update_concept), keeping
     each schedule's quality in the record.
 
@@ -1941,10 +1941,9 @@ def _update_concepts(state, cur, quiz: typed.EitherQuiz, cids, quiz_day, left, f
         if left and cid in left["ids"]:
             # A capstone resting on a later subject: not credited, not quizzed. The sitting
             # itself is still kept, for the daily limit and the fresh-questions check.
-            if first:
-                row = store.row(state, cid)
-                _note_testout_sat(row, quiz)
-                store.set_row(state, cid, row)
+            row = store.row(state, cid)
+            _note_testout_sat(row, quiz)
+            store.set_row(state, cid, row)
             continue
         _part(quiz, cid)["quality"] = _update_concept(state, cur, quiz, cid, quiz_day)
 
@@ -1973,17 +1972,18 @@ def _graded_payload(quiz: typed.QuizRecord, cids, first) -> typed.GradedPayload:
     return payload
 
 
-def _note_failed_testout(state, cur, quiz: typed.EitherQuiz, cids, quiz_day, first):
+def _note_failed_testout(state, cur, quiz: typed.EitherQuiz, cids, quiz_day):
     """A failed test-out changes nothing about where the concept stands, but what it showed
     is kept: the diagnosed mistakes go on the concept's row (on a capstone's test-out, a
     question that names the concept it tests puts its mistake on that concept, by
     _keep_tagged_mistakes, and the rest stay in the quiz record), and the row counts the
     day's test-outs and remembers this one, in `last_testout` and `quiz_ids`, so its
-    questions are not served again."""
+    questions are not served again. The same when a correction grades it again, which
+    counts nothing twice; a correction that leaves it too short to count has first taken
+    the sitting off the row (_restore_testout_sat), and it is noted here as it now stands."""
     for cid in cids:
         row = store.row(state, cid)
-        if first:
-            _note_testout_sat(row, quiz)
+        _note_testout_sat(row, quiz)
         if cur.kind(cid) != "capstone":
             row["mistakes"] = store.merge_mistakes(_mistakes(quiz, _own(quiz, cid)), row["mistakes"])
         store.set_row(state, cid, row)
@@ -1997,7 +1997,9 @@ def _note_testout_sat(row, quiz: typed.EitherQuiz):
     A test-out too short to count (_testout_short) is kept in `last_testout` only, which
     still keeps its questions from being asked again: it is not counted against the day,
     so a fresh one can follow at once, and it is not one of the test-outs the growing wait
-    counts (session's testout_reopens reads `quiz_ids` and `testouts`)."""
+    counts (session's testout_reopens reads `quiz_ids` and `testouts`). This is the one
+    place that says whether a sitting counts against the day and the wait; quiz new and
+    the reply's promise read what it leaves, through session.testout_waits."""
     if _testout_short(quiz):
         row["last_testout"] = quiz["quiz_id"]
         return
@@ -2511,14 +2513,18 @@ def _say(state, cur, quiz: typed.QuizRecord, outcome, counted, credited, relocke
                 % (said, C.QUIZ_KINDS["testout"][1], quiz["score"]["total"], _set_aside_said(quiz, one)))
         if was.get("taken_back"):
             return _say_taken_back(said, title, None, was["taken_back"])
+        # When, by the function quiz new refuses on: the sentence is not worked out from
+        # the score here while quiz new reads the row (C413).
+        opens = session.testout_waits(state, cur, quiz["concept"], today)
         return ("%s it is not a pass. Nothing has changed: %s stays where it was in the course. A fresh "
-                "test-out on it can be taken right away, with new questions." % (said, title))
+                "test-out on it can be taken %s, with new questions."
+                % (said, title, _when(opens, today) if opens else "right away"))
     if not counted and was.get("taken_back"):
         return _say_taken_back(said, title, needed, was["taken_back"])
     if not counted:
         text = ("%s - not enough to test out of %s (%d%% needed). Nothing has changed: it stays "
                 "where it was in the course." % (said, title, needed))
-        opens = session.testout_reopens(state, cur, quiz["concept"], today)
+        opens = session.testout_waits(state, cur, quiz["concept"], today)
         if opens:
             text += " Another test-out on it opens %s, with new questions." % _when(opens, today)
         return text
@@ -3174,6 +3180,7 @@ def amend(home: str, state, cur, quiz_id, changes, now):
     _take_back_tagged_mistakes(state, quiz)
     for cid in cids:
         if untouched:
+            _restore_testout_sat(state, quiz, cid)
             _restore_mistakes(state, quiz, cid)
         else:
             _restore(state, quiz, cid)
@@ -3896,20 +3903,55 @@ def _bad_amend(message):
                      'free response add "score". Nothing was changed.')
 
 
+# What a test-out that did not become a quiz notes on its concept's row (_note_testout_sat).
+TESTOUT_SAT_FIELDS = ("testouts", "quiz_ids", "last_testout")
+
+
+def _restore_testout_sat(state, quiz: typed.QuizRecord, cid):
+    """Take a test-out that did not become a quiz off its concept's row again, when the
+    correction being made leaves it too short to count (_testout_short): the day's count,
+    `quiz_ids` and `last_testout` go back to the record's "before", and the grading that
+    follows notes the sitting as it now stands (_note_testout_sat), as it would have been
+    noted had the answer been left out when it was first recorded. So it no longer counts
+    against the day or the wait (C413: it stayed counted, and the fresh test-out the
+    reply promised was refused). One that still counts is left as it is: it is counted
+    once, whatever a correction makes of its result.
+
+    Only while the row still names this test-out as its last, which is the case whenever
+    such a quiz can be corrected (_left_row_untouched), and while "before" is from before
+    the quiz: a correction made by an engine without this rule put the row as it stood
+    after the quiz there, and such a record's count stays."""
+    before = _part(quiz, cid).get("before")
+    row = store.row(state, cid)
+    if (not _testout_short(quiz) or not isinstance(before, dict)
+            or row.get("last_testout") != quiz["quiz_id"] or before.get("last_testout") == quiz["quiz_id"]):
+        return
+    for field in TESTOUT_SAT_FIELDS:
+        row[field] = copy.deepcopy(before.get(field))
+    store.set_row(state, cid, row)
+
+
 def _restore_mistakes(state, quiz: typed.QuizRecord, cid):
-    """Take back the mistakes a quiz added to a row, and nothing else (a failed test-out
-    changed only those).
+    """Take back the mistakes a quiz added to a row. A failed test-out changed only those,
+    apart from the sitting itself (_note_testout_sat), which stays unless the correction
+    leaves it too short to count (_restore_testout_sat, called before this).
 
     The row as it then stands is the row before the quiz, and the record's "before" takes
     it whole: the quiz left nothing else on the row, so whatever happened to the row since
     the quiz was recorded (a placement given by another test-out, or taken back) is where
-    this grading starts from, and where a later correction puts the row back to."""
+    this grading starts from, and where a later correction puts the row back to. Of the
+    sitting itself (TESTOUT_SAT_FIELDS), which may still be on the row, "before" keeps
+    what it held: a later correction that leaves the test-out too short takes the
+    sitting off the row by it."""
     part = _part(quiz, cid)
     if not isinstance(part.get("after"), dict) or not isinstance(part.get("before"), dict):
         return
     _restore_mistakes_of(state, quiz["quiz_id"], cid, {"before": part["before"]["mistakes"],
                                                        "after": part["after"]["mistakes"]})
-    part["before"] = store.row(state, cid)
+    sat = {field: part["before"][field] for field in TESTOUT_SAT_FIELDS if part["before"].get(field) is not None}
+    part["before"] = {name: value for name, value in store.row(state, cid).items()
+                      if name not in TESTOUT_SAT_FIELDS}
+    part["before"].update(sat)
 
 
 def _restore_mistakes_of(state, quiz_id, cid, part):

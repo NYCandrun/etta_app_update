@@ -8,12 +8,13 @@ options and answer, so without it the fresh-questions check would see a reworded
 """
 
 import unittest
+from unittest import mock
 
 from test_quizflow_support import (
     CUR, FIRST, KEY_EXPLANATION, KEY_MISCONCEPTION, OPENED_BY_FIRST, START, TODAY, QuizCase, answers_for, choice_quiz,
     completed_row, day, free, judgments_for, later, mc, standard_quiz)
 from ettalib import constants as C
-from ettalib import placement, quizflow, sm2, store
+from ettalib import placement, quizflow, session, sm2, store
 
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 BOTH = {"q1": KEY_ERROR, "q10": KEY_ERROR}
@@ -982,6 +983,161 @@ class AmendAReview(AmendCase):
         self.assertLess(sooner, day(30))
         reply = self.amend(review["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, hours=1))
         self.assertEqual((reply["schedule"]["next_review"], self.row()["due"]), (sooner, sooner))
+
+
+class ATestOutACorrectionLeavesTooShort(AmendCase):
+    """C413: 4 of 6 on a test-out is not a pass, and the sitting counts against the day and
+    the growing wait. When a correction then leaves a right answer out for a wrong key, 3 of
+    5 are left: too few answers for a test-out to count at all (amending.md: "does not count
+    against the day: a fresh test-out can follow at once"), and the reply said so. But the
+    row kept the day's count and the quiz among those the wait counts, so the next
+    `quiz new --kind testout` was refused (E_TESTOUT_LIMIT) until tomorrow, or for three days
+    after an earlier failure. The same answer left out when the quiz was first recorded was
+    never counted. Each test here takes the next real quiz."""
+
+    CID = "alg_010"
+    RIGHT_AWAY = "A fresh test-out on it can be taken right away, with new questions."
+
+    def failed_earlier(self):
+        """An earlier test-out on the concept, 4 of 6 on the first day: one failure the wait counts."""
+        return self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("S 31", 6, 2), wrong=("q1", "q2"))
+
+    def left_short(self, route, now):
+        """A test-out of six with two wrong, and q3 left out for a wrong key: by a correction
+        ("amend") or when it is first recorded ("direct"). Returns the last reply."""
+        quiz = choice_quiz("T 47", 6, 2)
+        self.new(self.CID, "testout", quiz, now)
+        self.submit(answers_for(quiz, ("q1", "q2")), now)
+        if route == "direct":
+            return self.record({"q3": {"set_aside": "invalid"}}, now=now)
+        first = self.record(now=now)
+        self.assertEqual((first["score"]["correct"], first["score"]["total"], first["passed"]), (4, 6, False))
+        self.assertIn("Another test-out on it opens ", first["say"])
+        self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, self.CID, "testout", choice_quiz("U 53", 6, 2), now)
+        return self.amend(first["quiz_id"], {"q3": {"basis": "invalid"}}, now=now + (later(minutes=20) - START))
+
+    def rows_by_route(self, earlier, now):
+        """{route: (the reply, the concept's row)} of left_short by each route, each in a home
+        of its own, after an earlier failure when `earlier`."""
+        out = {}
+        for route in ("direct", "amend"):
+            QuizCase.setUp(self)
+            if earlier:
+                self.failed_earlier()
+            out[route] = (self.left_short(route, now), self.row(self.CID))
+        return out
+
+    def assertOpenAtOnce(self, reply, now):
+        """The reply promises a fresh test-out at once, and the next real one is taken."""
+        self.assertEqual((reply["score"], reply["passed"]),
+                         ({"correct": 3, "total": 5, "percent": 60}, False))
+        self.assertTrue(reply["say"].endswith(self.RIGHT_AWAY), reply["say"])
+        self.assertIsNone(session.testout_waits(self.state, CUR, self.CID, now.date()))
+        made = self.new(self.CID, "testout", choice_quiz("V 59", 6, 2), now + (later(minutes=40) - START))
+        self.assertEqual(len(made["questions"]), 6)
+        self.assertEqual(store.load(self.home)["concepts"], self.state["concepts"])
+
+    def test_the_fresh_test_out_it_promises_is_taken_the_same_day(self):
+        by_route = self.rows_by_route(earlier=False, now=START)
+        (direct, direct_row), (amended, row) = by_route["direct"], by_route["amend"]
+        self.assertEqual(amended["say"], direct["say"])
+        self.assertEqual(row, direct_row, "the same row whichever way the answer was left out")
+        self.assertEqual((row.get("testouts"), row.get("quiz_ids"), row["last_testout"]),
+                         (None, None, amended["quiz_id"]))
+        self.assertOpenAtOnce(amended, START)
+
+    def test_after_an_earlier_failure_too_and_the_wait_stays_the_earlier_ones(self):
+        tomorrow = later(days=1)
+        by_route = self.rows_by_route(earlier=True, now=tomorrow)
+        (direct, direct_row), (amended, row) = by_route["direct"], by_route["amend"]
+        self.assertEqual(amended["say"], direct["say"])
+        self.assertEqual(row, direct_row)
+        self.assertEqual(row["testouts"], {"date": TODAY, "n": 1}, "the earlier failure, and it alone")
+        self.assertEqual(len(row["quiz_ids"]), 1)
+        self.assertNotIn(amended["quiz_id"], row["quiz_ids"])
+        self.assertEqual(row["last_testout"], amended["quiz_id"], "its questions are still not asked again")
+        self.assertOpenAtOnce(amended, tomorrow)
+
+    def test_a_test_out_sat_after_it_counts_as_the_second_not_the_third(self):
+        # The wait grows with each test-out that was not passed: one day, then three. The one
+        # left too short is not one of them.
+        tomorrow = later(days=1)
+        self.failed_earlier()
+        self.left_short("amend", tomorrow)
+        reply = self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("W 61", 6, 2), wrong=("q1", "q2"),
+                         now=later(days=1, hours=1))
+        self.assertTrue(reply["say"].endswith("Another test-out on it opens on Friday, December 25, "
+                                              "with new questions."), reply["say"])
+        self.assertEqual(session.testout_waits(self.state, CUR, self.CID, tomorrow.date()).isoformat(), day(4))
+
+    def test_a_second_correction_that_leaves_it_too_short_takes_the_count_back_as_well(self):
+        # The first correction leaves the test-out long enough: it still counts. The record's
+        # copy of the row before the quiz must outlast that correction for the second.
+        self.failed_earlier()
+        tomorrow = later(days=1)
+        quiz = choice_quiz("T 47", 8, 2)
+        failed = self.sit(cid=self.CID, kind="testout", quiz=quiz, wrong=("q1", "q2", "q3", "q4"), now=tomorrow)
+        once = self.amend(failed["quiz_id"], {"q1": KEY_ERROR}, now=later(days=1, minutes=10))
+        self.assertEqual((once["score"]["correct"], once["score"]["total"], once["passed"]), (5, 8, False))
+        self.assertTrue(once["say"].endswith("Another test-out on it opens on Friday, December 25, "
+                                             "with new questions."), once["say"])
+        self.assertEqual(self.row(self.CID)["testouts"], {"date": day(1), "n": 1})
+        self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, self.CID, "testout", choice_quiz("U 53", 6, 2),
+                              later(days=1, minutes=15))
+        twice = self.amend(failed["quiz_id"], {qid: {"basis": "invalid"} for qid in ("q5", "q6", "q7")},
+                           now=later(days=1, minutes=20))
+        self.assertEqual((twice["score"]["correct"], twice["score"]["total"], twice["passed"]), (2, 5, False))
+        self.assertTrue(twice["say"].endswith(self.RIGHT_AWAY), twice["say"])
+        row = self.row(self.CID)
+        self.assertEqual((row["testouts"], len(row["quiz_ids"]), row["last_testout"]),
+                         ({"date": TODAY, "n": 1}, 1, failed["quiz_id"]))
+        self.new(self.CID, "testout", choice_quiz("V 59", 6, 2), later(days=1, minutes=40))
+
+    def test_a_corrected_test_out_that_is_long_enough_still_counts(self):
+        failed = self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("T 47", 8, 2),
+                          wrong=("q1", "q2", "q3"))
+        reply = self.amend(failed["quiz_id"], {"q4": {"basis": "invalid"}}, now=later(minutes=20))
+        self.assertEqual((reply["score"]["correct"], reply["score"]["total"], reply["passed"]), (4, 7, False))
+        self.assertTrue(reply["say"].endswith("Another test-out on it opens tomorrow, with new questions."),
+                        reply["say"])
+        row = self.row(self.CID)
+        self.assertEqual((row["testouts"], row["quiz_ids"], row["last_testout"]),
+                         ({"date": TODAY, "n": 1}, [failed["quiz_id"]], failed["quiz_id"]))
+        error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, self.CID, "testout",
+                                      choice_quiz("U 53", 6, 2), later(minutes=40))
+        self.assertIn("test out tomorrow with fresh questions", error.fix)
+        self.new(self.CID, "testout", choice_quiz("U 53", 6, 2), later(days=1))
+
+    def test_the_promise_and_quiz_new_ask_one_function(self):
+        # Whatever the one function says, the reply names it and quiz new follows it: the
+        # sentence is never worked out from the corrected score while quiz new reads the row.
+        friday, tomorrow = later(days=4).date(), later(days=1)
+        self.failed_earlier()
+        reply = self.left_short("direct", tomorrow)
+        self.assertTrue(reply["say"].endswith(self.RIGHT_AWAY), reply["say"])
+        QuizCase.setUp(self)
+        self.failed_earlier()
+        quiz = choice_quiz("T 47", 6, 2)
+        self.new(self.CID, "testout", quiz, tomorrow)
+        self.submit(answers_for(quiz, ("q1", "q2")), tomorrow)
+        with mock.patch.object(session, "testout_waits", return_value=friday):
+            reply = self.record({"q3": {"set_aside": "invalid"}}, now=tomorrow)
+            self.assertTrue(reply["say"].endswith(
+                "Nothing has changed: Solving One-Variable Linear Equations stays where it was in the "
+                "course. A fresh test-out on it can be taken on Friday, December 25, with new questions."),
+                reply["say"])
+            error = self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, self.CID, "testout",
+                                          choice_quiz("V 59", 6, 2), later(days=1, minutes=40))
+            self.assertIn("test out on Friday, December 25 with fresh questions", error.fix)
+        QuizCase.setUp(self)
+        failed = self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("T 47", 6, 2), wrong=("q1", "q2"))
+        self.assertIsNotNone(session.testout_waits(self.state, CUR, self.CID, START.date()))
+        with mock.patch.object(session, "testout_waits", return_value=None):
+            self.assertNotIn("Another test-out on it opens", self.amend(
+                failed["quiz_id"], {"q1": dict(KEY_ERROR, feedback="x")}, now=later(minutes=5))["say"])
+            QuizCase.setUp(self)
+            self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("T 47", 6, 2), wrong=("q1", "q2"))
+            self.new(self.CID, "testout", choice_quiz("V 59", 6, 2), later(minutes=40))
 
 
 class AmendSpecialKinds(AmendCase):
