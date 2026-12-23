@@ -1660,10 +1660,12 @@ def _check_record(home, link_data, progress, now):
 
 
 def _events_of(part):
-    """[(an event's number, whether it is a whole-state event)] of one unpacked history week."""
+    """[(an event's number, whether it is a whole-state event)] of one unpacked history week,
+    each as store.event_number gives it: a line that has lost its patch is no event here
+    either, and store.history_counts counts its number as a hole."""
     found = []
     for item in part["files"]:
-        found.extend((event["seq"], bool(event.get("full")))
+        found.extend(store.event_number(event)
                      for event in store.line_events(item["data"].split(b"\n")) if event is not None)
     return found
 
@@ -1671,8 +1673,9 @@ def _events_of(part):
 def _history_report(events, seq):
     """What the record's history holds, set against the record's last change `seq` (the head's):
     {"events", "short" (how many changes the newest event stops before the last one), "holes"
-    (numbers skipped between two events that are both there, from the last whole-state event
-    on, as store.check_history counts them)}. A history that starts late is not counted: a
+    (numbers skipped between two events that are both there, and the numbers of lines that
+    have lost their patch, from the last whole-state event on, as store.check_history counts
+    them)}. A history that starts late is not counted: a
     record whose early history was lost has one."""
     counts = store.history_counts(events, seq)
     return {"events": counts["events"], "short": max(0, seq - counts["newest"]), "holes": counts["holes"]}

@@ -1240,6 +1240,30 @@ class HistoryNotUploaded(MovesTest):
         self.assertIn("has a gap of 1 change", last["say"])
         self.assertNotEqual(last["say"], "Every part of your shared record passed its check.")
 
+    def test_a_check_counts_a_history_line_that_lost_its_patch_as_a_gap_as_the_folder_s_own_check_does(self):
+        # C441: a line that carries its number and no patch says nothing of what it changed.
+        # The folder's own check counts it as a hole (store.check_history); the check of the
+        # shared record counted it as an event, so the two disagreed about one history.
+        self.note_and_save(self.computer, "One.", self.at(2))
+        self.note_and_save(self.computer, "Two.", self.at(3))
+        self.note_and_save(self.computer, "Three.", self.at(4))
+        day = store.history_paths(self.home)[-1]
+        with open(day, "rb") as handle:
+            lines = handle.read().splitlines(True)
+        event = json.loads(lines[2].decode("utf-8"))
+        del event["patch"]
+        lines[2] = json.dumps(event).encode("utf-8") + b"\n"
+        with open(day, "wb") as handle:
+            handle.writelines(lines)
+        os.utime(day, ns=(D.ns(self.at(5)), D.ns(self.at(5))))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        here = store.check_history(self.home, store.load(self.home)["seq"])
+        self.assertEqual((here["events"], here["holes"]), (len(lines) - 1, 1))
+        last = self.computer.verify()
+        self.assertEqual(last["verify"]["history"], {"events": here["events"], "short": 0, "holes": here["holes"]})
+        self.assertIn("has a gap of 1 change", last["say"])
+
     def test_a_sound_record_reports_its_history_whole(self):
         self.note_and_save(self.computer, "One.", self.at(2))
         last = self.computer.verify()

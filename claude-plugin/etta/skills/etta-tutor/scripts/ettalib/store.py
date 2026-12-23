@@ -1194,18 +1194,24 @@ def history_holes(home):
 
 def _event_numbers(home):
     """([(seq, whether a whole-state event)] of every history line that reads as an event, in
-    seq order, how many lines do not read). A line that carries its number and no patch
-    (_tells_its_change) is in the list with None in place of the flag: the number is taken,
-    and it is not an event."""
+    seq order, how many lines do not read), each as event_number gives it."""
     events, unreadable = [], 0
     for path in _history_files(home):
         for event in _lines_in(path):
             if event is None:
                 unreadable += 1
             else:
-                events.append((event["seq"], bool(event.get("full")) if _tells_its_change(event) else None))
+                events.append(event_number(event))
     events.sort(key=lambda event: event[0])
     return events, unreadable
+
+
+def event_number(event):
+    """(seq, whether a whole-state event) of one history line that reads as an event, as
+    history_counts takes it. A line that carries its number and no patch (_tells_its_change)
+    has None in place of the flag: the number is taken, and it is not an event. The one place
+    that says so, for a folder's day files and for the history parts of the shared record."""
+    return event["seq"], bool(event.get("full")) if _tells_its_change(event) else None
 
 
 def _holes_in(events):
