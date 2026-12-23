@@ -38,7 +38,8 @@ Invariants a reviewer should hold it to:
     E_CURRICULUM_DATA when it is loaded (__init__, _domain_file, _read).
 
 Reading order: build_index, then check and the functions that check one part each (the
-rules the data must meet); the text-matching functions; then the Curriculum class from
+rules the data must meet); `the` (a title after "the" in a message) and the text-matching
+functions; then the Curriculum class from
 __init__ through the lookups that need only the index, those that open a domain file,
 and its internals; `default` at the end is how the engine gets the shipped curriculum.
 """
@@ -314,6 +315,19 @@ def _is_text_list(value):
 
 
 # --- text matching --------------------------------------------------------------
+
+def the(named):
+    """`named`, which begins with a concept's title ("Unit Circle test-out", "Chain Rule
+    quiz of 2027-01-05"), with "the" before it, for the middle of a sentence. A title that
+    brings its own article gives it up: "The Unit Circle test-out" is "the Unit Circle
+    test-out", never "the The Unit Circle test-out". Every message that puts "the" before a
+    title asks here (the titles that begin with an article all begin with "The":
+    tests/test_curriculum.py holds the shipped data to that)."""
+    text = str(named)
+    if text[:4].lower() == "the ":
+        text = text[4:]
+    return "the " + text
+
 
 def _words(text):
     """Lower-case words of `text` with punctuation and accents ignored, so that

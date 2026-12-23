@@ -221,6 +221,30 @@ class FreshQuestions(QuizCase):
         self.assertIn("with new numbers", error.fix)
         self.assertNotIn("or a new setting", error.fix)
 
+    def test_a_quiz_whose_title_begins_with_the_is_named_with_one_article(self):
+        # C440: "from the The Coordinate Plane quiz of ...". A title that brings its own
+        # article gives it up after "the", in each of the three messages.
+        self.set_rows({FIRST: completed_row()})
+        cid = "alg_019"
+        self.assertEqual(CUR.meta(cid)["title"], "The Coordinate Plane")
+        first = standard_quiz("A")
+        first[5] = plate("A rectangular plate has a perimeter of 34 cm and a diagonal of 13 cm. "
+                         "What is its area in square centimeters?")
+        self.sit(cid=cid, quiz=first)
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, cid=cid, quiz=first, now=later(days=6))
+        self.assertEqual(error.message, "These are the same questions as the Coordinate Plane quiz of 2026-12-21.")
+        reused = standard_quiz("B 102")
+        reused[2] = first[2]
+        reused[5] = plate("A metal sheet is cut as a rectangle whose diagonal measures 13 cm and whose "
+                          "perimeter is 34 cm. Find its area in square centimeters.")
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, cid=cid, quiz=reused, now=later(days=6))
+        self.assertEqual(error.message,
+                         "q3 repeats a question word for word from the Coordinate Plane quiz of 2026-12-21. "
+                         "q6 has the same numbers or options and the same answer as a question from the "
+                         "Coordinate Plane quiz of 2026-12-21: change the numbers; a new setting alone is "
+                         "not enough.")
+        self.assertNotIn("the The", error.message)
+
     def test_the_same_options_and_answer_under_a_new_prompt_are_refused(self):
         first = standard_quiz("A")
         first[0] = prime_choice("Which of these numbers is prime?")

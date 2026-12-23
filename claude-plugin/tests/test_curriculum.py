@@ -668,6 +668,42 @@ class Check(unittest.TestCase):
 
 # --- the shipped curriculum: properties, never counts or titles ----------------------
 
+class TheBeforeATitle(unittest.TestCase):
+    """C440: 92 concept titles begin with "The" ("The Unit Circle"), and a message that
+    wrote "the %s test-out" read "the The Unit Circle test-out". Every message that puts
+    "the" before a title asks curriculum.the, which gives the title's own article up."""
+
+    def test_a_title_with_its_own_article_gets_one(self):
+        self.assertEqual(curriculum.the("The Unit Circle test-out"), "the Unit Circle test-out")
+        self.assertEqual(curriculum.the("The Pythagorean Theorem and Similar Triangles quiz of 2026-12-20"),
+                         "the Pythagorean Theorem and Similar Triangles quiz of 2026-12-20")
+        self.assertEqual(curriculum.the("the Chain Rule"), "the Chain Rule")
+
+    def test_any_other_title_is_as_it_was(self):
+        for named in ("Trigonometry Capstone test-out", "Real Number System quiz of 2026-12-21",
+                      "Mixed review of 2026-12-21", "Thermodynamics Capstone test-out", "Theorems of Calculus",
+                      "Then and Now", "earlier quiz of an earlier day"):
+            self.assertEqual(curriculum.the(named), "the " + named)
+
+    def test_the_shipped_titles_that_need_it(self):
+        cur = curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum"))
+        titles = [cur.meta(cid)["title"] for cid in cur.ids()]
+        with_article = [title for title in titles if title.split(" ")[0].lower() in ("the", "a", "an")]
+        self.assertGreater(len(with_article), 50)
+        self.assertEqual({title.split(" ")[0] for title in with_article}, {"The"},
+                         "a title that begins with another article: teach curriculum.the about it")
+        for title in with_article:
+            self.assertNotIn("the the", curriculum.the(title + " test-out").lower())
+
+    def test_no_message_writes_the_article_before_a_title_itself(self):
+        # The four ways the six messages wrote it. A new message that names a quiz or a
+        # test-out after "the" asks curriculum.the, as these now do.
+        for module, written in (("quizflow", "as the %s."), ("quizflow", "from the %s"),
+                                ("quizflow", "the %s test-out"), ("brief", "the %s test-out")):
+            with open(os.path.join(_paths.SCRIPTS_DIR, "ettalib", module + ".py"), encoding="utf-8") as handle:
+                self.assertNotIn(written, handle.read(), module)
+
+
 class ShippedCurriculum(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

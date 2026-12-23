@@ -1022,7 +1022,8 @@ class Journey(unittest.TestCase):
         self.assertEqual([grant["reason"] for grant in reviewed["xp"]], ["review:" + cid, "mastered:" + cid])
         self.assertEqual(sorted(item["id"] for item in reviewed["unlocked"]), ["alg_027", "linalg_001"])
         self.assertSays("5 of 5 right - a pass, and Solving Systems by Elimination is now complete.", reviewed["say"])
-        self.assertSays("Badge earned: First Mastery", reviewed["say"])
+        # C440: the two were once named under "Badge earned".
+        self.assertSays("Badges earned: First Mastery and Perfect Score.", reviewed["say"])
 
         # A short practice on yesterday's two mistakes, the same day: it may not push
         # the next review further out than the review just did.

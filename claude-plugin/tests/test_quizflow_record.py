@@ -23,12 +23,14 @@ REVIEW_KEYS = {"id", "prompt", "verdict", "your_answer", "correct_answer", "feed
 
 
 def badges_said(reply):
-    """How `say` ends when the quiz earned badges (the first quiz always earns one)."""
+    """How `say` ends when the quiz earned badges (the first quiz always earns one). C440:
+    several are "Badges earned"; this helper once expected "Badge earned" for any number."""
     names = [badge["name"] for badge in reply["badges"]]
     if not names:
         return ""
-    return " Badge earned: %s." % (names[0] if len(names) == 1
-                                   else ", ".join(names[:-1]) + " and " + names[-1])
+    if len(names) == 1:
+        return " Badge earned: %s." % names[0]
+    return " Badges earned: %s." % (", ".join(names[:-1]) + " and " + names[-1])
 
 
 class RecordRefusals(QuizCase):
@@ -392,7 +394,8 @@ class PerfectStandardQuiz(QuizCase):
         self.assertTrue(reply["say"].startswith(
             "10 of 10 right - a pass, and Real Number System is now complete. Real Number System comes "
             "back for review on Sunday, December 27. Unlocked: Order of Operations, Variables and Expressions and "
-            "The Coordinate Plane. Badge earned: "), reply["say"])
+            "The Coordinate Plane. Badges earned: First Step, First Mastery and Perfect Score."), reply["say"])
+        # C440: this once required "Badge earned: " before the three names.
         self.assertEqual(reply["removed"], ["pending/quiz.json"])
 
     def test_review_lists_every_question_without_the_key(self):

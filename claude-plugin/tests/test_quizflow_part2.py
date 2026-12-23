@@ -216,6 +216,29 @@ class ReviewExperience(QuizCase):
 
 class ProjectsAndBadges(QuizCase):
 
+    def test_one_badge_is_a_badge_and_two_are_badges(self):
+        # C440: "Badge earned: First Step and First Mastery." named two under a singular label.
+        both = self.sit(quiz=standard_quiz("A"), wrong=("q1",))
+        self.assertEqual([badge["name"] for badge in both["badges"]], ["First Step", "First Mastery"])
+        self.assertTrue(both["say"].endswith(" Badges earned: First Step and First Mastery."), both["say"])
+        self.assertNotIn("Badge earned", both["say"])
+        QuizCase.setUp(self)
+        one = self.sit(quiz=standard_quiz("A"), wrong=("q1", "q2", "q3"))
+        self.assertEqual([badge["name"] for badge in one["badges"]], ["First Step"])
+        self.assertTrue(one["say"].endswith(" Badge earned: First Step."), one["say"])
+        self.assertNotIn("Badges earned", one["say"])
+        three = [{"name": name} for name in ("First Step", "First Mastery", "Week One")]
+        self.assertEqual(quizflow._say_news({"kind": "standard", "badges": three}),
+                         " Badges earned: First Step, First Mastery and Week One.")
+
+    def test_one_project_is_a_project_and_two_are_projects(self):
+        # C440, the same label for projects: "New project open: A and B."
+        opened = [{"id": "alg_proj_01", "title": "Order Matters"}, {"id": "alg_proj_02", "title": "Number Lines"}]
+        self.assertEqual(quizflow._say_news({"kind": "standard", "projects_unlocked": opened[:1]}),
+                         " New project open: Order Matters.")
+        self.assertEqual(quizflow._say_news({"kind": "standard", "projects_unlocked": opened}),
+                         " New projects open: Order Matters and Number Lines.")
+
     def test_a_project_opens_when_its_last_concept_completes(self):
         self.sit(quiz=standard_quiz("A"))
         reply = self.sit(cid=SECOND, quiz=standard_quiz("B"))
@@ -498,7 +521,8 @@ class Check(QuizCase):
         self.assertEqual([item["id"] for item in reply["relocked"]], ["alg_004", "alg_005"])
         self.assertEqual((reply["retry"]["available"], reply["retry"]["can_complete"]), (True, True))
         self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_003", "retry"))
-        self.assertEqual(reply["say"].split(" Badge earned:")[0],
+        # C440: this split on " Badge earned:", the label two badges were once named under.
+        self.assertEqual(reply["say"].split(" Badges earned:")[0],
                          "5 of 5 right - nothing here says placement was wrong about Variables and "
                          "Expressions, but with the repeated question set aside the check is 1 answer short "
                          "of the 6 it takes to count it as complete. A short 4-question retry is available "
@@ -537,6 +561,14 @@ class Check(QuizCase):
         reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
         self.assertIn("so the Solving One-Variable Linear Equations test-out on Friday, December 18 was "
                       "right about it.", reply["say"])
+
+    def test_a_test_out_whose_title_begins_with_the_is_named_with_one_article(self):
+        # C440: "so the The Coordinate Plane test-out on Friday, December 18 was right".
+        self.assertEqual(CUR.meta("alg_019")["title"], "The Coordinate Plane")
+        self.set_rows({"alg_003": {"seeded_by": "q-20261218-150000-alg_019"}})
+        reply = self.sit(cid="alg_003", kind="check", quiz=choice_quiz("C", 6, 1))
+        self.assertIn("so the Coordinate Plane test-out on Friday, December 18 was right about it.", reply["say"])
+        self.assertNotIn("the The", reply["say"])
 
     def test_a_check_of_a_row_that_does_not_say_who_placed_it(self):
         row = store.row(self.state, "alg_003")

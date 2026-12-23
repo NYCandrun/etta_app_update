@@ -1371,7 +1371,8 @@ class Part2Commands(CliCase):
         self.assertTrue(all(badge["requirement"] and badge["earned"] is None for badge in listed["badges"]))
         record = self.sit(FIRST, "standard", standard_quiz("A"), 0)
         self.assertIn("first_step", [badge["id"] for badge in record["badges"]])
-        self.assertIn("Badge earned", record["say"])
+        # C440: three badges were once named under "Badge earned".
+        self.assertIn("Badges earned: First Step, First Mastery and Perfect Score.", record["say"])
         listed = self.etta("badges", now=at(20))
         earned = {badge["id"]: badge["earned"] for badge in listed["badges"] if badge["earned"]}
         self.assertEqual(earned["first_step"], "2026-12-21")

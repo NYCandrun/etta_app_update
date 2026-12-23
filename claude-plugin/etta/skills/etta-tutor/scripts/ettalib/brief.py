@@ -62,7 +62,7 @@ of quiz. The helpers at the end are small and independent.
 import copy
 import math
 
-from . import clock
+from . import clock, curriculum
 from . import constants as C
 from . import mastery, placement, session, store
 from .errors import EttaError
@@ -365,7 +365,7 @@ def _placed_by(records, cur, row):
     if not title and cur.has(record.get("concept")):
         title = cur.meta(record["concept"])["title"]
     when = _day(record.get("date") or _date_of(source), weekday=False)
-    text = "the %s test-out" % title if title else "a test-out"
+    text = curriculum.the("%s test-out" % title) if title else "a test-out"
     return text + (" on %s" % when if when else "")
 
 
@@ -550,7 +550,7 @@ def _clear_with(state, cur, cid, pid, places):
     domain = cur.domain(pid)
     capstone = cur.capstone(domain)
     if capstone and domain != cur.domain(cid) and pid in _capstone_places(state, cur, capstone, places):
-        return "the %s test-out" % cur.meta(capstone)["title"]
+        return curriculum.the("%s test-out" % cur.meta(capstone)["title"])
     return "a lesson"
 
 

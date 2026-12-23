@@ -1179,6 +1179,12 @@ class CheckFirstTests(PlacedLearnerTests):
         store.set_row(self.state, "alg_006", row)
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"],
                          "the Trigonometry Capstone test-out on December 4")
+        # C440: a title that begins with "The" is not given a second article ("the The Unit
+        # Circle test-out").
+        store.save_quiz_record(self.home, dict(quiz_record(quiz_id, "trig_005", "testout", "2026-12-04",
+                                                           ["correct"] * 10), title="The Unit Circle"))
+        self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"],
+                         "the Unit Circle test-out on December 4")
         row.pop("seeded_by")
         store.set_row(self.state, "alg_006", row)
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"], "placement or a test-out")

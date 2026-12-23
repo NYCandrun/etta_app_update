@@ -189,7 +189,7 @@ import math
 import re
 from typing import Dict, List, Optional, Tuple, Union, cast
 
-from . import chart, clock
+from . import chart, clock, curriculum
 from . import constants as C
 from . import gamify, grading, mastery, placement, projects, quizlog, quizschema, requestlist, session, shape, sm2
 from . import store, typed
@@ -720,10 +720,10 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
         ids.extend((quiz_id, False) for quiz_id in _placement_quiz_ids(home, state))
     exact, loose, unread = {}, {}, []
     for old in _earlier_quizzes(home, ids, wanted, unread, by_question):
-        source = _quiz_name(old)
+        source = curriculum.the(_quiz_name(old))
         if old.get("hash") is not None and old.get("hash") == digest:
             raise EttaError("E_STALE_QUIZ",
-                            "These are the same questions as the %s." % source,
+                            "These are the same questions as %s." % source,
                             "Write fresh questions: the review of that quiz showed the learner those answers.")
         earlier = [q for q in old.get("questions") or [] if isinstance(q, dict)]
         for mark in quizschema.question_fingerprints(earlier):
@@ -737,11 +737,11 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
     for q, mark, near in zip(questions, quizschema.question_fingerprints(questions),
                              quizschema.loose_fingerprints(questions)):
         if mark in exact:
-            found.append("%s repeats a question word for word from the %s." % (q["id"], exact[mark]))
+            found.append("%s repeats a question word for word from %s." % (q["id"], exact[mark]))
         elif near and near in loose:
             # What matched, not what the author did: another problem with the same numbers
             # and the same answer is matched as well as a reworded copy.
-            found.append("%s has the same numbers or options and the same answer as a question from the %s: "
+            found.append("%s has the same numbers or options and the same answer as a question from %s: "
                          "change the numbers; a new setting alone is not enough." % (q["id"], loose[near]))
     if found:
         raise EttaError("E_STALE_QUIZ", " ".join(found),
@@ -2682,7 +2682,7 @@ def _placed_by(cur, seeded_by, today):
     match = re.match(r"^q-(\d{4})(\d{2})(\d{2})-\d{6}-(.+?)(-\d+)?$", str(seeded_by or ""))
     if match and cur.has(match.group(4)):
         day = "%s-%s-%s" % match.group(1, 2, 3)
-        return "the %s test-out %s" % (cur.meta(match.group(4))["title"], _when(day, today))
+        return "%s %s" % (curriculum.the(cur.meta(match.group(4))["title"] + " test-out"), _when(day, today))
     return "placement or a test-out"
 
 
@@ -2841,11 +2841,13 @@ def _say_news(reply):
                 "Module" if reason.startswith("module:") else "Subject", grant.get("title") or reason.split(":", 1)[1],
                 placed, of)
     if reply.get("projects_unlocked"):
-        text += " New project open: %s." % _names([item["title"] for item in reply["projects_unlocked"]])
+        opened = [item["title"] for item in reply["projects_unlocked"]]
+        text += " New %s open: %s." % ("project" if len(opened) == 1 else "projects", _names(opened))
     if reply.get("level"):
         text += " Level %d: %s." % (reply["level"]["level"], reply["level"]["title"])
     if reply.get("badges"):
-        text += " Badge earned: %s." % _names([badge["name"] for badge in reply["badges"]])
+        earned = [badge["name"] for badge in reply["badges"]]
+        text += " %s earned: %s." % ("Badge" if len(earned) == 1 else "Badges", _names(earned))
     return text
 
 
