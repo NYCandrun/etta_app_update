@@ -26,14 +26,6 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from ettalib import curriculum, store  # noqa: E402
 
-try:
-    from ettalib import gamify  # noqa: E402,F401
-    HAVE_GAMIFY = True
-except ImportError:   # gamify.py is written by another engineer
-    HAVE_GAMIFY = False
-
-needs_gamify = unittest.skipUnless(HAVE_GAMIFY, "ettalib/gamify.py is not present yet")
-
 NOW = datetime(2026, 12, 20, 15, 0, 0, tzinfo=timezone.utc)
 TODAY = date(2026, 12, 20)
 

@@ -1093,10 +1093,7 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("warnings", chart.make("h", self.SPEC, store=StubStore()))
 
     def test_with_the_real_store_module(self):
-        try:
-            from ettalib import store
-        except ImportError:
-            self.skipTest("store.py is not written yet")
+        from ettalib import store
         with tempfile.TemporaryDirectory() as home:
             result = chart.make(home, self.SPEC, name="demo")
             self.assertEqual(result["path"], "charts/demo.svg")

@@ -31,7 +31,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 from ettalib import constants, lessons, projects, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
-from test_surfaces_support import NOW, SmallHomeCase, day, needs_gamify  # noqa: E402
+from test_surfaces_support import NOW, SmallHomeCase, day  # noqa: E402
 
 ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 SETTINGS = {"utc_offset_minutes": -300, "daily_goal_minutes": 45}
@@ -529,7 +529,6 @@ RESULT = {"score": 55, "summary": "A clear model with one slip.\n\n  Check the l
           "files": ["/Users/someone/Desktop/model.pdf", "C:\\work\\notes.docx"]}
 
 
-@needs_gamify
 class EvaluationFileTest(SmallHomeCase):
     def setUp(self):
         super().setUp()

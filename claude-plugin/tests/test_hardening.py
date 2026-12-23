@@ -890,6 +890,33 @@ class TestsFindTheSkillOneWay(unittest.TestCase):
             through |= {name for name in names if imports[name] & through}
         self.assertEqual([name for name in names if name not in through], [])
 
+    def test_no_test_file_carries_on_when_the_engine_cannot_be_imported(self):
+        # C387: guards left from the time the engine was being written turned tests into skips
+        # when gamify.py or store.py could not be imported. An engine module that cannot be
+        # imported has to fail the tests that need it.
+        here = os.path.dirname(os.path.abspath(__file__))
+        guarded = []
+        for name in sorted(os.listdir(here)):
+            if not name.endswith(".py"):
+                continue
+            for node in ast.walk(parse(os.path.join(here, name))):
+                if not isinstance(node, ast.Try):
+                    continue
+                caught = set()
+                for handler in node.handlers:
+                    kinds = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+                    caught |= {kind.id if isinstance(kind, ast.Name) else None for kind in kinds}
+                if not caught & {None, "ImportError", "ModuleNotFoundError", "Exception", "BaseException"}:
+                    continue
+                for inner in node.body:
+                    if isinstance(inner, (ast.Import, ast.ImportFrom)):
+                        tops = ([alias.name.split(".")[0] for alias in inner.names] if isinstance(inner, ast.Import)
+                                else [(inner.module or "").split(".")[0]])
+                        if set(tops) & {"etta", "ettalib"}:
+                            guarded.append("%s line %d" % (name, node.lineno))
+        self.assertEqual(guarded, [], "an import of the engine inside try/except: a module that cannot be "
+                                      "imported must fail its tests, not skip them")
+
 
 class LearnerTextStaysOffTheCommandLine(unittest.TestCase):
 

@@ -41,7 +41,7 @@ from test_quizflow_support import CUR as REPLAY_CUR
 from test_surfaces_projects import PID as SMALL_PID
 from test_surfaces_projects import RecordCase
 from test_surfaces_support import NOW as SMALL_NOW
-from test_surfaces_support import SmallHomeCase, day, needs_gamify, small_curriculum_files
+from test_surfaces_support import SmallHomeCase, day, small_curriculum_files
 from test_sync_replay import PID as REPLAY_PID
 from test_sync_replay import RESULT as REPLAY_RESULT
 from test_sync_replay import ReplayCase, at
@@ -294,7 +294,6 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual(len(project_events(self.home)), 2)
 
 
-@needs_gamify
 class ReviewFileNames(RecordCase):
     """projects.record on the small curriculum: the names it may not take."""
 
@@ -393,7 +392,6 @@ class ReviewsReplayed(ReplayCase):
 
 # --- C4: a list over its limit is refused, and the journal sentence ---------------------------
 
-@needs_gamify
 class ListLimits(RecordCase):
 
     def over(self, key):
