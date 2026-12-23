@@ -551,8 +551,10 @@ class Unlinking(MovesTest):
         out = self.unlink_all(tutor, synccmds.KEEP_FOLDER)
         self.assertIsNone(out["lacking"])
         self.assertEqual(out["say"], "Your record is now in %s and no longer linked. The page 'Etta learner record' "
-                                     "still holds a copy up to today; you can delete it from your artifacts if you "
-                                     "no longer want it." % target)
+                                     "still holds the shared record. If you studied on another device after this "
+                                     "sitting began, that work is on the page and not in this folder: bring it over "
+                                     "before you delete the page. Otherwise you can delete it from your artifacts "
+                                     "when you no longer want it." % target)
         self.assertEqual(dict((path, doc["version"]) for path, doc in self.fake.documents("etta/").items()), documents)
         self.assertSameRecord(self.home, target)
         self.assertIsNone(sync.reply_field(target))

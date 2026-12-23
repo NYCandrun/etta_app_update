@@ -838,8 +838,13 @@ def _joined_brief(joined):
 
 # --- sync unlink (moves 4, 5 and 6) --------------------------------------------------------------------
 
-_SAY_KEEP_FOLDER = ("Your record is now in %s and no longer linked. The page '%s' still holds a copy up to today; you "
-                    "can delete it from your artifacts if you no longer want it.")
+# `--keep folder` reads nothing from the store when nothing is unsaved, so another device may have
+# saved since this sitting began: the sentence does not invite the learner to delete the page
+# without saying so.
+_SAY_KEEP_FOLDER = ("Your record is now in %s and no longer linked. The page '%s' still holds the shared record. If "
+                    "you studied on another device after this sitting began, that work is on the page and not in "
+                    "this folder: bring it over before you delete the page. Otherwise you can delete it from your "
+                    "artifacts when you no longer want it.")
 _SAY_KEEP_SHARED = ("Your shared record holds everything up to now. This folder is no longer linked; it is a "
                     "snapshot as of today, which you can keep as a backup or delete.")
 # `--keep shared` when no check of the shared record vouches for it (_record_checked): the folder
