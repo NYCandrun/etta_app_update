@@ -3243,6 +3243,9 @@ def amend(home: str, state, cur, quiz_id, changes, now):
             _restore_mistakes(state, quiz, cid)
         else:
             _restore(state, quiz, cid)
+            # A test-out that counted as a failed sitting before a correction made it a pass
+            # is still on the row as that sitting, which _restore leaves there.
+            _restore_testout_sat(state, quiz, cid)
     if was_a_pass and not quiz["passed"]:
         was["taken_back"] = _take_back_placements(state, quiz, cids)
     out = _grade_and_save(home, state, cur, quiz, was, "quiz_amend", now, cids, owed)
@@ -3981,7 +3984,15 @@ def _restore_testout_sat(state, quiz: typed.QuizRecord, cid):
     Only while the row still names this test-out as its last, which is the case whenever
     such a quiz can be corrected (_left_row_untouched), and while "before" is from before
     the quiz: a correction made by an engine without this rule put the row as it stood
-    after the quiz there, and such a record's count stays."""
+    after the quiz there, and such a record's count stays.
+
+    `amend` asks this by both of its ways of putting a row back. A failed test-out that one
+    correction raised to a pass became a quiz on the row, so the next correction takes it
+    off with _restore, which puts back `quiz_ids` and leaves the day's count and
+    `last_testout` (they are not a quiz's to undo): when that correction leaves the
+    test-out too short, the sitting it once was goes back here, whole, as it does for one
+    that never passed (the review of C413 found the count left behind, and the fresh
+    test-out refused until tomorrow)."""
     before = _part(quiz, cid).get("before")
     row = store.row(state, cid)
     if (not _testout_short(quiz) or not isinstance(before, dict)

@@ -1109,6 +1109,73 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.assertIn("test out tomorrow with fresh questions", error.fix)
         self.new(self.CID, "testout", choice_quiz("U 53", 6, 2), later(days=1))
 
+    # The review's second finding: a failed test-out that one correction raised to a pass and
+    # a second then cut short went back by the other branch of `amend`, which put back
+    # `quiz_ids` and left the day's count: the fresh test-out was refused until tomorrow.
+    SAT = ("testouts", "quiz_ids", "last_testout", "short_testouts")
+    REPEATS = {qid: {"basis": "repeat"} for qid in ("q4", "q5", "q6")}
+
+    def six_of_eight(self):
+        failed = self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("T 47", 8, 2), wrong=("q1", "q2"))
+        self.assertEqual((failed["score"]["correct"], failed["passed"]), (6, False))
+        self.assertEqual(self.row(self.CID)["testouts"], {"date": TODAY, "n": 1})
+        return failed["quiz_id"]
+
+    def assertNotCountedAndWhole(self, quiz_id, reply):
+        self.assertEqual((reply["score"]["correct"], reply["score"]["total"], reply["passed"]), (4, 5, False))
+        row = self.row(self.CID)
+        self.assertEqual([row.get(field) for field in self.SAT], [None, None, quiz_id, [quiz_id]],
+                         "the sitting is off both counts, and still named so its questions stay out")
+        self.assertEqual((row["attempts"], row.get("last_quiz"), row["seeded"]), (0, None, False))
+        self.assertIsNone(session.testout_waits(self.state, CUR, self.CID, START.date()))
+        made = self.new(self.CID, "testout", choice_quiz("V 59", 6, 2), later(hours=3))
+        self.assertEqual(len(made["questions"]), 6)
+        return row
+
+    def test_a_fail_raised_to_a_pass_and_then_cut_short_does_not_count_either(self):
+        quiz_id = self.six_of_eight()
+        passed = self.amend(quiz_id, {"q1": KEY_ERROR}, now=later(hours=1))
+        self.assertEqual((passed["score"]["correct"], passed["passed"]), (7, True))
+        short = self.amend(quiz_id, self.REPEATS, now=later(hours=2))
+        self.assertIn("so with the correction it is no longer a pass.", short["say"])
+        self.assertNotCountedAndWhole(quiz_id, short)
+
+    def test_the_same_two_corrections_the_other_way_round_leave_the_same_sitting(self):
+        quiz_id = self.six_of_eight()
+        short = self.amend(quiz_id, self.REPEATS, now=later(hours=1))
+        self.assertEqual((short["score"]["correct"], short["score"]["total"], short["passed"]), (3, 5, False))
+        self.assertTrue(short["say"].endswith(self.RIGHT_AWAY), short["say"])
+        raised = self.amend(quiz_id, {"q1": KEY_ERROR}, now=later(hours=2))
+        self.assertTrue(raised["say"].endswith(self.RIGHT_AWAY), raised["say"])
+        other_way = self.assertNotCountedAndWhole(quiz_id, raised)
+        QuizCase.setUp(self)
+        quiz_id = self.six_of_eight()
+        self.amend(quiz_id, {"q1": KEY_ERROR}, now=later(hours=1))
+        one_way = self.assertNotCountedAndWhole(quiz_id, self.amend(quiz_id, self.REPEATS, now=later(hours=2)))
+        self.assertEqual([one_way.get(field) for field in self.SAT], [other_way.get(field) for field in self.SAT])
+
+    def test_a_pass_cut_under_the_bar_and_then_cut_short_does_not_count_either(self):
+        # First a fail that is long enough, which counts from then on; then too short.
+        quiz = choice_quiz("T 47", 10, 2)
+        passed = self.sit(cid=self.CID, kind="testout", quiz=quiz, wrong=("q1", "q2"))
+        self.assertTrue(passed["passed"])
+        failed = self.amend(passed["quiz_id"], {qid: {"basis": "invalid"} for qid in ("q4", "q5", "q6")},
+                            now=later(hours=1))
+        self.assertEqual((failed["score"]["correct"], failed["score"]["total"], failed["passed"]), (5, 7, False))
+        row = self.row(self.CID)
+        self.assertEqual([row.get(field) for field in self.SAT],
+                         [{"date": TODAY, "n": 1}, [passed["quiz_id"]], passed["quiz_id"], None])
+        self.assertRaisesCode("E_TESTOUT_LIMIT", self.new, self.CID, "testout", choice_quiz("U 53", 6, 2),
+                              later(hours=1, minutes=30))
+        short = self.amend(passed["quiz_id"], {qid: {"basis": "repeat"} for qid in ("q7", "q8")},
+                           now=later(hours=2))
+        self.assertEqual((short["score"]["correct"], short["score"]["total"], short["passed"]), (3, 5, False))
+        self.assertTrue(short["say"].endswith(self.RIGHT_AWAY), short["say"])
+        row = self.row(self.CID)
+        self.assertEqual([row.get(field) for field in self.SAT],
+                         [None, None, passed["quiz_id"], [passed["quiz_id"]]])
+        self.new(self.CID, "testout", choice_quiz("V 59", 6, 2), later(hours=3))
+
     def test_the_promise_and_quiz_new_ask_one_function(self):
         # Whatever the one function says, the reply names it and quiz new follows it: the
         # sentence is never worked out from the corrected score while quiz new reads the row.
