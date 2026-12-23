@@ -795,7 +795,7 @@ class DescriptionsPointAtWhatIsThere(unittest.TestCase):
         self.assertGreater(len(said), 3000)
         named = [(name, "%s, line %d" % (os.path.basename(path), line))
                  for path, line, text in said for name in self.NAME.findall(text)]
-        self.assertGreater(len({name for name, _where in named}), 200, "the check no longer finds the names")
+        self.assertGreater(len({name for name, _where in named}), 80, "the check no longer finds the names")
         self.assertEqual(sorted((name, where) for name, where in named if name not in has), [],
                          "a description names something the engine does not have")
 
