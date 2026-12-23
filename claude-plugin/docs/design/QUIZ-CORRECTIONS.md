@@ -163,7 +163,7 @@ The `quiz_amend` and `quiz_relabel` events gain one payload field, `log_n`: the 
 
 ## 8. What was built
 
-Added when the fix of section 6 was built. Sections 1 to 7 are left as they were written, so where they describe the code "today" they describe it before this change. Section 9 says what version 1.15 removed of what is described here.
+Added when the fix of section 6 was built. Sections 1 to 7 are left as they were written, so where they describe the code "today" they describe it before this change. Section 11 says what version 1.15 removed of what is described here.
 
 **Built as planned.** `ettalib/quizlog.py` exists and is the only code that writes or reads `log` and the events' new fields. `quizflow.record` stores entry 1; a correction and a relabel each add an entry. `replay.py` sends entry 1's judgments, then each entry's changes, and replays a relabel as a step of its own. The reading rules for a record without a log moved to `quizlog` (`first_judgments`, `entries`, `changes_of`, `owed_among`, `same_amendment`). A record without a log is never given one, and its change events carry no new field. `tests/test_review_corrections.py` holds the checks, among them a folder stored by the engine as it stood before the log (`tests/fixtures/quiz_before_log.json`): a correction, a relabel and a replay of it leave every file as that engine left them, and a record written now is that engine's record with `log` added. (One paragraph of the report has changed since: for a question credited because its key was wrong, the report no longer prints the explanation written with that key. The test exchanges that paragraph and compares everything else.)
 
