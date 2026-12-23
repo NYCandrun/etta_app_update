@@ -137,11 +137,13 @@ class ExportTest(HomeCase):
                           out["carried"]["record_files"]), (4, 4, 1, 3))
         # C414: this test once required this sentence alone and no warning. Its record holds a
         # finished lesson as a version before 1.16 saved one (no word of a page) and no page, so
-        # the export now adds that it cannot tell whether a page is missing; it stays complete.
+        # the export cannot tell whether a page is missing; it stays complete, and the tutor
+        # is told by the count and the warning below. In the second round the test required
+        # the learner's `say` to end "Etta cannot tell whether a page of 1 lesson is missing
+        # from it: ..."; that sentence is now said only where the export is not complete, so
+        # this is the one sentence again.
         self.assertEqual(out["say"], "Your whole Etta record is saved in etta-export-%s.zip (%d KB), in the "
-                         "exports folder of your Etta folder. Etta cannot tell whether a page of 1 lesson is "
-                         "missing from it: it was finished before Etta began to list its lesson pages, and this "
-                         "folder holds no page for it." % (day(0), (out["bytes"] + 999) // 1000))
+                         "exports folder of your Etta folder." % (day(0), (out["bytes"] + 999) // 1000))
         self.assertEqual(out["lesson_pages_not_recorded"], 1)
         self.assertEqual(len(out["warnings"]), 1)
         self.assertIn("cannot tell whether a page is missing from it", out["warnings"][0])

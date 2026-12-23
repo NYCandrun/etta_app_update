@@ -303,7 +303,11 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
      "lesson_pages_not_recorded": only when it is not 0: how many finished lessons have no page in
                        this folder and of which the record says nothing (a lesson finished
                        before 1.16). The export cannot tell whether a page of theirs is
-                       missing; it is not held against "complete", and "say" tells the learner}
+                       missing; it is not held against "complete". A warning tells the tutor,
+                       and "say" tells the learner only where the export is not complete for
+                       another reason: a whole folder whose lessons were finished before 1.16
+                       without a page looks the same, and its learner is not told so at
+                       every backup}
     """
     now = now or clock.now()
     if state is None:
@@ -344,7 +348,8 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
     warnings = _export_warnings(len(data), left_out, unreadable, cannot_tell)
     if warnings:
         reply["warnings"] = warnings
-    reply["say"] = _export_say(shown, inside, len(data), complete, left_out, len(unreadable), cannot_tell)
+    reply["say"] = _export_say(shown, inside, len(data), complete, left_out, len(unreadable),
+                               0 if complete else cannot_tell)
     if kept_complete:
         reply["kept_complete"] = kept_complete
         reply["say"] += (" The complete export made earlier today, %s, is still there and was not changed."
@@ -864,8 +869,9 @@ def _export_say(shown, inside, size, complete, left_out, unreadable=0, cannot_te
     """What the tutor tells the learner about the export, in plain words: where it was saved,
     then one sentence for each kind of thing that is not in it, one for the quiz records that
     cannot be read (`unreadable` of them), one for the finished lessons of which it cannot tell
-    whether a page is missing (`cannot_tell` of them), then a note when it is too large to
-    attach to a chat. The sentences always come in that order."""
+    whether a page is missing (`cannot_tell` of them; export_zip passes 0 for a complete
+    export), then a note when it is too large to attach to a chat. The sentences always come
+    in that order."""
     where = _say_where(shown, inside, size)
     if complete:
         text = ["Your whole Etta record is saved in %s." % where]

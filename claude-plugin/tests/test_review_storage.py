@@ -1824,17 +1824,47 @@ class TheExportOfAWorkingCopy(Case):
         self.assertEqual((whole["complete"], whole["path"]), (True, self.USUAL))
         self.assertNotIn("lesson_pages_not_recorded", whole)
         self.assertNotIn("cannot tell", whole["say"])
-        # In a copy without it, the record does not say that a page was saved: not incomplete, and said.
+        # In a copy without it, the record does not say that a page was saved: not incomplete,
+        # and the tutor is told, by the count and the warning.
         copy = self.working_copy(home)
         out, _ = self.export(copy, now=day(3, "13:10:00"))
         self.assertEqual((out["complete"], self.lacking(out)), (True, {}))
         self.assertEqual(out["lesson_pages_not_recorded"], 1)
-        self.assertIn("Etta cannot tell whether a page of 1 lesson is missing from it", out["say"])
         self.assertTrue(any("cannot tell" in text and "whole Etta folder" in text for text in out["warnings"]))
+        # C414, second round: this test once required the learner's `say` to hold "Etta cannot
+        # tell whether a page of 1 lesson is missing from it" here. A whole folder whose lessons
+        # were finished before 1.16 without a page looks the same, and its learner was told so
+        # at every backup for good. The learner is told only where the export is not complete.
+        self.assertEqual(out["say"], "Your whole Etta record is saved in etta-export-2026-05-03.zip (%d KB), in "
+                         "the exports folder of your Etta folder." % ((out["bytes"] + 999) // 1000))
         doctor = self.etta(copy, "doctor", now=day(3, "13:30:00"))
         self.assertIs(doctor["healthy"], True)
         self.assertEqual(doctor["home"]["lesson_pages_not_recorded"], 1)
         self.assertNotIn("lesson_pages_missing", doctor["home"])
+
+    def test_the_learner_is_told_what_cannot_be_told_only_where_the_export_is_not_complete(self):
+        """C414, second round. As reported: in a whole, healthy folder written by 1.15 whose
+        lessons were finished without a page, every export told the learner, for good, that
+        Etta cannot tell whether a page is missing."""
+        home = self.as_saved_by_1_15(self.learner(project=True))
+        os.remove(os.path.join(home, *self.PAGE.split("/")))      # as a lesson finished without a page
+        for n in (1, 2):
+            whole, _ = self.export(home, now=day(3, "13:0%d:00" % n))
+            self.assertEqual((whole["complete"], whole["path"]), (True, self.USUAL))
+            self.assertEqual(whole["say"], "Your whole Etta record is saved in etta-export-2026-05-03.zip (%d KB), "
+                             "in the exports folder of your Etta folder." % ((whole["bytes"] + 999) // 1000))
+            # The tutor is still told, as before.
+            self.assertEqual(whole["lesson_pages_not_recorded"], 1)
+            self.assertEqual(len(whole["warnings"]), 1)
+            self.assertIn("The record does not say whether 1 finished lesson(s) have a page", whole["warnings"][0])
+        # A copy that lacks something else of the record: the export is not complete, and the
+        # learner is told both.
+        out, _ = self.export(self.working_copy(home), now=day(3, "13:10:00"))
+        self.assertIs(out["complete"], False)
+        self.assertIn("quiz_records", self.lacking(out))
+        self.assertIn("Etta cannot tell whether a page of 1 lesson is missing from it: it was finished before Etta "
+                      "began to list its lesson pages, and this folder holds no page for it.", out["say"])
+        self.assertEqual(out["lesson_pages_not_recorded"], 1)
 
     def test_a_page_corrected_since_is_named_by_the_record_and_asked_for(self):
         # C411: `lesson notes` records the page it writes, as `lesson done` does.
