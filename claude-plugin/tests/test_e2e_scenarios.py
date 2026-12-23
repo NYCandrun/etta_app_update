@@ -25,6 +25,10 @@ Scenarios:
     and no row is lost
   - a record written against the previous (461-concept) content, whose concepts have since
     gained prerequisites: the same guarantees, and the upgrade is recorded once
+
+Every scenario runs under test_typed_support.ArgumentWatch (C426): each argument a function
+of the quiz modules declares with a class of ettalib/typed.py is held to that declaration
+at every call, and the scenario fails at its end if one did not fit.
 """
 
 import json
@@ -45,7 +49,7 @@ import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, session, shape, store  # noqa: E402
 from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, sheet, standard_quiz  # noqa: E402
-from test_typed_support import quiz_problems  # noqa: E402
+from test_typed_support import ArgumentWatch, quiz_problems  # noqa: E402
 
 CUR = curriculum.default()
 START = datetime(2027, 1, 4, 15, 0, tzinfo=timezone.utc)      # a Monday
@@ -249,6 +253,17 @@ class Scenario(unittest.TestCase):
         os.environ.pop("ETTA_HOME", None)
         os.environ["HOME"] = os.path.join(self.tmp, "userhome")
         os.makedirs(os.environ["HOME"])
+        # C426: while the scenario runs, every argument the quiz modules declare with a class
+        # of ettalib/typed.py is held to its declaration as the call is made, and what such a
+        # function returns to the declaration of that (test_typed_support.ArgumentWatch).
+        self.watch = ArgumentWatch()
+        self.watch.start()
+        self.addCleanup(self.assertArgumentsFitted)
+
+    def assertArgumentsFitted(self):
+        self.watch.stop()
+        self.assertEqual(self.watch.found, [],
+                         "an argument does not fit the class of ettalib/typed.py its function declares")
 
     def tutor(self, name, start=START):
         tutor = Tutor(self, os.path.join(self.tmp, name, "Etta"), start)

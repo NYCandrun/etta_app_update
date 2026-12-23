@@ -125,6 +125,12 @@ class PendingQuiz(_PendingQuizAlways, total=False):
     submitted_at: str                   # the time of `quiz submit` (ISO, UTC)
 
 
+# What stands in for the quiz in progress when its file cannot be read, where a new quiz or
+# plan replaces it (quizflow.DAMAGED_OLD): {"quiz_id": None, "kind": None, "concept": None,
+# "damaged": True}. Not a PendingQuiz: it holds none of its questions or answers.
+DamagedQuiz = Dict[str, Optional[bool]]
+
+
 # --- what the tutor sends ------------------------------------------------------------------
 
 class Judgment(TypedDict, total=False):
@@ -298,7 +304,7 @@ class TaggedMistakes(TypedDict):
     after: List[Dict[str, Any]]
 
 
-class _QuizRecordAlways(TypedDict):
+class _QuizBeingGradedAlways(TypedDict):
     quiz_id: str                        # from the quiz in progress, where `quiz new` set it
     kind: str
     concept: Optional[str]              # None for a placement check and for a sheet
@@ -311,15 +317,9 @@ class _QuizRecordAlways(TypedDict):
     questions: List[Question]
     answers: Dict[str, str]             # {question id: the learner's answer as text}
     results: List[Result]
-    score: Score                        # quizflow._set_score, at `record` and at each correction
-    passed: bool                        # on a sheet it decides nothing: a topic's outcome is quizflow._passed_on
-    review: List[ReviewEntry]           # made again at every write
-    log: List[LogEntry]
 
 
-class QuizRecord(_QuizRecordAlways, total=False):
-    """quizzes/YYYY-MM/<quiz id>.json: one recorded quiz. quizflow._save_files writes it whole,
-    with sorted keys, at `quiz record` and again at each correction and relabel."""
+class _QuizSometimes(TypedDict, total=False):
     concepts: List[str]                 # a sheet only: the planned concept ids
     # One concept's quiz. Not on a placement check; on a sheet these three are under "per_concept".
     before: Row                         # the concept's row before the quiz; each correction grades again from it
@@ -335,6 +335,45 @@ class QuizRecord(_QuizRecordAlways, total=False):
     badges: List[str]                   # the badge ids this quiz earned; none is removed
     amended: Dict[str, Amended]         # one entry for each corrected question
     relabeled: Dict[str, Relabeled]     # one entry for each relabeled mistake
+
+
+class QuizBeingGraded(_QuizBeingGradedAlways, _QuizSometimes, total=False):
+    """A quiz record while `quiz record` builds it (quizflow.record), before it is whole: it
+    holds what the quiz in progress and the grading of each answer gave it, and gains the
+    four fields below one after another. Once it has all four it is a QuizRecord, and
+    quizflow._whole says so. It is never stored."""
+    score: Score                        # set by quizflow._set_score
+    passed: bool                        # set with the score
+    log: List[LogEntry]                 # set by quizlog.begin, after the score
+    review: List[ReviewEntry]           # set last, when everything else has been graded (quizflow._review)
+
+
+class _QuizRecordAlways(_QuizBeingGradedAlways):
+    score: Score                        # quizflow._set_score, at `record` and at each correction
+    passed: bool                        # on a sheet it decides nothing: a topic's outcome is quizflow._passed_on
+    review: List[ReviewEntry]           # made again at every write
+    log: List[LogEntry]
+
+
+class QuizRecord(_QuizRecordAlways, _QuizSometimes, total=False):
+    """quizzes/YYYY-MM/<quiz id>.json: one recorded quiz, whole. quizflow._save_files writes
+    it, with sorted keys, at `quiz record` and again at each correction and relabel. Its
+    fields are the two classes above it: what every record holds (_QuizRecordAlways, with
+    _QuizBeingGradedAlways) and what only some hold (_QuizSometimes)."""
+
+
+# What a helper of the grading takes when both `quiz record` and `quiz amend` call it: the
+# first hands it the record it is still building, the second a whole record that it grades
+# again. Such a helper may read "score", "passed", "log" and "review" only where its caller
+# has set them.
+EitherQuiz = Union[QuizBeingGraded, QuizRecord]
+
+# What some readers are handed in place of a whole quiz record, and so read field by field
+# with .get: an empty table where the folder holds no record that can be read
+# (replay._record_here), a record cut down to some of its questions, without its hash
+# (quizflow._earlier_quizzes), or a record file changed by hand (store.load_quiz_record
+# checks only that the file holds a table).
+PartialRecord = Dict[str, Any]
 
 
 # --- the payloads of the quiz events -------------------------------------------------------

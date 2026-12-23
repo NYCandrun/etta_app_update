@@ -152,6 +152,7 @@ import time
 import unicodedata
 import zlib
 from datetime import timedelta, timezone
+from typing import cast
 
 from . import clock, constants, partkeys, shape, typed
 from .errors import EttaError
@@ -2530,7 +2531,7 @@ def load_quiz_record(home, quiz_id) -> typed.QuizRecord:
     record = _read_json(path)
     fault = quiz_record_fault(record, quiz_id)
     if fault is None:
-        return record
+        return cast(typed.QuizRecord, record)
     if not os.path.lexists(path):
         raise EttaError("E_UNKNOWN_QUIZ", "No recorded quiz with the id %s in this folder." % quiz_id,
                         "Use the quiz_id returned by `quiz record`; if you are working on a copy, copy "

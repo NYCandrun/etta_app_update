@@ -68,7 +68,7 @@ that decide whether a command sent again is the one that was saved.
 
 import collections
 import copy
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 
 from . import grading, store, typed
 from .errors import EttaError
@@ -90,7 +90,7 @@ _VIEW_OF = {"quiz_amend": "amended", "quiz_relabel": "relabeled"}
 
 # --- writing -----------------------------------------------------------------------------
 
-def begin(quiz: typed.QuizRecord, judgments: Dict[str, typed.Judgment], felt) -> None:
+def begin(quiz: typed.QuizBeingGraded, judgments: Dict[str, typed.Judgment], felt) -> None:
     """Start the log of a quiz that `quiz record` has just graded: entry 1, the recording.
 
     `quiz` holds its "recorded_at" and its "results" as first graded; `judgments` is
@@ -126,7 +126,7 @@ def event_fields(quiz: typed.QuizRecord):
     return {"log_n": log[-1]["n"], "changes": copy.deepcopy(log[-1]["changes"])}
 
 
-def _log_of(record: typed.QuizRecord) -> Optional[List[typed.LogEntry]]:
+def _log_of(record: Union[typed.QuizRecord, typed.PartialRecord]) -> Optional[List[typed.LogEntry]]:
     """The record's log when it has one that starts with the recording, else None."""
     log = record.get("log")
     if (isinstance(log, list) and log and all(isinstance(entry, dict) for entry in log)
@@ -144,7 +144,7 @@ def has_log(record: typed.QuizRecord) -> bool:
     return _log_of(record) is not None
 
 
-def entries(record: typed.QuizRecord) -> List[typed.LogEntry]:
+def entries(record: Union[typed.QuizRecord, typed.PartialRecord]) -> List[typed.LogEntry]:
     """The entries of a quiz record's log, oldest first: copies, for reading. Empty for a
     record without a log (has_log)."""
     log = _log_of(record)
@@ -263,11 +263,12 @@ def changes_of(ref):
     return copy.deepcopy(ref["changes"]) if isinstance(ref.get("changes"), dict) else {}
 
 
-def held_changes(record: typed.QuizRecord, changes: Dict[str, typed.Change]):
+def held_changes(record: Union[typed.QuizRecord, typed.PartialRecord], changes: Dict[str, typed.Change]):
     """{question id: SAME or OTHER} for each of `changes` that `record` already holds a change
     of the same kind for (a correction for a correction, a relabel for a relabel): SAME when
     it decides the same thing (_decides), OTHER when it does not. A question the record
-    holds no such change for is left out.
+    holds no such change for is left out, and so is every question when `record` is the
+    empty table a replay passes for a quiz this folder has no record of.
 
     A mistake that already carries the label a relabel would give it counts as SAME, even
     when no entry gave it (the first grading of this record noted that label)."""
@@ -288,7 +289,7 @@ def held_changes(record: typed.QuizRecord, changes: Dict[str, typed.Change]):
     return found
 
 
-def _decides(record: typed.QuizRecord, qid, change: typed.Change):
+def _decides(record: Union[typed.QuizRecord, typed.PartialRecord], qid, change: typed.Change):
     """(basis, outcome) of one change to one question of `record`: what it decides, whatever
     words went with it. The outcome is the new label for a relabel, nothing for a basis that
     only adds a mark (a reason of grading.SET_ASIDE, or "not_transfer"), and otherwise the score the question is
