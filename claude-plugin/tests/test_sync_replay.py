@@ -305,6 +305,14 @@ class ReplayCase(unittest.TestCase):
         self.newest_seq = self.other.last_seq()
         return aside
 
+    def brought_back(self, aside, name="2026-12-22T090000Z"):
+        """The sitting written to a file and read back into a new set-aside folder, as a
+        sitting file brought to this record a second time is."""
+        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        again = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, name)
+        replay.read_sitting_file(sitting["path"], again, home=self.mine.home)
+        return again
+
     def replay(self, aside, now=None, **options):
         return replay.run(self.mine.home, aside, now or at(150), cur=CUR, **options)
 
@@ -756,6 +764,64 @@ class AlreadyThereTest(ReplayCase):
         again = self.replay(aside, now=at(200))
         self.assertEqual((again["carried"], again["already"]), ([], 1))
         self.assertNotIn(self.WANTED, self.preferences())
+
+    # C425, after its review: a request judged "already there" writes no event, so when the
+    # same sitting is brought back nothing is found by its origin and the request is judged
+    # again, of a profile that has moved on. Said after the record last heard it, it was
+    # then added on top, and a request made later than it was pushed out (1.15.0 added
+    # nothing). It is left when the entry that adding it would push out was said after it.
+    def test_a_sitting_brought_back_after_newer_requests_pushed_its_preference_out_ends_as_the_first_time(self):
+        self.prefer(self.other, at(40), self.WANTED)
+        self.prefer(self.mine, at(60), self.WANTED)
+        aside = self.set_aside()
+        first = self.replay(aside, now=at(100))
+        self.assertEqual((first["carried"], first["already"]), ([], 1))
+        for number in range(C.PREFERENCES_KEPT):
+            self.prefer(self.mine, at(110 + number), "Newer request %d" % number)
+        before, lines = self.preferences(), history_lines(self.mine.home)
+        self.assertNotIn(self.WANTED, before)
+        second = self.replay(self.brought_back(aside), now=at(200))
+        self.assertEqual((second["carried"], second["not_carried"], second["already"]), ([], [], 1))
+        self.assertEqual(second["say"], first["say"])
+        self.assertEqual(self.preferences(), before, "no request made after it is pushed out")
+        self.assertEqual(history_lines(self.mine.home), lines, "nothing was written")
+        self.assertHealthy()
+
+    def test_a_note_brought_back_after_newer_notes_pushed_it_out_ends_as_the_first_time(self):
+        self.other.note(at(40), "Mixes up signs")
+        self.mine.note(at(60), "Mixes up signs")
+        aside = self.set_aside()
+        self.assertEqual(self.replay(aside, now=at(100))["already"], 1)
+        for number in range(C.NOTES_KEPT):
+            self.mine.note(at(110 + number), "Note %d" % number)
+        lines = history_lines(self.mine.home)
+        second = self.replay(self.brought_back(aside), now=at(200))
+        self.assertEqual((second["carried"], second["already"]), ([], 1))
+        self.assertEqual(history_lines(self.mine.home), lines)
+
+    def test_a_preference_said_again_is_left_where_every_request_the_record_keeps_was_made_after_it(self):
+        # One replay, no bring-back: the other device heard it at 40, the sitting said it
+        # again at 60, and five requests the other device heard after that pushed it out. By
+        # the times they were said it is not among the five newest.
+        self.prefer(self.other, at(40), self.WANTED)
+        self.prefer(self.mine, at(60), self.WANTED)
+        for number in range(C.PREFERENCES_KEPT):
+            self.prefer(self.other, at(70 + number), "Use example %d" % number)
+        before = [item["text"] for item in self.other.state()["learner"]["preferences"]]
+        reply = self.replay(self.set_aside())
+        self.assertEqual((reply["carried"], reply["already"]), ([], 1))
+        self.assertEqual(self.preferences(), before)
+
+    def test_a_preference_said_again_is_added_where_the_request_it_pushes_out_was_made_before_it(self):
+        # The same, but two of the five that pushed it out were heard before the sitting said
+        # it again: it is among the five newest, and the one it pushes out is older than it.
+        self.prefer(self.other, at(40), self.WANTED)
+        for minute in (41, 42, 70, 71, 72):
+            self.prefer(self.other, at(minute), "Said at %d" % minute)
+        self.prefer(self.mine, at(60), self.WANTED)
+        reply = self.replay(self.set_aside())
+        self.assertEqual(len(reply["carried"]), 1)
+        self.assertEqual(self.preferences(), [self.WANTED, "Said at 72", "Said at 71", "Said at 70", "Said at 42"])
 
     # C007: test_lessons_are_matched_by_concept_type_and_time stood here. It pinned the rule
     # that an event of the same type, time and concept on the other device is the same action.
@@ -1297,14 +1363,6 @@ class CorrectedPageTest(ReplayCase):
     # of it is found by its origin when the same sitting is brought back. The lesson's own
     # event is: it was replayed with the page, so the correction is there whatever the page
     # has become since.
-    def brought_back(self, aside, name="2026-12-22T090000Z"):
-        """The sitting written to a file and read back into a new set-aside folder, as a
-        sitting file brought to this record a second time is."""
-        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
-        again = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, name)
-        replay.read_sitting_file(sitting["path"], again, home=self.mine.home)
-        return again
-
     def test_a_sitting_brought_back_after_its_lesson_s_page_was_corrected_again_leaves_the_newer_page(self):
         newest = "Step 1: subtract 3 from both sides. Step 2: divide by 2. The answer is positive here."
         self.other.note(at(40), "Asks for diagrams")

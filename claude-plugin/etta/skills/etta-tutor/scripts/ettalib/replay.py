@@ -92,7 +92,8 @@ What each event becomes (the table of section 7.1):
                                 the learner is told. It gives no lesson, XP or streak
   note, preference              note (a preference with --preference), unless the record was
                                 told the same since the common point and still keeps it, or
-                                was told it later and has let it go since
+                                was told it later and has let it go since, or adding it
+                                would push out one said after it
   setting                       set with the same value, stored through settings.apply as the
                                 command stores it. A setting both devices changed is named;
                                 the later change, by its original time, stands. A fixed
@@ -1787,28 +1788,53 @@ class _Replay(object):
     def _note_stands(self, step, state, preference):
         """Whether a note or a preference needs no adding: the newer record's events since the
         common point hold the same text (the step's "heard": the latest original time of one),
-        and either the record still keeps that text, or the record heard it later than the
-        sitting did.
+        and the record still keeps that text, or adding it would push out something said
+        after it.
 
         The record keeps a few of each, newest first (PREFERENCES_KEPT, NOTES_KEPT), so a text
         it was told may have been pushed out since. This is asked when the step's turn comes,
         of the profile as it then stands, because earlier steps of the same sitting change
-        it. Three cases:
+        it. Four cases:
           - the profile holds the text: nothing to add, and it is not said twice;
-          - it does not, and the sitting said it after the record last heard it: the
-            learner asked again for something the record has let go, so it is added, as the
-            newest;
-          - it does not, and the sitting said it before (or in the same second): the record
-            heard it later and newer ones have pushed it out since. Adding it now would put
-            an older request above those and push the oldest of them out, so it is left.
-        The very same action replayed again never comes here: it is found by its origin
-        (_Known.match)."""
+          - it does not, and the sitting said it before the record last heard it (or in the
+            same second): the record heard it later and newer ones have pushed it out since.
+            Adding it now would put an older request above those and push the oldest of them
+            out, so it is left;
+          - it does not, the sitting said it after the record last heard it, and the entry
+            that adding it would push out (the last of a full list) was itself said after
+            the sitting said this (_last_said): by the times things were said it is not among
+            the newest the record keeps, so it is left. Without this case an old statement
+            pushed out a request made after it;
+          - otherwise the learner asked again for something the record has let go, and what
+            it pushes out is older than the asking: it is added, as the newest.
+
+        A step that is left writes no event. So when the same sitting is brought back, the
+        step is not found by its origin (_Known.match finds only an action that was added)
+        and comes here again, to a profile that has moved on. The third case is what makes
+        that second judgment end as the first did once newer requests have pushed the text
+        out: every one of them was said after the sitting (C425, after its review)."""
         text = " ".join(str(step.get("text") or "").split())        # as lessons.add_note stores it
         learner = state.get("learner") if isinstance(state.get("learner"), dict) else {}
-        kept = learner.get("preferences" if preference else "notes")
-        if any(isinstance(item, dict) and item.get("text") == text for item in kept or []):
+        kept = [item for item in learner.get("preferences" if preference else "notes") or []
+                if isinstance(item, dict)]
+        if any(item.get("text") == text for item in kept):
             return True
-        return _time_key(step.get("at")) <= step["heard"]
+        if _time_key(step.get("at")) <= step["heard"]:
+            return True
+        limit = C.PREFERENCES_KEPT if preference else C.NOTES_KEPT
+        if len(kept) < limit:
+            return False                # there is room: nothing is pushed out
+        said = self._last_said("preference" if preference else "note", kept[limit - 1].get("text"))
+        return said is not None and said > _time_key(step.get("at"))
+
+    def _last_said(self, kind, text):
+        """The latest original time at which this record was told a note or a preference
+        with this text since the common point, in the form of _time_key, or None when it was
+        not (the entry is from before the two devices parted, and so from before the sitting).
+        Read from the record's events as they stand now, the sitting's own replayed steps
+        among them, each under the time it was first said (_Known.heard)."""
+        _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
+        return _Known(newer).heard(kind, text)
 
     def _do_setting(self, step, state, stamp):
         """Apply the setting, unless the other device changed the same setting later (by original
