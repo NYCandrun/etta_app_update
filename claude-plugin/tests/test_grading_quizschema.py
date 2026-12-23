@@ -942,6 +942,15 @@ class RoundedKeyWarningTests(Base):
         # With a tolerance the checker already accepts the rounded answer.
         self.assertEqual(self.warned("Give sqrt(2) to 3 decimal places. ____", ["sqrt(2)"], tolerance=0.0003), [])
 
+    def test_a_key_of_thirty_digits_is_checked_and_does_not_stop_the_quiz(self):
+        # The mass of the Sun in kg: the rounded answer has more digits than a Decimal context holds.
+        prompt = "Give the mass of the Sun in kg to 3 significant figures."
+        self.assertEqual(self.warned(prompt, ["1.99*10^30"]), [])
+        self.assertEqual(self.warned(prompt, ["1.989*10^30"]), [
+            'q1: the prompt asks for 3 significant figures, but 1990000000000000000000000000000 would be '
+            'marked wrong for "1.989*10^30": add "1990000000000000000000000000000" to blanks'])
+        self.assertEqual(self.warned("Give N to 3 significant figures.", ["1" + "0" * 39]), [])
+
     def test_a_physics_blank_already_warned_for_its_tolerance_is_not_warned_twice(self):
         physics = lambda concept_id: 3     # noqa: E731
         _, warnings = self.one(fib(prompt="Give g/7 to 3 decimal places.", blanks=["9.81/7"], common_wrong=None),
