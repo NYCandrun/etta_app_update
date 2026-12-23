@@ -1791,10 +1791,10 @@ class Retries(unittest.TestCase):
         self.assertEqual(session.retries_today(state, "alg_001", TODAY), 1)
         self.assertFalse(session.retry_available(state, CHAIN, "alg_001", TODAY))
         self.assertEqual(session.retries_today(state, "alg_001", days_ago(-1)), 0)
-        self.assertEqual(session.count_retry({"date": today, "n": 1}, today), {"date": today, "n": 2})
-        self.assertEqual(session.count_retry({"date": days_ago(1), "n": 4}, today), {"date": today, "n": 1})
-        self.assertEqual(session.count_retry(None, today), {"date": today, "n": 1})
-        self.assertEqual(session.count_retry("junk", today), {"date": today, "n": 1})
+        self.assertEqual(session.count_one_more({"date": today, "n": 1}, today), {"date": today, "n": 2})
+        self.assertEqual(session.count_one_more({"date": days_ago(1), "n": 4}, today), {"date": today, "n": 1})
+        self.assertEqual(session.count_one_more(None, today), {"date": today, "n": 1})
+        self.assertEqual(session.count_one_more("junk", today), {"date": today, "n": 1})
 
     def test_a_row_written_before_recent_existed_still_works(self):
         row = done(mastery=0.7)

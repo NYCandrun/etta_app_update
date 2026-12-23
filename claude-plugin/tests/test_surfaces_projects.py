@@ -257,7 +257,7 @@ class RecordTest(RecordCase):
         self.assertEqual(len(mistakes), C.MISTAKES_KEPT)
         for mistake in mistakes:
             self.assertLessEqual(len(mistake["pattern"]), C.ERROR_PATTERN_MAX_CHARS)
-            self.assertLessEqual(len(mistake["note"] or ""), projects.MISTAKE_NOTE_MAX_CHARS)
+            self.assertLessEqual(len(mistake["note"] or ""), C.MISTAKE_NOTE_MAX_CHARS)
         self.assertTrue(mistakes[-1]["note"].endswith("\u2026"))
 
     def test_a_pattern_may_name_a_concept_outside_the_project(self):

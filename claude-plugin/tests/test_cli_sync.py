@@ -264,13 +264,16 @@ class TheSyncCommandLine(unittest.TestCase):
 
     def test_set_and_the_replay_read_one_list_of_settings(self):
         # C362: the settings `set` takes and the settings a replay applies were two lists kept
-        # in step by hand; both are now the one list in constants.py.
+        # in step by hand; both are now the one list in constants.py, read through settings.py,
+        # which stores a setting for `set` and for the replay alike (settings.apply). The
+        # command-line file and the replay keep no list of their own.
         from ettalib import constants as C
-        from ettalib import replay
-        self.assertIs(etta.SETTING_KEYS, C.SETTING_KEYS)
-        self.assertIs(replay.SETTING_KEYS, C.SETTING_KEYS)
-        self.assertIs(etta.LEARNER_SETTINGS, C.LEARNER_SETTINGS)
-        self.assertIs(replay.LEARNER_KEYS, C.LEARNER_SETTINGS)
+        from ettalib import replay, settings
+        self.assertIs(settings.SETTING_KEYS, C.SETTING_KEYS)
+        self.assertIs(settings.LEARNER_SETTINGS, C.LEARNER_SETTINGS)
+        for module in (etta, replay):
+            for name in ("SETTING_KEYS", "LEARNER_SETTINGS", "LEARNER_KEYS", "_apply_setting"):
+                self.assertFalse(hasattr(module, name), "%s.%s" % (module.__name__, name))
         # the replay's words for each setting cover exactly that list
         self.assertEqual(sorted(replay.SETTING_WORDS), sorted(C.SETTING_KEYS + C.LEARNER_SETTINGS))
         # and each is a setting the record's shape declares

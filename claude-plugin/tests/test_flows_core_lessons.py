@@ -9,7 +9,7 @@ from datetime import timedelta
 from test_flows_core_support import HomeCase, NOW, TODAY, days_from_today, quizzed, seeded
 
 from ettalib import constants as C
-from ettalib import gamify, lessons, session, store
+from ettalib import gamify, lessons, requestlist, session, store
 from ettalib.errors import EttaError
 
 OPEN = "alg_001"        # no prerequisites: open to a brand-new learner
@@ -114,10 +114,10 @@ class RequestTests(HomeCase):
 
     def test_drop_request_says_whether_there_was_one(self):
         state = {"requests": [{"id": OPEN, "kind": "lesson", "date": "2026-12-20"}]}
-        self.assertFalse(lessons.drop_request(state, OPEN, "testout"))
-        self.assertTrue(lessons.drop_request(state, OPEN, "lesson"))
+        self.assertFalse(requestlist.drop(state, OPEN, "testout"))
+        self.assertTrue(requestlist.drop(state, OPEN, "lesson"))
         self.assertEqual(state["requests"], [])
-        self.assertFalse(lessons.drop_request({}, OPEN, "lesson"))
+        self.assertFalse(requestlist.drop({}, OPEN, "lesson"))
 
 
 class LessonNotesTests(HomeCase):

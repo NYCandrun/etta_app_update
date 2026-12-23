@@ -23,7 +23,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import etta  # noqa: E402
-from ettalib import chart, clock, constants, curriculum, store, transfer  # noqa: E402
+from ettalib import chart, clock, constants, curriculum, settings, store, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 START = "2026-12-20T15:00:00Z"
@@ -322,15 +322,15 @@ class TimeZones(unittest.TestCase):
 
     def test_no_zone_data_says_to_pass_an_offset(self):
         with mock.patch.object(clock, "ZoneInfo", None):
-            error = etta.bad_zone("Europe/London")
+            error = settings.bad_zone("Europe/London")
         self.assertIn("no time-zone data", error.message)
         self.assertIn("--utc-offset", error.fix)
         self.assertIn("daylight saving will not be followed", error.fix)
 
     def test_an_unknown_name_with_zone_data_keeps_the_old_advice(self):
-        if not etta.zone_data():
+        if not settings.zone_data():
             self.skipTest("this machine has no time-zone data")
-        error = etta.bad_zone("Mars/Olympus")
+        error = settings.bad_zone("Mars/Olympus")
         self.assertIn("IANA name", error.fix)
 
 

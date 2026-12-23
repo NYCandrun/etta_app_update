@@ -22,7 +22,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import etta  # noqa: E402
-from ettalib import clock, constants as C, sm2, store  # noqa: E402
+from ettalib import clock, constants as C, settings, sm2, store  # noqa: E402
 
 TODAY = date(2026, 12, 20)
 
@@ -282,7 +282,7 @@ class OffsetWhileAZoneIsSet(CommandLineCase):
         return self.etta(self.NOW, "status")["today"]
 
     def test_the_offset_is_refused_while_the_zone_decides_the_day(self):
-        if etta.zone_offset_minutes("America/New_York", clock.parse_iso(self.NOW)) is None:
+        if settings.zone_offset_minutes("America/New_York", clock.parse_iso(self.NOW)) is None:
             self.skipTest("this machine has no time-zone data")
         self.with_zone()
         before, seq = self.settings(), store.load(self.home)["seq"]
@@ -299,7 +299,7 @@ class OffsetWhileAZoneIsSet(CommandLineCase):
         self.assertEqual(self.run_etta(self.NOW, "set", "utc_offset_minutes", 9000)[1]["code"], "E_BAD_SETTING")
 
     def test_the_two_ways_the_refusal_names_both_work(self):
-        if etta.zone_offset_minutes("Asia/Tokyo", clock.parse_iso(self.NOW)) is None:
+        if settings.zone_offset_minutes("Asia/Tokyo", clock.parse_iso(self.NOW)) is None:
             self.skipTest("this machine has no time-zone data")
         self.with_zone()
         self.assertEqual(self.etta(self.NOW, "set", "tz", "Asia/Tokyo")["value"], "Asia/Tokyo")
