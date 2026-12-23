@@ -47,7 +47,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
-from ettalib import lessons, projects, quizflow, replay, replayaside, store, syncids  # noqa: E402
+from ettalib import clock, lessons, projects, quizflow, replay, replayaside, requestlist, store, syncids  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_quizflow_support import (CUR, answers_for, choice_quiz, completed_row,  # noqa: E402
@@ -1480,6 +1480,164 @@ class PartwayAnswersAndPreferencesTest(ReplayCase):
         self.assertEqual(store.row(store.load(mine.home), "alg_003")["attempts"],
                          store.row(other.state(), "alg_003")["attempts"], "the quiz counts once")
         self.assertHealthy()
+
+
+class RequestsAQuizMetTest(ReplayCase):
+    """C300: a request the learner made with `next` leaves the list in the save of the quiz
+    that met it (it left in a save of the command line's own, a "request_met" event, which
+    the replay read). So a sitting that asked for something and then did it is replayed
+    without a word about the request, and a request still on the sitting's list at its end
+    is named. The requests are made as the `next` command makes them (requestlist.add)."""
+
+    def setUp(self):
+        ReplayCase.setUp(self)
+        self.other.note(at(100), "Studied a little on the other device")
+
+    def ask(self, when, cid, kind="lesson"):
+        mine = self.mine
+
+        def add(state):
+            today = clock.today(state["settings"], when)
+            return requestlist.add(mine.home, state, CUR, cid, kind, today, when)
+        out = mine.command(when, add)
+        self.assertTrue(out["added"], out)
+
+    def sitting(self):
+        """The types of this device's own events since the common point."""
+        return [event["type"] for event in self.mine.events() if event["seq"] > self.point]
+
+    def requests_named(self, reply):
+        return [(item["concept"], item["request"]) for item in reply["not_carried"] if item["kind"] == "request"]
+
+    def test_a_requested_test_out_the_sitting_took_is_not_named(self):
+        self.ask(at(40), "alg_010", "testout")
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout")
+        self.assertEqual(self.mine.state()["requests"], [], "the test-out's own save took the request off")
+        self.assertEqual(self.sitting(), ["request", "quiz_new", "quiz_submit", "quiz_record"],
+                         "one command is one event: no save of the list after the quiz's own")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertEqual(reply["not_carried"], [])
+        self.assertNotIn("asked", reply["say"])
+        self.assertEqual([event["type"] for event in self.replayed()], ["quiz_new", "quiz_submit", "quiz_record"])
+        self.assertEqual(store.load(self.mine.home).get("requests") or [], [])
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_a_requested_test_out_that_was_not_passed_is_not_named_either(self):
+        # A test-out's request is met once the test-out is taken, pass or fail.
+        self.ask(at(40), "alg_010", "testout")
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout",
+                       wrong=("q1", "q2", "q3", "q4", "q5", "q6"))
+        self.assertEqual(self.mine.state()["requests"], [])
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.requests_named(reply), [])
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertNotIn("asked", reply["say"])
+        self.assertHealthy()
+
+    def test_a_lesson_request_met_by_the_topics_first_quiz_is_not_named(self):
+        # The learner asked to be taught alg_010 and then tested out of it instead: its first
+        # quiz met the request, in the quiz's own save.
+        self.ask(at(40), "alg_010")
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout")
+        self.assertEqual(self.mine.state()["requests"], [])
+        self.assertEqual(self.sitting(), ["request", "quiz_new", "quiz_submit", "quiz_record"])
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertEqual(reply["not_carried"], [])
+        self.assertNotIn("asked", reply["say"])
+        self.assertHealthy()
+
+    def test_a_request_still_standing_beside_one_a_quiz_met_is_named(self):
+        self.ask(at(38), "alg_008")
+        self.ask(at(40), "alg_010", "testout")
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout")
+        self.assertEqual([(item["id"], item["kind"]) for item in self.mine.state()["requests"]],
+                         [("alg_008", "lesson")])
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertEqual(self.requests_named(reply), [("alg_008", "lesson")])
+        self.assertEqual(reply["not_carried"][0]["text"],
+                         "You had asked for the lesson on Multi-Step Equations next. That request was not "
+                         "carried over: ask again if you still want it.")
+        self.assertIn(reply["not_carried"][0]["text"], reply["say"])
+        self.assertEqual(store.load(self.mine.home).get("requests") or [], [], "a request is named, not replayed")
+        self.assertHealthy()
+
+    def test_a_request_asked_again_after_the_quiz_that_met_the_first_is_named(self):
+        # The list as the quiz's save left it is what counts, not that the topic was once met:
+        # a lesson asked for after the test-out was taken stands at the sitting's end.
+        self.ask(at(40), "alg_010", "testout")
+        self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout",
+                       wrong=("q1", "q2", "q3", "q4", "q5", "q6"))
+        self.ask(at(50), "alg_010")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.requests_named(reply), [("alg_010", "lesson")])
+
+
+class AnOffsetReplayedOntoATimeZoneTest(ReplayCase):
+    """C362: the `set` command refuses a fixed offset while a stored time zone decides the
+    local day, and the replay had a copy of the storing rule without that refusal, so a
+    replayed `set utc_offset_minutes` left an offset beside the zone that `set` can never
+    leave. Both store through settings.apply now: the replayed offset is named as not added
+    and is not stored."""
+
+    def setUp(self):
+        ReplayCase.setUp(self)
+        try:
+            clock.ZoneInfo("America/New_York")
+        except Exception:
+            self.skipTest("this Python cannot look up time zones")
+
+    def test_the_offset_is_named_as_not_added_and_is_not_stored(self):
+        self.mine.set(at(40), "utc_offset_minutes", -360)
+        self.other.set(at(50), "tz", "America/New_York")
+        before = dict(self.other.state()["settings"])
+        self.assertEqual((before["tz"], before["utc_offset_minutes"]), ("America/New_York", -300))
+        reply = self.replay(self.set_aside())
+        self.assertTrue(reply["done"])
+        self.assertEqual(reply["carried"], [])
+        (item,) = reply["not_carried"]
+        self.assertEqual((item["kind"], item["code"]), ("setting", "E_BAD_SETTING"))
+        self.assertTrue(item["text"].startswith("The change to your time zone offset could not be added: "), item["text"])
+        self.assertIn("the time zone 'America/New_York' is set and decides the local day", item["text"])
+        self.assertIn(item["text"], reply["say"])
+        self.assertEqual(store.load(self.mine.home)["settings"], before, "the zone and its offset stand")
+        self.assertEqual(self.replayed(), [], "nothing was saved for it")
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_the_offset_is_refused_whichever_device_changed_its_setting_later(self):
+        # The zone and the offset are two settings, so "the later change stands" does not
+        # decide between them: the rule is that of `set`, whatever the order.
+        self.other.set(at(40), "tz", "America/New_York")
+        self.mine.set(at(50), "utc_offset_minutes", -360)
+        reply = self.replay(self.set_aside())
+        self.assertEqual([(item["kind"], item["code"]) for item in reply["not_carried"]],
+                         [("setting", "E_BAD_SETTING")])
+        settings = store.load(self.mine.home)["settings"]
+        self.assertEqual((settings["tz"], settings["utc_offset_minutes"]), ("America/New_York", -300))
+        self.assertEqual(self.replayed(), [])
+
+    def test_a_second_run_says_the_same_and_stores_nothing(self):
+        self.mine.set(at(40), "utc_offset_minutes", -360)
+        self.other.set(at(50), "tz", "America/New_York")
+        aside = self.set_aside()
+        first = self.replay(aside)
+        again = self.replay(aside, now=at(200))
+        self.assertEqual(again["not_carried"], first["not_carried"])
+        self.assertEqual(store.load(self.mine.home)["settings"]["utc_offset_minutes"], -300)
+        self.assertEqual(self.replayed(), [])
+
+    def test_an_offset_replayed_onto_a_record_with_no_time_zone_is_carried(self):
+        # The refusal is for a record whose zone decides the day, not for every offset.
+        self.mine.set(at(40), "utc_offset_minutes", -360)
+        self.other.note(at(50), "Studied a little on the other device")
+        reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["carried"]), ["setting"])
+        self.assertEqual(reply["not_carried"], [])
+        self.assertEqual(store.load(self.mine.home)["settings"]["utc_offset_minutes"], -360)
 
 
 # --- a quiz both records hold open -----------------------------------------------------------------
