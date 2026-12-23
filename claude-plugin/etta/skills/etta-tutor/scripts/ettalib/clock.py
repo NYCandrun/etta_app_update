@@ -1,7 +1,7 @@
-"""Time helpers. All learner-facing dates are the learner's LOCAL date.
+"""Time helpers. Every date shown to the learner or stored for scheduling is the learner's LOCAL date.
 
-`now()` honors the ETTA_NOW environment variable (an ISO-8601 datetime, with
-or without offset) so tests and the CLI's --now flag are deterministic.
+`now()` honors the ETTA_NOW environment variable (an ISO-8601 datetime, with or without an offset); the
+command line's --now flag sets it.
 """
 
 import os

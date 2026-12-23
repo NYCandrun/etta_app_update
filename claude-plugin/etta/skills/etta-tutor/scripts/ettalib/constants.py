@@ -1,41 +1,33 @@
 """Every teaching, scheduling and XP number in the Etta engine, in one place.
 
-Display limits (how many titles a reply lists, how long a label may be) and the numbers of
-a file format stay beside the code that uses them.
-
-The engine keeps the desktop apps' mastery and SM-2 core, with the fixes that
-matter in a chat tutor (see references/engine.md, which documents these
-values; a test checks the two agree).
+Display limits (how many titles a reply lists, how long a label may be) and the numbers of a file format
+stay beside the code that uses them. references/engine.md explains these values to the tutor and must
+agree with them.
 """
 
-# The middle number is the number of the published revision: it goes up by one each time a
-# new build is published, so two builds that behave differently never carry the same version.
-# The plugin's manifest (.claude-plugin/plugin.json) must say the same; tools/package.py
-# refuses to build when the two differ. A record's state names the version of the engine that
-# created it, and each event in its history the version that wrote that event ("engine"), for
-# a person to read: nothing compares either (SCHEMA_VERSION decides what can be opened).
+# The middle number goes up by one each time a new build is published. The plugin's manifest
+# (.claude-plugin/plugin.json) must say the same. A record names the version that created it, and each
+# event in its history the version that wrote it, for a person to read: nothing compares either
+# (SCHEMA_VERSION decides what can be opened).
 SKILL_VERSION = "1.17.0"
-# The number of the data format this engine writes: what the state, the history and the quiz
-# records hold and how it is read. It goes up by one whenever an engine that does not know a
-# change would read a record wrongly or lose something by saving it (a field that changes its
-# meaning or its type, a field every record must now have, a file that moves). A field an
-# earlier engine can ignore and keeps when it saves needs no new number. Raising it takes
-# a step in store.UPGRADES from the number before, or SCHEMA_OLDEST_READ raised with it:
-# `load` fails without one, and tests/test_store.py fails first.
+# The number of the data format this engine writes: what the state, the history and the quiz records hold
+# and how it is read. It goes up by one whenever an engine that does not know a change would read a record
+# wrongly or lose something by saving it (a field that changes its meaning or its type, a field every
+# record must now have, a file that moves). A field an earlier engine can ignore and keeps when it saves
+# needs no new number. Raising it takes a step in store.UPGRADES from the number before, or
+# SCHEMA_OLDEST_READ raised with it.
 SCHEMA_VERSION = 2
-# The oldest data format this engine still opens, by running the steps of store.UPGRADES. A
-# record of an older format is refused whole (E_OLDER_SCHEMA): never read in part, converted
-# or repaired. Format 1 is what every version before 1.15 wrote.
+# The oldest data format this engine still opens. A record of an older format (anything before 1.15) is
+# refused whole (E_OLDER_SCHEMA): never read in part, converted or repaired.
 SCHEMA_OLDEST_READ = 2
 CURRICULUM_ID = "etta-unified"
-# Goes up by one in every release whose course differs from the one last published (a
-# concept reworded, a prerequisite added, a concept or project added), and only then. A
-# record remembers the number it was last saved with; `open` on another number writes one
-# "curriculum_upgrade" line into its history. The data's index.json says the same number.
+# Goes up by one in every release whose course differs from the one last published, and only then; the
+# data's index.json says the same number. A record remembers the number it was last saved with, and
+# opening it on another writes one "curriculum_upgrade" line into its history.
 CURRICULUM_VERSION = 5
 
 # --- mastery -------------------------------------------------------------------
-WINDOW = 20                 # answers kept per concept
+WINDOW = 20                 # newest answers kept per concept; mastery is worked out from these
 GATE = 0.8                  # unlock gate and "completed" bar
 BAND_LOW = 0.3              # mastery below this is the "low" band
 BAND_MID = 0.6              # mastery up to this is "mid"; above it, "high"
@@ -43,13 +35,11 @@ DECAY_TAU_DAYS = 14.0       # effective = mastery * exp(-days overdue / (14 * ma
 MIN_EVIDENCE_ROWS = 6       # fewer answers than this caps mastery ...
 MIN_EVIDENCE_CAP = 0.79     # ... just under the gate
 MIN_TRANSFER_ROWS = 2       # transfer term needs this many transfer answers
-# The desktop apps' "consistency" term (1 - 4p(1-p)) is a function of accuracy alone,
-# so it is left out. Mastery weighs accuracy and transfer accuracy as below. (The names keep
-# the suffix of the engine's old profile name; nothing stored depends on them.)
+# Mastery weighs accuracy and accuracy on transfer questions by these shares (mastery.py).
 W_ACCURACY_ETTA2 = 0.75
 W_TRANSFER_ETTA2 = 0.25
 MASTERY_DECIMALS = 4        # round before comparing with GATE
-RECENT_QUIZZES_KEPT = 3     # per concept: {"date","kind","percent"}, newest first
+RECENT_QUIZZES_KEPT = 3     # quizzes in a concept's `recent` list (session.push_recent), newest first
 
 # --- SM-2 ----------------------------------------------------------------------
 EASE_DEFAULT = 2.5
@@ -66,12 +56,10 @@ PASS_FRACTION = 0.8         # quiz fraction correct that counts as a pass
 FAIL_FRACTION = 0.6         # below this the quiz is "failed"
 EASY_FRACTION = 0.9
 OVERDUE_GRACE_DAYS = 7      # a completed prerequisite still unlocks this long after its due date
-AGED_REVIEW_DAYS = 2        # a review overdue this long is served before anything else; such urgent
-                            # reviews are served longest-waiting first
+AGED_REVIEW_DAYS = 2        # a review overdue this long is served before anything else
 EXPERT_MASTERY = 0.95       # passed review at or above this mastery (not felt hard) ...
 EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
-RETRIES_OFFERED_PER_DAY = 1 # short retries the plan offers per concept per local day; an offer, not
-                            # a limit: a learner who wants to keep going may always quiz again
+RETRIES_OFFERED_PER_DAY = 1 # short retries offered per concept per local day; an offer, not a limit
 TESTOUTS_PER_DAY = 1        # test-outs per concept per local day
 TESTOUT_WAIT_DAYS = (1, 3, 7)   # days before a test-out on a concept opens again after its first, its
                                 # second, and every later test-out that was not passed
@@ -82,10 +70,10 @@ MATH_TOLERANCE = 1e-9
 TOLERANCE_MAX = 0.05        # largest relative tolerance a numeric blank may ask for
 ERROR_PATTERN_MAX_CHARS = 120
 ANSWER_MAX_CHARS = 4000
-TUTOR_FILE_MAX_BYTES = 512000       # a file the tutor writes for a command (--file and the like) is refused above this (512 KB)
+TUTOR_FILE_MAX_BYTES = 512000       # a larger file given to a command (--file and the like) is refused
 
 # --- quizzes -----------------------------------------------------------------
-MIN_QUESTIONS = 3           # hard floor (app's quiz_schema.rs)
+MIN_QUESTIONS = 3           # hard floor for any quiz
 QUIZ_KINDS = {
     # kind: (target, minimum, maximum)
     "standard": (10, 8, 12),
@@ -98,15 +86,13 @@ QUIZ_KINDS = {
     "check": (6, 6, 6),         # first real test of a placed (unverified) concept
 }
 CHECK_TRANSFER_MAX = 1      # a check asks at most this many transfer questions
-# How each kind of quiz is made up (the brief's plan). The counts add up to the kind's target
-# length in QUIZ_KINDS (a test checks this). Mixed and milestone sheets are planned by
-# `quiz plan`, not from here.
+# How each kind of quiz is made up (the brief's plan). The counts must add up to the kind's target length
+# in QUIZ_KINDS. Mixed and milestone sheets are planned by `quiz plan`, not from here.
 QUIZ_MIX = {
     "standard": {"at_level": 4, "below": 2, "above": 2, "transfer": 2},
     "review": {"at_level": 2, "below": 1, "above": 1, "transfer": 1},
     "retry": {"targeted": 4},
     "testout": {"at_level": 3, "above": 2, "below": 1, "transfer": 2},
-    # a measurement of a placed concept: nothing above it, at most CHECK_TRANSFER_MAX transfer
     "check": {"at_level": 4, "below": 1, "transfer": CHECK_TRANSFER_MAX},
 }
 REVIEW_TRANSFER = 1         # a review asks one question in a new setting (the brief's plan)
@@ -121,7 +107,7 @@ CAPSTONE_TESTOUT_MODULE_SHARE = 0.5
 # beginner stage: the concept starts at the middle band, with a warm start.
 WARM_START_TESTOUT_SHARE = 0.6
 HARD_EASE = 2.0             # an ease under this means the concept has proved hard: reviews pitch one band down
-CHECKS_PER_SESSION = 1      # placed prerequisites checked per sitting, just before what builds on them
+CHECKS_PER_SESSION = 1      # placed prerequisites checked per local day, just before what builds on them
 MIXED_MIN_DUE = 3
 MIXED_MAX_CONCEPTS = 4
 MIXED_QUESTIONS_PER_CONCEPT = 3
@@ -135,22 +121,19 @@ MILESTONE_QUESTIONS_PER_CONCEPT = 2
 MILESTONE_EASE_UP = 0.05
 MILESTONE_EASE_DOWN = 0.1
 MILESTONE_SLIP_INTERVAL_FACTOR = 0.5   # a wrong answer on a concept's milestone share multiplies its
-                                       # review interval by this (never below INTERVAL_MIN): one wrong
-                                       # answer in two is weak evidence, so it is not a reset
+                                       # review interval by this: weak evidence, so not a reset
 MILESTONE_XP = 30
 MILESTONE_MINUTES_PER_CONCEPT = 2   # the plan prices the milestone sheet at about a minute a question
 PENDING_QUIZ_TTL_HOURS = 48
-# How many days before the day it is recorded a quiz's record file is looked for by its name
-# alone (store.quiz_ids_on). An unanswered quiz waits PENDING_QUIZ_TTL_HOURS (two days); one
-# more day is allowed for answers that were submitted and judged later. Answers judged later
-# still (submitted answers never expire) are found through the day's own history instead.
+# How many days before the day it is recorded a quiz's record file is looked for by its name alone
+# (store.quiz_ids_on): the two days an unanswered quiz waits, and one more for answers judged later.
+# Answers judged later still (submitted answers never expire) are found through the day's own history.
 QUIZ_LOOKBACK_DAYS = 3
 
 # --- settings ----------------------------------------------------------------
-# The one list of what `set` changes: the settings (stored under "settings") and the learner's
-# own fields (under "learner"). etta.py's `set` and the replay of a setting made on another
-# device (replay.py) both read it, and the record's shape declares each (shape.SETTINGS,
-# shape.LEARNER).
+# The one list of what `set` changes: the settings (stored under "settings") and the learner's own fields
+# (under "learner"). The `set` command and the replay of another device's sitting both read it, and
+# shape.SETTINGS and shape.LEARNER must declare each.
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
                 "math_style", "route", "tz", "utc_offset_minutes")
 LEARNER_SETTINGS = ("name", "goal", "target", "interests")
@@ -163,16 +146,16 @@ NEW_PER_SESSION_RANGE = (1, 10)
 DAYS_PER_WEEK_DEFAULT = 4
 DAYS_PER_WEEK_RANGE = (1, 7)
 UTC_OFFSET_RANGE = (-720, 840)      # settings.utc_offset_minutes, minutes east of UTC: UTC-12 to UTC+14
-# honest chat-time costs
+# what the plan counts for each kind of item
 REVIEW_MINUTES = 6
 REFRESH_MINUTES = 10        # a review whose last quiz was not a pass: re-teach briefly first
 RELEARN_MINUTES = 15        # mastery below BAND_LOW: re-teach from the recorded mistakes, then quiz
-NEW_MINUTES = 20            # a new concept; also the most a plan may run over the goal
+NEW_MINUTES = 20            # a new concept; also what session.plan_ceilings adds to the goal for "limit"
 QUIZ_MINUTES = 10           # "continue": the lesson is done, only the quiz remains
 TESTOUT_MINUTES = {"capstone": 15, "concept": 10}   # a requested test-out in the plan: a capstone, or one concept
 CATCHUP_AWAY_DAYS = 7
-THROTTLE_HELD_MASTERY = 0.75    # a concept whose last quiz passed at this mastery or more no longer
-                                # holds back new material (consolidate); EXPERT_MASTERY and up never did
+THROTTLE_HELD_MASTERY = 0.75    # a concept whose last quiz passed at this mastery or more does not
+                                # hold back new material (session._View.shaky)
 WEEKLY_NEW_AFTER_DAYS = 7   # the weekly new-topic rule: while weak concepts hold new material back
                             # (never in catch-up), one new concept is offered anyway when no lesson
                             # was started or finished in this many days ...
@@ -184,16 +167,16 @@ ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # suggest a break after this much study in one day
 FORECAST_DEFAULT_DAYS = 14  # `forecast` with no --days
 FORECAST_MAX_DAYS = 90      # the furthest `forecast` looks ahead
-FORECAST_SUMMARY_DAYS = 7   # reviews coming up, in `progress`
-FORECAST_PAGE_DAYS = 14     # reviews coming up, on the dashboard
-PACE_WINDOW_DAYS = 28       # projected finish: pace = concepts completed in this many recent days
+FORECAST_SUMMARY_DAYS = 7   # how far ahead `progress` looks
+FORECAST_PAGE_DAYS = 14     # how far ahead the dashboard looks
+PACE_WINDOW_DAYS = 28       # a projected finish date goes by the concepts completed in this many recent days
 PACE_MIN_HISTORY_DAYS = 14  # no projected finish before this much history exists
 
 # --- placement ---------------------------------------------------------------
 SEED_MASTERY = 0.85
 SEED_REVIEW_DAYS = 60
 
-# --- struggle detection (older app) -------------------------------------------
+# --- struggle detection --------------------------------------------------------
 STRUGGLE_MIN_ANSWERS = 6    # answers in the window before a struggle flag can show
 STRUGGLE_MAX_MASTERY = 0.3
 DETOUR_MAX = 3              # prerequisites a struggle flag suggests revisiting first
@@ -205,9 +188,8 @@ MISTAKE_SETTLED_AFTER = 2   # passed quizzes on a concept after a mistake was la
 # --- learner memory kept in state --------------------------------------------
 MISTAKES_KEPT = 5
 MISTAKES_IN_BRIEF = 3
-# One kept mistake is short, since it is read again in every later brief: the question, the
-# learner's answer and the right one, and the note are cut to these lengths by whoever keeps
-# one, the quiz flow or a project's result (grading.sanitize_pattern caps the pattern).
+# A kept mistake is read again in every later brief, so whoever keeps one (the quiz flow, a project's
+# result) cuts its texts to these lengths.
 MISTAKE_Q_MAX_CHARS = 300
 MISTAKE_ANSWER_MAX_CHARS = 160
 MISTAKE_NOTE_MAX_CHARS = 200
@@ -262,13 +244,12 @@ DOMAIN_ORDER = (
     "quantum_mechanics", "astrophysics",
 )
 
-# --- the shared learner record and the export (docs/design/SYNC.md) ------------
-# Sizes follow the design's units: KB and MB are thousands and millions of bytes (as the
-# store's own usage report counts them); KiB is 1,024 bytes.
+# --- the shared learner record and the export ----------------------------------
+# KB and MB here are thousands and millions of bytes; KiB is 1,024 bytes.
 SYNC_FORMAT = 1                     # format number of every head and slot the engine writes; a reader
                                     # refuses a record whose format is higher than this
-SLICE_MAX_BYTES = 250000            # a slot document, measured exactly as it is sent, holds at most this many
-                                    # bytes, safely under the store's limit for one document
+SLICE_MAX_BYTES = 250000            # a slot document, measured as it is sent, stays within this, safely under
+                                    # the store's limit for one document
 STORE_DOCUMENT_MAX_BYTES = 262144   # the store's limit for one document (256 KiB)
 STORE_CALL_MAX_DOCUMENTS = 50       # the store's limit of documents written in one call ...
 STORE_CALL_MAX_BYTES = 960 * 1024   # ... and of bytes written in one call (960 KiB)
@@ -276,8 +257,7 @@ STORE_MAX_BYTES = 100000000         # the store's limit for one artifact, shared
 STORE_MAX_DOCUMENTS = 25000         # ... and its limit of documents
 CALL_BUDGET_DOCUMENTS = 49          # this engine puts at most this many documents in one write call ...
 CALL_BUDGET_BYTES = 900 * 1024      # ... and at most this many bytes (900 KiB), a margin below the store's limits
-STORE_IN_FILTER_MAX_VALUES = 30     # the store's "in" filter takes at most this many values, so reads by
-                                    # part id go in groups of at most this many
+STORE_IN_FILTER_MAX_VALUES = 30     # the store's "in" filter takes at most this many values
 HEAD_CHAIN_LENGTH = 30              # the head remembers this many heads, newest first, so any device can find the
                                     # newest point its own history shares with the store
 KEPT_CORES = 7                      # the head keeps the core of each of this many most recent study days, which
@@ -300,7 +280,7 @@ PROJECT_FILE_MAX_BYTES = 512000     # a project file larger than this (512 KB) s
                                     # shared record nor the export carries it
 OTHER_FILE_MAX_BYTES = 512000       # the same for any other file, one that is not Etta's own (512 KB) ...
 OTHER_TOTAL_MAX_BYTES = 2000000     # ... and such files are carried, in path order, up to this much in all (2 MB)
-EXPORT_VERSION = 4                  # version of the export zip (2 and 3 were one-file JSON exports, no longer read)
+EXPORT_VERSION = 4                  # version of the export zip; an import reads only this one
 EXPORT_WARN_BYTES = 25000000        # an export larger than this (25 MB) is too large to attach to a chat, and the
                                     # reply says so
 CHAT_ATTACHMENT_MAX_BYTES = 30000000    # the largest file a chat accepts as an attachment (30 MB), named in that warning

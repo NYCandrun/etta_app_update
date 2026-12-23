@@ -1,45 +1,25 @@
 """XP, levels, badges, the day streak and the weekly rhythm.
 
-XP enters the learner state through one function, `award`, which adds to
-state["xp"]["total"] and to the day's entry in state["xp"]["by_day"] (the last
-XP_DAYS_KEPT days). What keeps a grant from being given twice is recorded in
-the state itself:
-  - per concept, the row's `awards` string: "l" lesson XP given, "q" first-quiz
-    XP given, "m" mastered XP given (`award_once_concept`), and the row's
-    `review_xp_date` for review XP (once per concept per day, `award_review`);
-  - per module and per domain, the lists state["xp"]["modules"] and
-    state["xp"]["domains"] (`check_completions`).
-XP is never taken back.
+XP enters the learner state through one function, `award`, which adds to state["xp"]["total"] and to the day's
+entry in state["xp"]["by_day"]. What keeps a grant from being given twice is recorded in the state itself:
+  - per concept, the row's `awards` string: "l" lesson XP given, "q" first-quiz XP given,
+    "m" mastered XP given (`award_once_concept`), and the row's `review_xp_date` for review
+    XP (once per concept per day, `award_review`);
+  - per module and per subject, the lists state["xp"]["modules"] and state["xp"]["domains"]
+    (`check_completions`); per project, state["xp"]["projects"] (projects.record).
 
-Badges (`BADGES`) are the older desktop app's fifteen, plus one per subject and
-four for things the plugin adds. `check_badges` stores the date each was first
-earned in state["badges"] ({badge id: date}); a badge, once earned, stays.
+`check_badges` stores the date each badge was first earned in state["badges"] ({badge id: date}).
 
-`touch_streak` is the desktop app's rule (gamification.rs) without streak
-freezes, which the app never granted. Levels follow the older app's ladder:
-level N to N+1 costs N * LEVEL_STEP XP.
+Nothing here writes to disk; the caller commits the state. This module does not decide whether a quiz was
+passed or a concept is completed: it reads the answers of session.
 
-`xp_words` says what an XP grant was for in plain words; the command line adds it
-to every XP item it prints as "what".
-
-Nothing here writes to disk; the caller commits the state.
-
-What this module must never do: write a file, take XP or a badge back, or decide whether
-a quiz was passed or a concept is completed (session and mastery decide that; this module
-reads their answer).
-
-Invariants a reviewer should hold it to:
-  - `award` is the only function here that changes xp.total and xp.by_day;
-  - every grant that could repeat is guarded by a mark kept in the state (listed above),
-    and the mark is stored before the grant is made;
-  - a badge's date, once stored, is never changed or removed;
+What must always hold:
+  - XP is never taken back, and a badge's date, once stored, is never changed or removed;
+  - every grant that could repeat is guarded by a mark kept in the state (listed above). Only a
+    milestone's XP has none: the quiz flow gives it when the sheet is first recorded, not when
+    it is graded again;
   - a concept placed as known and never quizzed counts toward a module or a subject being
     complete, and is never counted as "mastered".
-
-Reading order: `award` and its guarded forms (award_once_concept, award_review), then
-check_completions; `level` and the XP-by-day functions; the badge table (_ALL_BADGES),
-check_badges, badges and _BadgeFacts; touch_streak and current_streak; week_summary and
-summary, which gather the rest for a status report.
 """
 
 from datetime import timedelta
@@ -50,10 +30,8 @@ from . import session, store
 
 AWARD_FLAGS = "lqm"   # lesson, first quiz, mastered - also the order they are stored in
 # Review bonus: (days the concept was held since its last quiz, extra XP), largest first.
-# The day counts are the ones the constants' names carry.
 REVIEW_BONUSES = ((C.REVIEW_BONUS_30_DAYS, C.REVIEW_BONUS_30_XP), (C.REVIEW_BONUS_7_DAYS, C.REVIEW_BONUS_7_XP))
-# The older app counted XP on a ladder where level N cost N * 100; here it costs
-# N * LEVEL_STEP, so its XP badges are scaled to mean the same progress.
+# The XP badges ask for 100 and 1000 times this, which keeps them in step with the level ladder.
 XP_SCALE = C.LEVEL_STEP // 100
 
 
@@ -62,9 +40,9 @@ XP_SCALE = C.LEVEL_STEP // 100
 def award(state, amount, reason, day=None):
     """Add XP. Returns {"amount", "reason"}, or None when there is nothing to add.
 
-    `day` (a date or "YYYY-MM-DD") is the learner's local day the XP is booked
-    on in xp.by_day; without it, today by the learner's clock. Callers decide
-    whether a grant is due; this function does not check for repeats.
+    `day` (a date or "YYYY-MM-DD") is the learner's local day the XP is booked on; without it, today by
+    the learner's clock. The caller decides whether a grant is due: this function does not check for
+    repeats.
     """
     amount = int(amount)
     if amount <= 0:
@@ -78,8 +56,8 @@ def award(state, amount, reason, day=None):
 def award_once_concept(state, cid, flag, amount, reason, day=None):
     """Award XP for a concept unless its row already carries `flag`. None if it does.
 
-    This stores the concept's row. A caller holding its own copy of that row
-    must read it again afterward (or call this after its own set_row).
+    This stores the concept's row, so a caller holding its own copy of that row must read it again
+    afterward.
     """
     if flag not in AWARD_FLAGS or len(flag) != 1:
         raise ValueError("award flag must be one of %r, got %r" % (AWARD_FLAGS, flag))
@@ -93,13 +71,11 @@ def award_once_concept(state, cid, flag, amount, reason, day=None):
 
 
 def award_review(state, cid, before, passed, day):
-    """XP for a passed review: REVIEW_XP plus a bonus for how long the concept was held.
+    """XP for a passed review: REVIEW_XP plus the bonus for how long the concept was held
+    (REVIEW_BONUSES).
 
-    `before` is the concept's row as it stood before this quiz; the bonus is
-    REVIEW_BONUS_30_XP when 30 days or more had passed since its last quiz,
-    else REVIEW_BONUS_7_XP for 7 or more. Nothing for a review that was not
-    passed, and at most once per concept per local day (`review_xp_date`).
-    This stores the concept's row (see award_once_concept).
+    `before` is the concept's row as it stood before this quiz. None for a review that was not passed, and
+    at most one grant per concept per local day. This stores the concept's row (see award_once_concept).
     """
     if not passed:
         return None
@@ -119,11 +95,8 @@ def award_review(state, cid, before, passed, day):
 
 
 def held_days(before, day):
-    """Days a concept was held between its last quiz and this review (0 if never quizzed).
-
-    The days actually elapsed since the last quiz; a row with no date for it
-    (an import) falls back to its scheduled interval.
-    """
+    """Days between a concept's last quiz and this review (0 if never quizzed). A row with no date for
+    its last quiz falls back to its scheduled interval."""
     before = before or {}
     if int(before.get("attempts") or 0) <= 0:
         return 0
@@ -134,29 +107,24 @@ def held_days(before, day):
 
 
 def check_completions(state, cur, cid, today):
-    """Module and domain bonuses that completing `cid` has just earned, each given once.
+    """Module and subject bonuses that completing `cid` has just earned, each given once.
 
-    A module or domain is complete when every concept in it has the status
-    "completed"; a concept placed as known but not yet quizzed counts (the owner's
-    decision: the bonus still counts placed concepts). So the reply can say so, each
-    grant tells how many of the group's concepts are placed and never quizzed.
-    Returns [{"amount", "reason": "module:<id>" or "domain:<name>", "title",
-    "placed", "of"}].
+    A module or subject is complete when every concept in it has the status "completed", which a concept
+    placed as known but not yet quizzed has too. So that the reply can say so, each grant tells how many
+    of the group's concepts ("of") are only placed ("placed"). Returns [{"amount", "reason": "module:<id>"
+    or "domain:<name>", "title", "placed", "of"}].
     """
     meta = cur.meta(cid)
     xp = state.setdefault("xp", {})
     earned = []
 
     def all_completed(ids):
-        """True when every concept in `ids` has the status "completed" (never for an empty group)."""
         if not ids:
             return False
         found = session.statuses(state, cur, today, ids=ids)
         return all(found[each]["status"] == "completed" for each in ids)
 
     def placed_of(grant, ids):
-        """Add to `grant` how many of the group's concepts are placed and never quizzed ("placed"),
-        and how many concepts the group has ("of")."""
         found = session.statuses(state, cur, today, ids=ids)
         grant["placed"] = sum(1 for each in ids if found[each]["unverified"])
         grant["of"] = len(ids)
@@ -185,17 +153,13 @@ def check_completions(state, cur, cid, today):
 
 
 def xp_words(grant, cur):
-    """What an XP grant was for, in plain words ("Graphing Linear Functions module complete").
-
-    Reads the grant's `reason` ("lesson:<id>", "quiz:<id>", "review:<id>", "mastered:<id>",
-    "module:<id>", "domain:<subject>", "milestone", or a project's own words) and the
-    curriculum for titles. An id the curriculum does not know is named as it is.
-    """
+    """What an XP grant was for, in plain words ("Graphing Linear Functions module complete"), from its
+    `reason`: one of the prefixes below, "milestone", or a project's own words, which are returned as
+    they are."""
     reason = str(grant.get("reason") or "")
     kind, _, key = reason.partition(":")
 
     def title(cid):
-        """The concept's title, or the id itself when this curriculum does not know it."""
         return cur.meta(cid)["title"] if cid and cur.has(cid) else cid
 
     if kind == "lesson":
@@ -227,9 +191,8 @@ def label_xp(items, cur):
 def level(total_xp):
     """{"level", "title", "xp_into_level", "xp_for_next"} for an XP total.
 
-    Level 1 starts at 0 XP. `xp_for_next` is the full cost of the current level
-    (level * LEVEL_STEP), so progress through it is xp_into_level / xp_for_next.
-    Past the last title the level keeps counting and the title stays.
+    Level 1 starts at 0 XP. `xp_for_next` is the full cost of the current level (level * LEVEL_STEP), not
+    what is left of it. Past the last title the level keeps counting and the title stays.
     """
     left = max(0, int(total_xp or 0))
     number = 1
@@ -280,7 +243,7 @@ def _badge(badge_id, name, requirement, category, rule, value):
             "_rule": rule, "_value": value}
 
 
-# The subject badges of the older app keep their names; the others are new.
+# {subject: (the badge's name, the subject in the requirement's words)}
 _SUBJECT_BADGE_NAMES = {
     "algebra": ("Algebra Graduate", "algebra"),
     "precalculus": ("Precalculus Pro", "precalculus"),
@@ -298,8 +261,7 @@ _SUBJECT_BADGE_NAMES = {
 
 
 def _subject_badges():
-    """One badge per subject in DOMAIN_ORDER, earned by completing every concept of the subject.
-    A subject with no entry in _SUBJECT_BADGE_NAMES is named "<Subject> Graduate"."""
+    """One badge per subject in DOMAIN_ORDER, earned by completing every concept of the subject."""
     out = []
     for domain in C.DOMAIN_ORDER:
         words = domain.replace("_", " ")
@@ -311,9 +273,7 @@ def _subject_badges():
 
 
 _ALL_BADGES = [
-    # The older app's fifteen (gamification_cmds.rs), same ids and names; the module and
-    # subject badges now say that placed concepts count. Its XP thresholds are scaled by
-    # XP_SCALE so they mean the same progress.
+    # A badge's id must never change: the learner's record stores the date it was earned under it.
     _badge("first_step", "First Step", "Complete your first quiz", "special", "quizzes", 1),
     _badge("streak_3", "Three-Day Streak", "Study for 3 days in a row", "streak", "streak", 3),
     _badge("streak_7", "Week Warrior", "Study for 7 days in a row", "streak", "streak", 7),
@@ -334,7 +294,6 @@ _ALL_BADGES = [
     _badge("milestone_1", "Look Back", "Complete your first milestone review", "special", "milestones", 1),
 ]
 
-# The public list: what each badge is called and what it asks for.
 BADGES = [{key: value for key, value in badge.items() if not key.startswith("_")}
           for badge in _ALL_BADGES]
 
@@ -342,18 +301,11 @@ BADGES = [{key: value for key, value in badge.items() if not key.startswith("_")
 def check_badges(state, cur, today, event=None):
     """Badges earned for the first time. Stores each one's date in state["badges"].
 
-    Called after a quiz is recorded, a lesson is done, a project is recorded and
-    an import. `event` may describe what just happened: a quiz result such as
-    {"kind": "standard", "percent": 100} lets "Score 100% on a quiz" count a
-    sheet that spans several concepts. Returns [{"id", "name", "requirement",
-    "category", "earned"}] for the newly earned badges, in BADGES order.
-
-    What counts (a concept placed but never quizzed is not "mastered"):
-      quizzes    quizzes recorded on concepts (the rows' attempts, summed)
-      mastered   concepts quizzed and completed
-      modules    modules whose concepts are all completed (placed ones count)
-                 with at least one of them quizzed; subjects the same way
-      capstones  subject capstones quizzed and completed
+    Called after a quiz is recorded, a lesson is done and a project is recorded. `event` may describe what
+    just happened: a quiz result such as {"kind": "standard", "percent": 100} lets "Score 100% on a quiz"
+    count a sheet that spans several concepts. Returns [{"id", "name", "requirement", "category",
+    "earned"}] for the newly earned badges, in BADGES order. What each rule counts is said on the methods
+    of _BadgeFacts.
     """
     earned = state.get("badges")
     if not isinstance(earned, dict):
@@ -379,9 +331,8 @@ COUNTED_RULES = ("quizzes", "streak", "xp", "mastered", "modules", "projects", "
 def badges(state, cur=None, today=None):
     """Every badge in BADGES order with "earned": its first date, or None while still locked.
 
-    Given the curriculum and the learner's `today`, each locked badge earned by a
-    count of more than one also carries "progress" ("9 of 10"), worked out by the same
-    rules as check_badges. A first-time badge ("0 of 1") says nothing a requirement does not.
+    Given the curriculum and the learner's `today`, each locked badge earned by a count of more than one
+    also carries "progress" ("9 of 10").
     """
     earned = state.get("badges") if isinstance(state.get("badges"), dict) else {}
     out = [_public(badge, earned.get(badge["id"])) for badge in _ALL_BADGES]
@@ -396,7 +347,6 @@ def badges(state, cur=None, today=None):
 
 
 def _public(badge, day):
-    """A badge as it is shown: its public fields and "earned" (the date first earned, or None)."""
     out = {key: value for key, value in badge.items() if not key.startswith("_")}
     out["earned"] = day
     return out
@@ -414,8 +364,6 @@ class _BadgeFacts:
         self._cache = {}
 
     def met(self, rule, value):
-        """Whether the rule `rule` is met at `value`: a subject completed, a perfect quiz on record,
-        or a count that has reached `value`."""
         if rule == "subject":
             return value in self.get("subjects")
         if rule == "perfect":
@@ -429,18 +377,15 @@ class _BadgeFacts:
         return self._cache[name]
 
     def rows(self):
-        """The learner's concept rows ({} when the state holds none)."""
         concepts = self.state.get("concepts")
         return concepts if isinstance(concepts, dict) else {}
 
     def known_quizzed(self):
-        """Ids of the concepts this curriculum knows that have been quizzed at least once."""
         return [cid for cid, row in self.rows().items()
                 if isinstance(row, dict) and self.cur.has(cid) and _attempts(row) > 0]
 
     def statuses(self, ids):
-        """{concept id: status word} for `ids`. Statuses already worked out are kept, so that
-        session.statuses is asked about each concept once."""
+        """{concept id: status word} for `ids`, asking session about each concept only once."""
         if self._statuses is None:
             self._statuses = {}
         todo = [cid for cid in ids if cid not in self._statuses]
@@ -458,7 +403,6 @@ class _BadgeFacts:
         return int((self.state.get("streak") or {}).get("longest") or 0)
 
     def _xp(self):
-        """The XP total."""
         return int((self.state.get("xp") or {}).get("total") or 0)
 
     def _mastered_ids(self):
@@ -468,7 +412,6 @@ class _BadgeFacts:
         return [cid for cid in quizzed if found[cid] == "completed"]
 
     def _mastered(self):
-        """How many concepts are quizzed and completed."""
         return len(self.get("mastered_ids"))
 
     def _completed_groups(self, key):
@@ -488,15 +431,12 @@ class _BadgeFacts:
         return done
 
     def _modules(self):
-        """How many modules are complete (see _completed_groups)."""
         return len(self._completed_groups("module"))
 
     def _subjects(self):
-        """The subjects that are complete, as a set (see _completed_groups)."""
         return set(self._completed_groups("domain"))
 
     def _projects(self):
-        """How many projects have been passed."""
         records = self.state.get("projects")
         if not isinstance(records, dict):
             return 0
@@ -504,12 +444,12 @@ class _BadgeFacts:
                    if isinstance(record, dict) and record.get("status") == "passed")
 
     def _perfect(self):
-        """True when a quiz scored 100%: the quiz just recorded (`event`), or a quiz on one
-        concept kept in a row's `recent` list. A placement quiz never counts."""
+        """True when a quiz scored 100%: the quiz just recorded (`event`), or a quiz on one concept
+        kept in a row's `recent` list. A placement quiz never counts."""
         if self.event.get("kind") != "placement" and _number(self.event.get("percent")) >= 100:
             return True
-        # Quizzes on one concept also show in the rows' `recent` lists (a sheet
-        # across several concepts does not: one concept's part is not the quiz).
+        # One concept's part of a sheet across several concepts is not the quiz, so those kinds are passed
+        # over here.
         for row in self.rows().values():
             for quiz in (row.get("recent") if isinstance(row, dict) else None) or []:
                 if (isinstance(quiz, dict) and quiz.get("kind") not in ("mixed", "milestone", "placement")
@@ -518,11 +458,11 @@ class _BadgeFacts:
         return False
 
     def _capstones(self):
-        """How many subject capstones are quizzed and completed."""
         return sum(1 for cid in self.get("mastered_ids") if _kind(self.cur, cid) == "capstone")
 
     def _milestones(self):
-        """Milestone reviews completed: the stored count, or 1 when only the date of the last one is kept."""
+        """Milestone reviews completed: the stored count, or 1 when only the date of the last one is
+        kept."""
         record = self.state.get("milestones")
         if not isinstance(record, dict):
             return 0
@@ -531,18 +471,15 @@ class _BadgeFacts:
 
 
 def _attempts(row):
-    """The row's quiz attempts as a whole number (0 when missing or not a number)."""
     value = row.get("attempts")
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
 def _number(value):
-    """`value` as a float (0.0 when it is not a number; True and False are not numbers)."""
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
 
 
 def _kind(cur, cid):
-    """The concept's kind, as the curriculum gives it: "concept", "bridge" or "capstone"."""
     return cur.kind(cid)
 
 
@@ -551,11 +488,9 @@ def _kind(cur, cid):
 def touch_streak(state, today):
     """Record study on `today` (a date or "YYYY-MM-DD"), advancing the day streak.
 
-    A second call on the same day changes nothing. The day after the last
-    active day adds one. A date BEFORE the last active day (the clock moved
-    back) changes nothing: it neither resets the streak nor rewinds the date.
-    Anything else, including the first study day ever, starts the streak at 1.
-    When the day moves on, the day it moves from is kept as "previous_active".
+    A second call on the same day changes nothing, and neither does a date BEFORE the last active day (the
+    clock moved back): it neither resets the streak nor rewinds the date. When the day moves on, the day
+    it moves from is kept as "previous_active", which the plan reads (session.build).
     """
     today = _iso(today)
     streak = state.setdefault("streak", {})
@@ -575,11 +510,8 @@ def touch_streak(state, today):
 
 
 def current_streak(state, today):
-    """The day streak as it stands today: 0 once a whole day has been missed.
-
-    The stored number only changes when the learner studies, so on its own it
-    would keep showing a streak that has already lapsed.
-    """
+    """The day streak as it stands today: 0 once a whole day has been missed. The stored number changes
+    only when the learner studies, so on its own it would keep showing a streak that has lapsed."""
     streak = state.get("streak") or {}
     gap = clock.days_between(streak.get("last_active"), _iso(today))
     if gap is None or gap > 1:
@@ -592,9 +524,8 @@ def current_streak(state, today):
 def week_summary(state, today):
     """How this week is going against the learner's days-per-week plan.
 
-    Weeks start on Monday. A day is active when it has any estimated study
-    time. `week_streak` counts the unbroken run of past weeks that met the
-    plan, plus this week once it has met it too.
+    Weeks start on Monday. A day is active when it has any estimated study time. `week_streak` counts the
+    unbroken run of past weeks that met the plan, plus this week once it has met it too.
     """
     today = clock.parse_date(_iso(today))
     settings = state.get("settings") or {}
@@ -603,11 +534,9 @@ def week_summary(state, today):
     monday = today - timedelta(days=today.weekday())
 
     def week_days(start):
-        """The seven dates ("YYYY-MM-DD") of the week that begins on `start`."""
         return [(start + timedelta(days=n)).isoformat() for n in range(7)]
 
     def active_days(start):
-        """How many days of the week that begins on `start` have any estimated study time."""
         return sum(1 for day in week_days(start) if int(seconds.get(day) or 0) > 0)
 
     this_week = active_days(monday)
@@ -627,11 +556,8 @@ def week_summary(state, today):
 
 
 def summary(state, today):
-    """The numbers shown at the top of a status report.
-
-    Study minutes are estimates (from the gaps between script calls);
-    `break_suggested` is true once today's estimate reaches BREAK_AFTER_MINUTES.
-    """
+    """The numbers shown at the top of a status report. Study minutes are estimates, from the gaps
+    between commands."""
     settings = state.get("settings") or {}
     total = int((state.get("xp") or {}).get("total") or 0)
     minutes_today = store.minutes_on(state, _iso(today))
@@ -658,12 +584,10 @@ def _iso(day):
 
 
 def _local_today(state):
-    """The learner's local date now (honors ETTA_NOW, as every command's clock does)."""
     return clock.today(state.get("settings")).isoformat()
 
 
 def _domain_title(cur, domain):
-    """The subject's display name (the key itself for a subject this curriculum does not know)."""
     for entry in cur.domains():
         if entry["domain"] == domain:
             return entry["display_name"]
@@ -671,7 +595,6 @@ def _domain_title(cur, domain):
 
 
 def _module_title(cur, module_id):
-    """The module's title (the id itself when this curriculum has no such module)."""
     for entry in cur.domains():
         for module in entry.get("modules") or []:
             if module.get("id") == module_id:

@@ -1,28 +1,17 @@
 """The learner's settings and the learner's own fields: what each may hold, and how one is stored.
 
-  clean(cur, key, value)        the checked, stored form of one setting or learner field
-  apply(home, state, ...)       store one checked value and save it: one "setting" event
-  change(home, state, cur, ...) the `set` command for a checked value: apply, and the reply
-  for_new_home(cur, ...)        the settings and the learner fields `init` starts a record with
-  interests_from(data, path)    the list of interests a file gave, whichever way it was written
+This module owns the names of the settings (constants.SETTING_KEYS, stored under "settings", and
+constants.LEARNER_SETTINGS, under "learner"), the values each takes, and the two rules that tie the time
+zone to the fixed offset (see `apply`). The `set` command and the replay of another device's sitting
+(replay.py) both store a setting through `apply`, so what one refuses the other refuses. What a setting
+does is decided elsewhere.
 
-This module owns the names of the settings (constants.SETTING_KEYS under "settings",
-constants.LEARNER_SETTINGS under "learner"), the values each takes, and the two rules that tie
-the time zone to the fixed offset: storing a zone also stores its offset as it is now, and an
-offset is refused while a stored zone decides the local day. The `set` command and the replay
-of another device's sitting (replay.py) both store a setting through `apply`, so what one
-refuses the other refuses. It does not decide what a setting does: the clock reads the zone
-(clock.py), the plan reads the goal and the route (session.py).
-
-What a reviewer should hold this module to:
+What must always hold:
   - a value that is not allowed is refused (E_BAD_SETTING) before anything is changed, and a
     text or a list that is too long is refused, never cut;
   - one stored setting is one store.commit, of the type "setting", with the key and the value;
-  - the profile of a new record never stops setup for its interests: what is not kept as it
-    was written is named in the warnings.
-
-Reading order: `clean` and the checks it uses, the time-zone helpers, `apply` and `change`,
-then `for_new_home` with `profile_interests`, and `interests_from`.
+  - the interests in a new record's profile stop setup only when one of them is too long. A list
+    that is too long, or not a list, is kept in part and named in the warnings.
 """
 
 from . import clock
@@ -32,14 +21,14 @@ from .errors import EttaError
 
 QUIZ_STYLES = ("sheet", "one")
 MATH_STYLES = ("latex", "plain")
-UTC_OFFSET_RANGE = C.UTC_OFFSET_RANGE  # minutes east of UTC: UTC-12 to UTC+14 (the record's shape reads it too)
+UTC_OFFSET_RANGE = C.UTC_OFFSET_RANGE
 INTERESTS_KEPT = 8
 NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
 
-SETTING_KEYS = C.SETTING_KEYS         # what `set` changes under "settings"
-LEARNER_SETTINGS = C.LEARNER_SETTINGS                  # the learner fields init and set take
+SETTING_KEYS = C.SETTING_KEYS
+LEARNER_SETTINGS = C.LEARNER_SETTINGS
 LEARNER_WORDS = ("name", "goal", "interests")          # the learner's own words: `set` reads them from a file
-# Stored by earlier versions and now ignored: kept in the state, never shown or set.
+# Not settings: a record that holds one keeps it, and it is never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
 # Settings whose change alters how long the course takes: `set` returns the new pace.
 PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
@@ -78,8 +67,8 @@ def clean(cur, key, value):
 
 
 def clean_interests(items):
-    """The stored list of interests: each a short text, blanks left out. A list longer than
-    INTERESTS_KEPT, like an interest that is too long, is refused, never cut."""
+    """The stored list of interests, blanks left out. A list longer than INTERESTS_KEPT, like an
+    interest that is too long, is refused, never cut."""
     kept = [within("interest", str(item).strip(), C.NAME_MAX_CHARS) for item in items or [] if str(item).strip()]
     if len(kept) > INTERESTS_KEPT:
         raise EttaError("E_BAD_SETTING", "%d interests; at most %d are kept." % (len(kept), INTERESTS_KEPT),
@@ -89,7 +78,6 @@ def clean_interests(items):
 
 
 def within(field, text, limit):
-    """`text` itself when it fits in `limit` characters; longer text is refused, never cut."""
     if len(text) > limit:
         raise EttaError("E_BAD_SETTING", "The %s is %d characters; at most %d are kept." % (field, len(text), limit),
                         "Shorten it and run the command again. Nothing was changed.")
@@ -97,7 +85,6 @@ def within(field, text, limit):
 
 
 def whole_number(key, text):
-    """`text` as a whole number, or E_BAD_SETTING."""
     try:
         return int(text)
     except ValueError:
@@ -106,7 +93,6 @@ def whole_number(key, text):
 
 
 def one_of(key, value, allowed):
-    """`value` when it is one of `allowed`, or E_BAD_SETTING naming the choices."""
     if value not in allowed:
         raise EttaError("E_BAD_SETTING", "%s cannot be %r." % (key, value),
                         "Use one of: %s. Nothing was changed." % ", ".join(str(a) for a in allowed))
@@ -114,7 +100,6 @@ def one_of(key, value, allowed):
 
 
 def in_range(key, value, limits):
-    """`value` when it lies within `limits` (both ends allowed), or E_BAD_SETTING."""
     if not limits[0] <= value <= limits[1]:
         raise EttaError("E_BAD_SETTING", "%s cannot be %r." % (key, value),
                         "Use a whole number from %d to %d. Nothing was changed." % tuple(limits))
@@ -134,10 +119,10 @@ def zone_offset_minutes(name, now):
 
 
 def bad_zone(name):
-    """The E_BAD_SETTING error for a time zone that cannot be used: one wording when this machine
-    has no time-zone data at all, another when only this name is unknown."""
+    """The E_BAD_SETTING error for a time zone that cannot be used: one wording when this machine has
+    no time-zone data at all, another when only this name is unknown."""
     if not zone_data():
-        # No zone names work here at all (Python 3.8 has no zoneinfo; some systems have no tz data).
+        # Python 3.8 has no zoneinfo, and some systems have no tz data.
         return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
                          "Pass --utc-offset <minutes east of UTC> instead (New York in winter is -300; "
                          "daylight saving will not be followed).")
@@ -160,20 +145,18 @@ def zone_data():
 # --- storing one setting -------------------------------------------------------------------
 
 def apply(home, state, key, value, now):
-    """Store one setting or learner field, already checked (`clean`), and save it as one
-    "setting" event. Returns what store.commit returns.
+    """Store one setting or learner field, already checked (`clean`), and save it as one "setting" event.
+    Returns what store.commit returns.
 
-    The learner's own fields go under "learner", everything else under "settings". Setting a
-    time zone also stores its offset as it is now, for where zone data is missing (on a
-    machine that does not know the zone, the offset the record holds stays). Setting an offset
-    is refused (E_BAD_SETTING) while a stored time zone decides the local day, and nothing is
-    changed."""
+    Setting a time zone also stores its offset as it is now, which the clock reads where zone data is
+    missing (on a machine that does not know the zone, the offset the record holds stays). Setting an
+    offset is refused (E_BAD_SETTING) while a stored time zone decides the local day.
+    """
     zone = (state.get("settings") or {}).get("tz")
     if key == "utc_offset_minutes" and zone and zone_offset_minutes(zone, now) is not None:
-        # The clock follows the zone name whenever it can be used here (clock._tzinfo), so the
-        # offset would be stored and never read. Refuse it instead of reporting a change that
-        # changes nothing. Where the name cannot be used here, the clock reads the offset, so
-        # the offset is taken.
+        # The clock follows the zone name wherever it can be used (clock._tzinfo), so the offset would be
+        # stored and never read. Where the name cannot be used, the clock reads the offset, and it is
+        # taken.
         raise EttaError("E_BAD_SETTING", "The time zone %r is set and decides the local day, so an offset "
                         "would change nothing." % zone,
                         "To change the zone: set tz <IANA name>. To use a fixed offset instead: "
@@ -188,9 +171,8 @@ def apply(home, state, key, value, now):
 
 
 def change(home, state, cur, key, value, now):
-    """The `set` command, once the value is checked (`clean`): store it and save it. The reply
-    is {"key", "value", "dirty", "removed"} and, for a setting that alters how long the course
-    takes (PACE_SETTINGS), the new "pace"."""
+    """The `set` command, once the value is checked: `apply`, and the reply {"key", "value", "dirty",
+    "removed"}, with the new "pace" for a setting in PACE_SETTINGS."""
     saved = apply(home, state, key, value, now)
     out = {"key": key, "value": value, "dirty": saved["dirty"], "removed": saved["removed"]}
     if key in PACE_SETTINGS:
@@ -203,9 +185,10 @@ def change(home, state, cur, key, value, now):
 def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now):
     """What `init` starts a record with: (the settings, the learner fields, the warnings).
 
-    `profile` is the object the profile file gave. A time zone this machine does not know is
-    refused, unless `utc_offset` stands in for it (then it is a warning). Whatever the profile
-    holds that is not kept as it was written is named in the warnings."""
+    `profile` is the object the profile file gave; whatever it holds that is not kept as written is named
+    in the warnings. A time zone this machine does not know is refused, unless `utc_offset` stands in for
+    it (then it is a warning).
+    """
     settings = {"daily_goal_minutes": clean(cur, "daily_goal_minutes", goal_minutes),
                 "days_per_week": clean(cur, "days_per_week", days_per_week)}
     warnings = []
@@ -230,9 +213,9 @@ def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now)
 
 
 def profile_interests(profile, warnings):
-    """The interests a profile file gives, as the list `clean` takes. Setup is not stopped for
-    them: whatever is not kept as it was written is named in `warnings`, and `set interests`
-    changes the list afterward."""
+    """The interests a profile file gives, as the list `clean` takes. A list that is too long, or
+    something other than a list, does not stop setup: what is not kept as it was written is named in
+    `warnings`."""
     given = profile.get("interests")
     change_words = "To change the list: set interests --file <file>."
     if given is None:
@@ -254,10 +237,9 @@ def profile_interests(profile, warnings):
 
 
 def interests_from(data, path):
-    """The learner's interests as `set interests --file` takes them from the JSON a file held:
-    a list of short texts, an object holding that list under "interests" or "value", or a
-    single text. (A file that is not JSON is read one interest to a line, by the command line.)
-    `path` names the file in the refusal (E_BAD_FILE)."""
+    """The learner's interests from the JSON a `set interests --file` file held: a list of short texts,
+    an object holding that list under "interests" or "value", or a single text. Anything else is
+    E_BAD_FILE, naming `path`."""
     if isinstance(data, dict):
         for key in ("interests", "value"):
             if key in data:
