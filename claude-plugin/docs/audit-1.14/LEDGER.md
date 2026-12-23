@@ -22,6 +22,8 @@ Every stage is pushed when it ends, and every fix is a commit of its own that na
 
 Two outside audits of version 1.15.0 were read in full. The first (a re-audit of the engine at commit `8a373dc`, 23 items with a probe for each) was reproduced item by item before anything was changed: all 23 showed the fault described. Rows C411 to C431 are its items, with C019, C058 and C062, which it raised again. The second (code quality, 11 findings) gave rows C432 to C435 and C437; rows C436 and C438 to C444 were found on the way or by the reviews.
 
+The teaching check was played again on the commit that carries the version number 1.16.0 (`3166184`); its summary is `TEACHING-1.16.md`. Three faults in what the tutor does remain, the first two as on 1.15: it tells the learner of a refused command and asks before trying again; the first welcome describes how long the course takes; and it picked up a British word in 6 of 36 conversations (3 of 36 on 1.15). The conversations do not cover imports, corrections of a lesson page or the shared record.
+
 Left for a later release, by decision or for want of a safe repair:
 
 - **C430**, two different quizzes on one topic begun in the same second on two devices: open. It is outside "one chat at a time", and every repair tried changed the name of a quiz record.
