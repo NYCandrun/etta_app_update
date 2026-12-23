@@ -2132,6 +2132,48 @@ class DaysLaterTest(ReplayCase):
         self.assertEqual([event["at"] for event in self.replayed()], [iso(tomorrow)])
         self.assertIsNone(reply["moved"])
 
+    # C423: work that follows, in the sitting, an event this device itself dated after today
+    # (its clock ran ahead, then was put right) is recorded under that event's date: no
+    # event is stamped before the newest one. The sentence gave the reason it gives when the
+    # RECORD's newest event is dated after today, "the date of the newest work this record
+    # already held", for a record that held nothing dated there.
+
+    SITTING_S_OWN = ("The work from December 21 is recorded under December 26, the date this device gave to "
+                     "earlier work in that sitting, so December 21 does not count as a study day.")
+
+    def test_work_recorded_under_a_date_the_sitting_itself_brought_is_not_said_to_follow_the_record(self):
+        ahead = at(40) + timedelta(days=5)
+        self.mine.note(ahead, "Written while the clock ran ahead")
+        self.mine.note(at(50), "Written after the clock was put right")
+        self.other.note(at(45), "Studied on the phone")
+        reply = self.replay(self.set_aside(), now=START + timedelta(days=1, hours=1))
+        self.assertEqual([(event["at"], event["date"]) for event in self.replayed()],
+                         [(iso(ahead), "2026-12-26")] * 2)
+        self.assertEqual((reply["moved"]["from"], reply["moved"]["to"]), (["2026-12-21"], "2026-12-26"))
+        self.assertIn(self.SITTING_S_OWN, reply["say"])
+        self.assertNotIn("this record already held", reply["say"])
+        self.assertNotIn("the day it was added here", reply["say"])
+        self.assertPlain(reply)
+        self.assertHealthy()
+
+    def test_the_sitting_s_own_date_is_named_when_it_is_later_than_the_record_s_date_after_today(self):
+        # Both clocks ran ahead. The work goes under the later date, and the sentence says
+        # whose date that is.
+        self.mine.note(at(40) + timedelta(days=5), "Written while the clock ran ahead")
+        self.mine.note(at(50), "Written after the clock was put right")
+        self.other.note(at(45) + timedelta(days=3), "Written with the other clock ahead")
+        reply = self.replay(self.set_aside(), now=START + timedelta(days=1, hours=1))
+        self.assertIn(self.SITTING_S_OWN, reply["say"])
+
+    def test_the_record_s_date_is_named_when_it_is_later_than_the_one_the_sitting_brought(self):
+        self.mine.note(at(40) + timedelta(days=2), "Written while the clock ran ahead")
+        self.mine.note(at(50), "Written after the clock was put right")
+        self.other.note(at(45) + timedelta(days=3), "Written with the other clock ahead")
+        reply = self.replay(self.set_aside(), now=START + timedelta(days=1, hours=1))
+        self.assertEqual((reply["moved"]["from"], reply["moved"]["to"]), (["2026-12-21", "2026-12-23"], "2026-12-24"))
+        self.assertIn("The work from December 21 and December 23 is recorded under December 24, the date of the "
+                      "newest work this record already held, so", reply["say"])
+
     def test_a_step_without_a_time_of_its_own_is_not_dated_tomorrow_either(self):
         # The quiz in progress whose times cannot be read is stamped from the record alone.
         newest = self.LATE + timedelta(seconds=90)                  # 23:59:30

@@ -145,7 +145,10 @@ A replayed event is dated after today in two cases only, and in neither is the d
 the record's newest event is itself dated after today (a clock that ran ahead), and every
 replayed event then takes that event's time, which keeps the history in order without
 inventing an earlier date or moving further ahead; or the event's own original time is after
-today, and it keeps it. The reply names the local dates the record holds (_moved).
+today, and it keeps it, and the sitting's work after it is stamped no earlier. The reply
+names the local dates the record holds, and says whose date a date after today was: the
+record's own newest work, by the newest time it knew of before the replay began (kept in
+the plan as "newest_before"), or earlier work of the sitting (_moved).
 
 Resumable. The progress is kept in <aside_dir>/replay.json, written before each event is
 replayed (marked "running", with the record's sequence number at that moment) and after it.
@@ -492,6 +495,7 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 # What the day replayed work is recorded under is called when it is a day after today: the
 # record's newest event was already dated there, and the work is not dated before it (_stamp).
 MOVED_TO_NEWEST = "the date of the newest work this record already held"
+MOVED_TO_SITTING = "the date this device gave to earlier work in that sitting"
 
 # Why the engine refused a quiz, in words a learner understands. The engine's own message, written
 # for the tutor, goes in the item's "detail".
@@ -674,11 +678,15 @@ class _Replay(object):
                       "describe": True})
         for number, step in enumerate(steps, start=1):
             step["n"] = number
+        # The newest time the record knew of before anything of the sitting was added: what
+        # the reply says of a date after today depends on whose date it was (_moved).
+        newest = _newest_time(store.load(self.home))
         return {"app": "Etta", "kind": REPLAY_KIND, "format": REPLAY_FORMAT,
                 "record": self.manifest.get("record"), "common_point": point.get("seq"),
                 "set_aside_at": self.manifest.get("set_aside_at"), "point_in_folder": held,
                 "events": len(events), "started_at": clock.iso(self.now), "finished_at": None,
-                "done": False, "quizzes": quizzes, "steps": steps, "dirty": [], "removed": []}
+                "done": False, "quizzes": quizzes, "steps": steps, "dirty": [], "removed": [],
+                "newest_before": clock.iso(newest) if newest is not None else None}
 
     def _requests_to_name(self, events):
         """The sequence numbers of the sitting's requests (what the learner asked to do next)
@@ -2274,9 +2282,15 @@ class _Replay(object):
         sentence names those very days: a local date is put into words as it is, never taken
         for a time and brought to the learner's time zone again (C419: east of UTC+11 that
         named the day after each). The year is given for a day outside the year the work is
-        recorded under. The work is recorded under a day after today only when the record's
-        newest event was already dated there (_stamp), and the sentence then says that
-        instead of "the day it was added here"."""
+        recorded under. The work is recorded under a day after today in two cases (_stamp),
+        and the sentence then gives the true one instead of "the day it was added here":
+          - the record's newest event was dated there before the replay began (the plan's
+            "newest_before"): MOVED_TO_NEWEST;
+          - an event of the sitting itself was (a device clock that ran ahead and was then put
+            right): that event keeps its own time, and the work after it in the sitting is
+            stamped no earlier. The record held nothing dated there, so the sentence says
+            whose date it is: MOVED_TO_SITTING (C423).
+        A replay planned before the plan kept that time is told as it was then, by the first."""
         days_from, days_to = [], []
         for step in self.progress["steps"]:
             moved = step.get("moved")
@@ -2293,8 +2307,14 @@ class _Replay(object):
             return None
         target = max(days_to)
         names = [_day_words(day, target.year) for day in sorted(days_from)]
-        today = clock.today(store.load(self.home).get("settings"), self.now)
-        which = "the day it was added here" if target <= today else MOVED_TO_NEWEST
+        settings = store.load(self.home).get("settings")
+        today = clock.today(settings, self.now)
+        which = "the day it was added here"
+        if target > today:
+            before = clock.parse_iso(self.progress.get("newest_before"))
+            on_record = "newest_before" not in self.progress or (before is not None
+                                                                 and clock.today(settings, before) >= target)
+            which = MOVED_TO_NEWEST if on_record else MOVED_TO_SITTING
         one = len(names) == 1
         text = ("The work from %s is recorded under %s, %s, so %s %s not count as %s. "
                 "The day streak this device had was not carried over: %s."
