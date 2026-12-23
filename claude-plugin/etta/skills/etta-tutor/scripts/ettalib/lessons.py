@@ -6,15 +6,17 @@ The tutor (Claude) teaches in chat; these functions record what happened:
   done      the lesson finished: lesson XP (once per concept, and never for a
             concept already completed: "teach me again" earns nothing), the
             day streak, badges, how much re-explaining it took, and optionally
-            a notes file the learner can keep (lessons/<domain>/<id>-<title>.md)
+            a notes file the learner can keep (lessons/<domain>/<id>-<title>.md),
+            which the concept's row and the event then name ("notes"), so that an
+            export can say when the page is not in the folder (transfer.record_check)
   add_note  one short observation about the learner, kept for later briefs, or
             (preference=True) a preference the learner stated, kept apart so
             that teaching notes never push it out
 
 Each function changes the state and saves it with one store.commit.
 
-This module owns the record of lessons (`lesson_started`, `lesson_done`, `explain` on a
-concept's row), the notes file a lesson may leave, and the learner's notes and
+This module owns the record of lessons (`lesson_started`, `lesson_done`, `explain` and
+`notes` on a concept's row), the notes file a lesson may leave, and the learner's notes and
 preferences. It does not decide whether a concept is locked or completed (it asks
 session) nor how much XP, which streak or which badges follow (it asks gamify).
 
@@ -36,6 +38,10 @@ from . import clock
 from . import constants as C
 from . import gamify, requestlist, session, store
 from .errors import EttaError
+
+# The field of a concept's row that names the notes page a lesson saved, relative to the home.
+# From 1.16; a lesson finished before has none, and neither has one finished without a page.
+NOTES_FIELD = "notes"
 
 # Bounds on what `lesson done` records about re-explaining (words, not engine numbers).
 EXPLAIN_RUNGS_MAX = 9          # more rungs than any explain ladder has
@@ -77,7 +83,10 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     A lesson on a concept already quizzed and completed is a re-teach ("teach
     me again"): it is recorded, but earns no lesson XP; "again" is true.
     Returns {"concept", "xp", "notes_path", "dirty"}, plus "again", "level"
-    when the XP reached a new level, and "badges" newly earned.
+    when the XP reached a new level, and "badges" newly earned. When a notes file
+    is written, the concept's row names it ("notes") and so does the event's payload.
+    A lesson finished for the first time without one is recorded as having no page
+    ("notes" is ""), so that an export never has to wonder whether one is missing.
     """
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
@@ -89,6 +98,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
         # Finishing a lesson that was never started is fine, but not on a locked concept.
         _refuse_if_locked(state, cur, meta, today)
         row["lesson_started"] = today_text
+    first_time = not row.get("lesson_done")
     row["lesson_done"] = today_text
 
     # etta.py refuses a number outside this range. Holding it here is for the replay of another
@@ -96,6 +106,11 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     rungs = max(0, min(EXPLAIN_RUNGS_MAX, int(rungs or 0)))
     strategy = clip(" ".join(str(worked or "").lower().split()), STRATEGY_MAX_CHARS)
     _record_explaining(row, rungs, strategy)
+    page = _notes_place(meta, cid) if _has_text(notes_text) else None
+    if page:
+        row[NOTES_FIELD] = page         # the record names the page this lesson saves (below)
+    elif first_time and NOTES_FIELD not in row:
+        row[NOTES_FIELD] = ""           # and says when a lesson has none
     store.set_row(state, cid, row)
 
     level_before = gamify.level(_xp_total(state))["level"]
@@ -115,6 +130,8 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
         payload["again"] = True
     if badges:
         payload["badges"] = [badge["id"] for badge in badges]
+    if notes_path:
+        payload["notes"] = notes_path
     saved = store.commit(home, state, "lesson_done", payload, now)
 
     out = {"concept": {"id": cid, "title": meta["title"]},
@@ -170,12 +187,21 @@ def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
     """Write the lesson's notes file under its header and return its path; None, and no
     file, when the tutor gave no notes. `corrected`: the day a page is corrected
     (rewrite_notes); `today_text` is then the day of the lesson."""
-    if not (notes_text and notes_text.strip()):
+    if not _has_text(notes_text):
         return None
-    relpath = "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
     said = "*Corrected %s.*\n\n" % corrected if corrected else ""
     text = _notes_header(cur, cid, today_text) + said + notes_text.strip() + "\n"
-    return store.write_text(home, relpath, text)
+    return store.write_text(home, _notes_place(meta, cid), text)
+
+
+def _has_text(notes_text):
+    """Whether the tutor gave notes to save: text that is more than blank space."""
+    return bool(notes_text and notes_text.strip())
+
+
+def _notes_place(meta, cid):
+    """Where a concept's notes page is kept, relative to the home."""
+    return "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
 
 
 def add_note(home, state, text, now, preference=False):

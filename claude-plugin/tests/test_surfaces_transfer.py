@@ -135,9 +135,16 @@ class ExportTest(HomeCase):
         self.assertEqual(out["left_out"], [{"path": "backups/", "reason": partkeys.REASON_BACKUPS}])
         self.assertEqual((out["files"], out["carried"]["files"], out["carried"]["history_days"],
                           out["carried"]["record_files"]), (4, 4, 1, 3))
+        # C414: this test once required this sentence alone and no warning. Its record holds a
+        # finished lesson as a version before 1.16 saved one (no word of a page) and no page, so
+        # the export now adds that it cannot tell whether a page is missing; it stays complete.
         self.assertEqual(out["say"], "Your whole Etta record is saved in etta-export-%s.zip (%d KB), in the "
-                         "exports folder of your Etta folder." % (day(0), (out["bytes"] + 999) // 1000))
-        self.assertNotIn("warnings", out)
+                         "exports folder of your Etta folder. Etta cannot tell whether a page of 1 lesson is "
+                         "missing from it: it was finished before Etta began to list its lesson pages, and this "
+                         "folder holds no page for it." % (day(0), (out["bytes"] + 999) // 1000))
+        self.assertEqual(out["lesson_pages_not_recorded"], 1)
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("cannot tell whether a page is missing from it", out["warnings"][0])
         with zipfile.ZipFile(self.path(*name.split("/"))) as archive:
             names = archive.namelist()
             manifest = json.loads(archive.read(names[0]).decode("utf-8"))

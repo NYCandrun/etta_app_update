@@ -36,7 +36,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 import etta  # noqa: E402
-from ettalib import partkeys, store, synccmds, syncids, transfer  # noqa: E402
+from ettalib import curriculum, partkeys, store, synccmds, syncids, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_surfaces_transfer import json_export  # noqa: E402
@@ -608,7 +608,10 @@ class ExportNamesEveryRecordedQuiz(Case):
         os.remove(self.quiz_file(self.home, self.ids[-1]))
         out, _ = self.export(self.home)
         self.assertEqual((out["complete"], self.missing(out)), (False, {"quiz_records": 1}))
-        self.assertEqual(out["path"], "exports/etta-export-2026-05-10.zip", "no whole export to keep: the usual name")
+        # C414: this test once required the usual name here ("no whole export to keep: the usual
+        # name"). A working copy does not show the whole export in the learner's own folder, and
+        # the file copied there replaced it, so an incomplete export has a name of its own always.
+        self.assertEqual(out["path"], "exports/etta-export-2026-05-10-incomplete.zip")
         self.assertNotIn("kept_complete", out)
 
     def test_a_working_copy_is_asked_for_no_more_than_before(self):
@@ -636,7 +639,14 @@ class ExportNamesEveryRecordedQuiz(Case):
         shutil.copytree(os.path.join(self.home, "history"), os.path.join(copy, "history"))
         out, _ = self.export(copy)
         self.assertEqual((out["complete"], self.missing(out)), (False, {"quiz_records": 8}))
-        self.assertIn("copy the learner's quizzes/ and history/ folders into it", out["warnings"][0])
+        # C414: this test once required "copy the learner's quizzes/ and history/ folders into
+        # it" here. Those two folders do not make a copy whole (the lesson pages and the project
+        # files are not in them), so the warning asks for the whole folder.
+        self.assertIn("an export meant as a backup needs the learner's whole Etta folder: copy all of it in "
+                      "(everything but .etta-sync/) and export again", out["warnings"][0])
+        self.assertIn("Never copy an export over an export that is already in the learner's exports folder.",
+                      out["warnings"][0])
+        self.assertEqual(out["path"], "exports/etta-export-2026-05-10-incomplete.zip")
         shutil.copytree(os.path.join(self.home, "quizzes"), os.path.join(copy, "quizzes"))
         again, _ = self.export(copy, now=day(10, "14:00:00"))
         self.assertEqual((again["complete"], self.missing(again)), (True, {}))
@@ -657,14 +667,21 @@ class ExportNamesEveryRecordedQuiz(Case):
         kept = os.path.join(self.tmp, "kept.json")
         shutil.move(gone, kept)
         usual, short = "exports/etta-export-2026-05-10.zip", "exports/etta-export-2026-05-10-incomplete.zip"
-        # No whole export yet: an incomplete one takes the usual name, and a later one replaces it.
-        self.assertEqual(self.export(self.home)[0]["path"], usual)
-        self.assertEqual(self.export(self.home, now=day(10, "13:10:00"))[0]["path"], usual)
-        # A whole export replaces an incomplete one, and a later whole one replaces that.
+        # C414: this test once required that, with no whole export yet, an incomplete one takes
+        # the usual name and a later one replaces it, and that a whole export then replaces the
+        # incomplete one. An incomplete export never has the usual name now: each is written
+        # over the last incomplete one, and no file is under the usual name until a whole export.
+        for clock in ("13:00:00", "13:10:00"):
+            out, _ = self.export(self.home, now=day(10, clock))
+            self.assertEqual((out["path"], out["complete"]), (short, False))
+            self.assertNotIn("kept_complete", out)
+        self.assertFalse(os.path.exists(os.path.join(self.home, *usual.split("/"))))
+        # A whole export takes the usual name, and a later whole one replaces it.
         shutil.move(kept, gone)
         for clock in ("13:20:00", "13:30:00"):
             out, _ = self.export(self.home, now=day(10, clock))
             self.assertEqual((out["path"], out["complete"]), (usual, True))
+        self.assertEqual(self.manifest(short)["exported_at"], day(10, "13:10:00"), "and leaves the other")
         # From then on an incomplete export of that day is written beside it, each over the last.
         shutil.move(gone, kept)
         for clock in ("13:40:00", "13:50:00"):
@@ -672,9 +689,10 @@ class ExportNamesEveryRecordedQuiz(Case):
             self.assertEqual((out["path"], out["complete"], out["kept_complete"]), (short, False, usual))
         self.assertIs(self.manifest(usual)["complete"], True)
         self.assertEqual(self.manifest(short)["exported_at"], day(10, "13:50:00"))
-        # The next day has no whole export of its own: the usual name again.
+        # C414: this test once required the usual name on the next day, which has no whole export
+        # of its own. The incomplete export of that day has its own name too.
         self.assertEqual(self.export(self.home, now=day(11, "13:00:00"))[0]["path"],
-                         "exports/etta-export-2026-05-11.zip")
+                         "exports/etta-export-2026-05-11-incomplete.zip")
 
     def test_the_monthly_offer_still_finds_the_whole_export(self):
         self.export(self.home)
@@ -685,13 +703,25 @@ class ExportNamesEveryRecordedQuiz(Case):
                          ("exports/etta-export-2026-05-10.zip", day(10, "13:00:00")))
 
     def test_a_file_under_the_exports_name_that_is_no_export_is_written_over_as_before(self):
-        os.remove(self.quiz_file(self.home, self.ids[1]))
         os.makedirs(os.path.join(self.home, "exports"))
-        with open(os.path.join(self.home, "exports", "etta-export-2026-05-10.zip"), "wb") as handle:
+        usual = os.path.join(self.home, "exports", "etta-export-2026-05-10.zip")
+        with open(usual, "wb") as handle:
             handle.write(b"PK not an export")
+        # C414: this test once required an incomplete export to be written over such a file. An
+        # incomplete export no longer takes the usual name, so it leaves the file and does not
+        # call it a complete export that was kept; a whole export is written over it as before.
+        gone = self.quiz_file(self.home, self.ids[1])
+        kept = os.path.join(self.tmp, "kept.json")
+        shutil.move(gone, kept)
         out, _ = self.export(self.home)
-        self.assertEqual(out["path"], "exports/etta-export-2026-05-10.zip")
+        self.assertEqual(out["path"], "exports/etta-export-2026-05-10-incomplete.zip")
         self.assertNotIn("kept_complete", out)
+        with open(usual, "rb") as handle:
+            self.assertEqual(handle.read(), b"PK not an export")
+        shutil.move(kept, gone)
+        out, _ = self.export(self.home, now=day(10, "13:10:00"))
+        self.assertEqual((out["path"], out["complete"]), ("exports/etta-export-2026-05-10.zip", True))
+        self.assertIs(self.manifest("exports/etta-export-2026-05-10.zip")["complete"], True)
 
     def test_a_copy_kept_under_another_name_is_not_renamed(self):
         os.remove(self.quiz_file(self.home, self.ids[1]))
@@ -702,6 +732,238 @@ class ExportNamesEveryRecordedQuiz(Case):
     def manifest(self, rel):
         with zipfile.ZipFile(os.path.join(self.home, *rel.split("/"))) as archive:
             return json.loads(archive.read(archive.namelist()[0]).decode("utf-8"))
+
+
+# --- an export that lacks a lesson page or a project's feedback ----------------------------------
+
+class TheExportOfAWorkingCopy(Case):
+    """C414: an export said "Your whole Etta record is saved" of a working copy made as
+    references/storage.md lists it, which holds no lesson page and no project file, and of the
+    same copy once quizzes/ and history/ were copied in, as the warning advised. Copied back as
+    `dirty`, it took the place of the whole export the learner had made that day.
+
+    From 1.16 the record names the lesson pages it has saved (the concept row's "notes") and
+    the feedback and evaluation files of its project reviews (each project's journal, and the
+    folder's own history), and an export that lacks one says so and names it. An export that
+    is not complete has a name of its own, which no complete export ever has."""
+
+    PID = "alg_proj_01"
+    NOTES = "Synthetic notes: every real number is rational or irrational.\n"
+    PAGE = "lessons/algebra/alg_001-real-number-system.md"
+    RESULT = {"score": 82, "summary": "Careful model and fit.", "strengths": ["Reasonable assumptions."]}
+    FEEDBACK = "projects/alg_proj_01/feedback-2026-05-03.md"
+    EVALUATION = "projects/alg_proj_01/evaluation-2026-05-03.json"
+    USUAL = "exports/etta-export-2026-05-03.zip"
+    SHORT = "exports/etta-export-2026-05-03-incomplete.zip"
+
+    def learner(self, name="Learner", project=False):
+        """A learner whose whole history is one day, May 3: a lesson finished with its page
+        and, with `project`, three test-outs and a project review."""
+        home = self.new_home(name, learner="Alpha")
+        self.etta(home, "placement", "skip", now=day(3, "12:01:00"))
+        self.etta(home, "lesson", "start", "alg_001", now=day(3, "12:02:00"))
+        done = self.etta(home, "lesson", "done", "alg_001", "--notes-file", self.put(self.NOTES),
+                         now=day(3, "12:03:00"))
+        self.assertEqual(done["notes_path"], self.PAGE)
+        if project:
+            self.quiz_on(home, 3, "testout")
+            state = store.load(home)
+            for cid in curriculum.default().projects()[self.PID]["req"]:
+                store.set_row(state, cid, dict(store.row(state, cid), attempts=1, mastery=0.9, due="2026-07-01",
+                                               last_attempt="2026-05-03", last_correct="2026-05-03"))
+            store.commit(home, state, "test_setup", {}, moment(day(3, "12:10:00")))
+            review = self.etta(home, "project", "record", self.PID, now=day(3, "12:20:00"), data=self.RESULT)
+            self.assertEqual((review["feedback_path"], review["evaluation_path"]), (self.FEEDBACK, self.EVALUATION))
+        return home
+
+    def working_copy(self, home, name="sandbox", also=()):
+        """The copy references/storage.md has the tutor make of a folder the scripts cannot
+        reach: the marker, the state, the newest day of the history, and the folders in `also`."""
+        copy = os.path.join(self.tmp, name, "Etta")
+        newest = os.path.relpath(store.history_paths(home)[-1], home).replace(os.sep, "/")
+        for rel in ("etta.json", "state.json", newest):
+            os.makedirs(os.path.dirname(os.path.join(copy, rel)), exist_ok=True)
+            shutil.copy2(os.path.join(home, rel), os.path.join(copy, rel))
+        for folder in also:
+            if os.path.isdir(os.path.join(home, folder)):
+                shutil.copytree(os.path.join(home, folder), os.path.join(copy, folder), dirs_exist_ok=True)
+        return copy
+
+    def lacking(self, out):
+        return {item["missing"]: item.get("paths") for item in out["left_out"] if "missing" in item}
+
+    def restored(self, zip_path, name):
+        home = self.new_home(name, now=day(4, "09:00:00"))
+        self.etta(home, "import", zip_path, "--apply", now=day(4, "09:01:00"))
+        return home
+
+    def test_the_record_names_the_page_a_lesson_saved(self):
+        home = self.learner()
+        self.assertEqual(store.load(home)["concepts"]["alg_001"]["notes"], self.PAGE)
+        event = [event for event in store.iter_events(home) if event["type"] == "lesson_done"][-1]
+        self.assertEqual(event["payload"]["notes"], self.PAGE)
+        self.assertEqual(event["patch"]["concepts"]["alg_001"]["notes"], self.PAGE, "in the lesson's own save")
+        # A lesson finished without a page: the record says that it has none, so an export of a
+        # working copy has nothing to wonder about.
+        other = self.new_home("NoPage")
+        self.etta(other, "placement", "skip", now=day(3, "12:01:00"))
+        self.etta(other, "lesson", "done", "alg_001", now=day(3, "12:31:00"))
+        self.assertEqual(store.load(other)["concepts"]["alg_001"]["notes"], "")
+        last = list(store.iter_events(other))[-1]
+        self.assertEqual((last["type"], "notes" in last["payload"]), ("lesson_done", False))
+        out, _ = self.export(self.working_copy(other, "NoPageCopy"), now=day(3, "13:00:00"))
+        self.assertEqual((out["complete"], self.lacking(out)), (True, {}))
+        self.assertNotIn("lesson_pages_not_recorded", out)
+        self.assertNotIn("cannot tell", out["say"])
+        # Taught again without a page, the lesson keeps the page it has.
+        self.etta(home, "lesson", "done", "alg_001", now=day(3, "12:32:00"))
+        self.assertEqual(store.load(home)["concepts"]["alg_001"]["notes"], self.PAGE)
+
+    def test_as_reported_the_prescribed_copy_of_a_lesson_is_not_the_whole_record(self):
+        home = self.learner()
+        whole, whole_zip = self.export(home, now=day(3, "13:00:00"))
+        self.assertEqual((whole["complete"], whole["path"], whole["carried"]["lesson_files"]), (True, self.USUAL, 1))
+        good = hashes(home)[self.USUAL]
+
+        copy = self.working_copy(home)
+        out, short_zip = self.export(copy, now=day(3, "13:10:00"))
+        self.assertIs(out["complete"], False)
+        self.assertEqual(self.lacking(out), {"lesson_pages": [self.PAGE]})
+        self.assertEqual(out["left_out"][-1], {"missing": "lesson_pages", "count": 1,
+                                               "reason": transfer.REASON_MISSING_LESSON_PAGES, "paths": [self.PAGE]})
+        self.assertIn("but not all of it", out["say"])
+        self.assertIn("This folder lacks 1 lesson page (%s) of your record, so it is not in it." % self.PAGE,
+                      out["say"])
+        (warning,) = out["warnings"]
+        self.assertIn("1 lesson page(s)", warning)
+        self.assertIn("whole Etta folder", warning)
+        self.assertIn(".etta-sync/", warning)
+        self.assertIn("Never copy an export over", warning)
+        self.assertIs(transfer.check_zip(short_zip)["complete"], False)
+
+        # The name is one no complete export has, though no complete export is in sight here.
+        self.assertEqual((out["path"], out["dirty"]), (self.SHORT, [self.SHORT]))
+        self.assertNotIn("kept_complete", out)
+        # Copied back as `dirty`, it lies beside the whole export, which is as it was.
+        for rel in out["dirty"]:
+            shutil.copy2(os.path.join(copy, rel), os.path.join(home, rel))
+        self.assertEqual(hashes(home)[self.USUAL], good, "the whole export of that day is untouched")
+        with zipfile.ZipFile(os.path.join(home, self.USUAL)) as archive:
+            self.assertEqual(archive.read(self.PAGE), hashes(home)[self.PAGE])
+
+        # What the short export restores says of itself that the page is not there.
+        short = self.restored(short_zip, "FromCopy")
+        self.assertNotIn(self.PAGE, hashes(short))
+        again, _ = self.export(short, now=day(4, "09:10:00"))
+        self.assertEqual((again["complete"], self.lacking(again)), (False, {"lesson_pages": [self.PAGE]}))
+        self.assertIs(self.etta(short, "doctor", now=day(4, "09:11:00"))["healthy"], True)
+        # And the whole export restores the page byte for byte.
+        full = self.restored(whole_zip, "FromWhole")
+        self.assertEqual(hashes(full)[self.PAGE], hashes(home)[self.PAGE])
+
+    def test_as_reported_every_quiz_and_the_whole_history_do_not_make_a_copy_whole(self):
+        home = self.learner(project=True)
+        whole, whole_zip = self.export(home, now=day(3, "13:00:00"))
+        self.assertEqual((whole["complete"], whole["path"]), (True, self.USUAL))
+        good = hashes(home)[self.USUAL]
+
+        copy = self.working_copy(home)
+        first, _ = self.export(copy, now=day(3, "13:10:00"))
+        self.assertEqual(sorted(self.lacking(first)), ["lesson_pages", "project_files", "quiz_records"])
+        # The advice the warning once gave: copy quizzes/ and history/ in, and export again.
+        copy = self.working_copy(home, also=("quizzes", "history"))
+        out, short_zip = self.export(copy, now=day(3, "13:20:00"))
+        self.assertIs(out["complete"], False)
+        self.assertEqual(self.lacking(out), {"lesson_pages": [self.PAGE],
+                                             "project_files": [self.EVALUATION, self.FEEDBACK]})
+        self.assertEqual([item["missing"] for item in out["left_out"] if "missing" in item],
+                         ["lesson_pages", "project_files"])
+        self.assertIn("This folder lacks 1 lesson page (%s) and 2 project files (%s and 1 more) of your record, "
+                      "so they are not in it." % (self.PAGE, self.EVALUATION), out["say"])
+        self.assertEqual(out["path"], self.SHORT)
+        for rel in out["dirty"]:
+            shutil.copy2(os.path.join(copy, rel), os.path.join(home, rel))
+        self.assertEqual(hashes(home)[self.USUAL], good, "the whole export of that day is untouched")
+
+        short = self.restored(short_zip, "FromCopy")
+        self.assertEqual([rel for rel in (self.PAGE, self.FEEDBACK, self.EVALUATION) if rel in hashes(short)], [])
+        # The whole folder's export restores the page, the feedback and the evaluation byte for byte.
+        full, source = hashes(self.restored(whole_zip, "FromWhole")), hashes(home)
+        for rel in (self.PAGE, self.FEEDBACK, self.EVALUATION):
+            self.assertEqual(full[rel], source[rel], rel)
+
+    def test_the_whole_folder_brought_in_is_complete_and_carries_every_file(self):
+        """What the instructions now ask for before an export meant as a backup: the whole
+        folder, all but .etta-sync/."""
+        home = self.learner(project=True)
+        copy = os.path.join(self.tmp, "whole-copy", "Etta")
+        shutil.copytree(home, copy)
+        out, zip_path = self.export(copy, now=day(3, "13:00:00"))
+        self.assertEqual((out["complete"], self.lacking(out), out["path"]), (True, {}, self.USUAL))
+        self.assertNotIn("warnings", out)
+        self.assertNotIn("lesson_pages_not_recorded", out)
+        with zipfile.ZipFile(zip_path) as archive:
+            for rel in (self.PAGE, self.FEEDBACK, self.EVALUATION):
+                self.assertEqual(archive.read(rel), hashes(home)[rel], rel)
+
+    def test_doctor_reports_what_a_copy_lacks_and_calls_it_healthy(self):
+        home = self.learner(project=True)
+        copy = self.working_copy(home, also=("quizzes", "history"))
+        out = self.etta(copy, "doctor", now=day(3, "13:30:00"))
+        self.assertIs(out["healthy"], True, out)
+        self.assertEqual((out["home"]["lesson_pages_missing"], out["home"]["project_files_missing"]), (1, 2))
+        whole = self.etta(home, "doctor", now=day(3, "13:30:00"))
+        self.assertIs(whole["healthy"], True)
+        for key in ("lesson_pages_missing", "project_files_missing", "lesson_pages_not_recorded"):
+            self.assertNotIn(key, whole["home"])
+
+    def as_saved_by_1_15(self, home):
+        """Take the page's name out of the concept's row, as a record written before 1.16
+        holds it: the lesson is finished, and nothing says whether it left a page."""
+        state = store.load(home)
+        del state["concepts"]["alg_001"]["notes"]
+        store.commit(home, state, "test_setup", {}, moment(day(3, "12:40:00")))
+        return home
+
+    def test_a_record_from_before_1_16_stays_complete_and_says_what_it_cannot_tell(self):
+        home = self.as_saved_by_1_15(self.learner())
+        # In the whole folder the page is there to see: nothing to say.
+        whole, _ = self.export(home, now=day(3, "13:00:00"))
+        self.assertEqual((whole["complete"], whole["path"]), (True, self.USUAL))
+        self.assertNotIn("lesson_pages_not_recorded", whole)
+        self.assertNotIn("cannot tell", whole["say"])
+        # In a copy without it, the record does not say that a page was saved: not incomplete, and said.
+        copy = self.working_copy(home)
+        out, _ = self.export(copy, now=day(3, "13:10:00"))
+        self.assertEqual((out["complete"], self.lacking(out)), (True, {}))
+        self.assertEqual(out["lesson_pages_not_recorded"], 1)
+        self.assertIn("Etta cannot tell whether a page of 1 lesson is missing from it", out["say"])
+        self.assertTrue(any("cannot tell" in text and "whole Etta folder" in text for text in out["warnings"]))
+        doctor = self.etta(copy, "doctor", now=day(3, "13:30:00"))
+        self.assertIs(doctor["healthy"], True)
+        self.assertEqual(doctor["home"]["lesson_pages_not_recorded"], 1)
+        self.assertNotIn("lesson_pages_missing", doctor["home"])
+
+    def test_a_part_this_folder_does_not_hold_is_not_asked_for(self):
+        home = self.learner(project=True)
+        os.makedirs(os.path.join(home, ".etta-sync"))
+        with open(os.path.join(home, ".etta-sync", syncids.BASE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({syncids.BASE_NOT_HELD: ["lessons-algebra", "project-" + self.PID]}, handle)
+        for rel in (self.PAGE, self.FEEDBACK, self.EVALUATION):
+            os.remove(os.path.join(home, rel))
+        out, _ = self.export(home, now=day(3, "13:00:00"))
+        self.assertEqual((out["complete"], self.lacking(out)), (False, {}))
+        self.assertEqual(sorted(item["key"] for item in out["left_out"] if "key" in item),
+                         ["lessons-algebra", "project-" + self.PID])
+
+    def test_a_review_older_than_the_journal_keeps_is_asked_for_by_the_history(self):
+        home = self.learner(project=True)
+        state = store.load(home)
+        state["projects"][self.PID]["submissions"] = []     # as when more reviews than the journal keeps followed
+        store.commit(home, state, "test_setup", {}, moment(day(3, "12:50:00")))
+        os.remove(os.path.join(home, self.FEEDBACK))
+        out, _ = self.export(home, now=day(3, "13:00:00"))
+        self.assertEqual(self.lacking(out), {"project_files": [self.FEEDBACK]})
 
 
 # --- an export imported over a quiz in progress, or over a quiz record ----------------------------

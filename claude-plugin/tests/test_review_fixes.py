@@ -382,7 +382,10 @@ class WorkingCopies(HomeCase):
         # C063: 3, not 2. The count left out the record's first event (seq 0), which is in one
         # of the day files removed here.
         self.assertEqual(missing, {"history_events": 3, "quiz_records": 1})
-        self.assertIn("copy the learner's quizzes/ and history/", out["warnings"][0])
+        # C414: this test once required "copy the learner's quizzes/ and history/" here; those
+        # two folders do not make a working copy whole, so the warning asks for the whole folder.
+        self.assertIn("needs the learner's whole Etta folder: copy all of it in (everything but .etta-sync/)",
+                      out["warnings"][0])
 
     def test_an_unrecoverable_copy_is_told_to_fetch_the_history_not_to_init(self):
         for rel in ("state.json", "state.json.bak", "backups", "history"):

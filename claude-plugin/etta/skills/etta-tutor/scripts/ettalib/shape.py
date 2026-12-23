@@ -258,6 +258,9 @@ ROW = (
     Field("last_testout", TEXT, STOPS),
     Field("review_xp_date", DATE),
     Field("explain", EXPLAIN, STOPS),
+    # From 1.16: the lesson's notes page, relative to the home, or "" for a lesson finished
+    # without one (lessons.NOTES_FIELD). Not there for a lesson finished before 1.16.
+    Field("notes", TEXT),
 )
 
 XP = (

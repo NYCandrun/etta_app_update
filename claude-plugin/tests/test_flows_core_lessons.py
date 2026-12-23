@@ -207,8 +207,11 @@ class LessonDoneTests(HomeCase):
         self.assertEqual(out["dirty"], ["history/2026-12/2026-12-21.jsonl", "state.json"])
         self.assertNotIn("level", out)
         saved = self.reload()
+        # C414: this test once required these three fields and no other. A lesson finished for the
+        # first time without a notes page now says so in its row ("notes" is ""), so that an
+        # export of a working copy need not wonder whether a page is missing.
         self.assertEqual(saved["concepts"][OPEN],
-                         {"lesson_started": "2026-12-21", "lesson_done": "2026-12-21", "awards": "l"})
+                         {"lesson_started": "2026-12-21", "lesson_done": "2026-12-21", "awards": "l", "notes": ""})
         self.assertEqual(saved["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21",
                                            "previous_active": None})
         self.assertFalse(os.path.exists(os.path.join(self.home, "lessons")))

@@ -969,8 +969,8 @@ def cmd_doctor(call):
     to, the state loaded as it was saved, the quiz in progress (if any) can be read, no two
     events share a number, the history has no hole, every quiz record in the folder can be
     read, no quiz's files are behind its record, and the safety copies it holds are not all
-    unreadable. What the folder merely does not hold (a working copy) is reported and is not
-    a fault."""
+    unreadable. What the folder merely does not hold (a working copy: history, quiz records,
+    lesson pages, the files of project reviews) is reported and is not a fault."""
     from ettalib import quizflow, settings, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
@@ -1011,6 +1011,7 @@ def cmd_doctor(call):
                                                           lambda: store.safety_copies(home)))
     if failed:
         report["checks_failed"] = failed
+    _report_learner_files(report, check)
     out["home"] = report
     pending = report.get("pending_quiz")
     out["healthy"] = bool(out["healthy"] and report.get("writable") and report.get("state") == "ok"
@@ -1107,6 +1108,18 @@ def _report_quiz_records(report, check):
                     "The learner's progress and schedule are not affected. To repair one, put its copy "
                     "from an earlier complete export (unzip the export and copy that one file) or from "
                     "another device in its place, then run doctor again."}
+
+
+def _report_learner_files(report, check):
+    """Add to doctor's `report` what transfer.record_check (`check`) found of the lesson pages
+    and the project reviews' files, each a count and only when it is not 0:
+    "lesson_pages_missing" and "project_files_missing" (files the record names that are not in
+    the folder) and "lesson_pages_not_recorded" (lessons finished before 1.16, of whose page the
+    record says nothing, where the folder holds none: nothing says whether one is missing). All three are
+    for information: a working copy lacks these files, and the folder is still healthy."""
+    for key in ("lesson_pages_missing", "project_files_missing", "lesson_pages_not_recorded"):
+        if check.get(key):
+            report[key] = len(check[key])
 
 
 def _report_state(call, report):

@@ -269,7 +269,9 @@ class ExportContents(ExportCase):
             self.assertNotIn("elsewhere", names)
             self.assertIn("2 files beyond the sizes Etta carries, 1 link to other places and your own file named "
                           "etta-export.json stay on this device only.", out["say"])
-        self.assertTrue(out["say"].startswith("Your Etta record is saved in etta-export-2026-12-20.zip ("))
+        # C414: this test once required the name etta-export-2026-12-20.zip here. An export that
+        # is not complete has a name of its own, so it never takes the place of a complete one.
+        self.assertTrue(out["say"].startswith("Your Etta record is saved in etta-export-2026-12-20-incomplete.zip ("))
         self.assertIn(", but not all of it.", out["say"])
 
     def test_a_part_the_shared_record_does_not_hold_is_left_out_and_named(self):
@@ -331,7 +333,10 @@ class ExportContents(ExportCase):
         # C063: 5, not 4. The count left out the record's first event (seq 0), which is in one
         # of the day files removed here, so a history lacking only that event counted as whole.
         self.assertEqual(missing, {"quiz_records": 1, "history_events": 5})
-        self.assertIn("copy the learner's quizzes/ and history/ folders", out["warnings"][0])
+        # C414: this test once required "copy the learner's quizzes/ and history/ folders" here;
+        # those two do not make a working copy whole, so the warning asks for the whole folder.
+        self.assertIn("needs the learner's whole Etta folder: copy all of it in (everything but .etta-sync/)",
+                      out["warnings"][0])
         self.assertIn("This folder lacks 1 quiz record and 5 history entries of your record, so they are not in it.",
                       out["say"])
 

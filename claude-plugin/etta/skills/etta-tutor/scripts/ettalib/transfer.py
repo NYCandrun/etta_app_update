@@ -29,8 +29,10 @@ file as it is on disk (`verbatim`), since the join compares the folder with that
 
 Every export is checked whole with the importer's own check (check_zip's) before it is written.
 One that would not import is not written (E_BAD_EXPORT), so it never replaces an earlier export
-that would. And the `export` command never writes an export that is not complete over a
-complete one made the same day: it writes it beside that one, under INCOMPLETE_NAME.
+that would. And the `export` command gives an export that is not complete a name of its own
+(INCOMPLETE_NAME), which no complete export has: so it never takes the place of a complete one
+made the same day, here or in the learner's own folder when it was made in a working copy,
+where the complete one cannot be seen.
 
 export_bundle(home, state, now)    the `export` command: exports/etta-export-<local date>.zip
 export_zip(home, out_path)         an export of this folder written to out_path; the sync
@@ -83,9 +85,13 @@ What a reviewer should hold this module to:
     export writes no zip, so any earlier export is exactly as it was.
   - An export says it is complete only when the folder holds a record file that reads as
     that quiz's record for every quiz its own history says was recorded, however long ago,
-    and a line for every change from the record's first to the state's own. record_check
-    finds what is lacking or unreadable, and `doctor` reports from the same function, so
-    the two never answer differently for one folder.
+    a line for every change from the record's first to the state's own, every lesson page
+    the concept rows name, and the feedback and evaluation file of every project review the
+    journals and its own history name. record_check finds what is lacking or unreadable,
+    and `doctor` reports from the same function, so the two never answer differently for
+    one folder. A lesson finished before the record named its page (before 1.16) is not
+    held against the export: where no page of it is in the folder, the reply says that it
+    cannot tell ("lesson_pages_not_recorded").
   - An export and an import agree on what a good export is because they run the same check:
     _check, reached from check_zip for a file and from _check_before_writing for the bytes
     just built. There is no second validator.
@@ -206,8 +212,16 @@ REASON_MISSING_HISTORY = ("this folder's history lacks changes the learner's rec
 # The reason of the same entry when some of the records it counts are in the folder and cannot be read.
 REASON_UNREADABLE_QUIZZES = ("this folder holds quiz records that cannot be read (each damaged file is carried "
                              "as it is), or lacks quiz records the learner's record refers to")
+REASON_MISSING_LESSON_PAGES = ("this folder lacks lesson pages the learner's record names, as a working "
+                               "copy made without the lessons folder does")
+REASON_MISSING_PROJECT_FILES = ("this folder lacks feedback or evaluation files of project reviews the "
+                                "learner's record names, as a working copy made without the projects folder does")
 MISSING_QUIZ_RECORDS = "quiz_records"
 MISSING_HISTORY_EVENTS = "history_events"
+MISSING_LESSON_PAGES = "lesson_pages"
+MISSING_PROJECT_FILES = "project_files"
+# Of the lesson pages or project files a left_out entry counts, how many it names under "paths".
+MISSING_PATHS_SHOWN = 20
 
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December")
@@ -220,9 +234,11 @@ _DATED_WHAT = {"log": "the history", "quiz": "the quiz records", "report": "the 
 def export_bundle(home, state, now):
     """The `export` command: write exports/etta-export-<the learner's local date>.zip.
 
-    Returns export_zip's reply. An export that is not complete does not replace a complete one made
-    earlier the same day: it is written beside it as exports/etta-export-<date>-incomplete.zip,
-    and the reply names the complete one under "kept_complete".
+    Returns export_zip's reply. An export that is not complete is written as
+    exports/etta-export-<date>-incomplete.zip, a name no complete export has, so it replaces
+    no complete one: not one made earlier the same day (the reply names that one under
+    "kept_complete"), and not one in the learner's own folder that a working copy does not
+    show, when the file is copied there.
     """
     date = clock.today(state.get("settings"), now).isoformat()
     return export_zip(home, "%s/%s" % (EXPORTS_DIR, EXPORT_NAME % date), now=now, state=state,
@@ -245,8 +261,9 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
     E_BAD_EXPORT is raised and nothing is written, so an earlier export at `out_path` stays.
 
     `if_incomplete` is a second path relative to `home`, for a caller whose `out_path` (also
-    relative) may already hold an export: when this export is not complete and the file at
-    `out_path` is a complete one, that file stays and this export is written to `if_incomplete`.
+    relative) is the name of a complete export: when this export is not complete it is written
+    to `if_incomplete`, whether or not a file is at `out_path`, and a complete export that is
+    there stays.
 
     {"path": where the zip was written, relative to home (absolute when outside it),
      "dirty": [that path] when it is inside home, else [],
@@ -255,21 +272,28 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
                 "quiz_records", "quiz_reports", "quiz_figures", "lesson_files", "charts",
                 "project_files", "record_files", "views", "archive_files", "other_files"),
      "complete": true when nothing of the learner's record stayed behind,
-     "left_out": [{"path", "reason"}, {"key", "what", "reason"}, {"missing", "count", "reason"}],
+     "left_out": [{"path", "reason"}, {"key", "what", "reason"}, {"missing", "count", "reason"}, and
+                  for "missing" "lesson_pages" or "project_files" also "paths", the first
+                  MISSING_PATHS_SHOWN of the files the record names and the folder lacks],
      "quiz_records_unreadable": only when the folder holds quiz records that cannot be read:
                        their paths. The export carries each as it is and is not complete, and
                        the "quiz_records" entry of left_out counts them with the missing ones,
      "say": one paragraph to relay to the learner,
      "recovered_from": only when the export carries a recovered state as state.json: where
                        the state came from, as `status` names it,
-     "kept_complete": only when this export went to `if_incomplete`: the complete export that stays,
-     "warnings": [...] only when the zip is above EXPORT_WARN_BYTES or the folder lacks records}
+     "kept_complete": only when this export went to `if_incomplete` and a complete export is at
+                       `out_path`: that export, which stays,
+     "warnings": [...] only when the zip is above EXPORT_WARN_BYTES or the folder lacks records,
+     "lesson_pages_not_recorded": only when it is not 0: how many finished lessons have no page in
+                       this folder and of which the record says nothing (a lesson finished
+                       before 1.16). The export cannot tell whether a page of theirs is
+                       missing; it is not held against "complete", and "say" tells the learner}
     """
     now = now or clock.now()
     if state is None:
         state = store.load(home)
     # Choose, hash and build the whole zip in memory, then check it. No zip is written yet.
-    paths, left_out, unreadable = _choose(home, state)
+    paths, left_out, unreadable, cannot_tell = _choose(home, state)
     files = [entry for entry in (_hash_file(home, rel) for rel in paths) if entry is not None]
     recovered_from = None if verbatim else _carry_recovered_state(files, state, now)
     counts = _counts(files)
@@ -287,8 +311,12 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
                         "with more free memory, or move large files of the learner's own (in projects/ or "
                         "beside the record) out of the Etta folder first and keep them yourself.")
     kept_complete = None
-    if not complete and if_incomplete and _is_complete_export(home, out_path):
-        kept_complete, out_path = out_path, if_incomplete
+    if not complete and if_incomplete:
+        # A name of its own, whether or not a complete export is in sight: a working copy does
+        # not hold the learner's exports/, and its export is copied into that folder.
+        if _is_complete_export(home, out_path):
+            kept_complete = out_path
+        out_path = if_incomplete
     # The only write of an export: the finished zip, in one piece.
     shown, dirty, inside = _write_export(home, out_path, data)
     reply = {"path": shown, "dirty": dirty, "bytes": len(data), "files": len(files), "carried": counts,
@@ -297,14 +325,16 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
         reply["quiz_records_unreadable"] = unreadable
     if recovered_from:
         reply["recovered_from"] = recovered_from
-    warnings = _export_warnings(len(data), left_out, unreadable)
+    warnings = _export_warnings(len(data), left_out, unreadable, cannot_tell)
     if warnings:
         reply["warnings"] = warnings
-    reply["say"] = _export_say(shown, inside, len(data), complete, left_out, len(unreadable))
+    reply["say"] = _export_say(shown, inside, len(data), complete, left_out, len(unreadable), cannot_tell)
     if kept_complete:
         reply["kept_complete"] = kept_complete
         reply["say"] += (" The complete export made earlier today, %s, is still there and was not changed."
                          % kept_complete.rsplit("/", 1)[-1])
+    if cannot_tell:
+        reply["lesson_pages_not_recorded"] = cannot_tell
     return reply
 
 
@@ -339,11 +369,12 @@ def _manifest(state, now, files, counts, complete, left_out):
     }
 
 
-def _export_warnings(size, left_out, unreadable=()):
+def _export_warnings(size, left_out, unreadable=(), cannot_tell=0):
     """The warnings an export's reply carries for the tutor: that the zip (`size` bytes) may be
-    too large to attach to a chat, that the folder lacks records the state refers to, and that
-    it holds quiz records that cannot be read (`unreadable`, their paths), with the way to
-    repair one."""
+    too large to attach to a chat, that the folder lacks records, lesson pages or project files
+    the state refers to, that it holds quiz records that cannot be read (`unreadable`, their
+    paths), with the way to repair one, and that it cannot tell whether a page of `cannot_tell`
+    lessons is missing."""
     warnings = []
     if size > C.EXPORT_WARN_BYTES:
         warnings.append("This export is %s, close to or over the %s a chat accepts as an attachment, so in "
@@ -351,11 +382,12 @@ def _export_warnings(size, left_out, unreadable=()):
                         "cloud drive." % (_size_words(size), _size_words(C.CHAT_ATTACHMENT_MAX_BYTES)))
     missing = _lacking(left_out, len(unreadable))
     if any(missing.values()):
-        warnings.append("This folder lacks %d quiz record(s) and %d history event(s) the record refers "
-                        "to, so the export is incomplete. If this is a working copy, copy the learner's "
-                        "quizzes/ and history/ folders into it and export again, or export where the "
-                        "learner's whole folder is reachable."
-                        % (missing.get(MISSING_QUIZ_RECORDS, 0), missing.get(MISSING_HISTORY_EVENTS, 0)))
+        warnings.append("This folder lacks %d quiz record(s) and %d history event(s), %d lesson page(s) and "
+                        "%d project file(s) the record refers to, so the export is incomplete and is no "
+                        "backup of the whole record. %s"
+                        % (missing.get(MISSING_QUIZ_RECORDS, 0), missing.get(MISSING_HISTORY_EVENTS, 0),
+                           missing.get(MISSING_LESSON_PAGES, 0), missing.get(MISSING_PROJECT_FILES, 0),
+                           _WHOLE_FOLDER_ADVICE))
     if unreadable:
         warnings.append("This folder holds %d quiz record(s) that cannot be read (%s), so the export is "
                         "incomplete; it carries each damaged file as it is. To repair one, put its copy "
@@ -363,14 +395,25 @@ def _export_warnings(size, left_out, unreadable=()):
                         "from another device in its place, then run doctor and export again. The "
                         "learner's progress and schedule are not affected: what cannot be shown is that "
                         "quiz's questions and answers." % (len(unreadable), ", ".join(unreadable)))
+    if cannot_tell:
+        warnings.append("The record does not say whether %d finished lesson(s) have a page (they were finished "
+                        "before version 1.16), and this folder holds no page of theirs, so the export "
+                        "cannot tell whether a page is missing from it. %s" % (cannot_tell, _WHOLE_FOLDER_ADVICE))
     return warnings
+
+
+# What a tutor does about an export of a folder that lacks part of the record (_export_warnings).
+_WHOLE_FOLDER_ADVICE = ("If this is a working copy, an export meant as a backup needs the learner's whole "
+                        "Etta folder: copy all of it in (everything but .etta-sync/) and export again, or "
+                        "export where the whole folder is reachable. Never copy an export over an export "
+                        "that is already in the learner's exports folder.")
 
 
 def _lacking(left_out, unreadable):
     """{kind: count} of what left_out says the folder lacks, with the quiz records that are
     there and cannot be read (`unreadable` of them) taken off the quiz records' count: those
     are counted in that entry too, and are spoken of in their own words."""
-    missing = {item["missing"]: item["count"] for item in left_out if "missing" in item}
+    missing = {item["missing"]: item.get("count", 0) for item in left_out if "missing" in item}
     if unreadable and MISSING_QUIZ_RECORDS in missing:
         missing[MISSING_QUIZ_RECORDS] = max(0, missing[MISSING_QUIZ_RECORDS] - unreadable)
     return missing
@@ -378,7 +421,8 @@ def _lacking(left_out, unreadable):
 
 def _choose(home, state):
     """(relative paths to carry, in path order; [left_out entries]; the paths of the quiz records
-    that are carried and cannot be read)."""
+    that are carried and cannot be read; how many finished lessons have no page here and none
+    the record names)."""
     walk = partkeys.carried_files(home)
     not_held = _not_held(home)
     carried, named = [], []
@@ -400,8 +444,8 @@ def _choose(home, state):
     left_out.extend({"key": key, "what": describe_key(key), "reason": REASON_NOT_HELD} for key in not_held)
 
     # What the record refers to but this folder does not hold (a working copy made without its
-    # quizzes/ and history/, or a quiz record that has gone from the folder), and what it holds
-    # but cannot read: named, so the export never claims to be whole (record_check).
+    # quizzes/, history/, lessons/ and projects/, or a file that has gone from the folder), and
+    # what it holds but cannot read: named, so the export never claims to be whole (record_check).
     present = set(item["path"] for items in walk["parts"].values() for item in items)
     present.update(item["path"] for item in walk["left_out"])
     check = record_check(home, state, present)
@@ -414,12 +458,19 @@ def _choose(home, state):
     if check["history"]["missing"] and not check["history_not_held"]:
         left_out.append({"missing": MISSING_HISTORY_EVENTS, "count": check["history"]["missing"],
                          "reason": REASON_MISSING_HISTORY})
-    return paths, left_out, unreadable
+    for kind, lacked, reason in ((MISSING_LESSON_PAGES, check["lesson_pages_missing"], REASON_MISSING_LESSON_PAGES),
+                                 (MISSING_PROJECT_FILES, check["project_files_missing"],
+                                  REASON_MISSING_PROJECT_FILES)):
+        if lacked:
+            left_out.append({"missing": kind, "count": len(lacked), "reason": reason,
+                             "paths": lacked[:MISSING_PATHS_SHOWN]})
+    return paths, left_out, unreadable, len(check["lesson_pages_not_recorded"])
 
 
 def record_check(home, state, present=None):
     """What this folder lacks of the record `state` describes, and what it holds of that record
-    but cannot read. It reads the history and the quiz records, and changes nothing.
+    but cannot read. It reads the history and the quiz records, looks for the lesson pages and
+    the project reviews' files, and changes nothing.
 
     This is the one rule behind the export's "complete" (_choose) and behind what `doctor`
     reports of the history and the quiz records (etta.cmd_doctor), so the two cannot disagree
@@ -436,18 +487,28 @@ def record_check(home, state, present=None):
                 which finds them where the history is not here; the folder's own history names
                 every quiz it recorded, however old (_recorded_quizzes),
      "quiz_records_unreadable": the ids of the quiz records that are here and cannot be read
-                (store.quiz_record_problem), in order, whether or not anything refers to them}
+                (store.quiz_record_problem), in order, whether or not anything refers to them,
+     "lesson_pages_missing": the lesson pages the concept rows name ("notes", which `lesson
+                done` and `lesson notes` write from 1.16) that are not here, in path order,
+     "lesson_pages_not_recorded": the ids of the concepts whose lesson is finished, whose row
+                says nothing of a page (finished before 1.16) and of which this folder
+                holds no page: whether one is missing cannot be told, in order,
+     "project_files_missing": the feedback and evaluation files of the project reviews the
+                record names that are not here, in path order. The projects' journals name the
+                newest reviews, which finds them where the history is not here; the folder's
+                own history names every review it recorded (_named_by_history)}
 
-    A quiz record in a part that is not held is not asked for. `present` is for the export: the
-    paths it found to carry. A record file that is not among them (a link, say) is missing from
+    A file in a part that is not held is not asked for. `present` is for the export: the
+    paths it found to carry. A file that is not among them (a link, say) is missing from
     the export, whatever the folder holds.
 
-    A missing record or a history that starts late or stops early is what a working copy looks
-    like, so it makes an export incomplete and is no damage. An unreadable record, and a hole
-    in the history, are damage."""
+    A missing record, page or project file, or a history that starts late or stops early, is
+    what a working copy looks like, so it makes an export incomplete and is no damage. An
+    unreadable record, and a hole in the history, are damage."""
     state = state if isinstance(state, dict) else {}
     not_held = _not_held(home)
-    wanted = _quizzes_referred_to(state) | _recorded_quizzes(home)
+    named = _named_by_history(home)
+    wanted = _quizzes_referred_to(state) | named["quizzes"]
     missing, unreadable = [], []
     for quiz_id in sorted(wanted | set(store.quiz_ids_held(home))):
         rel = _quiz_record_rel(quiz_id)
@@ -459,9 +520,101 @@ def record_check(home, state, present=None):
             unreadable.append(quiz_id)
         elif problem and quiz_id in wanted:
             missing.append(quiz_id)
+    pages_missing, pages_not_recorded = _lesson_pages(home, state, present, not_held)
+    reviews = _reviews_in_journals(state) | named["reviews"]
     return {"history": store.check_history(home, _last_seq(state)),
             "history_not_held": any(key.startswith(partkeys.LOG + "-") for key in not_held),
-            "quiz_records_missing": missing, "quiz_records_unreadable": unreadable}
+            "quiz_records_missing": missing, "quiz_records_unreadable": unreadable,
+            "lesson_pages_missing": pages_missing, "lesson_pages_not_recorded": pages_not_recorded,
+            "project_files_missing": sorted(rel for rel in reviews if partkeys.part_key(rel) not in not_held
+                                            and not _is_here(home, rel, present))}
+
+
+def _is_here(home, rel, present):
+    """Whether the folder holds a file at `rel`: for the export, whether it is among the paths
+    found to carry (`present`); otherwise whether it is in the folder."""
+    if present is not None:
+        return rel in present
+    return os.path.isfile(os.path.join(home, *rel.split("/")))
+
+
+def _lesson_pages(home, state, present, not_held):
+    """(the lesson pages the concept rows name that this folder lacks, in path order; the ids
+    of the concepts with a finished lesson, no page named and no page here, in order).
+
+    A row names its page under "notes" from 1.16 (lessons.NOTES_FIELD), or says there that
+    the lesson was finished without one (""). A lesson finished before says neither: its
+    page, if it has one, is looked for by the concept's id in the name
+    (lessons/<subject>/<id>-<title>.md), and where none is found nothing says whether one
+    is missing. A page in a part that is not held is not asked for,
+    and with any subject's lesson notes not held, a page that is not named may be there."""
+    missing, not_recorded, held = [], [], None
+    notes_not_held = any(key.startswith(partkeys.LESSONS_PREFIX) for key in not_held)
+    for cid, row in sorted(_as_dict(state.get("concepts")).items()):
+        if not isinstance(row, dict):
+            continue
+        page = row.get("notes")
+        if isinstance(page, str) and page:
+            key = partkeys.part_key(page) if partkeys.clean_path(page) == page else None
+            if key is None or not key.startswith(partkeys.LESSONS_PREFIX):
+                continue                # not the name of a lesson page: it asks for nothing
+            if key not in not_held and not _is_here(home, page, present):
+                missing.append(page)
+        elif page is None and row.get("lesson_done") and not notes_not_held:
+            if held is None:
+                held = _lesson_file_names(home, present)
+            if not any(name.startswith("%s-" % cid) for name in held):
+                not_recorded.append(cid)
+    return sorted(missing), not_recorded
+
+
+def _lesson_file_names(home, present):
+    """The names of the pages (.md files) in the subject folders of lessons/: of the paths the
+    export found to carry (`present`), or of the folder."""
+    if present is not None:
+        paths = present
+    else:
+        paths = []
+        base = os.path.join(home, partkeys.LESSONS_DIR)
+        for subject in _names_in(base):
+            paths.extend("%s/%s/%s" % (partkeys.LESSONS_DIR, subject, name)
+                         for name in _names_in(os.path.join(base, subject)))
+    return set(path.split("/")[2] for path in paths
+               if path.count("/") == 2 and path.startswith(partkeys.LESSONS_DIR + "/") and path.endswith(".md"))
+
+
+def _names_in(folder):
+    """The names in a folder, or none when it is not there or cannot be listed."""
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return []
+
+
+def _reviews_in_journals(state):
+    """The feedback and evaluation files of the project reviews the projects' journals name
+    (state["projects"][pid]["submissions"], the newest reviews of each project), as paths."""
+    files = set()
+    for pid, record in _as_dict(state.get("projects")).items():
+        journal = record.get("submissions") if isinstance(record, dict) else None
+        for entry in journal if isinstance(journal, list) else ():
+            name = entry.get("feedback") if isinstance(entry, dict) else None
+            if isinstance(name, str) and name.startswith("feedback-") and name.endswith(".md"):
+                files.update(_review_files(pid, name[len("feedback-"):-len(".md")]))
+    return files
+
+
+def _review_files(pid, stem):
+    """The two files of one project review, as paths: its feedback and its evaluation (what
+    follows "feedback-" and "evaluation-" in their names is `stem`). None for a project id or
+    a stem that is not a plain name: it came from the record and is data."""
+    found = []
+    for name in ("feedback-%s.md" % stem, "evaluation-%s.json" % stem):
+        rel = "%s/%s/%s" % (partkeys.PROJECTS_DIR, pid, name)
+        if (isinstance(pid, str) and "/" not in pid and "/" not in name and partkeys.clean_path(rel) == rel
+                and (partkeys.part_key(rel) or "").startswith(partkeys.PROJECT_PREFIX)):
+            found.append(rel)
+    return found
 
 
 def _not_held(home):
@@ -522,7 +675,14 @@ def _against_complete(item):
 
 
 def _recorded_quizzes(home):
-    """The ids of the quizzes this home's history shows were recorded.
+    """The ids of the quizzes this home's history shows were recorded (_named_by_history)."""
+    return _named_by_history(home)["quizzes"]
+
+
+def _named_by_history(home):
+    """{"quizzes": the ids of the quizzes this home's history shows were recorded,
+        "reviews": the feedback and evaluation files, as paths, of the project reviews it
+                   shows were recorded}. One reading of the history for both.
 
     Every event that records a quiz names it, and its record file is written before the event
     is (store.RECORDING_EVENTS). So each quiz named by such an event in this folder's own
@@ -533,23 +693,32 @@ def _recorded_quizzes(home):
 
     No concept row names a placement quiz, and its "placement" event does not either: that
     event records the quiz whose answers were handed in last before it. A quiz that was
-    started and then discarded or replaced has no record to carry, and is not counted."""
-    steps, recorded = [], set()
+    started and then discarded or replaced has no record to carry, and is not counted.
+
+    A project review writes its two files before its "project_record" event, which names the
+    evaluation file; the feedback file has the same name but for its start and ending. A
+    project's journal keeps only its newest reviews, so this is what names the older ones."""
+    steps, recorded, reviews = [], set(), set()
     for path in store.history_paths(home):
         for event in store.events_in(path):
-            quiz_id = _as_dict(event.get("payload")).get("quiz_id")
+            payload = _as_dict(event.get("payload"))
+            quiz_id = payload.get("quiz_id")
             if event.get("type") in ("quiz_submit", "placement"):
                 steps.append((event["seq"], event["type"], quiz_id))
             elif (event.get("type") in store.RECORDING_EVENTS and isinstance(quiz_id, str)
                     and _QUIZ_ID.match(quiz_id)):
                 recorded.add(quiz_id)
+            elif event.get("type") == "project_record":
+                name = payload.get("evaluation")
+                if isinstance(name, str) and name.startswith("evaluation-") and name.endswith(".json"):
+                    reviews.update(_review_files(payload.get("project"), name[len("evaluation-"):-len(".json")]))
     handed_in = None
     for _, kind, quiz_id in sorted(steps, key=lambda step: step[0]):
         if kind == "quiz_submit":
             handed_in = quiz_id
         elif isinstance(handed_in, str) and _PLACEMENT_QUIZ_ID.match(handed_in):
             recorded.add(handed_in)
-    return recorded
+    return {"quizzes": recorded, "reviews": reviews}
 
 
 def _carry_recovered_state(files, state, now):
@@ -675,18 +844,19 @@ def _write_export(home, out_path, data):
     return rel, [rel], True
 
 
-def _export_say(shown, inside, size, complete, left_out, unreadable=0):
+def _export_say(shown, inside, size, complete, left_out, unreadable=0, cannot_tell=0):
     """What the tutor tells the learner about the export, in plain words: where it was saved,
     then one sentence for each kind of thing that is not in it, one for the quiz records that
-    cannot be read (`unreadable` of them), then a note when it is too large to attach to a
-    chat. The sentences always come in that order."""
+    cannot be read (`unreadable` of them), one for the finished lessons of which it cannot tell
+    whether a page is missing (`cannot_tell` of them), then a note when it is too large to
+    attach to a chat. The sentences always come in that order."""
     where = _say_where(shown, inside, size)
     if complete:
         text = ["Your whole Etta record is saved in %s." % where]
     else:
         text = ["Your Etta record is saved in %s, but not all of it." % where]
     for sentence in (_say_stays_here(left_out), _say_not_held(left_out), _say_lacking(left_out, unreadable),
-                     _say_unreadable(unreadable), _say_too_large_to_attach(size)):
+                     _say_unreadable(unreadable), _say_cannot_tell(cannot_tell), _say_too_large_to_attach(size)):
         if sentence:
             text.append(sentence)
     return " ".join(text)
@@ -769,19 +939,45 @@ def _say_unreadable(unreadable):
 
 
 def _say_lacking(left_out, unreadable=0):
-    """The sentence counting the quiz records and history entries the record refers to but this
-    folder lacks, or None. The quiz records that are here and cannot be read (`unreadable` of
-    them) have a sentence of their own (_say_unreadable)."""
+    """The sentence counting the quiz records, history entries, lesson pages and project files
+    the record refers to but this folder lacks, or None. A lesson page or a project file is
+    named: the first, and how many more. The quiz records that are here and cannot be read
+    (`unreadable` of them) have a sentence of their own (_say_unreadable)."""
     missing = _lacking(left_out, unreadable)
+    named = {item["missing"]: item.get("paths") for item in left_out if "missing" in item}
     lacking = []
     if missing.get(MISSING_QUIZ_RECORDS):
         lacking.append(_count(missing[MISSING_QUIZ_RECORDS], "quiz record", "quiz records"))
     if missing.get(MISSING_HISTORY_EVENTS):
         lacking.append(_count(missing[MISSING_HISTORY_EVENTS], "history entry", "history entries"))
+    for kind, one, many in ((MISSING_LESSON_PAGES, "lesson page", "lesson pages"),
+                            (MISSING_PROJECT_FILES, "project file", "project files")):
+        if missing.get(kind):
+            lacking.append(_count(missing[kind], one, many) + _first_named(named.get(kind), missing[kind]))
     if not lacking:
         return None
     return "This folder lacks %s of your record, so %s not in it." % (
         _join_words(lacking), "it is" if sum(missing.values()) == 1 else "they are")
+
+
+def _first_named(paths, count):
+    """" (<the first path>)" or " (<the first path> and 2 more)" after a count of missing files,
+    or "" when the entry names none."""
+    first = paths[0] if isinstance(paths, list) and paths and isinstance(paths[0], str) else None
+    if not first:
+        return ""
+    return " (%s%s)" % (first, " and %d more" % (count - 1) if count > 1 else "")
+
+
+def _say_cannot_tell(cannot_tell):
+    """The sentence for the finished lessons whose page the record does not name and this
+    folder does not hold (`cannot_tell` of them), or None."""
+    if not cannot_tell:
+        return None
+    return ("Etta cannot tell whether a page of %s is missing from it: %s finished before Etta began to "
+            "list its lesson pages, and this folder holds no page for %s."
+            % (_count(cannot_tell, "lesson", "lessons"), "it was" if cannot_tell == 1 else "they were",
+               "it" if cannot_tell == 1 else "them"))
 
 
 def _say_too_large_to_attach(size):
@@ -1390,6 +1586,8 @@ def _plain_entry(item):
     out = {key: item[key] for key in ("path", "key", "what", "reason", "missing") if isinstance(item.get(key), str)}
     if type(item.get("count")) is int:
         out["count"] = item["count"]
+    if isinstance(item.get("paths"), list):
+        out["paths"] = [path for path in item["paths"] if isinstance(path, str)][:MISSING_PATHS_SHOWN]
     return out
 
 
