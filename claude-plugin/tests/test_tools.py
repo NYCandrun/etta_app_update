@@ -836,6 +836,24 @@ class TheToolsKeepTheEngineRules(unittest.TestCase):
                     self.assertNotIn(top, ("socket", "urllib", "http", "requests", "ssl"),
                                      "%s imports %s" % (name, module))
 
+    def test_no_test_or_tool_asks_who_the_user_is_without_asking_whether_it_can(self):
+        # C146: os.geteuid is not there on Windows. One bare call ended the longest test of
+        # the suite on its last lines there.
+        call, guard = "os." + "geteuid()", 'hasattr(os, "geteuid") and '
+        found, bare = 0, []
+        for folder in (TESTS_DIR, _paths.TOOLS_DIR, _paths.SCRIPTS_DIR, os.path.join(_paths.SCRIPTS_DIR, "ettalib")):
+            for name in sorted(os.listdir(folder)):
+                if not name.endswith(".py"):
+                    continue
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    for number, line in enumerate(handle, 1):
+                        if call in line:
+                            found += 1
+                            if guard + call not in line:
+                                bare.append("%s:%d" % (name, number))
+        self.assertGreaterEqual(found, 2)
+        self.assertEqual(bare, [])
+
 
 if __name__ == "__main__":
     unittest.main()

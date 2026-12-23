@@ -1542,7 +1542,8 @@ class Journey(unittest.TestCase):
                          ["state-%s.json" % day(n) for n in (1, 2, 3, 5, 9, 10)])
 
         # The installed skill is exactly as it was: nothing added, removed, rewritten or touched.
-        if os.geteuid() != 0:
+        # C146: os.geteuid is not there on Windows, where this line stopped the whole journey.
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
             self.assertFalse(os.access(os.path.join(self.skill, "scripts"), os.W_OK))
         after = snapshot(self.skill)
         self.assertEqual(sorted(after), sorted(self.skill_before), "files appeared in or vanished from the skill")

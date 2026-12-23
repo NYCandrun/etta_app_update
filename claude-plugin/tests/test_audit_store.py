@@ -232,6 +232,90 @@ class OneSaveAtATime(HomeCase):
         self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
         self.assertEqual(saved["seq"], 2)
 
+    def refusing(self, lock, goes_after=None):
+        """A stand-in for os.open that answers "permission denied" to every try at the lock
+        file, as Windows does while a lock just removed is still going away, and writes down
+        whether the lock was there at each try. With `goes_after`, the other command's lock
+        is gone at that try and the lock can be made."""
+        real_open, tries = os.open, []
+
+        def stand_in(path, flags, *args, **kwargs):
+            if os.path.basename(path) != store.LOCK_FILE:
+                return real_open(path, flags, *args, **kwargs)
+            tries.append(os.path.lexists(lock))
+            if goes_after is not None and len(tries) > goes_after:
+                if os.path.lexists(lock):
+                    os.remove(lock)
+                return real_open(path, flags, *args, **kwargs)
+            raise PermissionError(13, "Permission denied")
+
+        return stand_in, tries
+
+    def test_permission_refused_while_the_lock_is_there_is_waited_out_and_then_saved(self):
+        """C146: "permission denied" with the lock file still there is another command's lock,
+        not a folder that allows no lock. The save waits, and once the lock is gone it saves
+        under a lock of its own."""
+        lock = write_lock(self.home)
+        stand_in, tries = self.refusing(lock, goes_after=3)
+        held, real_write = [], store._write_file
+
+        def watched(path, data):
+            with open(lock, "rb") as handle:
+                held.append(handle.read())
+            real_write(path, data)
+
+        with mock.patch.object(store.os, "open", side_effect=stand_in), \
+                mock.patch.object(store, "_write_file", side_effect=watched):
+            saved = self.change("Bea")
+        self.assertEqual(tries, [True, True, True, True], "it looked again while the lock was there")
+        self.assertEqual(saved["seq"], 2)
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
+        self.assertTrue(held, "the state was written")
+        for text in held:
+            self.assertRegex(text.decode("ascii"), r"^%d [0-9a-f]{16}\n$" % os.getpid(),
+                             "the save held a lock of its own, not none and not the other command's")
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+        self.assertEqual(store.repeated_seqs(self.home), [])
+
+    def test_permission_refused_for_as_long_as_the_lock_stays_is_busy_and_writes_nothing(self):
+        """C146: the save does not go ahead without a lock while another command's lock is
+        there. It waits the two seconds every held lock is given and is refused."""
+        lock = write_lock(self.home)
+        before = tree(self.home)
+        stand_in, tries = self.refusing(lock)
+        state = store.load(self.home)
+        state["learner"]["name"] = "Bea"
+        self.assertEqual(store.LOCK_WAIT_SECONDS, 2.0)
+        started = time.monotonic()
+        with mock.patch.object(store.os, "open", side_effect=stand_in):
+            error = self.assert_code("E_BUSY", store.commit, self.home, state, "test", {},
+                                     now=at("2026-12-20T15:05:00Z"))
+        waited = time.monotonic() - started
+        self.assertGreaterEqual(waited, store.LOCK_WAIT_SECONDS)
+        self.assertLess(waited, store.LOCK_WAIT_SECONDS + 10, "it gives up; it does not wait for good")
+        self.assertGreater(len(tries), 5, "it went on trying for the whole wait")
+        self.assertTrue(all(tries), "the lock was there at every try")
+        self.assertIn("nothing was saved", error.message)
+        self.assertEqual(tree(self.home), before, "nothing written, and the other command's lock is not removed")
+        with open(lock, "rb") as handle:
+            self.assertEqual(handle.read(), b"4242 another-command\n")
+        os.remove(lock)
+        self.assertEqual(self.change("Bea")["seq"], 2)
+
+    def test_permission_refused_behind_an_abandoned_lock_does_not_lock_the_learner_out(self):
+        """C146: a lock a dead command left is cleared as before; if the folder then refuses
+        the lock file with nothing there, it is a folder that allows none, and the save goes
+        ahead without one."""
+        lock = write_lock(self.home, store.LOCK_ABANDONED_SECONDS + 30)
+        stand_in, tries = self.refusing(lock)
+        with mock.patch.object(store.os, "open", side_effect=stand_in), \
+                mock.patch.object(store, "LOCK_WAIT_SECONDS", 0):
+            saved = self.change("Bea")
+        self.assertEqual(tries, [True, False])
+        self.assertEqual(saved["seq"], 2)
+        self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
     def test_an_abandoned_lock_that_cannot_be_removed_does_not_stop_saving(self):
         """Guards the fix: saving without a lock beats never saving."""
         lock = write_lock(self.home, store.LOCK_ABANDONED_SECONDS + 30)
