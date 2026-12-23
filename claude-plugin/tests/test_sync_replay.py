@@ -58,7 +58,8 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
-from ettalib import clock, lessons, projects, quizflow, replay, replayaside, requestlist, store, syncids  # noqa: E402
+from ettalib import (clock, lessons, projects, quizflow, quizlog, replay, replayaside, requestlist,  # noqa: E402
+                     store, syncids)
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_typed_support import ArgumentWatch  # noqa: E402
@@ -2009,6 +2010,35 @@ class DaysLaterTest(ReplayCase):
         self.assertEqual(row["due"], (clock.parse_date(self.TODAY) + timedelta(days=row["interval"])).isoformat(),
                          "the next review is counted from today")
         self.assertHealthy()
+
+    def test_what_quizlog_gives_for_a_recorded_quiz_goes_to_quiz_record_as_it_is(self):
+        # C412, C431: beside "judgments", quizlog.first_judgments may name the answers the key
+        # credited at first grading that the checker no longer credits ("key_credited"), and
+        # `quiz record` credits them again in a replay. That works only while the replay
+        # hands on the whole of what quizlog gave, so this holds it to that: nothing taken
+        # out, nothing copied. What a replay then does with such an answer is tested from end
+        # to end in test_review_corrections.ASittingAnEarlierCheckerGraded, whose tests
+        # fail as well when only the "judgments" are passed.
+        self.mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        self.other.note(at(40), "Studied on the phone")
+        given, sent = [], []
+        first_judgments, record = quizlog.first_judgments, quizflow.record
+
+        def gave(quiz_record):
+            given.append(first_judgments(quiz_record))
+            return given[-1]
+
+        def recorded(home, state, cur, judgments, *rest, **named):
+            sent.append(judgments)
+            return record(home, state, cur, judgments, *rest, **named)
+
+        with mock.patch.object(quizlog, "first_judgments", gave), mock.patch.object(quizflow, "record", recorded):
+            reply = self.replay(self.set_aside())
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
+        self.assertEqual(len(sent), 1)
+        self.assertIsInstance(sent[0], dict)
+        self.assertIn("judgments", sent[0])
+        self.assertTrue(any(sent[0] is found for found in given), "the very table quizlog gave, not a part of it")
 
     def test_two_quizzes_on_one_topic_replayed_in_one_second_are_two_quizzes(self):
         # Events that share a second are safe because nothing tells them apart by their time:

@@ -294,6 +294,15 @@ Taken for granted about the writer. These hold only as long as quizflow keeps to
     the checker as it is now. This one is not trusted: quizlog.first_judgments checks it
     for every question before the quiz is started, and a record that fails is not carried.
     Nor is a record whose log is gone: its judgments are not worked out another way.
+  - What quizlog.first_judgments gives is handed to quizflow.record whole and unchanged
+    (_judgments, _do_quiz_record): nothing is read from it here, taken out of it or added
+    to it. Beside "judgments" it may hold "key_credited": the answers the key credited at
+    first grading, under an earlier checker, that the checker as it is now leaves to the
+    tutor. No judgment was ever sent for them, so none is made up: quiz record credits
+    them again, in a replay alone (C412, C431; docs/design/QUIZ-CORRECTIONS.md, section
+    12). A replay that passed only the "judgments" would lose them, and the sitting
+    would be named as not carried. quizlog and quizflow own that table and what it
+    means; the replay is only the way from the one to the other.
   - quiz amend takes a correction or a relabel in the form the tutor sent it, and refuses
     a question already corrected, or a mistake already relabeled (E_ALREADY_AMENDED).
   - quiz amend refuses a whole relabel when one question it names has no mistake to
