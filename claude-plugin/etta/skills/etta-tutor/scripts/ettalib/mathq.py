@@ -486,6 +486,8 @@ def _power(base, exponent):
         return math.pow(base, exponent)
     except (ValueError, OverflowError):
         pass
+    if math.isinf(exponent):
+        return math.inf  # 0^(-infinity), which Python before 3.11 refuses; floor() would raise
     whole = exponent == math.floor(exponent)
     if base < 0 and not whole:
         return math.nan  # negative base with a fractional power

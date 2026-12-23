@@ -366,6 +366,12 @@ class ExactlyAnotherNumber(unittest.TestCase):
                     self.assertIn(mathq.compare(answer, [key], tolerance), ("correct", "incorrect"))
         self.assertEqual(mathq.compare(largest, [largest + ".5"]), "correct")
 
+    def test_a_power_no_float_holds_is_never_an_error(self):
+        # C448: on Python 3.8 each of these raised OverflowError, and `quiz submit` stopped.
+        for answer in ("0^(-10^400)", "0^-2^1024", "0^(-1/0)"):
+            with self.subTest(answer=answer):
+                self.assertEqual(mathq.compare(answer, ["0"]), "uncertain")
+
     def test_a_known_wrong_answer_is_recognized_by_its_exact_value(self):
         q = dict(fib(), prompt="Calculate 9 minus 6.", blanks=["3"],
                  common_wrong=[{"answer": "2", "misconception": "counts_down_one_too_many"}])
