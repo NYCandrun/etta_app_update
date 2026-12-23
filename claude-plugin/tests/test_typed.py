@@ -568,7 +568,7 @@ READ_BY_HAND = {
     "rungs": "lesson_start, lesson_done",
     "worked": "lesson_start, lesson_done",
     "notes": "lesson_done (this record's own event: whether the lesson saved a page)",
-    "was": "lesson_notes",
+    "was": "lesson_notes (and this record's own: the page a correction here replaced)",
     "now": "lesson_notes",
     "text": "note, preference",
     "key": "setting",
@@ -848,7 +848,10 @@ class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
                          ["concept", "kind", "quiz_id", "replayed_from", "replayed_quiz"],
                          "the listed fields a quiz's event has as well: each is accounted for here or is "
                          "another event's field of the same name")
-        self.assertEqual(sorted(found["concept"]), ["_step_for"])       # a lesson's, where a step is planned
+        # A lesson's, where a step is planned, and that of this record's own corrections
+        # of a page (before the old page a lesson taught again leaves was looked for there,
+        # _step_for alone read it).
+        self.assertEqual(sorted(found["concept"]), ["_page_replaced_here", "_step_for"])
         spoiled = ReplaySource(self.source.replace('_quiz_payload(event).get("saved")',
                                                    '_payload(event).get("saved")')).hand_reads()
         self.assertEqual(sorted(set(spoiled) - set(READ_BY_HAND)), ["saved"])

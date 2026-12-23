@@ -1056,6 +1056,82 @@ class CorrectedPageTest(ReplayCase):
     def corrections(self):
         return [event for event in self.replayed() if event["type"] == "lesson_notes"]
 
+    def as_1_15_wrote_it(self, device):
+        """The device's last event, a lesson finished, without the name of its page: 1.15.0
+        never wrote one there, also when the lesson saved a page."""
+        path = store.history_paths(device.home)[-1]
+        with open(path, "rb") as handle:
+            lines = handle.read().split(b"\n")
+        event = json.loads(lines[-2].decode("utf-8"))
+        self.assertEqual((event["type"], event["payload"].pop("notes")), ("lesson_done", self.PAGE))
+        lines[-2] = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        with open(path, "wb") as handle:
+            handle.write(b"\n".join(lines))
+
+    # --- a lesson taught again in the sitting, after the other device corrected its page ---
+    #
+    # A lesson replayed brings the page set aside, and where the newer record has another
+    # page the two are kept. A lesson taught again WITHOUT notes writes no page, so the page
+    # set aside is the old one, and it was put back under the corrected page with the words
+    # of a lesson added. A lesson_done written by 1.15.0 does not say whether it wrote a
+    # page, so the event cannot tell. The page can: when its bytes are the very ones the
+    # newer record's correction replaced ("was"), the sitting wrote nothing there.
+
+    def test_a_lesson_taught_again_without_notes_does_not_put_back_the_page_the_other_device_corrected(self):
+        self.taught_on_both(self.WRONG)
+        self.other.correct(at(40), self.CID, self.RIGHT)
+        self.mine.lesson(at(45), self.CID, None)
+        aside = self.set_aside()
+        corrected = self.digest()
+        reply = self.replay(aside)
+        self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
+        self.assertEqual(self.digest(), corrected, "the corrected page is as the other device left it")
+        self.assertEqual(self.body(), self.MARK + self.RIGHT)
+        self.assertEqual([(event["type"], event["payload"].get("notes")) for event in self.replayed()],
+                         [("lesson_start", None), ("lesson_done", None)])
+        self.assertIn("the lesson on " + self.TITLE, reply["say"])
+        self.assertPlain(reply)
+        self.assertHealthy(self.mine.home)
+
+    def test_the_old_page_is_not_put_back_either_when_the_other_device_corrected_it_twice(self):
+        self.taught_on_both(self.WRONG)
+        self.other.correct(at(40), self.CID, self.RIGHT + "\n\n" + self.WRONG)
+        self.other.correct(at(42), self.CID, self.RIGHT)
+        self.mine.lesson(at(45), self.CID, None)
+        aside = self.set_aside()
+        corrected = self.digest()
+        self.replay(aside)
+        self.assertEqual(self.digest(), corrected)
+
+    def test_a_lesson_taught_again_with_new_notes_is_still_kept_beside_the_corrected_page(self):
+        # The page set aside is not the one the correction replaced: the sitting wrote it.
+        self.taught_on_both(self.WRONG)
+        self.other.correct(at(40), self.CID, self.RIGHT)
+        self.mine.lesson(at(45), self.CID, self.EXTRA)
+        self.replay(self.set_aside())
+        self.assertEqual(self.body(), self.MARK + self.RIGHT + "\n\n" + self.EXTRA)
+
+    def test_a_page_saved_by_a_lesson_whose_event_does_not_name_it_is_still_brought(self):
+        # A sitting written by 1.15.0: the event says nothing of a page, and the page is new.
+        # "No page named" is no sign that none was written, so the page comes as before.
+        self.taught_on_both(self.WRONG)
+        self.other.correct(at(40), self.CID, self.RIGHT)
+        self.mine.lesson(at(45), self.CID, self.EXTRA)
+        self.as_1_15_wrote_it(self.mine)
+        self.replay(self.set_aside())
+        self.assertEqual(self.body(), self.MARK + self.RIGHT + "\n\n" + self.EXTRA)
+        self.assertHealthy(self.mine.home)
+
+    def test_without_a_correction_on_the_newer_record_a_lesson_taught_again_brings_the_page_as_before(self):
+        # Nothing on the newer record says which bytes its page replaced (the other device
+        # taught the lesson again with new notes): what the page set aside is cannot be
+        # told, so both pages are kept, as they were.
+        self.taught_on_both(self.WRONG)
+        self.other.lesson(at(40), self.CID, self.RIGHT)
+        self.mine.lesson(at(50), self.CID, None)
+        self.replay(self.set_aside())
+        self.assertEqual(self.body(), self.RIGHT + "\n\n" + self.WRONG)
+
     def credit(self, home):
         """Everything of the record a corrected page must leave alone."""
         state = store.load(home)
