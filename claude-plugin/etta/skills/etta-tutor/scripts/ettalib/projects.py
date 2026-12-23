@@ -1,15 +1,11 @@
 """Projects: larger pieces of work that apply several concepts at once.
 
-A project opens when every concept it requires is completed. The learner does the work in their own time
-and puts the files in projects/<id>/ (or attaches them in chat); the tutor reads the work and reports a
-score out of 100 with written feedback, which `record` saves.
-
-A project never changes what the engine believes about a concept: mastery, answer windows and review
-schedules are left alone. What it can add is XP, once, on the first pass, and "patterns to watch" on the
+A project opens when every concept it requires is completed. The tutor reads the learner's work and reports
+a score out of 100 with written feedback, which `record` saves. A project never changes mastery, answer
+windows or review schedules. What it can add is XP, once, on the first pass, and "patterns to watch" on the
 concepts where the work showed a weakness.
 
-state["projects"][pid]["submissions"] is a short journal, newest first (_journal_entry). Every review also
-gets its own pair of files in the project's folder, named for its date: feedback-<date>.md, for the
+Every review gets its own pair of files in projects/<id>/, named for its date: feedback-<date>.md, for the
 learner to read, and evaluation-<date>.json, the cleaned result in the form `record` accepts, from which
 the shared learner record replays a project recorded on another device (read_evaluation).
 
@@ -38,16 +34,16 @@ PROJECTS_DIR = partkeys.PROJECTS_DIR
 BRIEF_FILE = "BRIEF.md"
 GIVEN_FILE = "GIVEN.md"     # the tutor's note on what a brief says is given (references/extras.md)
 GIVEN_PREFIX = "given-"     # each data file that note names: given-<name>.csv
-GIVEN_SHOWN = 20            # given files `brief` names at most
+GIVEN_SHOWN = 20
 EVALUATION_KIND = "project-evaluation"   # the "kind" an evaluation file declares
 EVALUATION_FORMAT = 1                    # its format number; rises only for a change older readers would misread
-MISSING_SHOWN = 3           # titles of unfinished required concepts listed per project
+MISSING_SHOWN = 3
 LIST_MAX_ITEMS = 12         # strengths / improvements / corrections / files a result may carry, each
-NEXT_STEPS_MAX = 3          # next steps a result may carry
+NEXT_STEPS_MAX = 3
 HEADLINE_MAX_CHARS = 160    # the submission journal's headline (the first strength)
 LINE_MAX_CHARS = 400        # one strength or improvement
 SUMMARY_MAX_CHARS = 2000
-SCORE_SHOWN_MAX_CHARS = 24       # a score longer than this is named by its length in a refusal
+SCORE_SHOWN_MAX_CHARS = 24
 FILE_NAME_MAX_CHARS = 120
 
 RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "improvements": ["..."], '
@@ -57,7 +53,7 @@ RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "im
               'corrections and files (the summary within %d characters and each entry within %d characters, '
               'since longer text is saved cut), and record again. Nothing was saved.'
               % (LIST_MAX_ITEMS, SUMMARY_MAX_CHARS, LINE_MAX_CHARS))
-PASS, REVISE = "pass", "revise"     # a submission's status in the journal
+PASS, REVISE = "pass", "revise"
 
 
 # --- what is open ------------------------------------------------------------------
@@ -69,17 +65,15 @@ def listing(state, cur, today):
             "submitted" recorded, not passed yet
             "available" every required concept is completed
             "locked"    otherwise
-    `missing` names up to MISSING_SHOWN required concepts that are not completed; `n_missing` is how many
-    there are in all. `n_to_learn` counts those and every prerequisite under them that is not held yet,
-    each once.
-    """
+    `missing` names the first few required concepts that are not completed; `n_missing` counts them all.
+    `n_to_learn` counts those and every prerequisite under them that is not held yet, each once."""
     records = _records(state)
     entries = cur.projects()
     required = []
     for entry in entries.values():
         required.extend(cid for cid in entry["req"] if cid not in required)
     found = session.statuses(state, cur, today, ids=required)
-    held = {}                                   # concept id -> held, shared by every project
+    held = {}
     out = []
     for pid, entry in entries.items():
         missing = [cid for cid in entry["req"] if found[cid]["status"] != "completed"]
@@ -101,9 +95,6 @@ def listing(state, cur, today):
 
 
 def _to_learn(state, cur, missing, held, today):
-    """The concepts still between the learner and a project: `missing`, and every prerequisite under
-    them that is not held yet. `held` remembers session.held for each concept asked about, so that
-    projects sharing prerequisites ask once; it is filled in here."""
     to_learn = set(missing)
     for cid in missing:
         for pre in cur.ancestors(cid):
@@ -116,19 +107,17 @@ def _to_learn(state, cur, missing, held, today):
 
 
 def available(state, cur, today):
-    """Projects the learner can work on now: all required concepts completed, not yet passed."""
     return [item for item in listing(state, cur, today)
             if item["status"] != "passed" and item["n_missing"] == 0]
 
 
 def available_ids(state, cur, today):
-    """The ids of `available` projects: take it before a change, give it to unlocked_by."""
     return set(item["id"] for item in available(state, cur, today))
 
 
 def unlocked_by(before, state, cur, today):
-    """Projects open now that were not open before a change: [{"id", "title"}] in curriculum order.
-    `before` is what available_ids gave before the change, or the state as it stood then."""
+    """Projects open now that were not open before a change. `before` is what available_ids gave before the
+    change, or the state as it stood then."""
     if isinstance(before, dict):
         before = available_ids(before, cur, today)
     before = set(before or ())
@@ -139,11 +128,9 @@ def unlocked_by(before, state, cur, today):
 # --- the brief -----------------------------------------------------------------------
 
 def brief(home, state, cur, pid, now):
-    """Write projects/<pid>/BRIEF.md and return the project's details for the tutor.
-
-    "given" names what the tutor made for this project in an earlier sitting (GIVEN_FILE and the given-
-    data files), so that it is used, not made a second time over the files the learner is working from.
-    """
+    """Write projects/<pid>/BRIEF.md and return the project's details for the tutor. "given" names what the
+    tutor made for this project in an earlier sitting, so that it is used, not made a second time over the
+    files the learner is working from."""
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
     item = _listed(state, cur, pid, today)
@@ -162,7 +149,6 @@ def brief(home, state, cur, pid, now):
 
 
 def _given_files(home, folder):
-    """Paths (relative to home) of the given material already in a project's folder, the note first."""
     try:
         names = os.listdir(os.path.join(home, *folder.split("/")))
     except OSError:
@@ -203,14 +189,12 @@ def _brief_text(cur, project, required, folder, today):
 # --- recording an evaluation ------------------------------------------------------------
 
 def record(home, state, cur, pid, result, now):
-    """Save the tutor's evaluation of a project submission: the feedback file, the evaluation file beside
-    it, and one commit with the journal entry, PROJECT_XP on the first pass, the named patterns as
-    mistakes on their concepts, the streak and the badges.
+    """Save the tutor's evaluation of a project submission: the feedback file, the evaluation file beside it,
+    and one commit with the journal entry, XP, patterns, streak and badges.
 
-    Refuses E_UNKNOWN_PROJECT, E_PROJECT_LOCKED, E_BAD_RESULT (naming everything wrong with the result)
-    and, when another command has saved meanwhile, E_BUSY. A result already recorded is answered with that
-    review ("already_recorded").
-    """
+    Refuses E_UNKNOWN_PROJECT, E_PROJECT_LOCKED, E_BAD_RESULT (naming everything wrong with the result) and,
+    when another command has saved meanwhile, E_BUSY. A result already recorded is answered with that review
+    ("already_recorded")."""
     from . import gamify
 
     project = cur.project(pid)
@@ -302,16 +286,13 @@ def _same_as_newest(home, pid, previous, result):
     """The feedback file's name of the project's newest review when `result` (checked and cleaned) is that
     review's own result; else None.
 
-    A review whose save failed after its line reached the history is recorded all the same, and the tutor,
-    told that the save failed, sends it again; so does a tutor that kept a result for a later sitting when
-    it had been recorded after all. Counting that as another attempt would put the same review in the
+    A review whose save failed after its line reached the history is recorded all the same, and the tutor, told
+    that the save failed, sends it again. Counting that as another attempt would put the same review in the
     journal twice.
 
-    The journal entry's digest decides, so the answer is the same in a folder that does not hold the
-    project's files. An entry without a digest (saved by 1.15) is compared with its evaluation file, where
-    the folder holds it. Never during a replay: there the same result from another device is that device's
-    own review.
-    """
+    The journal entry's digest decides, so the answer is the same in a folder that does not hold the project's
+    files. An entry without a digest (saved by 1.15) is compared with its evaluation file, where the folder
+    holds it. Never during a replay: there the same result from another device is that device's own review."""
     if store.replaying() is not None:
         return None
     journal = [entry for entry in previous.get("submissions") or [] if isinstance(entry, dict)]
@@ -326,15 +307,11 @@ def _same_as_newest(home, pid, previous, result):
 
 
 def result_digest(result):
-    """The SHA-256, as hex text, of a result as _checked_result cleaned it: what a journal entry keeps
-    under "digest" (see _same_as_newest)."""
     text = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _already_recorded(project, previous, result, feedback_name, cut):
-    """record's reply for a review that is in the record already: the saved review's score, files and
-    attempt number, no XP, nothing written."""
     pid = project["id"]
     folder = "%s/%s" % (PROJECTS_DIR, pid)
     passed = result["score"] >= C.PROJECT_PASS_SCORE
@@ -353,8 +330,8 @@ def _already_recorded(project, previous, result, feedback_name, cut):
 
 
 def _in_history(home, pid, evaluation_name):
-    """Whether the newest day file of the history holds this review's project_record event: its save
-    got as far as its history line."""
+    """Whether the newest day file of the history holds this review's project_record event: its save got as far
+    as its history line."""
     paths = store.history_paths(home)
     return any(event.get("type") == "project_record" and isinstance(event.get("payload"), dict)
                and event["payload"].get("project") == pid and event["payload"].get("evaluation") == evaluation_name
@@ -362,8 +339,8 @@ def _in_history(home, pid, evaluation_name):
 
 
 def _take_back(home, paths):
-    """Remove the files a review wrote before its save failed. Best effort: the failure that is
-    reported is the save's own, and a file that cannot be removed only stays."""
+    """Remove the files a review wrote before its save failed. Best effort: the failure to report is the save's
+    own."""
     for path in paths:
         try:
             store.remove_file(home, path)
@@ -372,8 +349,7 @@ def _take_back(home, paths):
 
 
 def _journal_entry(result, date, passed_now, feedback_name):
-    """One line of a project's journal: {"date", "score", "status": "pass" or "revise", "feedback": the
-    feedback file's name, "headline": the first strength when there is one, "digest": result_digest}."""
+    """One entry of state["projects"][pid]["submissions"], which holds the newest first."""
     submission = {"date": date, "score": result["score"], "status": PASS if passed_now else REVISE,
                   "feedback": feedback_name}
     if result["strengths"]:
@@ -393,10 +369,8 @@ def _free_stem(home, pid, previous, date, attempt):
     """What follows "feedback-" and "evaluation-" in the names of this review's files: the date alone, or
     "<date>-<attempt>" (counting on from there if need be) when the date alone is taken.
 
-    The date is taken when the review before this one has it, when the journal names a feedback file with
-    it, or when such a file is in the project's folder: the learner's date can come round again after a
-    change of time zone, and a folder can hold reviews that an older copy of the record does not know.
-    """
+    The journal and the folder are both looked at: the learner's date can come round again after a change of
+    time zone, and a folder can hold reviews that an older copy of the record does not know."""
     folder = os.path.join(home, PROJECTS_DIR, pid)
     named = set(entry.get("feedback") for entry in previous.get("submissions") or []
                 if isinstance(entry, dict))
@@ -467,13 +441,9 @@ def _evaluation_text(pid, date, attempt, feedback_name, result):
 
 
 def read_evaluation(folder, pid, name):
-    """The result kept in <folder>/projects/<pid>/<name> by an earlier `record`, or None.
-
-    `folder` is an Etta home, or any folder holding a copy of its projects/ files (a sitting set aside for
-    replay). `name` is what a project_record event holds under "evaluation". Recording the result again
-    gives the same feedback, journal entry and patterns. None when the file is missing or unreadable, is
-    not an Etta project evaluation for this project, or has a newer format than this engine reads.
-    """
+    """The result kept in <folder>/projects/<pid>/<name> by an earlier `record`, or None when there is none this
+    engine can read. `folder` is an Etta home, or any folder holding a copy of its projects/ files (a sitting
+    set aside for replay). Recording the result again gives the same feedback, journal entry and patterns."""
     if not _plain_name(pid) or not _plain_name(name) or not str(name).endswith(".json"):
         return None
     path = os.path.join(folder, PROJECTS_DIR, pid, name)
@@ -493,14 +463,13 @@ def read_evaluation(folder, pid, name):
 
 
 def _plain_name(text):
-    """Whether `text` is a single file or folder name: no separator, not hidden, not "." or "..", so
-    that a name from a record cannot reach outside the project's folder."""
+    """Whether `text` is a single file or folder name, so that a name from a record cannot reach outside the
+    project's folder."""
     return (isinstance(text, str) and bool(text) and "/" not in text and "\\" not in text
             and not text.startswith("."))
 
 
 def _add_mistake(state, entry, project_title, feedback_name, date):
-    """Put one project pattern at the front of the concept's mistakes. Only `mistakes` changes."""
     row = store.row(state, entry["concept_id"])
     mistake = {"date": date,
                "q": _clip("Project: " + project_title, C.MISTAKE_Q_MAX_CHARS),
@@ -515,8 +484,8 @@ def _add_mistake(state, entry, project_title, feedback_name, date):
 # --- checking the tutor's result ---------------------------------------------------------
 
 def _checked_result(cur, result):
-    """A cleaned copy of `result`, or E_BAD_RESULT listing everything wrong with it. Each function
-    below cleans one part and adds what is wrong with it to `problems`."""
+    """A cleaned copy of `result`, or E_BAD_RESULT listing everything wrong with it: each function below adds what
+    is wrong with its part to `problems`."""
     if not isinstance(result, dict):
         raise EttaError("E_BAD_RESULT", "The project result must be a JSON object.", RESULT_FIX)
     problems = []
@@ -540,14 +509,13 @@ def _checked_result(cur, result):
 
 
 def _checked_score(score, problems):
-    """The score as a whole number of points out of 100, rounded half up."""
     if isinstance(score, bool) or not isinstance(score, (int, float)) \
             or (isinstance(score, float) and not math.isfinite(score)):
         problems.append("score must be a number from 0 to 100")
         score = 0
     elif not 0 <= score <= 100:
-        # A whole number of a thousand digits is a number too, and no float can hold it: it is named by
-        # its length, and nothing is rounded from it.
+        # No float can hold a whole number of a thousand digits, so it is named by its length and nothing
+        # is rounded from it.
         shown = repr(score) if len(repr(score)) <= SCORE_SHOWN_MAX_CHARS else "of %d digits" % len(str(abs(score)))
         problems.append("score %s is outside 0 to 100" % shown)
         score = 0
@@ -557,8 +525,6 @@ def _checked_score(score, problems):
 
 
 def _checked_lists(result, problems):
-    """(strengths, improvements, files) of a result, cleaned. Each must be a list of strings, or
-    absent."""
     lists = {}
     for key in ("strengths", "improvements", "files"):
         value = result.get(key)
@@ -593,8 +559,6 @@ def _checked_next_steps(raw_steps, problems):
 
 
 def _checked_corrections(raw_fixes, problems):
-    """The corrections, cleaned: [{"where", "wrong", "right"}], each needing both what was wrong and
-    what is right. The limit counts the entries as sent, the refused ones too."""
     corrections = []
     if raw_fixes is None:
         raw_fixes = []
@@ -618,8 +582,6 @@ def _checked_corrections(raw_fixes, problems):
 
 
 def _checked_patterns(cur, raw_patterns, problems):
-    """The patterns to watch, cleaned: [{"concept_id", "pattern", "note"}], each naming a concept of
-    this curriculum."""
     patterns = []
     if raw_patterns is None:
         raw_patterns = []
@@ -643,9 +605,8 @@ def _checked_patterns(cur, raw_patterns, problems):
 
 
 def _cut_to_fit(result):
-    """The names of the texts of a result that are longer than the feedback keeps, as "summary",
-    "strengths[2]", "corrections[1].wrong". Measured as _checked_result cleans them; anything of the
-    wrong type is that function's to refuse."""
+    """The names of the texts of a result that are longer than the feedback keeps, as "summary", "strengths[2]",
+    "corrections[1].wrong". Measured as _checked_result cleans them."""
     if not isinstance(result, dict):
         return []
     cut = []
@@ -664,8 +625,6 @@ def _cut_to_fit(result):
 
 
 def _one_paragraph(text, limit):
-    """Text with runs of spaces collapsed and blank lines removed, clipped to `limit` (None: not
-    clipped)."""
     if not isinstance(text, str):
         return ""
     lines = [" ".join(line.split()) for line in text.splitlines()]
@@ -692,7 +651,6 @@ def _clip(text, limit):
 # --- small helpers -------------------------------------------------------------------------
 
 def _records(state):
-    """{project id: record} from the state, without anything that is not a record."""
     records = state.get("projects")
     return {pid: rec for pid, rec in records.items() if isinstance(rec, dict)} if isinstance(records, dict) else {}
 

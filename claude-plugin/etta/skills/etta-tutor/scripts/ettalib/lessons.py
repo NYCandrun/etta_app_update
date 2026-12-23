@@ -1,17 +1,14 @@
 """Lesson bookkeeping and the tutor's notes about the learner.
 
-The tutor (Claude) teaches in chat; these functions record what happened. Each changes the state and saves
-it with one store.commit. This module owns the record of lessons (`lesson_started`, `lesson_done`,
-`explain` and `notes` on a concept's row), the notes page a lesson may leave
-(lessons/<domain>/<id>-<title>.md), and the learner's notes and preferences. Whether a concept is locked
-or completed is session's to say; how much XP, which streak and which badges follow is gamify's.
+The tutor teaches in chat; these functions record what happened, each with one store.commit. This module
+owns the record of lessons (`lesson_started`, `lesson_done`, `explain` and `notes` on a concept's row), the
+notes page a lesson may leave (lessons/<domain>/<id>-<title>.md), and the learner's notes and preferences.
 
 What must always hold:
   - a lesson on a locked concept is refused (E_LOCKED) before anything is changed;
   - lesson XP is granted once per concept, and never for one already quizzed and completed;
   - the notes page is written before the commit: if the save then fails, a stray page is
-    harmless, while a record naming a page that was never written would not be;
-  - a note or preference over its limit is refused, never cut.
+    harmless, while a record naming a page that was never written would not be.
 """
 
 import hashlib
@@ -27,16 +24,13 @@ from .errors import EttaError
 NOTES_FIELD = "notes"
 
 EXPLAIN_RUNGS_MAX = 9          # more rungs than any explain ladder has
-STRATEGY_MAX_CHARS = 40        # "analogy", "worked example", ...
+STRATEGY_MAX_CHARS = 40
 ELLIPSIS = "\u2026"
 
 
 def start(home, state, cur, cid, now):
-    """Mark a lesson as begun. Refused (E_LOCKED) while the concept is locked.
-
-    The result carries "first_lesson": true while no concept has a finished lesson, so the tutor knows to
-    explain how a lesson runs. A request for this lesson (`next`) is met, so it leaves the list.
-    """
+    """Mark a lesson as begun. "first_lesson" is true while no concept has a finished lesson, so the tutor knows
+    to explain how a lesson runs. A request for this lesson (`next`) is met, so it leaves the list."""
     today = clock.today(state.get("settings"), now)
     meta = cur.meta(cid)
     _refuse_if_locked(state, cur, meta, today)
@@ -57,20 +51,15 @@ def start(home, state, cur, cid, now):
 def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     """Mark a lesson as finished: lesson XP, the day streak, badges, and the notes page when there is one.
 
-    `rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed
-    ("analogy", "scaffold", ...), stored only when rungs > 0. `notes_text` is the tutor's lesson summary,
-    written to the notes page under a small header.
+    `rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed,
+    stored only when rungs > 0. A lesson on a concept already quizzed and completed ("teach me again") is
+    recorded but earns no lesson XP; "again" is true.
 
-    A lesson on a concept already quizzed and completed ("teach me again") is recorded but earns no lesson
-    XP; "again" is true. Returns {"concept", "xp", "notes_path", "dirty"}, plus "again", "level" when the
-    XP reached a new level, and "badges" newly earned.
-
-    The row's "notes" names the concept's page, or is "" when its lesson left none, so that an export can
-    say when a page is missing (transfer.record_check). The event's "notes" is there every time: the page
-    this command wrote, or "" when it wrote none (a lesson taught again without notes; the row then goes
-    on naming the page it has). An event written by 1.15 has no "notes", also when it wrote a page, so
-    only the "" says that none was written: the replay of a sitting goes by it (replay._mark_describing).
-    """
+    The row's "notes" names the concept's page, or is "" when its lesson left none, so that an export can say
+    when a page is missing (transfer.record_check). The event's "notes" is the page this command wrote, or ""
+    when it wrote none (a lesson taught again without notes; the row then goes on naming the page it has). An
+    event written by 1.15 has no "notes", also when it wrote a page, so only the "" says that none was
+    written: the replay of a sitting goes by it (replay._mark_describing)."""
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
     meta = cur.meta(cid)
@@ -104,7 +93,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     gamify.touch_streak(state, today)
     badges = gamify.check_badges(state, cur, today, event={"type": "lesson", "concept": cid})
 
-    # Before the commit: if the save fails, a stray notes page is harmless.
+    # Before the commit (see the module's docstring).
     notes_path = _write_notes(home, cur, meta, cid, today_text, notes_text)
 
     payload = {"concept": cid, "rungs": rungs, "worked": strategy or None,
@@ -132,7 +121,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
 
 def _record_explaining(row, rungs, strategy):
     if rungs > 0:
-        explain = dict(row.get("explain") or {})   # keeps an earlier "worked" if none is given now
+        explain = dict(row.get("explain") or {})   # keeps an earlier "worked"
         explain["rungs"] = rungs
         if strategy:
             explain["worked"] = strategy
@@ -143,27 +132,25 @@ _AS_FOUND = object()       # rewrite_notes: take the digest of the page now in t
 
 
 def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
-    """Replace the saved notes page of a finished lesson with a corrected one, and record that it was
-    replaced. The page keeps the day of the lesson in its header, under it a line with the day it was
-    corrected. It gives no credit of any kind: no mastery, schedule, streak, XP or badge changes. Refused
-    (E_USAGE) when the concept has no finished lesson, or the page has no text. Returns {"concept",
-    "notes_path", "lesson_done", "dirty"}.
+    """Replace the notes page of a finished lesson with a corrected one, and record that it was replaced. The
+    page keeps the day of the lesson in its header, with the day it was corrected under it. No mastery,
+    schedule, streak, XP or badge changes. Refused (E_USAGE) when the concept has no finished lesson, or the
+    page has no text.
 
-    The correction is saved as one "lesson_notes" event, so that a folder linked to a shared record saves
-    the page at once and another device learns of it. Its payload:
+    The correction is saved as one "lesson_notes" event, so that a folder linked to a shared record saves the
+    page at once and another device learns of it. Its payload:
 
       {"concept": the concept's id,
        "notes": the page, relative to the home,
        "was": the SHA-256 (hex) of the page's bytes before, or null when there was no page,
        "now": the SHA-256 (hex) of the page's bytes as written}
 
-    The page is written first, as `done` writes it: if the save then fails, the page is the corrected one
-    and no event says so, and the command sent again saves it ("was" then equals "now").
+    The page is written first: if the save then fails, the page is the corrected one and no event says so, and
+    the command sent again saves it ("was" then equals "now").
 
-    `was` is given only by the replay of a sitting (replay._Replay._do_lesson_notes), which takes the
-    page's digest before it first runs this: run again after such a stop, its event still names the page
-    the correction replaced, and not its own first pass.
-    """
+    `was` is given only by the replay of a sitting (replay._Replay._do_lesson_notes), which takes the page's
+    digest before it first runs this: run again after such a stop, its event still names the page the
+    correction replaced, and not its own first pass."""
     meta = cur.meta(cid)
     taught = store.row(state, cid).get("lesson_done")
     if not taught:
@@ -187,8 +174,6 @@ def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
 
 
 def _page_digest(home, rel):
-    """The SHA-256 (hex) of the file at `rel` in the home, or None when it is not there or cannot be
-    read."""
     try:
         with open(os.path.join(home, *rel.split("/")), "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
@@ -197,9 +182,8 @@ def _page_digest(home, rel):
 
 
 def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
-    """Write the lesson's notes page under its header and return its path; None, and no file, when the
-    tutor gave no notes. `corrected`: the day a page is corrected; `today_text` is then the day of the
-    lesson."""
+    """Write the lesson's notes page and return its path; None, and no file, when there are no notes. When
+    `corrected` (a day) is given, `today_text` is the day of the lesson."""
     if not _has_text(notes_text):
         return None
     said = "*Corrected %s.*\n\n" % corrected if corrected else ""
@@ -216,14 +200,12 @@ def _notes_place(meta, cid):
 
 
 def add_note(home, state, text, now, preference=False):
-    """Keep one observation about the learner (newest first, NOTES_KEPT at most).
+    """Keep one observation about the learner. Saying the same thing again moves it to the top.
 
-    With `preference`, the text is something the learner asked for ("no more than three questions at a
-    time"): it is kept in learner["preferences"] (PREFERENCES_KEPT at most), apart from the teaching
-    notes, so that a run of notes never pushes it out; the reply's "dropped" names preferences the new one
-    pushed out. Text longer than the limit (NOTE_MAX_CHARS, PREFERENCE_MAX_CHARS) is refused
-    (E_NOTE_TOO_LONG), never cut: a cut note can lose the date or the next step it was written to keep.
-    """
+    A `preference` is something the learner asked for ("no more than three questions at a time"). It is kept
+    apart from the teaching notes, so that a run of notes never pushes it out; the reply's "dropped" names
+    preferences the new one pushed out. Text over the limit is refused (E_NOTE_TOO_LONG), never cut: a cut note
+    can lose the date or the next step it was written to keep."""
     text = " ".join(str(text or "").split())
     if not text:
         raise EttaError("E_EMPTY_NOTE", "The note has no text.",
@@ -240,7 +222,6 @@ def add_note(home, state, text, now, preference=False):
         key, kept_at_most, event = "notes", C.NOTES_KEPT, "note"
     today_text = clock.today(state.get("settings"), now).isoformat()
     learner = state.setdefault("learner", {})
-    # Saying the same thing again moves it to the top instead of repeating it.
     earlier = [item for item in learner.get(key) or [] if isinstance(item, dict)]
     kept = [item for item in earlier if item.get("text") != text]
     entry = {"date": today_text, "text": text}
@@ -261,7 +242,6 @@ def _refuse_if_long(text, limit, what, fix):
 
 
 def clip(text, limit):
-    """`text` cut to at most `limit` characters, ending in an ellipsis when cut."""
     if len(text) <= limit:
         return text
     return text[:limit - 1].rstrip() + ELLIPSIS
@@ -272,8 +252,6 @@ def _xp_total(state):
 
 
 def _refuse_if_locked(state, cur, meta, today):
-    """Raise E_LOCKED when the concept is locked, naming the prerequisites the learner does not hold
-    and whether a test-out is on offer instead."""
     info = session.status(state, cur, meta["id"], today)
     if info["status"] != "locked":
         return

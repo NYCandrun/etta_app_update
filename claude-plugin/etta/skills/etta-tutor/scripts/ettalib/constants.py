@@ -5,17 +5,15 @@ stay beside the code that uses them. references/engine.md explains these values 
 agree with them.
 """
 
-# The middle number goes up by one each time a new build is published. The plugin's manifest
-# (.claude-plugin/plugin.json) must say the same. A record names the version that created it, and each
-# event in its history the version that wrote it, for a person to read: nothing compares either
-# (SCHEMA_VERSION decides what can be opened).
+# The plugin's manifest (.claude-plugin/plugin.json) must say the same. A record names the version that created
+# it and each event the version that wrote it, for a person to read: nothing compares them (SCHEMA_VERSION
+# decides what can be opened).
 SKILL_VERSION = "1.17.0"
-# The number of the data format this engine writes: what the state, the history and the quiz records hold
-# and how it is read. It goes up by one whenever an engine that does not know a change would read a record
-# wrongly or lose something by saving it (a field that changes its meaning or its type, a field every
-# record must now have, a file that moves). A field an earlier engine can ignore and keeps when it saves
-# needs no new number. Raising it takes a step in store.UPGRADES from the number before, or
-# SCHEMA_OLDEST_READ raised with it.
+# The data format this engine writes: the state, the history and the quiz records. It goes up by one whenever
+# an engine that does not know a change would read a record wrongly or lose something by saving it (a field
+# that changes its meaning or its type, a field every record must now have, a file that moves). A field an
+# earlier engine can ignore and keeps when it saves needs no new number. Raising it takes a step in
+# store.UPGRADES from the number before, or SCHEMA_OLDEST_READ raised with it.
 SCHEMA_VERSION = 2
 # The oldest data format this engine still opens. A record of an older format (anything before 1.15) is
 # refused whole (E_OLDER_SCHEMA): never read in part, converted or repaired.
@@ -35,7 +33,6 @@ DECAY_TAU_DAYS = 14.0       # effective = mastery * exp(-days overdue / (14 * ma
 MIN_EVIDENCE_ROWS = 6       # fewer answers than this caps mastery ...
 MIN_EVIDENCE_CAP = 0.79     # ... just under the gate
 MIN_TRANSFER_ROWS = 2       # transfer term needs this many transfer answers
-# Mastery weighs accuracy and accuracy on transfer questions by these shares (mastery.py).
 W_ACCURACY_ETTA2 = 0.75
 W_TRANSFER_ETTA2 = 0.25
 MASTERY_DECIMALS = 4        # round before comparing with GATE
@@ -86,8 +83,8 @@ QUIZ_KINDS = {
     "check": (6, 6, 6),         # first real test of a placed (unverified) concept
 }
 CHECK_TRANSFER_MAX = 1      # a check asks at most this many transfer questions
-# How each kind of quiz is made up (the brief's plan). The counts must add up to the kind's target length
-# in QUIZ_KINDS. Mixed and milestone sheets are planned by `quiz plan`, not from here.
+# How each kind of quiz is made up. The counts must add up to the kind's target length in QUIZ_KINDS. Mixed
+# and milestone sheets are planned by `quiz plan`, not from here.
 QUIZ_MIX = {
     "standard": {"at_level": 4, "below": 2, "above": 2, "transfer": 2},
     "review": {"at_level": 2, "below": 1, "above": 1, "transfer": 1},
@@ -131,8 +128,7 @@ PENDING_QUIZ_TTL_HOURS = 48
 QUIZ_LOOKBACK_DAYS = 3
 
 # --- settings ----------------------------------------------------------------
-# The one list of what `set` changes: the settings (stored under "settings") and the learner's own fields
-# (under "learner"). The `set` command and the replay of another device's sitting both read it, and
+# What `set` changes: the settings (stored under "settings") and the learner's own fields (under "learner").
 # shape.SETTINGS and shape.LEARNER must declare each.
 SETTING_KEYS = ("daily_goal_minutes", "new_concepts_per_session", "days_per_week", "quiz_style",
                 "math_style", "route", "tz", "utc_offset_minutes")
@@ -165,8 +161,8 @@ WEEKLY_NEW_MIN_QUIZZES = 3  # ... out of at least this many, and every urgent re
 ROUTES = ("full", "direct") # full: the whole curriculum in order; direct: the target's prerequisites first
 ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # suggest a break after this much study in one day
-FORECAST_DEFAULT_DAYS = 14  # `forecast` with no --days
-FORECAST_MAX_DAYS = 90      # the furthest `forecast` looks ahead
+FORECAST_DEFAULT_DAYS = 14
+FORECAST_MAX_DAYS = 90
 FORECAST_SUMMARY_DAYS = 7   # how far ahead `progress` looks
 FORECAST_PAGE_DAYS = 14     # how far ahead the dashboard looks
 PACE_WINDOW_DAYS = 28       # a projected finish date goes by the concepts completed in this many recent days
@@ -181,7 +177,7 @@ STRUGGLE_MIN_ANSWERS = 6    # answers in the window before a struggle flag can s
 STRUGGLE_MAX_MASTERY = 0.3
 DETOUR_MAX = 3              # prerequisites a struggle flag suggests revisiting first
 PLATEAU_MIN_QUIZZES = 6     # quizzes on a concept never completed before the flag reports a plateau
-PLATEAU_MIN_ANSWERS = 10    # answers in the window before a plateau can show
+PLATEAU_MIN_ANSWERS = 10    # ... and answers in the window
 RECURRING_MISTAKE_MIN = 2   # a mistake pattern seen this often in a concept's record is "recurring"
 MISTAKE_SETTLED_AFTER = 2   # passed quizzes on a concept after a mistake was last seen that settle it
 
@@ -198,8 +194,8 @@ NOTE_MAX_CHARS = 400        # a longer note is refused, never cut
 NOTES_IN_STATUS = 3         # the newest notes the status payload carries
 PREFERENCES_KEPT = 5        # stated preferences kept apart from notes, newest first
 PREFERENCE_MAX_CHARS = 240  # a longer preference is refused, never cut
-NAME_MAX_CHARS = 120        # the learner's name and each interest; longer is refused
-GOAL_MAX_CHARS = 240        # the learner's goal; longer is refused
+NAME_MAX_CHARS = 120        # the learner's name and each interest
+GOAL_MAX_CHARS = 240
 REQUESTS_KEPT = 5           # lessons and test-outs the learner asked to do next, in order
 
 # --- XP, levels ----------------------------------------------------------------
@@ -245,30 +241,26 @@ DOMAIN_ORDER = (
 )
 
 # --- the shared learner record and the export ----------------------------------
-# KB and MB here are thousands and millions of bytes; KiB is 1,024 bytes.
-SYNC_FORMAT = 1                     # format number of every head and slot the engine writes; a reader
-                                    # refuses a record whose format is higher than this
-SLICE_MAX_BYTES = 250000            # a slot document, measured as it is sent, stays within this, safely under
-                                    # the store's limit for one document
+SYNC_FORMAT = 1                     # format of every head and slot; a reader refuses a higher one
+SLICE_MAX_BYTES = 250000            # the most a slot document holds, as it is sent; safely under the limit below
 STORE_DOCUMENT_MAX_BYTES = 262144   # the store's limit for one document (256 KiB)
 STORE_CALL_MAX_DOCUMENTS = 50       # the store's limit of documents written in one call ...
-STORE_CALL_MAX_BYTES = 960 * 1024   # ... and of bytes written in one call (960 KiB)
-STORE_MAX_BYTES = 100000000         # the store's limit for one artifact, shared by every learner kept in it (100 MB) ...
+STORE_CALL_MAX_BYTES = 960 * 1024   # ... and of bytes written in one call
+STORE_MAX_BYTES = 100000000         # the store's limit for one artifact, shared by every learner kept in it ...
 STORE_MAX_DOCUMENTS = 25000         # ... and its limit of documents
 CALL_BUDGET_DOCUMENTS = 49          # this engine puts at most this many documents in one write call ...
-CALL_BUDGET_BYTES = 900 * 1024      # ... and at most this many bytes (900 KiB), a margin below the store's limits
+CALL_BUDGET_BYTES = 900 * 1024      # ... and at most this many bytes, a margin below the store's limits
 STORE_IN_FILTER_MAX_VALUES = 30     # the store's "in" filter takes at most this many values
 HEAD_CHAIN_LENGTH = 30              # the head remembers this many heads, newest first, so any device can find the
                                     # newest point its own history shares with the store
 KEPT_CORES = 7                      # the head keeps the core of each of this many most recent study days, which
                                     # a fresh copy gets back as its backups/ (on a computer, BACKUPS_KEPT)
-HEAD_WARN_BYTES = 160000            # `sync status` warns when the head grows past this (160 KB)
-STORE_WARN_BYTES = 80000000         # `sync status` warns when the artifact holds this much (80 MB) ...
+HEAD_WARN_BYTES = 160000            # `sync status` warns when the head grows past this
+STORE_WARN_BYTES = 80000000         # `sync status` warns when the artifact holds this much ...
 STORE_WARN_DOCUMENTS = 20000        # ... or this many documents
 PRESENCE_WINDOW_MINUTES = 30        # another device's sitting that is not closed and saved this recently prompts
                                     # the question "are you still in the middle of a session there?"
 LOAD_ROUNDS = 3                     # a load re-reads what changed under it at most this many times, then stops
-                                    # and says so
 RATE_WAIT_SECONDS = 30              # after the store refuses for too many calls, wait this long, then plan afresh
 LOST_REPLY_RESENDS = 1              # a write whose reply was lost is sent again this many times, with the same
                                     # retry key; if that reply is lost too, the engine reads the head to decide
@@ -276,16 +268,15 @@ STORE_LIST_LIMIT = 1000             # the document limit a listing asks for; the
 REPLAY_GAP_SECONDS = 60             # a replayed event is stamped no earlier than this long after the newest event
                                     # of the record it is replayed onto, except where that would date it after
                                     # today: then at that event's time or later, without the gap (replay._stamp)
-PROJECT_FILE_MAX_BYTES = 512000     # a project file larger than this (512 KB) stays on its own device: neither the
+PROJECT_FILE_MAX_BYTES = 512000     # a project file larger than this stays on its own device: neither the
                                     # shared record nor the export carries it
-OTHER_FILE_MAX_BYTES = 512000       # the same for any other file, one that is not Etta's own (512 KB) ...
-OTHER_TOTAL_MAX_BYTES = 2000000     # ... and such files are carried, in path order, up to this much in all (2 MB)
+OTHER_FILE_MAX_BYTES = 512000       # the same for any other file that is not Etta's own ...
+OTHER_TOTAL_MAX_BYTES = 2000000     # ... and such files are carried, in path order, up to this much in all
 EXPORT_VERSION = 4                  # version of the export zip; an import reads only this one
-EXPORT_WARN_BYTES = 25000000        # an export larger than this (25 MB) is too large to attach to a chat, and the
-                                    # reply says so
-CHAT_ATTACHMENT_MAX_BYTES = 30000000    # the largest file a chat accepts as an attachment (30 MB), named in that warning
-IMPORT_FILE_MAX_BYTES = 64000000    # an export zip whose files include one larger than this (64 MB) is refused ...
-IMPORT_TOTAL_MAX_BYTES = 2000000000     # ... and so is one whose files come to more than this in all (2 GB)
+EXPORT_WARN_BYTES = 25000000        # the reply to an export larger than this says it may not fit in a chat
+CHAT_ATTACHMENT_MAX_BYTES = 30000000    # the largest file a chat accepts as an attachment
+IMPORT_FILE_MAX_BYTES = 64000000    # an export zip whose files include one larger than this is refused ...
+IMPORT_TOTAL_MAX_BYTES = 2000000000     # ... and so is one whose files come to more than this in all
 SYNC_SAVE_ATTEMPTS = 3              # a save planned or resumed this many times on the same base head without landing
                                     # stops, and the learner is told it did not work just now; refusals for size
                                     # do not count, because each one learns a smaller limit

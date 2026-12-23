@@ -7,7 +7,7 @@ command line's --now flag sets it.
 import os
 from datetime import date, datetime, timedelta, timezone
 
-try:  # Python 3.9+, and only if the sandbox ships tz data
+try:  # Python 3.9+. Where the machine has no tz data this works, and looking up a zone fails.
     from zoneinfo import ZoneInfo
 except Exception:  # pragma: no cover
     ZoneInfo = None
@@ -43,7 +43,6 @@ def local_now(settings, at=None):
 
 
 def today(settings, at=None):
-    """The learner's local date."""
     return local_now(settings, at).date()
 
 
