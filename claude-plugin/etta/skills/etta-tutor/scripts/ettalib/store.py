@@ -710,25 +710,49 @@ def _refuse_unfinished_import(home):
 
     The advice is to run the import again in this folder with the same file, where that can
     work: the import takes only the export the mark names by its digest ("archive", from 1.16;
-    transfer._cut_import). A mark that names none, as a version before 1.16 wrote it or one
-    that cannot be read, lets no export in, so only the new folder is advised."""
+    transfer._cut_import), and only beside a list that agrees with the mark or beside none
+    (_import_list_agrees). A mark that names no export, as a version before 1.16 wrote it or
+    one that cannot be read, lets no export in, and neither does a list that cannot be read
+    or is of another export: there only the new folder is advised."""
     note = unfinished_import(home)
     if note is None:
         return
     name = note.get("file")
     what = "The import of %s" % name if isinstance(name, str) and name else "An import"
     digest = note.get("archive")
-    if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest, re.A):
-        fix = ("Run the import again in this folder with the same export file (import <file> --apply): "
-               "it starts over and finishes. Or run init on a new, empty folder and import the file "
-               "there. Do not study in this folder until then. The export file itself is unchanged.")
-    else:
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest, re.A):
         fix = ("Run init on a new, empty folder and import the export file there. The import cannot be "
                "finished in this folder: the note it left (%s) does not say which export file it was (a "
                "version of Etta before 1.16 wrote it, or it cannot be read). Do not study in this folder. "
                "The export file itself is unchanged." % IMPORT_MARK_FILE)
+    elif not _import_list_agrees(home, digest):
+        fix = ("Run init on a new, empty folder and import the export file there. The import cannot be "
+               "finished in this folder: the list it kept of its files (%s) cannot be read or is of another "
+               "export file than the note it left (%s) names. Do not study in this folder. The export file "
+               "itself is unchanged." % (IMPORT_JOURNAL_FILE, IMPORT_MARK_FILE))
+    else:
+        fix = ("Run the import again in this folder with the same export file (import <file> --apply): "
+               "it starts over and finishes. Or run init on a new, empty folder and import the file "
+               "there. Do not study in this folder until then. The export file itself is unchanged.")
     raise EttaError("E_IMPORT_UNFINISHED",
                     "%s into this folder was cut short, so the folder holds only part of a record." % what, fix)
+
+
+def _import_list_agrees(home, digest):
+    """Whether the list beside the mark of a cut import lets the import of the export `digest`
+    go on: there is no list (a working copy made without it), or it reads as one this version
+    wrote and is of that same export. This is how transfer._journal_files reads a list, less
+    its rules for each path (a list whose paths were altered by hand is refused by the import
+    alone)."""
+    journal = import_journal(home)
+    if journal is None:
+        return True
+    files = journal.get("files")
+    return (journal.get("archive") == digest and isinstance(files, list)
+            and isinstance(_as_dict(journal.get("learner")).get("created_at"), str)
+            and all(isinstance(entry, dict) and isinstance(entry.get("path"), str)
+                    and isinstance(entry.get("sha256"), str)
+                    and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"], re.A) is not None for entry in files))
 
 
 def _restore_missing_marker(home, marker_path):

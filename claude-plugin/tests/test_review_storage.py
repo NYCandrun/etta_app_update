@@ -527,6 +527,56 @@ class ACutImport(Case):
                       refused["fix"])
         self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
 
+    def test_a_mark_beside_a_list_that_cannot_be_read_or_names_another_export_is_told_only_of_a_new_folder(self):
+        """C062, third round. The fault: the mark named its export, so every command's refusal
+        said "Run the import again in this folder", and the import then refused the same
+        file, because the list beside the mark could not be read (or was of another export).
+        The advice to run it again is given only where the import would be taken."""
+        new_folder_only = (
+            "Run init on a new, empty folder and import the export file there. The import cannot be finished "
+            "in this folder: the list it kept of its files (.etta-import-journal) cannot be read or is of "
+            "another export file than the note it left (.etta-importing) names. Do not study in this folder. "
+            "The export file itself is unchanged.")
+        whole = self.fresh("List-as-written")
+        self.cut(whole, self.total)
+        with open(os.path.join(whole, JOURNAL), encoding="utf-8") as handle:
+            journal = json.load(handle)
+        for name, text in (("torn", "{ torn"), ("not-an-object", "[]"),
+                           ("another-export", json.dumps(dict(journal, archive="0" * 64))),
+                           ("no-digest", json.dumps({key: value for key, value in journal.items() if key != "archive"})),
+                           ("no-files", json.dumps({key: value for key, value in journal.items() if key != "files"})),
+                           ("an-entry-without-its-digest", json.dumps(dict(journal, files=[{"path": "notes.txt"}]))),
+                           ("no-learner", json.dumps({key: value for key, value in journal.items() if key != "learner"}))):
+            with self.subTest(journal=name):
+                home = self.fresh("Marked-list-" + name)
+                self.cut(home, self.total)
+                with open(os.path.join(home, JOURNAL), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                before = hashes(home)
+                for command in ("status", "open", "export"):
+                    refused = self.etta(home, command, now=IMPORT_NOW, code=2)
+                    self.assertEqual((refused["code"], refused["fix"]), ("E_IMPORT_UNFINISHED", new_folder_only))
+                # The import run again there is in fact refused.
+                again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
+                self.assertEqual(again["code"], "E_HOME_NOT_EMPTY")
+                self.assertIn("new, empty folder", again["fix"])
+                self.assertEqual(hashes(home), before)
+        # The advice that is given works.
+        new = self.fresh("Marked-list-new")
+        self.assertIs(self.etta(new, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
+        self.assert_whole(new)
+        # Where the list is as the import wrote it, or is not there at all (a working copy made
+        # without it), the import is taken, and the advice is to run it again.
+        gone = self.fresh("Marked-no-list")
+        self.cut(gone, self.total)
+        os.remove(os.path.join(gone, JOURNAL))
+        for home in (whole, gone):
+            refused = self.etta(home, "status", now=IMPORT_NOW, code=2)
+            self.assertIn("Run the import again in this folder with the same export file (import <file> --apply)",
+                          refused["fix"])
+            self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
+            self.assert_whole(home)
+
     # --- C062: what a cut import leaves is never taken for another learner's --------------------
 
     def ben(self, name="Other", began=day(2, "09:00:00")):
