@@ -73,7 +73,7 @@ If a read itself fails (the tool is missing, or refuses), stop the loop. On a co
 
 On a linked folder or a working copy, replies carry `sync`:
 
-- **A step** (`"sync": {"step": ...}`): the command recorded a change (a quiz recorded or amended, a lesson finished, a note, a setting, a project reviewed, placement, an import, or `open` recording a curriculum update), and this is the write that saves it. **In the same turn, carry out the step** and the loop after it to `ready`, **then give the learner the result** (the score and the feedback, say) in the message that ends the turn, with anything a `say` step gave.
+- **A step** (`"sync": {"step": ...}`): the command recorded a change (a quiz recorded or amended, a lesson finished or its page corrected, a note, a setting, a project reviewed, placement, an import, or `open` recording a curriculum update), and this is the write that saves it. **In the same turn, carry out the step** and the loop after it to `ready`, **then give the learner the result** (the score and the feedback, say) in the message that ends the turn, with anything a `say` step gave.
 - **`"later"`** (quiz new, submit or discard, lesson start, project brief, chart, dashboard): nothing now; those files go with the next save.
 - **`{"then": "sync next --check"}`** (or `sync next`): an earlier save's outcome is not known yet, or work set aside on this device is still to be added back. Run it and the loop, then give the result.
 - **`{"error": ...}`**: the command's own result stands. Run `ETTA sync next --check` once; if that fails too, tell the learner today's work is kept here but their shared record is not up to date yet.

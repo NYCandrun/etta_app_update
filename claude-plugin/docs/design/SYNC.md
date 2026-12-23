@@ -290,7 +290,7 @@ The state machine does internally what earlier drafts made separate commands: lo
 
 ### 5.2 Which replies carry a save
 
-When the folder is linked, every command that records a change adds `"sync": {"step": ...}`: the write step of a plan already built. On every device, not only on phones. Recorded changes: `quiz record`, `quiz amend`, `lesson done`, `project record`, `note`, `set`, placement results, `import`, and `open` when it records a curriculum upgrade.
+When the folder is linked, every command that records a change adds `"sync": {"step": ...}`: the write step of a plan already built. On every device, not only on phones. Recorded changes: `quiz record`, `quiz amend`, `lesson done`, `lesson notes` (from 1.16: a corrected page is saved as an event of its own, `lesson_notes`), `project record`, `note`, `set`, placement results, `import`, and `open` when it records a curriculum upgrade.
 
 `quiz new`, `quiz submit`, `quiz discard`, `lesson start`, `project brief`, `chart` and `dashboard` add `"sync": "later"`. They are steps toward a recorded change, and their files go with the next save. If a chat's sandbox is lost in the middle of a quiz, the questions and the learner's answers are still in the conversation, and the tutor issues the quiz again (6.5); a computer folder keeps them anyway.
 
