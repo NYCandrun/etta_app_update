@@ -709,6 +709,10 @@ def _retry_plan(row, info, mistakes, notes, have_transfer):
         if mistakes:
             notes.append("One question per listed mistake that falls within this concept's objectives, as a new "
                          "problem; a transfer question is not required.")
+        elif session.check_short(row):
+            # The quiz reply offered this retry (a check passed on too few answers): no review.
+            notes.append("Its check was passed and is an answer short of complete, so there is no mistake to "
+                         "target: write new questions on this concept's objectives.")
         else:
             notes.append("No mistakes on record to target. Use a review instead.")
     if info["status"] == "completed":

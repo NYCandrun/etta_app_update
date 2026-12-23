@@ -570,6 +570,22 @@ class PlanTests(LearnerWithHistory):
         notes = self.build("retry", cid="trig_002")["plan"]["notes"]
         self.assertIn("No mistakes on record to target. Use a review instead.", notes)
 
+    def test_retry_after_a_check_an_answer_short_is_not_sent_to_a_review(self):
+        # NEW-1 (end review of 1.15): the quiz reply offers this retry ("a short retry settles
+        # it"), so the brief for it must not answer "Use a review instead".
+        self.set_row("alg_003", mastery=C.MIN_EVIDENCE_CAP, attempts=1, window=[1] * 5, mistakes=[],
+                     last_attempt=TODAY.isoformat(), checked_on=TODAY.isoformat(),
+                     recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 100, "passed": True}])
+        row = store.row(self.state, "alg_003")
+        self.assertTrue(session.check_short(row))
+        self.assertTrue(session.retry_available(self.state, self.cur, "alg_003", TODAY))
+        plan = self.build("retry", cid="alg_003")["plan"]
+        notes = " ".join(plan["notes"])
+        self.assertNotIn("Use a review instead", notes)
+        self.assertIn("Its check was passed and is an answer short of complete, so there is no mistake to "
+                      "target: write new questions on this concept's objectives.", plan["notes"])
+        self.assertEqual(plan["mix"], {"targeted": brief.RETRY_TARGET})
+
     def test_testout_plan(self):
         # alg_007 and alg_008 are not held yet: a trigonometry test-out is no evidence for them
         notes = self.build("testout", cid=NEXT)["plan"]["notes"]
