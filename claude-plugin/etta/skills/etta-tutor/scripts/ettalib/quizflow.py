@@ -3043,6 +3043,12 @@ def _refuse_unsaveable(changes):
                             "again. Nothing was changed.")
 
 
+def _known_basis(basis):
+    """True when `basis` is one of AMEND_BASES. A value that is not text (a list, where a
+    changes file was written wrongly) is none of them, and is not looked up."""
+    return isinstance(basis, str) and basis in AMEND_BASES
+
+
 def _refuse_unread_change_keys(changes):
     """Refuse (E_BAD_AMEND) changes that hold a key `quiz amend` does not read, naming every
     one: a misspelled "feedback" or "note" would otherwise be dropped without a word, and a
@@ -3051,7 +3057,7 @@ def _refuse_unread_change_keys(changes):
     the refusal that asks for one."""
     unread = []
     for qid, change in changes.items():
-        if not isinstance(change, dict) or change.get("basis") not in AMEND_BASES:
+        if not isinstance(change, dict) or not _known_basis(change.get("basis")):
             continue
         for key in change:
             if key not in (RELABEL_KEYS if change["basis"] == RELABEL else CORRECTION_KEYS):
@@ -3279,7 +3285,7 @@ def _amend_results(quiz, changes, now):
         if qid in log:
             raise EttaError("E_ALREADY_AMENDED", "%s of this quiz has already been amended once." % qid,
                             "A question can be amended once. Nothing was changed.")
-        if change.get("basis") not in AMEND_BASES or change.get("basis") == RELABEL:
+        if not _known_basis(change.get("basis")) or change.get("basis") == RELABEL:
             raise _bad_amend("%s needs a basis: %s." % (qid, ", ".join(AMEND_BASES)))
         if change["basis"] in LOWERING_BASES:
             _lower_result(by_id[qid], result, change["basis"])

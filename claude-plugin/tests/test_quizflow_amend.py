@@ -177,6 +177,10 @@ class AmendRules(AmendCase):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct"}})
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct", "basis": "learner_insisted"}})
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": "correct"})
+        # A basis of the wrong kind is refused like any other that is not known (it stopped the engine).
+        for basis in (["key_error"], {"key_error": True}, 5, None):
+            error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct", "basis": basis}})
+            self.assertIn("q1 needs a basis", error.message)
 
     def test_unknown_question_quiz_or_empty_changes(self):
         self.assertUnchangedAfter("E_UNKNOWN_QUESTION", {"q11": KEY_ERROR})
