@@ -13,7 +13,8 @@ What is checked:
 - two devices on one day: quizzes, a quiz in progress, a lesson, a note, a setting changed on
   both, a project record and a mixed review (named, not carried); the files the newer record
   lacks are copied; every replayed event carries replayed_from and is stamped at the later of its
-  original time and a minute after the newest event;
+  original time and a minute after the newest event (without the minute where it would date the
+  event after today);
 - what the newer record already holds is dropped first (every event by its origin, the id it
   keeps wherever it is copied or replayed; notes also by text, settings by name and value), so
   a sitting that did land, or was replayed before, is never replayed onto itself, and two
@@ -22,7 +23,9 @@ What is checked:
 - a replay interrupted at any point (between events, after an event landed but before its
   progress was kept, before it landed, or with its progress file lost) is resumed without loss
   or repetition;
-- a computer's sitting replayed days later goes under today's date and says so;
+- a computer's sitting replayed days later goes under today's date and says so, naming the
+  days the record holds in every time zone; one added just before midnight is not dated
+  tomorrow;
 - placement, a placement skip, an import and a rebuild are named, not replayed;
 - doctor is healthy and rebuild identical afterward;
 - the prototype's two-device scenario carries its 6 quizzes and the lesson, and names the mixed
@@ -1123,6 +1126,197 @@ class DaysLaterTest(ReplayCase):
         with mock.patch.object(C, "REPLAY_GAP_SECONDS", 300):
             self.replay(aside)
         self.assertEqual([event["at"] for event in self.replayed()], [iso(at(55)), iso(at(60))])
+
+    # C419: every replayed event was stamped a minute after the one before it, whatever the
+    # hour. A sitting added two minutes before midnight so walked past it: its third event and
+    # all after it were dated tomorrow, the streak, the XP and the study time went to a day that
+    # had not begun, and the learner was told the work was recorded under tomorrow, "the day it
+    # was added here". The replay now dates nothing after today: where the minute would cross
+    # midnight the event is stamped without it, and events may share a second.
+
+    LATE = START + timedelta(days=1, hours=13, minutes=58)      # December 22, 23:58 for the learner
+    TODAY = "2026-12-22"
+
+    def added_two_minutes_before_midnight(self):
+        """This device's sitting of December 21 (a failed review and its retry, a lesson, a note
+        and a review: twelve events), added to the record at 23:58 on December 22."""
+        mine = self.mine
+        mine.quiz(at(35), "trig_001", with_set(review_quiz("MR"), 50), kind="review", wrong=("q1", "q2", "q3"))
+        mine.quiz(at(40), "trig_001", choice_quiz("MRT", 4, transfers=0), kind="retry")
+        mine.lesson(at(45), "alg_008", "Notes.")
+        mine.note(at(52), "Prefers short sessions")
+        mine.quiz(at(55), "alg_001", review_quiz("MS"), kind="review")
+        self.other.note(at(24 * 60), "Studied on the phone")
+        return self.replay(self.set_aside(), now=self.LATE)
+
+    def quiz_at(self, when, cid, tag):
+        """A whole review taken for real on this device, its three commands in one second."""
+        mine, quiz = self.mine, review_quiz(tag)
+        mine.command(when, lambda state: quizflow.new(mine.home, state, CUR, cid, "review", copy.deepcopy(quiz), when))
+        mine.command(when, lambda state: quizflow.submit(mine.home, state, CUR, answers_for(quiz), when))
+        return mine.command(when, lambda state: quizflow.record(mine.home, state, CUR, judgments_for(quiz), None, when))
+
+    def status(self, when):
+        code, out = etta.run(["--home", self.mine.home, "--now", iso(when), "status"])
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_a_sitting_added_just_before_midnight_is_dated_today_and_nothing_is_dated_tomorrow(self):
+        reply = self.added_two_minutes_before_midnight()
+        self.assertTrue(reply["done"])
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz", "lesson", "note", "quiz"])
+        self.assertEqual(reply["not_carried"], [])
+        replayed = self.replayed()
+        self.assertEqual(len(replayed), 12)
+        self.assertEqual(set(event["date"] for event in replayed), set((self.TODAY,)))
+        times = [clock.parse_iso(event["at"]) for event in replayed]
+        self.assertEqual(set(clock.today(SETTINGS, when).isoformat() for when in times), set((self.TODAY,)))
+        self.assertEqual(times, sorted(times), "the order of the sitting is kept")
+        self.assertEqual(times[:2], [self.LATE, self.LATE + timedelta(minutes=1)], "a minute apart while the day lasts")
+        self.assertEqual(set(times[2:]), set((self.LATE + timedelta(minutes=1),)), "then without the minute")
+        self.assertEqual(reply["moved"]["from"], ["2026-12-21"])
+        self.assertEqual(reply["moved"]["to"], self.TODAY)
+        self.assertIn("The work from December 21 is recorded under December 22, the day it was added here, so "
+                      "December 21 does not count as a study day.", reply["say"])
+        self.assertNotIn("December 23", reply["say"])
+        state = store.load(self.mine.home)
+        self.assertEqual((state["streak"]["current"], state["streak"]["last_active"]), (1, self.TODAY))
+        self.assertEqual(sorted(state["xp"]["by_day"]), [self.TODAY])
+        self.assertEqual(state["xp"]["by_day"][self.TODAY], state["xp"]["total"])
+        self.assertNotIn("2026-12-23", state["activity"]["seconds"])
+        self.assertEqual(store.row(state, "alg_008")["lesson_done"], self.TODAY)
+        row = store.row(state, "alg_001")
+        self.assertEqual((row["last_attempt"], row["last_correct"]), (self.TODAY, self.TODAY))
+        self.assertEqual(row["due"], (clock.parse_date(self.TODAY) + timedelta(days=row["interval"])).isoformat(),
+                         "the next review is counted from today")
+        self.assertHealthy()
+
+    def test_two_quizzes_on_one_topic_replayed_in_one_second_are_two_quizzes(self):
+        # Events that share a second are safe because nothing tells them apart by their time:
+        # their order is their sequence numbers', and a quiz id already taken gets a suffix.
+        reply = self.added_two_minutes_before_midnight()
+        first, retry = [item for item in reply["carried"] if item.get("concept") is None
+                        and item["kind"] == "quiz"][:2]
+        self.assertEqual((first["now"], retry["now"]), ("q-20261222-235800-trig_001", "q-20261222-235900-trig_001"))
+        records = [store.load_quiz_record(self.mine.home, item["now"]) for item in (first, retry)]
+        self.assertEqual([record["kind"] for record in records], ["review", "retry"])
+        self.assertEqual([record["date"] for record in records], [self.TODAY, self.TODAY])
+        self.assertEqual([(record["score"]["correct"], record["score"]["total"]) for record in records],
+                         [(2, 5), (4, 4)])
+        starts = [event for event in self.replayed() if event["type"] == "quiz_new"]
+        self.assertEqual(len(set(event["payload"]["quiz_id"] for event in starts)), 3)
+        last = [event for event in starts if event["payload"]["concept"] == "alg_001"][0]
+        self.assertEqual(last["at"], iso(self.LATE + timedelta(minutes=1)), "started in a second other events share")
+
+    def test_two_quizzes_on_one_topic_started_in_the_very_same_second_get_two_ids(self):
+        # Added in the day's last minute, every event of the sitting shares one second.
+        mine = self.mine
+        mine.quiz(at(35), "trig_001", with_set(review_quiz("MR"), 50), kind="review", wrong=("q1", "q2", "q3"))
+        mine.quiz(at(40), "trig_001", choice_quiz("MRT", 4, transfers=0), kind="retry")
+        self.other.note(at(24 * 60), "Studied on the phone")
+        last_minute = self.LATE + timedelta(seconds=90)             # 23:59:30
+        reply = self.replay(self.set_aside(), now=last_minute)
+        self.assertEqual(set(event["at"] for event in self.replayed()), set((iso(last_minute),)))
+        self.assertEqual([item["now"] for item in reply["carried"]],
+                         ["q-20261222-235930-trig_001", "q-20261222-235930-trig_001-2"])
+        self.assertEqual([store.load_quiz_record(mine.home, item["now"])["kind"] for item in reply["carried"]],
+                         ["review", "retry"])
+        self.assertHealthy()
+
+    def test_a_real_action_after_a_sitting_added_just_before_midnight_finds_one_study_day(self):
+        self.added_two_minutes_before_midnight()
+        soon = self.LATE + timedelta(seconds=20)
+        today = self.status(soon)["done_today"]
+        self.assertEqual(len(today["quizzes"]), 3)
+        self.assertEqual(len(today["lessons"]), 1)
+        self.assertEqual(today["xp"], store.load(self.mine.home)["xp"]["total"])
+        # The learner goes on at once: a review, still on December 22.
+        self.quiz_at(soon, "alg_002", "RA")
+        state = store.load(self.mine.home)
+        self.assertEqual((state["streak"]["current"], state["streak"]["last_active"]), (1, self.TODAY))
+        self.assertEqual(sorted(state["xp"]["by_day"]), [self.TODAY])
+        self.assertEqual(len(self.status(soon + timedelta(seconds=10))["done_today"]["quizzes"]), 4)
+        # And again the next morning: the second study day, not a day already counted.
+        morning = START + timedelta(days=2)
+        self.assertIsNone(self.status(morning).get("done_today"))
+        self.quiz_at(morning, "alg_003", "RB")
+        state = store.load(self.mine.home)
+        self.assertEqual((state["streak"]["current"], state["streak"]["last_active"]), (2, "2026-12-23"))
+        self.assertEqual(sorted(state["xp"]["by_day"]), [self.TODAY, "2026-12-23"])
+        self.assertEqual(len(self.status(morning + timedelta(minutes=1))["done_today"]["quizzes"]), 1)
+        self.assertHealthy()
+
+    def test_a_record_whose_newest_event_is_dated_after_today_keeps_its_order_and_its_date(self):
+        # The other device's clock ran three days ahead. The replay does not date the work
+        # earlier than the record's newest event (the history would run backward), and does not
+        # walk further into the future either: every event takes that newest time.
+        self.mine.quiz(at(35), "alg_001", review_quiz("MR"), kind="review")
+        self.mine.note(at(40), "Prefers short sessions")
+        ahead = at(3 * 24 * 60 + 13 * 60 + 59)                      # December 24, 23:59 for the learner
+        self.other.note(ahead, "Written with the clock ahead")
+        reply = self.replay(self.set_aside(), now=at(150))
+        self.assertEqual(self.kinds(reply["carried"]), ["quiz", "note"])
+        replayed = self.replayed()
+        self.assertEqual(set(event["at"] for event in replayed), set((iso(ahead),)))
+        self.assertEqual(set(event["date"] for event in replayed), set(("2026-12-24",)))
+        self.assertEqual((reply["moved"]["from"], reply["moved"]["to"]), (["2026-12-21"], "2026-12-24"))
+        self.assertIn("The work from December 21 is recorded under December 24, the date of the newest work this "
+                      "record already held, so December 21 does not count as a study day.", reply["say"])
+        self.assertNotIn("the day it was added here", reply["say"])
+        self.assertHealthy()
+
+    def test_an_event_whose_own_time_is_after_today_keeps_that_time(self):
+        # This device's clock ran ahead: its note is dated tomorrow. A replayed event is never
+        # stamped before its own time, so the note keeps it, and it is not said to have moved.
+        tomorrow = at(24 * 60 + 5)
+        self.mine.note(tomorrow, "Written with the clock ahead")
+        self.other.note(at(40), "Asks for diagrams")
+        reply = self.replay(self.set_aside(), now=at(150))
+        self.assertEqual([event["at"] for event in self.replayed()], [iso(tomorrow)])
+        self.assertIsNone(reply["moved"])
+
+    def test_a_step_without_a_time_of_its_own_is_not_dated_tomorrow_either(self):
+        # The quiz in progress whose times cannot be read is stamped from the record alone.
+        newest = self.LATE + timedelta(seconds=90)                  # 23:59:30
+        state = {"settings": dict(SETTINGS), "updated_at": iso(newest)}
+        runner = replay._Replay(self.mine.home, os.path.join(self.tmp, "aside"), {}, CUR, self.LATE)
+        self.assertEqual(runner._stamp({"at": None}, state), newest)
+        state["updated_at"] = iso(self.LATE - timedelta(hours=1))
+        self.assertEqual(runner._stamp({"at": None}, state), self.LATE)
+
+    # C419: the sentence took the two local dates for noon UTC and turned them into local dates
+    # a second time, so east of UTC+11 it named the day after each: "moved from June 14 to
+    # June 15" for work the record holds as moved from June 13 to June 14.
+
+    def devices_whose_day_is(self, offset, first):
+        """`self.other` and `self.mine` again, for a learner whose local time is `offset` minutes
+        from UTC, sharing a history begun at `first`."""
+        root = tempfile.mkdtemp(prefix="at-", dir=self.tmp)
+        with mock.patch.dict(SETTINGS, {"utc_offset_minutes": offset}):
+            self.other = Device(os.path.join(root, "other", "Etta"))
+            self.other.init(first)
+        self.other.note(first + timedelta(minutes=1), "Likes worked examples")
+        self.mine = self.other.copy_to(os.path.join(root, "mine", "Etta"))
+
+    def test_the_sentence_names_the_days_the_record_holds_whatever_the_time_zone(self):
+        cases = ((2026, 6, 13, ["2026-06-13"], "2026-06-14", "June 13", "June 14"),
+                 (2026, 12, 31, ["2026-12-31"], "2027-01-01", "December 31, 2026", "January 1"))
+        for offset in (-720, -300, 0, 660, 720, 780, 840):
+            for year, month, day, days_from, day_to, was, now in cases:
+                with self.subTest(offset=offset, day=days_from[0]):
+                    zone = timezone(timedelta(minutes=offset))
+                    studied = datetime(year, month, day, 8, 0, tzinfo=zone).astimezone(timezone.utc)
+                    self.devices_whose_day_is(offset, studied - timedelta(hours=1))
+                    self.mine.note(studied, "Prefers short sessions")
+                    self.other.note(studied + timedelta(hours=25), "Asks for diagrams")
+                    added = studied + timedelta(hours=30)           # 14:00 the next day, for the learner
+                    reply = self.replay(self.set_aside(), now=added)
+                    self.assertEqual((reply["moved"]["from"], reply["moved"]["to"]), (days_from, day_to))
+                    self.assertEqual([event["date"] for event in self.replayed()], [day_to])
+                    self.assertEqual([event["at"] for event in self.replayed()], [iso(added)])
+                    self.assertTrue(reply["moved"]["text"].startswith(
+                        "The work from %s is recorded under %s, the day it was added here, so %s does not count "
+                        "as a study day. " % (was, now, was)), reply["moved"]["text"])
 
 
 # --- interrupted and resumed --------------------------------------------------------------------------
@@ -2323,6 +2517,22 @@ class QuizIdentityTest(ReplayCase):
         self.assertEqual(store.read_pending(self.mine.home), open_there)
         self.assertEqual([(item["kind"], item["code"]) for item in reply["not_carried"]], [("quiz", "E_QUIZ_PENDING")])
         self.assertEqual([event for event in read_events(self.mine.home) if event["seq"] > self.newest_seq], [])
+
+    def test_a_quiz_id_given_twice_names_the_quiz_it_was_given_to_last(self):
+        # C419: replayed events may share a second, so a quiz the replay started and took back
+        # and the next quiz on that topic can be given one id (an id is kept from a recorded
+        # quiz only). The quiz in progress under that id is the one started last.
+        mine, when = self.mine, at(40)
+        with store.replay_origin(iso(at(10)), quiz_id="q-20261221-090000-alg_003"):
+            first = mine.command(when, lambda state: quizflow.new(mine.home, state, CUR, "alg_003", "review",
+                                                                  sum_quiz(), when))
+            mine.command(when, lambda state: quizflow.discard(mine.home, state, when))
+        with store.replay_origin(iso(at(11)), quiz_id="q-20261221-091500-alg_003"):
+            second = mine.command(when, lambda state: quizflow.new(mine.home, state, CUR, "alg_003", "review",
+                                                                   sum_quiz((2, 1, 3, 4, 5)), when))
+        self.assertEqual(first["quiz_id"], second["quiz_id"])
+        run = replay._Replay(mine.home, os.path.join(self.tmp, "none"), {}, CUR, at(100))
+        self.assertEqual(run._repeats(second["quiz_id"]), "q-20261221-091500-alg_003")
 
     def tearDown_and_setUp(self):
         """A fresh pair of devices for the next case of one test."""

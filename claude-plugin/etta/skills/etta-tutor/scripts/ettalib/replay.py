@@ -111,6 +111,19 @@ earlier day is replayed under today's date. Streak credit for that day is not re
 the day streak the set-aside device had counted is not carried over: the reply says both, and
 gives the streak as the record now has it (_moved, _streak_words).
 
+The replay itself dates nothing after today (_stamp). Where the stamp above would fall on a
+later local day than today's, as for a sitting added a few minutes before midnight, the gap
+is left out: the event is stamped at the latest of its original time, the newest event and
+`now`, and several events may share a second. Nothing here or in the engine tells two events
+apart by their time: their order is their sequence numbers', a step cut short is found by
+its origin (_wrote), and a quiz id already taken by a recorded quiz gets a suffix
+(quizflow._new_quiz_id; the one id two unrecorded quizzes can share is settled in _repeats).
+A replayed event is dated after today in two cases only, and in neither is the date made up:
+the record's newest event is itself dated after today (a clock that ran ahead), and every
+replayed event then takes that event's time, which keeps the history in order without
+inventing an earlier date or moving further ahead; or the event's own original time is after
+today, and it keeps it. The reply names the local dates the record holds (_moved).
+
 Resumable. The progress is kept in <aside_dir>/replay.json, written before each event is
 replayed (marked "running", with the record's sequence number at that moment) and after it.
 When a call is interrupted, the next call looks for the running event's own line in the
@@ -270,8 +283,10 @@ Invariants to hold it to.
     engine command and after each step, and a step's "status" only moves forward: todo,
     running, done.
   - Each replayed event carries "replayed_from" with the action's original time, and is
-    stamped no earlier than REPLAY_GAP_SECONDS after the newest event the record knows of
-    (_stamp). It has the origin of the set-aside event its step repeats; the events of the
+    stamped no earlier than its original time and no earlier than the newest event the
+    record knows of: REPLAY_GAP_SECONDS after it, or at its very time where the gap would
+    date the event after today (_stamp). No replayed event is dated after today unless the
+    record's newest event, or the event's own time, already is. It has the origin of the set-aside event its step repeats; the events of the
     step that opens the quiz in progress again, which repeats no event, have origins of
     their own. Every event of a quiz step carries "replayed_quiz".
   - Whether the record already holds an event is decided by its type and origin, in one
@@ -406,6 +421,9 @@ _QUIZ_ID = partkeys.QUIZ_ID
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
+# What the day replayed work is recorded under is called when it is a day after today: the
+# record's newest event was already dated there, and the work is not dated before it (_stamp).
+MOVED_TO_NEWEST = "the date of the newest work this record already held"
 
 # Why the engine refused a quiz, in words a learner understands. The engine's own message, written
 # for the tutor, goes in the item's "detail".
@@ -983,20 +1001,37 @@ class _Replay(object):
             step["item"] = item
 
     def _stamp(self, step, state):
-        """The later of the event's original time and REPLAY_GAP_SECONDS after the newest event,
-        moved to today (no earlier than `now`) when that is not on the event's own local date."""
+        """The time a step's events are stamped with (the rule of "Times" in the module's
+        description), and the step's "moved": [its own local date, the date it is recorded
+        under] when the two differ.
+
+        The later of the event's original time and REPLAY_GAP_SECONDS after the newest event,
+        moved to today (no earlier than `now`) when that is not on the event's own local date.
+        A step without a time of its own (a quiz in progress whose times cannot be read) is
+        stamped from the record and `now` alone.
+
+        The replay itself dates nothing after today. Where that stamp would fall on a later
+        local day than today's (a replay close to midnight, where the gaps run past it), the
+        gap is left out: the stamp is the latest of the original time, the newest event and
+        `now`, and several events may then share a second. A stamp so made is after today
+        only when the record's newest event already is, or the event's own time: it then
+        takes that time, which keeps the history in order and invents no date."""
         settings = state.get("settings")
         newest = _newest_time(state)
         earliest = newest + timedelta(seconds=C.REPLAY_GAP_SECONDS) if newest is not None else None
         original = clock.parse_iso(step["at"])
         if original is None:
-            return max(earliest or self.now, self.now)
-        stamp = original if earliest is None else max(original, earliest)
-        if clock.today(settings, stamp) != clock.today(settings, original):
-            stamp = max(stamp, self.now)
+            stamp = max(earliest or self.now, self.now)
+        else:
+            stamp = original if earliest is None else max(original, earliest)
+            if clock.today(settings, stamp) != clock.today(settings, original):
+                stamp = max(stamp, self.now)
+        if clock.today(settings, stamp) > clock.today(settings, self.now):
+            stamp = max(when for when in (original, newest, self.now) if when is not None)
         stamp = stamp.astimezone(timezone.utc).replace(microsecond=0)
-        was, now = clock.today(settings, original), clock.today(settings, stamp)
-        step["moved"] = [was.isoformat(), now.isoformat()] if was != now else None
+        if original is not None:
+            was, now = clock.today(settings, original), clock.today(settings, stamp)
+            step["moved"] = [was.isoformat(), now.isoformat()] if was != now else None
         return stamp
 
     def _landed(self, step):
@@ -1185,9 +1220,14 @@ class _Replay(object):
     def _repeats(self, quiz_id):
         """The id of the sitting's quiz that this record's quiz `quiz_id` was started from by a
         replay: the "replayed_quiz" of its quiz_new event, among this record's events since
-        the common point. None when it was not started by a replay."""
+        the common point. None when it was not started by a replay.
+
+        The newest quiz_new event with that id decides. An id can be given twice: it is kept
+        from a recorded quiz only, and replayed events may share a second (_stamp), so a quiz
+        the replay started and took back and the next quiz on that topic can have one id.
+        The quiz in progress is then the one started last."""
         _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
-        for event in newer:
+        for event in reversed(newer):
             payload = _payload(event)
             if event.get("type") == "quiz_new" and payload.get("quiz_id") == quiz_id:
                 return payload.get("replayed_quiz")
@@ -1895,11 +1935,7 @@ class _Replay(object):
         """'December 21' (with the year when it is not this year), in the learner's local time."""
         if when is None:
             return "an earlier sitting"
-        day = clock.today(self.settings, when)
-        text = "%s %d" % (MONTHS[day.month - 1], day.day)
-        if day.year != clock.today(self.settings, self.now).year:
-            text += ", %d" % day.year
-        return text
+        return _day_words(clock.today(self.settings, when), clock.today(self.settings, self.now).year)
 
     def _date_of(self, step):
         """The date of the step's original time, in words (see _date)."""
@@ -1922,7 +1958,15 @@ class _Replay(object):
         return out
 
     def _moved(self):
-        """{"from", "to", "text"} when replayed work was recorded under a later date than its own."""
+        """{"from", "to", "text"} when replayed work was recorded under a later date than its own.
+
+        The days are the local dates each step kept when it was stamped (_stamp), and the
+        sentence names those very days: a local date is put into words as it is, never taken
+        for a time and brought to the learner's time zone again (C419: east of UTC+11 that
+        named the day after each). The year is given for a day outside the year the work is
+        recorded under. The work is recorded under a day after today only when the record's
+        newest event was already dated there (_stamp), and the sentence then says that
+        instead of "the day it was added here"."""
         days_from, days_to = [], []
         for step in self.progress["steps"]:
             moved = step.get("moved")
@@ -1937,13 +1981,14 @@ class _Replay(object):
                 days_to.append(now)
         if not days_from:
             return None
-        names = [self._date(datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)) for day in sorted(days_from)]
         target = max(days_to)
-        to_name = self._date(datetime(target.year, target.month, target.day, 12, tzinfo=timezone.utc))
+        names = [_day_words(day, target.year) for day in sorted(days_from)]
+        today = clock.today(store.load(self.home).get("settings"), self.now)
+        which = "the day it was added here" if target <= today else MOVED_TO_NEWEST
         one = len(names) == 1
-        text = ("The work from %s is recorded under %s, the day it was added here, so %s %s not count as %s. "
+        text = ("The work from %s is recorded under %s, %s, so %s %s not count as %s. "
                 "The day streak this device had was not carried over: %s."
-                % (_join(names), to_name, _join(names), "does" if one else "do",
+                % (_join(names), _day_words(target, target.year), which, _join(names), "does" if one else "do",
                    "a study day" if one else "study days", self._streak_words()))
         return {"from": [day.isoformat() for day in sorted(days_from)], "to": target.isoformat(), "text": text}
 
@@ -2321,6 +2366,14 @@ def _file_kinds(paths):
         if word not in found:
             found.append(word)
     return ", ".join(found)
+
+
+def _day_words(day, this_year):
+    """A date in words: 'December 21', with the year when it is not `this_year`."""
+    text = "%s %d" % (MONTHS[day.month - 1], day.day)
+    if day.year != this_year:
+        text += ", %d" % day.year
+    return text
 
 
 def _count(n, noun):

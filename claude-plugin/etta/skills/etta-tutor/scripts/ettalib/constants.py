@@ -294,7 +294,8 @@ LOST_REPLY_RESENDS = 1              # a write whose reply was lost is sent again
                                     # retry key; if that reply is lost too, the engine reads the head to decide
 STORE_LIST_LIMIT = 1000             # the document limit a listing asks for; the store still pages by size
 REPLAY_GAP_SECONDS = 60             # a replayed event is stamped no earlier than this long after the newest event
-                                    # of the record it is replayed onto
+                                    # of the record it is replayed onto, except where that would date it after
+                                    # today: then at that event's time or later, without the gap (replay._stamp)
 PROJECT_FILE_MAX_BYTES = 512000     # a project file larger than this (512 KB) stays on its own device: neither the
                                     # shared record nor the export carries it
 OTHER_FILE_MAX_BYTES = 512000       # the same for any other file, one that is not Etta's own (512 KB) ...
