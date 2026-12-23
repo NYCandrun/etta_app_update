@@ -274,7 +274,7 @@ class ExactlyNotZero(unittest.TestCase):
         self.assertEqual(mathq.compare("1.6*10^(-19)", ["0"]), "uncertain")
         self.assertEqual(mathq.compare("0.5", ["0"]), "incorrect")
 
-    def test_only_a_key_of_zero_is_checked_this_way(self):
+    def test_ordinary_tolerances_are_as_they_were(self):
         # Decided not to be changed (the ledger's C052 and C053), and ordinary tolerances.
         self.assertEqual(mathq.compare("1000000000.5", ["1000000001"]), "correct")
         self.assertEqual(mathq.compare("3 -1", ["2"]), "correct")
@@ -282,8 +282,95 @@ class ExactlyNotZero(unittest.TestCase):
         self.assertEqual(mathq.compare("9.8", ["9.81"], 0.01), "correct")
         self.assertEqual(mathq.compare("9.8", ["9.81"]), "incorrect")
         self.assertEqual(mathq.compare("0.333", ["1/3"], 0.01), "correct")
-        # A key that is 0 only as a float is not exactly 0: nothing is withdrawn on it.
-        self.assertEqual(mathq.compare("(10^16 + 0.5) - 10^16", ["(10^16 + 0.25) - 10^16"]), "correct")
+        # C445 turned this one round: until then a key that is 0 only as a float was left alone,
+        # so one half was credited for a key of exactly one quarter.
+        self.assertEqual(mathq.compare("(10^16 + 0.5) - 10^16", ["(10^16 + 0.25) - 10^16"]), "incorrect")
+
+
+LOST = "(10^16 + 2.5) - 10^16"      # exactly 5/2; as a float 2.0, for 2.5 is lost beside 10^16
+
+
+class ExactlyAnotherNumber(unittest.TestCase):
+    """C445: "(10^16 + 2.5) - 10^16" was credited against a key of 2. Its exact value was
+    looked at only when both sides were whole (C050) or the key was 0 (C431), and it is
+    exactly 5/2. A match the floats give now has to hold for the exact values too, by the
+    same rule: about one part in 10^9, or the question's own tolerance."""
+
+    def test_a_fraction_the_float_lost_is_not_credited(self):
+        # Failed before the fix: each of these was "correct".
+        for answer, key in ((LOST, "2"), (LOST, "2.0"), (LOST, "4/2"), ("x = " + LOST, "$2$"),
+                            ("-((10^16 + 2.5) - 10^16)", "-2"), ("(10^17 + 9.5) - 10^17", "16"),
+                            ("10^16 + 7/3 - 10^16", "2"), ("(2^60 + 1/3) - 2^60 + 5", "5"),
+                            ("((10^16 + 2.5) - 10^16)/4", "0.5"), ("(2.5*10^15 + 2.4) - 2.5*10^15", "2.5"),
+                            ("0", "(10^16 + 0.5) - 10^16"), ("2", LOST)):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.numeric_value(answer), mathq.numeric_value(key), "equal as floats")
+                self.assertEqual(mathq.compare(answer, [key]), "incorrect")
+        q = dict(fib(), prompt="Calculate 9 minus 7.", blanks=["2"])
+        g = grading.grade_objective(q, LOST)
+        self.assertEqual((g["verdict"], g["score"]), ("incorrect", 0.0))
+
+    def test_a_mixed_number_has_an_exact_value_too(self):
+        answer = "(2.5*10^15 + 2.4) - 2.5*10^15"           # exactly 2.4; as a float 2.5
+        self.assertEqual(mathq.numeric_value(answer), 2.5)
+        self.assertEqual(mathq.compare(answer, ["2 1/2"]), "incorrect")
+        self.assertEqual(mathq.compare("2 1/2", [answer]), "incorrect")
+        for answer, key in (("2 1/2", "5/2"), ("2.5", "2 1/2"), ("-2 1/4", "-9/4"), ("1 1/3", "4/3"),
+                            ("1.3333333333", "1 1/3"), ("0 1/2", "0.5")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+
+    def test_the_questions_own_tolerance_is_what_the_exact_value_is_held_to(self):
+        # Exactly 2.5, a quarter more than 2. Failed before the fix.
+        for tolerance in (0.01, 0.05):
+            self.assertEqual(mathq.compare(LOST, ["2"], tolerance), "incorrect")
+        # Two whole numbers: exactly 9, and 16 as a float. The tolerance decides these too.
+        self.assertEqual(mathq.compare("(10^17 + 9) - 10^17", ["16"], 0.01), "incorrect")
+        # Exactly 21, and 20 as a float: 5% more than 20.
+        near = "(2*10^16 + 21) - 2*10^16"
+        self.assertEqual((mathq.numeric_value(near), mathq.compare(near, ["20"], 0.04)), (20, "incorrect"))
+        self.assertEqual(mathq.compare(near, ["20"], 0.05), "correct", "the edge counts")
+        self.assertEqual(mathq.compare("101", ["100"], 0.05), "correct")
+        self.assertEqual(mathq.compare("100.0*1.05", ["100"], 0.05), "correct")
+
+    def test_it_only_ever_takes_a_credit_away(self):
+        # The other way round is left as it was: the key marks it wrong, and `quiz submit`
+        # hands it to the tutor to verify, who credits it.
+        self.assertEqual(mathq.compare(LOST, ["2.5"]), "incorrect")
+        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "uncertain")
+
+    def test_rounding_is_still_allowed_for(self):
+        for answer, key in (("0.1+0.2", "0.3"), ("0.3333333333", "1/3"), ("1/3+1/3+1/3", "1"), ("1.1*1.1", "1.21"),
+                            ("1000000000.5", "1000000001"), ("2^53+0.5", "2^53"), ("4.5*10^(-11)", "0.45*10^(-10)"),
+                            ("8.2*10^15", "82*10^14"), ("6.674*10^(-11)", "6.674/10^11")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+                self.assertEqual(mathq.compare(key, [answer]), "correct")
+        self.assertEqual(mathq.compare("0.333", ["1/3"]), "incorrect")
+        self.assertEqual(mathq.compare("0.333", ["1/3"], 0.01), "correct")
+
+    def test_what_has_no_exact_value_is_decided_by_floats(self):
+        for answer, key in (("sqrt(4)", "2"), ("2*pi", "6.283185307179586"), ("4^0.5", "2"), ("sqrt(2)^2", "2"),
+                            ("e/e", "1"), ("2^0.5*2^0.5", "2")):
+            with self.subTest(answer=answer, key=key):
+                self.assertEqual(mathq.compare(answer, [key]), "correct")
+
+    def test_the_largest_numbers_are_never_an_error(self):
+        # Each step of the sum rounds back to the largest float, and its exact value is past it.
+        largest = str(int(sys.float_info.max))
+        answer = largest + " + 9*10^291 + 9*10^291"
+        self.assertEqual(mathq.numeric_value(answer), sys.float_info.max)
+        for tolerance in (None, 0.01):
+            for key in (largest, largest + ".5"):
+                with self.subTest(key=key[-4:], tolerance=tolerance):
+                    self.assertIn(mathq.compare(answer, [key], tolerance), ("correct", "incorrect"))
+        self.assertEqual(mathq.compare(largest, [largest + ".5"]), "correct")
+
+    def test_a_known_wrong_answer_is_recognized_by_its_exact_value(self):
+        q = dict(fib(), prompt="Calculate 9 minus 6.", blanks=["3"],
+                 common_wrong=[{"answer": "2", "misconception": "counts_down_one_too_many"}])
+        self.assertEqual(grading.grade_objective(q, "2")["misconception"], "counts_down_one_too_many")
+        self.assertIsNone(grading.grade_objective(q, LOST)["misconception"])
 
 
 class CompareTests(unittest.TestCase):

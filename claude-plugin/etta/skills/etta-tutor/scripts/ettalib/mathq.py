@@ -34,7 +34,10 @@ none of the app's quirks that credited a wrong answer or refused a right one:
 - a comma read as a thousands separator where it is not one ("0,125" was 125, and
   the point "(2,100)" was 2100);
 - a product, quotient or power too small for a float, which came out as 0
-  ("10^(-400)" for a key of 0).
+  ("10^(-400)" for a key of 0);
+- a sum whose small part a float loses beside a large one: "(10^16 + 2.5) - 10^16" is 5/2
+  and still comes out as 2, but it is no longer credited for 2 (for a key of 2.5 it is
+  marked incorrect, and the tutor credits it when verifying).
 
 `compare` adds a third outcome, "uncertain", for answers the parser could not
 read and for texts that match only when case, or a space between two letters, is
@@ -68,7 +71,7 @@ What a reviewer should hold it to:
 Reading order: `evaluate` with `_tokenize`, `_mixed_number` and `_Parser` (the parser),
 then `normalize`, `_text_form`, `_close` and `equivalent` (the text form and how close
 two numbers must be), then `numeric_value` and `compare` (what grading uses) with
-`_different_whole_numbers` and `_ExactParser`, then the tolerance helpers.
+`_exact_match` and `_ExactParser`, then the tolerance helpers.
 """
 
 import fractions
@@ -122,6 +125,8 @@ _EXACT_WHOLE_LIMIT = 2.0 ** 53
 # Two whole numbers this close, relative to their size, may be one number that float rounding
 # split (four units in the last place); a wider gap is two different whole numbers.
 _ROUNDING_GAP = 4 * 2.0 ** -52
+# MATH_TOLERANCE as a fraction, for `_exact_match`.
+_EXACT_TOLERANCE = fractions.Fraction(constants.MATH_TOLERANCE)
 # How deep an expression may nest and still be read: a bracket, a leading minus and an
 # exponent each open one level, so ((1)) is 2 deep, --1 is 2 and 2^3^2 is 2. The same number
 # as the chart grammar's (plotexpr.DEPTH_MAX), and far more than anyone types.
@@ -146,7 +151,8 @@ def evaluate(text, finite_steps=False):
     if not tokens:
         return None
     if _GAP in tokens:
-        return _mixed_number(tokens)
+        mixed = _mixed_number(tokens)
+        return None if mixed is None else float(mixed)
     parser = _Parser(tokens)
     try:
         value = parser.expr()
@@ -257,8 +263,9 @@ def _tokenize(text):
 
 
 def _mixed_number(tokens):
-    """The value of tokens that spell a mixed number ("1 1/2", "-2 1/4", "x = $3 3/8$"), else
-    None: an optional minus, a whole number, white space, numerator "/" denominator.
+    """The value, as an exact fraction, of tokens that spell a mixed number ("1 1/2", "-2 1/4",
+    "x = $3 3/8$"), else None: an optional minus, a whole number, white space, numerator "/"
+    denominator.
 
     The fraction must be a proper one (3/8, not 9/8 or 1/0), which is what tells a
     mixed number from two numbers that merely sit side by side."""
@@ -271,7 +278,7 @@ def _mixed_number(tokens):
     whole, numerator, denominator = (part.whole() for part in numbers)
     if not numerator < denominator:
         return None
-    value = (whole * denominator + numerator) / denominator
+    value = fractions.Fraction(whole * denominator + numerator, denominator)
     return -value if tokens[0] == "-" else value
 
 
@@ -398,8 +405,7 @@ class _Parser:
 
 
 class _ExactParser(_Parser):
-    """The same grammar worked out in exact fractions, for `_different_whole_numbers` and
-    `_zero_match`.
+    """The same grammar worked out in exact fractions, for `_exact_match`.
 
     A method returns None, as on any failure, for what has no exact value here or is not
     worth one: pi, e, a square root, a power that is not a whole number, a division by 0,
@@ -597,10 +603,9 @@ def compare(answer, accepted, tolerance=None):
     who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule
     (`_close`: equal to about one part in 10^9, so a power-of-ten slip on a
     small value is never accepted; two whole numbers both written out in digits
-    are compared exactly, however large, and a match is withdrawn when the two
-    sides work out exactly to different whole numbers). With a tolerance or
-    without, an answer that is 0 only as a float is not credited against a key of
-    exactly 0 (`_zero_match`).
+    are compared exactly, however large). With a tolerance or without, a match is
+    withdrawn when both sides can be worked out exactly and their exact values do
+    not match by the same rule (`_exact_match`).
     """
     answer = "" if answer is None else str(answer)
     if not answer.strip():
@@ -619,10 +624,8 @@ def compare(answer, accepted, tolerance=None):
                 match = "correct" if whole == item_whole else None
             else:
                 match = _number_match(value, item_value, relative, tolerance)
-                if match == "correct" and not relative and _different_whole_numbers(answer, item):
-                    match = None  # 2^53 + 1 for 2^53: equal as floats, and not the same number
-                elif match == "correct" and value == 0 and item_value == 0:
-                    match = _zero_match(answer, item)  # (10^16 + 0.5) - 10^16 is 0.0, and 1/2
+                if match == "correct":
+                    match = _exact_match(answer, item, relative, tolerance)
         else:
             match = _text_match(answer, text, item)
         if match == "correct":
@@ -648,45 +651,44 @@ def _whole_number(text):
     return -whole if negative and whole is not None else whole
 
 
-def _different_whole_numbers(answer, item):
-    """True when `answer` and the accepted answer `item` both work out, exactly, to whole
-    numbers and the two differ.
+def _exact_match(answer, item, relative, tolerance):
+    """How an answer that matches the accepted answer `item` as a float stands against it once
+    both are worked out exactly: "correct", "uncertain" (for the tutor) or None (no match).
 
-    A float holds a whole number exactly only below 2^53, so "9007199254740992.0" and
-    "4503599627370496*2" equal 9007199254740993 as floats, and "(10^16 + 1) - 10^16"
-    equals 0. `compare` asks this once the floats have matched with no tolerance, and
-    withdraws the match: it only ever takes a credit away. False whenever either side has
-    no exact whole value (see `_ExactParser`), so everything else is decided as before."""
-    exact = [_exact_value(text) for text in (answer, item)]
-    if any(value is None or value.denominator != 1 for value in exact):
-        return False
-    return exact[0] != exact[1]
+    A float loses a small part beside a large one, so "(10^16 + 2.5) - 10^16" is 2.0 and
+    exactly 5/2, and "2^53 + 1" is 2^53. The exact values are held to the rule the floats
+    were (`_number_match`): within the question's `tolerance` when it has a usable one
+    (`relative`), else within MATH_TOLERANCE of each other; and against a key of exactly 0,
+    where a relative tolerance allows nothing, only 0 is right by the key and a number
+    within MATH_TOLERANCE of it goes to the tutor. Without a tolerance two whole numbers
+    that differ are never the same, whatever their size: the gap `_close` allows for is
+    float rounding, and there is none here.
 
-
-def _zero_match(answer, item):
-    """How an answer that is 0 as a float stands against an accepted answer that is 0 as a
-    float: "correct", unless the accepted answer is exactly 0 and the answer works out,
-    exactly, to a number that is not.
-
-    A float loses a small part beside a large one, so "(10^16 + 0.5) - 10^16" is 0.0, and
-    exactly 1/2. Such an answer stands as the number it is would: "uncertain" (for the
-    tutor) within MATH_TOLERANCE of 0, as any tiny number is against a key of 0
-    (`_number_match`), else None (no match). With a tolerance and without: a relative
-    tolerance allows nothing around 0. Like `_different_whole_numbers` it only ever takes
-    a credit away, and whatever has no exact value (see `_ExactParser`) is decided as
-    before."""
-    exact, accepted = _exact_value(answer), _exact_value(item)
-    if exact is None or exact == 0 or accepted != 0:
+    `compare` asks this once the floats have matched, so it only ever takes a credit away.
+    When either side has no exact value (see `_ExactParser`) the match stands."""
+    exact, accepted = exact_value(answer), exact_value(item)
+    if exact is None or accepted is None or exact == accepted:
         return "correct"
-    return "uncertain" if abs(exact) <= constants.MATH_TOLERANCE else None
-
-
-def _exact_value(text):
-    """The value of the numeric expression `text` as an exact fraction, or None when
-    `_ExactParser` cannot give one (a mixed number included: it is never whole)."""
-    tokens = _tokenize(_bare(text))
-    if not tokens or _GAP in tokens:
+    if accepted == 0:
+        return "uncertain" if abs(exact) <= _EXACT_TOLERANCE else None
+    allowed = 0
+    if relative:
+        allowed = fractions.Fraction(min(float(tolerance), constants.TOLERANCE_MAX)) * abs(accepted)
+    elif exact.denominator == accepted.denominator == 1:
         return None
+    # In fractions throughout: an exact value may be too large to turn back into a float.
+    crumb = _EXACT_TOLERANCE * max(abs(exact), abs(accepted))
+    return "correct" if abs(exact - accepted) <= allowed + crumb else None
+
+
+def exact_value(text):
+    """The value of the numeric expression `text`, a mixed number included, as an exact
+    fraction, or None when `_ExactParser` cannot give one."""
+    tokens = _tokenize(_bare(text))
+    if not tokens:
+        return None
+    if _GAP in tokens:
+        return _mixed_number(tokens)
     parser = _ExactParser(tokens)
     try:
         value = parser.expr()

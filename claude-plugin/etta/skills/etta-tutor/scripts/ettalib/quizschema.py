@@ -538,7 +538,10 @@ def _rounded_key_warning(prompt, blanks):
     if not values:
         return None
     blank, value = values[0]
-    exact = decimal.Decimal(repr(value))
+    # The exact value where there is one: a float may have lost the digits asked for (C445).
+    fraction = mathq.exact_value(blank)
+    exact = (decimal.Decimal(repr(value)) if fraction is None
+             else decimal.Decimal(fraction.numerator) / fraction.denominator)
     if found.group(2).lower().startswith("decimal"):
         last_place = -places
     elif places < 1:

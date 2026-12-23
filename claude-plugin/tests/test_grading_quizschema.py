@@ -932,6 +932,20 @@ class RoundedKeyWarningTests(Base):
         self.assertIn("but 2.68 would be marked wrong",
                       self.warned("Give 2.675 to 2 decimal places.", ["2.675"])[0])
 
+    def test_the_exact_value_of_the_key_is_what_is_rounded(self):
+        # C445: the float of each of these keys has lost the digits the prompt asks for (it is
+        # 2.0 for the first), and the advice was to accept that wrong number.
+        for prompt, key, advised in (
+                ("Give it to 2 decimal places.", "(10^16 + 2.5) - 10^16", "2.50"),
+                ("Give it to 2 decimal places.", "(10^8 + 0.5)^2 - 10^16", "100000000.25"),
+                ("Give it to 1 decimal place.", "(10^8 + 0.5)^2 - 10^16", "100000000.3")):
+            with self.subTest(prompt=prompt, key=key):
+                self.assertEqual([w for w in self.warned(prompt, [key]) if "would be marked wrong" in w], [
+                    'q1: the prompt asks for %s, but %s would be marked wrong for "%s": add "%s" to blanks'
+                    % (" ".join(prompt.split()[-3:]).rstrip("."), advised, key, advised)])
+        # The right number written out is accepted as it is, so there is nothing to add.
+        self.assertEqual(self.warned("Give it to 18 significant figures.", ["123456789012345678"]), [])
+
     def test_no_warning_when_the_rounded_answer_is_accepted(self):
         for prompt, blanks in (("Give sqrt(2) to 3 decimal places. ____", ["sqrt(2)", "1.414"]),
                                ("Give 1/4 to two decimal places.", ["1/4"]),
