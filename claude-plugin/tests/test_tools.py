@@ -240,6 +240,14 @@ class CheckOnTheRealTests(unittest.TestCase):
         for name in ("test_store", "test_hardening", "test_instructions", "test_quizflow"):
             self.assertIn(name, fast)
 
+    def test_the_files_that_take_minutes_are_left_out_of_the_fast_set(self):
+        # NEW-4 (end review of 1.15): test_tools_teaching takes more than two and a half
+        # minutes alone, and the whole run's own note asked for it to be listed; --fast is
+        # said to take about a minute.
+        check = load(CHECK, "etta_check_tool")
+        for name in ("test_cli", "test_tools", "test_tools_teaching"):
+            self.assertIn(name, check.SLOW)
+
 
 def git(repo, *args):
     """Run git in a repository made for the test; returns what it printed."""
@@ -697,6 +705,40 @@ class Release(unittest.TestCase):
                       "downloads/etta-tutor.skill differs from the build",
                       "downloads/SHA256SUMS"):
             self.assertIn(words, found)
+
+
+class ThePublicPagesAsTheyAre(unittest.TestCase):
+    """The pages in public/ that a release writes into the public repository, read as they
+    are in this repository and held against the plugin beside them."""
+
+    PAGES_DIR = os.path.join(os.path.dirname(_paths.TOOLS_DIR), "public")
+
+    def page(self, name):
+        with open(os.path.join(self.PAGES_DIR, name), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_index_names_every_packaged_file(self):
+        # NEW-3 (end review of 1.15): index.md says it lists every file, and the four modules
+        # that stage 5 added (status, settings, requestlist, rebuild) were not in it.
+        index = self.page("index.md")
+        skill = os.path.join(_paths.PLUGIN_DIR, "skills", "etta-tutor")
+        wanted = ["`%s`" % name for name in sorted(os.listdir(os.path.join(skill, "scripts", "ettalib")))
+                  if name.endswith(".py") and name != "__init__.py"]
+        wanted += ["`references/%s`" % name for name in sorted(os.listdir(os.path.join(skill, "references")))]
+        wanted += ["`%s`" % name for name in sorted(os.listdir(os.path.join(skill, "data", "curriculum")))]
+        wanted += ["`/etta:%s`" % name[:-len(".md")]
+                   for name in sorted(os.listdir(os.path.join(_paths.PLUGIN_DIR, "commands")))]
+        wanted += ["`%s`" % name[:-len(".md")]
+                   for name in sorted(os.listdir(os.path.join(_paths.PLUGIN_DIR, "agents")))]
+        self.assertGreater(len(wanted), 70)
+        self.assertEqual([name for name in wanted if name not in index], [])
+
+    def test_one_chat_at_a_time_is_said_on_the_public_page(self):
+        # C100: the plugin's own guide says it (test_instructions); the public page, which
+        # also says one record can be used from a phone, the web and a computer, did not.
+        text = " ".join(self.page("README.md").split())
+        self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
+                      "starting another", text)
 
 
 class TheAutomaticCheck(unittest.TestCase):

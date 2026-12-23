@@ -77,12 +77,13 @@ The engine's modules, by what they look after:
 | Modules | What they look after |
 |---|---|
 | `store.py`, `shape.py`, `clock.py`, `errors.py`, `constants.py` | The learner's files, the one table of what a record holds, time, error messages, the engine's fixed numbers |
+| `status.py`, `settings.py`, `requestlist.py` | Where the learner stands as the tutor is told it at the start of a sitting, the learner's settings, the short list of what the learner asked to do next |
 | `curriculum.py`, `placement.py` | Reading the course, and the placement check |
 | `session.py`, `brief.py`, `lessons.py` | The daily plan, the slice of the record the tutor is given, lessons and notes |
 | `quizflow.py`, `quizlog.py`, `quizschema.py`, `grading.py`, `mathq.py` | The quiz from start to record, the log of what the tutor sent for each recorded quiz, checking a quiz file, grading objective answers, comparing mathematical answers |
 | `mastery.py`, `sm2.py`, `gamify.py` | Mastery, the review schedule, XP, streaks and badges |
 | `projects.py`, `chart.py`, `plotexpr.py`, `dashboard.py` | Projects, charts and the progress dashboard |
-| `transfer.py` | Export and import of a whole record |
+| `transfer.py`, `rebuild.py` | Export and import of a whole record; rebuilding a record from its own history |
 | `sync.py`, `synccmds.py`, `syncsteps.py`, `syncstate.py`, `syncids.py`, `syncpack.py`, `partkeys.py`, `syncsave.py`, `syncload.py`, `syncjoin.py` | The shared record: packing the record into parts, saving, loading, and joining a folder to a record |
 | `replay.py`, `replayaside.py` | Adding one device's work on top of another's when both studied before either saved |
 | `american.py` | What counts as British English; a quiz written with any is refused |

@@ -570,6 +570,22 @@ class PlanTests(LearnerWithHistory):
         notes = self.build("retry", cid="trig_002")["plan"]["notes"]
         self.assertIn("No mistakes on record to target. Use a review instead.", notes)
 
+    def test_retry_after_a_check_an_answer_short_is_not_sent_to_a_review(self):
+        # NEW-1 (end review of 1.15): the quiz reply offers this retry ("a short retry settles
+        # it"), so the brief for it must not answer "Use a review instead".
+        self.set_row("alg_003", mastery=C.MIN_EVIDENCE_CAP, attempts=1, window=[1] * 5, mistakes=[],
+                     last_attempt=TODAY.isoformat(), checked_on=TODAY.isoformat(),
+                     recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 100, "passed": True}])
+        row = store.row(self.state, "alg_003")
+        self.assertTrue(session.check_short(row))
+        self.assertTrue(session.retry_available(self.state, self.cur, "alg_003", TODAY))
+        plan = self.build("retry", cid="alg_003")["plan"]
+        notes = " ".join(plan["notes"])
+        self.assertNotIn("Use a review instead", notes)
+        self.assertIn("Its check was passed and is an answer short of complete, so there is no mistake to "
+                      "target: write new questions on this concept's objectives.", plan["notes"])
+        self.assertEqual(plan["mix"], {"targeted": brief.RETRY_TARGET})
+
     def test_testout_plan(self):
         # alg_007 and alg_008 are not held yet: a trigonometry test-out is no evidence for them
         notes = self.build("testout", cid=NEXT)["plan"]["notes"]
@@ -1093,6 +1109,23 @@ class StartingBandTests(HomeCase):
         self.assertNotIn("warm_start", got["plan"])
         self.assertTrue(got["plan"]["after_check"])
         self.assertNotIn("band_from", got["learner"])
+
+    def test_the_lesson_after_a_failed_check_is_told_one_thing(self):
+        # NEW-2 (end review of 1.15): the note said "at standard depth" beside a plan whose
+        # depth was fundamentals, and a second note asked for "a review quiz" where the quiz
+        # that follows this first lesson is the standard one.
+        seeded(self.state, "alg_005")
+        quizzed(self.state, "alg_006", mastery=0.0, attempts=1, seeded=True, window=[0] * 6,
+                recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 0, "passed": False}])
+        plan = self.build("alg_006", "lesson")["plan"]
+        self.assertEqual((plan["after_check"], plan["relearn"], plan["depth"]), (True, True, "fundamentals"))
+        self.assertEqual(plan["notes"][:1],
+                         ["Placed, but its check showed it was never learned: teach it as a first lesson, "
+                          "starting from the mistakes the check recorded, at this plan's depth; then a quiz."])
+        text = " ".join(plan["notes"])
+        self.assertNotIn("standard depth", text)
+        self.assertNotIn("review quiz", text)
+        self.assertEqual(self.build("alg_006", "quiz")["plan"]["kind"], "standard")
 
 
 class CheckFirstTests(PlacedLearnerTests):

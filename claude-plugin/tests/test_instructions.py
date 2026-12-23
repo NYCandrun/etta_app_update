@@ -421,6 +421,17 @@ class Decisions(unittest.TestCase):
         for name, text in (("quiz-kinds.md", quizzes), ("onboarding.md", onboarding)):
             self.assertIn("leave_out", text, name)
 
+    def test_a_sheet_looked_up_later_is_read_topic_by_topic(self):
+        # C028 (end review of 1.15): `quiz review` of a mixed or milestone sheet gives each
+        # topic's own outcome under "concepts", and its "passed" decides nothing there either;
+        # the instructions said so only of the record reply.
+        rule = [line for line in read(os.path.join(SKILL_DIR, "references", "quiz-kinds.md")).splitlines()
+                if line.startswith("4. The result has `concepts[]`")]
+        self.assertEqual(len(rule), 1)
+        self.assertIn("`quiz review <quiz_id>` of a sheet gives each topic's outcome again, under `concepts` "
+                      "(each with its `score` and, on a mixed sheet, `passed`), and its top-level `passed` "
+                      "decides nothing there either.", rule[0])
+
     def test_the_record_goes_where_it_lasts(self):
         # Durability depends on where Claude Code runs, not on its name.
         skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
