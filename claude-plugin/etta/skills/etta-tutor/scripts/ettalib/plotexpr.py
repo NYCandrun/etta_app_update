@@ -1,6 +1,6 @@
 """Safe math-expression compiler for function plots.
 
-`compile("x^2 - 1")` turns tutor-written text into a Python function of x. It is a small
+`compile("x^2 - 1")` turns tutor-written text into a function from float to float. It is a small
 hand-written parser: text is never passed to eval or exec, and a name is looked up only in FUNCS and
 CONSTS.
 
@@ -23,9 +23,6 @@ there.
 
 This parser is deliberately separate from `mathq` (answer checking). The two agree on the order of
 operations: both read -x^2 as -(x^2).
-
-Reading order: the arithmetic helpers and FUNCS; _tokenize; _insert_implicit_mul; _Parser, one
-method per line of the grammar; then compile, the only public function.
 """
 
 import math
@@ -37,7 +34,7 @@ DEPTH_MAX = 32      # brackets nested inside one another: sin(cos(x)) is 2 deep
 NAN = float("nan")
 INF = float("inf")
 
-NAME_SHOWN_MAX = 24   # characters of a bad name or number quoted back in an error
+NAME_SHOWN_MAX = 24   # characters of a bad name or number quoted in an error
 
 _DIGITS = "0123456789"
 _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -58,13 +55,11 @@ def _or_nan(fn, overflow=INF):
 
 
 def _log(fn):
-    """Wrap a logarithm: the log of 0 is -infinity, of a negative number NaN."""
     safe = _or_nan(fn)
     return lambda v: -INF if v == 0 else safe(v)
 
 
 def _sinh(v):
-    """sinh, with an overflow giving infinity of the argument's sign."""
     try:
         return math.sinh(v)
     except OverflowError:
@@ -88,8 +83,8 @@ def _round(v):
 
 
 def _div(a, b):
-    """Division: a nonzero number over zero is infinite, with the sign the two signs give (a zero has
-    one too); 0/0 and NaN/0 are NaN."""
+    """A nonzero number over zero is infinite, with the sign the two signs give (a zero has one too);
+    0/0 and NaN/0 are NaN."""
     try:
         return a / b
     except ZeroDivisionError:
@@ -99,7 +94,6 @@ def _div(a, b):
 
 
 def _pow(base, exponent):
-    """Power that never raises."""
     # math.pow gives 1 for 1^NaN and for 1 or -1 to an infinite power; no value is right there, so
     # NaN.
     if exponent != exponent or (abs(base) == 1 and math.isinf(exponent)):
@@ -142,14 +136,12 @@ CONSTS = {"pi": math.pi, "e": math.e}
 # --- tokens ----------------------------------------------------------------------
 
 def _short(text):
-    """A name or number as an error message quotes it, cut to NAME_SHOWN_MAX characters."""
     return text if len(text) <= NAME_SHOWN_MAX else text[:NAME_SHOWN_MAX - 1] + "\u2026"
 
 
 def _tokenize(src):
-    """Split the source into (kind, value) pairs. Kinds: "num" (value is a float), "ident", "op",
-    "lparen", "rparen". A character that is neither white space nor part of a token raises
-    ValueError."""
+    """Split the source into (kind, value) pairs: "num" (value is a float), "ident", "op", "lparen",
+    "rparen"."""
     tokens = []
     i = 0
     n = len(src)
@@ -190,8 +182,6 @@ def _tokenize(src):
 
 
 def _number_end(src, start):
-    """The index just past the number that starts at `start`: digits with at most one
-    decimal point, then an optional exponent (1e3, 1.5e-3)."""
     i = start
     n = len(src)
     seen_dot = False
@@ -218,8 +208,7 @@ def _number_end(src, start):
 
 
 def _name_end(src, start):
-    """The index just past the name that starts at `start`. A run of letters and
-    digits is ONE name ("log10", "xy"); it is never split into x*y."""
+    """A run of letters and digits is one name ("log10", "xy"); it is never split into x*y."""
     i = start + 1
     n = len(src)
     while i < n and (src[i] in _LETTERS or src[i] in _DIGITS):
@@ -272,8 +261,7 @@ _SIGNS = (("op", "-"), ("op", "+"))
 
 
 class _Parser:
-    """Recursive descent. Only brackets recurse, and they are counted, so the parser's own nesting
-    stays a small multiple of DEPTH_MAX."""
+    """Recursive descent. Only brackets recurse, and they are counted (DEPTH_MAX)."""
 
     def __init__(self, tokens):
         self.tokens = tokens
@@ -289,7 +277,6 @@ class _Parser:
         return token
 
     def parse(self):
-        """The whole expression as a function of x; ValueError when tokens are left over."""
         fn = self.parse_add()
         if self.pos != len(self.tokens):
             kind, value = self.peek()
@@ -322,7 +309,6 @@ class _Parser:
         return negative
 
     def parse_unary(self):
-        # The sign applies to the whole power, so -x^2 is -(x^2).
         negative = self.take_signs()
         fn = self.parse_power()
         return _negate(fn) if negative else fn
@@ -387,7 +373,6 @@ class _Parser:
 
 
 def compile(expr):
-    """Compile an expression in x to a function float -> float, or raise ValueError."""
     if not isinstance(expr, str):
         raise ValueError("expression must be text")
     if len(expr) == 0 or len(expr) > SRC_MAX:

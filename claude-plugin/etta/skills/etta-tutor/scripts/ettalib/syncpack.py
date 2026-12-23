@@ -58,34 +58,16 @@ the store keeps numbers as doubles. The fields:
     left_out             how many files the saving device keeps to itself (size limits)
     checksum             syncids.head_checksum of every other field
 
-Errors
-------
-Failures the tutor or the sync commands act on are EttaError; mistakes in the calling code raise
-ValueError.
-
-  E_SYNC_DAMAGED        a part, a kept core or the head failed its check (raised as Damaged,
-                        which also says which key)
-  E_SYNC_NEWER_FORMAT   the record was written in a newer format than this engine reads
-  E_OLDER_SCHEMA        the record's learner data was last saved in a data format older than
-                        this engine reads (the head's skill.schema)
-  E_SYNC_WRONG_RECORD   the head belongs to another learner's record
-  E_SYNC_NEEDS_LZMA     a part is compressed with xz, and this device's Python has no lzma
-  E_SYNC_TOO_LARGE      the head has outgrown one document, or does not fit in one call on this
-                        device
-
 Rules that must hold
 --------------------
-  - This module never calls the store and never writes a file. It reads the learner's folder
-    only in read_folder_files.
+  - This module never calls the store and never writes a file.
   - Everything read from the store is checked before it is used, and a failed check names the
     part.
-  - A head this module makes passes read_head, and names a slot once: in one part, in one kept
-    core or in the free list.
-  - No head, stream or document given to a function is changed: plan_save and make_head copy
-    every entry they carry over.
+  - A head names a slot once: in one part, in one kept core or in the free list.
+  - No head, stream or document given to a function is changed.
 
-Reading order: pack_files and slot_documents; read_head and the _check_head_* functions; unpack_part
-and read_stream; the slot functions, named_slots to adoptable_strays; then plan_save and _assign.
+Failures the tutor or the sync commands act on are EttaError; mistakes in the calling code raise
+ValueError.
 """
 
 import base64
@@ -117,12 +99,11 @@ XZ_PRESET = 6           # xz's usual level
 ZLIB_LEVEL = 9          # zlib's strongest level, used only where Python has no lzma
 INDEX_END = b"\n"       # the index is one line of JSON (JSON text never holds a raw line break)
 
-# The fields of a slot document, exactly.
 SLOT_FIELDS = ("etta", "rec", "key", "pid", "i", "n", "gen", "plan", "base", "codec", "sha", "slice_sha",
                "blob")
 HEAD = "head"           # the name Damaged uses for the head itself
-PLAN_ID_PREFIX = "p"    # a plan id is "p" and random lowercase letters and digits ...
-PLAN_ID_RANDOM_CHARS = 9    # ... this many
+PLAN_ID_PREFIX = "p"
+PLAN_ID_RANDOM_CHARS = 9
 
 _SHA = re.compile(r"[0-9a-f]{64}")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -140,8 +121,8 @@ FIX_DAMAGED = ("Run `sync next` again: it reads the record once more and loads e
 
 
 class Damaged(EttaError):
-    """A part, a kept core or the head failed its check (E_SYNC_DAMAGED). `key` is the part's key, or
-    "head"; `pid` the part id when known; `problem` what was wrong, in plain words."""
+    """A part, a kept core or the head failed its check. `key` is the part's key, or "head"; `pid` the
+    part id when known; `problem` what was wrong, in plain words."""
 
     def __init__(self, key, problem, pid=None):
         self.key = key
@@ -155,7 +136,6 @@ class Damaged(EttaError):
 
 
 def newer_format(found):
-    """The E_SYNC_NEWER_FORMAT error, for the caller to raise; `found` is the record's format."""
     return EttaError(NEWER_FORMAT,
                      "The shared record was saved by a newer version of Etta (record format %s; this "
                      "version reads format %d), so it cannot be opened here." % (found, C.SYNC_FORMAT),
@@ -164,9 +144,8 @@ def newer_format(found):
 
 
 def older_record(version):
-    """The E_OLDER_SCHEMA error, for the caller to raise: the shared record was last saved in data
-    format `version`, older than this engine reads. The head names that number (its "skill" field),
-    so the refusal comes before any part of the record is read into the folder."""
+    """The E_OLDER_SCHEMA error, for the caller to raise. The head names the data format, so the refusal
+    comes before any part of the record is read into the folder."""
     return store.older_schema_error(
         "The shared record", version,
         "Do not link a folder to that record or save to it. To go on, the learner starts a new record in a "
@@ -178,16 +157,14 @@ def older_record(version):
 
 
 def older_data(head):
-    """The data format a head says its record was last saved in, when that is older than this engine
-    reads, else None. `head` is a head as read from the store."""
+    """The data format a head says its record was last saved in, when this engine no longer reads it,
+    else None."""
     skill = head.get("skill") if isinstance(head, dict) else None
     version = _whole(skill.get("schema")) if isinstance(skill, dict) else None
     return version if store.older_schema({"schema_version": version}) else None
 
 
 def wrong_record(problem):
-    """The E_SYNC_WRONG_RECORD error, for the caller to raise; `problem` says in plain words how the
-    record and this folder differ."""
     return EttaError(WRONG_RECORD,
                      "This shared record belongs to a different learner: %s." % problem,
                      "Stop and check which learner this folder belongs to. Nothing was written to the "
@@ -195,7 +172,6 @@ def wrong_record(problem):
 
 
 def needs_lzma(key):
-    """The E_SYNC_NEEDS_LZMA error, for the caller to raise, for the part `key`."""
     return EttaError(NEEDS_LZMA,
                      "The part of the shared record holding %s is compressed with xz, which this device's "
                      "Python cannot read: it has no lzma module." % describe_key(key),
@@ -210,8 +186,6 @@ _DATED = partkeys.DATED_KEY
 
 
 def describe_key(key):
-    """What a part holds, in plain words, for messages: "the quiz records from the week of
-    December 15, 2026"."""
     if key == HEAD:
         return "the head of the record"
     if key == partkeys.CORE:
@@ -247,9 +221,8 @@ def sha256_hex(data):
 
 
 def document_text(doc):
-    """The one way every document is written: keys sorted, no spaces, every character outside ASCII
-    escaped. The text is ASCII, so its length is its size in bytes, and a file sent to the store
-    holds exactly this text. (The store counts a document's JSON in UTF-8, which is never longer.)"""
+    """The one way every document is written. The text is ASCII, so its length is its size in bytes; the
+    store counts a document's JSON in UTF-8, which is never longer."""
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
@@ -306,8 +279,6 @@ def default_codec():
 
 
 def compress(data, codec):
-    """`data` compressed with `codec` (XZ or ZLIB). A codec this Python cannot write is a mistake in
-    the calling code: ValueError."""
     if codec == XZ:
         if lzma is None:
             raise ValueError("this Python has no lzma module, so it cannot write xz")
@@ -318,10 +289,8 @@ def compress(data, codec):
 
 
 def _decompress(data, codec, key, pid):
-    """The bytes of a compressed stream, never more than C.IMPORT_TOTAL_MAX_BYTES of them. Bytes that
-    do not decompress, a stream that stops early and one that unpacks to more raise Damaged for the
-    part `key`; an xz stream on a Python without lzma raises E_SYNC_NEEDS_LZMA. Any codec but XZ is
-    read as zlib: the caller has checked that it is one of the two."""
+    """The bytes of a compressed stream, never more than C.IMPORT_TOTAL_MAX_BYTES of them: a damaged
+    part could unpack to far more."""
     limit = C.IMPORT_TOTAL_MAX_BYTES
     if codec == XZ:
         if lzma is None:
@@ -337,7 +306,7 @@ def _decompress(data, codec, key, pid):
         raise Damaged(key, "its stream does not decompress (%s)" % exc, pid)
     if len(out) > limit:
         raise Damaged(key, "its stream unpacks to more than %d bytes" % limit, pid)
-    # An unpacker object returns what it could read of a stream that stops early, without an error.
+    # An unpacker object gives no error for a stream that stops early.
     if not unpacker.eof:
         raise Damaged(key, "its stream does not decompress (it stops before its end)", pid)
     return out
@@ -346,15 +315,12 @@ def _decompress(data, codec, key, pid):
 # --- packing a part into a stream ----------------------------------------------------------------
 
 def pack_files(key, files, deleted=(), codec=None):
-    """Pack the files of one part, given in memory, into one stream.
+    """Pack the files of one part, given in memory as {"path", "data" (bytes), "mtime_ns"}, into one
+    stream. `deleted` lists paths deleted under keys a device did not load; only the reserved key
+    "loose" may carry them.
 
-    `files` holds {"path", "data" (bytes), "mtime_ns" (whole nanoseconds, an integer or its text)}.
-    Every path must be a plain path that belongs to `key` (partkeys.belongs_to). `deleted` lists
-    paths deleted under keys a device did not load; only the reserved key "loose" may carry them.
-
-    Returns the stream: {"key", "codec", "sha" (SHA-256 of the compressed bytes), "text" (base64),
-    "files" (how many), "raw_bytes" (before compression), "index" (each file's {"path", "size",
-    "sha256", "mtime_ns"}, in path order), "deleted"}."""
+    Returns {"key", "codec", "sha" (SHA-256 of the compressed bytes), "text" (base64), "files" (how
+    many), "raw_bytes" (before compression), "index" (each file's entry, in path order), "deleted"}."""
     if not partkeys.is_key(key):
         raise ValueError("%r is not a part key" % (key,))
     codec = codec or default_codec()
@@ -388,9 +354,8 @@ def pack_files(key, files, deleted=(), codec=None):
 
 
 def read_folder_files(home, paths):
-    """[{"path", "data", "mtime_ns"}] of these files of an Etta folder, each read whole. A file that is
-    gone, a link or anything but an ordinary file raises E_BAD_FILE: the folder changed while it was
-    being saved."""
+    """These files of an Etta folder, each read whole, as pack_files takes them. A file that is gone, a
+    link or anything but an ordinary file raises E_BAD_FILE."""
     out = []
     for path in paths:
         rel = partkeys.clean_path(path)
@@ -424,9 +389,8 @@ def pack_folder_part(home, key, entries, deleted=(), codec=None):
 # --- cutting a stream into slot documents ------------------------------------------------------
 
 def slot_documents(stream, rec, pid, gen, plan, base, limit=None):
-    """The slot documents of one stream, in slice order, each at most `limit` bytes (SLICE_MAX_BYTES)
-    as document_text writes it. `pid` is the part id, `gen` and `plan` the save's generation and
-    plan id, `base` the head version the save expects when committing (0 for a first save)."""
+    """The slot documents of one stream, in slice order, each at most `limit` bytes. `base` is the head
+    version the save expects when committing (0 for a first save)."""
     limit = C.SLICE_MAX_BYTES if limit is None else limit
     if not syncids.is_record_id(rec):
         raise ValueError("%r is not a record id" % (rec,))
@@ -443,8 +407,7 @@ def slot_documents(stream, rec, pid, gen, plan, base, limit=None):
     text = stream["text"]
     count = 1
     while True:
-        # The room left for the blob, measured on the document itself with the widest slice
-        # numbers it will carry: only the number of digits of i and n changes between slices.
+        # Measured with the widest slice numbers: only the digits of i and n change between slices.
         room = limit - document_size(dict(template, i=count, n=count))
         if room < 1:
             raise ValueError("a slot document of at most %d bytes has no room for its text" % limit)
@@ -465,7 +428,6 @@ def slot_documents(stream, rec, pid, gen, plan, base, limit=None):
 
 
 def entry_document(rec, learner):
-    """The learner's directory entry, etta/<record id>."""
     return {"etta": C.SYNC_FORMAT, "rec": rec, "name": learner.get("name", ""),
             "created_at": learner["created_at"]}
 
@@ -477,8 +439,7 @@ def read_head(data, rec=None, created_at=None):
     does not know are ignored (the checksum still covers them).
 
     `rec` and `created_at`, when given, are what this folder's link says: a head of another record
-    raises E_SYNC_WRONG_RECORD. A head in a newer format raises E_SYNC_NEWER_FORMAT, and any other
-    fault E_SYNC_DAMAGED (Damaged, key "head")."""
+    raises E_SYNC_WRONG_RECORD. A newer format raises E_SYNC_NEWER_FORMAT, and any other fault Damaged."""
     if not isinstance(data, dict):
         raise Damaged(HEAD, "it is not a JSON object")
     found = _whole(data.get("etta"))
@@ -523,10 +484,8 @@ def _bad_head(problem):
 
 
 def _check_head_fields(head):
-    """Check every field of a head that read_head has not checked itself. The first fault raises
-    Damaged, so the order decides which message a head with several faults gets. A slot may be named
-    only once in the whole head, so the three checks that meet slots share `named`, the slots seen
-    so far."""
+    """Check every field that read_head has not checked itself. A slot may be named only once in the
+    whole head, so the checks that meet slots share `named`, the slots seen so far."""
     _check_head_save_fields(head)
     _check_head_chain(head)
     _check_head_skill(head)
@@ -567,8 +526,6 @@ def _check_head_skill(head):
 
 
 def _check_head_slots(entry, what, named):
-    """The slots of one part entry or kept core: at least one, each a slot id and a version from 1,
-    none of them in `named` already. Adds them to `named`."""
     slots = entry.get("slots")
     if not isinstance(slots, list) or not slots:
         _bad_head("%s names no slots" % what)
@@ -582,7 +539,6 @@ def _check_head_slots(entry, what, named):
 
 
 def _check_head_part_entry(entry, key, what, named):
-    """One part entry or kept core, whose part id must be of `key`. `what` names the entry in messages."""
     if not isinstance(entry, dict) or syncids.part_id_key(entry.get("pid")) != key \
             or not _is_text(entry.get("sha")) or _SHA.fullmatch(entry["sha"]) is None \
             or not _is_count(entry.get("bytes")) or not _is_count(entry.get("files")):
@@ -626,7 +582,6 @@ def _check_head_free(head, named):
 
 
 def _check_head_presence(head):
-    """The "open" field. "closed" is the number 1 or 0, never true or false."""
     presence = head.get("open")
     if not isinstance(presence, list):
         _bad_head("its presence list is not a list")
@@ -639,14 +594,12 @@ def _check_head_presence(head):
 
 def make_head(rec, learner, gen, plan, device, saved_at, seq, tip, parts, keep=(), free=(), chain=(),
               skill=None, open_list=(), left_out=0):
-    """A new head with its checksum. `chain` is the base head's chain: this head goes in front of it
-    and the chain is cut to HEAD_CHAIN_LENGTH. The head is checked as a reader would check it before
-    it is returned; one that would not pass raises ValueError.
+    """A new head with its checksum, checked as a reader would check it (ValueError when it would not
+    pass). `chain` is the base head's chain; this head goes in front of it.
 
-    Top-level fields of the base head that this engine does not know (a later version's) are not
-    carried into the new head: whatever they said may no longer be true once this save lands.
-    Unknown fields inside part entries, kept cores and presence entries are kept, since the entries
-    are carried unchanged."""
+    Top-level fields of the base head that this engine does not know (a later version's) are not carried
+    over: whatever they said may no longer be true once this save lands. Unknown fields inside part
+    entries, kept cores and presence entries are kept, since the entries are carried unchanged."""
     keep = [dict(entry) for entry in keep]
     head = {
         "etta": C.SYNC_FORMAT,
@@ -680,9 +633,9 @@ def make_head(rec, learner, gen, plan, device, saved_at, seq, tip, parts, keep=(
 
 
 def update_open(base_open, device, label, began, saved_at, closed=False):
-    """The head's presence list after a save by this device: this device's entry, and every other
-    device's entry whose last save is within PRESENCE_WINDOW_MINUTES of this save (an older
-    one can never prompt the presence question again, so it is dropped). Newest first."""
+    """The head's presence list after a save by this device, newest first. Another device's entry is
+    dropped once its last save is older than PRESENCE_WINDOW_MINUTES: it can no longer prompt the
+    presence question."""
     window = datetime.timedelta(minutes=C.PRESENCE_WINDOW_MINUTES)
     now = _parse_time(saved_at)
     out = []
@@ -700,7 +653,7 @@ def update_open(base_open, device, label, began, saved_at, closed=False):
 
 
 def _parse_time(text):
-    """An ISO time text as a moment with a time zone (UTC when the text names none), or None."""
+    """An ISO time as a moment with a time zone (UTC when the text names none), or None."""
     if not isinstance(text, str) or not text:
         return None
     try:
@@ -714,22 +667,16 @@ def _parse_time(text):
 
 # --- unpacking ------------------------------------------------------------------------------------
 
-# Where one slice sits in its part: the slot that holds it, its number (from 1) and how many slices
-# the part has.
+# The slot that holds a slice, its number (from 1) and how many slices the part has.
 _SliceSeat = collections.namedtuple("_SliceSeat", "slot number count")
 
 
 def unpack_part(rec, key, entry, docs):
-    """The files of one part, every check made.
+    """The files of one part, every check made. `entry` is the head's entry for the part (or a kept
+    core's, with key "core"); `docs` maps slot ids to the slot documents as read.
 
-    `entry` is the head's entry for the part (or a kept core's entry, with key "core"); `docs` maps
-    slot ids to the slot documents as read (their numbers may be doubles). Checks, in order: each
-    slice is there, belongs to this record, key, part id and position, and matches its own checksum;
-    the joined stream matches the head's checksum and decompresses; its index is sound; every path
-    belongs to the key; each file's size and SHA-256 match.
-
-    Returns {"key", "pid", "files": [{"path", "size", "sha256", "mtime_ns" (text), "data"}],
-    "deleted": [paths]}. Raises Damaged, E_SYNC_NEWER_FORMAT or E_SYNC_NEEDS_LZMA."""
+    Returns {"key", "pid", "files": [{"path", "size", "sha256", "mtime_ns" (text), "data"}], "deleted":
+    [paths]}. Raises Damaged, E_SYNC_NEWER_FORMAT or E_SYNC_NEEDS_LZMA."""
     pid = entry.get("pid")
     slots = entry.get("slots") or []
     count = len(slots)
@@ -752,11 +699,8 @@ def unpack_part(rec, key, entry, docs):
 
 
 def _checked_slice(rec, key, entry, raw_doc, seat, codec):
-    """One slice of a part, after every check a slice can fail on its own: (its base64 text as bytes,
-    its codec). `raw_doc` is the slot document as read (None when the read did not return it), and
-    `codec` the codec of the slices before it (None for the first): every slice of a part names the
-    same one. A document in a newer format raises E_SYNC_NEWER_FORMAT before anything else in it is
-    looked at; every other fault is Damaged."""
+    """One slice of a part, checked: (its base64 text as bytes, its codec). `codec` is the codec of the
+    slices before it (None for the first): every slice of a part names the same one."""
     pid = entry.get("pid")
     slot, number, count = seat
     if raw_doc is None:
@@ -797,7 +741,6 @@ def _checked_slice(rec, key, entry, raw_doc, seat, codec):
 
 
 def read_stream(key, raw, pid=None):
-    """The files and deleted paths of a decompressed stream, every check of the index made."""
     index, start = _stream_index(key, raw, pid)
     listed, gone = index.get("files"), index.get("deleted")
     if not isinstance(listed, list) or not isinstance(gone, list):
@@ -813,8 +756,7 @@ def read_stream(key, raw, pid=None):
 
 
 def _stream_index(key, raw, pid):
-    """The index of a decompressed stream (its first line), checked, and the offset at which the files'
-    bytes begin."""
+    """The index of a decompressed stream, checked, and the offset at which the files' bytes begin."""
     end = raw.find(INDEX_END)
     if end < 0:
         raise Damaged(key, "its stream has no index", pid)
@@ -833,9 +775,6 @@ def _stream_index(key, raw, pid):
 
 
 def _indexed_file(key, raw, offset, item, seen, pid):
-    """One file of a stream, checked: {"path", "size", "sha256", "mtime_ns", "data"}. `item` is the
-    file's entry in the index and `offset` where its bytes begin in `raw`. `seen` holds the paths
-    before it; this one is added."""
     if not isinstance(item, dict):
         raise Damaged(key, "an entry of its index is not a JSON object", pid)
     path, size = item.get("path"), _whole(item.get("size"))
@@ -857,8 +796,6 @@ def _indexed_file(key, raw, offset, item, seen, pid):
 
 
 def _deleted_paths(key, gone, seen, pid):
-    """The deleted paths an index lists, checked and sorted, each once. `seen` holds the paths of this
-    stream's files: a path may not be both written and deleted."""
     if gone and key != partkeys.LOOSE:
         raise Damaged(key, "it lists deleted paths, which only the part %r may" % partkeys.LOOSE, pid)
     deleted = []
@@ -872,9 +809,8 @@ def _deleted_paths(key, gone, seen, pid):
 
 
 def iter_kept_cores(head, docs):
-    """Unpack the head's kept cores, newest first: yields (entry, part, None) or (entry, None,
-    the Damaged error). A kept core is a core part; the state.json in it becomes
-    backups/state-<date>.json in a fresh working copy."""
+    """Unpack the head's kept cores, newest first: yields (entry, part, None) or (entry, None, the
+    Damaged error)."""
     for entry in head.get("keep", []):
         try:
             yield entry, unpack_part(head["rec"], partkeys.CORE, entry, docs), None
@@ -896,9 +832,9 @@ def named_slots(head):
 
 
 def slot_problems(head, listed):
-    """Slots the head names whose document a listing did not return, or returned at another
-    version than the head records. `listed` maps slot ids to the versions read.
-    Returns {"missing": [slot ids], "different": [[slot id, recorded version, version read]]}."""
+    """Slots the head names whose document a listing did not return, or returned at another version than
+    the head records: {"missing": [slot ids], "different": [[slot id, recorded version, version
+    read]]}."""
     missing, different = [], []
     for slot, version in sorted(named_slots(head).items()):
         if slot not in listed:
@@ -910,8 +846,8 @@ def slot_problems(head, listed):
 
 def reusable_slots(base_head, avoid=()):
     """[[slot id, recorded version]] of the free slots a save on this base head may reuse, oldest freed
-    first: those freed at a generation below the base head's, so neither the base head nor the one
-    before it names them, and a device still reading one head behind finds all its parts. Slots in
+    first: those freed at a generation below the base head's. Neither the base head nor the one
+    before it names them, so a device still reading one head behind finds all its parts. Slots in
     `avoid` (those of a failed plan) are never reused."""
     if base_head is None:
         return []
@@ -923,12 +859,10 @@ def reusable_slots(base_head, avoid=()):
 
 
 def find_strays(head, listed):
-    """Stray documents in a full listing of etta/<record id>/p: slots the head's parts and kept cores
-    do not name and its free list does not list. `listed` maps document ids to (version, data).
-
-    Returns [{"slot", "version", "base"}] sorted by slot id; "base" is the head version the save
-    that wrote it expected, or None when the document does not say (such a document is never
-    adopted)."""
+    """Stray documents in a full listing of a record: slots that the head neither names nor lists as
+    free. `listed` maps document ids to (version, data). In each entry returned, "base" is the head
+    version the save that wrote it expected, or None when the document does not say (such a document
+    is never adopted)."""
     known = set(named_slots(head))
     known.update(item[0] for item in (head or {}).get("free", []))
     out = []
@@ -942,9 +876,9 @@ def find_strays(head, listed):
 
 
 def adoptable_strays(strays, head_version):
-    """[[slot id, version]] of the strays the next commit may adopt into "free": only those whose save
-    expected a head version below `head_version`, the current head's version in the store. That save
-    can never commit, because versions only rise."""
+    """[[slot id, version]] of the strays the next save may adopt into "free": only those whose save
+    expected a head version below `head_version`, the current one. That save can never commit,
+    because versions only rise."""
     return [[item["slot"], item["version"]] for item in strays
             if item.get("base") is not None and item.get("version") is not None and item["version"] >= 1
             and item["base"] < head_version]
@@ -952,14 +886,11 @@ def adoptable_strays(strays, head_version):
 
 # --- one save -----------------------------------------------------------------------------------
 
-# The base the save builds on, checked: `head` (None for a first save), its `version` in the
-# store (0 for a first save), `first` (whether this is a first save), `gen` (the generation the
-# new head gets) and `parts` (the base head's parts; {} for a first save).
+# The base the save builds on, checked. `gen` is the generation the new head gets.
 _SaveBase = collections.namedtuple("_SaveBase", "head version first gen parts")
 
 # The limits of one call (`documents`, `bytes`), and what the commit call always holds besides
-# slices: the head, and on a first save the directory entry when `entry_in_commit`
-# (`fixed_documents` documents in all, `fixed_bytes` bytes not counting the head).
+# slices: `fixed_documents` documents, and `fixed_bytes` bytes not counting the head.
 _SaveLimits = collections.namedtuple("_SaveLimits", "documents bytes entry_in_commit fixed_documents fixed_bytes")
 
 
@@ -967,43 +898,34 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
               skill=None, open_list=None, left_out=0, gone=(), drop_free=(), adopt=(), reuse=True,
               reuse_outside_commit=False, skip_unchanged=True, call_documents=None, call_bytes=None, rng=None):
     """Work out one save: the slot documents, their slots and expected versions, the calls, and the new
-    head. The result depends only on the arguments and the random source.
+    head.
 
-    base_head      the checked head this folder last loaded or confirmed, or None for a first save
-    base_version   that head document's version in the store (0 for a first save)
-    streams        {key: stream} (pack_files) for every key whose files changed
-    gone           keys whose files are all gone: dropped from the head. Keys this folder does
-                   not hold (marked "not held") belong in neither `streams` nor `gone`, so their
-                   entries stay untouched
-    day            the learner's local date of this save (YYYY-MM-DD): the new core's date, which
-                   decides what goes into "keep"; by default the date of saved_at
-    open_list      the new head's presence list (update_open); by default the base head's
-    drop_free      slots of a failed plan: dropped from "free" and never reused
-    adopt          [[slot id, version]] strays to adopt into "free" (adoptable_strays)
-    reuse          False: new slots only (a repair)
-    reuse_outside_commit   True where calls are smaller than the engine's budget: reused slots
-                   may be written before the commit call
-    skip_unchanged a stream whose checksum equals the base part's is not written again
-    call_documents, call_bytes   the per-call budget (CALL_BUDGET_DOCUMENTS and CALL_BUDGET_BYTES,
-                   or a smaller limit learned from a refusal)
+      base_head, base_version   the head this folder last loaded or confirmed, and its version in the
+                     store; None and 0 for a first save
+      streams        {key: stream} (pack_files) for every key whose files changed
+      gone           keys whose files are all gone: dropped from the head. Keys this folder does
+                     not hold (marked "not held") belong in neither `streams` nor `gone`, so their
+                     entries stay untouched
+      day            the learner's local date of this save (YYYY-MM-DD), which decides what goes
+                     into "keep"; by default the date of saved_at
+      drop_free      slots of a failed plan: dropped from "free" and never reused
+      adopt          [[slot id, version]] strays to adopt into "free" (adoptable_strays)
+      reuse          False: new slots only
+      reuse_outside_commit   True where calls are smaller than the engine's budget: reused slots
+                     may be written before the commit call
+      skip_unchanged a stream whose checksum equals the base part's is not written again
+      call_documents, call_bytes   the per-call budget, or a smaller limit learned from a refusal
 
-    Returns {
-      "plan", "gen", "rec", "base" (base_version),
-      "head", "head_text", "head_bytes", "head_sha256", "head_path",
-      "head_expect" (base_version, or None: create only),
-      "entry", "entry_text", "entry_sha256", "entry_path" (the directory entry, written create-only,
-               first save only; else None),
-      "slots": [{"slot", "path", "key", "pid", "i", "n", "expect" (version, or None: create only),
-                 "version" (recorded in the new head), "reused", "commit", "text", "bytes", "sha256"}],
-               earlier calls' slices first, then the commit call's,
-      "calls": [[store paths], ...] the earlier calls, then the commit call (its last path the head);
-               the directory entry is in the commit call, or alone in the first call where a call
-               takes one document only,
-      "parts": {key: part id}, "freed", "reused", "adopted", "dropped": [[slot id, version]],
-      "kept": the core entries this save moved into "keep"
-    }"""
-    # The order of the checks decides the error a call with several mistakes gets. Random ids are
-    # drawn after them: part ids in key order, then slot ids as the slices need them.
+    In the dict returned:
+
+      "slots"        one entry a slice: "expect" is the version the write expects (None: create
+                     only), "version" the one the new head records
+      "calls"        lists of store paths: the earlier calls, then the commit call, whose last path
+                     is the head
+      "entry", ...   the directory entry, on a first save only; else None
+      "head_expect"  the head's expected version, or None: create only
+      "freed", "reused", "adopted", "dropped"   [[slot id, version]]
+      "kept"         the core entries this save moved into the head's "keep" list"""
     docs_budget, bytes_budget = _checked_budget(call_documents, call_bytes)
     base = _checked_base(base_head, base_version, rec)
     gone = _checked_gone(gone, streams, base.parts)
@@ -1016,7 +938,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
     # A slice is never larger than one call may carry, so a surface whose learned limit is small can
     # still take one.
     pids, slices = _packed_slices(writing, rec, plan, base, min(C.SLICE_MAX_BYTES, bytes_budget), rng)
-    new_ids = []                         # new slot ids, made once so that refitting keeps them
+    new_ids = []
     new_slot = _slot_maker(taken, new_ids, rng)
     first = base.first
     entry = entry_document(rec, learner) if first else None
@@ -1024,11 +946,9 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
     limits = _save_limits(docs_budget, bytes_budget, first, entry_text)
     eligible = reusable_slots(base_head, drop_free) if reuse else []
 
-    # Assign slots and make the head, with as many of the last slices in the commit call as fit
-    # beside the head. The loop starts with every slice there and moves slices to earlier calls
-    # until the call fits. Each try assigns the slots again and makes the head again, because reused
-    # slots are written only in the commit call and the head may grow a little when fewer are
-    # reused.
+    # Put as many of the last slices in the commit call as fit beside the head. Each try assigns the
+    # slots and makes the head again: reused slots are written only in the commit call, and the head
+    # may grow a little when fewer are reused.
     total = len(slices)
     in_commit = total
     while True:
@@ -1102,8 +1022,7 @@ def _checked_day(day, saved_at):
 
 
 def _taken_slots(base, adopt, drop_free):
-    """The slot ids a new slot must not get: every slot the base head names or lists as free, the
-    strays to adopt (checked here) and the slots of a failed plan."""
+    """The slot ids a new slot must not get. The strays to adopt are checked here."""
     taken = set(named_slots(base.head))
     taken.update(item[0] for item in ([] if base.first else base.head["free"]))
     for item in adopt:
@@ -1115,8 +1034,7 @@ def _taken_slots(base, adopt, drop_free):
 
 
 def _packed_slices(writing, rec, plan, base, slice_limit, rng):
-    """({key: a new part id} for every key written, [{"key", "pid", "i", "n", "text", "bytes",
-    "sha256"}] of every slot document of those parts, in key order and slice order)."""
+    """({key: its new part id}, every slot document of those parts, in key order and slice order)."""
     pids, slices = {}, []
     for key, stream in writing.items():
         pids[key] = syncids.new_part_id(key, stream["sha"], rng)
@@ -1140,10 +1058,9 @@ def _slot_maker(taken, new_ids, rng):
 
 
 def _save_limits(docs_budget, bytes_budget, first, entry_text):
-    """The limits of one call and what the commit call always holds, as a _SaveLimits. The directory
-    entry goes in the commit call of a first save, beside the head. Where a call takes one document
-    only, it goes alone in the first call: it is written create-only, so a second device's first
-    save is still refused, there or at its head."""
+    """The limits of one call and what the commit call always holds. Where a call takes one document
+    only, the directory entry goes alone in the first call: it is written create-only, so a second
+    device's first save is still refused, there or at its head."""
     entry_in_commit = first and docs_budget > 1
     fixed_documents = 2 if entry_in_commit else 1
     fixed_bytes = len(entry_text) if entry_in_commit else 0
@@ -1151,8 +1068,6 @@ def _save_limits(docs_budget, bytes_budget, first, entry_text):
 
 
 def _check_head_fits(head_text, limits):
-    """Raise E_SYNC_TOO_LARGE when the head is larger than one stored document may be, or does
-    not fit in one call of this device (with the directory entry, when that goes beside it)."""
     if len(head_text) > C.SLICE_MAX_BYTES:
         raise EttaError(TOO_LARGE,
                         "The head of the shared record has grown to %d bytes, more than one stored "
@@ -1171,8 +1086,6 @@ def _check_head_fits(head_text, limits):
 
 
 def _slices_beside_head(slices, head_text, limits):
-    """How many of the last slices fit in the commit call beside this head, counted from the last slice
-    back."""
     fits, room = 0, limits.bytes - len(head_text) - limits.fixed_bytes
     for item in reversed(slices):
         if limits.fixed_documents + fits + 1 > limits.documents or item["bytes"] > room:
@@ -1183,8 +1096,6 @@ def _slices_beside_head(slices, head_text, limits):
 
 
 def _placed_slices(slices, assigned, rec, early):
-    """The save's "slots", as plan_save returns them; slice number `early` and after are written in the
-    commit call."""
     slots = []
     for item, (slot, expect, reused) in zip(slices, assigned):
         slots.append(dict(item, slot=slot, path=syncids.slot_path(rec, slot), expect=expect,
@@ -1194,8 +1105,6 @@ def _placed_slices(slices, assigned, rec, early):
 
 
 def _calls_of(slots, early, rec, first, limits):
-    """The save's "calls", as plan_save returns them: the first `early` slices go in as few calls as
-    the limits allow, in order."""
     calls, current, size = ([[syncids.entry_path(rec)]] if first and not limits.entry_in_commit else []), [], 0
     for item in slots[:early]:
         if current and (len(current) + 1 > limits.documents or size + item["bytes"] > limits.bytes):
@@ -1220,13 +1129,9 @@ def _slot_pairs(slots):
 
 def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_ids, new_slot,
             reuse_outside_commit, gen, day, gone, drop_free, adopt):
-    """Slots for the slices (the first `early` go in earlier calls) and the new head's parts, kept
-    cores and free slots. plan_save calls this for each try at fitting the commit call; nothing
-    given is changed but through new_slot.
-
-    Returns {"assigned": _slots_for_slices' answer; "parts", "keep", "free" for the new head;
-    "freed", "reused", "dropped": [[slot id, version]]; "kept": the core entries this save moved
-    into "keep"}."""
+    """Slots for the slices (the first `early` go in earlier calls) and the new head's parts, kept cores
+    and free slots. plan_save calls this for each try at fitting the commit call; nothing given is
+    changed but through new_slot."""
     assigned = _slots_for_slices(slices, early, eligible, new_ids, new_slot, reuse_outside_commit)
     reused = [[slot, expect] for slot, expect, was_reused in assigned if was_reused]
     reused_ids = set(slot for slot, _ in reused)
@@ -1259,8 +1164,6 @@ def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_i
         if old is not None:
             freed += _slot_pairs(old["slots"])
         parts[key] = new_entry
-    # "keep" holds the newest KEPT_CORES cores. One that falls off the end is freed, and this
-    # save no longer reports it as kept.
     keep.sort(key=lambda entry: (entry["date"], entry["pid"]), reverse=True)
     for entry in keep[C.KEPT_CORES:]:
         freed += _slot_pairs(entry["slots"])
@@ -1277,10 +1180,9 @@ def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_i
 def _slots_for_slices(slices, early, eligible, new_ids, new_slot, reuse_outside_commit):
     """[(slot id, expected version or None, whether reused)], one for each slice in order.
 
-    A slice takes the oldest eligible free slot while there is one, but only in the commit call
-    (slice number `early` and after) unless reuse_outside_commit; otherwise a new slot, written
-    create-only. New slot ids are taken from `new_ids` first, so that a second try at fitting keeps
-    the ids the first try made."""
+    Free slots are reused only in the commit call unless `reuse_outside_commit`, so a save that stops
+    before its commit leaves every free slot at its recorded version. New slot ids are taken from
+    `new_ids` first, so that a second try at fitting keeps the ids the first try made."""
     pool = list(eligible)
     fresh = iter(list(new_ids))
     assigned = []
@@ -1295,8 +1197,6 @@ def _slots_for_slices(slices, early, eligible, new_ids, new_slot, reuse_outside_
 
 
 def _written_by_key(slices, assigned):
-    """{key: {"bytes", "slots"}} of the parts being written: the bytes of each part's slot documents,
-    and its slots as the new head records them, [[slot id, version after the write]]."""
     by_key = {}
     for item, (slot, expect, _) in zip(slices, assigned):
         mine = by_key.setdefault(item["key"], {"bytes": 0, "slots": []})
@@ -1306,9 +1206,9 @@ def _written_by_key(slices, assigned):
 
 
 def _free_after(base_free, reused_ids, dropped, freed, adopt, gen):
-    """The new head's "free", oldest freed first: the base head's free slots less those reused by this
-    save and those of a failed plan (`dropped`), then the slots this save freed and the strays it
-    adopts, both stamped with the new generation."""
+    """The new head's "free": the base head's free slots less those reused and those of a failed plan
+    (`dropped`), then the slots this save freed and the strays it adopts, both stamped with the new
+    generation."""
     free = [[item[0], item[1], item[2]] for item in base_free if item[0] not in reused_ids and item[0] not in dropped]
     free += [[slot, version, gen] for slot, version in freed]
     free += [[item[0], item[1], gen] for item in adopt]
