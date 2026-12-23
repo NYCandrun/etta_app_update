@@ -40,7 +40,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 import etta  # noqa: E402
 from ettalib import curriculum, partkeys, store, sync, synccmds, syncids, syncjoin, syncpack, syncstate  # noqa: E402
-from ettalib import syncsteps, transfer  # noqa: E402
+from ettalib import constants, syncsteps, transfer  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore  # noqa: E402
 from test_quizflow_support import answers_for, judgments_for, standard_quiz, with_set  # noqa: E402
@@ -836,6 +836,25 @@ class LinkedReplies(LinkedTest):
         self.assertEqual(self.computer.command(["open"], self.at(5))["sync"], dict(saved, unsaved=True))
         self.assertEqual(self.computer.closing()["step"], "ready")
         self.assertEqual(self.computer.command(["status"], self.at(6))["sync"], saved)
+
+    def test_sync_status_which_marks_what_it_reported_holds_the_folders_lock(self):
+        # End review (C067): `sync status` writes link.json (which files kept on this device only
+        # the learner has been told of) and was the one sync command that did so without the
+        # folder's lock, so it changed a folder while another command held it.
+        big = "projects/demo/scan.png"
+        store.write_raw(self.home, big, b"x" * (constants.PROJECT_FILE_MAX_BYTES + 1), int(self.at(4).timestamp()) * 10 ** 9)
+        lock = os.path.join(self.home, store.LOCK_FILE)
+        with open(lock, "wb") as handle:
+            handle.write(b"4242 another-command\n")
+        before = snapshot(self.home)
+        with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
+            self.cli.fails("E_BUSY", ["sync", "status"], home=self.home, now=self.at(5))
+        self.assertEqual(snapshot(self.home), before, "nothing was written while another command held the folder")
+        os.remove(lock)
+        told = self.computer.command(["sync", "status"], self.at(6))
+        self.assertEqual([item["path"] for item in told["kept_here_not_told"]], [big])
+        self.assertEqual(self.computer.command(["sync", "status"], self.at(7))["kept_here_not_told"], [])
+        self.assertFalse(os.path.exists(lock))
 
     def test_open_saves_the_curriculum_upgrade_it_records(self):
         state = store.load(self.home)

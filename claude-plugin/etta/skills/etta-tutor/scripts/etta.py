@@ -1436,8 +1436,9 @@ def refuse_while_load_unfinished(call):
 # The commands that write in the learner's folder. `run` holds the folder's lock for the whole
 # of each (store.writer): from before the record is read to the command's last write, so two of
 # them never overlap and one that is refused (E_BUSY) has read and written nothing. Some write
-# only when asked to (import and rebuild without --apply, next with no concept); they hold the
-# lock all the same. Two commands that write are not listed: `init` makes its folder, and `open`
+# only when asked to (import and rebuild without --apply, next with no concept) or only now and
+# then (`sync status`, which keeps in link.json what it has reported); they hold the lock all
+# the same. Two commands that write are not listed: `init` makes its folder, and `open`
 # finds its folder and saves at most a curriculum upgrade, under the lock of that one save.
 # Every other command only reads, and takes no lock. tests/test_audit_store.py lists every
 # command with its kind. One file is written by a command of either kind, outside the lock: the
@@ -1447,8 +1448,8 @@ WRITERS = (
     cmd_quiz_plan, cmd_quiz_new, cmd_quiz_save, cmd_quiz_submit, cmd_quiz_record, cmd_quiz_discard, cmd_quiz_amend,
     cmd_chart, cmd_dashboard, cmd_project_brief, cmd_project_record,
     cmd_set, cmd_export, cmd_import, cmd_rebuild,
-    cmd_sync_next, cmd_sync_page, cmd_sync_link, cmd_sync_unlink, cmd_sync_sitting_file, cmd_sync_adopt,
-    cmd_sync_verify,
+    cmd_sync_next, cmd_sync_status, cmd_sync_page, cmd_sync_link, cmd_sync_unlink, cmd_sync_sitting_file,
+    cmd_sync_adopt, cmd_sync_verify,
 )
 
 
