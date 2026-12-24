@@ -1476,7 +1476,10 @@ class CorrectedPageTest(ReplayCase):
 
     # A sitting may hold the lesson and then its correction. The page set aside is the last one
     # written, the corrected one, and the replayed lesson saves it as that lesson's page; the
-    # correction's own step then finds its text there.
+    # correction's own step then leaves the text as it is, says nothing, and saves its event.
+    # C455: the tests below once required that it save none ("already" was 1). Nothing was then
+    # left to find the correction by when a longer copy of the sitting came. The page now has the
+    # line with the day of the correction too, as it has on its own device.
 
     def test_a_lesson_taught_and_then_corrected_in_one_sitting_ends_with_the_corrected_page_once(self):
         self.other.note(at(40), "Asks for diagrams")
@@ -1487,11 +1490,9 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
         self.assertEqual(reply["not_carried"], [])
         self.assertEqual(reply["say"], "Added to your record: the lesson on %s." % self.TITLE)
-        # The page is that lesson's page on this record, under the day the lesson has here, so
-        # it carries no line saying that it was corrected on an earlier day.
-        self.assertEqual(self.body(), self.CORRECTED)
-        self.assertEqual([event["type"] for event in self.replayed()], ["lesson_start", "lesson_done"])
-        self.assertEqual(reply["already"], 1, "the correction was found in the page the lesson saved")
+        self.assertEqual(self.body(), self.MARK + self.CORRECTED)
+        self.assertEqual([event["type"] for event in self.replayed()], ["lesson_start", "lesson_done", "lesson_notes"])
+        self.assertEqual(reply["already"], 0)
         self.assertEqual(self.mine.state()["concepts"][self.CID]["notes"], self.PAGE)
         self.assertHealthy()
 
@@ -1501,14 +1502,12 @@ class CorrectedPageTest(ReplayCase):
         self.mine.correct(at(55), self.CID, self.CORRECTED)
         reply = self.replay(self.set_aside())
         self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
-        self.assertEqual(self.body(), self.THEIRS + "\n\n" + self.CORRECTED)
-        self.assertEqual(self.corrections(), [])
+        self.assertEqual(self.body(), self.MARK + self.THEIRS + "\n\n" + self.CORRECTED)
+        self.assertEqual(len(self.corrections()), 1)
         self.assertHealthy()
 
-    # C411, after its review: a correction judged "already there" writes no event, so nothing
-    # of it is found by its origin when the same sitting is brought back. The lesson's own
-    # event is: it was replayed with the page, so the correction is there whatever the page
-    # has become since.
+    # C411, after its review, and C455: the lesson and the correction are both found by their
+    # events when the same sitting is brought back, whatever the page has become since.
     def test_a_sitting_brought_back_after_its_lesson_s_page_was_corrected_again_leaves_the_newer_page(self):
         newest = "Step 1: subtract 3 from both sides. Step 2: divide by 2. The answer is positive here."
         self.other.note(at(40), "Asks for diagrams")
@@ -1516,8 +1515,8 @@ class CorrectedPageTest(ReplayCase):
         self.mine.correct(at(55), self.CID, self.CORRECTED)
         aside = self.set_aside()
         first = self.replay(aside, now=at(100))
-        self.assertEqual((self.kinds(first["carried"]), first["already"]), (["lesson"], 1))
-        self.assertEqual(self.body(), self.CORRECTED)
+        self.assertEqual((self.kinds(first["carried"]), first["already"]), (["lesson"], 0))
+        self.assertEqual(self.body(), self.MARK + self.CORRECTED)
         self.mine.correct(at(130), self.CID, newest)         # corrected once more, on the record
         lines = history_lines(self.mine.home)
         second = self.replay(self.brought_back(aside), now=at(200))
@@ -1546,25 +1545,121 @@ class CorrectedPageTest(ReplayCase):
         reply = self.replay(self.set_aside())
         self.assertEqual(reply["say"], "Added to your record: %s." % self.ADDED)
         self.assertEqual(self.body(), self.MARK + self.CORRECTED)
-        self.assertEqual(len(self.corrections()), 1)
-        self.assertEqual(reply["already"], 1)
+        self.assertEqual(len(self.corrections()), 2, "C455: each correction leaves its event")
+        self.assertEqual(reply["already"], 0)
+        self.assertHealthy()
+
+    # C455. One sitting may come more than once, longer each time: a chat's sitting file is brought
+    # over, the chat goes on, and its next file holds the first one's events and the new ones. The
+    # page set aside is the last one the longer sitting wrote. The replay took it for the page that
+    # the sitting's lesson had brought the first time, so a later correction was dropped under
+    # "your record already had all of it". Each correction now leaves an event of its own, by which
+    # it is found again, and the first step still to do brings the page.
+
+    def sent(self, name, now):
+        """Replay this device's sitting, as it stands, on the other device's record."""
+        home, folder = self.other.home, os.path.join(self.tmp, "sent-" + name)
+        replay.set_aside(self.mine.home, self.point_of_parting, folder, store_home=home)
+        path = replay.write_sitting_file(folder, os.path.join(self.tmp, "files-" + name))["path"]
+        aside = syncids.sync_path(home, syncids.ASIDE_DIR, name)
+        replay.read_sitting_file(path, aside, home=home)
+        return replay.run(home, aside, now, cur=CUR)
+
+    def parted(self, notes=None):
+        """The devices part here, with the lesson finished on both when `notes` are given."""
+        if notes:
+            self.taught_on_both(notes)
+        self.point_of_parting = replay.common_point(self.mine.home, self.other.home)
+        self.other.note(at(39), "Asks for diagrams")
+
+    def test_a_correction_made_after_the_lesson_was_brought_over_is_added(self):
+        self.parted()
+        self.mine.lesson(at(45), self.CID, self.ORIGINAL)
+        self.assertEqual(self.kinds(self.sent("2026-12-21T200000Z", at(100))["carried"]), ["lesson"])
+        self.mine.correct(at(110), self.CID, self.CORRECTED)
+        reply = self.sent("2026-12-21T210000Z", at(150))
+        self.assertEqual(reply["say"], "Added to your record: %s." % self.ADDED)
+        self.assertEqual(self.digest(self.other), self.digest(), "the page of the device that corrected it")
+        self.assertHealthy(self.other.home)
+
+    def test_each_longer_sitting_ends_with_the_page_of_its_device(self):
+        self.parted()
+        steps = [lambda when: self.mine.lesson(when, self.CID, self.ORIGINAL),
+                 lambda when: self.mine.correct(when, self.CID, self.RIGHT),
+                 lambda when: self.mine.correct(when, self.CID, self.CORRECTED),
+                 lambda when: self.mine.lesson(when, self.CID, None),
+                 lambda when: self.mine.correct(when, self.CID, self.EXTRA)]
+        for cuts in ((1, 2, 3, 4, 5), (2, 3, 5), (2, 5), (3, 5), (1, 5), (5,)):
+            with self.subTest(cuts=cuts):
+                for device in (self.mine, self.other):
+                    shutil.rmtree(device.home)
+                self.setUp()
+                self.parted()
+                for number, step in enumerate(steps, 1):
+                    step(at(40 + 10 * number))
+                    if number in cuts:
+                        self.sent("2026-12-21T20000%dZ" % number, at(44 + 10 * number))
+                        self.assertEqual(self.digest(self.other), self.digest())
+                self.assertHealthy(self.other.home)
+
+    def test_a_shorter_copy_of_the_sitting_that_comes_late_changes_nothing(self):
+        self.parted(self.ORIGINAL)
+        self.mine.correct(at(45), self.CID, self.RIGHT)
+        folder = os.path.join(self.tmp, "short")
+        replay.set_aside(self.mine.home, self.point_of_parting, folder, store_home=self.other.home)
+        path = replay.write_sitting_file(folder, os.path.join(self.tmp, "short-file"))["path"]
+        for later in (lambda: self.mine.correct(at(50), self.CID, self.CORRECTED),
+                      lambda: self.mine.lesson(at(60), self.CID, self.EXTRA)):
+            later()
+        self.sent("2026-12-21T200000Z", at(100))
+        self.assertEqual(self.body(self.other), self.EXTRA, "the lesson taught again, and nothing under it")
+        page, lines = self.digest(self.other), history_lines(self.other.home)
+        aside = syncids.sync_path(self.other.home, syncids.ASIDE_DIR, "2026-12-21T210000Z")
+        replay.read_sitting_file(path, aside, home=self.other.home)
+        reply = replay.run(self.other.home, aside, at(150), cur=CUR)
+        self.assertEqual((reply["carried"], reply["not_carried"]), ([], []))
+        self.assertEqual((self.digest(self.other), history_lines(self.other.home)), (page, lines))
+
+    def test_a_page_corrected_here_between_two_copies_of_the_sitting_is_kept_beside_the_later_one(self):
+        self.parted()
+        self.mine.lesson(at(45), self.CID, self.ORIGINAL)
+        self.sent("2026-12-21T200000Z", at(100))
+        self.other.correct(at(105), self.CID, self.THEIRS)
+        self.mine.correct(at(110), self.CID, self.CORRECTED)
+        reply = self.sent("2026-12-21T210000Z", at(150))
+        self.assertEqual(reply["say"], "Added to your record: %s%s." % (self.ADDED, self.BOTH))
+        self.assertEqual(self.body(self.other), self.MARK + self.THEIRS + "\n\n" + self.CORRECTED)
+        self.assertHealthy(self.other.home)
+
+    def test_a_page_corrected_twice_here_and_once_on_the_other_device_holds_each_version_once(self):
+        # Failed before the fix: the sitting's text was put on the page once for each correction.
+        self.taught_on_both(self.ORIGINAL)
+        self.other.correct(at(40), self.CID, self.THEIRS)
+        self.mine.correct(at(45), self.CID, "The square root of 9 is 3.")
+        self.mine.correct(at(50), self.CID, self.CORRECTED)
+        aside = self.set_aside()
+        reply = self.replay(aside)
+        self.assertEqual(self.body(), self.MARK + self.THEIRS + "\n\n" + self.CORRECTED)
+        self.assertEqual(reply["say"], "Added to your record: %s%s." % (self.ADDED, self.BOTH))
+        self.assertEqual(len(self.corrections()), 2, "each correction is found by its own event")
         self.assertHealthy()
 
     # Resumable: `lesson notes` writes the page first and saves its event after.
 
     def stopped_before_the_event_was_saved(self, aside):
-        """Replay until the corrected page is written, and stop there: the save fails once."""
+        """Replay until the corrected page is written, and stop there, as when the session ends. (A
+        save that fails puts the page back itself: C454.)"""
         real = store.commit
         stopped = []
 
         def commit(home, state, kind, *args, **kwargs):
             if kind == "lesson_notes" and not stopped:
                 stopped.append(1)
-                raise EttaError("E_WRITE_FAILED", "The disk is full.", "Free some space.")
+                raise RuntimeError("the session ended here")
             return real(home, state, kind, *args, **kwargs)
 
         with mock.patch.object(store, "commit", commit):
-            with self.assertRaises(EttaError):
+            with self.assertRaises(RuntimeError):
                 self.replay(aside)
         self.assertEqual(stopped, [1])
         self.assertEqual(self.corrections(), [])

@@ -349,8 +349,6 @@ class _Replay(object):
                 now_id = _quiz_payload(same).get("quiz_id")
                 if _is_quiz_id(now_id) and info["state"] in ("todo", "present"):
                     info.update(now=now_id, state="present")
-            if kind == "lesson_done":
-                step.update(concept=payload.get("concept"), notes=bool(_payload(same).get("notes")))
             return _settled(step, ALREADY)
         if kind == "quiz_discard" and quiz_id and quiz_id not in known.quiz_ids and self._holds_open(quiz_id):
             # The other device has done nothing with this quiz since the common point: it is dropped
@@ -1211,10 +1209,11 @@ class _Replay(object):
         return "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
 
     def _do_lesson_notes(self, step, state, stamp):
-        """Correct the lesson's page again on this record; the corrected text is the page set aside. What
-        is done is asked in this order:
-          - the sitting's own lesson brought the page (_came_with_lesson), or this record's page is the
-            corrected one already: nothing is written or said;
+        """Correct the lesson's page again on this record; the corrected text is the page set aside, the
+        last one the sitting wrote. What is done is asked in this order:
+          - an earlier step of this replay brought that page (_page_brought): its text stays, and the
+            correction's own event is saved, by which it is found when the sitting comes again;
+          - this record's page is the corrected one already: nothing is written or said;
           - this record's page is the one the correction replaced, or there is none: the corrected text is
             the page;
           - anything else: each device changed the page. Both versions are kept, also when one holds the
@@ -1241,28 +1240,30 @@ class _Replay(object):
         here = _page_text(_read_text(self.home, place))
         resumed = "page_was" in step
         replaced = digest is not None and digest == step.get("was")
-        if not resumed and (self._came_with_lesson(cid) or here == mine
-                            or (digest is not None and digest == step.get("now"))):
+        brought = here and self._page_brought(cid)
+        if not (resumed or brought) and (here == mine or (digest is not None and digest == step.get("now"))):
             return ALREADY, None
-        if resumed and digest != step["page_was"] and here and mine in here:
+        if brought:
+            text = here
+            step["describe"] = False                # the step that brought the page says so
+        elif resumed and digest != step["page_was"] and here and mine in here:
             text = here                             # this step's own first pass wrote the page
         elif replaced or not here:
             text = mine
         else:
             text = here + "\n\n" + mine
         if not resumed:
-            step.update(page_was=digest, both_kept=text is not mine)
+            step.update(page_was=digest, both_kept=text is not mine, notes=True)
             self.save()
         out = lessons.rewrite_notes(self.home, state, self.cur, cid, stamp, text, was=step["page_was"])
         self._note_files(out)
         return CARRIED, self._notes_item(step, cid)
 
-    def _came_with_lesson(self, cid):
-        """Whether the sitting's own lesson on a concept brought the page set aside to this record, in
-        this replay or in an earlier one of the same sitting. The page's text is not asked: it may have
-        been corrected again since, and what came after the sitting's page stands."""
-        return any(other.get("type") == "lesson_done" and other.get("concept") == cid
-                   and other.get("notes") and other.get("outcome") in (CARRIED, ALREADY)
+    def _page_brought(self, cid):
+        """Whether an earlier step of this replay, the sitting's lesson on a concept or a correction,
+        brought the page set aside to this record. A step found in the record by its origin does not
+        count: the sitting may have been shorter then, and its page an earlier one."""
+        return any(other.get("concept") == cid and other.get("notes") and other.get("outcome") == CARRIED
                    for other in self.progress["steps"])
 
     def _lesson_named(self, cid):
