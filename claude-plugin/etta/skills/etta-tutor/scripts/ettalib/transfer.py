@@ -169,7 +169,7 @@ def export_zip(home, out_path, now=None, state=None, verbatim=False, if_incomple
     if state is None:
         state = store.load(home)
     paths, left_out, unreadable, cannot_tell = _choose(home, state)
-    files = [entry for entry in (_hash_file(home, rel) for rel in paths) if entry is not None]
+    files = [_hash_file(home, rel) for rel in paths]
     recovered_from = None if verbatim else _carry_recovered_state(files, state, now)
     counts = _counts(files)
     complete = not any(_against_complete(item) for item in left_out)
@@ -565,7 +565,7 @@ def _check_before_writing(data):
 
 
 def _hash_file(home, rel):
-    """One file as the export's list names it, or None when it has gone since the folder was read."""
+    """One file as the export's list names it. E_BUSY when it has gone since the folder was read."""
     digest = hashlib.sha256()
     size = 0
     try:
@@ -574,8 +574,8 @@ def _hash_file(home, rel):
             for chunk in iter(lambda: handle.read(READ_CHUNK_BYTES), b""):
                 digest.update(chunk)
                 size += len(chunk)
-    except FileNotFoundError:
-        return None
+    except FileNotFoundError as exc:
+        raise _changed_while_exporting(rel, exc)
     except OSError as exc:
         raise _unreadable(rel, exc)
     return {"path": rel, "size": size, "sha256": digest.hexdigest(), "mtime_ns": mtime_ns}
@@ -1154,7 +1154,7 @@ def _differs(home, rel, digest):
         return False
     try:
         return not os.path.isfile(target) or os.path.islink(target) or _hash_file(home, rel)["sha256"] != digest
-    except (EttaError, TypeError):
+    except EttaError:
         return True
 
 
@@ -1627,8 +1627,9 @@ def _why_blocked(home, state):
     """(message, fix) when this home holds progress or is linked, else None. `state` is None for a
     home that holds the mark of a cut import: it was fresh when that import began, and
     _studied_since asks what happened there since."""
-    if state is not None and not _is_fresh(state):
-        return ("This Etta folder already holds a learner's progress, so the export cannot be applied here.",
+    if state is not None and not (_is_fresh(state) and _nothing_said(state)):
+        return ("This Etta folder already holds a learner's progress, notes, preferences or requests, so the "
+                "export cannot be applied here.",
                 "Run init on a new, empty folder and import into that. Nothing was changed.")
     if syncids.is_linked(home):
         return ("This Etta folder is linked to a shared learner record, so an export cannot be applied here.",
@@ -1679,7 +1680,7 @@ def _would_overwrite(home, files):
             continue
         try:
             same = _hash_file(home, rel)["sha256"] == digest
-        except (EttaError, TypeError):
+        except EttaError:
             same = False
         if not same:
             differ.append(rel)
@@ -1811,7 +1812,7 @@ def _own_history(home, own):
         if (partkeys.part_key(rel) or "").startswith(partkeys.LOG + "-"):
             try:
                 found[rel] = _hash_file(home, rel)["sha256"]
-            except (EttaError, TypeError):
+            except EttaError:
                 pass
     return found
 
@@ -1921,6 +1922,12 @@ def _is_fresh(state):
             and not int(_as_dict(state.get("xp")).get("total") or 0)
             and not _as_dict(state.get("projects"))
             and not state.get("badges") and not state.get("milestones"))
+
+
+def _nothing_said(state):
+    """The learner has asked for nothing here that an import would replace without a word."""
+    learner = _as_dict(state.get("learner"))
+    return not (learner.get("notes") or learner.get("preferences") or state.get("requests"))
 
 
 def _bundle_counts(incoming, rows):

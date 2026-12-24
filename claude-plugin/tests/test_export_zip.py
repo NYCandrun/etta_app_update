@@ -340,6 +340,26 @@ class ExportContents(ExportCase):
         self.assertIn("This folder lacks 1 quiz record and 5 history entries of your record, so they are not in it.",
                       out["say"])
 
+    def test_a_file_that_goes_while_the_export_reads_the_folder_stops_it(self):
+        # C451. Failed before the fix: the export was written without the file, and said it was complete.
+        self.study()
+        real, page = transfer._hash_file, "lessons/algebra/alg_001-number-sense.md"
+        write_bytes(self.path(*page.split("/")), b"# A page")
+        before = snapshot(self.home)
+        before.pop(page)
+
+        def hash_file(home, rel):
+            if rel == page:
+                os.remove(self.path(*page.split("/")))
+            return real(home, rel)
+
+        with mock.patch.object(transfer, "_hash_file", hash_file):
+            with self.assertRaises(EttaError) as caught:
+                self.export()
+        self.assertEqual(caught.exception.code, "E_BUSY")
+        self.assertIn(page, caught.exception.message)
+        self.assertEqual(snapshot(self.home), before, "no export was written")
+
     def test_an_export_can_be_written_outside_the_folder_or_beside_the_others(self):
         self.study(2)
         before = snapshot(self.home)
@@ -632,6 +652,25 @@ class ZipImport(ExportCase):
         self.assertIn("only if the learner made this export", other["say"])
         self.assertNotIn(".claude", other["say"], "the names are data from the file, and stay in the list")
         self.assertIs(report["can_apply"], True, "carrying every file is the design: it is said, not refused")
+
+    def test_a_home_where_the_learner_has_asked_for_something_takes_no_import(self):
+        # C452. Failed before the fix: each was replaced by the export's, with no word of it.
+        said = os.path.join(self.tmp, "said.txt")
+        write_bytes(said, b"Asks for diagrams")
+        for number, words in enumerate((["note", "--file", said], ["note", "--preference", "--file", said],
+                                        ["next", "alg_001"])):
+            with self.subTest(words=words):
+                home = os.path.join(self.tmp, "asked-%d" % number, "Etta")
+                shutil.copytree(self.fresh, home, copy_function=shutil.copy2)
+                self.assertIs(transfer.import_bundle(home, self.zip_path)["can_apply"], True)
+                code, out = etta.run(["--home", home, "--now", "2026-12-25T16:00:00Z"] + words)
+                self.assertEqual(code, 0, out)
+                before = snapshot(home)
+                self.assertIn("notes, preferences or requests", transfer.import_bundle(home, self.zip_path)["blocked"])
+                with self.assertRaises(EttaError) as caught:
+                    transfer.import_bundle(home, self.zip_path, apply=True)
+                self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
+                self.assertEqual(snapshot(home), before)
 
     def test_a_dry_run_of_an_export_with_no_other_file_has_no_such_list(self):
         os.remove(self.path("notes", "caf\u00e9 ideas.txt"))
