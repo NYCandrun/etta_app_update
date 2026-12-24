@@ -761,8 +761,8 @@ def _in_record(home, state, pending: typed.PendingQuiz):
     if pending.get("kind") == "placement":
         return placement.placed(state)
     concepts = list(pending.get("concepts") or []) + ([pending["concept"]] if pending.get("concept") else [])
-    return any(store.row(state, cid).get("last_quiz") == pending["quiz_id"]
-               or store.row(state, cid).get("last_testout") == pending["quiz_id"] for cid in concepts)
+    return (any(store.row(state, cid).get("last_quiz") == pending["quiz_id"] for cid in concepts)
+            or (pending["quiz_id"], True) in _row_quiz_ids(state, concepts))
 
 
 def _damaged(home):
@@ -2554,8 +2554,15 @@ def _comes_back(title, due, today):
 
 def review(home, quiz_id, cur=None):
     """The learner-facing review of a recorded quiz, as it was stored. For a sheet, "concepts" gives
-    each topic's own outcome (_shares); the sheet's own "passed" decides nothing."""
+    each topic's own outcome (_shares); the sheet's own "passed" decides nothing.
+
+    Refused (E_BAD_AMEND) while the record file is not the learner's result: the grading was never
+    saved, or a saved correction has not reached the file yet."""
     quiz = store.load_quiz_record(home, quiz_id)
+    _refuse_unrecorded(home, store.load(home), quiz_id)
+    waiting = quizlog.owed(home, quiz)
+    if waiting is not None:
+        raise _owed_first(quiz, waiting)
     return _without_empty({"quiz_id": quiz["quiz_id"], "kind": quiz["kind"],
                            "concept": _concept_ref(quiz), "title": quiz.get("title"),
                            "concepts": _shares(quiz, cur) or quiz.get("concepts"), "date": quiz["date"],
@@ -2845,15 +2852,15 @@ def _no_log(quiz_id):
 
 def _refuse_unrecorded(home, state, quiz_id):
     """E_BAD_AMEND while this quiz still waits to be recorded: `quiz record` wrote its record file
-    and then could not save. That file is a grading the history never took, so it is not
-    corrected; `quiz record`, sent again, writes it anew."""
+    and then could not save. That file is a grading the history never took, so it is neither shown
+    nor corrected; `quiz record`, sent again, writes it anew."""
     pending = _pending(home)
     if pending is not None and pending.get("quiz_id") == quiz_id and not _in_record(home, state, pending):
         raise EttaError("E_BAD_AMEND",
                         "The first grading of %s was not saved: the quiz is still waiting to be recorded, "
-                        "so there is nothing to correct yet." % quiz_id,
+                        "so there is no result to show or correct yet." % quiz_id,
                         "Run quiz record again first (quiz submit with no file shows the judging lists "
-                        "again). Then send this change. Nothing was changed.")
+                        "again). Then send this command again. Nothing was changed.")
 
 
 def _refuse_unsaveable(changes):

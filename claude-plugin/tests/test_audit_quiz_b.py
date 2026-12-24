@@ -717,6 +717,15 @@ class FailedTestOutAmendedIntoAPass(TwoFolders):
         self.assertEqual(self.record_of(self.quiz_id)["score"]["correct"], 8)
         self.assertEqual(len(self.events("quiz_amend")), 2)
 
+    def test_review_shows_no_score_until_the_repeat(self):
+        # C453. Failed before the fix: it showed 6 of 8, with the correction already saved.
+        self.assertEqual(quizflow.review(self.home, self.quiz_id)["score"]["correct"], 6)
+        self.fails(self.CHANGE, self.quiz_id + ".json")
+        error = self.assertRaisesCode("E_BAD_AMEND", quizflow.review, self.home, self.quiz_id)
+        self.assertIn("Send that same correction again first", error.fix)
+        self.again(self.CHANGE)
+        self.assertEqual(quizflow.review(self.home, self.quiz_id)["score"]["correct"], 7)
+
     def test_doctor_lists_the_quiz_until_the_repeat(self):
         # Failed before the fix: doctor said healthy with the record file behind.
         self.assertTrue(self.doctor()["healthy"])
@@ -937,6 +946,9 @@ class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
         error = self.assertRaisesCode("E_BAD_AMEND", self.amend, quiz_id, changes)
         self.assertIn("was not saved", error.message)
         self.assertIn("quiz record", error.fix)
+        # C453. Failed before the fix: `quiz review` showed the score that was never saved.
+        error = self.assertRaisesCode("E_BAD_AMEND", quizflow.review, self.home, quiz_id)
+        self.assertIn("quiz record", error.fix)
         self.assertEqual(tree(self.home), before)
         self.reload()
 
@@ -977,6 +989,11 @@ class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
         store.write_pending(self.home, pending)
         self.reload()
         self.assertEqual(self.amend(quiz_id, {"q9": KEY_ERROR}, now=later(minutes=5))["score"]["correct"], 10)
+        # Nor once a later quiz is the concept's last one (C453).
+        store.set_row(self.state, FIRST, dict(self.row(), last_quiz="q-20261221-170000-alg_001",
+                                              quiz_ids=["q-20261221-170000-alg_001", quiz_id]))
+        store.commit(self.home, self.state, "test_setup", {}, later(minutes=6))
+        self.assertEqual(quizflow.review(self.home, quiz_id)["score"]["correct"], 10)
 
 
 class ReplayAfterARepeatedAmendment(replay_support.ReplayCase):
