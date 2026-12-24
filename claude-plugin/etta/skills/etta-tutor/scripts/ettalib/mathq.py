@@ -409,7 +409,7 @@ def _close(x, y):
     """Whether two numbers agree to MATH_TOLERANCE, relative to their size.
 
     There is no absolute allowance, which would accept any small number for any other (0 for G),
-    except when `y`, the accepted value, is exactly 0, for float residue such as 0.1+0.2-0.3.
+    except when `y`, the accepted value, is exactly 0, for float residue such as sqrt(2)^2 - 2.
     `compare` leaves that case to the tutor, because the same allowance fits a wrong small answer.
 
     Two different whole numbers are never close (1000000008 is not 1000000007), unless float
@@ -461,8 +461,9 @@ def compare(answer, accepted, tolerance=None):
                   shown
 
     `tolerance` is a fill-in question's relative tolerance (0 < t <= TOLERANCE_MAX), so a learner
-    who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule (`_close`); two whole
-    numbers both written out in digits are then compared exactly, however large."""
+    who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule (`_close`).
+
+    A pair whose exact values are both known is decided by those, and any other by floats."""
     answer = "" if answer is None else str(answer)
     if not answer.strip():
         return "incorrect"
@@ -470,18 +471,15 @@ def compare(answer, accepted, tolerance=None):
     accepted_values = [numeric_value(item) for item in accepted]
     relative = usable_tolerance(tolerance)
     text = _text_form(answer)
-    whole = None if relative or value is None else _whole_number(answer)
+    exact = None if value is None else exact_value(answer)
     for_the_tutor = False
     for item, item_value in zip(accepted, accepted_values):
         if value is not None and item_value is not None:
-            item_whole = None if whole is None else _whole_number(item)
-            if item_whole is not None:
-                # Digits against digits: a float cannot tell 2^53 + 1 from 2^53.
-                match = "correct" if whole == item_whole else None
+            item_exact = None if exact is None else exact_value(item)
+            if item_exact is not None:
+                match = _exact_match(exact, item_exact, relative, tolerance)
             else:
                 match = _number_match(value, item_value, relative, tolerance)
-                if match == "correct":
-                    match = _exact_match(answer, item, relative, tolerance)
         else:
             match = _text_match(answer, text, item)
         if match == "correct":
@@ -494,31 +492,15 @@ def compare(answer, accepted, tolerance=None):
     return "uncertain"
 
 
-def _whole_number(text):
-    """The whole number that `text` writes out in digits ("1,000", "x = -12", "$40$"), or None for
-    anything else (a decimal point, an operator)."""
-    tokens = _tokenize(_bare(text)) or []
-    negative = tokens[:1] == ["-"]
-    digits = tokens[1:] if negative else tokens
-    if len(digits) != 1 or not isinstance(digits[0], _Number):
-        return None
-    whole = digits[0].whole()
-    return -whole if negative and whole is not None else whole
+def _exact_match(exact, accepted, relative, tolerance):
+    """For a pair of numbers given as exact fractions: "correct", "uncertain" (for the tutor) or None
+    (no match).
 
-
-def _exact_match(answer, item, relative, tolerance):
-    """How an answer that matches the accepted answer `item` as a float stands against it once
-    both are worked out exactly: "correct", "uncertain" (for the tutor) or None (no match).
-
-    A float loses a small part beside a large one: "(10^16 + 2.5) - 10^16" is 2.0 and exactly 5/2.
-    The exact values are held to the rule the floats were (`_number_match`), except that without a
-    tolerance two whole numbers that differ are never the same: there is no float rounding here.
-
-    `compare` asks this once the floats have matched, so it only ever takes a credit away: the
-    answer above is not credited for a key of 2, and is still marked incorrect for a key of 2.5.
-    When either side has no exact value the match stands."""
-    exact, accepted = exact_value(answer), exact_value(item)
-    if exact is None or accepted is None or exact == accepted:
+    A float loses a small part beside a large one: "(10^16 + 2.5) - 10^16" is 2.0 and exactly 5/2, so
+    it is right for a key of 2.5 and wrong for a key of 2. The rule is the one the floats are held to
+    (`_number_match`), except that without a tolerance two whole numbers that differ are never the
+    same: there is no float rounding here."""
+    if exact == accepted:
         return "correct"
     if accepted == 0:
         return "uncertain" if abs(exact) <= _EXACT_TOLERANCE else None

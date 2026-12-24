@@ -205,7 +205,7 @@ class SmallNumbersAndCase(unittest.TestCase):
     def test_float_residue_against_a_key_of_zero_goes_to_the_tutor(self):
         # It used to be marked correct, by an allowance that fits a wrong small answer just
         # as well (an electron's charge for a net force of 0), so the key no longer decides.
-        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "uncertain")
+        self.assertEqual(mathq.compare("sqrt(2)^2-2", ["0"]), "uncertain")
         self.assertEqual(mathq.compare("5-5", ["0"]), "correct")
         self.assertTrue(mathq.equivalent("0.0000000001", "0"))
 
@@ -270,7 +270,7 @@ class ExactlyNotZero(unittest.TestCase):
         for answer in ("sqrt(4) - 2", "pi - pi", "4^0.5 - 2", "sqrt(2)*sqrt(2) - sqrt(2)*sqrt(2)"):
             with self.subTest(answer=answer):
                 self.assertEqual(mathq.compare(answer, ["0"]), "correct")
-        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "uncertain", "float residue, as before")
+        self.assertEqual(mathq.compare("sqrt(2)^2-2", ["0"]), "uncertain", "float residue, as before")
         self.assertEqual(mathq.compare("1.6*10^(-19)", ["0"]), "uncertain")
         self.assertEqual(mathq.compare("0.5", ["0"]), "incorrect")
 
@@ -293,8 +293,8 @@ LOST = "(10^16 + 2.5) - 10^16"      # exactly 5/2; as a float 2.0, for 2.5 is lo
 class ExactlyAnotherNumber(unittest.TestCase):
     """C445: "(10^16 + 2.5) - 10^16" was credited against a key of 2. Its exact value was
     looked at only when both sides were whole (C050) or the key was 0 (C431), and it is
-    exactly 5/2. A match the floats give now has to hold for the exact values too, by the
-    same rule: about one part in 10^9, or the question's own tolerance."""
+    exactly 5/2. Where both sides have an exact value, that value decides (C450), by the same
+    rule: about one part in 10^9, or the question's own tolerance."""
 
     def test_a_fraction_the_float_lost_is_not_credited(self):
         # Failed before the fix: each of these was "correct".
@@ -333,11 +333,15 @@ class ExactlyAnotherNumber(unittest.TestCase):
         self.assertEqual(mathq.compare("101", ["100"], 0.05), "correct")
         self.assertEqual(mathq.compare("100.0*1.05", ["100"], 0.05), "correct")
 
-    def test_it_only_ever_takes_a_credit_away(self):
-        # The other way round is left as it was: the key marks it wrong, and `quiz submit`
-        # hands it to the tutor to verify, who credits it.
-        self.assertEqual(mathq.compare(LOST, ["2.5"]), "incorrect")
-        self.assertEqual(mathq.compare("0.1+0.2-0.3", ["0"]), "uncertain")
+    def test_it_gives_a_credit_the_float_lost(self):
+        # C450. Failed before the fix: the exact value was asked for only once the floats had
+        # matched, so the first two rows were "incorrect" and the last two "uncertain".
+        for answer, key in ((LOST, "2.5"), ("5/2", LOST), ("0.1+0.2-0.3", "0"), ("1-0.9-0.1", "0")):
+            for tolerance in (None, 0.01):
+                with self.subTest(answer=answer, key=key, tolerance=tolerance):
+                    self.assertEqual(mathq.compare(answer, [key], tolerance), "correct")
+        q = dict(fib(), prompt="Calculate 9 minus 6.5.", blanks=["2.5"])
+        self.assertEqual(grading.grade_objective(q, LOST)["verdict"], "correct")
 
     def test_rounding_is_still_allowed_for(self):
         for answer, key in (("0.1+0.2", "0.3"), ("0.3333333333", "1/3"), ("1/3+1/3+1/3", "1"), ("1.1*1.1", "1.21"),

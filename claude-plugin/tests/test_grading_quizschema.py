@@ -934,11 +934,11 @@ class RoundedKeyWarningTests(Base):
 
     def test_the_exact_value_of_the_key_is_what_is_rounded(self):
         # C445: the float of each of these keys has lost the digits the prompt asks for (it is
-        # 2.0 for the first), and the advice was to accept that wrong number.
+        # 4.0 for the first), and the advice was to accept that wrong number.
         for prompt, key, advised in (
-                ("Give it to 2 decimal places.", "(10^16 + 2.5) - 10^16", "2.50"),
-                ("Give it to 2 decimal places.", "(10^8 + 0.5)^2 - 10^16", "100000000.25"),
-                ("Give it to 1 decimal place.", "(10^8 + 0.5)^2 - 10^16", "100000000.3")):
+                ("Give it to 2 decimal places.", "(10^16 + 22/7) - 10^16", "3.14"),
+                ("Give it to 2 decimal places.", "(10^16 + 2.125) - 10^16", "2.13"),
+                ("Give it to 1 decimal place.", "(10^16 + 2.75) - 10^16", "2.8")):
             with self.subTest(prompt=prompt, key=key):
                 self.assertEqual([w for w in self.warned(prompt, [key]) if "would be marked wrong" in w], [
                     'q1: the prompt asks for %s, but %s would be marked wrong for "%s": add "%s" to blanks'

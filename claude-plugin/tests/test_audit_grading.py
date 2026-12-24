@@ -443,7 +443,7 @@ class UndefinedArithmetic(unittest.TestCase):
 class ZeroAndWholeNumbers(SheetCase):
 
     def test_a_tiny_number_is_not_credited_for_a_key_of_zero(self):
-        for answer in ("1.6*10^(-19)", "6.67*10^(-11)", "10^(-10)", "0.0000000001", "-10^(-12)", "0.1+0.2-0.3"):
+        for answer in ("1.6*10^(-19)", "6.67*10^(-11)", "10^(-10)", "0.0000000001", "-10^(-12)", "sqrt(2)^2-2"):
             self.assertEqual(compare(answer, "0"), "uncertain", answer)
         self.assertEqual(compare("1.6*10^(-19)", "5", "0"), "uncertain")
 
@@ -461,17 +461,17 @@ class ZeroAndWholeNumbers(SheetCase):
     def test_a_tolerance_does_not_take_the_tutor_out_of_a_key_of_zero(self):
         # C054. Failed before the fix: with a tolerance each of these was "incorrect", so
         # rounding residue was marked wrong by the key.
-        for answer in ("0.1+0.2-0.3", "1-0.9-0.1", "3*0.1-0.3", "1.2-1.0-0.2", "1.6*10^(-19)", "-10^(-12)"):
+        for answer in ("sqrt(2)^2-2", "sqrt(3)^2-3", "sqrt(5)^2-5", "1.6*10^(-19)", "-10^(-12)"):
             for tolerance in (None, 0.01, 0.05):
                 self.assertEqual(compare(answer, "0", tolerance=tolerance), "uncertain", (answer, tolerance))
                 self.assertEqual(compare(answer, "0.0", tolerance=tolerance), "uncertain", (answer, tolerance))
-        for answer in ("0", "0.0", "-0", "5-5", "1/2-0.5"):
+        for answer in ("0", "0.0", "-0", "5-5", "1/2-0.5", "0.1+0.2-0.3", "1-0.9-0.1"):
             self.assertEqual(compare(answer, "0", tolerance=0.01), "correct", answer)
         for answer in ("0.00000001", "0.001", "1", "-3"):
             self.assertEqual(compare(answer, "0", tolerance=0.01), "incorrect", answer)
         # Another accepted answer still decides when the tolerance reaches it.
         self.assertEqual(compare("5.01", "0", "5", tolerance=0.01), "correct")
-        self.assertEqual(compare("0.1+0.2-0.3", "5", "0", tolerance=0.01), "uncertain")
+        self.assertEqual(compare("sqrt(2)^2-2", "5", "0", tolerance=0.01), "uncertain")
         self.assertEqual(compare("6", "5", "0", tolerance=0.01), "incorrect")
 
     def test_two_different_whole_numbers_are_never_equal(self):
@@ -490,7 +490,7 @@ class ZeroAndWholeNumbers(SheetCase):
                 fill("What is 10^9 + 7?", "1000000007"), fill("What is 10^9 + 9?", "1000000009"),
                 fill("What is 5 minus 5?", "0"), TRANSFER]
         self.open_quiz(quiz)
-        submitted = self.submit({"q1": "1.6*10^(-19)", "q2": "0.1+0.2-0.3", "q3": "1000000008",
+        submitted = self.submit({"q1": "1.6*10^(-19)", "q2": "sqrt(2)^2-2", "q3": "1000000008",
                                  "q4": "1000000009", "q5": "0", "q6": "7"})
         self.assertEqual(submitted["auto_correct"], ["q4", "q5", "q6"])
         self.assertEqual(self.ids(submitted["to_judge"]), ["q1", "q2"])
@@ -506,8 +506,8 @@ class ZeroAndWholeNumbers(SheetCase):
                 fill("Net torque on the beam, in N m?", "0", tolerance=0.01),
                 fill("Net flux through the closed box, in Wb?", "0"), TRANSFER]
         self.open_quiz(quiz)
-        submitted = self.submit({"q1": "0.1+0.2-0.3", "q2": "1.6*10^(-19)", "q3": "0", "q4": "0.001",
-                                 "q5": "0.1+0.2-0.3", "q6": "7"})
+        submitted = self.submit({"q1": "sqrt(2)^2-2", "q2": "1.6*10^(-19)", "q3": "0", "q4": "0.001",
+                                 "q5": "sqrt(2)^2-2", "q6": "7"})
         self.assertEqual(submitted["auto_correct"], ["q3", "q6"])
         self.assertEqual(self.ids(submitted["to_judge"]), ["q1", "q2", "q5"], "with a tolerance as without")
         self.assertEqual(self.ids(submitted["to_verify"]), ["q4"])
