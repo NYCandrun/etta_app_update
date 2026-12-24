@@ -145,8 +145,9 @@ def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
        "was": the SHA-256 (hex) of the page's bytes before, or null when there was no page,
        "now": the SHA-256 (hex) of the page's bytes as written}
 
-    The page is written first: if the save then fails, the page is the corrected one and no event says so, and
-    the command sent again saves it ("was" then equals "now").
+    The page is written first. When the save then fails, the page is put back as it was, so that the command
+    sent again names the page it replaced. A command that is killed between the two leaves the corrected page
+    with no event ("was" then equals "now" when it is sent again).
 
     `was` is given only by the replay of a sitting (replay._Replay._do_lesson_notes), which takes the page's
     digest before it first runs this: run again after such a stop, its event still names the page the
@@ -162,13 +163,19 @@ def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
                         "<page.md>." % cid)
     corrected = clock.today(state.get("settings"), now).isoformat()
     row = store.row(state, cid)
-    row[NOTES_FIELD] = _notes_place(meta, cid)
+    row[NOTES_FIELD] = place = _notes_place(meta, cid)
     store.set_row(state, cid, row)
     if was is _AS_FOUND:
-        was = _page_digest(home, _notes_place(meta, cid))
+        was = _page_digest(home, place)
+    before, seq = _page_as_it_is(home, place), state["seq"]
     path = _write_notes(home, cur, meta, cid, str(taught)[:10], notes_text, corrected=corrected)
-    saved = store.commit(home, state, "lesson_notes",
-                         {"concept": cid, "notes": path, "was": was, "now": _page_digest(home, path)}, now)
+    try:
+        saved = store.commit(home, state, "lesson_notes",
+                             {"concept": cid, "notes": path, "was": was, "now": _page_digest(home, path)}, now)
+    except EttaError:
+        if state["seq"] == seq or state.get("_saved_seq") != state["seq"]:      # the event was not saved
+            _put_back(home, place, before)
+        raise
     return {"concept": {"id": cid, "title": meta["title"]}, "notes_path": path,
             "lesson_done": str(taught)[:10], "dirty": saved["dirty"] + [path]}
 
@@ -179,6 +186,27 @@ def _page_digest(home, rel):
             return hashlib.sha256(handle.read()).hexdigest()
     except OSError:
         return None
+
+
+def _page_as_it_is(home, rel):
+    """A page's bytes and its modification time in nanoseconds, or None when there is none."""
+    try:
+        with open(os.path.join(home, *rel.split("/")), "rb") as handle:
+            return handle.read(), os.fstat(handle.fileno()).st_mtime_ns
+    except OSError:
+        return None
+
+
+def _put_back(home, rel, before):
+    """Undo a page written for a save that failed (`before`, from _page_as_it_is). When the folder refuses
+    this too, the page stays: the error to report is the save's."""
+    try:
+        if before is None:
+            store.remove_file(home, rel)
+        else:
+            store.write_raw(home, rel, *before)
+    except EttaError:
+        pass
 
 
 def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):

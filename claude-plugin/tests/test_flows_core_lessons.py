@@ -4,8 +4,10 @@ with the small test curriculum."""
 import copy
 import hashlib
 import os
+import shutil
 import unittest
 from datetime import timedelta
+from unittest import mock
 
 from test_flows_core_support import HomeCase, NOW, TODAY, days_from_today, quizzed, seeded
 
@@ -144,6 +146,11 @@ class LessonNotesTests(HomeCase):
         with open(os.path.join(self.home, *self.PAGE.split("/")), "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
 
+    def page_as_it_is(self):
+        """The page's bytes and modification time, or None."""
+        path = os.path.join(self.home, *self.PAGE.split("/"))
+        return (self.page_digest(), os.stat(path).st_mtime_ns) if os.path.exists(path) else None
+
     def test_a_corrected_page_replaces_the_page_and_changes_nothing_else(self):
         state = self.new_state()
         lessons.start(self.home, state, self.cur, OPEN, NOW)
@@ -194,6 +201,34 @@ class LessonNotesTests(HomeCase):
         lessons.rewrite_notes(self.home, state, self.cur, OPEN, when + timedelta(minutes=1), "corrected version")
         first, second = [event["payload"] for event in self.events()[-2:]]
         self.assertEqual((second["was"], second["now"]), (first["now"], first["now"]))
+
+    def test_a_correction_that_could_not_be_saved_leaves_the_page_as_it_was(self):
+        # C454. Failed before the fix: the page stayed corrected with no event to say so, and the
+        # command sent again saved an event whose "was" named the corrected page itself.
+        for page in (None, "first version"):
+            with self.subTest(page=page):
+                state = self.new_state()
+                lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text=page)
+                before, was, when = self.page_as_it_is(), self.page_digest() if page else None, NOW + timedelta(days=9)
+                for step, error in (("_append_line", OSError("simulated: the disk is full")),
+                                    ("_save_lock", EttaError("E_BUSY", "Another command is running.", "Wait."))):
+                    with mock.patch.object(store, step, side_effect=error):
+                        with self.assertRaises(EttaError):
+                            lessons.rewrite_notes(self.home, state, self.cur, OPEN, when, "corrected version")
+                    self.assertEqual(self.page_as_it_is(), before)
+                lessons.rewrite_notes(self.home, state, self.cur, OPEN, when, "corrected version")
+                self.assertEqual(self.events()[-1]["payload"]["was"], was)
+                self.assertIn("corrected version", self.read(self.PAGE))
+                shutil.rmtree(self.home)
+
+    def test_a_correction_that_was_saved_before_the_error_keeps_its_page(self):
+        state = self.new_state()
+        lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
+        with mock.patch.object(store, "_keep_safety_copies", side_effect=OSError("simulated")):
+            with self.assertRaises(EttaError):
+                lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=9), "corrected version")
+        self.assertEqual(self.events()[-1]["payload"]["now"], self.page_digest())
+        self.assertIn("corrected version", self.read(self.PAGE))
 
     def test_a_page_is_corrected_only_for_a_finished_lesson_and_with_text(self):
         state = self.new_state()
