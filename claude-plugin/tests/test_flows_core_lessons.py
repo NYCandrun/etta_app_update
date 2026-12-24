@@ -221,6 +221,16 @@ class LessonNotesTests(HomeCase):
                 self.assertIn("corrected version", self.read(self.PAGE))
                 shutil.rmtree(self.home)
 
+    def test_a_page_that_cannot_be_read_is_not_replaced(self):
+        # It could not be put back if the save failed.
+        state = self.new_state()
+        lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
+        before = self.page_as_it_is()
+        with mock.patch("builtins.open", side_effect=PermissionError("simulated")):
+            with self.assertRaises(EttaError) as caught:
+                lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=9), "corrected version")
+        self.assertEqual((caught.exception.code, self.page_as_it_is()), ("E_BAD_FILE", before))
+
     def test_a_correction_that_was_saved_before_the_error_keeps_its_page(self):
         state = self.new_state()
         lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")

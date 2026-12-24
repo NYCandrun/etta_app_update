@@ -1147,6 +1147,10 @@ class _Replay(object):
     def _do_lesson_done(self, step, state, stamp):
         cid = self._concept(step)
         notes = self._lesson_notes(cid) if step.get("notes") else None
+        if notes and "page_left" not in step:       # asked once: a step run again finds its own first pass
+            here, mine = _page_text(_read_text(self.home, self._page_place(cid))), _page_text(self._page_set_aside(cid))
+            step["page_left"] = bool(here) and mine != here and mine in here
+            self.save()
         rungs = step.get("rungs") if type(step.get("rungs")) is int else 0
         worked = step.get("worked") if isinstance(step.get("worked"), str) else None
         out = lessons.done(self.home, state, self.cur, cid, stamp, rungs=rungs, worked=worked, notes_text=notes)
@@ -1261,10 +1265,11 @@ class _Replay(object):
 
     def _page_brought(self, cid):
         """Whether an earlier step of this replay, the sitting's lesson on a concept or a correction,
-        brought the page set aside to this record. A step found in the record by its origin does not
-        count: the sitting may have been shorter then, and its page an earlier one."""
+        brought the page set aside to this record. A lesson that left a longer page as it was
+        ("page_left") did not: a correction may have taken text out of it. Nor does a step found in the
+        record by its origin count: the sitting may have been shorter then, and its page an earlier one."""
         return any(other.get("concept") == cid and other.get("notes") and other.get("outcome") == CARRIED
-                   for other in self.progress["steps"])
+                   and not other.get("page_left") for other in self.progress["steps"])
 
     def _lesson_named(self, cid):
         return any(other.get("action") == "lesson_done" and other.get("concept") == cid
@@ -1542,10 +1547,10 @@ class _Replay(object):
         title = self._title(cid)
         part = "the corrected notes for the lesson on %s" % title
         if step.get("both_kept"):
-            return self._item("lesson notes", step, "The notes for the lesson on %s were changed on both devices. "
-                              "The page now holds both versions, your other device's first." % title,
-                              part=part + " (the page was changed on both devices, so it now holds both versions, "
-                              "your other device's first)", concept=cid)
+            return self._item("lesson notes", step, "Your record had another version of the notes for the lesson "
+                              "on %s. The page now holds both versions, the record's own first." % title,
+                              part=part + " (your record had another version of the page, so it now holds both, "
+                              "the record's own first)", concept=cid)
         return self._item("lesson notes", step, "The corrected notes for the lesson on %s from %s were added."
                           % (title, self._date_of(step)), part=part, concept=cid)
 

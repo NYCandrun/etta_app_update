@@ -165,9 +165,9 @@ def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
     row = store.row(state, cid)
     row[NOTES_FIELD] = place = _notes_place(meta, cid)
     store.set_row(state, cid, row)
-    if was is _AS_FOUND:
-        was = _page_digest(home, place)
     before, seq = _page_as_it_is(home, place), state["seq"]
+    if was is _AS_FOUND:
+        was = hashlib.sha256(before[0]).hexdigest() if before else None
     path = _write_notes(home, cur, meta, cid, str(taught)[:10], notes_text, corrected=corrected)
     try:
         saved = store.commit(home, state, "lesson_notes",
@@ -189,12 +189,17 @@ def _page_digest(home, rel):
 
 
 def _page_as_it_is(home, rel):
-    """A page's bytes and its modification time in nanoseconds, or None when there is none."""
+    """A page's bytes and its modification time in nanoseconds, or None when there is none. E_BAD_FILE for
+    one that cannot be read: it could not be put back."""
     try:
         with open(os.path.join(home, *rel.split("/")), "rb") as handle:
             return handle.read(), os.fstat(handle.fileno()).st_mtime_ns
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise EttaError("E_BAD_FILE", "Cannot read %s: %s." % (rel, exc),
+                        "Check the folder is still connected and the file can be read, then send the "
+                        "correction again. Nothing was changed.")
 
 
 def _put_back(home, rel, before):

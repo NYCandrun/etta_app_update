@@ -1030,8 +1030,7 @@ class CorrectedPageTest(ReplayCase):
     THEIRS = "A square root is never negative."
     MARK = "*Corrected 2026-12-21.*\n\n"
     ADDED = "the corrected notes for the lesson on %s" % TITLE
-    BOTH = (" (the page was changed on both devices, so it now holds both versions, your other device's "
-            "first)")
+    BOTH = " (your record had another version of the page, so it now holds both, the record's own first)"
 
     def taught_on_both(self, notes):
         """The lesson was finished, with this page, before the two devices parted."""
@@ -1325,8 +1324,8 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.body(), self.MARK + theirs + "\n\n" + mine)
         self.assertEqual(reply["say"], "Added to your record: %s%s." % (self.ADDED, self.BOTH))
         self.assertEqual(reply["carried"][0]["text"],
-                         "The notes for the lesson on %s were changed on both devices. The page now holds both "
-                         "versions, your other device's first." % self.TITLE)
+                         "Your record had another version of the notes for the lesson on %s. The page now holds "
+                         "both versions, the record's own first." % self.TITLE)
         self.assertEqual(len(self.corrections()), 1)
         self.assertPlain(reply)
         self.assertHealthy()
@@ -1417,8 +1416,8 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.body(), self.MARK + self.THEIRS + "\n\n" + self.CORRECTED)
         self.assertEqual(reply["say"], "Added to your record: %s%s." % (self.ADDED, self.BOTH))
         self.assertEqual(reply["carried"][0]["text"],
-                         "The notes for the lesson on %s were changed on both devices. The page now holds both "
-                         "versions, your other device's first." % self.TITLE)
+                         "Your record had another version of the notes for the lesson on %s. The page now holds "
+                         "both versions, the record's own first." % self.TITLE)
         payload = self.corrections()[0]["payload"]
         self.assertEqual((payload["was"], payload["now"]), (was, self.digest()))
         self.assertEqual(len(self.corrections()), 1)
@@ -1643,6 +1642,41 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(reply["say"], "Added to your record: %s%s." % (self.ADDED, self.BOTH))
         self.assertEqual(len(self.corrections()), 2, "each correction is found by its own event")
         self.assertHealthy()
+
+    def test_a_correction_that_took_text_out_is_not_lost_behind_the_lesson_it_followed(self):
+        # The record's page holds the corrected text whole, so the lesson leaves that page as it
+        # is; the correction was then taken for brought, and the sentence stayed without a word.
+        both = self.RIGHT + "\n\n" + self.WRONG
+        longer = both + "\n\n" + self.EXTRA
+        for theirs, words, page in ((None, self.ADDED, self.RIGHT),
+                                    (longer, self.ADDED + self.BOTH, longer + "\n\n" + self.RIGHT)):
+            with self.subTest(theirs=theirs):
+                for device in (self.mine, self.other):
+                    shutil.rmtree(device.home)
+                self.setUp()
+                self.taught_on_both(both)
+                self.other.note(at(39), "Asks for diagrams")
+                if theirs:
+                    self.other.lesson(at(40), self.CID, theirs)
+                self.mine.lesson(at(45), self.CID, both)
+                self.mine.correct(at(55), self.CID, self.RIGHT)
+                aside = self.set_aside()
+                self.assertIs(self.replay(aside, limit=2)["done"], False, "the lesson, in a call of its own")
+                self.assertIn(words + ".", self.replay(aside)["say"])
+                self.assertEqual(self.body(), self.MARK + page)
+                self.assertHealthy()
+
+    def test_a_correction_whose_save_failed_is_added_as_in_one_go_when_run_again(self):
+        self.taught_on_both(self.ORIGINAL)
+        self.other.correct(at(40), self.CID, self.THEIRS)
+        self.mine.correct(at(45), self.CID, self.CORRECTED)
+        aside = self.set_aside()
+        whole, page = self.whole(), self.digest()
+        with mock.patch.object(store, "_append_line", side_effect=OSError("simulated: the disk is full")):
+            with self.assertRaises(EttaError) as caught:
+                self.replay(aside)
+        self.assertEqual((caught.exception.code, self.digest()), ("E_WRITE_FAILED", page), "the page was put back")
+        self.ends_as_in_one_go(aside, whole)
 
     # Resumable: `lesson notes` writes the page first and saves its event after.
 
