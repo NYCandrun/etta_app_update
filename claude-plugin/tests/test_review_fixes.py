@@ -672,7 +672,9 @@ class PublicPageCounts(unittest.TestCase):
         # that stated either as a number would be wrong from the next release on.
         self.assertEqual(self.readme.count("This is version {{version}}."), 1)
         self.assertEqual(self.readme.count("{{version}}"), 1)
-        self.assertEqual(self.readme.count("about {{tests}} tests"), 1)
+        self.assertNotIn("{{tests}}", self.readme, "the README holds what helps a person use Etta")
+        with open(os.path.join(PUBLIC_DIR, "CLAUDE-page.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().count("The tests (about {{tests}} of them)"), 1)
         for name in sorted(os.listdir(PUBLIC_DIR)):
             with open(os.path.join(PUBLIC_DIR, name), encoding="utf-8") as handle:
                 text = handle.read()
