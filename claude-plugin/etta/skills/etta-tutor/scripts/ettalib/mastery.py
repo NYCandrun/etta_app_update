@@ -17,7 +17,6 @@ CORRECT_BIT = 1
 TRANSFER_BIT = 2
 PERCENT = 100
 SHOWN_DECIMALS = 2
-PERFECT_QUIZZES_MAX = 5
 REVIEW_TRANSFER = C.REVIEW_TRANSFER
 PRACTICE_TRANSFER = C.PRACTICE_TRANSFER
 
@@ -126,8 +125,8 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
     The retry has `retry_n` questions, or `retry_max` when only that can complete the concept; when
     neither can, it is practice. "n_transfer" of its questions are transfer questions. "best" is the
     mastery that all right answers would give, "completes_with" the lowest score that reaches the gate (4
-    or 5 of 5), and "perfect_quizzes_needed" the fewest perfect reviews that do, None beyond
-    PERFECT_QUIZZES_MAX. With `one_pass` any passed quiz completes the concept."""
+    or 5 of 5), and "perfect_quizzes_needed" the fewest perfect reviews that do: two at most, since the
+    second passed quiz in a row completes the concept. With `one_pass` any passed quiz completes it."""
     if completed:
         return None
     window = list(window or [])
@@ -161,16 +160,9 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
     else:
         completes_with = None
 
-    needed, grown = None, list(window)
-    for count in range(1, PERFECT_QUIZZES_MAX + 1):
-        for i in range(review_n):
-            grown = push_window(grown, True, i < transfer)
-        if at_gate(composite(grown)):
-            needed = count
-            break
     return {"retry": retry,
             "review": {"n": review_n, "best": review_best, "completes_with": completes_with},
-            "perfect_quizzes_needed": needed}
+            "perfect_quizzes_needed": 1 if at_gate(review_best) else 2}
 
 
 def _after_right_answers(window, n, k):

@@ -1490,6 +1490,12 @@ class ApplyJudgmentTests(unittest.TestCase):
         final = grading.apply_judgment(written, None, {"score": 0.9, "set_aside": "invalid"})
         self.assertEqual((final["verdict"], final["score"], final["set_aside"]), ("correct", 0.9, "invalid"))
 
+    def test_a_missed_question_that_was_faulty_names_no_mistake_of_the_learner(self):
+        written = {"id": "q8", "type": "free_response", "is_transfer": False}
+        final = grading.apply_judgment(written, None, {"score": 0.2, "set_aside": "invalid", "error_pattern": "sign_error",
+                                                       "note": "Lost the minus sign."})
+        self.assertEqual((final["verdict"], final["pattern"], final["note"]), ("incorrect", None, None))
+
     def test_harmless_judgments_on_keyed_items(self):
         right = grading.grade_objective(mc(), "b")
         final = grading.apply_judgment(mc(), right, {"override": "correct", "basis": "key_error",

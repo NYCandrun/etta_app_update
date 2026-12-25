@@ -123,14 +123,14 @@ def available_ids(state, cur, today):
     return set(item["id"] for item in available(state, cur, today))
 
 
-def unlocked_by(before, state, cur, today):
+def unlocked_by(before, state, cur, today, home=None):
     """Projects open now that were not open before a change. `before` is what available_ids gave before the
-    change, or the state as it stood then."""
+    change, or the state as it stood then. One already handed out in `home` was open all along."""
     if isinstance(before, dict):
         before = available_ids(before, cur, today)
     before = set(before or ())
     return [{"id": item["id"], "title": item["title"]} for item in available(state, cur, today)
-            if item["id"] not in before]
+            if item["id"] not in before and not _handed_out(home, item["id"])]
 
 
 # --- the brief -----------------------------------------------------------------------

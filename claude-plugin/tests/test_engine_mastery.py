@@ -285,18 +285,18 @@ class Outlook(unittest.TestCase):
         found = mastery.outlook(window(5, 3, 1, 1), False)
         self.assertEqual(found["retry"], {"n": 4, "n_transfer": mastery.PRACTICE_TRANSFER, "best": 0.7024,
                                           "completes": False})
-        self.assertEqual(found["perfect_quizzes_needed"], 3)
+        self.assertEqual(found["perfect_quizzes_needed"], 2)
 
     def test_a_review_that_completes_even_with_one_miss(self):
         found = mastery.outlook([1, 1, 1], False)               # capped at 0.79 for want of evidence
         self.assertEqual(found["review"]["completes_with"], "4 of 5 with the transfer question right")
         self.assertEqual(found["retry"]["n_transfer"], 0)
 
-    def test_perfect_quizzes_needed_counts_up_to_the_most_it_counts_then_gives_up(self):
+    def test_two_passed_quizzes_are_enough_whatever_the_window_holds(self):
+        # The second pass in a row completes the concept (C584); this said three, and none for one question.
         all_wrong = window(0, 20)
-        self.assertEqual(mastery.outlook(all_wrong, False)["perfect_quizzes_needed"], 3)
-        # With one-question reviews, the most it counts is too few to replace twenty wrong answers.
-        self.assertIsNone(mastery.outlook(all_wrong, False, review_n=1)["perfect_quizzes_needed"])
+        self.assertEqual(mastery.outlook(all_wrong, False)["perfect_quizzes_needed"], 2)
+        self.assertEqual(mastery.outlook(all_wrong, False, review_n=1)["perfect_quizzes_needed"], 2)
 
 
 if __name__ == "__main__":

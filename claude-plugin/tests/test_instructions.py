@@ -669,7 +669,9 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
         self.assertIn("in one plain sentence, what is needed", refusal)
         self.assertIn("Never name permission modes", refusal)
         # What is needed is given in the learner's words: "Etta's Python script" was handed on as it stood.
-        self.assertIn("that they let Etta run when their app asks", refusal)
+        # Said of an app that refuses by itself, too: nothing is asked there, so nothing to wait for.
+        self.assertIn("that their app must let Etta run", refusal)
+        self.assertNotIn("when their app asks", refusal)
         self.assertNotIn("script", refusal)
         # The old wording let another command stand in for the retry, and left the learner
         # to ask before hearing what was needed.

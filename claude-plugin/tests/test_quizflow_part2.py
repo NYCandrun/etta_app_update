@@ -4,6 +4,7 @@ capstone, late placement, and the mixed and milestone sheets (plan, new, record,
 
 Runs on the small curriculum of test_quizflow_support (known shape)."""
 
+import copy
 import json
 import unittest
 from unittest import mock
@@ -706,6 +707,27 @@ class CapstoneTestOut(QuizCase):
                                       quiz=choice_quiz("U", 8, 2))
         self.assertIn("Teach, review or test out of %s first, or place Algebra with its capstone's test-out (quiz new %s"
                       % (CUR.meta(need[0])["title"], CAPSTONE), error.fix)
+        # "I already know this" asks the brief first, and a locked lesson its own refusal: the same words.
+        advice = error.fix.split(";")[0]
+        note = brief.build(self.state, CUR, "trig_001", "testout", TODAY)["plan"]["notes"][0]
+        self.assertIn(advice, note)
+        self.assertIn(advice, session.testout_offer(self.state, CUR, "trig_001", TODAY))
+        # With many missing, a list of them helps nobody: the subject's own test-out alone.
+        far = [cid for cid in CUR.ids() if CUR.kind(cid) != "capstone" and CUR.domain(cid) != "algebra"
+               and sum(CUR.domain(aid) == "algebra" for aid in CUR.ancestors(cid)) > session.NAMES_SAID_MAX][0]
+        self.assertIn(" yet. Place Algebra with its capstone's test-out (quiz new %s" % CAPSTONE,
+                      session.testout_offer(self.state, CUR, far, TODAY))
+        # Algebra that was learned and is long overdue is reviewed: its test-out credits only what is new.
+        learned = [aid for aid in CUR.ancestors(far) if CUR.domain(aid) == "algebra"]
+        state = copy.deepcopy(self.state)
+        for cid in learned:
+            store.set_row(state, cid, dict(store.row(state, cid), **completed_row(due="2026-11-01")))
+        self.assertIn(" yet. Teach, review or test out of ", session.testout_offer(state, CUR, far, TODAY))
+        # A test-out that was not passed today or lately is not offered while it is closed.
+        state = copy.deepcopy(self.state)
+        store.set_row(state, CAPSTONE, dict(store.row(state, CAPSTONE), quiz_ids=["q-1"],
+                                            testouts={"date": TODAY, "n": 1}))
+        self.assertNotIn(CAPSTONE, session.testout_offer(state, CUR, far, TODAY))
 
     def test_a_question_may_name_only_a_concept_the_test_out_covers(self):
         quiz = choice_quiz("T", 10, 2)

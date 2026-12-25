@@ -2342,6 +2342,54 @@ class ATimeNamedForToday(unittest.TestCase):
         quiz = self.plan(15, rows)["queue"][1]
         self.assertEqual((quiz["est_minutes"], "only the lesson" in quiz["why"]), (C.QUIZ_MINUTES, False))
 
+    def test_the_quiz_of_a_finished_lesson_comes_before_the_reviews_when_both_do_not_fit(self):
+        # With a review due every day, "I have ten minutes" put the quiz off day after day.
+        rows = dict(self.ONE_DUE, trig_001={"lesson_started": days_ago(1), "lesson_done": days_ago(1)})
+        quiz = [("trig_001", "continue", C.QUIZ_MINUTES)]
+        for minutes in (8, 10, 13):
+            plan = self.plan(minutes, rows)
+            self.assertEqual(self.items(plan), quiz, minutes)
+            self.assertEqual([item["id"] for item in plan["reviews_left_out"]], ["alg_001"])
+            self.assertIn("for reviews only, take those left out instead", plan["queue"][0]["why"])
+        both = [("alg_001", "review", C.REVIEW_MINUTES)] + quiz
+        self.assertEqual(self.items(self.plan(14, rows)), both)
+        self.assertNotIn("reviews only", self.plan(14, rows)["queue"][1]["why"])
+        self.assertEqual(self.items(self.plan(None, rows, goal=15)), both, "the usual day is as it was")
+        # Too short for the quiz as well: the review, as before.
+        self.assertEqual(self.items(self.plan(5, rows)), both[:1])
+        # After a break too: one sitting of ten minutes, and the reviews go on at the next.
+        cur, concepts = pool(12)
+        begun = [cid for cid in cur.ids() if cid not in concepts][0]
+        concepts[begun] = dict(rows["trig_001"])
+        plan = self.plan(10, concepts, cur, last_active=days_ago(40))
+        self.assertEqual((plan["mode"], kinds(plan)), ("catch_up", [(begun, "continue")]))
+
+    def test_beside_a_waiting_quiz_come_the_reviews_that_still_fit(self):
+        # A refresh is first and does not fit beside the quiz; the plain review after it does.
+        cur = FakeCurriculum(flat(3)[1] + flat(1, "trig", "trigonometry")[1])
+        rows = {"alg_001": done(due_in=-3, streak=0), "alg_002": solid(), "alg_003": solid(),
+                "trig_001": {"lesson_started": days_ago(1), "lesson_done": days_ago(1)}}
+        plan = self.plan(15, rows, cur)
+        self.assertEqual([kind for _, kind, _ in self.items(plan)], ["review", "continue"])
+        self.assertEqual(plan["estimated_minutes"], C.REVIEW_MINUTES + C.QUIZ_MINUTES)
+        taken = plan["queue"][0]["id"]
+        self.assertNotEqual(taken, "alg_001")
+        self.assertEqual(sorted([item["id"] for item in plan["reviews_left_out"]] + [taken]),
+                         ["alg_001", "alg_002", "alg_003"])
+
+    def test_of_two_lessons_begun_the_finished_one_comes_first(self):
+        rows = dict(self.ONE_DUE, trig_001={"lesson_started": days_ago(9)},
+                    trig_002={"lesson_started": days_ago(1), "lesson_done": days_ago(1)})
+        self.assertEqual(self.items(self.plan(10, rows)), [("trig_002", "continue", C.QUIZ_MINUTES)])
+        self.assertEqual(self.items(self.plan(None, rows))[1], ("trig_002", "continue", C.QUIZ_MINUTES))
+
+    def test_a_quiz_that_waits_for_a_check_gives_the_reviews_their_time(self):
+        cur = FakeCurriculum([("alg_001", "algebra", []), ("alg_002", "algebra", ["alg_001"]),
+                              ("alg_003", "algebra", [])])
+        rows = {"alg_001": {"mastery": C.SEED_MASTERY, "seeded": True}, "alg_003": solid(),
+                "alg_002": {"lesson_started": days_ago(1), "lesson_done": days_ago(1)}}
+        self.assertEqual(kinds(self.plan(10, rows, cur))[0], ("alg_003", "review"))
+
     def test_the_time_of_what_waits_goes_to_the_reviews(self):
         rows = {"alg_001": solid(), "alg_002": solid(), "trig_001": {"lesson_started": days_ago(1)}}
         cur = FakeCurriculum(flat(2)[1] + flat(3, "trig", "trigonometry")[1])
@@ -2420,8 +2468,8 @@ class ThePlanAsOneTable(unittest.TestCase):
     def test_the_rows_are_in_the_order_the_plan_applies_them(self):
         # The order of the functions in the table is the order _plan (and then build) reaches them.
         order = ["_View.due_in_order", "_catch_up", "_with_requests", "_new_material", "_weekly_new",
-                 "_reviews_that_fit", "_one_more_review", "_new_with_checks", "_funded_new", "_new_slots",
-                 "_stand_in", "_within_named_time", "_reviews_again", "_room_for_milestone"]
+                 "_reviews_that_fit", "_one_more_review", "_quiz_comes_first", "_new_with_checks",
+                 "_funded_new", "_new_slots", "_stand_in", "_within_named_time", "_reviews_again", "_room_for_milestone"]
         seen = []
         for _, function, _, _ in session.PLAN_RULES:
             if function not in seen:

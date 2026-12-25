@@ -117,6 +117,16 @@ class UnlockedByTest(SmallHomeCase):
         self.complete("alg_001")
         self.assertEqual(projects.unlocked_by(before, self.state, self.cur, TODAY), [])
 
+    def test_a_project_already_handed_out_is_not_called_new_when_its_topic_is_back(self):
+        for cid in REQUIRED:
+            self.complete(cid)
+        projects.brief(self.home, self.state, self.cur, PID, NOW)
+        self.update_row("alg_005", mastery=0.6)
+        before = projects.available_ids(self.state, self.cur, TODAY)
+        self.complete("alg_005")
+        self.assertEqual(projects.unlocked_by(before, self.state, self.cur, TODAY, self.home), [])
+        self.assertEqual([item["id"] for item in projects.unlocked_by(before, self.state, self.cur, TODAY)], [PID])
+
     def test_unlocked_by_only_reads(self):
         for cid in REQUIRED:
             self.complete(cid)
@@ -432,7 +442,9 @@ class RecordTest(RecordCase):
         opened = [{"id": PID, "title": item["title"]}]
         self.assertEqual(status.payload(self.home, self.state, self.cur, TODAY, NOW)["projects_available"], opened)
         view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
-        self.assertEqual([each["status"] for each in view["projects"] if each["id"] == PID], ["available"])
+        shown = [each for each in view["projects"] if each["id"] == PID][0]
+        self.assertEqual((shown["status"], dashboard._project_notes(shown)), ("available", []),
+                         "open, and not \"needs\" the topic that slipped")
         self.assertEqual(projects.brief(self.home, self.state, self.cur, PID, NOW)["status"], "available")
         self.assertTrue(self.record(score=86)["passed"])
 

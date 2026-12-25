@@ -295,6 +295,8 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
         "overridden": overridden,
     }
     out.update(lowering_marks(question, verdict, judgment))
+    if out.get("set_aside"):                    # a faulty question shows no mistake of the learner's
+        out["pattern"] = out["note"] = None
     return out
 
 

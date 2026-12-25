@@ -453,7 +453,8 @@ many topics or 2 to 4 more, and no review waits longer than two sittings.
 (final, version 1.20) A time named for today (`session --minutes`) is all the time there is, where the daily
 goal is a usual size that a plan may pass: no plan for a named time runs more than `NAMED_TIME_SLACK` over
 it. New material that does not fit leaves its quiz for the next sitting, or waits, and when the plan holds
-nothing new the reviews go on while they fit. Before, `--minutes 10` could give 36 minutes. An item is never
+nothing new the reviews go on while they fit. The quiz of a finished lesson comes before the reviews when it
+fits alone and not beside them: with a review due every day it waited day after day. The reviews that still fit beside it come too. Before, `--minutes 10` could give 36 minutes. An item is never
 cut: when the first one alone is longer (`too_short`), the plan holds it.
 
 (final) Allowance for the next due review: when nothing new is on offer (no begun lesson and no new

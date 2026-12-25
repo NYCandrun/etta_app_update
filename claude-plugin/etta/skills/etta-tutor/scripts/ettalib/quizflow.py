@@ -93,7 +93,6 @@ TITLES = {"placement": "Placement check", "mixed": "Mixed review", "milestone": 
 SHEET_KINDS = ("mixed", "milestone")             # one sheet across several planned concepts
 QUIZ_XP_KINDS = ("standard", "review", "retry", "testout")   # QUIZ_XP, once per concept
 REVIEW_XP_KINDS = ("review", "mixed", "check")   # review XP when passed, once per concept per day
-UNLOCKED_SAID_MAX = 5        # names `say` lists; the reply's lists are complete
 CAPSTONE_TESTOUT_MODULE_SHARE = C.CAPSTONE_TESTOUT_MODULE_SHARE
 
 # What a quiz changes on a concept's row besides its mistakes and `last_quiz`. `amend` puts these
@@ -470,18 +469,12 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
                                ", then ".join(waits[1:])), fix)
         outside = session.testout_outside(state, cur, concept, today)
         if outside:
-            first = outside[0]
-            capstone = session.subject_testout(state, cur, first)
             names = [_subject_name(cur, domain) for domain in outside]
-            missing = [cur.meta(aid)["title"] for aid in cur.ancestors(concept)
-                       if cur.domain(aid) == first and not session.held(state, cur, aid, today)]
-            fix = "Teach, review or test out of %s first" % _names(missing)
-            if capstone:
-                fix += ", or place %s with its capstone's test-out (quiz new %s --kind testout)" % (names[0], capstone)
             raise EttaError("E_TESTOUT_TOO_FAR",
                             "A test-out on %s would vouch for %s, which the learner does not hold yet; a "
                             "test-out credits only its own subject." % (title, _names(names)),
-                            "%s; a preview of %s is not recorded." % (fix, title))
+                            "%s; a preview of %s is not recorded."
+                            % (session.testout_way_in(state, cur, concept, outside[0], today), title))
         return title
     if kind == "check":
         if attempts > 0 or not row["seeded"]:
@@ -1674,7 +1667,7 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
     if not first:
         dirty = _save_files(home, cur, quiz)
 
-    reply = _reply(state, cur, quiz, was, cids, counted, earned, credited, badges, today)
+    reply = _reply(home, state, cur, quiz, was, cids, counted, earned, credited, badges, today)
     if owed is not None:
         reply["saved_earlier"] = owed["event"].get("at")
     reply["dirty"] = dirty + written
@@ -1981,7 +1974,7 @@ def _award_xp(state, cur, quiz: typed.EitherQuiz, cids, quiz_day, today, first):
 
 # --- the reply -----------------------------------------------------------------------------
 
-def _reply(state, cur, quiz: typed.QuizRecord, was, cids, counted, earned, credited, badges, today):
+def _reply(home, state, cur, quiz: typed.QuizRecord, was, cids, counted, earned, credited, badges, today):
     """The reply of `quiz record` and `quiz amend`: the state after the grading, compared with the
     snapshot `was` taken before it. Last comes "say", the sentences for the learner, which are
     written from the keys before it."""
@@ -2018,7 +2011,7 @@ def _reply(state, cur, quiz: typed.QuizRecord, was, cids, counted, earned, credi
     reply["unlocked"] = [_ref(cur, cid) for cid in unlocked]
     if relocked:
         reply["relocked"] = [_ref(cur, cid) for cid in relocked]
-    reply["projects_unlocked"] = projects.unlocked_by(was["projects"], state, cur, today)
+    reply["projects_unlocked"] = projects.unlocked_by(was["projects"], state, cur, today, home)
     reply["badges"] = badges
     if quiz["kind"] == "milestone":
         info = session.milestone(state, cur, today)
@@ -2569,14 +2562,7 @@ def _say_news(reply):
 
 
 def _names(items):
-    """"A, B and C" (at most UNLOCKED_SAID_MAX names, then "and N more")."""
-    items = list(items)
-    shown, rest = items[:UNLOCKED_SAID_MAX], len(items) - UNLOCKED_SAID_MAX
-    if rest > 0:
-        return "%s and %d more" % (", ".join(shown), rest)
-    if len(shown) == 1:
-        return shown[0]
-    return "%s and %s" % (", ".join(shown[:-1]), shown[-1])
+    return session.names_of(items, session.NAMES_SAID_MAX)
 
 
 def _when(day, today):

@@ -46,7 +46,7 @@ Files you write for the engine (a quiz, answers, a note) go in a scratch folder 
 
 - Study happens in one chat or on one device at a time, and Etta is updated everywhere it is used; `README.md` says why.
 - Versions from 1.15 on read each other's records and export files. A record or an export file made before 1.15 is refused and left exactly as it is, and the learner starts a new record. After an import that failed, use a new, empty folder.
-- The engine is tested on Linux, on Python 3.8 and on a current Python, and not on Windows or macOS.
+- The engine is tested on Linux, on Python 3.8 and on a current Python. On Windows and macOS only the first steps are checked: setting up a record, saving to it, an export and an import.
 - The version is in `etta/.claude-plugin/plugin.json`. Its middle number goes up by one with each published revision.
 - No license has been chosen for this repository. A person may install and use Etta for their own study; nothing more is granted.
 - For anything else about how Etta was made or checked, say that this repository does not hold it. Do not guess, and promise nothing.

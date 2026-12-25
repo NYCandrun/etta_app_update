@@ -1477,7 +1477,7 @@ def _project_notes(project):
     elif project["status"] == "submitted":
         notes.append("score %s of 100, passing score %d: revise and resubmit"
                      % (project.get("score"), C.PROJECT_PASS_SCORE))
-    if project["status"] != "passed" and project["missing"]:
+    if project["status"] == "locked":
         needs = ", ".join(project["missing"])
         more = project["n_missing"] - len(project["missing"])
         notes.append("needs %s%s" % (needs, " and %d more" % more if more > 0 else ""))

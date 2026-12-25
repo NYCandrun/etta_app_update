@@ -68,6 +68,7 @@ PACE_FOUR_DAYS = 4
 PACE_ABOUT_YEARS = 0.1          # a year figure this close to a half year is "about" it, else just under or over
 NAMED_TIME_SLACK = 2            # minutes a plan may run over a time the learner named: estimates are rough
 LESSON_MINUTES = C.NEW_MINUTES - C.QUIZ_MINUTES     # a lesson without its quiz; its quiz alone is as long
+NAMES_SAID_MAX = 5              # names one sentence lists before "and N more"
 NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven")
 
 # What the plan reads of a row that was never written: the fields marked PLAN in shape.ROW.
@@ -119,8 +120,8 @@ PLAN_RULES = (
      "What the learner asked for comes first among the new material, after a begun lesson. A "
      "request changes the order only, never catch-up or consolidation."),
     ("the begun lesson", "_new_material", "none",
-     "The first lesson begun and not yet quizzed keeps its slot in every mode. Its minutes are "
-     "set aside before any review is chosen."),
+     "The first lesson begun and not yet quizzed keeps its slot in every mode, a finished one before "
+     "one that is not. Its minutes are set aside before any review is chosen."),
     ("consolidation", "_new_material", "daily goal",
      "While the weak concepts bring more than half the daily goal of review to an average "
      "sitting, no lesson is started and no requested test-out is offered. A lesson already "
@@ -141,6 +142,9 @@ PLAN_RULES = (
     ("one more review", "_one_more_review", "stretch",
      "With nothing new on offer and the reviews and checks within half the goal, the next due "
      "review comes too while the reviews and checks stay within the ceiling."),
+    ("a waiting quiz in a short time", "_quiz_comes_first", "limit",
+     "With --minutes, the quiz of a finished lesson comes before the reviews when it stays within the "
+     "ceiling alone and not beside them; the reviews that still fit beside it come too."),
     ("the begun lesson's check", "_new_with_checks", "none",
      "A begun lesson (or the weekly new concept) that builds on a placed concept never quizzed "
      "gets that concept's check just before it, while a check is left today "
@@ -577,14 +581,24 @@ def testout_offer(state, cur, cid, today):
         return "; a test-out on %s opens again %s." % (cid, _when(opens.isoformat(), today))
     if not outside:
         return ", or offer a test-out quiz: quiz new %s --kind testout." % cid
-    first = outside[0]
-    capstone = subject_testout(state, cur, first)
-    text = ("; a test-out on %s is not offered: it rests on %s, which the learner does not hold yet"
-            % (cid, _names_of(_domain_label(d) for d in outside)))
-    if capstone:
-        text += "; %s's capstone test-out places that subject (quiz new %s --kind testout)" % (
-            _domain_label(first), capstone)
-    return text + "."
+    return ("; a test-out on %s is not offered: it rests on %s, which the learner does not hold yet. %s."
+            % (cid, names_of(_domain_label(d) for d in outside),
+               testout_way_in(state, cur, cid, outside[0], today)))
+
+
+def testout_way_in(state, cur, cid, domain, today):
+    """What to do first about the subject `domain`, which a test-out on `cid` rests on and cannot vouch for:
+    the topics of it that are missing, and its own test-out while that is open. That one alone when many are
+    missing and none was begun, for it credits only what is untouched: what was learned is reviewed."""
+    view = _View(state, cur, today)
+    missing = [aid for aid in cur.ancestors(cid) if cur.domain(aid) == domain and not view.held(aid)]
+    topics = "Teach, review or test out of %s first" % names_of([_title(cur, aid) for aid in missing], NAMES_SAID_MAX)
+    capstone = subject_testout(state, cur, domain)
+    if not capstone or view.testout_waits(capstone) is not None:
+        return topics
+    place = "%s with its capstone's test-out (quiz new %s --kind testout)" % (_domain_label(domain), capstone)
+    many_new = len(missing) > NAMES_SAID_MAX and not any(view.begun(aid) for aid in missing)
+    return "Place " + place if many_new else topics + ", or place " + place
 
 
 def testout_reopens(state, cur, cid, today):
@@ -599,8 +613,11 @@ def testout_waits(state, cur, cid, today):
     return _View(state, cur, today).testout_waits(cid)
 
 
-def _names_of(items):
+def names_of(items, most=None):
+    """"A, B and C"; beyond `most` names, "A, B and 4 more"."""
     items = list(items)
+    if most is not None and len(items) > most:
+        return "%s and %d more" % (", ".join(items[:most]), len(items) - most)
     return items[0] if len(items) == 1 else "%s and %s" % (", ".join(items[:-1]), items[-1])
 
 
@@ -1194,12 +1211,19 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None, named
 
     offer = _new_material(facts, domain, daily // 2)
     chosen = _reviews_that_fit(facts, offer)
+    quiz_first = named and _quiz_comes_first(facts, offer, chosen)
+    if quiz_first:
+        chosen = _reviews_beside_the_quiz(facts, offer)
     picks = _new_with_checks(facts, offer, _review_minutes(chosen, sizes))
     if named:
         picks = _within_named_time(facts, picks, _review_minutes(chosen, sizes))
     if not picks.new_ids and (named or (picks.planned and not catch_up)):
         _reviews_again(facts, chosen, C.REVIEW_MINUTES * len(picks.checks))
     queue = _queue(facts, offer, chosen, picks)
+    for item in queue:
+        if quiz_first and item["id"] == offer.kept:
+            item["why"] += ("; it comes before a review that does not fit beside it today "
+                            "(for reviews only, take those left out instead)")
     return _plan_result(facts, offer, chosen, queue)
 
 
@@ -1260,6 +1284,23 @@ def _reviews_that_fit(facts, offer):
         chosen.append(cid)
     if not something_new:
         _one_more_review(facts, chosen, 0)
+    return chosen
+
+
+def _quiz_comes_first(facts, offer, chosen):
+    """Whether the quiz of a finished lesson takes a short time named for today: it fits alone, and not
+    beside the reviews. With a review due every day it would wait day after day while the lesson fades."""
+    return (offer.kept is not None and bool(facts.view.row(offer.kept)["lesson_done"])
+            and not facts.needs_check(offer.kept)
+            and offer.kept_minutes <= facts.limit < _review_minutes(chosen, facts.sizes) + offer.kept_minutes)
+
+
+def _reviews_beside_the_quiz(facts, offer):
+    """The due reviews that still fit beside that quiz, in their order: not always the first of them."""
+    chosen = []
+    for cid in facts.due:
+        if _review_minutes(chosen + [cid], facts.sizes) + offer.kept_minutes <= facts.limit:
+            chosen.append(cid)
     return chosen
 
 
@@ -1381,7 +1422,7 @@ def _new_entry_explained(facts, offer, picks, cid):
 def _plan_result(facts, offer, chosen, queue):
     view, due = facts.view, facts.due
     out = {"queue": queue, "n_due_total": len(due), "catch_up": facts.catch_up}
-    left = due[len(chosen):]
+    left = [cid for cid in due if cid not in chosen]
     if left:
         out["reviews_left_out"] = [{"id": cid, "title": _title(view.cur, cid)}
                                    for cid in left[:REVIEWS_LEFT_OUT_SHOWN]]
@@ -1432,7 +1473,7 @@ def _held_back(view):
                    "with mastery %d%% or more takes a topic off this list" % held)
     say = ("No new topic today: %s still %s to settle. New topics come back as %s; or after %s with "
            "nothing new if most of your quizzes are passing."
-           % (_names_of(names), "needs" if one else "need", release, week))
+           % (names_of(names), "needs" if one else "need", release, week))
     return {"settling": settling, "say": say}
 
 
@@ -1664,7 +1705,7 @@ def pace(state, cur):
                 parts.append("all %d of %s" % (entry["total"], name))
             else:
                 parts.append("%d of %s %d" % (entry["included"], _possessive(name), entry["total"]))
-        listed = parts[0] if len(parts) == 1 else "%s, then %s" % (_names_of(parts[:-1]), parts[-1])
+        listed = parts[0] if len(parts) == 1 else "%s, then %s" % (names_of(parts[:-1]), parts[-1])
         first = "The %s route to %s is %d concepts: %s" % (
             "direct" if route == "direct" else "full", names(target), len(included), listed)
         first += "; the rest of the course comes afterward." if len(included) < len(cur.ids()) else "."
@@ -1763,7 +1804,7 @@ def _new_candidates(view, domain):
     on_path, _ = _route_targets(view)
     candidates = [cid for cid in cur.ids()
                   if (domain is None or cur.domain(cid) == domain) and view.is_new_candidate(cid)]
-    candidates.sort(key=lambda cid: (not _lesson_begun(view, cid),
+    candidates.sort(key=lambda cid: (not _lesson_begun(view, cid), not view.row(cid)["lesson_done"],
                                      0 if on_path is None or cid in on_path else 1,
                                      cur.domain_rank(cur.domain(cid)), view.position(cid)))
     return candidates

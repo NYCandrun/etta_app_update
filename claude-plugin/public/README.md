@@ -538,7 +538,7 @@ Then say what you want ("teach me calculus", "quiz me", "what should I study tod
 - Claude writes the lessons and the questions and judges the written answers, and it can be wrong. If a fact or a quiz result looks wrong, say so right away: it is worked out again, and a wrong result is corrected.
 - Nobody has yet measured how much people learn with Etta.
 - To back up, copy the whole Etta folder, or ask Etta for an export. After an import that failed, start again in a new, empty folder.
-- The engine is tested on Linux, which is what Claude's own cloud sessions use. Running it directly on Windows or macOS, which only Claude Code on such a computer does, is not tested.
+- The whole test suite runs on Linux, which is what Claude's own cloud sessions use. On Windows and macOS, where only Claude Code on such a computer runs the engine, only the first steps are checked: setting up a record, saving to it, an export and an import.
 
 ## License
 
