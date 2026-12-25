@@ -142,7 +142,7 @@ def algebra_after_a_gap(t):
     """Four concepts learned over two weeks, one stored mistake, then a month away: every one
     of the four is due."""
     algebra_learner(t, 45)
-    for days, concept in ((44, "alg_002"), (42, "alg_003"), (40, "alg_004")):
+    for days, concept in ((44, "alg_002"), (42, "alg_003"), (40, "alg_005")):
         ago(t, days=days)
         t.learn(concept)
     ago(t, days=33)
@@ -153,7 +153,7 @@ def algebra_after_a_gap(t):
 @start("mechanics_next")
 def mechanics_next(t):
     """A physics learner: the mathematics is placed by test-outs, what the next lesson rests on
-    has been checked, Units is done, and Position, Velocity, and Acceleration is next."""
+    has been checked, Units is done, and Position, Velocity, and Acceleration was asked for next."""
     ago(t, days=4)
     t.begin("Desk", profile={"name": "Priya", "goal": "understand how things move", "target": "classical_mechanics",
                              "interests": ["running", "works as a nurse"]},
@@ -165,3 +165,4 @@ def mechanics_next(t):
     for days, concept in ((3, "calc1_008"), (2, "calc1_028"), (1, "trig_026")):
         ago(t, days=days)
         t.check(concept, before="mech_001")
+    t.ok("next", "mech_001")

@@ -1282,7 +1282,13 @@ class _Replay(object):
             return ALREADY, None
         out = lessons.add_note(self.home, state, step.get("text") or "", stamp, preference=preference)
         self._note_files(out)
-        return CARRIED, self._note_item(step, out["preference" if preference else "note"]["text"])
+        item = self._note_item(step, out["preference" if preference else "note"]["text"])
+        for gone in out.get("dropped") or []:       # it may be one the learner cannot do without: name it
+            words = ('oldest of your requests, "%s", was let go to make room; say so if you still want it'
+                     % gone)
+            item["text"] += " The %s." % words
+            item["part"] += " (the %s)" % words
+        return CARRIED, item
 
     def _note_stands(self, step, state, preference):
         """Whether a note or a preference that the newer record was told since the common point (the

@@ -73,25 +73,6 @@
           "difficulty_tier": 1
         },
         {
-          "id": "alg_004",
-          "title": "Integer Exponents and Scientific Notation",
-          "prerequisites": [
-            "alg_002"
-          ],
-          "learning_objectives": [
-            "Evaluate expressions with positive, negative, and zero exponents",
-            "Explain why a⁰ = 1 and a⁻ⁿ = 1/aⁿ for a ≠ 0 from the pattern of repeated division, and distinguish −aⁿ from (−a)ⁿ",
-            "Convert between standard notation and scientific notation"
-          ],
-          "error_patterns": [
-            "confuses_negative_exponent_with_negative_base",
-            "evaluates_negative_a_squared_as_the_square_of_negative_a",
-            "thinks_zero_exponent_equals_zero",
-            "misplaces_decimal_in_scientific_notation_conversion"
-          ],
-          "difficulty_tier": 1
-        },
-        {
           "id": "alg_005",
           "title": "Signed Numbers, Fractions, and Percents",
           "prerequisites": [
@@ -109,6 +90,26 @@
             "adds_magnitudes_instead_of_subtracting_when_signs_differ",
             "loses_track_of_sign_in_chain_of_multiplications",
             "divides_by_the_new_value_instead_of_the_original_when_computing_percent_change"
+          ],
+          "difficulty_tier": 1
+        },
+        {
+          "id": "alg_004",
+          "title": "Integer Exponents and Scientific Notation",
+          "prerequisites": [
+            "alg_002",
+            "alg_005"
+          ],
+          "learning_objectives": [
+            "Evaluate expressions with positive, negative, and zero exponents",
+            "Explain why a⁰ = 1 and a⁻ⁿ = 1/aⁿ for a ≠ 0 from the pattern of repeated division, and distinguish −aⁿ from (−a)ⁿ",
+            "Convert between standard notation and scientific notation"
+          ],
+          "error_patterns": [
+            "confuses_negative_exponent_with_negative_base",
+            "evaluates_negative_a_squared_as_the_square_of_negative_a",
+            "thinks_zero_exponent_equals_zero",
+            "misplaces_decimal_in_scientific_notation_conversion"
           ],
           "difficulty_tier": 1
         }
@@ -255,7 +256,7 @@
           "error_patterns": [
             "fails_to_treat_other_variables_as_constants",
             "fails_to_factor_target_variable_when_it_appears_in_multiple_terms",
-            "inverts_operation_order_when_isolating_variable",
+            "undoes_operations_in_the_wrong_order_when_isolating_a_variable",
             "drops_coefficient_attached_to_target_variable"
           ],
           "difficulty_tier": 1
@@ -465,7 +466,7 @@
             "uses_wrong_sign_for_coordinates_in_point_slope_form",
             "forgets_to_compute_slope_first_when_given_two_points",
             "leaves_fractions_in_standard_form_instead_of_clearing",
-            "confuses_x1_y1_with_x2_y2_in_point_slope_formula"
+            "pairs_the_x_of_one_point_with_the_y_of_the_other_in_point_slope_form"
           ],
           "difficulty_tier": 2
         },
@@ -1070,7 +1071,8 @@
           "title": "Domain and Range",
           "prerequisites": [
             "alg_052",
-            "alg_043"
+            "alg_043",
+            "alg_015"
           ],
           "learning_objectives": [
             "Determine the domain and range of a function from its equation",

@@ -307,9 +307,9 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         self.assertEqual([mistake.get("settled") for mistake in got["mistakes"]], [True, True, True])
         self.assertNotIn(brief.RETEST_NOTE, got["plan"]["notes"])
         self.assertNotIn("reinforce", self.build("lesson", cid="alg_009")["plan"])
-        # a quiz that was not passed, a milestone's share and a quiz on the same day do not count
+        # a quiz that was not passed, a milestone's share with a slip and a quiz on the same day do not count
         for entry in ({"date": "2026-12-21", "kind": "review", "percent": 60, "passed": False},
-                      {"date": "2026-12-21", "kind": "milestone", "percent": 100},
+                      {"date": "2026-12-21", "kind": "milestone", "percent": 50},
                       {"date": "2026-12-15", "kind": "retry", "percent": 100, "passed": True}):
             self.set_row(TARGET, recent=[passes[1], entry])
             self.assertEqual([mistake.get("settled") for mistake in self.build("review")["mistakes"]],
@@ -715,11 +715,12 @@ class PlacedLearnerTests(HomeCase):
         transfer = brief.QUIZ_MIX["testout"]["transfer"]
         self.assertEqual(plan["mix"], {"across_modules": n - transfer, "transfer": transfer})
         self.assertEqual(plan["modules"], ["Angles", "Identities"])
-        # trig_001..004 and alg_007..alg_008 are not started; alg_001..006 are placed already
+        # trig_001..004 and alg_007..012 are not started; alg_001..006 are placed already
         credited = placement.subject_credit_ids(self.state, self.cur, "trig_005")
-        self.assertEqual(set(credited), ids(1, 4, "trig") | {"alg_007", "alg_008"})
-        self.assertIn("A pass (80% or more) marks 6 concepts as placed, unverified: Trigonometry 4, Algebra 2; "
-                      "the sheet samples Trigonometry only.", plan["notes"])
+        self.assertEqual(set(credited), ids(1, 4, "trig") | ids(7, 12))
+        self.assertIn("A pass (80% or more) marks 10 concepts as placed, unverified: Trigonometry 4, Algebra "
+                      "6; the sheet samples Trigonometry only. A topic it would place is left out if its "
+                      "question is missed: the plan teaches it.", plan["notes"])
 
     def test_nothing_left_to_credit_is_not_mentioned(self):
         placement.credit_subject(self.state, self.cur, "alg_012", TODAY)
@@ -906,7 +907,7 @@ class ShippedCurriculumTests(HomeCase):
                 titles = [module["title"] for module in entry["modules"]]
                 self.assertTrue(set(plan["modules"]) <= set(titles))
                 lesson = brief.build(state, self.cur, capstone, "lesson", TODAY)["plan"]
-                left = placement.subject_left_out(self.cur, capstone)
+                left = placement.subject_left_out(self.cur, capstone, {})
                 if left["ids"]:
                     # a module resting on a later subject is not credited, so the test-out leaves it out
                     self.assertTrue(set(plan["modules"]) < set(lesson["modules"]))
@@ -954,7 +955,19 @@ class LearnerSectionTests(LearnerWithHistory):
         self.set_row(TARGET, recent=recent)
         self.assertEqual(self.build("quiz")["learner"]["recent"],
                          [{"date": "2026-12-19", "day": "Saturday, December 19", "kind": "review", "percent": 40,
-                           "passed": False, "quiz_id": QUIZ_ID}])
+                           "passed": False, "quiz_id": QUIZ_ID,
+                           # Given the percent alone, a tutor told the learner "5 of 5" of a ten-question quiz.
+                           "score": "2 of 5"}])
+
+    def test_a_sheet_and_a_quiz_whose_record_is_gone_have_no_score(self):
+        # The score of a sheet covers its other concepts too.
+        sheet = "q-20261220-100000-mixed"
+        store.save_quiz_record(self.home, quiz_record(
+            sheet, None, "mixed", "2026-12-20", ["correct", "incorrect"], concepts=[TARGET, "alg_007"]))
+        self.set_row(TARGET, recent=[
+            {"date": "2026-12-20", "kind": "mixed", "percent": 100, "passed": True, "quiz_id": quiz_id}
+            for quiz_id in (sheet, "q-20261218-100000-alg_008")])
+        self.assertEqual([quiz.get("score") for quiz in self.build("review")["learner"]["recent"]], [None, None])
 
     def test_an_older_blank_still_reads_as_a_mistake_to_cover(self):
         mistakes = copy.deepcopy(MISTAKES)
@@ -1155,15 +1168,12 @@ class CheckFirstTests(PlacedLearnerTests):
         self.assertEqual(plan["check_first"], {"id": "alg_006", "title": "Multi-Step Equations"})
         self.assertNotIn("check_first", self.build("alg_011", "explain")["plan"])
 
-    def test_no_check_first_once_a_prerequisite_was_checked_today(self):
-        seeded(self.state, "alg_007")
-        quizzed(self.state, "alg_006", mastery=0.9, seeded=True,
-                recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 100}])
-        plan = self.build("alg_008", "lesson")["plan"]     # alg_007 is placed and unchecked, but one check a day
-        self.assertNotIn("check_first", plan)
-        quizzed(self.state, "alg_006", mastery=0.9, seeded=True,
-                recent=[{"date": days_from_today(-1), "kind": "check", "percent": 100}])
-        self.assertEqual(self.build("alg_008", "lesson")["plan"]["check_first"]["id"], "alg_007")
+    def test_no_check_first_once_a_prerequisite_was_checked(self):
+        seeded(self.state, "alg_007")               # placed and unchecked, but one check a lesson
+        self.assertIn("check_first", self.build("alg_008", "lesson")["plan"])
+        for day in (0, -1):
+            quizzed(self.state, "alg_006", mastery=0.9, seeded=True, checked_on=days_from_today(day))
+            self.assertNotIn("check_first", self.build("alg_008", "lesson")["plan"])
 
     def test_no_check_first_once_the_lesson_has_begun(self):
         row = store.row(self.state, "alg_011")
@@ -1203,7 +1213,7 @@ class CheckFirstTests(PlacedLearnerTests):
     def test_the_plan_a_request_and_the_brief_ask_for_the_same_check(self):
         # C028: which check comes before a lesson was worked out three times (the plan, a
         # request's standing, the brief). All ask session.check_before: the same check while
-        # none was taken today, and none at all once one prerequisite was checked today.
+        # none was taken, and none at all once one prerequisite was checked.
         seeded(self.state, "alg_007")
         asked = {"id": "alg_008", "kind": "lesson"}
 
@@ -1219,8 +1229,7 @@ class CheckFirstTests(PlacedLearnerTests):
         # The one function decides for all three: a copy of the rule would not follow it.
         with mock.patch.object(session._View, "check_before", return_value=["alg_007"]):
             self.assertEqual(accounts(), (["alg_007"], ("waiting for its check", ["alg_007"]), "alg_007"))
-        quizzed(self.state, "alg_006", mastery=0.9, seeded=True,
-                recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 100}])
+        quizzed(self.state, "alg_006", mastery=0.9, seeded=True, checked_on=TODAY.isoformat())
         self.assertEqual(session.check_before(self.state, self.cur, "alg_008", TODAY), [])
         self.assertEqual(accounts(), ([], ("open", []), None))
 
@@ -1344,17 +1353,18 @@ class CapstoneQuizTests(PlacedLearnerTests):
 
     def test_holding_every_earlier_subject_names_only_the_capstone_subject(self):
         placement.credit_subject(self.state, self.cur, "alg_012", TODAY)
+        quizzed(self.state, "alg_012", mastery=0.9)
         notes = self.build("trig_005", "testout")["plan"]["notes"]
-        self.assertIn("A pass (80% or more) marks 4 concepts as placed, unverified: 4 in Trigonometry.", notes)
+        self.assertIn("A pass (80% or more) marks 4 concepts as placed, unverified: 4 in Trigonometry. A "
+                      "topic it would place is left out if its question is missed: the plan teaches it.", notes)
 
     def test_a_test_out_says_how_long_it_takes_and_what_it_would_open(self):
         plan = self.build("trig_005", "testout")["plan"]
         self.assertEqual(plan["est_minutes"], session.TESTOUT_MINUTES["capstone"])
         self.assertEqual(plan["est_minutes"], 15)
-        # a pass places trig_001..004 and alg_007..008: alg_009 and alg_010 open, and precalc_002 still
-        # waits for precalc_001
-        self.assertEqual(plan["would_unlock"], ["The Quadratic Formula", "Graphing Parabolas"])
-        self.assertIn("A pass would open: The Quadratic Formula; Graphing Parabolas.", plan["notes"])
+        # a pass places trig_001..004 and all of algebra: precalc_001 opens, and precalc_002 waits for it
+        self.assertEqual(plan["would_unlock"], ["Composite Functions"])
+        self.assertIn("A pass would open: Composite Functions.", plan["notes"])
         single = self.build("alg_007", "testout")["plan"]
         self.assertEqual(single["est_minutes"], session.TESTOUT_MINUTES["concept"])
         # Completing the Square rests on alg_007 and alg_006, which is placed

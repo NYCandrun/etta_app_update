@@ -53,7 +53,7 @@ Each line says what the module owns, checked against the module itself.
 | Module | What it owns |
 |---|---|
 | `session.py` | Where each concept stands on a given day (held, due, locked, in progress, completed: class `_View`) and the day's study plan (`build`, `_plan`), which serves reviews before new material inside a time budget. The plan's rules are one table, `PLAN_RULES`, in the order they are applied, each with its function and its time ceiling (`plan_ceilings`); `docs/design/PLAN.md` shows it. Also the pace, the forecast of reviews, the milestone and what to resume. It only reads the state, and the day is always passed in. |
-| `requestlist.py` | The short list of what the learner asked to do next (`state["requests"]`): `add` and `clear` for the `next` command, `entries` for the list as the tutor reads it, and what takes a request off it (`drop` when its lesson starts, `drop_met` in the save of the quiz that met it). The plan in `session.py` reads the list and says where each request stands. |
+| `requestlist.py` | The short list of what the learner asked to do next (`state["requests"]`): `add` and `clear` for the `next` command, `entries` for the list as the tutor reads it, and what takes a request off it (`drop` when its lesson starts or is finished or its concept is placed, `drop_met` in the save of the quiz that met it). The plan in `session.py` reads the list and says where each request stands. |
 | `brief.py` | The tutoring brief (`build`): one bounded JSON object the tutor reads before teaching or quizzing a concept. It holds the objectives, the mistakes the learner really made, shaky prerequisites, the level to pitch at and a plan for the lesson or quiz. It reads quiz records and changes nothing. |
 
 ### Quizzes and answer checking
@@ -187,6 +187,7 @@ cmd_quiz_record                         read_json(--file): the tutor's judgments
     _results -> grading.judgment_problem, grading.apply_judgment
     _set_score
     _grade_and_save
+      _keep_tagged_mistakes             a capstone test-out's misses go to their topics, before the credit
       _update_concepts -> _update_concept
         mastery.push_window, mastery.composite, sm2.update_etta2, store.merge_mistakes
       _credit -> placement.credit_subject      a passed test-out on a subject's capstone

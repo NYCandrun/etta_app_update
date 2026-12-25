@@ -255,7 +255,7 @@
             "uses_n_instead_of_n_plus_half_in_energy_levels",
             "thinks_probability_density_vanishes_beyond_classical_turning_points"
           ],
-          "difficulty_tier": 2
+          "difficulty_tier": 3
         },
         {
           "id": "qm_038",
@@ -286,7 +286,7 @@
           ],
           "learning_objectives": [
             "Solve the free-particle Schrodinger equation and express solutions as plane waves",
-            "Construct wave packets from superpositions of plane waves using Fourier transforms",
+            "Construct wave packets from superpositions of plane waves using Fourier transforms, with the factor 1/√(2π) in both directions",
             "Compute and interpret group velocity and phase velocity of a wave packet"
           ],
           "error_patterns": [
@@ -345,7 +345,7 @@
           ],
           "learning_objectives": [
             "Write the WKB wave function in classically allowed and forbidden regions and state when it is valid (potential nearly constant over a wavelength)",
-            "Apply the Bohr-Sommerfeld condition ∮p dx = (n + ½)h to estimate bound-state energies and check it against the exact harmonic-oscillator spectrum",
+            "Apply the Bohr-Sommerfeld condition ∮p dx = (n + ½)h, which holds between two smooth turning points (each hard wall adds ¼ to the ½), to estimate bound-state energies and check it against the exact harmonic-oscillator spectrum",
             "Compute the tunneling probability T ≈ exp(−2∫κ dx) through a broad barrier and evaluate the Gamow factor exp(−√(E_G/E)) for two nuclei approaching across their Coulomb barrier"
           ],
           "error_patterns": [
@@ -533,7 +533,7 @@
             "forgets_l_ranges_from_zero_to_n_minus_one",
             "interprets_orbital_shape_as_electron_trajectory"
           ],
-          "difficulty_tier": 2
+          "difficulty_tier": 3
         }
       ]
     },
@@ -744,7 +744,7 @@
           ],
           "learning_objectives": [
             "Calculate the relativistic kinetic energy correction to hydrogen energy levels",
-            "Calculate the spin-orbit coupling correction using degenerate perturbation theory",
+            "Calculate the spin-orbit coupling correction for l > 0 using degenerate perturbation theory, and the Darwin term that takes its place for l = 0",
             "Derive the fine structure formula and compare energy level splittings to spectral data"
           ],
           "error_patterns": [
@@ -1077,7 +1077,7 @@
     {
       "id": "qm_proj_03",
       "title": "Quantum Teleportation Protocol",
-      "description": "Work through the quantum teleportation protocol step by step using Dirac notation. Verify that an arbitrary qubit state is faithfully transmitted using entanglement and classical communication.",
+      "description": "Work through the quantum teleportation protocol step by step using Dirac notation: Alice and Bob share the entangled pair (|00⟩ + |11⟩)/√2; Alice applies a CNOT gate from the unknown qubit to her half of the pair and a Hadamard gate to the unknown qubit, measures both and sends Bob the two results, and he corrects his half with Pauli gates. Verify that an arbitrary qubit state is faithfully transmitted using entanglement and classical communication.",
       "required_concepts": [
         "qm_030",
         "qm_032",

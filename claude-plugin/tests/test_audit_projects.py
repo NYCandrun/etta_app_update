@@ -624,6 +624,8 @@ class GivenMaterial(SmallHomeCase):
         self.assertIn("`%s`" % projects.GIVEN_FILE, agent)
         self.assertIn("not part of the work to assess", agent)
         self.assertIn("redoing the key steps on the same data", agent)
+        for text in (agent, read(REFERENCES, "extras.md")):   # a table can have a few hundred rows
+            self.assertIn("with a short script of your own, not by eye", text)
 
     def test_a_project_score_is_a_whole_number_in_the_instructions(self):
         self.assertIn("a score from 0 to 100, a whole number", read(REFERENCES, "extras.md"))

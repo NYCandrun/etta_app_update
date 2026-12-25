@@ -487,6 +487,30 @@ class NewLearner(Scenario):
 class AboveAlgebra(Scenario):
     """A learner who already knows algebra and trigonometry tests out of both subjects."""
 
+    def test_a_subject_placed_only_in_part_is_named_with_the_way_to_place_the_rest(self):
+        # After a perfect test-out of mechanics the next lesson was the definition of a limit, and nothing
+        # said that calculus had been placed only as far as mechanics needs it.
+        tutor = self.begin("Engineer", target="astrophysics")
+        passed = tutor.sit(CUR.capstone("classical_mechanics"), "testout", choice_quiz("M", 10, transfers=2))
+        self.assertIs(passed["passed"], True)
+        self.assertIn("Only the part of Single-Variable Calculus, Multivariable Calculus, Linear Algebra and "
+                      "Differential Equations that this rests on is placed; a subject's own test-out places the "
+                      "rest of it, whenever you like.", passed["say"])
+        whole = tutor.sit(CUR.capstone("single_variable_calculus"), "testout", choice_quiz("C", 10, transfers=2))
+        self.assertIs(whole["passed"], True)
+        self.assertNotIn("only the part", whole["say"], "the subjects before it are placed whole")
+        # Nor is a subject called partly placed for a topic whose question was missed: that one is named.
+        other = self.begin("Slip", target="astrophysics")
+        quiz = choice_quiz("S", 10, transfers=2)
+        quiz[3] = dict(quiz[3], concept_id="alg_004")
+        slipped = other.sit(CUR.capstone("single_variable_calculus"), "testout", quiz, ("q4",))
+        self.assertIn("Answered wrong, so not placed: %s." % CUR.meta("alg_004")["title"], slipped["say"])
+        self.assertNotIn("only the part", slipped["say"])
+        # Thermodynamics itself is placed only in part, because the rest waits for quantum mechanics.
+        heat = tutor.sit(CUR.capstone("thermodynamics"), "testout", choice_quiz("H", 10, transfers=2))
+        self.assertIn(" wait for Quantum Mechanics: ", heat["say"])
+        self.assertNotIn("Thermodynamics and Statistical Mechanics, only the part", heat["say"])
+
     def test_out_of_two_subjects(self):
         tutor = self.begin("Above", target="precalculus")
         for n, domain in enumerate(("algebra", "trigonometry")):
@@ -808,8 +832,9 @@ class CurriculumUpgrade(Scenario):
         tutor = self.begin("Upgrade")
         studied = CUR.ids()[0]
         singles = [cid for cid in CUR.dependents(studied) if CUR.prereqs(cid) == [studied]]
-        started, begun = singles[0], singles[1]
-        untouched = next(cid for cid in CUR.dependents(started) if CUR.prereqs(cid) == [started])
+        started, untouched = next((cid, did) for cid in singles for did in CUR.dependents(cid)
+                                  if CUR.prereqs(did) == [cid])
+        begun = next(cid for cid in singles if cid != started)
         tutor.learn(studied)
         self.assertIs(tutor.learn(started, wrong=("q1", "q2", "q3", "q4", "q5", "q9"))["passed"], False)
         tutor.call("lesson", "start", begun)

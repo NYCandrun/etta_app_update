@@ -72,6 +72,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
         row["lesson_started"] = today_text
     first_time = not row.get("lesson_done")
     row["lesson_done"] = today_text
+    requestlist.drop(state, cid, "lesson")
 
     # The command line refuses a number outside this range. Holding it here is for the replay of another
     # device's history, which hands in what that history holds and must not fail on it.
@@ -258,12 +259,19 @@ def add_note(home, state, text, now, preference=False):
     earlier = [item for item in learner.get(key) or [] if isinstance(item, dict)]
     kept = [item for item in earlier if item.get("text") != text]
     entry = {"date": today_text, "text": text}
-    learner[key] = ([entry] + kept)[:kept_at_most]
-    dropped = ([entry] + kept)[kept_at_most:]
+    listed = [entry] + kept
+    learner[key], dropped = listed[:kept_at_most], listed[kept_at_most:]
     saved = store.commit(home, state, event, {"text": text}, now)
     out = {event: entry, key: len(learner[key]), "dirty": saved["dirty"]}
-    if preference and dropped:
-        out["dropped"] = [item.get("text") for item in dropped]
+    # The oldest wish may be the one the learner cannot do without, so they hear of it, and how to keep it:
+    # said together with the oldest one left, it pushes out only words it holds itself.
+    gone = [item.get("text") for item in dropped
+            if str(item.get("text") or "").rstrip(".").casefold() not in text.casefold()]
+    if preference and gone:
+        out["dropped"] = gone
+        out["say"] = ('I keep your %d newest wishes. "%s" was the oldest, so it was let go. If you still want '
+                      'it, say so and I will save it together with "%s", as one wish, shortened if it is long.'
+                      % (kept_at_most, '", "'.join(gone), learner[key][-1].get("text")))
     return out
 
 

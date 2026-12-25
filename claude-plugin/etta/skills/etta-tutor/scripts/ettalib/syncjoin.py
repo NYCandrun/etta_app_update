@@ -229,6 +229,8 @@ def summary_of_work(events, words=None):
             open_quizzes.append(quiz_id)
         elif kind in _QUIZ_ENDS and quiz_id in open_quizzes:
             open_quizzes.remove(quiz_id)
+        elif kind == "placement":           # the placement check is recorded; its event names no quiz
+            open_quizzes = []
         if kind == "lesson_start" and concept not in open_lessons:
             open_lessons.append(concept)
         elif kind == "lesson_done" and concept in open_lessons:

@@ -111,18 +111,24 @@ SHEET_HAS_NO_PASS = {"mixed": "A mixed review has no pass of its own: each topic
 # On a to_verify item whose multiple-choice answer named no option (grading.names_no_option).
 NO_OPTION_NOTE = ("This answer names no option, so the key marked it wrong as typed. Decide which option the "
                   "learner meant; if it is the right one, override with basis equivalent_answer.")
-# On a to_judge item whose answer only writes back the prompt's own expression.
-RESTATES_NOTE = ("This answer equals the key in value, but it only writes back an expression the prompt shows. "
-                 "It is correct only if the question did not ask for that expression to be worked out.")
+# On a to_judge item whose answer writes back an expression the prompt shows.
+RESTATES_NOTE = ("This answer equals the key in value, and the prompt shows the same expression. It is "
+                 "incorrect only if the question asked for that expression to be worked out or rewritten: a "
+                 "slope of 3/4 read off y = (3/4)x + 2 is correct.")
 REPEATS_NOTE = ("This answer repeats an expression the prompt shows, and the checker could not tell whether it "
                 "equals the key.")
+# On a to_judge item whose answer is a decimal within the checker's tolerance of an exact key.
+DECIMAL_NOTE = ("This decimal agrees with the key to about nine digits, but it may not be the exact value. "
+                "If it is not, it is incorrect when the question asked for the exact value, and correct "
+                "otherwise.")
 RESUME_HINT = ("The learner's answers are in. `quiz submit` with no file returns the judging "
                "lists again; then call quiz record.")
 LEFTOVER_WARNING = ("The quiz is recorded, but its copy in progress was not removed (%s). Nothing needs "
                     "recording again: when the folder allows it, clear the copy with quiz discard.")
 UNDIAGNOSED_HINT = ("These wrong answers have no error_pattern and no note, so later briefs will show the "
-                    "mistake without its cause. Add each cause with quiz amend, basis relabel, with an "
-                    "error_pattern and a reason.")
+                    "mistake without its cause. Solve each again first: one that is right after all is "
+                    "credited with quiz amend, basis equivalent_answer or key_error. For the others add the "
+                    "cause with quiz amend, basis relabel, with an error_pattern and a reason.")
 EXPIRED_HINT = ("This quiz was left too long and has expired: the answers saved for it were never graded and "
                 "do not count. Tell the learner; a fresh quiz (quiz new) replaces it.")
 LEFTOVER_HINT = ("This quiz is already in the learner's record: what is left here is a stray copy of it. "
@@ -234,9 +240,10 @@ def _milestone_concepts(state, cur, today):
 
 def _planned_concept(state, cur, cid):
     concept = cur.concept(cid)
+    row = store.row(state, cid)
     # "source" and "also" name quiz answers, for a correction to find the mistake by.
     mistakes = [{name: value for name, value in mistake.items() if name not in ("source", "also")}
-                for mistake in store.row(state, cid)["mistakes"][:1]]
+                for mistake in row["mistakes"] if not session.mistake_settled(row, mistake)][:1]
     return {"id": cid, "title": concept["title"], "objectives": concept["learning_objectives"],
             "error_patterns": concept["error_patterns"], "mistakes": mistakes}
 
@@ -302,7 +309,7 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
                                                   tagged=_taggable(state, cur, concept, kind),
                                                   repeats_refused=fresh)
         if kind == "testout" and cur.kind(concept) == "capstone":
-            warnings.extend(_capstone_testout_warnings(cur, concept, questions))
+            warnings.extend(_capstone_testout_warnings(state, cur, concept, questions))
     digest = quizschema.content_hash(questions)
     unread = _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title,
                            questions, today)
@@ -312,8 +319,9 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
         raise EttaError("E_QUIZ_WARNINGS",
                         "The quiz was not sealed. It draws %d warning(s):\n%s"
                         % (len(warnings), "\n".join("- " + text for text in warnings)),
-                        "Correct the quiz file for each warning that applies and call quiz new again. "
-                        "If none applies, call quiz new again with --accept-warnings.")
+                        "Correct the quiz for each warning that applies, write the whole quiz to a new "
+                        "file, and call quiz new again. If none applies, call quiz new again with "
+                        "--accept-warnings.")
 
     local = clock.local_now(state.get("settings"), now)
     quiz_id = _new_quiz_id(home, local, concept or kind)
@@ -362,13 +370,13 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
     return out
 
 
-def _capstone_testout_warnings(cur, capstone, questions: List[typed.Question]):
+def _capstone_testout_warnings(state, cur, capstone, questions: List[typed.Question]):
     warnings = []
     most = C.QUIZ_KINDS["testout"][2]
     if len(questions) < most:
         warnings.append("a pass on a subject's capstone places the whole subject, so ask the "
                         "test-out's full %d questions, sampling every module" % most)
-    warnings.extend(_coverage_warnings(cur, capstone, questions))
+    warnings.extend(_coverage_warnings(state, cur, capstone, questions))
     return warnings
 
 
@@ -390,7 +398,7 @@ def how_to_answer(types, quiz_style=None):
             "blank, but a blank counts as wrong." % (start, forms))
 
 
-def _coverage_warnings(cur, capstone, questions: List[typed.Question]):
+def _coverage_warnings(state, cur, capstone, questions: List[typed.Question]):
     """Warnings for a capstone's test-out that cannot be seen to be a fair test of its subject:
     questions that name no concept, or named concepts in fewer than CAPSTONE_TESTOUT_MODULE_SHARE
     of the modules the questions could reach. A full spread is never demanded: a subject may have
@@ -402,7 +410,7 @@ def _coverage_warnings(cur, capstone, questions: List[typed.Question]):
         warnings.append('%s %s no "concept_id": give each test-out question the concept it tests, so that '
                         "a miss is kept as a mistake on that concept and the spread across the subject "
                         "can be checked" % (_names(untagged), "names" if len(untagged) == 1 else "name"))
-    left = set(placement.subject_left_out(cur, capstone)["ids"])
+    left = set(placement.subject_left_out(cur, capstone, state)["ids"])
     # The modules a question can be about: not one that holds only the capstone, or only
     # concepts a pass does not credit.
     modules = []
@@ -463,15 +471,17 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
         outside = session.testout_outside(state, cur, concept, today)
         if outside:
             first = outside[0]
-            capstone = cur.capstone(first)
+            capstone = session.subject_testout(state, cur, first)
             names = [_subject_name(cur, domain) for domain in outside]
+            missing = [cur.meta(aid)["title"] for aid in cur.ancestors(concept)
+                       if cur.domain(aid) == first and not session.held(state, cur, aid, today)]
+            fix = "Teach, review or test out of %s first" % _names(missing)
+            if capstone:
+                fix += ", or place %s with its capstone's test-out (quiz new %s --kind testout)" % (names[0], capstone)
             raise EttaError("E_TESTOUT_TOO_FAR",
                             "A test-out on %s would vouch for %s, which the learner does not hold yet; a "
                             "test-out credits only its own subject." % (title, _names(names)),
-                            ("Place %s first with its capstone's test-out (quiz new %s --kind testout), "
-                             "or teach what comes next in the plan; a preview of %s is not recorded."
-                             % (names[0], capstone, title)) if capstone else
-                            "Teach what comes next in the plan; a preview of %s is not recorded." % title)
+                            "%s; a preview of %s is not recorded." % (fix, title))
         return title
     if kind == "check":
         if attempts > 0 or not row["seeded"]:
@@ -490,7 +500,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
     if kind in ("review", "retry") and attempts == 0:
         raise EttaError("E_NOT_ATTEMPTED",
                         "A %s quiz follows an earlier quiz, and %s has none yet." % (kind, title),
-                        "Use --kind standard.")
+                        "Use --kind %s." % ("check" if row["seeded"] else "standard"))
     # There is no daily limit on quizzes, on purpose: every quiz needs fresh questions
     # (_refuse_stale), and a second one on the same day never pushes the review out
     # (sm2.update_etta2). Test-outs have a limit because a guessed pass would credit whole
@@ -525,7 +535,8 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
         if old.get("hash") is not None and old.get("hash") == digest:
             raise EttaError("E_STALE_QUIZ",
                             "These are the same questions as %s." % source,
-                            "Write fresh questions: the review of that quiz showed the learner those answers.")
+                            "Write fresh questions to a new file: the review of that quiz showed the learner "
+                            "those answers.")
         earlier = [q for q in old.get("questions") or [] if isinstance(q, dict)]
         for mark in quizschema.question_fingerprints(earlier):
             exact.setdefault(mark, source)
@@ -546,8 +557,9 @@ def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None
                          "change the numbers; a new setting alone is not enough." % (q["id"], loose[near]))
     if found:
         raise EttaError("E_STALE_QUIZ", " ".join(found),
-                        "Write fresh questions in their place, with new numbers: the review of that quiz "
-                        "showed the learner those answers.")
+                        "Write fresh questions in their place, with new numbers, and the whole quiz to a new "
+                        "file: the review of that quiz showed the learner those answers. You may ask again "
+                        "for the same derivation in other words, with its formulas left out of the prompt.")
     return unread
 
 
@@ -708,14 +720,13 @@ def status(home, state, now):
         out["saved_answers"] = {q["id"]: saved[q["id"]] for q in pending["public"] if q["id"] in saved}
     if pending.get("concepts"):
         out["concepts"] = list(pending["concepts"])
-    if answers is not None:
-        if _in_record(home, state, pending):
-            # The result was saved and the copy in progress was not removed after it (the command
-            # was cut short there, or the folder refused the deletion).
-            out["already_recorded"] = True
-            out["next_step"] = LEFTOVER_HINT % pending["quiz_id"]
-        else:
-            out["next_step"] = RESUME_HINT
+    if _in_record(home, state, pending):
+        # The result was saved and the copy in progress was not removed after it (the command was cut
+        # short there, the folder refused the deletion, or a synced folder brought an older copy back).
+        out["already_recorded"] = True
+        out["next_step"] = LEFTOVER_HINT % pending["quiz_id"]
+    elif answers is not None:
+        out["next_step"] = RESUME_HINT
     return out
 
 
@@ -817,8 +828,8 @@ def _open(home, now) -> typed.PendingQuiz:
         raise _no_pending()
     if _expired(pending, now):
         raise EttaError("E_QUIZ_EXPIRED",
-                        "The quiz %s was left for more than %d hours and has expired, without penalty."
-                        % (pending["quiz_id"], C.PENDING_QUIZ_TTL_HOURS),
+                        "The quiz %s was left for more than %d days and has expired, without penalty."
+                        % (pending["quiz_id"], C.PENDING_QUIZ_TTL_HOURS // 24),
                         "Write a fresh quiz and call quiz new; that clears the expired one.")
     return pending
 
@@ -1133,6 +1144,8 @@ def _judging_lists(pending: typed.PendingQuiz, questions: List[typed.Question],
             item["explanation"] = q["explanation"]
             if keyed is not None and grading.restates_prompt(q, answer):
                 item["note"] = RESTATES_NOTE if grading.equals_key(q, answer) else REPEATS_NOTE
+            elif keyed is not None and grading.equals_key(q, answer):
+                item["note"] = DECIMAL_NOTE
             to_judge.append(_without_empty(item))
         elif keyed["verdict"] == "correct":
             auto_correct.append(qid)
@@ -1250,7 +1263,7 @@ def _judgments(obj, felt):
             obj = obj["judgments"] or {}
     if felt not in FELT:
         raise EttaError("E_BAD_FELT", "felt must be \"hard\" or \"ok\", not %s." % _as_sent(felt),
-                        "Leave it out unless the learner said how the quiz felt.")
+                        "Leave it out unless the learner struggled.")
     return obj, felt
 
 
@@ -1606,7 +1619,8 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
     earned, credited = [], None
     asked = requestlist.unquizzed(state, cur) if first else []    # before any row changes
     counted = quiz["passed"] or kind != "testout"   # a failed test-out leaves the concept as it was
-    left = _left_for_later(cur, quiz) if counted and kind == "testout" else None
+    _keep_tagged_mistakes(state, quiz)              # before the credit, which leaves these topics out
+    left = _left_for_later(state, cur, quiz) if counted and kind == "testout" else None
     if counted:
         # A passed test-out places the prerequisites never started. One that another test-out had
         # already placed is not among the seeds; _stand_behind notes this test-out on it.
@@ -1624,7 +1638,6 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
         _note_failed_testout(state, cur, quiz, cids, quiz_day)
         if first:
             event_type = "testout_failed"
-    _keep_tagged_mistakes(state, quiz)
     gamify.touch_streak(state, quiz_day)
     for cid in cids:
         _part(quiz, cid)["after"] = store.row(state, cid)
@@ -1806,25 +1819,27 @@ def _finish_onboarding(state, quiz: typed.EitherQuiz, credited):
         "by_testout": quiz["quiz_id"]}}
 
 
-def _left_for_later(cur, quiz: typed.EitherQuiz):
+def _left_for_later(state, cur, quiz: typed.EitherQuiz):
     """For a test-out on a subject's capstone: what the pass does not credit because it rests
     on a later subject (placement.subject_left_out), or None."""
     cid = quiz.get("concept")
     if not cid or cur.kind(cid) != "capstone":
         return None
-    left = placement.subject_left_out(cur, cid)
+    left = placement.subject_left_out(cur, cid, state)
     return left if left["ids"] else None
 
 
 def _credit(state, cur, quiz: typed.EitherQuiz, seeds, quiz_day):
     """What a passed test-out placed as unverified: {"n", "by_domain"}. On a subject's
-    capstone, the whole subject and everything beneath it (placement.credit_subject)."""
+    capstone, the whole subject and what it builds on (placement.credit_subject), but no topic whose own
+    question went wrong."""
     cid = quiz["concept"]
     if cur.kind(cid) == "capstone":
         got = placement.credit_subject(state, cur, cid, quiz_day, by=quiz["quiz_id"])
         quiz["subject_credit"] = cur.domain(cid)
-        left = placement.subject_left_out(cur, cid)
-        if left["ids"]:
+        quiz.pop("left_for_later", None)        # an earlier grading's: what it waited for may be held by now
+        left = _left_for_later(state, cur, quiz)
+        if left:
             quiz["left_for_later"] = left
     else:
         by_domain: Dict[str, int] = {}
@@ -1849,7 +1864,8 @@ def _stand_behind(state, cur, quiz: typed.EitherQuiz):
     cid, quiz_id = quiz["concept"], quiz["quiz_id"]
     if cur.kind(cid) == "capstone":
         # With an empty state: everything the pass vouches for, begun or not.
-        vouched = placement.subject_credit_ids({}, cur, cid)
+        missed = placement.missed_in(state, {quiz_id})
+        vouched = [aid for aid in placement.subject_credit_ids({}, cur, cid) if aid not in missed]
     else:
         vouched = [aid for aid in cur.ancestors(cid) if cur.domain(aid) == cur.domain(cid)]
     for aid in vouched:
@@ -1880,6 +1896,9 @@ def _update_concept(state, cur, quiz: typed.EitherQuiz, cid, quiz_day):
     for (q, result), correct in zip(mine, right):
         window = mastery.push_window(window, correct, _as_transfer(q, result))
     new_mastery = mastery.composite(window)
+    if session.one_pass_completes(row) and _passed_on(quiz, cid):
+        # So only a quiz that was not passed takes a completed concept away, and the next pass gives it back.
+        new_mastery = max(new_mastery, C.GATE)
     fields, quality = _schedule_update(row, quiz, right, quiz_day, new_mastery)
     row.update(fields)
     row["window"] = window
@@ -2049,8 +2068,9 @@ def _outcome(state, cur, quiz: typed.QuizRecord, was, cid, now_status, counted, 
     if counted:
         out["mastery"]["why"] = _mastery_why(quiz, cid, before_row, row, status_before == "completed",
                                              cleared, pairs)
+        # A date that has gone by (a quiz corrected days later) means a review due now.
         out["schedule"] = {"quality": _part(quiz, cid).get("quality"), "interval_days": row["interval"],
-                           "next_review": row["due"]}
+                           "next_review": row["due"] and max(row["due"], today.isoformat())}
         if quiz["kind"] == "milestone":
             out["schedule"]["ease"] = row["ease"]
     gate = {"cleared": cleared,
@@ -2059,7 +2079,8 @@ def _outcome(state, cur, quiz: typed.QuizRecord, was, cid, now_status, counted, 
     if not cleared:
         gate["why"] = _gate_why(row, counted, bool(was.get("taken_back")))
     out["gate"] = gate
-    look = mastery.outlook(row["window"], cleared) if counted and not cleared else None
+    look = (mastery.outlook(row["window"], cleared, one_pass=session.one_pass_completes(row))
+            if counted and not cleared else None)
     if look is not None:
         out["outlook"] = look
     out["retry"] = _retry(state, cur, cid, today, look)
@@ -2104,16 +2125,30 @@ def _mastery_why(quiz: typed.QuizRecord, cid, before_row, row, was_complete, cle
         return ("Mastery was %s; these are your first %d answers on it (%d right), so it is now %d%%."
                 % (source, added, added_right, after))
     moved = _moved(before, after)
+    if row["mastery"] > mastery.composite(new):
+        reason, moved = "", moved + ", the least a complete topic keeps after a passed quiz"
+    else:
+        reason = _beyond_the_counts(old, new, before, after, before_row["mastery"] > mastery.composite(old))
     if dropped:
         left_right = sum(1 for answer in old[:dropped] if answer & mastery.CORRECT_BIT)
-        return ("This quiz added %d answers (%d right) and %d older answers left your last %d (%d right), "
-                "so mastery %s." % (added, added_right, dropped, C.WINDOW, left_right, moved))
-    reason = ""
+        return ("This quiz added %d answers (%d right) and %d older answers left your last %d (%d right)%s, "
+                "so mastery %s." % (added, added_right, dropped, C.WINDOW, left_right, reason, moved))
     if after < before and any(_as_transfer(q, r) and r["verdict"] != "correct" for q, r in pairs):
         reason = ("; the missed question in a new setting counts again in the quarter of mastery "
                   "that is about new settings")
     return ("This quiz added %d answers (%d right). Nothing has dropped out of your last %d yet%s, "
             "so mastery %s." % (added, added_right, C.WINDOW, reason, moved))
+
+
+def _beyond_the_counts(old, new, before, after, was_kept_up):
+    """The clause for a mastery that moved the other way from the plain share of answers right, or "":
+    passed quizzes had kept it up (`was_kept_up`), or the answers in a new setting moved it."""
+    share_moved = mastery.share_right(new) - mastery.share_right(old)
+    if before == after or len(old) < C.MIN_EVIDENCE_ROWS or share_moved * (after - before) > 0:
+        return ""
+    if was_kept_up and after < before:
+        return "; the quizzes passed before this one had kept it at %d%%" % before
+    return "; the quarter of mastery that is about new settings went %s" % ("up" if after > before else "down")
 
 
 def _lowering_rise(quiz: typed.QuizRecord, cid, window, before, after):
@@ -2215,25 +2250,28 @@ def _say(state, cur, quiz: typed.QuizRecord, outcome, counted, credited, relocke
     if quiz["kind"] == "check":
         return _say_check(state, cur, quiz, outcome, said, relocked, next_item, was, today)
     if quiz.get("left_for_later") and quiz["passed"]:
-        return _say_left_for_later(cur, quiz, said, credited)
+        return _say_left_for_later(cur, quiz, said, credited) + _say_not_placed(state, cur, quiz, credited, today)
     later = _retry_offer(title, outcome["retry"], _when(outcome["schedule"]["next_review"], today))
     if not quiz["passed"]:
-        return _say_not_passed(title, said, needed, outcome, back, later, today)
+        completed_once = bool(store.row(state, quiz["concept"]).get("completed_on"))
+        return _say_not_passed(title, said, needed, outcome, back, later, today, completed_once)
     if gate["cleared"]:
-        text = "%s - a pass, and %s %s complete. %s." % (
-            said, title, "is now" if gate["newly"] else "stays", back)
+        again = " again" if gate["newly"] and was["rows"][quiz["concept"]].get("completed_on") else ""
+        text = "%s - a pass, and %s %s complete%s. %s." % (
+            said, title, "is now" if gate["newly"] else "stays", again, back)
     else:
-        text = "%s - a pass, but %s is not complete yet. %s %s" % (said, title, gate["why"], later)
+        text = "%s - a pass, but %s is not complete yet. %s One more passed quiz completes it. %s" % (
+            said, title, gate["why"], later)
     if credited and credited["n"]:
         if quiz.get("subject_credit"):
             text += " " + _credited_sentence(cur, credited)
         else:
             text += " %d earlier %s now marked as placed (not yet verified by a quiz)." % (
                 credited["n"], "concept is" if credited["n"] == 1 else "concepts are")
-    return text
+    return text + _say_not_placed(state, cur, quiz, credited, today)
 
 
-def _say_not_passed(title, said, needed, outcome, back, later, today):
+def _say_not_passed(title, said, needed, outcome, back, later, today, completed_once):
     """A quiz under the passing score: where mastery stands against the gate, then the way on.
 
     Such a quiz can still complete the topic (6 of 8 with both questions in a new setting right
@@ -2246,6 +2284,9 @@ def _say_not_passed(title, said, needed, outcome, back, later, today):
     elif gate["cleared"]:
         text += " %s stays complete: its mastery is %d%%." % (
             title, mastery.percent_shown(gate["mastery"], True))
+    elif completed_once:
+        text += " %s is no longer complete: its mastery is %d%%. One passed quiz makes it complete again." % (
+            title, mastery.percent_shown(gate["mastery"], False))
     else:
         text += " The topic completes when its mastery reaches %d%%; it is %d%% now." % (
             _percent(C.GATE), mastery.percent_shown(gate["mastery"], False))
@@ -2377,6 +2418,29 @@ def _credited_sentence(cur, credited):
     return text + "."
 
 
+def _say_not_placed(state, cur, quiz: typed.QuizRecord, credited, today):
+    """What a passed capstone test-out leaves to be taught, and how to place it, or "": the rest of an earlier
+    subject placed only in part, and the topics of the questions missed."""
+    missed = placement.missed_in(state, {quiz["quiz_id"]})
+    partly = [domain for domain in sorted((credited or {}).get("by_domain") or {}, key=cur.domain_rank)
+              if domain != cur.domain(quiz["concept"]) and session.subject_testout(state, cur, domain)
+              and not all(cid in missed or session.held(state, cur, cid, today)
+                          for cid in cur.domain_concepts(domain))]
+    text = ""
+    if partly:
+        text = (" Only the part of %s that this rests on is placed; a subject's own test-out places the rest "
+                "of it, whenever you like." % _names([_subject_name(cur, domain) for domain in partly]))
+    left = [cid for cid in sorted(missed, key=cur.position) if placement.untouched(store.row(state, cid))]
+    if left:
+        text += " Answered wrong, so not placed: %s. %s in the usual order, or next if you ask." % (
+            _names([cur.meta(cid)["title"] for cid in left]),
+            "It comes up as a lesson" if len(left) == 1 else "They come up as lessons")
+        # A test-out is not open on a topic that rests on one of an earlier subject still to be learned.
+        if not any(session.testout_outside(state, cur, cid, today) for cid in left):
+            text += " If a miss was only a slip, a short test-out on that topic settles it."
+    return text
+
+
 def _say_left_for_later(cur, quiz: typed.QuizRecord, said, credited):
     """A passed capstone test-out on a subject part of which rests on a later subject."""
     left = quiz["left_for_later"]
@@ -2445,48 +2509,34 @@ def _say_sheet(quiz: typed.QuizRecord, outcomes, today, milestone):
         text = "%s on the milestone review%s." % (said, " (number %d)" % count if count else "")
     else:
         text = "%s on the mixed review." % said
-    passed = [item for item in outcomes if item["passed"]]
-    fell = [item for item in passed
-            if item["mastery"]["status_before"] == "completed" and not item["gate"]["cleared"]]
-    held = [item["title"] for item in passed if item not in fell]
-    slipped = [item for item in outcomes if not item["passed"]]
-    slips = [item["title"] for item in passed
-             if quiz["kind"] == "mixed" and item not in fell
-             and item["score"]["correct"] < item["score"]["total"]]
+    held = [item for item in outcomes if item["passed"] and not _no_longer_complete(item)]
+    slipped = [item for item in outcomes if item not in held]
+    slips = [item["title"] for item in held
+             if quiz["kind"] == "mixed" and item["score"]["correct"] < item["score"]["total"]]
     slip_text = " (one slip on %s)" % _names(slips) if slips else ""
-    if not slipped and not fell:
+    # A correction grades only the topics it touches again, so the whole sheet is asked here.
+    if not slipped and all(_passed_on(quiz, cid) for cid in _touched(quiz)):
         return text + " Everything held up%s." % slip_text
     if held:
-        text += " Held up: %s%s." % (_names(held), slip_text)
-    if fell:
-        # A milestone's two questions are not a pass or a fail, so it does not say "passed".
-        text += " %s, but no longer complete: %s." % (
-            "Answered right" if quiz["kind"] == "milestone" else "Passed",
-            _names([_fell_note(quiz, item, today) for item in fell]))
+        text += " Held up: %s%s." % (_names([item["title"] for item in held]), slip_text)
     if slipped:
         text += " Needs another look: %s." % _names([_slipped_note(item, today) for item in slipped])
     return text
 
 
+def _no_longer_complete(item):
+    return item["mastery"]["status_before"] == "completed" and not item["gate"]["cleared"]
+
+
 def _slipped_note(item, today):
     """"Linear Equations (1 of 2, back tomorrow)": a concept whose part of the sheet was not a
-    pass. It also says when these answers took a complete concept under the gate."""
+    pass. It also says when a complete concept is under the gate now."""
     score, when = item["score"], _when(item["schedule"]["next_review"], today)
-    if item["mastery"]["status_before"] == "completed" and not item["gate"]["cleared"]:
+    if _no_longer_complete(item):
         return ("%s (%d of %d; no longer complete: mastery %d%%, under the %d%% it needs; back %s)"
                 % (item["title"], score["correct"], score["total"],
                    mastery.percent_shown(item["gate"]["mastery"], False), _percent(C.GATE), when))
     return "%s (%d of %d, back %s)" % (item["title"], score["correct"], score["total"], when)
-
-
-def _fell_note(quiz: typed.QuizRecord, item, today):
-    """A concept whose share passed but whose mastery fell under the gate: "The Coordinate Plane
-    (mastery 79%; back tomorrow)"."""
-    note = "%s (mastery %d%%; back %s" % (item["title"], mastery.percent_shown(item["gate"]["mastery"], False),
-                                          _when(item["schedule"]["next_review"], today))
-    if any(_as_transfer(q, r) and r["verdict"] != "correct" for q, r in _pairs(quiz, item["id"])):
-        note += "; it needs a right answer in a new setting"
-    return note + ")"
 
 
 def _say_news(reply):
@@ -2670,7 +2720,7 @@ def _report_question(quiz: typed.QuizRecord, number, q: typed.Question, result: 
     if q.get("options"):
         parts.append("\n".join("- %s) %s" % (option["id"], option["text"]) for option in q["options"]))
     parts.append("**Your answer:** " + result["learner_answer"])
-    if not correct and result["correct_answer"]:
+    if not correct and not invalid and result["correct_answer"]:
         parts.append("**Correct answer:** " + result["correct_answer"])
     if invalid:
         parts.append(INVALID_LINE)
@@ -3192,17 +3242,16 @@ _INVALID_HINT = (' A credited answer is never marked wrong; when the question or
 
 def _lower_result(q: typed.Question, result: typed.Result, basis):
     """Mark a right answer as set aside ("repeat" or "invalid"), or a question as an ordinary one
-    ("not_transfer") whatever its answer was. Setting aside is refused on a wrong or blank answer."""
+    ("not_transfer"). Only "repeat" asks for a right answer; an answer left out leaves no mistake behind."""
     qid = q["id"]
     if basis in grading.SET_ASIDE:
-        if result["verdict"] != "correct":
-            raise _bad_amend("%s was not answered right, so %s cannot apply: it leaves a right answer out "
-                             "of the count.%s" % (qid, basis, " If the key was wrong and the learner's answer "
-                                                  "was right, credit it with basis key_error."
-                                                  if basis == "invalid" else ""))
+        if basis == "repeat" and result["verdict"] != "correct":
+            raise _bad_amend("%s was not answered right, so repeat cannot apply: it leaves a right answer out "
+                             "of the count." % qid)
         if result.get("set_aside"):
             raise _bad_amend("%s is already left out." % qid)
         result["set_aside"] = basis
+        result["pattern"] = result["note"] = None
     else:
         if not q["is_transfer"] or result.get("not_transfer"):
             raise _bad_amend("%s was not counted as a question in a new setting, so there is nothing to "

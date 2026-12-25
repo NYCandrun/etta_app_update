@@ -333,7 +333,7 @@
             "confuses_particular_and_general_solution",
             "forgets_to_multiply_by_t_when_guess_duplicates_homogeneous_solution",
             "omits_lower_degree_terms_in_polynomial_guess",
-            "uses_wrong_form_for_sinusoidal_forcing_with_both_sin_and_cos"
+            "guesses_only_a_sine_or_only_a_cosine_instead_of_both_for_sinusoidal_forcing"
           ],
           "difficulty_tier": 2
         },
@@ -917,7 +917,7 @@
     {
       "id": "diffeq_proj_02",
       "title": "Designing a Shock Absorber",
-      "description": "Model a quarter-car suspension as a mass m on a spring k and damper c whose lower end follows the road profile y_r(t), so that m x'' + c x' + k x = c y_r' + k y_r. For a sinusoidal road y_r = Y sin(ωt), derive the steady-state amplitude ratio X/Y and tabulate or plot it against ω/ωₙ for damping ratios ζ = 0.1, 0.3, 0.7 and 1. Use these curves, together with the free response after a single bump, to explain why real suspensions are built underdamped (ζ roughly 0.2 to 0.4) rather than critically damped.",
+      "description": "Model a quarter-car suspension as a mass m on a spring k and damper c whose lower end follows the road profile y_r(t), so that m x'' + c x' + k x = c y_r' + k y_r. For a sinusoidal road y_r = Y sin(ωt), derive the steady-state amplitude ratio X/Y and tabulate or plot it against ω/ωₙ, with ωₙ = √(k/m), for damping ratios ζ = c/(2√(mk)) of 0.1, 0.3, 0.7 and 1. Use these curves, together with the free response after a single bump, to explain why real suspensions are built underdamped (ζ roughly 0.2 to 0.4) rather than critically damped.",
       "required_concepts": [
         "diffeq_015",
         "diffeq_016"

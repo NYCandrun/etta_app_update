@@ -588,6 +588,36 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
                 self.assertEqual((reply["score"], reply["passed"]),
                                  ({"correct": 6, "total": 8, "percent": 75}, False))
 
+    def test_the_note_lets_a_value_read_off_the_prompt_be_right(self):
+        # "What is the slope of y = (3/4)x + 2?", keyed 0.75 and answered 3/4, is a right answer.
+        # The old note told the tutor only when to doubt it.
+        QuizCase.setUp(self)
+        quiz = choice_quiz("A", 8, 2)
+        quiz[0] = blank("What is the slope of $y = (3/4)x + 2$?", "0.75", explanation="It multiplies x.")
+        self.new(quiz=quiz)
+        answers = answers_for(quiz)
+        answers["answers"]["q1"] = "3/4"
+        note = self.submit(answers)["to_judge"][0]["note"]
+        self.assertIn("incorrect only if the question asked for that expression to be worked out or rewritten", note)
+        self.assertIn("a slope of 3/4 read off y = (3/4)x + 2 is correct", note)
+
+    def test_a_long_decimal_for_an_exact_key_goes_to_the_tutor_with_a_note_of_its_own(self):
+        for answer, listed in (("0.8660254038", True), ("sqrt(3)/2", False)):
+            with self.subTest(answer=answer):
+                QuizCase.setUp(self)
+                quiz = choice_quiz("A", 8, 2)
+                quiz[0] = blank("What is the exact value of $\\sin 60^\\circ$?", "sqrt(3)/2",
+                                explanation="Half of sqrt(3).")
+                self.new(quiz=quiz)
+                answers = answers_for(quiz)
+                answers["answers"]["q1"] = answer
+                submitted = self.submit(answers)
+                self.assertEqual("q1" in submitted["auto_correct"], not listed)
+                self.assertEqual([(item["id"], item["note"]) for item in submitted["to_judge"]],
+                                 [("q1", quizflow.DECIMAL_NOTE)] if listed else [])
+                reply = self.record({"q1": {"verdict": "incorrect", "note": "gave a decimal"}} if listed else None)
+                self.assertEqual(reply["score"]["correct"], 7 if listed else 8)
+
     def test_the_note_says_only_what_the_checker_could_tell(self):
         # C446: without its parentheses "3-(x-2)" reads like the mistake "3-x-2". C447: of an
         # answer the checker cannot read, the note said that it equals the key in value.
@@ -718,7 +748,8 @@ class WholeNumbersWorkedOutTest(unittest.TestCase):
         self.assertEqual(mathq.compare("0" * 5000 + "7.0", ["7"]), "correct")
         self.assertEqual(mathq.compare("7*1", ["0" * 5000 + "7"]), "correct")
         self.assertEqual(mathq.compare("5/0*0+2^53", ["2^53"]), "uncertain")
-        self.assertEqual(mathq.compare("0^0*2^53", ["2^53"]), "correct")
+        self.assertEqual(mathq.compare("0^0*2^53", ["2^53"]), "uncertain")
+        self.assertEqual(mathq.compare("0^0", ["1"]), "uncertain", "an unfinished limit goes to the tutor")
         self.assertEqual(mathq.compare("2^53/(2-2+1)", ["2^53"]), "correct")
 
 

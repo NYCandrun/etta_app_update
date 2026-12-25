@@ -8,7 +8,7 @@ agree with them.
 # The plugin's manifest (.claude-plugin/plugin.json) must say the same. A record names the version that created
 # it and each event the version that wrote it, for a person to read: nothing compares them (SCHEMA_VERSION
 # decides what can be opened).
-SKILL_VERSION = "1.19.0"
+SKILL_VERSION = "1.20.0"
 # The data format this engine writes: the state, the history and the quiz records. It goes up by one whenever
 # an engine that does not know a change would read a record wrongly or lose something by saving it (a field
 # that changes its meaning or its type, a field every record must now have, a file that moves). A field an
@@ -22,7 +22,7 @@ CURRICULUM_ID = "etta-unified"
 # Goes up by one in every release whose course differs from the one last published, and only then; the
 # data's index.json says the same number. A record remembers the number it was last saved with, and
 # opening it on another writes one "curriculum_upgrade" line into its history.
-CURRICULUM_VERSION = 5
+CURRICULUM_VERSION = 6
 
 # --- mastery -------------------------------------------------------------------
 WINDOW = 20                 # newest answers kept per concept; mastery is worked out from these
@@ -45,7 +45,7 @@ EASE_MAX = 3.5
 EASE_DOWN = 0.2
 EASE_UP = 0.1
 INTERVAL_MIN = 1
-INTERVAL_MAX = 180
+INTERVAL_MAX = 365
 FIRST_GROWTH_DAYS = 6       # an interval of 1 day grows to this; after that, interval times ease
 EASY_STREAK = 3
 FORCE_REVIEW_DAYS = 60      # a quizzed concept with no review date is served first after this long
@@ -121,10 +121,11 @@ MILESTONE_SLIP_INTERVAL_FACTOR = 0.5   # a wrong answer on a concept's milestone
                                        # review interval by this: weak evidence, so not a reset
 MILESTONE_XP = 30
 MILESTONE_MINUTES_PER_CONCEPT = 2   # the plan prices the milestone sheet at about a minute a question
-PENDING_QUIZ_TTL_HOURS = 48
+PENDING_QUIZ_TTL_HOURS = 240    # ten days, as CATCHUP_AWAY_DAYS: a quiz left unfinished is still there at the
+                                # next sitting, for whoever studies once a week and comes a day or two late
 # How many days before the day it is recorded a quiz's record file is looked for by its name alone
-# (store.quiz_ids_on): the two days an unanswered quiz waits, and one more for answers judged later.
-# Answers judged later still (submitted answers never expire) are found through the day's own history.
+# (store.quiz_ids_on). A quiz recorded later than that (submitted answers never expire) is found through
+# the day's own history.
 QUIZ_LOOKBACK_DAYS = 3
 
 # --- settings ----------------------------------------------------------------
@@ -149,7 +150,7 @@ RELEARN_MINUTES = 15        # mastery below BAND_LOW: re-teach from the recorded
 NEW_MINUTES = 20            # a new concept; also what session.plan_ceilings adds to the goal for "limit"
 QUIZ_MINUTES = 10           # "continue": the lesson is done, only the quiz remains
 TESTOUT_MINUTES = {"capstone": 15, "concept": 10}   # a requested test-out in the plan: a capstone, or one concept
-CATCHUP_AWAY_DAYS = 7
+CATCHUP_AWAY_DAYS = 10      # over a week: a weekly learner, a day or two late, is not back from a break
 THROTTLE_HELD_MASTERY = 0.75    # a concept whose last quiz passed at this mastery or more does not
                                 # hold back new material (session._View.shaky)
 WEEKLY_NEW_AFTER_DAYS = 7   # the weekly new-topic rule: while weak concepts hold new material back
@@ -165,7 +166,7 @@ FORECAST_DEFAULT_DAYS = 14
 FORECAST_MAX_DAYS = 90
 FORECAST_SUMMARY_DAYS = 7   # how far ahead `progress` looks
 FORECAST_PAGE_DAYS = 14     # how far ahead the dashboard looks
-PACE_WINDOW_DAYS = 28       # a projected finish date goes by the concepts completed in this many recent days
+PACE_WINDOW_DAYS = 84       # a projected finish date goes by the concepts completed in this many recent days
 PACE_MIN_HISTORY_DAYS = 14  # no projected finish before this much history exists
 
 # --- placement ---------------------------------------------------------------
@@ -176,8 +177,9 @@ SEED_REVIEW_DAYS = 60
 STRUGGLE_MIN_ANSWERS = 6    # answers in the window before a struggle flag can show
 STRUGGLE_MAX_MASTERY = 0.3
 DETOUR_MAX = 3              # prerequisites a struggle flag suggests revisiting first
-PLATEAU_MIN_QUIZZES = 6     # quizzes on a concept never completed before the flag reports a plateau
+PLATEAU_MIN_QUIZZES = 6     # quizzes on a concept before the flag reports a plateau
 PLATEAU_MIN_ANSWERS = 10    # ... and answers in the window
+PLATEAU_MISSED_DAYS = 2     # one completed before is on a plateau when missed on this many days lately
 RECURRING_MISTAKE_MIN = 2   # a mistake pattern seen this often in a concept's record is "recurring"
 MISTAKE_SETTLED_AFTER = 2   # passed quizzes on a concept after a mistake was last seen that settle it
 
@@ -196,7 +198,8 @@ PREFERENCES_KEPT = 5        # stated preferences kept apart from notes, newest f
 PREFERENCE_MAX_CHARS = 240  # a longer preference is refused, never cut
 NAME_MAX_CHARS = 120        # the learner's name and each interest
 GOAL_MAX_CHARS = 240
-REQUESTS_KEPT = 5           # lessons and test-outs the learner asked to do next, in order
+REQUESTS_KEPT = 12          # lessons and test-outs the learner asked to do next, in order; setup for
+                            # AP Calculus BC on the direct route fills eight of them for months
 
 # --- XP, levels ----------------------------------------------------------------
 LESSON_XP = 10
@@ -223,7 +226,7 @@ LEVEL_TITLES = (
 GAP_CAP_DEFAULT_MIN = 5
 GAP_CAP_LESSON_MIN = 12
 GAP_CAP_QUIZ_MIN = 20
-ACTIVITY_DAYS_KEPT = 400
+ACTIVITY_DAYS_KEPT = 1200       # over three years: the week streak counts the days kept here
 
 # --- storage -------------------------------------------------------------------
 BACKUPS_KEPT = 7
@@ -242,6 +245,8 @@ DOMAIN_ORDER = (
 
 # --- the shared learner record and the export ----------------------------------
 SYNC_FORMAT = 1                     # format of every head and slot; a reader refuses a higher one
+PACKED_HEAD_FORMAT = 2              # format of a stored head too long for one document: its "parts" are
+                                    # packed. An engine that reads format 1 only refuses it (update first)
 SLICE_MAX_BYTES = 250000            # the most a slot document holds, as it is sent; safely under the limit below
 STORE_DOCUMENT_MAX_BYTES = 262144   # the store's limit for one document (256 KiB)
 STORE_CALL_MAX_DOCUMENTS = 50       # the store's limit of documents written in one call ...

@@ -830,6 +830,22 @@ class ThePublicPagesAsTheyAre(unittest.TestCase):
         self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
                       "starting another", text)
 
+    def test_both_guides_say_who_may_have_an_account(self):
+        # A school student can be told by nobody else that a Claude account is for adults, and
+        # that a record kept only in the account can go with it.
+        with open(os.path.join(_paths.PLUGIN_DIR, "README.md"), encoding="utf-8") as handle:
+            guide = handle.read()
+        page = " ".join(self.page("README.md").split())
+        for text in (page, guide):
+            self.assertIn("Anthropic requires everyone who uses a Claude account to be 18 or older", text)
+        self.assertIn("A record in a folder on your computer stays yours if an account is closed; one "
+                      "kept only in the account may be deleted with it.", page)
+
+    def test_the_public_page_says_where_a_record_does_not_last(self):
+        text = " ".join(self.page("README.md").split())
+        self.assertIn("With neither, as can happen in a cloud session or in a chat with no folder connected, "
+                      "progress ends with the session unless they save the export file Etta offers.", text)
+
 
 class TheAutomaticCheck(unittest.TestCase):
     """C130: the whole suite runs on every push and pull request, on the oldest Python Etta
@@ -848,8 +864,11 @@ class TheAutomaticCheck(unittest.TestCase):
         self.assertRegex(text, r'- python-version: "3\.8"\n\s+os: ubuntu-22\.04')
         self.assertRegex(text, r'- python-version: "3\.x"\n\s+os: ubuntu-latest')
         self.assertIn("ETTA_SKILL_VALIDATOR: none", text)
+        # Windows and macOS have a job of their own, which only a person starts.
+        self.assertRegex(text, r"\n  other-systems:\n    if: github\.event_name == 'workflow_dispatch'\n")
+        self.assertIn("os: [windows-latest, macos-latest]", text)
         runs = [line.strip() for line in lines if line.strip().startswith("run:")]
-        self.assertEqual(runs, ["run: python -B claude-plugin/tools/check.py"],
+        self.assertEqual(runs, ["run: python -B claude-plugin/tools/check.py", "run: |"],
                          "the whole suite, not the fast set and not a list of files")
         self.assertTrue(os.path.isfile(os.path.join(top, "claude-plugin", "tools", "check.py")))
 

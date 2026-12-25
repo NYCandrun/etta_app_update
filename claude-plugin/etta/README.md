@@ -6,7 +6,7 @@ Claude does the teaching. A bundled engine (plain Python, standard library only,
 
 ## What you need
 
-- Claude with code execution turned on (Cowork, Claude Code, or chat).
+- Claude with code execution turned on (Cowork, Claude Code, or chat). Anthropic requires everyone who uses a Claude account to be 18 or older.
 - A folder on your own device for your record. In Cowork and chat, connect a folder to the session: the sandbox's own files do not last beyond the session. In Claude Code on your own computer an ordinary folder such as `~/Etta` works; Claude Code on the web, like any cloud session, runs in a sandbox that does not last, so treat it like chat. Etta keeps everything in an `Etta` folder there: your progress, a full history, daily backups, lesson notes, charts, project work, and `dashboard.html`. Without a folder or the shared record below, Etta still teaches, but progress is kept only if you save the export file it offers.
 - Or, the shared record: where Claude can use artifacts (for example a phone or web chat on claude.ai, or Claude Code), your record can live in a private page in your Claude account called "Etta learner record", so you can study on your phone, on the web and on a computer with one record. A computer folder can be kept in step with it, or you can use either on its own. Study in one chat or on one device at a time, and finish a sitting before starting another: when two are open at once, the work of the one saved second is added on top of the other's, and a quiz from it may not carry over. Ask Etta about studying on another device to set it up.
 

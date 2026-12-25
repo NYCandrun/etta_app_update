@@ -386,6 +386,7 @@ class TheCheckerTest(unittest.TestCase):
 
     def test_names_that_only_look_british_pass(self):
         self.assertEqual(british('<svg aria-labelledby="t"> \\mathsf{x} the Ising model'), [])
+        self.assertEqual(british("Freedman, Mould and Kennicutt measured the Hubble constant."), [])
 
 
 class NoBritishEnglishInTheFilesTest(unittest.TestCase):

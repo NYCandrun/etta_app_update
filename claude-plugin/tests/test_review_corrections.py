@@ -1929,6 +1929,7 @@ REVIEWED = "alg_002"        # completed, and due for review on the first day
 REVIEW_WORDS = "review of Order of Operations"
 TYPED_BACK = ("Compute 3*4+2^3", "20", "(3*4+2^3)")             # C412: 1.15.0 credited it by the key
 NOT_ZERO = ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")     # C431: and this
+LONG_DECIMAL = ("Give the exact value of 1 divided by 3", "1/3", "0.33333333333")   # and 1.19.0 this
 THE_KEYS_OWN = ("Compute 5 + (-3) - 5", "-3", "(-3)")           # C412: 1.15.0 sent it to the tutor
 FIVE_OF_FIVE = {"correct": 5, "total": 5, "percent": 100}
 
@@ -1989,6 +1990,9 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
 
     def test_a_sum_that_is_not_zero_which_the_key_credited_then_is_carried(self):
         self.assertCarriedAsItWas(NOT_ZERO)
+
+    def test_a_long_decimal_which_the_key_credited_then_is_carried(self):
+        self.assertCarriedAsItWas(LONG_DECIMAL)
 
     def test_a_sitting_replayed_once_is_replayed_again_from_the_record_the_replay_wrote(self):
         # The replayed record says what the first one said: the key credited the answer and

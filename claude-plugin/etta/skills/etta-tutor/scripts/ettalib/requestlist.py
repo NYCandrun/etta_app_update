@@ -4,10 +4,10 @@ The list is state["requests"]: [{"id", "kind": "lesson" or "testout", "date"}], 
 session.py serves it before course order; this module owns what goes on it and what takes a request
 off.
 
-A lesson's request is met when the lesson starts, or when the concept gets its first quiz another
-way. A test-out's request is met when the test-out is taken, pass or fail, or when the concept is
-quizzed another way. A request to be taught a concept that has already been quizzed outlives its
-reviews, and leaves when that lesson starts.
+A lesson's request is met when the lesson starts, or is finished without a start, or when the concept
+is placed or gets its first quiz another way. A test-out's request is met when the test-out is taken, pass or fail,
+or when the concept is quizzed another way. A request to be taught a concept that has already been
+quizzed outlives its reviews, and leaves when that lesson starts or is finished.
 
 A request that is met leaves the list in the save of the command that met it: `drop` and `drop_met`
 change only the state.
@@ -21,8 +21,8 @@ from .errors import EttaError
 NOT_PLANNED = {
     "testout": "its lesson has begun, so the plan continues the lesson; quiz new still takes the test-out "
                "until the concept's first quiz is recorded",
-    "lesson": "it has been quizzed or placed, so the plan brings it back as a review or a check, not as a "
-              "new lesson; lesson start teaches it again and takes the request off the list",
+    "lesson": "it has been quizzed or placed, so the plan does not bring its lesson: offer it yourself as "
+              "the sitting starts; lesson start teaches it again and takes the request off the list",
 }
 
 
@@ -70,7 +70,8 @@ def _waiting(state):
 
 def add(home, state, cur, cid, kind, today, now):
     """`next <concept>`: put a request on the list and save it as one "request" event. One asked for
-    already saves nothing. Refused: a test-out on a concept already quizzed (E_ALREADY_ATTEMPTED),
+    already saves nothing, and a test-out takes the place of a lesson on the same concept, or a lesson of a
+    test-out: the last word counts. Refused: a test-out on a concept already quizzed (E_ALREADY_ATTEMPTED),
     and one more than constants.REQUESTS_KEPT (E_USAGE)."""
     requests = _waiting(state)
     if any(item.get("id") == cid and item.get("kind") == kind for item in requests):
@@ -79,11 +80,12 @@ def add(home, state, cur, cid, kind, today, now):
         raise EttaError("E_ALREADY_ATTEMPTED",
                         "%s has already been quizzed, so there is nothing to test out of." % cur.meta(cid)["title"],
                         "Ask for its lesson instead (next %s), or take its review when the plan holds it." % cid)
+    requests = [item for item in requests if item.get("id") != cid]
     if len(requests) >= C.REQUESTS_KEPT:
         raise EttaError("E_USAGE",
                         "%d requests are already waiting; at most %d are kept." % (len(requests), C.REQUESTS_KEPT),
-                        "Take one of them first, or start the list again with next --clear "
-                        "and ask for the ones that matter most. Nothing was changed.")
+                        "Take one of them first, or take one off with next <concept> --clear. "
+                        "Nothing was changed.")
     entry = {"id": cid, "kind": kind, "date": today.isoformat()}
     state["requests"] = requests + [entry]
     saved = store.commit(home, state, "request", dict(entry), now)
@@ -91,12 +93,15 @@ def add(home, state, cur, cid, kind, today, now):
             "dirty": saved["dirty"], "removed": saved["removed"]}
 
 
-def clear(home, state, now):
-    """`next --clear`: empty the list and save it as one "requests_cleared" event."""
-    waited = len(_waiting(state))
-    state["requests"] = []
-    saved = store.commit(home, state, "requests_cleared", {"n": waited}, now)
-    return {"cleared": waited, "requests": [], "dirty": saved["dirty"], "removed": saved["removed"]}
+def clear(home, state, cur, today, now, cid=None):
+    """`next --clear`: empty the list, or take off only what was asked for on `cid`. One "requests_cleared"
+    event."""
+    waiting = _waiting(state)
+    state["requests"] = [item for item in waiting if cid is not None and item.get("id") != cid]
+    cleared = len(waiting) - len(state["requests"])
+    saved = store.commit(home, state, "requests_cleared", {"n": cleared}, now)
+    return {"cleared": cleared, "requests": entries(state, cur, today),
+            "dirty": saved["dirty"], "removed": saved["removed"]}
 
 
 def drop(state, cid, kind):

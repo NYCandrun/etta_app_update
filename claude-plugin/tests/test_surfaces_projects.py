@@ -15,7 +15,7 @@ import _paths  # noqa: F401  (every test finds the skill through _paths; the sup
 from test_surfaces_support import NOW, SmallHomeCase, TODAY, day
 
 from ettalib import constants as C
-from ettalib import projects, session, store
+from ettalib import dashboard, projects, session, status, store
 from ettalib.errors import EttaError
 
 PID = "alg_proj_01"
@@ -327,12 +327,33 @@ class RecordTest(RecordCase):
         self.assertFalse(later["passed"])            # this attempt
         self.assertEqual(later["status"], "passed")  # the project
         self.assertEqual((self.state["projects"][PID]["score"], self.state["projects"][PID]["attempts"]), (90, 2))
+        stays = "the project stays passed, with 90 as its best score"
+        for text in (later["say"], self.feedback(later), self.record(score=60)["say"]):   # the last: sent again
+            self.assertIn(stays, text)
+            self.assertNotIn("not a pass yet", text)
+            self.assertNotIn("Not passed yet", text)
+
+    def test_an_unknown_key_is_refused_so_that_no_part_of_a_review_is_lost(self):
+        with self.assertRaises(EttaError) as caught:
+            self.record(next_step=["Redo step 2"], corections=[])
+        self.assertEqual(caught.exception.code, "E_BAD_RESULT")
+        for key in ("next_step", "corections"):
+            self.assertIn('unknown key "%s"' % key, caught.exception.message)
+        self.assertNotIn(PID, self.state["projects"])
+        with store.replay_origin(NOW):   # from a newer Etta: what this one knows is kept
+            self.assertTrue(self.record(next_step=["Redo step 2"])["passed"])
 
     def test_level_is_reported_only_when_it_changes(self):
         self.state["xp"]["total"] = C.LEVEL_STEP - 10
         out = self.record(score=82)
         self.assertEqual(out["level"]["level"], 2)
         self.assertNotIn("level", self.record(score=85))
+
+    def test_a_first_pass_that_stays_on_the_level_reports_none(self):
+        # The level object holds the XP into the level: compared whole, it changed at every first pass.
+        out = self.record(score=82)
+        self.assertEqual([grant["amount"] for grant in out["xp"]], [C.PROJECT_XP])
+        self.assertNotIn("level", out)
 
     def test_recording_counts_as_a_study_day(self):
         self.assertIsNone(self.state["streak"]["last_active"])
@@ -396,19 +417,31 @@ class RecordTest(RecordCase):
             self.assertNotIn("## " + heading, text)
         self.assertNotIn("headline", self.state["projects"][PID]["submissions"][0])
 
-    def test_a_locked_project_cannot_be_recorded(self):
-        self.update_row("alg_005", mastery=0.5)   # no longer completed
-        with self.assertRaises(EttaError) as caught:
-            self.record()
-        self.assertEqual(caught.exception.code, "E_PROJECT_LOCKED")
-        self.assertNotIn(PID, self.state["projects"])
+    def test_finished_work_is_recorded_though_a_concept_has_slipped(self):
+        # `brief` refuses a locked project, before the work. Refusing the review lost work already done.
+        self.update_row("alg_005", mastery=0.5)
+        self.assertTrue(self.record(score=86)["passed"])
+
+    def test_a_project_handed_out_stays_open_if_a_concept_slips_before_its_first_review(self):
+        projects.brief(self.home, self.state, self.cur, PID, NOW)
+        self.update_row("alg_005", mastery=0.5)
+        item = projects.listing(self.state, self.cur, TODAY, self.home)[0]
+        self.assertEqual((item["status"], item["n_missing"]), ("available", 1))
+        self.assertEqual(projects.available(self.state, self.cur, TODAY), [])   # nothing to offer anew
+        # Every page the learner sees agrees with `project list` that the work can still be handed in.
+        opened = [{"id": PID, "title": item["title"]}]
+        self.assertEqual(status.payload(self.home, self.state, self.cur, TODAY, NOW)["projects_available"], opened)
+        view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
+        self.assertEqual([each["status"] for each in view["projects"] if each["id"] == PID], ["available"])
+        self.assertEqual(projects.brief(self.home, self.state, self.cur, PID, NOW)["status"], "available")
+        self.assertTrue(self.record(score=86)["passed"])
 
     def test_a_submitted_project_stays_open_if_a_concept_slips(self):
         self.record(score=40)
         self.update_row("alg_005", mastery=0.5)
         item = projects.listing(self.state, self.cur, TODAY)[0]
         self.assertEqual((item["status"], item["n_missing"]), ("submitted", 1))
-        self.assertEqual(projects.available(self.state, self.cur, TODAY), [])
+        self.assertEqual(projects.available(self.state, self.cur, TODAY), [item])
         self.assertTrue(self.record(score=80)["passed"])   # work already under way can still be resubmitted
 
 

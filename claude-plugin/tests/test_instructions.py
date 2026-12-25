@@ -337,6 +337,30 @@ class Onboarding(unittest.TestCase):
                           "%r (step %s) is under %r" % (phrase, number, headings[number]))
 
 
+    def test_what_ap_calculus_asks_for_waits_on_calculus_alone(self):
+        # The exam's differential equations are not in Single-Variable Calculus. A request is served once it
+        # is open, but what it needs is not brought in with it, so the list has to be complete in itself.
+        from ettalib import constants, curriculum
+        cur = curriculum.default()
+        text = " ".join(read(os.path.join(SKILL_DIR, "references", "onboarding.md")).split())
+        named = re.findall(r"(?:diffeq|precalc)_\d+", text.split("- For AP Calculus,", 1)[1].split("##", 1)[0])
+        named = list(dict.fromkeys(named))
+        self.assertEqual(named, ["diffeq_001", "diffeq_002", "diffeq_004", "diffeq_005", "diffeq_008", "diffeq_010",
+                                 "precalc_013", "precalc_014"])
+        asked = sorted(named, key=cur.position)       # the engine serves each once what it rests on is held
+        self.assertGreaterEqual(constants.REQUESTS_KEPT - len(asked), 4)      # and leave room for the learner's own
+        calculus = cur.domain_concepts("single_variable_calculus")
+        route = set(calculus) | {need for cid in calculus for need in cur.ancestors(cid)}
+        for place, cid in enumerate(asked):
+            self.assertLessEqual(set(cur.ancestors(cid)) - route, set(asked[:place]), cid)
+
+    def test_the_length_of_a_first_sitting_is_the_plans(self):
+        from ettalib import constants
+        text = read(os.path.join(SKILL_DIR, "references", "onboarding.md"))
+        said = int(re.search(r"the first lesson takes about (\d+) minutes", text).group(1))
+        self.assertLessEqual(abs(10 + constants.REVIEW_MINUTES + constants.NEW_MINUTES - said), 2)
+
+
 class ExplainItAnotherWay(unittest.TestCase):
     """The desktop apps had an always-visible "I don't get it" button; the plugin has the
     same explanation ladder, so the learner is told, once and early in the first lesson,
@@ -572,6 +596,13 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
         self.assertIn("no example answers", rules)
         self.assertIn("no teaching beside the sheet", rules)
 
+    def test_the_message_with_the_sheet_repeats_no_rule(self):
+        # Six of the 81 quizzes the teaching check judged on 1.14 to 1.16 gave a hint away, each time in a
+        # word about the learner's last practice answer, sent above the sheet.
+        presenting = reference_section("quizzes.md", "## Presenting the sheet")
+        self.assertIn("A rule repeated above the sheet is a hint too", presenting)
+        self.assertIn("say there only that their last answer was right", presenting)
+
     def test_every_quiz_review_asks_which_answers_were_guesses(self):
         self.assertIn("Any of those a guess?", skill_section("### The quiz protocol"))
 
@@ -637,6 +668,9 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
         self.assertIn("Only after a second refusal", refusal)
         self.assertIn("in one plain sentence, what is needed", refusal)
         self.assertIn("Never name permission modes", refusal)
+        # What is needed is given in the learner's words: "Etta's Python script" was handed on as it stood.
+        self.assertIn("that they let Etta run when their app asks", refusal)
+        self.assertNotIn("script", refusal)
         # The old wording let another command stand in for the retry, and left the learner
         # to ask before hearing what was needed.
         self.assertNotIn("(or `ETTA status`)", refusal)
@@ -646,6 +680,10 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
         voice = skill_section("## Voice")
         self.assertIn("When their question uses a British term, answer with the American one", voice)
         self.assertIn("without remark", voice)
+        # A learner taught in Britain may never have heard "slope": the American term alone, with
+        # no remark allowed, left them to guess that it is what they call the gradient. Theirs stands
+        # in quotation marks, as a learner's words do, so the tutor's own English stays American.
+        self.assertIn('a math term with theirs beside it once: slope, or "gradient")', voice)
 
     def test_the_instructions_do_not_use_working_as_a_noun(self):
         # The noun is British ("show your working"); the tutor echoed the instructions' own
@@ -718,6 +756,9 @@ class RulesTheInstructionsLacked(unittest.TestCase):
         text = reference("onboarding.md")
         self.assertIn("tell them once about quiz files, in their everyday words", text)
         self.assertIn("which Etta reads and then deletes", text)
+        # An app that asks about each file shows the whole quiz in the question it asks. What the
+        # app's option allows is wider than one folder, so the sentence claims only what it is for.
+        self.assertIn("choosing that should keep later quizzes off your screen", text)
         self.assertIn("you are free to look", text)
         self.assertIn("tell me before you answer and I'll write a fresh quiz", text)
         self.assertNotIn("locks away", text)
@@ -734,6 +775,14 @@ class RulesTheInstructionsLacked(unittest.TestCase):
         first = reference_section("onboarding.md", "## 7. First lesson")
         self.assertIn("ask once whether the picture shows", first)
         self.assertIn("`note --preference`", first)
+
+    def test_a_star_chart_is_drawn_the_way_books_draw_it(self):
+        # charts.md sent an H-R diagram to `scatter` with no word on the axes, which are linear and
+        # grow to the right: every star but the giants lay on the floor, and hot stars on the right.
+        text = reference("charts.md")
+        self.assertIn("plot the log10 of values that span several powers of ten", text)
+        self.assertIn("give an H-R diagram the color index", text)
+        self.assertIn("A hole, one missing point, gets an open circle", text)
 
     def test_what_the_chart_command_can_draw_is_written_down_and_the_rest_is_words(self):
         # C390 (the owner's decision): words only for what it cannot draw.
@@ -775,8 +824,48 @@ class RulesTheInstructionsLacked(unittest.TestCase):
             self.assertIn(habit, text, habit)
         self.assertIn("do not reuse its topic, numbers or sentences", text)
         self.assertIn("Your turn", text)
+        # The learner's first try goes wrong there, so the lesson owes what teaching.md asks for then.
+        self.assertIn("a second worked example is owed", text.split("**After they correct it")[1])
         self.assertLess(len(text.encode("utf-8")), 5000, "the example is short: it is read before a first lesson")
         self.assertIn("read `lesson-example.md`", reference_section("teaching.md", "## Lesson structure"))
+
+    def test_a_plateau_includes_a_concept_that_slipped_back_and_a_request_can_wait(self):
+        rule = reference("teaching.md").split("**A plateau**")[1].split("**Two misses on one day.**")[0]
+        self.assertIn("it slipped back and was missed on two days", rule)
+        self.assertNotIn("never been completed", rule)
+        # The plan holds a request back on those days, so `next` alone does not bring the other topic.
+        self.assertIn("(the plan puts that off on a `catch_up` or `consolidate` day)", rule)
+
+    def test_a_blank_in_the_recall_marks_a_single_topic_review_hard(self):
+        # The quiz comes right after a refresher, so a good score hid what the learner had forgotten.
+        felt = reference("judging.md").split("`felt` is optional")[1]
+        self.assertIn("drew a blank in a single-topic review's quick recall", felt)
+
+    def test_the_first_quiz_tips_are_named_where_a_quiz_is_presented(self):
+        # A sitting after setup reads `first_quiz` in the status, and only onboarding.md said what it is for.
+        self.assertIn("With `first_quiz` in the status, first do step 6 of `onboarding.md`",
+                      reference_section("quizzes.md", "## Presenting the sheet"))
+        self.assertIn("## 6. Typing math answers (say this once", reference("onboarding.md"))
+
+    def test_a_learner_is_told_who_reads_the_answers_and_that_a_result_can_be_wrong(self):
+        # The tips said "a person reads it, not a machine": Claude does. And nothing told a learner
+        # that Claude can be wrong, or that a result is worked out again when they say so.
+        tips = reference("onboarding.md").split("## 6. Typing math answers", 1)[1].split("## 7. ", 1)[0]
+        self.assertNotIn("a person reads", tips)
+        self.assertIn("I read it myself", tips)
+        self.assertIn("I can make mistakes. If a quiz result or something in a lesson looks wrong, say so right away", tips)
+        page = " ".join(read(os.path.join(PUBLIC_DIR, "README.md")).split("## Good to know", 1)[1].split())
+        self.assertIn("judges the written answers, and it can be wrong", page)
+        self.assertIn("If a fact or a quiz result looks wrong, say so right away", page)
+
+    def test_the_written_report_is_mentioned_once_and_not_every_sitting(self):
+        review = reference_section("judging.md", "## Reviewing results")
+        self.assertIn("After the learner's first quiz, say once that a written report", review)
+        self.assertNotIn("Once a sitting", review)
+
+    def test_a_request_can_be_taken_back(self):
+        self.assertIn("`ETTA next <concept> --clear` takes one off, and `ETTA next --clear` empties the list",
+                      reference("engine.md"))
 
     def test_words_from_a_sync_step_are_given_when_the_turn_ends(self):
         # C395: a `say` step in the middle of the loop was told at once, which ended the turn
@@ -814,14 +903,67 @@ class RulesTheInstructionsLacked(unittest.TestCase):
         # 36 or 41 minutes, so `over_goal_by` can say 21 to 26.
         text = reference("engine.md")
         # The 6 is REVIEW_MINUTES: every number in engine.md is one of the constants (test_hardening).
-        self.assertIn("An estimate may run over the goal by at most 20 minutes (more only at a 15-minute goal "
-                      "or a shorter `--minutes`, when the plan also holds a check: at 15, up to 6 more)", text)
+        self.assertIn("An estimate may run over the goal by at most 20 minutes (more only at a 15-minute goal, "
+                      "when the plan also holds a check: up to 6 more)", text)
+        self.assertIn("A time named with `--minutes` is not run over by more than 2 minutes", text)
 
     def test_one_chat_at_a_time_is_said_where_the_shared_record_is_described(self):
         # C100: the one limit that still holds after the storage rework.
         text = " ".join(read(os.path.join(PLUGIN_DIR, "README.md")).split())
         self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
                       "starting another", text)
+
+
+class LearnersTheInstructionsHadNotMet(unittest.TestCase):
+    """What the 1.19 audits found missing from the instructions for people the played sittings do
+    not hold: one chat kept for months, a wish the tutor must not forget, a learner who cannot
+    read or type as most do, one who is upset, and a message that is not about studying."""
+
+    def test_the_skill_is_read_again_after_a_long_chat_was_summarized(self):
+        # When a long conversation is summarized, Claude Code keeps about the first 5,000 tokens
+        # of a skill (some 20,000 bytes of SKILL.md) and nothing says that the rest is gone: the
+        # wrap-up, the voice and the error table. So the rule itself must stand well before that.
+        text = read(os.path.join(SKILL_DIR, "SKILL.md"))
+        rule = "If the conversation was summarized since you read this file, read it again"
+        self.assertIn(rule, skill_section("## First, every time"))
+        self.assertLess(len(text[:text.index(rule)].encode("utf-8")), 10000)
+
+    def test_a_message_that_is_plainly_other_work_does_not_start_the_tutor(self):
+        front = read(os.path.join(SKILL_DIR, "SKILL.md")).split("\n---\n", 1)[0]
+        self.assertIn("holds an Etta folder or etta.json, for any message (a greeting, a question) that is not "
+                      "plainly other work", front)
+        self.assertNotIn("whatever the message", front)
+
+    def test_a_wish_about_the_teaching_is_kept_as_a_preference_too(self):
+        # Plain notes leave the status after three newer ones and the briefs after five; "with
+        # proofs" is still wanted then.
+        asked = skill_section("## Things learners ask for")
+        self.assertIn('A wish about how you teach or talk to them ("with proofs", short lines, no badges;', asked)
+        self.assertIn("goes in with `note --preference` instead", asked)
+        for name in ("teaching.md", "quizzes.md"):          # they sent the tutor to the notes for it
+            self.assertNotIn("profile.notes", reference(name), name)
+            self.assertNotIn("profile notes", reference(name), name)
+
+    def test_setup_asks_what_would_make_etta_easier_to_use(self):
+        welcome = reference_section("onboarding.md", "## 3. Welcome and four questions")
+        self.assertIn("anything would make Etta easier to read or answer", welcome)
+        for kept in ("`set quiz_style one`", "`set math_style plain`", "`note --preference`"):
+            self.assertIn(kept, welcome, kept)
+
+    def test_an_upset_learner_is_answered_before_the_lesson(self):
+        self.assertIn("If they are upset, answer the person first; the lesson or quiz can wait.",
+                      skill_section("## Voice"))
+
+    def test_a_question_on_an_open_quizs_topic_waits_as_well(self):
+        # "What is a rational number again?" is not about question 3, but the answer is the answer.
+        self.assertIn("(one that is not about the quiz or its topic may be answered while a quiz is open)",
+                      skill_section("## Voice"))
+
+    def test_an_unfinished_setup_is_taken_up_where_it_stopped(self):
+        # A learner who left after the welcome comes back to a record that is found, plans nothing
+        # and says `first_run`; the setup notes were pointed to only when nothing was found.
+        self.assertIn("- **`found: 1`:** the status payload. Go on (with `first_run`, setup is unfinished: "
+                      "`references/onboarding.md` from step 5).", skill_section("## Finding the record"))
 
 
 class SharedRecord(unittest.TestCase):
@@ -1003,12 +1145,14 @@ class OneHomePerRule(unittest.TestCase):
         ("never suggest the learner has to stop for the day", JUDGING),
         ("keeps its credit", JUDGING),
         ("run `session` again before going on", JUDGING),                           # C436
-        # giving the sheet and taking the answers (C103: the 48 hours)
-        ("48 hours", QUIZZES),
+        # giving the sheet and taking the answers (C103: how long a quiz waits)
+        ("expires 10 days", QUIZZES),
         ("--blank-rest", QUIZZES),
         ("A photo is an answer", QUIZZES),
         ('under "Part 1" and "Part 2" headings', QUIZZES),
         ("tends to copy the key", QUIZZES),
+        ("start the file with 12 empty lines", QUIZZES),     # what a host prints of a new file
+        ("whole, under a new name, never as an edit", QUIZZES),
         # the quizzes with rules of their own
         ("six quick questions to confirm before we build on it", KINDS),
         ("The learner may skip it", KINDS),
@@ -1115,12 +1259,12 @@ class OneHomePerRule(unittest.TestCase):
 
     def test_submitted_answers_are_not_said_to_expire(self):
         # C103: "answers already submitted to the engine stay open for 48 hours" was untrue;
-        # only a quiz that has not been submitted expires, 48 hours after it was written.
+        # only a quiz that has not been submitted expires, ten days after it was written.
         refusal = skill_section("## When things go wrong")
         self.assertNotIn("stay open", refusal)
         self.assertIn("a quiz whose answers were already submitted does not expire, and waits to be recorded", refusal)
         collecting = self.files[self.QUIZZES].split("## Collecting answers", 1)[1]
-        self.assertIn("An unsubmitted quiz expires 48 hours after it was written", collecting)
+        self.assertIn("An unsubmitted quiz expires 10 days after it was written", collecting)
         self.assertIn("saving answers does not extend that", collecting)
         self.assertIn("Submitted answers are a measurement already taken: the quiz never expires", collecting)
 
@@ -1345,7 +1489,8 @@ class ThePublicClaudePage(unittest.TestCase):
         folders = {os.path.dirname(name) + "/" for name in packaged} | {tool.DOWNLOADS_FOLDER + "/", "etta/"}
         named = set(re.findall(r"`([^`\s]+)`", self.page))
         files = {name for name in named if "/" in name or name.endswith(".md") or name.endswith(".json")}
-        files -= {"NYCandrun/etta_app_update", "~/Etta"}                    # a repository, a learner's folder
+        # A repository, a clone of this one, and a learner's folder under each of its names.
+        files -= {"NYCandrun/etta_app_update", "~/etta", "~/Etta", "~/Etta-record"}
         self.assertGreaterEqual(len(files), 9)
         for name in sorted(files):
             with self.subTest(name=name):
@@ -1355,6 +1500,30 @@ class ThePublicClaudePage(unittest.TestCase):
                     self.assertIn(name.rstrip("/") + "/", folders)
                 else:
                     self.assertIn(name, pages | packaged)
+
+    def test_the_copy_in_the_repository_is_used_and_not_an_installed_one(self):
+        # The page called an installed copy "the same skill". A copy installed before 1.15 writes
+        # records this one cannot open, and refuses the ones it writes.
+        self.assertIn("use this repository's copy, its engine included, and not the installed one", self.page)
+        self.assertNotIn("it is the same skill", self.page)
+
+    def test_the_skill_is_read_again_after_a_summary(self):
+        # Claude Code reads CLAUDE.md again after it summarizes a conversation, not a file the page names.
+        self.assertIn("if the conversation is summarized later, read it again", self.page)
+
+    def test_the_working_copy_of_a_shared_record_is_the_exception(self):
+        # sync.md keeps it in the session's working folder, which in a cloud session is the repository.
+        self.assertIn("never keep a learner's record inside this repository", self.page)
+        self.assertIn("The working copy those steps keep in this folder is the one exception", self.page)
+        ignored = read(os.path.join(PUBLIC_DIR, "gitignore")).split()
+        self.assertIn("/etta-records/", ignored)
+
+    def test_a_clone_in_the_home_folder_is_not_taken_for_the_learners_folder(self):
+        # `git clone` makes ~/etta, which a Mac and Windows do not tell from ~/Etta: the record went
+        # into the clone, and was lost with it when the clone was replaced.
+        self.assertIn("if this repository is itself at `~/etta`, that is the same folder on a Mac and on Windows",
+                      self.page)
+        self.assertIn("use `~/Etta-record` instead, and give it with `--home` at every sitting", self.page)
 
 
 class WhereTheRecordIsKept(unittest.TestCase):

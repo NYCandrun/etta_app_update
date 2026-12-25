@@ -528,7 +528,7 @@
           ],
           "learning_objectives": [
             "Classify a conic section from the general second-degree equation Ax² + Bxy + Cy² + Dx + Ey + F = 0",
-            "Complete the square to convert general form to standard form",
+            "Complete the square to convert a general form with no xy term (B = 0) to standard form",
             "Identify degenerate conics"
           ],
           "error_patterns": [

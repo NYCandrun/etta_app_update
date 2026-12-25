@@ -184,9 +184,9 @@ def answers_to(quiz, wrong=(), blank=(), override=None):
 
 
 def unblocked(why):
-    """A review's reason without its "; X waits until this is complete" part: what waits on a
+    """A review's reason without its "; X waits for this" part: what waits on a
     review depends on the content around it, which is revised over time."""
-    return re.sub(r"; [^;]* waits until this is complete", "", why)
+    return re.sub(r"; [^;]* waits for this", "", why)
 
 
 # --- the spec's formulas, written out again here (SPEC-2 sections 2 and 3) -----------------
@@ -845,8 +845,8 @@ class Journey(unittest.TestCase):
         # Until placement vouches for what it builds on, this concept is locked.
         self.fails("E_LOCKED", "lesson", "start", "alg_026")
 
-        # The placement sheet: right on the first two rungs and on trigonometry; the
-        # fourth rung is right too, but does not count once the third is missed.
+        # The placement sheet: right on the first two rungs and on trigonometry; the question
+        # on functions is right too, but does not count once the third and fourth rungs are missed.
         quiz = [dict(mc("Placement: " + probe["title"], "right", "slip"), concept_id=probe["id"])
                 for probe in probes]
         # C325: the warning this quiz draws is accepted.
@@ -855,11 +855,11 @@ class Journey(unittest.TestCase):
                           then=self.opened)
         self.assertEqual(sheet["n"], 6)
         self.assertLearnerSafe(sheet)
-        answers = {"q1": "b", "q2": "B.", "q3": "a", "q4": "(b)", "q6": "right"}
-        self.assertSays("q5", self.fails("E_INCOMPLETE", "quiz", "submit", "--file",
+        answers = {"q1": "b", "q2": "B.", "q3": "a", "q5": "(b)", "q6": "right"}
+        self.assertSays("q4", self.fails("E_INCOMPLETE", "quiz", "submit", "--file",
                                           self.write("answers.json", {"answers": answers}))["message"])
         submitted = self.etta("quiz", "submit", "--file", self.write("answers.json", answers), "--blank-rest")
-        self.assertEqual((submitted["auto_correct"], submitted["blank"]), (["q1", "q2", "q4", "q6"], ["q5"]))
+        self.assertEqual((submitted["auto_correct"], submitted["blank"]), (["q1", "q2", "q5", "q6"], ["q4"]))
         self.assertEqual([item["id"] for item in submitted["to_verify"]], ["q3"])
         placed = self.etta("quiz", "record", then=self.closed)
         self.assertEqual((placed["correct"], placed["total"], placed["rung"]), (4, 6, 2))
@@ -878,7 +878,8 @@ class Journey(unittest.TestCase):
             self.assertEqual(row, {"seeded": True, "seeded_by": "placement", "mastery": C.SEED_MASTERY,
                                    "last_correct": day(1), "due": due})
         self.assertEqual(state["onboarding"], {"complete": True, "placement": {
-            "date": day(1), "correct": 4, "total": 6, "passed": ["alg_010", "alg_025", "alg_051", "trig_007"],
+            "date": day(1), "correct": 4, "total": 6,
+            "passed": ["alg_010", "alg_025", "precalc_001", "trig_007"],
             "rung": 2, "seeded": len(seeds), "skipped": False}})
         self.assertEqual(placed["start"]["id"], "alg_026")
         self.assertSays("4 of 6", placed["say"])
@@ -1003,7 +1004,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(status["gamification"]["streak"], {"current": 1, "longest": 1, "last_study_day": day(1)})
         first = status["session"]["queue"][0]
         self.assertEqual((first["id"], first["kind"], first["why"]),
-                         (cid, "review", "due today; Applications of Systems waits until this is complete"))
+                         (cid, "review", "due today; Applications of Systems waits for this"))
         self.assertEqual(self.etta("forecast", "--days", 3)["forecast"][0],
                          {"date": day(2), "due": 1, "ids": [cid], "titles": [CUR.meta(cid)["title"]]})
 

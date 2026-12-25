@@ -158,7 +158,7 @@ class _GradedAlways(TypedDict):
 
 class LoweringMarks(TypedDict, total=False):
     """Marks that lower what an answer counts for (grading.lowering_marks)."""
-    set_aside: str                      # a right answer left out of the count: a reason in grading.SET_ASIDE
+    set_aside: str                      # an answer left out of the count: a reason in grading.SET_ASIDE
     not_transfer: bool                  # a transfer question counted as an ordinary one, right or wrong
 
 

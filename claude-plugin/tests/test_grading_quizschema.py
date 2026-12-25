@@ -101,8 +101,10 @@ class Base(unittest.TestCase):
             quizschema.validate(raw, kind, expect_concepts)
         self.assertEqual(caught.exception.code, "E_BAD_QUIZ")
         # C372: the advice now ends with a period, as every fix line does.
+        # The whole quiz to a new file: an edit of the old one can be shown to the learner,
+        # with the lines around it (references/quizzes.md, "The quiz file").
         self.assertEqual(caught.exception.fix,
-                         "Rewrite the quiz file fixing these and call quiz new again.")
+                         "Fix these, write the whole quiz to a new file, and call quiz new again.")
         return caught.exception.message
 
 
@@ -650,6 +652,21 @@ class WarningTests(Base):
         self.assertEqual(len(found), 1)
         self.assertIn('option text "b" is also another option\'s id', found[0])
 
+    def test_a_letter_that_is_another_option_s_id_is_found_as_a_learner_would_type_it(self):
+        # A triangle's sides named $a$, $b$ and $c$: the learner types "a" for the side a, and
+        # is given option a, which reads $c$. Only the bare letter used to be noticed.
+        for written in ("$c$", "(c)", "c)", "c", "$(c)$"):
+            quiz = [mc(options=[{"text": written, "isCorrect": True}, {"text": "x"}, {"text": "y"}, {"text": "z"}]),
+                    free("b"), free("c")]
+            found = self.warnings(quiz)
+            self.assertEqual(found, ['q1: option text "%s" is also another option\'s id; a typed "c" will be '
+                                     "read as the id" % written])
+        # The letter of its own place, a letter no option has, and ordinary texts are left alone.
+        for written in ("$a$", "(a)", "$m$", "$2c$", "c + 1"):
+            quiz = [mc(options=[{"text": written, "isCorrect": True}, {"text": "x"}, {"text": "y"}, {"text": "z"}]),
+                    free("b"), free("c")]
+            self.assertEqual(self.warnings(quiz), [], written)
+
 
 class EqualOptionTests(Base):
     """C326: a wrong option equal in value to the right one marks a right answer wrong."""
@@ -688,7 +705,10 @@ class FormQuestionWarningTests(Base):
     def test_a_fill_in_that_asks_for_a_form_warns(self):
         for prompt in ("Simplify sqrt(50) to simplest radical form.", "Write 6/16 in lowest terms.",
                        "Write 45000 in scientific notation.", "Simplify 6/8.",
-                       "Rationalize the denominator of 1/sqrt(2)."):
+                       "Rationalize the denominator of 1/sqrt(2).", "Reduce $12/16$.", "Reduce 12/16.",
+                       "Reduce $\\frac{12}{16}$.", "Reduce the fraction 12/16.", "Write 12/16 as a reduced fraction.",
+                       "Give sqrt(50) in simplest radical form.", "Write 12/16 as a simplified fraction.",
+                       "Write $2^3 \\cdot 2^4$ as a single power of 2.", "Write 81 as a power of 3."):
             found = quizschema.validate([fib(prompt=prompt), free("b"), free("c")], "retry")[1]
             self.assertEqual(len(found), 1, prompt)
             self.assertIn("if this blank asks for the expression itself, an equal but unsimplified answer is "
@@ -703,7 +723,9 @@ class FormQuestionWarningTests(Base):
         for prompt in ("A simplified income tax takes 20% of income over 10000. What is the tax on 25000?",
                        "Expand (2x - 3)(x + 4). Give the coefficient of x as a single number.",
                        "Write z = (3 + i)(2 - i) in the form a + bi and give the real part.",
-                       "Expand (x+1)^2 and give the constant term."):
+                       "Expand (x+1)^2 and give the constant term.", "Find the reduced mass of the pair in kg.",
+                       "By how much does friction reduce the speed, in m/s?", "Which is the simplest prime?",
+                       "A store will reduce $40 by 15%. What is the new price?", "Find the power, in watts."):
             found = quizschema.validate([fib(prompt=prompt), free("b"), free("c")], "retry")[1]
             self.assertEqual(found, [], prompt)
 
@@ -904,6 +926,28 @@ class PrecisionWarningTests(Base):
                                phase_of=physics)
         self.assertEqual(warnings, [])
 
+    def test_the_other_common_ways_to_name_a_precision_are_read(self):
+        for asked, key, tolerance, passes in (
+                ("to the nearest tenth", "13.2", 0.01, "13.1 would pass for 13.2"),
+                ("to the nearest hundredth", "2.65", 0.01, "2.64 would pass for 2.65"),
+                ("to the nearest cent", "14.99", 0.01, "14.98 would pass for 14.99"),
+                ("to the nearest whole number", "120", 0.01, "119 would pass for 120"),
+                ("to 3 sig figs", "2.65", 0.01, "2.64 would pass for 2.65"),
+                ("to 3 sig. figs.", "2.65", 0.01, "2.64 would pass for 2.65"),
+                ("to three significant digits", "2.65", 0.01, "2.64 would pass for 2.65")):
+            with self.subTest(asked=asked):
+                _, warnings = self.one(fib(prompt="Give the length %s. ____" % asked, blanks=[key],
+                                           tolerance=tolerance, common_wrong=None))
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(passes, warnings[0])
+        # Coarser or finer than these, and no rounding at all: not read, so never read as something else.
+        for prompt in ("Round 13.2 to the nearest ten. ____", "Give it to the nearest hundred. ____",
+                       "Give it to the nearest ten thousandth. ____", "Which tenth is it nearest to? ____",
+                       "How far is the nearest star, in light-years? ____"):
+            with self.subTest(prompt=prompt):
+                _, warnings = self.one(fib(prompt=prompt, blanks=["13.2"], tolerance=0.01, common_wrong=None))
+                self.assertEqual(warnings, [])
+
     def test_a_prompt_that_names_no_precision_is_left_alone(self):
         _, warnings = self.one(fib(prompt="g = ____", blanks=["9.81"], tolerance=0.05, common_wrong=None))
         self.assertEqual(warnings, [])
@@ -931,6 +975,14 @@ class RoundedKeyWarningTests(Base):
         # A half is rounded up, as a learner rounds it.
         self.assertIn("but 2.68 would be marked wrong",
                       self.warned("Give 2.675 to 2 decimal places.", ["2.675"])[0])
+
+    def test_a_key_left_unrounded_under_the_nearest_tenth_warns(self):
+        self.assertEqual(self.warned("Give sqrt(79) to the nearest tenth. ____", ["sqrt(79)"]), [
+            'q1: the prompt asks for the nearest tenth, but 8.9 would be marked wrong for "sqrt(79)": '
+            'add "8.9" to blanks'])
+        self.assertIn("but 9 would be marked wrong",
+                      self.warned("Give sqrt(79) to the nearest whole number. ____", ["sqrt(79)"])[0])
+        self.assertEqual(self.warned("Give sqrt(79) to the nearest tenth. ____", ["8.9"]), [])
 
     def test_the_exact_value_of_the_key_is_what_is_rounded(self):
         # C445: the float of each of these keys has lost the digits the prompt asks for (it is
@@ -1079,13 +1131,10 @@ class LoweringMarksTests(unittest.TestCase):
                          {"set_aside": "invalid"})
         self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", {"set_aside": "invalid"}),
                          {"set_aside": "invalid"})
-        with self.assertRaises(EttaError) as caught:
-            grading.lowering_marks(self.ORDINARY, "incorrect", {"set_aside": "invalid"})
-        self.assertEqual(caught.exception.code, "E_BAD_JUDGMENT")
-        self.assertIn("q2 was not answered right", caught.exception.message)
-        self.assertIn('"basis": "key_error"', caught.exception.fix,
-                      "a wrong key that cost the learner a mark is put right by crediting the answer")
-        self.refused(self.ORDINARY, "blank", {"set_aside": "invalid"})
+        # Nobody can answer a faulty question right, so it is left out whatever the answer was.
+        for verdict in ("incorrect", "blank"):
+            self.assertEqual(grading.lowering_marks(self.ORDINARY, verdict, {"set_aside": "invalid"}),
+                             {"set_aside": "invalid"})
 
     def test_the_two_names_for_a_wrong_key_are_not_mixed_up(self):
         # C037: "key_error" raises an answer and is no reason to set one aside.

@@ -63,7 +63,7 @@ SPELLING = [
      r"is(?=e|ed|es|ing|ation|ations|er|ers|able)", r"\1iz"),
     (r"ageing", "aging"), (r"sceptic", "skeptic"), (r"artefact", "artifact"),
     (r"aluminium", "aluminum"), (r"(?-i:sulphur)", "sulfur"), (r"(?-i:programme)(?!r|d)", "program"),
-    (r"whilst", "while"), (r"amongst", "among"), (r"focuss", "focus"), (r"mould", "mold"),
+    (r"whilst", "while"), (r"amongst", "among"), (r"focuss", "focus"), (r"(?-i:mould)", "mold"),
     # A word of its own: "a copper cent" is a coin.
     (r"(?<![a-z])per cent(?![a-z])", "percent"), (r"anticlockwise", "counterclockwise"),
     (r"aeroplane", "airplane"), (r"manoeuvre(?!d)", "maneuver"),

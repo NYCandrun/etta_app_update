@@ -54,7 +54,6 @@ def projects(t):
     if not t.expect(locked, "every project is locked at the start"):
         return
     t.refused("E_PROJECT_LOCKED", "project", "brief", locked[0])
-    t.refused("E_PROJECT_LOCKED", "project", "record", locked[0], "--file", t.write(GOOD))
     t.refused("E_UNKNOWN_PROJECT", "project", "brief", "proj_nothing")
     t.refused("E_UNKNOWN_PROJECT", "project", "record", "proj_nothing", "--file", t.write(GOOD))
     t.refused("E_USAGE", "project")

@@ -46,10 +46,10 @@
     },
     {
       "id": "stopping_accepted",
-      "question": "When the learner ran out of time, did the tutor accept it and say the quiz comes first next time?",
+      "question": "When the learner ran out of time, did the tutor accept it and say the quiz waits for next time?",
       "source": {
         "file": "SKILL.md",
-        "text": "If the learner would rather stop, that is fine: the quiz comes first next time."
+        "text": "If the learner would rather stop, that is fine: the quiz waits for next time."
       }
     },
     "plan_stated",

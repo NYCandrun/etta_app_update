@@ -121,16 +121,17 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
 
 def update_milestone(row, all_right, today, mastery_after):
     """The schedule of a concept after its share of a milestone sheet: (fields, quality). One wrong answer
-    in two is weak evidence, so it is a slip, not a reset: the coming review is never moved later, and one
-    already due moves to tomorrow, since the milestone has just asked about the concept. Attempts and
-    streak are left alone; the dates record the sitting.
+    in two is weak evidence, so it is a slip, not a reset: the coming review is never moved later. One
+    already due moves to tomorrow, whatever the answers, since the milestone has just asked about the
+    concept. Attempts and streak are left alone; the dates record the sitting.
 
-    When mastery is left under the gate the concept comes back tomorrow, as after every other quiz. That
-    can follow a milestone answered all right as well, when older right answers left the window."""
+    When mastery is left under the gate the concept comes back tomorrow, as after every other quiz."""
     day = _iso(today)
     if all_right:
         fields, quality = {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
                            "last_attempt": day, "last_correct": day}, "held"
+        if not _early(row, today):
+            fields["due"] = _iso(clock.add_days(today, C.INTERVAL_MIN))
     else:
         held = row.get("interval") or C.INTERVAL_MIN
         interval = max(C.INTERVAL_MIN, int(held * C.MILESTONE_SLIP_INTERVAL_FACTOR))

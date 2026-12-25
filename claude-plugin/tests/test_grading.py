@@ -807,6 +807,28 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
                 self.assertIs(grading.restates_prompt(q, answer), False)
 
+    def test_a_long_decimal_close_to_an_exact_key_goes_to_the_tutor(self):
+        # A calculator's 0.8660254038 for sin 60 degrees was credited like sqrt(3)/2 where the
+        # prompt asked for the exact value, and the tutor was never asked.
+        for key, answer in (("sqrt(3)/2", "0.8660254038"), ("sqrt(3)/2", "0.86602540378443864676"),
+                            ("pi/4", "0.785398163397"), ("1/3", "0.3333333333"), ("5*sqrt(2)", "x = 7.0710678119")):
+            with self.subTest(key=key, answer=answer):
+                q = dict(fib(), prompt="Give the exact value.", blanks=[key])
+                g = grading.grade_objective(q, answer)
+                self.assertEqual((g["verdict"], g["score"], g["learner_answer"]), ("uncertain", None, answer))
+                self.assertIs(grading.equals_key(q, answer), True)
+
+    def test_a_decimal_that_is_the_key_s_own_value_is_credited_as_before(self):
+        for key, answer in (("1/2", "0.5"), ("0.5", "0.50"), ("5/2", "$2.5$"), ("1 3/4", "1.75"), ("4", "4.0"),
+                            ("1000.5", "1,000.5"), ("6.67*10^(-11)", "6.670*10^-11"), ("sqrt(3)/2", "sqrt(3)/2")):
+            with self.subTest(key=key, answer=answer):
+                q = dict(fib(), prompt="Give the exact value.", blanks=[key])
+                self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+        # A tolerance says that close is right, and so does a decimal listed beside the exact form.
+        for q, answer in ((dict(fib(), blanks=["pi"], tolerance=0.01), "3.14159265359"),
+                          (dict(fib(), blanks=["1/3", "0.3333333333"]), "0.3333333333")):
+            self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
+
     def test_the_prompts_own_expression_in_parentheses_goes_to_the_tutor_too(self):
         # C412 (the rest of C324): "(3*4+2^3)" for "Compute 3*4+2^3" was credited like the
         # computed 20: the check looked for the answer's own text in the prompt, parentheses

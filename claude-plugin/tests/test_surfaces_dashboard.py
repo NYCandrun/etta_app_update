@@ -22,7 +22,7 @@ import _paths  # noqa: E402
 if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
-from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, day  # noqa: E402
+from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, contrast, day  # noqa: E402
 
 from ettalib import clock, dashboard, gamify, quizflow, session, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
@@ -385,6 +385,13 @@ class HtmlTest(SmallCase):
                       notes([{"kind": "review"}, {"kind": "continue"}])[0])
         self.assertIn("so that reviews which have waited are not left waiting longer",
                       notes([{"kind": "review"}, {"kind": "review"}])[0])
+        # A 20-minute concept after 14 minutes of study is over the goal only because of those 14.
+        self.assertEqual(notes([{"kind": "new"}], goal_minutes=30, over_goal_by=4, minutes_today=14),
+                         ["With the 14 minutes already studied today, that is about 4 minutes over your "
+                          "daily goal of 30."])
+        self.assertEqual(notes([{"kind": "continue"}], goal_minutes=15, over_goal_by=6, minutes_today=1),
+                         ["With the 1 minute already studied today, that is about 6 minutes over your daily "
+                          "goal of 15, so that the lesson already begun is finished."])
         weekly = notes([{"kind": "review"}, {"kind": "new"}], consolidate=True, weekly_new="alg_028")
         self.assertEqual(len(weekly), 2)
         self.assertIn("One new concept today", weekly[1])
@@ -696,6 +703,16 @@ class SubjectMapTest(SmallCase):
         self.assertIn(".map .s-locked .box{stroke:var(--axis);stroke-width:1.5;stroke-dasharray:5 4}", css)
         self.assertIn(".map .s-completed .box{fill:var(--track)", css)
         self.assertIn("stroke-width:2.5", css[css.index(".map .s-completed .box"):])
+
+    def test_the_count_in_a_completed_box_can_be_read(self):
+        """Its box is filled, so the gray that is dark enough on the page is not dark enough there."""
+        css = dashboard.CSS
+        dark = css.index("@media (prefers-color-scheme:dark)")
+        ink = re.search(r"\.map \.s-completed text\.meta\{fill:var\((--[a-z0-9]+)\)\}", css)
+        for part in (css[css.index(":root{"):dark], css[dark:]):
+            colors = dict(re.findall(r"(--[a-z0-9]+):(#[0-9a-f]{6})", part[:part.index("}")]))
+            text = colors[ink.group(1) if ink else "--ink2"]
+            self.assertGreaterEqual(contrast(text, colors["--track"]), 4.5, text)
 
     def test_one_arrow_per_direct_step(self):
         # C337: this counted one arrow per listed prerequisite. An arrow that another path
@@ -1270,10 +1287,10 @@ class MasteryWordsTest(unittest.TestCase):
 
 
 class ProjectionTest(DashboardMixin, SmallHomeCase):
-    """Whole curriculum as the path; home created 49 days before TODAY unless a test says otherwise."""
+    """Whole curriculum as the path; home created 99 days before TODAY unless a test says otherwise."""
 
     learner = {"name": "Ada", "goal": "physics", "target": None}
-    created = datetime(2026, 11, 1, 12, 0, 0, tzinfo=timezone.utc)
+    created = datetime(2026, 9, 12, 12, 0, 0, tzinfo=timezone.utc)
 
     def target(self):
         return dashboard.progress_summary(self.state, self.cur, TODAY)["target"]
@@ -1289,34 +1306,34 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIsNone(target["projected_finish"])
         self.assertIn("Not enough data yet", target["projection_note"])
         self.assertIn("A projected finish date appears after 14 days of study history, once a concept "
-                      "has been completed by quiz in the last 28 days.", target["projection_note"])
+                      "has been completed by quiz in the last 84 days.", target["projection_note"])
         self.state["created_at"] = clock.iso(NOW - timedelta(days=14))
         self.assertIsNotNone(self.target()["projected_finish"])
 
-    def test_projection_from_the_last_28_days(self):
+    def test_projection_from_the_last_84_days(self):
         ids = self.path_ids(12)
         for cid in ids[:7]:
             self.complete(cid, on=-10)        # started and completed inside the window
         for cid in ids[7:10]:
-            self.complete(cid, on=-40)        # completed, but before the window
+            self.complete(cid, on=-90)        # completed, but before the window
         self.place(ids[10])                    # placed: counts as completed, not as pace,
         self.update_row(ids[10], lesson_started=day(-2))   # even with a lesson begun since
         self.update_row(ids[11], attempts=2, mastery=0.5, lesson_started=day(-3))   # not completed
         target = self.target()
         remaining = len(self.cur.ids()) - 11
-        expected = TODAY + timedelta(days=math.ceil(remaining * 28 / 7))
+        expected = TODAY + timedelta(days=math.ceil(remaining * 84 / 7))
         self.assertEqual(target["completed"], 11)
         self.assertEqual(target["projected_finish"], expected.isoformat())
-        self.assertIn("7 concepts completed in the last 28 days", target["projection_note"])
+        self.assertIn("7 concepts completed in the last 84 days", target["projection_note"])
         self.assertIn(dashboard._long_date(expected), target["projection_note"])
         self.assertIn("rough estimate", target["projection_note"])
 
     def test_window_edges(self):
         ids = self.path_ids(3)
-        self.complete(ids[0], on=-27)          # day 28 of the window, counted
-        self.complete(ids[1], on=-28)          # one day too old
+        self.complete(ids[0], on=-83)          # day 84 of the window, counted
+        self.complete(ids[1], on=-84)          # one day too old
         self.complete(ids[2], on=0)            # today
-        self.assertIn("2 concepts completed in the last 28 days", self.target()["projection_note"])
+        self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
 
     def test_a_shorter_history_uses_a_shorter_window(self):
         self.state["created_at"] = clock.iso(NOW - timedelta(days=17))
@@ -1329,6 +1346,17 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertEqual(target["projected_finish"], (TODAY + timedelta(days=days)).isoformat())
         self.assertIn("in the last 17 days", target["projection_note"])
 
+    def test_a_month_of_reviews_does_not_move_the_finish_by_years(self):
+        # Going by 28 days, a learner who completes a topic a week was told four times as long in a month
+        # when reviews left room for one new topic.
+        ids = self.path_ids(12)
+        for week, cid in enumerate(ids):
+            self.complete(cid, on=-7 * week, completed_on=day(-7 * week))
+        usual = self.target()["projected_finish"]
+        for cid in ids[1:4]:                    # the same twelve topics, one of them in the last four weeks
+            self.update_row(cid, completed_on=day(-50))
+        self.assertEqual(self.target()["projected_finish"], usual)
+
     def test_concepts_off_the_path_do_not_count_as_pace(self):
         self.state["settings"]["route"] = "direct"
         self.state["learner"]["target"] = "trigonometry"
@@ -1338,22 +1366,46 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         target = self.target()
         self.assertEqual(target["completed"], 0)
         self.assertIsNone(target["projected_finish"])
-        self.assertIn("No concepts completed in the last 28 days", target["projection_note"])
+        self.assertIn("No concepts completed in the last 84 days", target["projection_note"])
 
     def test_a_concept_without_a_known_start_is_not_counted(self):
         """Imported or tested-out rows reviewed many times carry no first-worked date."""
         ids = self.path_ids(3)
         self.complete(ids[0], on=-3, lesson_started=None, lesson_done=None, attempts=4)
         self.complete(ids[1], on=-3, lesson_started=None, lesson_done=None, attempts=1)   # one quiz: dated by it
-        self.complete(ids[2], on=-3, lesson_started=day(-60))                             # begun long ago
-        self.assertIn("1 concept completed in the last 28 days", self.target()["projection_note"])
+        self.complete(ids[2], on=-3, lesson_started=day(-90))                             # begun long ago
+        self.assertIn("1 concept completed in the last 84 days", self.target()["projection_note"])
 
     def test_the_completion_date_counts_when_the_quiz_flow_recorded_one(self):
         ids = self.path_ids(3)
-        self.complete(ids[0], on=-3, lesson_started=day(-60), completed_on=day(-3))    # begun long ago, finished now
+        self.complete(ids[0], on=-3, lesson_started=day(-90), completed_on=day(-3))    # begun long ago, finished now
         self.complete(ids[1], on=-3, attempts=4, lesson_started=None, completed_on=day(-5))
-        self.complete(ids[2], on=-3, completed_on=day(-40))                            # finished long ago
-        self.assertIn("2 concepts completed in the last 28 days", self.target()["projection_note"])
+        self.complete(ids[2], on=-3, completed_on=day(-90))                            # finished long ago
+        self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
+
+    def test_a_check_that_confirms_a_placed_topic_is_not_progress(self):
+        # A placed topic is off the remaining count from the start. Counting its check as a topic
+        # completed told a learner who tested out of algebra 2029 where their lessons gave 2034.
+        ids = self.path_ids(9)
+        for cid in ids[:4]:
+            self.complete(cid, on=-3, seeded=True, checked_on=day(-3), completed_on=day(-3),
+                          lesson_started=None, lesson_done=None)
+        self.assertIsNone(self.target()["projected_finish"])
+        self.assertIn("No concepts completed in the last 84 days", self.target()["projection_note"])
+        self.complete(ids[4], on=-3, completed_on=day(-3))              # a lesson and its quiz
+        self.assertIn("1 concept completed in the last 84 days", self.target()["projection_note"])
+        # its check was failed: it left the completed ones, was taught, and came back
+        self.complete(ids[5], on=-3, seeded=True, checked_on=day(-6), completed_on=day(-3), attempts=2,
+                      lesson_started=None, lesson_done=None)
+        self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
+        # the same on the day of the failed check, which is when the tutor is told to teach it
+        self.complete(ids[7], on=-3, seeded=True, checked_on=day(-3), completed_on=day(-3), attempts=2,
+                      lesson_started=day(-3), lesson_done=day(-3))
+        self.assertIn("3 concepts completed in the last 84 days", self.target()["projection_note"])
+        # a record from before `checked_on` is read from `recent`
+        self.complete(ids[6], on=-3, seeded=True, completed_on=day(-3), lesson_started=None, lesson_done=None,
+                      recent=[{"date": day(-3), "kind": "check", "percent": 100}])
+        self.assertIn("3 concepts completed in the last 84 days", self.target()["projection_note"])
 
     def test_finished_path(self):
         for cid in self.cur.ids():

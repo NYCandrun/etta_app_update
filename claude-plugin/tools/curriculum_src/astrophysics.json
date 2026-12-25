@@ -254,7 +254,7 @@
           ],
           "error_patterns": [
             "thinks_spectral_type_reflects_composition_not_temperature",
-            "reverses_temperature_axis_direction_on_hr_diagram",
+            "plots_temperature_increasing_to_the_right_on_the_hr_diagram",
             "confuses_luminosity_class_with_spectral_type",
             "assumes_hydrogen_line_strength_increases_monotonically_with_temperature"
           ],
@@ -819,7 +819,7 @@
             "em_042"
           ],
           "learning_objectives": [
-            "Derive the Eddington luminosity as the maximum luminosity supported by radiation pressure",
+            "Derive the Eddington luminosity, at which the outward force of radiation on the electrons of ionized gas balances the inward pull of gravity",
             "Describe accretion disk structure and the conversion of gravitational energy to radiation",
             "Use the mass function and Type I X-ray bursts or pulsations to decide whether an X-ray binary hosts a neutron star or a black hole: a burst or a pulse proves a neutron star, their absence proves nothing, and only a compact mass above about 3 solar masses indicates a black hole"
           ],
@@ -1572,7 +1572,7 @@
     {
       "id": "astro_proj_06",
       "title": "The Distance to Andromeda by Two Methods",
-      "description": "Find the periods and mean apparent magnitudes of Cepheids in M31 from supplied light curves and convert them to a distance with the supplied calibrated period-luminosity relation. Independently, locate the tip of the red giant branch in a supplied I-band luminosity function of M31 halo stars and convert it to a distance with the tip's supplied absolute magnitude. Correct both for the supplied extinction and decide whether the two distances agree within their uncertainties.",
+      "description": "Find the periods and mean apparent magnitudes of Cepheids in M31 from supplied light curves and convert them to a distance with the supplied calibrated period-luminosity relation. Independently, locate the tip of the red giant branch (the brightness where helium ignites and above which the star counts drop sharply) in a supplied I-band luminosity function of M31 halo stars and convert it to a distance with the tip's supplied absolute magnitude. Correct both for the supplied extinction and decide whether the two distances agree within their uncertainties.",
       "required_concepts": [
         "astro_003",
         "astro_018",
@@ -1589,7 +1589,7 @@
     {
       "id": "astro_proj_07",
       "title": "Fitting a Galaxy Rotation Curve for Its Dark Matter Halo",
-      "description": "Take the supplied 21-cm rotation curve of a nearby spiral galaxy (radius, velocity, and uncertainty) and the supplied velocity contribution of its stellar and gas disk. Fit a disk-plus-halo model, v² = v_disk² + v_halo², using a supplied pseudo-isothermal halo formula, by computing chi-squared over a grid of halo core radius and density in a spreadsheet. Report the best-fit halo and the dark matter fraction of the mass inside the last measured radius.",
+      "description": "Take the supplied 21-cm rotation curve of a nearby spiral galaxy (radius, velocity, and uncertainty) and the supplied velocity contribution of its stellar and gas disk. Fit a disk-plus-halo model, v² = v_disk² + v_halo², using a supplied pseudo-isothermal halo formula, by computing chi-squared over a grid of halo core radius and density in a spreadsheet. Report the best-fit halo and the dark matter fraction of the mass inside the last measured radius; M = rv²/G is exact for the spherical halo and only approximate for a flattened disk.",
       "required_concepts": [
         "astro_024",
         "astro_026",

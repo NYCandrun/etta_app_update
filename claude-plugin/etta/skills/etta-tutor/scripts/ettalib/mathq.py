@@ -369,7 +369,10 @@ def _sqrt(value):
 
 def _power(base, exponent):
     """NaN for a negative base with a fractional power, and an infinity (negative for a negative
-    base and an odd power) for zero to a negative power or a result too large to hold."""
+    base and an odd power) for zero to a negative power or a result too large to hold. 0^0 is NaN: in
+    calculus it is an indeterminate form, and an answer left at it is not the limit."""
+    if base == 0 and exponent == 0:
+        return math.nan
     try:
         return math.pow(base, exponent)
     except (ValueError, OverflowError):

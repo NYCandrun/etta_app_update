@@ -787,6 +787,29 @@ class Refusals(SaveTest):
         self.assertEqual(self.store.document(self.head_path)["version"], 1)
         self.save(now=at(40))
 
+    def sync_files(self):
+        return sorted(os.path.join(folder, name) for folder, _dirs, names
+                      in os.walk(os.path.join(self.home, ".etta-sync")) for name in names)
+
+    def test_a_head_too_long_for_one_document_is_refused_with_nothing_written(self):
+        """After some fifteen years of weeks even the packed list of parts is too long. No test met the
+        refusal, so the limit could be moved past what the store takes and every test still passed."""
+        self.save()
+        self.note(when=at(30))
+        stored, files = self.store.usage(), self.sync_files()
+        over = "x" * (C.SLICE_MAX_BYTES + 1)
+        with mock.patch.object(syncpack, "stored_head_text", return_value=over):
+            result = syncsave.plan(self.home, now=at(31))
+        self.assertEqual((result["action"], result["kind"], result["step"]),
+                         (syncsave.CANNOT, syncsave.CANNOT_HEAD_TOO_LARGE, None))
+        self.assertEqual(result["error"]["code"], "E_SYNC_TOO_LARGE")
+        self.assertIn("too large to save from here", result["say"])
+        self.assertEqual(self.store.usage(), stored)
+        self.assertEqual(self.sync_files(), files, "no call was prepared")
+        limits = syncpack._save_limits(C.CALL_BUDGET_DOCUMENTS, C.CALL_BUDGET_BYTES, False, "")
+        self.assertIsNone(syncpack._check_head_fits(over[1:], limits), "exactly full still fits")
+        self.assertLess(C.SLICE_MAX_BYTES, C.STORE_DOCUMENT_MAX_BYTES)
+
     def test_in_a_chat_a_save_that_cannot_be_made_offers_the_sitting_file(self):
         sandbox = os.path.join(self.tmp, "sandbox")
         os.makedirs(syncstate.records_root(sandbox))

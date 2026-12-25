@@ -2459,6 +2459,17 @@ class WhatMakesAKeptMistakeOneEntry(unittest.TestCase):
         self.assertEqual([(store.mistake_key(mistake), store.mistake_count(mistake)) for mistake in merged],
                          [(("pattern", "sign error"), 4), (("question", "old", "2026-12-20"), 1)])
 
+    def test_the_later_sighting_stays_the_example_whichever_is_merged_in(self):
+        # An old quiz's mistake relabeled into a newer pattern gave the entry the older date, and with it a
+        # habit still seen counted as settled.
+        older = {"pattern": "sign error", "q": "old", "date": "2026-12-01",
+                 "source": {"quiz": "q-1", "q": "q1"}}
+        newer = {"pattern": "sign error", "q": "new", "date": "2026-12-20", "note": "drops the minus",
+                 "source": {"quiz": "q-2", "q": "q4"}}
+        merged = dict(newer, count=2, also=[older["source"]])
+        self.assertEqual(store.merge_mistakes([older], [newer]), [merged])
+        self.assertEqual(store.merge_mistakes([newer], [older]), [merged])
+
     def test_quizflow_keeps_no_copy_of_either(self):
         for name in ("_mistake_key", "_times_seen"):
             self.assertFalse(hasattr(quizflow, name), name)

@@ -99,7 +99,7 @@ class MilestoneUnderTheGate(SheetCase):
 
     def weaken(self, window):
         self.assertTrue(mastery.at_gate(mastery.composite(window)), "the concept starts out complete")
-        self.set_rows({self.WEAK: {"window": window, "mastery": mastery.composite(window)}})
+        self.set_rows({self.WEAK: {"window": window, "mastery": mastery.composite(window), "completed_on": day(-90)}})
         self.assertEqual(session.status(self.state, CUR, self.WEAK, START.date())["status"], "completed")
         self.assertEqual(session.status(self.state, CUR, self.WAITS, START.date())["status"], "available")
 
@@ -148,22 +148,20 @@ class MilestoneUnderTheGate(SheetCase):
         self.assertIn("Needs another look: %s (1 of 2, back on " % title(self.WEAK), reply["say"])
         self.assertNotIn("no longer complete", reply["say"])
 
-    def test_a_milestone_answered_all_right_that_lowers_mastery_also_comes_back_the_next_day(self):
-        # Rare: the two right answers push two older right answers in a new setting out of
-        # the window, and without them mastery is under the gate.
+    def test_a_milestone_answered_all_right_never_takes_completion_away(self):
+        # The two right answers push two older right answers in a new setting out of the
+        # window, and without them the last 20 give 75%. It used to take the topic away.
         self.weaken(HELD_BY_OLD_ANSWERS)
         _wrong, reply, outcome = self.take(miss_one=False)
         row = self.row(self.WEAK)
         self.assertEqual(outcome["score"], {"correct": 2, "total": 2, "percent": 100})
-        self.assertEqual(row["mastery"], 0.75)
-        self.assertEqual(outcome["mastery"]["status_after"], "in_progress")
-        self.assertEqual((row["interval"], row["due"]), (C.INTERVAL_MIN, day(1)),
-                         "it used to keep its date, a month away")
+        self.assertEqual(mastery.composite(row["window"]), 0.75)
+        self.assertEqual(row["mastery"], C.GATE)
+        self.assertEqual(outcome["mastery"]["status_after"], "completed")
+        self.assertEqual((row["interval"], row["due"]), (30, day(30)))
         self.assertEqual(outcome["schedule"]["quality"], "held")
-        self.assertIn("Answered right, but no longer complete: %s (mastery 75%%; back tomorrow)."
-                      % title(self.WEAK), reply["say"])
-        self.assertIn("Waiting again until this is solid: %s." % title(self.WAITS), reply["say"])
-        self.assertNotIn("Passed", reply["say"], "a milestone's two questions are not a pass or a fail")
+        self.assertIn("Everything held up.", reply["say"])
+        self.assertNotIn("relocked", reply)
 
     def test_amending_the_slip_away_puts_the_schedule_back_exactly(self):
         self.weaken(AT_THE_GATE)
@@ -456,7 +454,7 @@ class OneCheckADay(CheckCase):
         self.assertEqual([kind for kind, _cid in self.kinds(days=1)].count("check"), 1, "tomorrow has its own")
 
     def test_the_brief_names_no_second_check_either(self):
-        # alg_005 rests on alg_002 and alg_003: with alg_002 checked today, alg_003 waits.
+        # alg_005 rests on alg_002 and alg_003: once alg_002 is checked, the lesson comes.
         today = START.date()
         named = brief.build(self.state, CUR, "alg_005", "lesson", today, home=self.home)["plan"]
         self.assertEqual(named["check_first"]["id"], "alg_002")
@@ -465,7 +463,7 @@ class OneCheckADay(CheckCase):
         plan = brief.build(self.state, CUR, "alg_005", "lesson", today, home=self.home)["plan"]
         self.assertNotIn("check_first", plan)
         tomorrow = brief.build(self.state, CUR, "alg_005", "lesson", later(days=1).date(), home=self.home)["plan"]
-        self.assertEqual(tomorrow["check_first"]["id"], "alg_003")
+        self.assertNotIn("check_first", tomorrow, "the lesson was promised for the next sitting")
 
     def test_a_record_from_before_the_field_is_read_from_recent(self):
         self.set_rows({"alg_001": {"attempts": 1, "mastery": 0.9, "window": [1] * 5 + [3], "due": day(6),
@@ -499,15 +497,17 @@ class TooShortWithAMilestoneDue(SheetCase):
         self.complete(self.TEN[:9])
         plan = self.build(minutes=10)
         self.assertNotIn("milestone", plan)
-        self.assertEqual((plan["queue"][0]["kind"], plan["queue"][0]["est_minutes"]), ("new", C.NEW_MINUTES))
-        self.assertIs(plan["too_short"], True)
+        self.assertEqual((plan["queue"][0]["kind"], plan["queue"][0]["est_minutes"]),
+                         ("new", C.NEW_MINUTES - C.QUIZ_MINUTES))      # the lesson; its quiz comes next time
+        self.assertNotIn("too_short", plan)
+        self.assertIs(self.build(minutes=5)["too_short"], True)
 
     def test_the_flag_is_still_there_when_a_milestone_is_due(self):
         self.complete(self.TEN)
-        for minutes in (3, 10, C.NEW_MINUTES - 1):
+        for minutes in (3, 5, 7):
             plan = self.build(minutes=minutes)
             self.assertIs(plan["milestone"]["due"], True)
-            self.assertEqual(plan["queue"][0]["est_minutes"], C.NEW_MINUTES)
+            self.assertEqual(plan["queue"][0]["est_minutes"], C.NEW_MINUTES - C.QUIZ_MINUTES)
             self.assertIs(plan.get("too_short"), True,
                           "%d minutes: the first item was compared with the milestone's minutes" % minutes)
         self.assertEqual(self.build(minutes=10)["milestone"],
@@ -516,7 +516,8 @@ class TooShortWithAMilestoneDue(SheetCase):
 
     def test_enough_time_is_not_too_short(self):
         self.complete(self.TEN)
-        self.assertNotIn("too_short", self.build(minutes=C.NEW_MINUTES))
+        for minutes in (10, C.NEW_MINUTES - 1, C.NEW_MINUTES):
+            self.assertNotIn("too_short", self.build(minutes=minutes))
         self.assertNotIn("too_short", self.build())
 
 

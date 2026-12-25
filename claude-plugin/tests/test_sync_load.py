@@ -355,7 +355,7 @@ class WholeLoad(LoadCase):
     def test_a_head_in_a_newer_format_is_refused(self):
         path = syncids.head_path(self.rec)
         data = dict(self.fake.document(path)["data"])
-        data["etta"] = C.SYNC_FORMAT + 1
+        data["etta"] = C.PACKED_HEAD_FORMAT + 1
         self.fake.put_document(path, data)
         phone = self.phone()
         error = self.assert_code(syncpack.NEWER_FORMAT, self.drive, phone)

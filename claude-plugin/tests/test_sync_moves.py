@@ -27,7 +27,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from ettalib import constants as C  # noqa: E402
 from ettalib import lessons, partkeys, store, sync, syncids, syncjoin, syncload, syncpack, syncstate  # noqa: E402
-from ettalib import synccmds, transfer  # noqa: E402
+from ettalib import placement, synccmds, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 import sync_driver as D  # noqa: E402
 from sync_fake_store import FakeStore, version_of  # noqa: E402
@@ -1403,6 +1403,22 @@ class QuizInProgressElsewhere(MovesTest):
         reader = self.assertStoreHolds(self.home)
         self.assertEqual(store.read_pending(reader.home)["quiz_id"], quiz_id)
 
+    def test_a_placement_check_that_was_recorded_is_not_told_as_a_quiz_in_progress(self):
+        now, ids = self.at(2), [probe["id"] for probe in placement.probes(D.CUR)]
+        quiz = [{"id": "q%d" % number, "type": "fill_in_blank", "concept_id": cid, "blanks": [str(number + 4)],
+                 "prompt": "Number %d: what is %d plus 4?" % (number, number)} for number, cid in enumerate(ids, 1)]
+        D.quizflow.new(self.home, store.load(self.home), D.CUR, None, "placement", quiz, now, accept_warnings=True)
+        D.quizflow.submit(self.home, store.load(self.home), D.CUR,
+                          dict((q["id"], q["blanks"][0]) for q in quiz), self.at(3))
+        D.quizflow.record(self.home, store.load(self.home), D.CUR, {}, None, self.at(4))
+        self.computer.now = self.at(5)
+        self.assertEqual(self.computer.next()["step"], "ready")
+        self.damage_core()
+        phone = self.phone(when=self.at(10))
+        self.assertEqual(phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))["step"], "ready")
+        self.assertIn("rebuilt your plan and progress from your history", phone.said_text())
+        self.assertNotIn("still in progress", phone.said_text())
+
     def test_a_quiz_dropped_on_another_device_is_still_removed(self):
         self.open_quiz(self.at(2))
         phone = self.phone(when=self.at(10))
@@ -1711,7 +1727,9 @@ class StatusAndPage(MovesTest):
         self.assertEqual(len(out["warnings"]), 3)
         self.assertIn("100 MB", out["warnings"][0])
         self.assertIn("25000 documents", out["warnings"][1])
-        self.assertIn("head", out["warnings"][2])
+        # It said "Saves still work" to a learner whose saves were already being refused.
+        self.assertIn("of the 250 KB it can have", out["warnings"][2])
+        self.assertIn("saves stop reaching the record; keep an export of the whole record", out["warnings"][2])
 
     def test_status_gives_the_date_of_the_newest_whole_export(self):
         transfer.export_zip(self.home, "exports/etta-export-2027-01-04.zip", now=self.at(2))

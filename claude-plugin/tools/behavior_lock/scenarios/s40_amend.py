@@ -227,7 +227,7 @@ def quiz_file_behind_its_record(t):
         t.put(month + "/" + name, text, note="the scenario put %s back as it was before the amendment" % name)
     t.ok("doctor")
     t.ok("status")
-    t.ok("quiz", "review", quiz_id)
+    t.refused("E_BAD_AMEND", "quiz", "review", quiz_id)
     amend(t, quiz_id, {"q2": KEY_ERROR}, code="E_BAD_AMEND")
     amend(t, quiz_id, {"q2": {"basis": "relabel", "error_pattern": "x", "reason": "y"}}, code="E_BAD_AMEND")
     amend(t, quiz_id, changes)                                           # the same change again: the files are written

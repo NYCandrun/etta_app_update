@@ -12,7 +12,7 @@ Contents: using the brief · lesson structure · worked examples and step-by-ste
 - `concept.prerequisites` and `leads_to` - where this sits. `leads_to` lists what builds on this concept; one with `also_needs` opens only once those are held too. Only a quiz result's `unlocked` list says what has opened. A long list is capped; `n_prerequisites` gives the full count.
 - `learner.band` - `low`, `mid` or `high`; sets depth (below). For a concept not yet quizzed it comes from what it rests on: `mid` when every direct prerequisite is completed (placed counts) or its last test-out came close, `low` otherwise (`band_from` says which). `learner.status`, `unverified`, `review_due`, `blocked_by`.
 - `learner.attempts`, `streak`, `ease`, `days_since_last` - trajectory. Many attempts with low mastery means the previous angle is not working: change the angle, do not repeat it louder. A long gap means start with recall. Ease under 2.0: more scaffolding, simpler numbers. Ease above 2.5 and a streak: edge cases and connections.
-- `learner.recent` - the last few quizzes (`date`, `day`, `kind`, `percent` of answers right, `passed`, `quiz_id`, newest first): whether results are steady or swinging. `learner.completed_on` - when it was first completed.
+- `learner.recent` - the last few quizzes (`date`, `day`, `kind`, `score`, `percent` of answers right, `passed`, `quiz_id`, newest first): whether results are steady or swinging. `learner.completed_on` - when it was first completed.
 - `learner.testout` - the last test-out on this concept: date, score and the score needed. A failed test-out changes no mastery, but it is on the record.
 - `mistakes` - the questions this learner actually got wrong, what they answered, the right answer and the diagnosed misconception. These outrank the generic error patterns. The same pattern is kept once, with a `count` of how often it happened (transfer misses first). A re-teach, relearn, refresh or after-check brief lists every kept mistake: the newest three in full, older ones as date, pattern and count, which is enough to say "this has come up four times". A mistake marked `settled` has had 2 passed quizzes on the concept since the day it was last seen: it is history, not a target, so do not re-test it or present it as a current habit.
 - When you mention the learner's history (a mistake, an earlier quiz, praise), say only what the brief shows, with its date or day as given; no "always", "every time" or "last time" unless the dates show it. "Your record shows" is for their own `mistakes` and `recurring_patterns`, not the concept's `error_patterns`; describe a habit in its label's words or from its stored note.
@@ -40,15 +40,15 @@ Then a one-line **connection**: what earlier idea this built on and what it lead
 
 Depth by band:
 
-- `low` (mastery under 0.3): fundamentals, plain language, small numbers, more examples. Leave proofs out.
+- `low` (mastery under 0.3): fundamentals, plain language, small numbers, more examples. Leave proofs out unless an objective asks for one.
 - `mid` (0.3 to 0.6): standard depth; edge cases and common variations.
 - `high` (above 0.6): nuance, why the method works, proofs or derivations where they illuminate, links to later material.
 
-A request the learner has made about depth (in `profile.notes`, such as "university level, with proofs") outranks the band for the lesson; keep the quiz within the plan's range, toward its top.
+A request the learner has made about depth (in `profile`, such as "university level, with proofs") outranks the band for the lesson; keep the quiz within the plan's range, toward its top.
 
 **Warm start.** When `plan.warm_start` is true the record shows the learner is past the beginner stage here: placed past everything this concept rests on, or a near miss on its test-out. Pitch the lesson one band up, as the plan's `depth` already does, and drop back to the plain version the moment the first "your turn" goes wrong; the first quiz follows the same band. Starting too low bores a capable learner; starting too high is fixed within one exchange.
 
-Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept. Let the material set the length, but stay tight: a lesson the learner skims teaches nothing. With a 15-minute goal or a learner on a phone, keep each message to about 250 words and spread the idea over more exchanges.
+Tier matters too: a tier 3 concept such as the formal definition of a limit needs more room than a tier 1 concept, though the plan gives both 20 minutes: say so before you begin. Let the material set the length, but stay tight: a lesson the learner skims teaches nothing. With a 15-minute goal or a learner on a phone, keep each message to about 250 words and spread the idea over more exchanges.
 
 For physics, use SI units and vector notation, say what is being approximated, and never skip steps in a worked example. Before the first physics lesson of a sitting, and before a proof or a derivation, read `lesson-example.md`: what each needs, and one short lesson written out.
 
@@ -89,7 +89,7 @@ Testing again what was not understood measures the same gap twice, so when the r
 
 A review refreshes; it does not re-teach. Send the refresher as its own message, and write the review quiz only after the learner has replied:
 
-1. **Quick recall** - two or three rapid questions from memory, ungraded, aimed at `mistakes` and `recurring_patterns` when there are any. Ask them, and wait for the answers before showing anything. Do not skip it after a week or more away (if the learner asks to skip, SKILL.md gives the shortest form); a mixed or milestone sheet gets one per concept.
+1. **Quick recall** - two or three rapid questions from memory, ungraded, aimed at `mistakes` and `recurring_patterns` when there are any. Wait for the answers before showing anything. Do not skip it after a week or more away (if the learner asks to skip, SKILL.md gives the shortest form); a mixed or milestone sheet gets one per concept.
 2. **Key ideas** - a short bulleted summary in general terms. Not a lesson. Give definitions in full, as the lesson did (a rational number is one integer divided by another, the bottom not zero). Name the idea, not the method or trap of a particular problem; where a recorded mistake was an arithmetic slip, say to check the arithmetic rather than re-teaching the method.
 3. **One problem**, worked together, shaped like a recorded mistake.
 
@@ -136,7 +136,7 @@ The brief or a quiz result may carry `struggle` with a `detour` list: prerequisi
 
 Say it plainly and kindly: this concept leans on an earlier one that may not be solid yet, and a short visit there will help. Then check (a placed one: a `check` quiz) or review the first detour concept, and come back. Do not keep drilling the stuck concept.
 
-**A plateau** (`struggle.reason` is `plateau`, with `quizzes`): the concept has been quizzed 6 or more times and has never been completed, though mastery is not low. The plan does not change for it: the same review keeps coming, so the change has to come from you. Name it kindly, as a fact about the record and not about the learner ("this one has had six quizzes and is not there yet, so let's come at it differently"). If there is a `detour`, check or review its first concept. Re-teach from a rung of the explanation ladder you have not used on this concept, starting from the mistakes that are not `settled`. Offer another open topic for a while as well, and record the choice with `ETTA next <id>`. Never promise that the concept will be skipped or counted as complete: it completes at 80% mastery like any other.
+**A plateau** (`struggle.reason` is `plateau`, with `quizzes`): the concept has had 6 or more quizzes and is not complete: it never was, or it slipped back and was missed on two days. The plan does not change: the same review keeps coming, so the change has to come from you, for one topic a sitting. Name it kindly, as a fact about the record and not about the learner ("this one keeps coming back, so let's come at it differently"). If there is a `detour`, check or review its first concept. Re-teach from a rung of the explanation ladder you have not used on this concept, starting from the mistakes that are not `settled`. Offer another open topic for a while as well: start it now, or record it with `ETTA next <id>` (the plan puts that off on a `catch_up` or `consolidate` day). Never promise that the concept will be skipped or counted as complete: that takes 80% mastery (a pass, if it was before).
 
 **Two misses on one day.** There is no daily limit on quizzes, but when a concept's last two quizzes were both missed today (`missed_twice_today` on the second result and in the brief's plan), a third try right away rarely helps: the explanation is not landing. Name the choices the result's `say` gives, even when time is nearly up: re-teaching it from a different angle (the next rung of the ladder), a break, or another topic for a while. You may recommend one, but the learner picks; if they want another quiz now, give it, with fresh questions.
 

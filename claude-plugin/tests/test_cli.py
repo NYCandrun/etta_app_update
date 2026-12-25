@@ -226,6 +226,13 @@ class Open(CliCase):
         moved = self.etta("open", home=False)
         self.assertEqual((moved["found"], moved["home"]), (1, os.path.join(self.user_home, "Etta")))
 
+    def test_a_home_given_with_its_tilde_is_the_folder_in_the_user_s_own(self):
+        """"~/Etta" in quotes, or in PowerShell, reaches the engine as it is typed. It then made a folder
+        named "~" in the current one, which no later `open` found."""
+        home = os.path.join(self.user_home, "Etta")
+        self.etta("init", home=home)
+        self.assertEqual(self.etta("status", home="~/Etta", env={"USERPROFILE": self.user_home})["home"], home)
+
     def test_open_needs_a_real_folder(self):
         self.fails("E_NO_FOLDER", "open", "--root", os.path.join(self.tmp, "missing"), home=False)
         self.fails("E_NO_HOME", "status", home=os.path.join(self.tmp, "missing"))
@@ -298,6 +305,19 @@ class Init(CliCase):
         after = self.etta("status")
         self.assertIs(after["first_run"], False)
         self.assertNotIn("placement_probes", after)
+
+    def test_a_lesson_and_quiz_before_setup_is_finished_still_come_back(self):
+        # Taught the first topic with neither placement nor skip, a learner got an empty plan for good.
+        self.init()
+        self.etta("lesson", "start", FIRST, now=at(1))
+        self.sit(FIRST, "standard", standard_quiz(), 5)
+        reply = self.etta("status", now="2026-12-29T15:00:00Z")
+        self.assertIs(reply["first_run"], False)
+        first = reply["session"]["queue"][0]
+        self.assertEqual((first["kind"], first["id"]), ("review", FIRST))
+        self.assertIn("standing", reply)
+        self.etta("dashboard", now="2026-12-29T15:01:00Z")
+        self.assertNotIn("placement check has not been done yet", self.read("dashboard.html"))
 
     def test_init_says_where_the_record_is_and_that_claude_reads_it(self):
         reply = self.init()
@@ -615,16 +635,16 @@ class FirstDay(CliCase):
         self.assertSmall(self.etta("session", "--minutes", "60", now=at(22)))
 
     def test_status_names_an_expired_quiz_that_held_saved_answers(self):
-        # C380: the learner comes back after the 48 hours; the answers they saved are gone,
+        # C380: the learner comes back after the quiz expired; the answers they saved are gone,
         # and the opening status says so instead of saying nothing.
         self.placed()
         path = self.write("quiz.json", varied(standard_quiz()))
         quiz_id = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", path)["quiz_id"]
-        plain = self.etta("status", now="2026-12-23T15:00:00Z")
+        plain = self.etta("status", now="2027-01-01T15:00:00Z")
         self.assertIsNone(plain["pending_quiz"])
         self.assertNotIn("expired_quiz", plain, "nothing of the learner's was lost")
         self.etta("quiz", "save", "--file", self.write("some.json", {"q1": "b", "q6": "12"}), now=at(30))
-        status = self.etta("status", now="2026-12-23T15:00:00Z")
+        status = self.etta("status", now="2027-01-01T15:00:00Z")
         self.assertIsNone(status["pending_quiz"])
         self.assertEqual(status["expired_quiz"]["quiz_id"], quiz_id)
         self.assertEqual((status["expired_quiz"]["title"], status["expired_quiz"]["started"],
@@ -632,10 +652,10 @@ class FirstDay(CliCase):
         self.assertIn("never graded", status["expired_quiz"]["next_step"])
         self.assertEqual(sorted(status["expired_quiz"]), ["next_step", "quiz_id", "saved", "started", "title"])
         made = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file",
-                         self.write("quiz.json", varied(standard_quiz("B"))), now="2026-12-23T15:01:00Z")
+                         self.write("quiz.json", varied(standard_quiz("B"))), now="2027-01-01T15:01:00Z")
         self.assertEqual(len(made["warnings"]), 1)
         self.assertIn("expired with 2 saved answers", made["warnings"][0])
-        self.assertNotIn("expired_quiz", self.etta("status", now="2026-12-23T15:02:00Z"))
+        self.assertNotIn("expired_quiz", self.etta("status", now="2027-01-01T15:02:00Z"))
 
 
 class Settings(CliCase):
@@ -800,6 +820,8 @@ class Errors(CliCase):
         broken = self.write("broken.json", '[{"type": "multiple_choice", "prompt": "unfinished')
         reply = self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", broken)
         self.assertIn("not valid JSON", reply["message"])
+        # A single backslash in a formula ends here: an edit of the file could show the learner the key.
+        self.assertIn("the whole file again under a new name", reply["fix"])
         self.fails("E_BAD_FILE", "chart", "--file", missing)
         self.fails("E_BAD_FILE", "note", "--file", self.write("list.json", ["a", "b"]))
         deep = self.write("deep.json", "[" * 50000 + "]" * 50000)
@@ -1679,6 +1701,20 @@ class Requests(CliCase):
         self.assertEqual(events()[len(before):], ["quiz_new", "quiz_submit", "quiz_record"])
         self.assertNotIn("request_met", events())
 
+    def test_a_request_for_a_placed_topic_tells_the_tutor_to_offer_the_lesson(self):
+        # The plan never brings a lesson on a topic that counts as known, so the reply says who does.
+        self.placed()
+        self.sit(CUR.capstone("algebra"), "testout", choice_quiz("T", 10, 2), 1)
+        asked = self.etta("next", "alg_034", now=at(20))["requests"]
+        self.assertEqual([(item["id"], item["standing"]) for item in asked], [("alg_034", "not in the plan")])
+        self.assertIn("offer it yourself as the sitting starts", asked[0]["why"])
+        self.assertEqual(self.etta("open", now=at(21))["requests"], asked)
+        self.etta("lesson", "start", "alg_034", now=at(22))
+        self.assertEqual(self.state()["requests"], [])
+        self.etta("lesson", "done", "alg_034", now=at(23))
+        resume = self.etta("status", now=at(24))["resume"]
+        self.assertEqual((resume["id"], resume["step"]), ("alg_034", "take_quiz"))
+
     def test_a_request_to_be_taught_a_quizzed_topic_again_is_kept_and_not_called_open(self):
         # C093: the refusal of a test-out on a quizzed topic advises asking for its lesson.
         # That request is not removed by a later quiz, and its standing no longer says
@@ -1715,16 +1751,18 @@ class Requests(CliCase):
         self.assertEqual([item["id"] for item in self.state()["requests"]], others)
         self.fails("E_USAGE", "next", CUR.ids()[C.REQUESTS_KEPT + 1], now=at(22))
 
-    def test_at_most_five_wait_and_clear_empties_the_list(self):
+    def test_a_full_list_takes_no_more_and_clear_takes_off_one_or_all(self):
         self.placed()
         ids = [cid for cid in CUR.ids()[:C.REQUESTS_KEPT + 1]]
         for cid in ids[:C.REQUESTS_KEPT]:
             self.etta("next", cid)
         reply = self.fails("E_USAGE", "next", ids[-1])
-        self.assertIn("next --clear", reply["fix"])
+        self.assertIn("next <concept> --clear", reply["fix"])
         self.assertEqual(len(self.state()["requests"]), C.REQUESTS_KEPT)
+        cleared = self.etta("next", ids[1], "--clear")
+        self.assertEqual((cleared["cleared"], [item["id"] for item in cleared["requests"]]), (1, ids[:1] + ids[2:-1]))
         cleared = self.etta("next", "--clear")
-        self.assertEqual((cleared["cleared"], cleared["requests"]), (C.REQUESTS_KEPT, []))
+        self.assertEqual((cleared["cleared"], cleared["requests"]), (C.REQUESTS_KEPT - 1, []))
         self.assertEqual(self.state()["requests"], [])
         self.fails("E_USAGE", "next", "--testout")
 
@@ -1756,10 +1794,10 @@ class PaceReplies(CliCase):
         self.assertIn("pace", self.etta("progress"))
         self.assertNotIn("pace", self.etta("set", "quiz_style", "one"))
 
-    def test_five_days_a_week_gives_the_four_day_figure_as_a_floor(self):
+    def test_five_days_a_week_is_placed_between_the_two_schedules(self):
         self.placed()
         pace = self.pace("days_per_week", "5")
-        self.assertIn("expect at least about %d" % session.SIMULATED_PACE[30]["four_days"][1], pace["say"])
+        self.assertIn("so five days a week falls between the two", pace["say"])
 
 
 class ReadOnlyCommands(CliCase):
@@ -1845,6 +1883,18 @@ class QuizFileIsRemoved(CliCase):
         self.assertFalse(os.path.exists(path))
         self.assertEqual(len(reply["questions"]), len(standard_quiz()))
 
+    def test_a_file_that_starts_with_empty_lines_is_sealed_and_removed(self):
+        # quizzes.md asks for them: a host that prints the first lines of a new file prints these.
+        self.placed()
+        path = self.write("quiz.json", varied(standard_quiz()))
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n" * 12 + text)
+        reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", path)
+        self.assertEqual((len(reply["questions"]), reply["input_removed"]), (10, True))
+        self.assertFalse(os.path.exists(path))
+
     def test_a_refused_quiz_file_is_kept_to_be_fixed(self):
         self.placed()
         quiz = standard_quiz()
@@ -1862,6 +1912,7 @@ class QuizFileIsRemoved(CliCase):
         reply = self.fails("E_QUIZ_WARNINGS", "quiz", "new", "alg_001", "--kind", "standard", "--file", path)
         self.assertEqual(reply["message"], "The quiz was not sealed. It draws 1 warning(s):\n- " + same_place(7))
         self.assertIn("--accept-warnings", reply["fix"])
+        self.assertIn("write the whole quiz to a new file", reply["fix"])
         self.assertTrue(os.path.exists(path), "the quiz file is kept to be corrected")
         self.assertFalse(self.pending())
         self.assertEqual(self.read(day_file), history)

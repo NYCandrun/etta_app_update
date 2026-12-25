@@ -377,7 +377,9 @@
           "id": "mvc_014",
           "title": "Extrema of Multivariable Functions",
           "prerequisites": [
-            "mvc_012"
+            "mvc_012",
+            "calc1_021",
+            "alg_026"
           ],
           "learning_objectives": [
             "Find critical points of functions of two variables",
@@ -756,7 +758,7 @@
           ],
           "error_patterns": [
             "uses_wrong_parameter_domain_for_surface_parameterization",
-            "computes_cross_product_of_tangent_vectors_in_wrong_order",
+            "misses_the_minus_sign_of_the_middle_component_in_the_cross_product_of_tangent_vectors",
             "confuses_surface_area_element_ds_with_volume_element",
             "forgets_to_take_magnitude_of_cross_product_for_area_element"
           ],

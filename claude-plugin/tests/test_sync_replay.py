@@ -685,8 +685,9 @@ class AlreadyThereTest(ReplayCase):
         self.prefer(self.mine, at(60), self.WANTED)
         reply = self.replay(self.set_aside())
         self.assertEqual(reply["already"], 0)
+        gone = 'The oldest of your requests, "Use example 0", was let go to make room; say so if you still want it.'
         self.assertEqual([item["text"] for item in reply["carried"]],
-                         ['What you asked for ("%s") was kept.' % self.WANTED])
+                         ['What you asked for ("%s") was kept. %s' % (self.WANTED, gone)])
         self.assertEqual(self.preferences()[0], self.WANTED, "the newest thing the learner asked for")
         self.assertEqual(len(self.preferences()), C.PREFERENCES_KEPT)
         self.assertEqual(self.in_the_next_brief()[0], self.WANTED)
@@ -823,6 +824,19 @@ class AlreadyThereTest(ReplayCase):
         reply = self.replay(self.set_aside())
         self.assertEqual(len(reply["carried"]), 1)
         self.assertEqual(self.preferences(), [self.WANTED, "Said at 72", "Said at 71", "Said at 70", "Said at 42"])
+
+    def test_a_wish_pushed_out_by_one_from_the_other_device_is_named(self):
+        # It can be one the learner cannot do without, and nothing said that it had gone.
+        needed = "Blind: describe every graph in words"
+        self.prefer(self.other, at(20), needed)
+        for number in range(C.PREFERENCES_KEPT - 1):
+            self.prefer(self.other, at(21 + number), "Use example %d" % number)
+        self.prefer(self.mine, at(40), "Short sessions")
+        reply = self.replay(self.set_aside())
+        self.assertNotIn(needed, self.preferences())
+        self.assertIn('The oldest of your requests, "%s", was let go to make room; say so if you still want it.'
+                      % needed, reply["carried"][0]["text"])
+        self.assertIn(needed, reply["say"])
 
     # C007: test_lessons_are_matched_by_concept_type_and_time stood here. It pinned the rule
     # that an event of the same type, time and concept on the other device is the same action.
@@ -992,6 +1006,15 @@ class NeverTwiceTest(ReplayCase):
         self.assertEqual(self.kinds(reply["carried"]), ["lesson"])
         self.assertEqual(self.page(), self.FIRST + "\n\n" + self.REST)
         self.assertEqual([event["type"] for event in self.replayed()], ["lesson_start", "lesson_done"])
+        self.assertHealthy()
+
+    def test_a_project_review_is_kept_when_a_concept_slipped_on_the_other_device(self):
+        self.other.quiz(at(40), "alg_002", review_quiz("OR"), kind="review", wrong=("q1", "q2", "q3", "q4", "q5"))
+        self.assertEqual(projects.listing(self.other.state(), CUR, at(40).date())[0]["status"], "locked")
+        self.mine.project(at(45))
+        reply = self.replay(self.set_aside())
+        self.assertEqual((self.kinds(reply["carried"])[0], reply["not_carried"]), ("project", []))
+        self.assertEqual(store.load(self.mine.home)["projects"][PID]["status"], "passed")
         self.assertHealthy()
 
     def test_a_project_passed_on_both_devices_earns_its_xp_once(self):
@@ -2891,16 +2914,16 @@ class RequestsAQuizMetTest(ReplayCase):
         self.assertHealthy()
 
     def test_a_request_still_standing_beside_one_a_quiz_met_is_named(self):
-        self.ask(at(38), "alg_008")
+        self.ask(at(38), "alg_011")
         self.ask(at(40), "alg_010", "testout")
         self.mine.quiz(at(45), "alg_010", standard_quiz("MT"), kind="testout")
         self.assertEqual([(item["id"], item["kind"]) for item in self.mine.state()["requests"]],
-                         [("alg_008", "lesson")])
+                         [("alg_011", "lesson")])
         reply = self.replay(self.set_aside())
         self.assertEqual(self.kinds(reply["carried"]), ["quiz"])
-        self.assertEqual(self.requests_named(reply), [("alg_008", "lesson")])
+        self.assertEqual(self.requests_named(reply), [("alg_011", "lesson")])
         self.assertEqual(reply["not_carried"][0]["text"],
-                         "You had asked for the lesson on Multi-Step Equations next. That request was not "
+                         "You had asked for the lesson on Literal Equations next. That request was not "
                          "carried over: ask again if you still want it.")
         self.assertIn(reply["not_carried"][0]["text"], reply["say"])
         self.assertEqual(store.load(self.mine.home).get("requests") or [], [], "a request is named, not replayed")

@@ -84,7 +84,7 @@
             "precalc_023"
           ],
           "learning_objectives": [
-            "State the epsilon-delta definition of a limit",
+            "State the epsilon-delta definition of a limit, reading its inequalities as distances on the number line",
             "Construct epsilon-delta proofs for linear and simple polynomial functions",
             "Explain why the formal definition is needed beyond intuitive limit evaluation"
           ],
@@ -637,7 +637,7 @@
           "error_patterns": [
             "forgets_chain_rule_when_upper_limit_is_not_just_x",
             "tries_to_antidifferentiate_instead_of_applying_ftc_directly",
-            "confuses_variable_of_integration_with_bound_variable",
+            "confuses_the_variable_of_integration_with_the_variable_in_the_limit",
             "ignores_sign_when_variable_is_in_lower_bound"
           ],
           "difficulty_tier": 2
@@ -780,7 +780,8 @@
           "prerequisites": [
             "calc1_030",
             "alg_039",
-            "precalc_006"
+            "precalc_006",
+            "alg_026"
           ],
           "learning_objectives": [
             "Decompose a proper rational function into partial fractions with linear and irreducible quadratic factors",

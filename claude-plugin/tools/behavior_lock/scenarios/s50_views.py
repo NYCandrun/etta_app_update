@@ -276,12 +276,12 @@ def lessons_notes_requests(t):
     t.ok("next", "trig_007")
     t.ok("next", "real", "number", "system")
     t.ok("next", "alg_010", "--testout")
-    t.refused("E_USAGE", "next", "alg_011")                                 # five are waiting
+    t.ok("next", "alg_011")
     t.ok("next")
     t.ok("session")
     t.ok("status")
     t.refused("E_USAGE", "next", "--testout")
-    t.refused("E_USAGE", "next", "alg_004", "--clear")
+    t.ok("next", "alg_011", "--clear")                                      # one is taken back
     t.refused("E_USAGE", "next", "--clear", "--testout")
     t.refused("E_UNKNOWN_CONCEPT", "next", "alg_999")
     t.ok("lesson", "start", "alg_001")                                      # its lesson starts: the request is met

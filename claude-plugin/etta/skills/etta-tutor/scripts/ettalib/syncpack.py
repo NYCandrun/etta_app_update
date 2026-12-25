@@ -445,8 +445,10 @@ def read_head(data, rec=None, created_at=None):
     found = _whole(data.get("etta"))
     if found is None or found < 1:
         raise Damaged(HEAD, "it has no format number")
-    if found > C.SYNC_FORMAT:
+    if found > C.PACKED_HEAD_FORMAT:
         raise newer_format(found)
+    if found == C.PACKED_HEAD_FORMAT:
+        data = _unpacked_head(data)
     try:
         expected = syncids.head_checksum(data)
     except ValueError as exc:
@@ -469,6 +471,28 @@ def read_head(data, rec=None, created_at=None):
         raise Damaged(HEAD, "its record id does not belong to its learner")
     _check_head_fields(head)
     return head
+
+
+def stored_head_text(head):
+    """The head as the store holds it: as it is while it fits in one document, else with "parts" packed
+    (its JSON, zlib, base64) and the format number of a packed head. The checksum stays that of the plain
+    head, which is the only form the rest of the engine sees."""
+    text = document_text(head)
+    return text if len(text) <= C.SLICE_MAX_BYTES else packed_head_text(head)
+
+
+def packed_head_text(head):
+    raw = document_text(head["parts"]).encode("ascii")
+    return document_text(dict(head, etta=C.PACKED_HEAD_FORMAT,
+                              parts=base64.b64encode(compress(raw, ZLIB)).decode("ascii")))
+
+
+def _unpacked_head(data):
+    try:
+        raw = _decompress(base64.b64decode(data.get("parts"), validate=True), ZLIB, HEAD, None)
+        return dict(data, etta=C.SYNC_FORMAT, parts=json.loads(raw.decode("ascii")))
+    except (TypeError, ValueError) as exc:
+        raise Damaged(HEAD, "its packed list of parts cannot be read (%s)" % exc)
 
 
 def _is_text(value, empty=True):
@@ -957,7 +981,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
         head = make_head(rec, learner, base.gen, plan, device, saved_at, seq, tip, result["parts"],
                          result["keep"], result["free"], [] if first else base_head["chain"], skill,
                          (open_list if open_list is not None else ([] if first else base_head["open"])), left_out)
-        head_text = document_text(head)
+        head_text = stored_head_text(head)
         _check_head_fits(head_text, limits)
         tail = slices[total - in_commit:]
         if limits.fixed_documents + in_commit <= limits.documents \
@@ -1072,9 +1096,8 @@ def _check_head_fits(head_text, limits):
         raise EttaError(TOO_LARGE,
                         "The head of the shared record has grown to %d bytes, more than one stored "
                         "document may hold (%d)." % (len(head_text), C.SLICE_MAX_BYTES),
-                        "Keep studying: the learner's folder still holds everything. The record "
-                        "cannot be saved until Etta stores older weeks in a separate index part; "
-                        "nothing was written.")
+                        "Keep studying: the learner's folder still holds everything. This version of Etta "
+                        "cannot save the record anymore; nothing was written.")
     if limits.fixed_documents > limits.documents or len(head_text) + limits.fixed_bytes > limits.bytes:
         raise EttaError(TOO_LARGE,
                         "The head of the shared record (%d bytes%s) does not fit in one call on this "

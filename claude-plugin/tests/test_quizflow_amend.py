@@ -54,6 +54,20 @@ class KeyError_(AmendCase):
                                               "your_answer": "first choice"})
         self.assertDirtyExists(reply)
 
+    def test_a_correction_made_days_later_says_the_review_is_due_today(self):
+        # It used to say that the topic "comes back for a short review yesterday".
+        for days in (2, 4):
+            with self.subTest(days=days):
+                QuizCase.setUp(self)
+                quiz_id = self.sit(wrong=("q1", "q9", "q10"))["quiz_id"]
+                reply = self.amend(quiz_id, {"q1": KEY_ERROR}, now=later(days=days))
+                self.assertEqual((self.row()["due"], reply["schedule"]["next_review"]), (day(1), day(days)))
+                self.assertTrue(reply["say"].endswith(
+                    "Real Number System also comes back for a short review today."), reply["say"])
+        self.setUp()
+        self.assertIn("Real Number System comes back for review today.",
+                      self.amend(self.quiz_id, BOTH, now=later(days=30))["say"])
+
     def test_the_row_is_worked_out_again_from_before_the_quiz(self):
         self.amend(self.quiz_id, BOTH)
         row = self.row()
@@ -598,14 +612,26 @@ class AmendLowering(AmendCase):
         self.assertEqual(event["questions"][2], {"id": "q3", "verdict": "correct", "set_aside": "invalid"})
         self.assertRaisesCode("E_ALREADY_AMENDED", self.amend, first["quiz_id"], {"q3": {"basis": "repeat"}})
 
-    def test_invalid_is_refused_on_a_wrong_answer_and_never_lowers_a_verdict(self):
+    def test_invalid_leaves_out_a_faulty_question_the_learner_missed(self):
+        """Nobody could answer it. It used to stay a miss, and one left blank could not even be credited."""
+        first = self.sit(wrong=("q1", "q2"))
+        self.assertEqual(len(self.row()["mistakes"]), 1)            # both have one pattern
+        reply = self.amend(first["quiz_id"], {qid: {"basis": "invalid", "feedback": "No such triangle exists."}
+                                              for qid in ("q1", "q2")})
+        self.assertEqual(reply["score"], {"correct": 8, "total": 8, "percent": 100})
+        self.assertEqual((self.row()["mistakes"], len(self.row()["window"])), ([], 8))
+        section = self.read("quizzes/2026-12/%s.md" % first["quiz_id"]).split("## Question 1 - ")[1]
+        section = section.split("## Question")[0]
+        self.assertTrue(section.startswith("Not counted (left out: the answer key was wrong)"), section)
+        for gone in ("**Correct answer:**", "**Pattern to watch:**", "**Explanation:**"):
+            self.assertNotIn(gone, section)
+        self.assertIn("**Feedback:** No such triangle exists.", section)
+
+    def test_invalid_never_lowers_a_verdict(self):
         # C037 (the owner's decision): a neutral removal only. A keyed-correct answer is
-        # never turned into a wrong one, and a wrong answer is not hidden.
+        # never turned into a wrong one.
         first = self.sit(wrong=("q1", "q10"))
         before = self.saved()
-        error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q1": {"basis": "invalid"}})
-        self.assertIn("q1 was not answered right", error.message)
-        self.assertIn("key_error", error.message)
         for change in ({"verdict": "incorrect", "basis": "key_error"}, {"verdict": "incorrect", "basis": "regrade"},
                        {"verdict": "incorrect", "basis": "guessed"}):
             error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q3": change})
@@ -867,6 +893,20 @@ class Relabel(AmendCase):
                          {"date": day(1), "q": "B 102 item 1", "a": "first choice", "correct": "second choice",
                           "pattern": KEY_MISCONCEPTION, "transfer": False,
                           "source": {"quiz": second["quiz_id"], "q": "q1"}})
+
+    def test_an_older_mistake_relabeled_into_a_newer_pattern_keeps_the_newer_date_and_note(self):
+        first = self.sit(wrong=("q1",))
+        quiz = choice_quiz("B 102", 5)
+        self.new(kind="review", quiz=quiz, now=later(days=7))
+        self.submit(answers_for(quiz, ("q1",)), later(days=7))
+        self.record({"judgments": {"q1": {"error_pattern": "misreads_the_question", "note": "seen again"}}},
+                    now=later(days=7))
+        for n in (14, 21):
+            self.sit(kind="review", quiz=choice_quiz("C %d" % (n * 97), 5), now=later(days=n))
+            self.assertIs(self.row()["recent"][0]["passed"], True)
+        self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(days=21, hours=1))
+        kept = [entry for entry in self.row()["mistakes"] if entry["pattern"] == "misreads_the_question"][0]
+        self.assertEqual((kept["date"], kept["count"], kept["note"]), (day(7), 2, "seen again"))
 
     def test_a_relabel_is_refused_on_a_right_answer(self):
         first = self.sit(wrong=("q1",))

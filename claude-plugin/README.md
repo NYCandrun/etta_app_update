@@ -25,7 +25,7 @@ cd tests && python3 -B -m unittest test_store      # one file by hand, with unit
 
 `check.py` runs each test file in a process of its own, a few at a time, prints one line for each and exits 1 if any failed, with the whole output of each failed file. Run the fast set while you work and the files that cover what you touched (`docs/ARCHITECTURE.md`, section 6, has the table). Run the whole suite before a change is handed over. The files `--fast` leaves out are the `SLOW` list at the top of `tools/check.py`.
 
-Every push and pull request runs the whole suite on Python 3.8 and on a current Python (`.github/workflows/plugin.yml` at the top of the repository). From the top of the repository, `make plugin-test` and `make plugin-test-fast` run the same two commands.
+Every push and pull request runs the whole suite on Python 3.8 and on a current Python (`.github/workflows/plugin.yml` at the top of the repository). The same file has a job for Windows and macOS, which runs only when you start it by hand ("Run workflow" on the repository's Actions page); start it before a release that touches how the engine reads or writes files. From the top of the repository, `make plugin-test` and `make plugin-test-fast` run the same two commands.
 
 ## Checking the annotations
 

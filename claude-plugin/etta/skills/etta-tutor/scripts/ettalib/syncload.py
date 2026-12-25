@@ -1267,7 +1267,7 @@ def _moves(home, checked_load, actions, found, replace, keep):
 # The events that end a quiz in progress. An import replaces the whole record, this folder's quiz in
 # progress with it, so it counts as an end. A quiz in progress that the import itself brought in is
 # counted as ended too, although it goes on.
-_QUIZ_ENDS = ("quiz_record", "testout_failed", "quiz_discard", "quiz_expired", "import")
+_QUIZ_ENDS = ("quiz_record", "testout_failed", "placement", "quiz_discard", "quiz_expired", "import")
 
 
 def _quiz_left_open(home):
@@ -1457,8 +1457,11 @@ def _write_record_files(home, checked_load, moves):
     written = 0
     for path, _ in moves["write"]:
         entry = sources[path]
-        with open(_local_path(folder, path), "rb") as handle:
-            data = handle.read()
+        try:
+            with open(_local_path(folder, path), "rb") as handle:
+                data = handle.read()
+        except OSError:
+            data = b""          # the copy is gone, or cannot be read
         if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
             raise EttaError(syncpack.DAMAGED,
                             "The loaded copy of %s in .etta-sync/incoming/ no longer matches the shared record." % path,

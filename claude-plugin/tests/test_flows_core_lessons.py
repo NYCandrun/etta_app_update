@@ -115,6 +115,22 @@ class RequestTests(HomeCase):
         self.assertEqual(self.reload()["requests"], [{"id": OPEN, "kind": "testout", "date": "2026-12-20"},
                                                      {"id": "alg_003", "kind": "lesson", "date": "2026-12-20"}])
 
+    def test_finishing_a_requested_lesson_that_was_never_started_takes_it_off_too(self):
+        # A lesson taught with `lesson done` alone left the plan saying "you asked for this" the day after.
+        state = self.new_state()
+        state["requests"] = [{"id": OPEN, "kind": "lesson", "date": "2026-12-20"},
+                             {"id": "alg_003", "kind": "lesson", "date": "2026-12-20"}]
+        lessons.done(self.home, state, self.cur, OPEN, NOW)
+        self.assertEqual([request["id"] for request in self.reload()["requests"]], ["alg_003"])
+
+    def test_of_a_lesson_and_a_test_out_on_one_topic_the_last_asked_for_counts(self):
+        # "I want this next", then "I know it already, test me": the lesson hid the test-out.
+        state = self.new_state()
+        for cid, kind in ((OPEN, "lesson"), ("alg_003", "lesson"), (OPEN, "testout")):
+            requestlist.add(self.home, state, self.cur, cid, kind, TODAY, NOW)
+        self.assertEqual([(request["id"], request["kind"]) for request in self.reload()["requests"]],
+                         [("alg_003", "lesson"), (OPEN, "testout")])
+
     def test_drop_request_says_whether_there_was_one(self):
         state = {"requests": [{"id": OPEN, "kind": "lesson", "date": "2026-12-20"}]}
         self.assertFalse(requestlist.drop(state, OPEN, "testout"))
@@ -652,6 +668,26 @@ class PreferenceTests(HomeCase):
         self.assertEqual(out["dropped"], ["preference 0"])
         texts = [item["text"] for item in self.reload()["learner"]["preferences"]]
         self.assertEqual(texts, ["one more", "preference 4", "preference 3", "preference 2", "preference 1"])
+
+    def test_the_learner_hears_which_wish_was_let_go_and_can_keep_it(self):
+        # The oldest wish may be the one the learner cannot do without ("describe graphs in words"),
+        # and only the word "dropped" in the reply said that it was gone.
+        state = self.new_state()
+        wishes = ["Describe graphs in words", "No badges.", "with proofs", "no file paths", "shorter wrap-ups"]
+        for wish in wishes:
+            self.assertNotIn("say", lessons.add_note(self.home, state, wish, NOW, preference=True))
+        out = lessons.add_note(self.home, state, "short lines", NOW, preference=True)
+        self.assertEqual(out["say"], 'I keep your 5 newest wishes. "Describe graphs in words" was the oldest, so '
+                                     'it was let go. If you still want it, say so and I will save it together '
+                                     'with "No badges.", as one wish, shortened if it is long.')
+        # Joined with the oldest one left, it pushes out only what it holds itself, and says nothing: the
+        # capital letter and the period are lost when two sentences are made one.
+        joined = "Describe graphs in words, and no badges"
+        out = lessons.add_note(self.home, state, joined, NOW, preference=True)
+        self.assertNotIn("dropped", out)
+        self.assertNotIn("say", out)
+        self.assertEqual([item["text"] for item in self.reload()["learner"]["preferences"]],
+                         [joined, "short lines", "shorter wrap-ups", "no file paths", "with proofs"])
 
     def test_saying_a_preference_again_moves_it_to_the_top(self):
         state = self.new_state()

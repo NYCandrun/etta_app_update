@@ -232,6 +232,38 @@ class OneSaveAtATime(HomeCase):
         self.assertEqual(store.load(self.home)["learner"]["name"], "Bea")
         self.assertEqual(saved["seq"], 2)
 
+    def windows_text_mode(self):
+        """os.open, os.write and os.close as Windows has them: a file opened without O_BINARY turns
+        every "\\n" written to it into "\\r\\n"."""
+        binary, text = 0x8000, set()
+        real_open, real_write, real_close = os.open, os.write, os.close
+
+        def opened(path, flags, *args, **kwargs):
+            handle = real_open(path, flags & ~binary, *args, **kwargs)
+            if not flags & binary:
+                text.add(handle)
+            return handle
+
+        def written(handle, data):
+            real_write(handle, data.replace(b"\n", b"\r\n") if handle in text else data)
+            return len(data)
+
+        def closed(handle):
+            text.discard(handle)
+            real_close(handle)
+
+        return mock.patch.multiple(store.os, create=True, O_BINARY=binary, open=opened, write=written, close=closed)
+
+    @unittest.skipIf(os.name == "nt", "there every test that saves meets it")
+    def test_the_lock_is_known_as_its_own_where_text_files_get_windows_line_ends(self):
+        with self.windows_text_mode(), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
+            with store.writer(self.home):
+                self.change("Bea")          # a save inside a command that holds the lock
+            self.assertNotIn(store.LOCK_FILE, tree(self.home))
+            saved = self.change("Cam")
+        self.assertEqual(saved["seq"], 3)
+        self.assertNotIn(store.LOCK_FILE, tree(self.home))
+
     def refusing(self, lock, goes_after=None):
         """A stand-in for os.open that answers "permission denied" to every try at the lock
         file, as Windows does while a lock just removed is still going away, and writes down

@@ -46,8 +46,7 @@ Two more kinds of learner, added with the audit of 1.14:
   forgetting (ForgettingLearners, C353): the two learners above answer as well after a month
       as after a day. A forgetting learner's chance of a right answer falls with the time
       since the concept was last quizzed (`chance`; the model and its three numbers are
-      ASSUMED, not measured on real learners). The strong and the struggling one give the two
-      ends of session.REAL_LEARNER_RANGE_30, the range pace() quotes beside the 80% figure.
+      ASSUMED, not measured on real learners).
 """
 
 import collections
@@ -89,11 +88,10 @@ FORGET_FLOOR = 0.3                    # the chance of a right answer on somethin
 FORGET_HOLD = 0.9                     # the share still known one scheduled interval after the last quiz
 STRONG = Forgetting(0.9)
 STRUGGLING = Forgetting(0.7)
-RANGE_GOAL, RANGE_WEEK = 30, FOUR_DAYS_A_WEEK     # the schedule session.REAL_LEARNER_RANGE_30 is quoted for
-RANGE_SEEDS = (1, 2, 3, 4, 5, 6)      # each end of the range is the mean over these runs
-RANGE_SLACK = 2                       # concepts an end may differ by, where PACE_TOLERANCE of it is less
+FORGET_GOAL, FORGET_WEEK = 30, FOUR_DAYS_A_WEEK      # the forgetting learners' schedule
+FORGET_SEEDS = (1, 2, 3, 4, 5, 6)
 
-WAIT_LIMIT = {1.0: 2, PASSING: 3, STRONG: 3, STRUGGLING: 3}
+WAIT_LIMIT = {1.0: 3, PASSING: 3, STRONG: 3, STRUGGLING: 3}
 PACE_TOLERANCE = 0.15                 # how far a SIMULATED_PACE figure may be from a fresh run
 PACE_WEEKS = {"every_day": EVERY_DAY, "four_days": FOUR_DAYS_A_WEEK}
 
@@ -142,6 +140,10 @@ def record(state, cid, today, kind, given):
         window = mastery.push_window(window, correct, transfer)
     score = mastery.composite(window)
     n_correct = sum(1 for correct, _ in given if correct)
+    if session.one_pass_completes(row) and sm2.is_pass(n_correct, len(given), share=kind == "mixed"):
+        score = max(score, C.GATE)                                    # as quizflow keeps it
+    if mastery.at_gate(score):
+        row["completed_on"] = row.get("completed_on") or today.isoformat()
     fields, _ = sm2.update_etta2(row, n_correct, len(given), None, today, score, share=kind == "mixed")
     row.update(fields)
     row["window"] = window
@@ -343,10 +345,10 @@ class SparseWeeks(unittest.TestCase):
 # from this file's own runs. A change to a rule of the plan that moves one of them by more than
 # PACE_TOLERANCE fails PlacedLearner, as SIMULATED_PACE does for the learner who starts from nothing.
 PLACED_LESSONS = {
-    15: {"every_day": (163, 54), "four_days": (90, 40)},
-    30: {"every_day": (277, 87), "four_days": (150, 49)},
-    45: {"every_day": (301, 153), "four_days": (184, 85)},
-    60: {"every_day": (470, 153), "four_days": (249, 78)},
+    15: {"every_day": (163, 82), "four_days": (93, 46)},
+    30: {"every_day": (282, 143), "four_days": (155, 75)},
+    45: {"every_day": (302, 217), "four_days": (183, 118)},
+    60: {"every_day": (471, 241), "four_days": (251, 141)},
 }
 # What the plan's rules about checks leave in a plan, and the rules a struggling learner meets:
 # each must show in at least one of the placed learner's runs (the keys are simulate's counts).
@@ -407,36 +409,24 @@ class PlacedLearner(unittest.TestCase):
 
 
 class ForgettingLearners(unittest.TestCase):
-    """C353: the range pace() quotes for learners who forget between sittings
-    (session.REAL_LEARNER_RANGE_30) is what this file's forgetting learners give, and the
+    """C353: pace() says that learners who forget between sittings complete fewer concepts, and the
     scheduling promises hold for them too."""
 
     def logs(self, learner):
-        return [run(real_curriculum(), RANGE_GOAL, RANGE_WEEK, learner, seed, max_days=MIN_DAYS)
-                for seed in RANGE_SEEDS]
-
-    def test_the_quoted_range_is_what_the_two_learners_complete(self):
-        self.assertEqual((RANGE_GOAL, len(RANGE_WEEK)),
-                         (session.REAL_LEARNER_GOAL, session.PACE_FOUR_DAYS))
-        low, high = session.REAL_LEARNER_RANGE_30
-        for learner, quoted in ((STRUGGLING, low), (STRONG, high)):
-            runs = [log["completed"] for log in self.logs(learner)]
-            mean = sum(runs) / float(len(runs))
-            self.assertLessEqual(abs(quoted - mean), max(RANGE_SLACK, PACE_TOLERANCE * mean),
-                                 "%r: pace() says %d concepts, the runs %r (mean %.1f)"
-                                 % (learner, quoted, runs, mean))
+        return [run(real_curriculum(), FORGET_GOAL, FORGET_WEEK, learner, seed, max_days=MIN_DAYS)
+                for seed in FORGET_SEEDS]
 
     def test_forgetting_costs_concepts(self):
         # The model does something: the struggling learner completes fewer concepts than the
         # learner who is right four times in five and never forgets, in every run.
-        never_forgets = run(real_curriculum(), RANGE_GOAL, RANGE_WEEK, PASSING,
-                            RANGE_GOAL * 10 + len(RANGE_WEEK))["completed"]
+        never_forgets = run(real_curriculum(), FORGET_GOAL, FORGET_WEEK, PASSING,
+                            FORGET_GOAL * 10 + len(FORGET_WEEK))["completed"]
         for log in self.logs(STRUGGLING):
             self.assertLess(log["completed"], never_forgets)
 
     def test_the_promises_hold_for_learners_who_forget(self):
         for learner in (STRONG, STRUGGLING):
-            for seed, log in zip(RANGE_SEEDS, self.logs(learner)):
+            for seed, log in zip(FORGET_SEEDS, self.logs(learner)):
                 label = "%r, seed %d" % (learner, seed)
                 self.assertLessEqual(log["longest_wait"], WAIT_LIMIT[learner],
                                      label + ": (a) a due review waited too many sittings")

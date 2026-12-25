@@ -7,6 +7,7 @@ name: plugin
 on:
   push:
   pull_request:
+  workflow_dispatch:        # "Run workflow" on the Actions page: also runs the job for Windows and macOS
 
 permissions:
   contents: read
@@ -36,3 +37,31 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run the whole suite
         run: python -B claude-plugin/tools/check.py
+
+  # What a learner does, on Windows and macOS: set up a record, save to it, and move it to another
+  # folder. Started by hand only, because on a private repository these minutes cost more. The whole
+  # suite is not run there: many of its tests assume Linux.
+  other-systems:
+    if: github.event_name == 'workflow_dispatch'
+    name: a learner's first steps (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - shell: bash
+        run: |
+          engine="$PWD/claude-plugin/etta/skills/etta-tutor/scripts/etta.py"
+          cd "$RUNNER_TEMP"
+          python -B "$engine" --home First init
+          python -B "$engine" --home First placement skip
+          python -B "$engine" --home First lesson start alg_001
+          python -B "$engine" --home First export
+          python -B "$engine" --home Second init
+          python -B "$engine" --home Second import First/exports/etta-export-*.zip --apply

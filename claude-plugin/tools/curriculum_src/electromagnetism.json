@@ -289,7 +289,8 @@
           "prerequisites": [
             "em_001",
             "mvc_003",
-            "mech_007"
+            "mech_007",
+            "em_009"
           ],
           "learning_objectives": [
             "State the Lorentz force law F = q(E + v × B) and compute magnetic forces on moving charges",
@@ -424,7 +425,7 @@
           "error_patterns": [
             "confuses_self_inductance_with_mutual_inductance",
             "forgets_inductor_opposes_changes_in_current_not_current_itself",
-            "uses_wrong_time_constant_l_over_r_for_rl_circuit",
+            "inverts_the_rl_time_constant_as_r_over_l_instead_of_l_over_r",
             "assumes_inductor_energy_formula_is_same_as_capacitor"
           ],
           "difficulty_tier": 2
@@ -904,7 +905,7 @@
           ],
           "learning_objectives": [
             "Explain why a charge moving at ultrarelativistic speed beams its radiation into a forward cone of half-angle about 1/γ, so that an observer sees short pulses",
-            "Compute the synchrotron power P = (4/3)σ_T cβ²γ²U_B of a relativistic electron and its cooling time, and show that its emission peaks near a critical frequency proportional to γ²B",
+            "Compute the synchrotron power P = (4/3)σ_T cβ²γ²U_B of a relativistic electron, averaged over pitch angle, and its cooling time, and show that its emission peaks near a critical frequency proportional to γ²B",
             "Explain how a power-law distribution of electron energies N(E) ∝ E^(−p) produces a power-law spectrum F_ν ∝ ν^(−(p−1)/2) that is strongly linearly polarized"
           ],
           "error_patterns": [
@@ -1004,7 +1005,7 @@
     {
       "id": "em_proj_03",
       "title": "Verifying Maxwell's Equations for a Charging Capacitor",
-      "description": "Analyze a parallel-plate capacitor being charged by a current. Show that the displacement current between the plates equals the conduction current in the wire, and verify all four Maxwell's equations for this system.",
+      "description": "Analyze a parallel-plate capacitor being charged by a constant current, ignoring the fringing field at the edges. Show that the displacement current between the plates equals the conduction current in the wire, and verify all four Maxwell's equations for this system.",
       "required_concepts": [
         "em_020",
         "em_021",

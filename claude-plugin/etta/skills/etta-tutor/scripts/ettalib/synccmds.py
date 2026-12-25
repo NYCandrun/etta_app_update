@@ -240,10 +240,10 @@ def status(home, now=None):
         "kept_here": kept_here,
         "kept_here_not_told": syncstate.left_out_to_tell(home, kept_here, mark=True),
         "store_use": store_use(home, base),
-        "head_bytes": syncpack.document_size(head) if head is not None else None,
+        "head_bytes": len(syncpack.stored_head_text(head)) if head is not None else None,
         "replays": link.get(sync.REPLAYS_FIELD) or 0,
     })
-    out["warnings"] = _warnings(out)
+    out["warnings"] = _warnings(out, len(syncpack.packed_head_text(head)) if head is not None else 0)
     return out
 
 
@@ -296,11 +296,13 @@ def store_use(home, base):
     average = head["stored_bytes"] // len(named) if named else 0
     entry = syncpack.document_size(syncpack.entry_document(head["rec"], head["learner"]))
     out["documents"] = 2 + len(named) + free
-    out["bytes"] = head["stored_bytes"] + syncpack.document_size(head) + entry + free * average
+    out["bytes"] = head["stored_bytes"] + len(syncpack.stored_head_text(head)) + entry + free * average
     return out
 
 
-def _warnings(report):
+def _warnings(report, packed_head):
+    """`packed_head` is the size the head would have with its parts packed, the form it takes once the
+    plain one no longer fits (syncpack.stored_head_text)."""
     warnings = []
     use = report["store_use"]
     if use["bytes"] >= C.STORE_WARN_BYTES:
@@ -311,10 +313,11 @@ def _warnings(report):
         warnings.append("The shared record takes %d of the %d documents the record page can hold. When it is "
                         "full, saves stop reaching it; keep an export of the whole record."
                         % (use["documents"], C.STORE_MAX_DOCUMENTS))
-    if report["head_bytes"] is not None and report["head_bytes"] >= C.HEAD_WARN_BYTES:
-        warnings.append("The record's head, the document that names every part, has grown to %d KB, past the %d KB "
-                        "at which Etta should move older weeks into an index part. Saves still work; this needs a "
-                        "newer Etta." % (report["head_bytes"] // 1000, C.HEAD_WARN_BYTES // 1000))
+    if packed_head >= C.HEAD_WARN_BYTES:
+        warnings.append("The shared record's list of its own parts takes %d of the %d KB it can have. When "
+                        "it is full, saves stop reaching the record; keep an export of the whole record, "
+                        "and update Etta if a newer version is out."
+                        % (packed_head // 1000, C.SLICE_MAX_BYTES // 1000))
     if report["unknown_outcome"]:
         warnings.append("Nobody knows yet whether the last save reached the shared record: run `sync next --check`.")
     if report["load_unfinished"]:
@@ -1614,7 +1617,7 @@ def _free_at_listed_versions(made, head, streams, listed):
                                  new["seq"], new["tip"], new["parts"], keep=new["keep"], free=free,
                                  chain=head["chain"], skill=new["skill"], open_list=new["open"],
                                  left_out=new["left_out"])
-    text = syncpack.document_text(rebuilt)
+    text = syncpack.stored_head_text(rebuilt)
     made.update(head=rebuilt, head_text=text, head_bytes=len(text),
                 head_sha256=syncpack.sha256_hex(text.encode("ascii")))
 

@@ -84,9 +84,9 @@ def a_replayed_request_and_offset(t):
 
     t.use(phone.home, device=None)
     t.ok("next", "alg_004", "--testout")
-    t.ok("next", "alg_002")
+    t.ok("next", "alg_006")
     t.testout("alg_004")
-    t.expect(asked(t) == [("alg_002", "lesson")], "on the phone the test-out took its request with it")
+    t.expect(asked(t) == [("alg_006", "lesson")], "on the phone the test-out took its request with it")
     t.ok("set", "utc_offset_minutes", 120)
 
     t.use("Desk", device=None)
@@ -99,7 +99,7 @@ def a_replayed_request_and_offset(t):
     told = len(phone.said)
     phone.next()
     said = " ".join(text or "" for text in phone.said[told:])
-    t.expect("Order of Operations" in said and "not carried over" in said, "the request still waiting is named")
+    t.expect("Variables and Algebraic Expressions" in said and "not carried over" in said, "the request still waiting is named")
     t.expect("to test out of" not in said, "the request the test-out met is not named")
     t.expect("time zone offset could not be added" in said, "the offset is named as not added")
     status = t.ok("status")
@@ -107,7 +107,7 @@ def a_replayed_request_and_offset(t):
     t.expect(settings.get("tz") == "America/New_York", "the phone now holds the computer's time zone")
     t.expect(settings.get("utc_offset_minutes") != 120, "the replayed offset was not stored")
     t.expect(asked(t) == [], "a request is named to the learner, not put on the newer record's list")
-    t.ok("next", "alg_002")                                                 # the learner asks again
+    t.ok("next", "alg_006")                                                 # the learner asks again
     t.ok("sync", "status")
     t.run("sync", "sitting-file")
     phone.closing()
@@ -115,6 +115,6 @@ def a_replayed_request_and_offset(t):
     t.use("Desk", device=desk)
     desk.start()
     t.ok("status")
-    t.expect(asked(t) == [("alg_002", "lesson")], "the computer sees the request asked again")
+    t.expect(asked(t) == [("alg_006", "lesson")], "the computer sees the request asked again")
     t.ok("doctor")
     t.ok("rebuild")

@@ -187,6 +187,7 @@ border-radius:.25rem;padding:0 .375rem;white-space:nowrap}
 .map .fill{fill:var(--accent)}
 .map text.name{fill:var(--ink);font-size:12px;font-weight:600}
 .map text.meta{fill:var(--ink2);font-size:11px}
+.map .s-completed text.meta{fill:var(--ink)}
 .map .s-locked text.name{fill:var(--ink2);font-weight:400}
 .badges{list-style:none;margin:0;padding:0;columns:2;column-gap:2rem}
 .badges li{break-inside:avoid;padding:.1875rem 0;font-size:.875rem}
@@ -397,9 +398,9 @@ def _path_sentence(target):
 def _projection(state, ids, statuses, completed, today):
     """(finish date or None, an honest sentence about it).
 
-    Pace is the number of path concepts completed in the last C.PACE_WINDOW_DAYS days. A concept
-    whose row has no `completed_on` date counts only when it was also started inside the window, so
-    the projection errs on the late side rather than the early one."""
+    Pace is the number of path concepts completed in the last C.PACE_WINDOW_DAYS days, without the placed
+    ones that a check only confirmed. A concept whose row has no `completed_on` date counts only when it was
+    also started inside the window, so the projection errs on the late side rather than the early one."""
     remaining = len(ids) - completed
     if remaining <= 0:
         return None, "Every concept on this path is completed."
@@ -417,6 +418,8 @@ def _projection(state, ids, statuses, completed, today):
         if statuses[cid]["status"] != "completed" or not _whole(row.get("attempts")):
             continue
         finished = clock.parse_date(row.get("completed_on"))
+        if finished and session.checked_on(row, finished.isoformat()) and not row.get("lesson_done"):
+            continue        # placed and confirmed by its check: it was never among those remaining
         began = finished.isoformat() if finished else _first_worked(row)
         age = clock.days_between(began, today) if began else None
         if age is not None and 0 <= age < window:
@@ -426,7 +429,7 @@ def _projection(state, ids, statuses, completed, today):
     days_needed = int(math.ceil(remaining * window / float(recent)))
     finish = clock.add_days(today, days_needed)
     return finish.isoformat(), ("At your recent pace (%s completed in the last %d days), around %s. "
-                                "A rough estimate that moves as your pace does."
+                                "A rough estimate: it usually moves later as reviews take up more of the time."
                                 % (_count(recent, "concept"), window, _long_date(finish)))
 
 
@@ -521,10 +524,10 @@ def _gather(home, state, cur, today, now):
         "learner": _as_dict(state.get("learner")),
         "summary": summary,
         "resume": _resume(home, state, cur, today, now),
-        "onboarded": bool(_as_dict(state.get("onboarding")).get("complete")),
+        "onboarded": session.onboarded(state),
         "plan": _plan(session.build(state, cur, today), cur),
         "forecast": session.forecast(state, cur, today, C.FORECAST_PAGE_DAYS),
-        "projects": projects_mod.listing(state, cur, today),
+        "projects": projects_mod.listing(state, cur, today, home),
         "journal": _journal(state, cur),
         "badges": _badges(state),
         "series": series,
@@ -889,8 +892,12 @@ def _plan_notes(plan):
     notes = []
     over = _whole(plan.get("over_goal_by"))
     if over > 0 and plan["queue"]:
-        notes.append("That is about %d minutes over your daily goal of %d, %s."
-                     % (over, _whole(plan.get("goal_minutes")), _over_goal_reason(plan["queue"])))
+        # At the end of a sitting most of the excess is time already spent, not the plan's size.
+        studied = _whole(plan.get("minutes_today"))
+        lead = "With the %s already studied today, that" % _count(studied, "minute") if studied else "That"
+        reason = "" if over <= studied else ", " + _over_goal_reason(plan["queue"])
+        notes.append("%s is about %s over your daily goal of %d%s."
+                     % (lead, _count(over, "minute"), _whole(plan.get("goal_minutes")), reason))
     mixed = _as_dict(plan.get("mixed_option"))
     if isinstance(mixed.get("concepts"), list) and len(mixed["concepts"]) > 1:
         notes.append("%d of the reviews can be taken together as one mixed sheet (about %d min)."
@@ -927,7 +934,8 @@ def _html_path(view):
         out.append('<p class="muted small">The path: %s.</p>' % _e(target["description"]))
     if placed:
         out.append('<p class="muted small">Across the whole curriculum, %d of the completed concepts are %s: '
-                   "credited by placement, and checked with a short quiz before something builds on them.</p>"
+                   "credited by placement or a test-out. When a new lesson builds directly on one, a short "
+                   "quiz usually checks it first.</p>"
                    % (placed, PLACED_NOT_CHECKED))
     out += ['<p class="muted">Projected finish: %s</p>' % _e(target["projection_note"]), "</section>"]
     return "\n".join(out)

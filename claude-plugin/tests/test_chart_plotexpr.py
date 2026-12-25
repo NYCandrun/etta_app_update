@@ -154,12 +154,38 @@ class TotalityTests(unittest.TestCase):
         at("tan(x)", math.pi / 2)
 
     def test_powers(self):
-        self.assertTrue(math.isnan(at("(-8)^(1/3)", 0)))   # no real value, as in JavaScript
+        self.assertTrue(math.isnan(at("(-8)^(1/4)", 0)))   # no real value, as in JavaScript
         self.assertEqual(at("x^-1", 0), math.inf)
         self.assertEqual(at("x^0", 0), 1)
         self.assertEqual(at("10^400", 0), math.inf)
         self.assertEqual(at("(-10)^401", 0), -math.inf)
         self.assertTrue(math.isnan(at("1^(1/x)", 0)))      # JavaScript: 1^Infinity is NaN
+
+    def test_odd_roots_of_negative_numbers(self):
+        # The cube root of -8 is -2: half of x^(1/3) and x^(2/3) was missing from the picture.
+        for expr, value in (("x^(1/3)", -2), ("x^(2/3)", 4), ("x^(5/3)", -32), ("x^(-1/3)", -0.5), ("4*x^(4/3)", 64)):
+            with self.subTest(expr=expr):
+                self.assertAlmostEqual(at(expr, -8), value, places=12)
+        self.assertAlmostEqual(at("x^(1/5)", -32), -2, places=12)
+        self.assertAlmostEqual(at("x^0.8", -32), 16, places=12)
+        for expr in ("x^0.5", "x^1.5", "x^0.25", "x^0.33", "x^pi"):
+            with self.subTest(expr=expr):
+                self.assertTrue(math.isnan(at(expr, -8)))
+
+    def test_zeros_and_poles_at_multiples_of_pi(self):
+        for turns in range(-20, 21):
+            for divided in (1, 2, 4, 6, 180):
+                x = turns * divided
+                self.assertEqual(at("sin(pi*x/%d)" % divided, x), 0)
+                self.assertEqual(at("tan(x*pi/%d)" % divided, x), 0)
+                self.assertEqual(at("cos(pi*x/%d+pi/2)" % divided, x), 0)
+                self.assertEqual(at("tan(pi*x/%d+pi/2)" % divided, x), math.inf)
+                self.assertEqual(at("1/tan(pi*x/%d+pi/2)" % divided, x), 0)   # the cotangent
+        for small in (1e-300, 1.6e-19, 1e-9):   # a small argument is not rounding
+            for name in ("sin", "tan"):
+                self.assertEqual(at("%s(x)" % name, small), small)
+        self.assertAlmostEqual(at("tan(x)", math.pi / 2 - 1e-9) / 1e9, 1, places=6)
+        self.assertEqual(at("sin(x)", 3e16), math.sin(3e16))   # all rounding: left for chart._too_fast to see
 
     def test_overflow(self):
         self.assertEqual(at("exp(x)", 1000), math.inf)

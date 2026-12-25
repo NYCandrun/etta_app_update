@@ -1002,6 +1002,89 @@ class ShippedCurriculum(unittest.TestCase):
                       "measures of the tidal divergence of nearby geodesics", field_equations[0])
         self.assertIn("Einstein's field equations", field_equations[0])
 
+    def test_a_concept_rests_on_what_its_objectives_use(self):
+        # A learner on a direct route meets only what lies behind the target, so a topic that an
+        # objective uses and no prerequisite reaches is never taught to them at all: domains were
+        # asked for in interval notation without inequalities, stable equilibrium and saddle points
+        # without the derivative tests, a wire's magnetic force without electric current, and
+        # partial fractions and critical points without two equations in two unknowns.
+        for cid, needed, target in (
+                ("alg_053", "alg_015", "trigonometry"),
+                ("mech_010", "calc1_021", "classical_mechanics"),
+                ("thermo_014", "calc1_019", "thermodynamics"),
+                ("em_011", "em_009", "quantum_mechanics"),
+                ("mvc_014", "calc1_021", "multivariable_calculus"),
+                ("mvc_014", "alg_026", "multivariable_calculus"),
+                ("calc1_034", "alg_026", "single_variable_calculus")):
+            self.assertIn(needed, self.cur.prereqs(cid), cid)
+            route = self.cur.closure(target)
+            self.assertIn(cid, route, target)
+            self.assertIn(needed, route, target)
+
+    def test_no_named_mistake_is_the_right_answer(self):
+        # The dashboard prints a label to the learner as the mistake they made, and the tutor builds
+        # wrong options from it. These named the right answer or a right step: L/R is the time
+        # constant of an RL circuit; a sinusoidal force on a damped system needs both sine and
+        # cosine; the variable of integration is bound; the sites of a two-state system or an
+        # Einstein solid are distinguishable; either point gives the same line; a normal vector's
+        # sign changes neither the tangent plane nor the area; a variable is isolated by undoing the
+        # operations in reverse order; and the temperature axis of the HR diagram runs backward.
+        self.assert_reworded([
+            ("em_016", "uses_wrong_time_constant_l_over_r_for_rl_circuit",
+             "inverts_the_rl_time_constant_as_r_over_l_instead_of_l_over_r"),
+            ("diffeq_013", "uses_wrong_form_for_sinusoidal_forcing_with_both_sin_and_cos",
+             "guesses_only_a_sine_or_only_a_cosine_instead_of_both_for_sinusoidal_forcing"),
+            ("calc1_027", "confuses_variable_of_integration_with_bound_variable",
+             "confuses_the_variable_of_integration_with_the_variable_in_the_limit"),
+            ("thermo_016", "miscounts_microstates_by_treating_identical_particles_as_distinguishable",
+             "counts_rearrangements_of_identical_energy_quanta_as_different_microstates"),
+            ("alg_022", "confuses_x1_y1_with_x2_y2_in_point_slope_formula",
+             "pairs_the_x_of_one_point_with_the_y_of_the_other_in_point_slope_form"),
+            ("mvc_029", "computes_cross_product_of_tangent_vectors_in_wrong_order",
+             "misses_the_minus_sign_of_the_middle_component_in_the_cross_product_of_tangent_vectors"),
+            ("alg_012", "inverts_operation_order_when_isolating_variable",
+             "undoes_operations_in_the_wrong_order_when_isolating_a_variable"),
+            ("astro_007", "reverses_temperature_axis_direction_on_hr_diagram",
+             "plots_temperature_increasing_to_the_right_on_the_hr_diagram")])
+
+    def test_an_objective_says_when_its_formula_holds(self):
+        # Each was true only with a condition, a convention or an average it did not name.
+        for cid, number, words in (
+                ("precalc_021", 1, "general form with no xy term (B = 0)"),
+                ("em_043", 1, "of a relativistic electron, averaged over pitch angle,"),
+                ("mech_039", 0, "s\u00b2 = \u2212c\u00b2\u0394t\u00b2 + \u0394x\u00b2 + "
+                                "\u0394y\u00b2 + \u0394z\u00b2"),
+                ("qm_009", 1, "with the factor 1/\u221a(2\u03c0) in both directions"),
+                ("qm_026", 1, "for l > 0 using degenerate perturbation theory, and the Darwin term "
+                              "that takes its place for l = 0"),
+                ("qm_039", 1, "between two smooth turning points (each hard wall adds \u00bc to the \u00bd)"),
+                ("astro_023", 0, "balances the inward pull of gravity")):
+            self.assertIn(words, self.cur.concept(cid)["learning_objectives"][number], cid)
+        for pid, words in (
+                ("em_proj_03", "charged by a constant current, ignoring the fringing field"),
+                ("astro_proj_06", "above which the star counts drop sharply"),
+                ("astro_proj_07", "exact for the spherical halo and only approximate for a flattened disk")):
+            self.assertIn(words, self.cur.project(pid)["description"], pid)
+
+    def test_a_project_explains_what_no_topic_teaches(self):
+        # The learner reads this text as the task. Each used a name or a symbol that nothing in
+        # the course explains, so the work could not be started from the text.
+        for pid, words in (
+                ("thermo_proj_01", "adiabatic compression, heating at constant volume, adiabatic "
+                                   "expansion, cooling at constant volume"),
+                ("thermo_proj_01", "the volume has grown by a chosen factor, the cutoff ratio"),
+                ("linalg_proj_02", "with probability 0.85 a reader follows a random link"),
+                ("diffeq_proj_02", "\u03c9\u2099 = \u221a(k/m), for damping ratios \u03b6 = c/(2\u221a(mk))"),
+                ("mech_proj_01", "the equilibrium point ahead of the smaller mass, at distance 1 from both"),
+                ("qm_proj_03", "sends Bob the two results, and he corrects his half with Pauli gates")):
+            self.assertIn(words, self.cur.project(pid)["description"], pid)
+
+    def test_the_two_longest_quantum_derivations_are_marked_hard(self):
+        # The tutor warns before a tier 3 topic that it needs more than twenty minutes, and gives a
+        # second worked example: each of these solves a differential equation by power series.
+        for cid in ("qm_008", "qm_017"):
+            self.assertEqual(self.cur.concept(cid)["tier"], 3, cid)
+
     def assert_reworded(self, reworded):
         """Each (concept, old label, new label): the old one is gone and the new one is there."""
         for cid, old, new in reworded:

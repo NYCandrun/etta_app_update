@@ -457,7 +457,8 @@ class CompareTest(JoinCase):
     def test_the_summary_counts_each_kind_of_work(self):
         def event(seq, kind, day, **payload):
             return {"seq": seq, "type": kind, "date": day, "at": day + "T12:00:00Z", "payload": payload}
-        events = [event(1, "quiz_new", "2026-11-30", quiz_id="q1"), event(2, "quiz_submit", "2026-11-30", quiz_id="q1"),
+        events = [event(0, "placement", "2026-11-30"),
+                  event(1, "quiz_new", "2026-11-30", quiz_id="q1"), event(2, "quiz_submit", "2026-11-30", quiz_id="q1"),
                   event(3, "quiz_record", "2026-11-30", quiz_id="q1"),
                   event(4, "quiz_new", "2026-12-01", quiz_id="q2"), event(5, "testout_failed", "2026-12-01", quiz_id="q2"),
                   event(6, "quiz_new", "2026-12-01", quiz_id="q3"), event(7, "quiz_discard", "2026-12-01", quiz_id="q3"),
@@ -467,7 +468,7 @@ class CompareTest(JoinCase):
                   event(12, "lesson_start", "2026-12-02", concept="b"),
                   event(13, "note", "2026-12-02"), event(14, "setting", "2026-12-02"),
                   event(15, "setting", "2026-12-02"), event(16, "project_record", "2026-12-02"),
-                  event(17, "placement", "2026-12-02"), event(18, "rebuild", "2026-12-02"),
+                  event(18, "rebuild", "2026-12-02"),
                   event(19, "import", "2027-01-05")]
         words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)
         out = syncjoin.summary_of_work(events, words)
@@ -486,6 +487,17 @@ class CompareTest(JoinCase):
         self.assertEqual(syncjoin.summary_of_work([event(1, "import", "2026-12-02")], words)["words"], "nothing")
         self.assertEqual(syncjoin.summary_of_work([event(1, "init", "2026-12-02")], words)["words"],
                          "nothing that counts as study")
+
+    def test_a_recorded_placement_check_is_not_called_a_quiz_in_progress(self):
+        # Its event names no quiz, so the question before a join said "a quiz in progress and a placement".
+        def event(seq, kind, **payload):
+            return {"seq": seq, "type": kind, "date": "2026-12-02", "at": "2026-12-02T12:00:00Z", "payload": payload}
+        words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)
+        quiz_id = "q-20261202-120000-placement"
+        events = [event(1, "init"), event(2, "quiz_new", quiz_id=quiz_id), event(3, "quiz_submit", quiz_id=quiz_id),
+                  event(4, "placement", seeded=12)]
+        self.assertEqual(syncjoin.summary_of_work(events, words)["words"], "a placement on December 2")
+        self.assertEqual(syncjoin.summary_of_work(events[:3], words)["words"], "a quiz in progress on December 2")
 
     def test_a_corrected_lesson_page_is_counted_and_named_as_one_and_not_as_a_change_of_another_kind(self):
         # C411: `lesson notes` saves an event of its own, which the summary counted under "other".

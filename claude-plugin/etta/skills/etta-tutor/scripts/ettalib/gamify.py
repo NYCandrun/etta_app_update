@@ -492,9 +492,7 @@ def week_summary(state, today):
     this_week = active_days(monday)
     week_streak = 1 if this_week >= planned else 0
     start = monday - timedelta(days=7)
-    for _ in range(C.ACTIVITY_DAYS_KEPT // 7 + 1):
-        if active_days(start) < planned:
-            break
+    while active_days(start) >= planned:    # planned is 1 or more, so it stops where the kept days end
         week_streak += 1
         start -= timedelta(days=7)
 

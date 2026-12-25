@@ -17,7 +17,7 @@ def payload(home, state, cur, today, now):
     """The status reply of `open`, `init` and `status`. An optional part is there only when it has something to
     say."""
     learner = state.get("learner") or {}
-    first_run = not (state.get("onboarding") or {}).get("complete")
+    first_run = not session.onboarded(state)
     pending = quizflow.status(home, state, now)
     # A stray copy of a quiz that is already recorded is shown, to be cleared, but it is not
     # something to pick up again.
@@ -37,7 +37,7 @@ def payload(home, state, cur, today, now):
         "resume": resume,
         "pending_quiz": pending if pending["pending"] else None,
         "projects_available": [{"id": item["id"], "title": item["title"]}
-                               for item in projects.available(state, cur, today)],
+                               for item in projects.available(state, cur, today, home)],
     }
     if pending.get("saved"):
         # An expired quiz cannot be picked up, but the learner is told that the answers saved for it are lost.

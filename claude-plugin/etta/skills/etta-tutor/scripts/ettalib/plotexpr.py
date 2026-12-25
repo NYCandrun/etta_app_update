@@ -35,6 +35,8 @@ NAN = float("nan")
 INF = float("inf")
 
 NAME_SHOWN_MAX = 24   # characters of a bad name or number quoted in an error
+TRIG_DUST = 2.0 ** -51   # sin, cos and tan: a value below this share of the argument is rounding, so 0
+ODD_ROOTS = (3, 5)       # x^(1/3), x^(4/5): these roots have a value at negative x too
 
 _DIGITS = "0123456789"
 _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -57,6 +59,20 @@ def _or_nan(fn, overflow=INF):
 def _log(fn):
     safe = _or_nan(fn)
     return lambda v: -INF if v == 0 else safe(v)
+
+
+def _trig(fn):
+    """sin, cos or tan, exactly 0 at its zeros and, for tan, infinite at its poles. No float is exactly
+    pi, so math.sin(math.pi) is 1.2e-16 and math.tan(math.pi / 2) is 1.6e16; ten such values on the
+    samples of tan(pi*x/2) flattened the whole picture."""
+    safe = _or_nan(fn)
+
+    def settled(v):
+        y, dust = safe(v), TRIG_DUST * abs(v)
+        if dust > 1:    # all rounding: the wave is far too fast to draw, and chart._too_fast must see it
+            return y
+        return 0.0 if abs(y) < dust else INF if abs(y) * dust > 1 else y
+    return settled
 
 
 def _sinh(v):
@@ -101,17 +117,23 @@ def _pow(base, exponent):
     try:
         return math.pow(base, exponent)
     except ValueError:
-        # 0 to a negative power is infinite; a negative base with a
-        # fractional power has no real value.
-        return INF if base == 0 else NAN
+        # 0 to a negative power is infinite; a negative base with a fractional power has no real
+        # value, unless the power is an odd root: the cube root of -8 is -2.
+        if base == 0:
+            return INF
+        for root in ODD_ROOTS:
+            times = exponent * root
+            if times == math.floor(times):
+                return _pow(-base, exponent) * (-1 if times % 2 else 1)
+        return NAN
     except OverflowError:
         return -INF if base < 0 and exponent % 2 == 1 else INF
 
 
 FUNCS = {
-    "sin": _or_nan(math.sin),
-    "cos": _or_nan(math.cos),
-    "tan": _or_nan(math.tan),
+    "sin": _trig(math.sin),
+    "cos": _trig(math.cos),
+    "tan": _trig(math.tan),
     "asin": _or_nan(math.asin),
     "acos": _or_nan(math.acos),
     "atan": math.atan,

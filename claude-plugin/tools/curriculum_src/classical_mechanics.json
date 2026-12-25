@@ -244,7 +244,8 @@
           "title": "Potential Energy and Conservative Forces",
           "prerequisites": [
             "mech_009",
-            "mvc_026"
+            "mvc_026",
+            "calc1_021"
           ],
           "learning_objectives": [
             "Define potential energy for conservative forces and derive U from F = −∇U",
@@ -1252,7 +1253,7 @@
             "linalg_034"
           ],
           "learning_objectives": [
-            "Define the spacetime interval and classify events as timelike, spacelike, or lightlike",
+            "Define the spacetime interval s² = −c²Δt² + Δx² + Δy² + Δz² and classify events as timelike, spacelike, or lightlike",
             "Construct four-vectors (position, momentum, force) and compute Lorentz-invariant quantities",
             "Apply four-momentum conservation to relativistic collision problems"
           ],
@@ -1311,7 +1312,7 @@
     {
       "id": "mech_proj_01",
       "title": "Simulating the Three-Body Problem",
-      "description": "Model the circular restricted three-body problem: a small body moving under the gravity of two masses that circle each other, described in the frame that rotates with the pair (units with G = 1, separation 1 and total mass 1, so the pair turns at angular velocity 1). Write its equations of motion with the centrifugal and Coriolis terms and integrate them with fourth-order Runge-Kutta in a spreadsheet (a short program is optional), using the rotating-frame energy ½v² + Φ_eff, which the exact motion conserves, to choose the step size. Show that a body started near the L4 point of a pair with mass ratio 0.001 stays near it, then start two orbits 10⁻⁶ apart that pass close to the smaller mass and plot the logarithm of their separation against time; deliver the orbit, energy-error and separation plots with a one-page interpretation.",
+      "description": "Model the circular restricted three-body problem: a small body moving under the gravity of two masses that circle each other, described in the frame that rotates with the pair (units with G = 1, separation 1 and total mass 1, so the pair turns at angular velocity 1). Write its equations of motion with the centrifugal and Coriolis terms and integrate them with fourth-order Runge-Kutta in a spreadsheet (a short program is optional), using the rotating-frame energy ½v² + Φ_eff, which the exact motion conserves, to choose the step size. Show that a body started near the L4 point (the equilibrium point ahead of the smaller mass, at distance 1 from both) of a pair with mass ratio 0.001 stays near it, then start two orbits 10⁻⁶ apart that pass close to the smaller mass and plot the logarithm of their separation against time; deliver the orbit, energy-error and separation plots with a one-page interpretation.",
       "required_concepts": [
         "mech_023",
         "mech_025",

@@ -18,7 +18,7 @@ The command draws functions of `x` and sets of points, joined or not, on two axe
 
 - **A path or an outline:** a `line` series is joined in the order its points are given, so a series that returns to its first point draws a closed shape (`[[0, 0], [4, 0], [4, 3], [0, 0]]` is a triangle), and one that does not draws a trajectory.
 - **A curve that is not a function of x** (a circle, a parametric or polar curve, a level curve, a path in phase space): work out a few dozen points yourself and give them as a `line` series.
-- **A diagram of measured or tabulated values** (pressure against volume, an H-R diagram, a Hubble diagram): `scatter` or `line` data.
+- **A diagram of measured or tabulated values** (pressure against volume, an H-R diagram, a Hubble diagram): `scatter` or `line` data. Both axes are linear and grow to the right and up, so plot the log10 of values that span several powers of ten and name it on the axis, and give an H-R diagram the color index (B − V) as its x: hot stars then stand on the left, as in books.
 - **A number line:** a `scatter` chart with one labeled series for each point at y = 0 (`{"label": "-1/2", "points": [[-0.5, 0]]}`); say each position in words as well ("-1/2 is halfway between -1 and 0").
 
 The two axes are scaled separately, so lengths and angles in a drawn shape are not true: a circle comes out as an oval and a right angle may not look like one. Say so when you show an outline, and never ask the learner to judge an angle or a length by eye.
@@ -43,7 +43,7 @@ It draws no arrows, no label on a point or a line (a series has its name in the 
 
 Rules:
 
-- Function plot: `funcs` is a list of `{"expr", "label"}`. `domain` is `[xmin, xmax]` (default -10 to 10). `range` is `[ymin, ymax]`; leave it out to fit automatically, set it when an asymptote would flatten the interesting part.
+- Function plot: `funcs` is a list of `{"expr", "label"}`. `domain` is `[xmin, xmax]` (default -10 to 10). `range` is `[ymin, ymax]`; leave it out to fit automatically, set it when an asymptote or a steep wall would flatten the interesting part (a potential well).
 - Data chart: `kind` is `line`, `scatter` or `bar`. `data` is a list of series, each `{"label", "points": [[x, y], ...]}`. A bar chart may add `"categories"` for the x labels; text or numbers (`[2019, 2020, 2021]`) both work. Bars are placed in the order given, not by x: give every series one point per bar in the same order (a series may leave out bars only at the end). Without `categories`, a series whose x differs from the bar's label is reported in a warning (in a quiz figure, an error), because its value would stand under the wrong label; fix the spec and draw again.
 - Optional everywhere: `title`, `xlabel`, `ylabel`. Do not specify colors or styles; series are told apart by color and by dash or marker.
 - Keep it small: a few series, a clear title, labeled axes with units for physics.
@@ -66,4 +66,4 @@ Titles, axis labels and series labels are drawn as plain text, not typeset, so w
 - Write multiplication explicitly: `2*x`, `2*sin(x)`.
 - Brackets may nest deeply (up to 32 levels); expressions up to 256 characters.
 
-Where a function is undefined (square root of a negative, a vertical asymptote) or jumps (`floor(x)`, `abs(x)/x`) the curve simply breaks there; no line joins the two sides. The picture does not mark which end of a jump holds the value, so say that in words when it matters. A jump smaller than about a fiftieth of the plot's height is too small to show and stays joined.
+Where a function is undefined (square root of a negative, a vertical asymptote) or jumps (`floor(x)`, `abs(x)/x`) the curve simply breaks there; no line joins the two sides. A hole, one missing point, gets an open circle when its x is a whole or half number; say in words where any other is. The picture does not mark which end of a jump holds the value, so say that in words when it matters. A jump smaller than about a fiftieth of the plot's height is too small to show and stays joined.

@@ -287,6 +287,14 @@ class WeekSummaryTests(unittest.TestCase):
         self.assertGreaterEqual(got["week_streak"], 55)
         self.assertLessEqual(got["week_streak"], C.ACTIVITY_DAYS_KEPT // 7 + 1)
 
+    def test_a_learner_of_four_days_a_week_is_counted_for_every_week_kept(self):
+        # It used to stop at 59 weeks, whatever the days a week.
+        weeks = C.ACTIVITY_DAYS_KEPT // 4
+        days = [(date(2026, 12, 21) - timedelta(days=7 * week - n)).isoformat()
+                for week in range(1, weeks + 1) for n in (0, 1, 3, 5)]
+        got = gamify.week_summary(self.state_with_days(days, days_per_week=4), date(2026, 12, 21))
+        self.assertEqual(got["week_streak"], weeks)
+
 
 class DayBookTests(unittest.TestCase):
     def test_award_books_xp_on_its_day(self):

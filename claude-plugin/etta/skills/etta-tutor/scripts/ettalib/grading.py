@@ -1,8 +1,8 @@
 """Turns a learner's answers into verdicts, one question at a time.
 
 1. `grade_objective` checks an answer against the answer key. A typed answer it cannot settle comes back
-   "uncertain", never as a guess: one the checker cannot read, or one that only writes back an
-   expression the prompt shows (`restates_prompt`).
+   "uncertain", never as a guess: one the checker cannot read, one that only writes back an
+   expression the prompt shows (`restates_prompt`), or a long decimal for an exact key (`_long_decimal`).
 2. `apply_judgment` merges in the tutor's judgment: a score for a free response, a decision on an
    "uncertain" answer, an override of a keyed "incorrect", and the marks "set_aside" and "not_transfer".
 
@@ -138,7 +138,7 @@ def _grade_fill_in_blank(question: typed.Question, text) -> typed.KeyedResult:
     blanks = question.get("blanks") or []
     tolerance = question.get("tolerance")
     verdict = mathq.compare(text, blanks, tolerance)
-    if verdict == "correct" and restates_prompt(question, text):
+    if verdict == "correct" and (restates_prompt(question, text) or _long_decimal(question, text)):
         verdict = "uncertain"
     misconception = None
     if text and verdict != "correct":
@@ -147,6 +147,14 @@ def _grade_fill_in_blank(question: typed.Question, text) -> typed.KeyedResult:
                 misconception = wrong.get("misconception")
                 break
     return _result(verdict, accepted_text(question), text, misconception)
+
+
+def _long_decimal(question: typed.Question, text):
+    """Whether an answer equal to the key only within the checker's tolerance is a decimal that is not
+    the key's own value ("0.8660254038" for sqrt(3)/2). The question may ask for the exact value."""
+    said = mathq.exact_value(text) if "." in text else None
+    return (said is not None and not mathq.usable_tolerance(question.get("tolerance"))
+            and said not in [mathq.exact_value(blank) for blank in question.get("blanks") or []])
 
 
 def equals_key(question: typed.Question, text):
@@ -293,7 +301,8 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
 def lowering_marks(question: typed.Question, verdict, judgment) -> typed.LoweringMarks:
     """The marks a judgment asks for, checked (E_BAD_JUDGMENT).
 
-    "set_aside" leaves a right answer out of the count, so it is refused on a wrong or blank one.
+    "set_aside" leaves an answer out of the count: "repeat" a right one only, "invalid" any, since nobody
+    can be held to a question that was itself wrong.
     "not_transfer" corrects the question's label, so it is taken whatever the answer was: a miss on
     a transfer question counts for more than an ordinary miss."""
     judgment = judgment if isinstance(judgment, dict) else {}
@@ -308,7 +317,11 @@ def lowering_marks(question: typed.Question, verdict, judgment) -> typed.Lowerin
                             'Write "set_aside": "repeat" for a question that repeated an earlier one, '
                             '"set_aside": "invalid" for a question whose answer key (or the question '
                             "itself) was wrong, or leave it out.")
-        _refuse_unless_right(qid, verdict, reason)
+        if reason == "repeat" and verdict != "correct":
+            raise EttaError("E_BAD_JUDGMENT",
+                            '%s was not answered right, so "set_aside": "repeat" cannot apply: it leaves a right '
+                            "answer out of the count." % qid,
+                            'Remove "set_aside" from this judgment and call quiz record again.')
         out["set_aside"] = reason
     flag = judgment.get("not_transfer")
     if flag is not None and flag is not False:
@@ -318,18 +331,6 @@ def lowering_marks(question: typed.Question, verdict, judgment) -> typed.Lowerin
         if question.get("is_transfer"):
             out["not_transfer"] = True
     return out
-
-
-def _refuse_unless_right(qid, verdict, reason):
-    if verdict != "correct":
-        fix = 'Remove "set_aside" from this judgment and call quiz record again.'
-        if reason == "invalid":
-            fix = ('If the key was wrong and the learner\'s answer was right, credit it instead with '
-                   '{"override": "correct", "basis": "key_error"} (a written answer: with its "score"). '
-                   'Otherwise remove "set_aside" from this judgment and call quiz record again.')
-        raise EttaError("E_BAD_JUDGMENT",
-                        '%s was not answered right, so "set_aside" cannot apply: it leaves a right '
-                        "answer out of the count." % qid, fix)
 
 
 def usable_score(value):

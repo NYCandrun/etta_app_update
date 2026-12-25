@@ -487,7 +487,7 @@ class TheHead(TempFolder):
 
     def test_a_newer_format_is_refused_with_its_own_code(self):
         _, head, _ = self.saved()
-        newer = dict(head, etta=C.SYNC_FORMAT + 1)
+        newer = dict(head, etta=C.PACKED_HEAD_FORMAT + 1)
         newer["checksum"] = "whatever a newer format computes"
         with self.assertRaises(EttaError) as caught:
             syncpack.read_head(newer)
@@ -774,6 +774,46 @@ class Unpacking(TempFolder):
         listed[self.slot(2)] = 2.0
         self.assertEqual(syncpack.slot_problems(self.head, listed),
                          {"missing": [self.slot(1)], "different": [[self.slot(2), 1, 2.0]]})
+
+
+class APackedHead(TempFolder):
+    """A head too long for one document is stored with its parts packed, and read back as if it were not."""
+
+    @classmethod
+    def setUpClass(cls):
+        days = [datetime.date(2026, 1, 1) + datetime.timedelta(days=7 * n) for n in range(520)]
+        streams = {"core": syncpack.pack_files("core", [file_item("state.json", b"{}")])}
+        for day in days:
+            quiz = day.strftime("quizzes/%Y-%m/q-%Y%m%d-120000-a")
+            for kind, rel in (("log", day.strftime("history/%Y-%m/%Y-%m-%d.jsonl")), ("quiz", quiz + ".json"),
+                              ("report", quiz + ".md")):
+                key = partkeys.dated_key(kind, day)
+                streams.setdefault(key, syncpack.pack_files(key, [file_item(rel, str(day).encode())]))
+        cls.made = plan(None, 0, streams, random.Random(5))
+        cls.stored = doubles(cls.made["head_text"])
+
+    def test_ten_years_of_weeks_fit_one_document_and_read_back_whole(self):
+        self.assertGreater(syncpack.document_size(self.made["head"]), C.SLICE_MAX_BYTES)
+        self.assertLessEqual(self.made["head_bytes"], C.SLICE_MAX_BYTES)
+        self.assertEqual(self.stored["etta"], C.PACKED_HEAD_FORMAT)
+        self.assertEqual(syncpack.read_head(self.stored, rec=REC, created_at=CREATED), self.made["head"])
+
+    def test_a_head_that_fits_is_stored_as_before(self):
+        small = dict(self.made["head"], parts={"core": self.made["head"]["parts"]["core"]})
+        self.assertEqual(syncpack.stored_head_text(small), syncpack.document_text(small))
+
+    def test_an_engine_that_reads_format_1_only_asks_for_an_update(self):
+        with mock.patch.object(C, "PACKED_HEAD_FORMAT", 1):
+            with self.assertRaises(EttaError) as caught:
+                syncpack.read_head(self.stored)
+        self.assertEqual(caught.exception.code, "E_SYNC_NEWER_FORMAT")
+
+    def test_a_damaged_packed_head_is_caught(self):
+        parts = self.stored["parts"]
+        other = base64.b64encode(zlib.compress(b"{}")).decode()
+        for bad in ("@" + parts, parts[:-8], parts[:400] + "AAAA" + parts[404:], other, "", 5, {}):
+            with self.assertRaises(syncpack.Damaged, msg=repr(bad)[:40]):
+                syncpack.read_head(dict(self.stored, parts=bad))
 
 
 # --- loose and deleted paths --------------------------------------------------------------------------

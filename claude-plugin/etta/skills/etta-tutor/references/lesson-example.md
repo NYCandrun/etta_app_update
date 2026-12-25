@@ -46,8 +46,10 @@ A first lesson on a block sliding down a frictionless incline, standard depth. I
 
 > Your arithmetic is right, and the unit is right. Try the limit check on your formula: what does $g\cos\theta$ give for a flat ramp?
 
-**After they correct it to $3.4\ \text{m/s}^2$,** confirm in a line, then the connection:
+**After they correct it to $3.4\ \text{m/s}^2$,** confirm in a line. The first try went wrong, so a second worked example is owed, at quiz difficulty and with a twist of its own; then the connection:
 
-> That's it: $9.8 \times \sin 20° \approx 3.4\ \text{m/s}^2$. This rests on splitting a vector into components; next it takes friction, which adds one more force along the ramp.
+> That's it: $9.8 \times \sin 20° \approx 3.4\ \text{m/s}^2$. One more, worked, before the quiz. A frictionless chute makes $25°$ with the *vertical*. The angle now sits between the chute and gravity's arrow, so the part along the chute is $mg\cos 25°$ and $a = 9.8 \times \cos 25° \approx 8.9\ \text{m/s}^2$. The limits agree: $0°$ is a vertical drop, $a = g$; $90°$ is level, $a = 0$. So it is not "always sine": see where the angle is measured from, and let a limit decide.
+>
+> This rests on splitting a vector into components; next it takes friction, which adds one more force along the ramp.
 
 Then `lesson done` with the notes page, and the quiz in a message of its own.

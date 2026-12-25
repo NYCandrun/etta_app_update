@@ -1,7 +1,7 @@
 {
   "name": "etta",
   "displayName": "Etta",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "description": "An adaptive math and physics tutor that takes you from algebra to astrophysics: placement, lessons pitched to you, honestly graded quizzes, spaced reviews, projects and a progress dashboard, with your record kept in a folder on your own device or in your Claude account.",
   "author": { "name": "NYCandrun" },
   "repository": "https://github.com/NYCandrun/etta",

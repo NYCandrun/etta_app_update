@@ -180,17 +180,51 @@ class ApplyResultTests(HomeCase):
         self.assertEqual(out["correct"], 4, "the answer still counts as correct in the score")
         self.assertEqual(state["onboarding"]["placement"]["passed"], ["alg_002", "alg_004", PRECALC, TRIG])
 
-    def test_rung_is_the_unbroken_run_from_the_bottom(self):
+    def missing(self, *wrong):
+        """The state and the reply after every probe but these was answered right."""
+        self.setUp()
         state = self.new_state(placed=False)
-        answers = [{"concept_id": "alg_002", "correct": True},
-                   {"concept_id": "alg_004", "correct": False},
-                   {"concept_id": "alg_006", "correct": True},      # above a miss: not counted
-                   {"concept_id": "alg_009", "correct": True},
-                   {"concept_id": PRECALC, "correct": True},
-                   {"concept_id": TRIG, "correct": True}]
-        out = placement.apply_result(self.home, state, self.cur, answers, NOW)
-        self.assertEqual((out["rung"], out["correct"], out["seeded"]), (1, 5, 2))
+        answers = [{"concept_id": probe, "correct": probe not in wrong} for probe in LADDER + [PRECALC, TRIG]]
+        return state, placement.apply_result(self.home, state, self.cur, answers, NOW)
+
+    def test_rung_is_the_unbroken_run_from_the_bottom(self):
+        # alg_009 was right, above a miss: not counted, since a second rung was missed too.
+        state, out = self.missing("alg_004", "alg_006")
+        self.assertEqual((out["rung"], out["correct"], out["seeded"]), (1, 4, 2))
         self.assertEqual(set(state["concepts"]), ids(1, 2))
+
+    def test_one_wrong_answer_does_not_throw_the_others_away(self):
+        # Before 1.20.0 a slip on the first question placed nothing, though five harder ones were right.
+        everything = expected_seeds(4, True, True)
+        for probe in LADDER[:-1]:
+            with self.subTest(missed=probe):
+                state, out = self.missing(probe)
+                self.assertEqual((out["rung"], out["correct"]), (4, 5))
+                self.assertEqual(set(state["concepts"]), everything - {probe})
+                self.assertEqual(out["start"]["id"], probe, "the topic answered wrong is the first lesson")
+                self.assertEqual(state["onboarding"]["placement"]["rung"], 4)
+
+    def test_a_slip_is_forgiven_to_someone_who_knows_no_functions_or_trigonometry(self):
+        for probe in LADDER[:2]:
+            with self.subTest(missed=probe):
+                state, out = self.missing(probe, PRECALC, TRIG)
+                self.assertEqual((out["rung"], out["correct"]), (4, 3))
+                self.assertEqual(set(state["concepts"]), expected_seeds(4, False, False) - {probe})
+        # One right answer above the miss is not enough: it may be a guess.
+        self.assertEqual(self.missing(LADDER[2], PRECALC, TRIG)[1]["rung"], 2)
+        self.assertEqual(self.missing(LADDER[2], TRIG)[1]["rung"], 4)
+
+    def test_a_miss_on_the_last_rung_or_a_side_probe_leaves_out_only_what_it_vouches_for(self):
+        state, out = self.missing(LADDER[-1])
+        self.assertEqual((out["rung"], set(state["concepts"])), (3, expected_seeds(3, True, True)))
+        state, out = self.missing(TRIG)
+        self.assertEqual((out["rung"], set(state["concepts"])), (4, expected_seeds(4, True, False)))
+
+    def test_a_learner_at_the_top_of_the_check_hears_that_a_test_out_goes_further(self):
+        words = "a test-out quiz can place a whole subject at once"
+        self.assertIn(words, self.missing()[1]["say"])
+        self.assertIn(words, self.missing("alg_002")[1]["say"])
+        self.assertNotIn(words, self.missing("alg_006", "alg_009")[1]["say"])
 
     def test_failing_everything_starts_at_the_first_concept(self):
         state = self.new_state(placed=False)
@@ -447,13 +481,13 @@ class PlacedTests(unittest.TestCase):
 
 
 class CreditSubjectTests(HomeCase):
-    TRIG_CREDIT = ids(1, 4, "trig") | ids(1, 8)      # the subject (not its capstone) and what it rests on
+    TRIG_CREDIT = ids(1, 4, "trig") | ids(1, 12)     # the subject (not its capstone) and all of algebra
 
     def test_a_capstone_credits_its_subject_and_everything_beneath_it(self):
         state = self.new_state()
         seq = state["seq"]
         out = placement.credit_subject(state, self.cur, "trig_005", TODAY)
-        self.assertEqual(out, {"n": 12, "by_domain": {"algebra": 8, "trigonometry": 4}})
+        self.assertEqual(out, {"n": 16, "by_domain": {"algebra": 12, "trigonometry": 4}})
         self.assertEqual(set(state["concepts"]), self.TRIG_CREDIT)
         for cid in self.TRIG_CREDIT:
             self.assertEqual(state["concepts"][cid], placed_row(by="testout"), cid)
@@ -476,7 +510,7 @@ class CreditSubjectTests(HomeCase):
         store.set_row(state, "trig_001", row)
         before = copy.deepcopy(state["concepts"])
         out = placement.credit_subject(state, self.cur, "trig_005", TODAY)
-        self.assertEqual(out, {"n": 9, "by_domain": {"algebra": 6, "trigonometry": 3}})
+        self.assertEqual(out, {"n": 13, "by_domain": {"algebra": 10, "trigonometry": 3}})
         for cid in ("alg_001", "alg_002", "trig_001"):
             self.assertEqual(state["concepts"][cid], before[cid])
 
@@ -487,6 +521,28 @@ class CreditSubjectTests(HomeCase):
         self.assertEqual(set(state["concepts"]), ids(1, 11))
         counts = session.counts(state, self.cur, TODAY)
         self.assertEqual((counts["completed"], counts["unverified"]), (11, 11))
+
+    def test_a_topic_missed_on_a_test_out_that_passed_is_not_placed_then_or_later(self):
+        state = self.new_state()
+        for cid, quiz in (("alg_003", "q-passed"), ("alg_005", "q-failed"), ("trig_002", "q-now")):
+            row = store.row(state, cid)
+            row["mistakes"] = [{"date": "2026-12-20", "q": "x", "a": "7",
+                                "source": {"quiz": quiz, "q": "q1"}}]
+            store.set_row(state, cid, row)
+        placement.mark(state, ["alg_001"], TODAY, "q-passed")       # by this an earlier pass is known
+        placement.credit_subject(state, self.cur, "trig_005", TODAY, by="q-now")
+        placed = {cid for cid, row in state["concepts"].items() if row.get("seeded")}
+        # Missed on a pass: taught. Missed on a test-out that failed (alg_005): the pass since speaks for it.
+        self.assertEqual(self.TRIG_CREDIT - placed, {"alg_003", "trig_002"})
+
+    def test_a_school_subject_whose_own_test_out_was_not_passed_is_not_placed_whole(self):
+        state = self.new_state()
+        row = dict(store.row(state, "alg_012"), testouts={"date": "2026-12-20", "n": 1})
+        store.set_row(state, "alg_012", row)
+        self.assertEqual(set(placement.subject_credit_ids(state, self.cur, "trig_005")),
+                         ids(1, 4, "trig") | ids(1, 8), "what trigonometry builds on, and no more")
+        quizzed(state, "alg_012", mastery=0.9)      # passed since
+        self.assertIn("alg_011", placement.subject_credit_ids(state, self.cur, "trig_005"))
 
     def test_crediting_twice_adds_nothing(self):
         state = self.new_state()
@@ -699,7 +755,7 @@ class ShippedPlacementTests(HomeCase):
                 credited = set(state["concepts"])
                 self.assertEqual(out["n"], len(credited))
                 self.assertEqual(sum(out["by_domain"].values()), out["n"])
-                left = set(placement.subject_left_out(self.cur, capstone)["ids"])
+                left = set(placement.subject_left_out(self.cur, capstone, {})["ids"])
                 self.assertTrue(set(self.cur.domain_concepts(entry["domain"])) - {capstone} - left <= credited)
                 self.assertNotIn(capstone, credited)
                 self.assertFalse(left & credited, "nothing resting on a later subject is credited")
@@ -707,6 +763,38 @@ class ShippedPlacementTests(HomeCase):
                          if self.cur.domain_rank(d["domain"]) > self.cur.domain_rank(entry["domain"])]
                 self.assertFalse([cid for cid in credited if self.cur.domain(cid) in later])
                 assert_closed(self, self.cur, credited)
+                for domain in placement.SCHOOL_SUBJECTS:
+                    if self.cur.domain_rank(domain) < self.cur.domain_rank(entry["domain"]):
+                        self.assertTrue(set(self.cur.domain_concepts(domain)) <= credited, domain)
+
+    def test_after_a_calculus_test_out_the_next_subject_is_open(self):
+        # Before 1.20.0 the plan went back to Literal Equations, and 42 school topics calculus does not use
+        # held up vectors, linear systems and mechanics.
+        state = {"concepts": {}, "onboarding": {"complete": True}}
+        capstone = self.cur.capstone("single_variable_calculus")
+        placement.credit_subject(state, self.cur, capstone, TODAY)
+        quizzed(state, capstone, mastery=0.9)
+        for domain in ("multivariable_calculus", "linear_algebra", "classical_mechanics"):
+            plan = session.build(state, self.cur, TODAY, domain=domain)
+            new = [item["id"] for item in plan["queue"] if item["kind"] == "new"]
+            self.assertEqual([self.cur.domain(cid) for cid in new], [domain], domain)
+        new = [item["id"] for item in session.build(state, self.cur, TODAY)["queue"] if item["kind"] == "new"]
+        self.assertEqual([self.cur.domain(cid) for cid in new], ["multivariable_calculus"])
+
+    def test_what_waits_for_a_later_subject_waits_only_until_it_is_held(self):
+        capstone = self.cur.capstone("thermodynamics")
+        self.assertIn(capstone, placement.subject_left_out(self.cur, capstone, {})["ids"])
+        state = {"concepts": {}}
+        placement.credit_subject(state, self.cur, self.cur.capstone("quantum_mechanics"), TODAY)
+        self.assertEqual(placement.subject_left_out(self.cur, capstone, state)["ids"], [])
+        out = placement.credit_subject(state, self.cur, capstone, TODAY)
+        self.assertGreater(out["by_domain"]["thermodynamics"], 0)
+        self.assertFalse([cid for cid in self.cur.domain_concepts("thermodynamics")
+                          if cid != capstone and not store.row(state, cid)["seeded"]])
+        # Being quizzed is not enough: the later topic has to be complete.
+        waits = [cid for cid in self.cur.ancestors(capstone) if self.cur.domain(cid) == "quantum_mechanics"]
+        quizzed(state, waits[0], mastery=0.5)
+        self.assertIn(capstone, placement.subject_left_out(self.cur, capstone, state)["ids"])
 
 
 def _data_dir():

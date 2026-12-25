@@ -74,7 +74,8 @@ PLOT_W = W - MARGIN_LEFT - MARGIN_RIGHT
 PLOT_H = H - MARGIN_TOP - MARGIN_BOTTOM
 SAMPLES = 240               # points sampled per function
 Y_CLAMP_FACTOR = 4          # a sample more than 4 window-heights outside the window is a gap
-TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # auto y-range ignores the extreme 2% at each end
+TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # auto y-range ignores the extreme 2% at each end, but not a true top (_turns)
+WALL_MAX = 2                # ... nor a start or end of a curve within this many times the height
 AUTO_PAD = 0.05             # function plots: 5% air above and below
 # _rounding_noise: a window thinner than NOISE_WINDOW of the numbers plotted is tested by moving x
 # by NOISE_NUDGE of the domain's width; it is noise when more than NOISE_SAMPLES of the samples jump.
@@ -89,6 +90,9 @@ BAR_GROUP_FILL = 0.7        # bars take 70% of their group's width
 BREAK_BISECTIONS = 8        # see _find_break
 BREAK_MIN_STEP = 0.02       # of the window's height: a smaller step between two samples is never a break
 BREAK_STEP_KEPT = 0.95      # a step that keeps this share of its height over two halvings is a break
+TURN_BISECTIONS = 20        # see _turns: how often the step to a top is halved
+SETTLED = 0.04              # ... and the share of its height by which a top may still move; a pole moves by more
+HOLE_SIDE = 1e-4            # of the domain: how close beside a missing point _holes reads the curve
 BETWEEN = (0.31, 0.5, 0.73)   # see _too_fast: where a stretch between two samples is read again
 OFF_LINE_MAX = 0.10         # of the window's height: further than this from the drawn line, a stretch is wrong
 WRONG_STRETCHES_MAX = 0.15  # a curve with a larger share of wrong stretches is too fast for its samples
@@ -100,8 +104,8 @@ INK_MUTED = "#666666"
 GRID = "#e7e7e7"
 FRAME = "#c2c2c2"
 # Five colors and four dash patterns: the pair repeats only after 20 series.
-# This order keeps neighboring colors apart for color-blind readers.
-SERIES_COLORS = ("#257de0", "#f47230", "#00b894", "#6a4ce2", "#ec4647")
+# This order keeps neighboring colors apart for color-blind readers, and each stands out from the page.
+SERIES_COLORS = ("#257de0", "#d17600", "#009e84", "#6a4ce2", "#ec4647")
 DASHES = ("", "6 4", "2 4", "8 3 2 3")
 SHAPES = ("circle", "square", "triangle", "diamond", "cross")
 HATCH_ANGLES = (0, 45, 90, 135, 22)
@@ -749,8 +753,10 @@ def _sample_xs(domain):
 
 
 def _auto_y_range(funcs, domain):
-    """Fit the y-axis to the curves, ignoring the extreme tails so one
-    near-asymptote sample does not flatten everything else."""
+    """Fit the y-axis to the curves, ignoring the extreme tails so one near-asymptote sample does not
+    flatten everything else. What a learner reads off the picture is always inside: the start of a
+    decay, the end of a half circle, the top of a resonance. Only a wall at an end of the domain
+    (x^-2.5 near 0) that would squeeze the rest into less than a third of the height is cut."""
     ys = []
     for func in funcs:
         for x in _sample_xs(domain):
@@ -762,6 +768,10 @@ def _auto_y_range(funcs, domain):
     ys.sort()
     low = ys[int(math.floor(len(ys) * TRIM_LOW))]
     high = ys[int(math.floor(len(ys) * TRIM_HIGH))]
+    wall = WALL_MAX * (high - low)
+    kept = [y for func in funcs for y in map(func["fn"], domain) if low - wall <= y <= high + wall]
+    kept += [y for func in funcs for _, y, settled in _turns(func["fn"], domain) if settled]
+    low, high = min(kept + [low]), max(kept + [high])
     if high > low and _rounding_noise(funcs, domain, low, high):
         # The curve is one value: draw it as the level line it is, as a constant is drawn.
         middle = ys[len(ys) // 2]
@@ -769,6 +779,34 @@ def _auto_y_range(funcs, domain):
     low, high = _expand(low, high)
     pad = (high - low) * AUTO_PAD
     return (low - pad, high + pad)
+
+
+def _turns(fn, domain):
+    """Where a curve turns or stops, as (x, y, settled): the top of a peak, the bottom of a dip, the end
+    of a square root, the last of a branch before its pole. Each is followed from the sample beside it by
+    halves of the step between two samples, because a spectral line or a sharp resonance falls between
+    them. `settled` is false at a pole or a jump: the curve still runs away over the smallest step."""
+    points = [(x, fn(x)) for x in _sample_xs(domain)]
+    turns = []
+    for (_, before), (x, y), (_, after) in zip(points, points[1:], points[2:]):
+        beside = [value for value in (before, after) if math.isfinite(value)]
+        if not (math.isfinite(y) and beside):
+            continue
+        low, high = min(beside), max(beside)
+        sign = (y >= high and y > low) - (y <= low and y < high)    # 1: a top, -1: a bottom
+        if not sign:
+            continue
+        step = (domain[1] - domain[0]) / SAMPLES
+        for _ in range(TURN_BISECTIONS):
+            step /= 2
+            for near in (x - step, x + step):
+                if math.isfinite(fn(near)) and sign * fn(near) > sign * y:
+                    x, y = near, fn(near)
+        moving = max((abs(y - value) for value in (fn(x - step), fn(x + step)) if value == value), default=0)
+        settled = moving <= SETTLED * max(y - low, high - y)
+        if settled or len(beside) == 1:         # a pole between two values is left to _find_break
+            turns.append((x, y, settled))
+    return turns
 
 
 def _rounding_noise(funcs, domain, low, high):
@@ -857,10 +895,10 @@ def _curve_steps(fn, domain, scale, window):
         x, y = sample
         return (command, scale.x(x), scale.y(min(max(y, lowest), highest)))
 
+    points = set((x, fn(x)) for x in _sample_xs(domain)) | set((x, y) for x, y, _ in _turns(fn, domain))
     parts = []
     previous = None
-    for x in _sample_xs(domain):
-        current = (x, fn(x))
+    for current in sorted(points):
         if not math.isfinite(current[1]):
             previous = None
             continue
@@ -874,6 +912,20 @@ def _curve_steps(fn, domain, scale, window):
             parts.append(step("L", current))
         previous = current
     return parts
+
+
+def _holes(fn, domain, window):
+    """The single points missing from a curve at a whole or a half number, as (x, y): (x^2 - 4)/(x - 2)
+    has none at 2, though it runs to 4 from both sides. The curve has no value there, and within a pixel
+    the same value close by on either side."""
+    (x0, x1), (low, high) = domain, window
+    holes = []
+    for x in (n / 2 for n in range(math.floor(x0) * 2, math.ceil(x1) * 2)[:2 * SAMPLES]):
+        if x0 < x < x1 and not math.isfinite(fn(x)):
+            sides = [fn(x + (x1 - x0) * HOLE_SIDE * way) for way in (-1, -0.1, 0.1, 1)]
+            if all(low <= y <= high for y in sides) and max(sides) - min(sides) < (high - low) / PLOT_H:
+                holes.append((x, sides[1]))
+    return holes
 
 
 def _strokes_inside(steps):
@@ -1164,7 +1216,7 @@ def _function_body(spec, window, drawn, repeated=None):
     # draw over the title and tick labels.
     frame = _el("rect", {"x": scale.left, "y": MARGIN_TOP, "width": scale.width, "height": PLOT_H})
     out.append(_wrap("defs", {}, [_wrap("clipPath", {"id": "plot-area"}, [frame])]))
-    curves = []
+    curves, holes = [], []
     for i, func in enumerate(spec["funcs"]):
         steps = _curve_steps(func["fn"], spec["domain"], scale, window)
         if not _strokes_inside(steps):
@@ -1172,7 +1224,10 @@ def _function_body(spec, window, drawn, repeated=None):
         attrs = {"d": " ".join("%s%.2f %.2f" % step for step in steps)}
         attrs.update(_line_style(i))
         curves.append(_el("path", attrs))
-    out.append(_wrap("g", {"clip-path": "url(#plot-area)"}, curves))
+        holes += [_el("circle", {"cx": scale.x(x), "cy": scale.y(y), "r": 4.0, "fill": SURFACE,
+                                 "stroke": _color(i), "stroke-width": 2})
+                  for x, y in _holes(func["fn"], spec["domain"], window)]
+    out.append(_wrap("g", {"clip-path": "url(#plot-area)"}, curves + holes))
     return out + _legend(legend, "line", scale)
 
 
@@ -1463,7 +1518,7 @@ def _function_table(spec, rows, hide_expressions):
             header.append("f(x)" if len(spec["funcs"]) == 1 else "f%d(x)" % number)
         else:
             header.append("`%s`" % _md(func["expr"]))
-    xs = xs[:max(1, rows)]
+    xs = [float("%.14g" % x) for x in xs[:max(1, rows)]]   # 0.6, not the 0.6000000000000001 of 3 * 0.2
     columns = [_cells(xs)] + [_cells([f["fn"](x) for x in xs]) for f in spec["funcs"]]
     return _markdown_table(header, [list(line) for line in zip(*columns)])
 

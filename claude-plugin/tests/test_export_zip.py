@@ -546,6 +546,16 @@ class ZipImport(ExportCase):
         (line,) = after[len(before):].splitlines()
         self.assertEqual((json.loads(line)["type"], json.loads(line)["seq"]), ("import", state["seq"] + 1))
 
+    def test_a_file_name_windows_refuses_is_named_with_what_to_do(self):
+        # With a colon it would be written to a hidden place beside a file called "9", without an error.
+        for name in ("projects/mine/What is gravity?.txt", "projects/mine/9:12.txt"):
+            with self.subTest(name=name), mock.patch.object(store.os, "name", "nt"):
+                with self.assertRaises(EttaError) as caught:
+                    store.write_raw(self.fresh, name, b"notes", None)
+                self.assertIn("rename %s on the device it came from, then export or save again" % name,
+                              caught.exception.message)
+        self.assertFalse(os.path.lexists(os.path.join(self.fresh, "projects", "mine")))
+
     def test_rebuild_and_doctor_are_content_afterward(self):
         self.run_etta(self.fresh, "import", self.zip_path, "--apply")
         self.assertEqual(self.run_etta(self.fresh, "rebuild"),

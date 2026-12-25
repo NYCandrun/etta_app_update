@@ -377,7 +377,8 @@ def init_home(home, settings, learner, now=None):
     marker_path = os.path.join(home, constants.MARKER_FILE)
     if os.path.exists(marker_path):
         raise EttaError("E_ALREADY_INITIALIZED", "This folder is already an Etta home.",
-                        "Open it with `open --home` instead of running init again.")
+                        "Open it with `open --home` instead of running init again. For a different learner, "
+                        "give init a folder of its own beside this one, such as Etta-<name>.")
     if _record_without_marker(home) is not None:
         # Never start over on top of someone's progress just because the marker went missing.
         raise EttaError("E_ALREADY_INITIALIZED",
@@ -430,11 +431,12 @@ def set_row(state, cid, row):
 
 def merge_mistakes(new, old):
     """A concept's stored mistakes after adding `new` to `old`, newest first. One entry per error
-    pattern: the first example met is kept, "count" adds up how often the pattern was seen, "source"
-    is the quiz answer shown, and "also" lists the others counted."""
-    fresh = [dict(m) for m in new if isinstance(m, dict)]
+    pattern: the latest example is kept (the first met of one day), "count" adds up how often the
+    pattern was seen, "source" is the quiz answer shown, and "also" lists the others counted."""
+    both = [dict(m) for m in list(new) + list(old) if isinstance(m, dict)]
     out, index = [], {}
-    for mistake in fresh + [dict(m) for m in old if isinstance(m, dict)]:
+    # By date, since an old quiz's mistake can be relabeled into a pattern seen again later.
+    for mistake in sorted(both, key=lambda m: str(m.get("date") or ""), reverse=True):
         key = mistake_key(mistake)
         if key in index:
             kept = out[index[key]]
@@ -1423,10 +1425,13 @@ def _take_lock(home):
         os.makedirs(home, exist_ok=True)
     except OSError:
         return None
+    # On Windows a file opened without O_BINARY turns the token's "\n" into "\r\n": the lock would never
+    # read back as this command's own, and so would never be removed.
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:
         try:
-            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            handle = os.open(path, flags)
         except FileExistsError:
             pass
         except OSError:
@@ -2249,6 +2254,10 @@ def write_raw(home, relpath, data_bytes, mtime_ns):
         raise TypeError("write_raw needs the file's bytes, not %s" % type(data_bytes).__name__)
     stamp = _nanoseconds(mtime_ns)
     path = os.path.join(home, *rel.split("/"))
+    if os.name == "nt" and re.search(r'[<>:"|?*]', rel):
+        # A file of the learner's own, from another system. With a ":" Windows would write to a hidden place.
+        raise _write_failed('Windows takes no file name with < > : " | ? or * in it: rename %s on the device it '
+                            "came from, then export or save again there" % rel)
     try:
         _write_file_at(path, bytes(data_bytes), stamp)
     except OSError as exc:

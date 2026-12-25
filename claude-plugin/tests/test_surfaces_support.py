@@ -39,6 +39,16 @@ def day(offset):
     return (TODAY + timedelta(days=offset)).isoformat()
 
 
+def contrast(one, other):
+    """The WCAG contrast of two "#rrggbb" colors: text needs 4.5, a line or a mark 3."""
+    def light(color):
+        parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        parts = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2] + 0.05
+    low, high = sorted((light(one), light(other)))
+    return high / low
+
+
 # --- a small curriculum with known shape ------------------------------------------------
 
 def _concept(cid, title, prerequisites=(), kind=None):

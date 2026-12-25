@@ -78,9 +78,9 @@ class GateAndRetry(SheetCase):
 
     def test_a_concept_completed_on_a_third_quiz_today_still_comes_back_tomorrow(self):
         self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not complete
-        second = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), now=later(minutes=10))
+        second = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",), now=later(minutes=10))
         self.assertIs(second["gate"]["cleared"], False)
-        reply = self.sit(kind="retry", quiz=choice_quiz("Q 117", 5, 1), now=later(minutes=20))
+        reply = self.sit(kind="retry", quiz=choice_quiz("Q 117", 5, 2), now=later(minutes=20))
         self.assertIs(reply["gate"]["cleared"], True)
         self.assertEqual((self.row()["interval"], self.row()["due"]), (C.INTERVAL_MIN, day(1)),
                          "a pass on a third quiz the same day never pushes the review out")
@@ -422,6 +422,10 @@ class Check(QuizCase):
         error = self.assertRaisesCode("E_NOT_PLACED", self.new, cid="alg_004", kind="check", quiz=choice_quiz("C", 6, 1))
         self.assertEqual(error.fix, "Use --kind standard.")
         self.sit(cid="alg_002", kind="check", quiz=choice_quiz("C", 6, 1))
+        # A refresher on a placed topic: the short check is its next quiz, not a review or a full quiz.
+        error = self.assertRaisesCode("E_NOT_ATTEMPTED", self.new, cid="alg_003", kind="review",
+                                      quiz=choice_quiz("R", 5, 1))
+        self.assertEqual(error.fix, "Use --kind check.")
         self.assertRaisesCode("E_NOT_PLACED", self.new, cid="alg_002", kind="check", quiz=choice_quiz("D", 6, 1))
 
     def test_a_check_asks_six_questions_and_at_most_one_transfer(self):
@@ -487,7 +491,7 @@ class Check(QuizCase):
         nxt = retried["next_up"]
         self.assertEqual((nxt["id"], nxt["on"]), ("alg_003", day(1)))
         self.assertIn(nxt["kind"], ("review", "relearn"))
-        self.assertIn("comes back on %s" % day(1), nxt["why"])
+        self.assertIn("comes back tomorrow", nxt["why"])
 
     def test_a_failed_check_names_no_retry_anywhere(self):
         # C382: the quiz reply, its next_up and the resume line (`status` and the dashboard
@@ -655,9 +659,53 @@ class CapstoneTestOut(QuizCase):
         reply = self.sit(cid=CAPSTONE, kind="testout", quiz=quiz, wrong=("q1",))
         self.assertIs(reply["passed"], True)
         self.assertEqual([mistake["q"] for mistake in self.row("alg_004")["mistakes"]], ["T item 1"])
-        self.assertIs(self.row("alg_004")["seeded"], True)
         self.assertEqual(self.row(CAPSTONE)["mistakes"], [], "the capstone keeps only its own questions' mistakes")
-        self.assertIn("Subject bonus for Algebra:", reply["say"])
+        # 1.20.0: the pass does not place the topic it showed to be missing, and the learner hears that.
+        self.assertIs(self.row("alg_004")["seeded"], False)
+        self.assertEqual(reply["credited"]["n"], len(CUR.domain_concepts("algebra")) - 2)
+        self.assertIn("Answered wrong, so not placed: %s. It comes up as a lesson in the usual order, or next "
+                      "if you ask. If a miss was only a slip, a short test-out on that topic settles it."
+                      % CUR.meta("alg_004")["title"], reply["say"])
+        self.assertNotIn("Subject bonus for Algebra:", reply["say"], "it comes with the topic still to learn")
+        # What the reply offers is accepted the same day.
+        again = self.sit(cid="alg_004", kind="testout", quiz=choice_quiz("Slip 300", 8, 2))
+        self.assertIs(again["passed"], True)
+        self.assertGreaterEqual(self.row("alg_004")["mastery"], C.GATE)
+
+    def test_a_slip_is_offered_a_test_out_only_where_one_is_open(self):
+        # The first topic of trigonometry rests on the topic of algebra missed beside it.
+        quiz = choice_quiz("T", 10, 2)
+        quiz[0], quiz[1] = dict(quiz[0], concept_id="alg_002"), dict(quiz[1], concept_id="trig_001")
+        reply = self.sit(cid="trig_010", kind="testout", quiz=quiz, wrong=("q1", "q2"))
+        self.assertIs(reply["passed"], True)
+        self.assertIn("Answered wrong, so not placed: %s and %s. They come up as lessons in the usual order, "
+                      "or next if you ask." % (CUR.meta("alg_002")["title"], CUR.meta("trig_001")["title"]),
+                      reply["say"])
+        self.assertNotIn("a short test-out on that topic", reply["say"])
+        self.assertRaisesCode("E_TESTOUT_TOO_FAR", self.new, cid="trig_001", kind="testout",
+                              quiz=choice_quiz("U", 8, 2))
+
+    def test_a_test_out_already_passed_is_not_offered_for_the_topic_missed_on_it(self):
+        # The first topic of trigonometry rests on the topic missed.
+        quiz = choice_quiz("T", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id="alg_002")
+        self.sit(cid=CAPSTONE, kind="testout", quiz=quiz, wrong=("q1",))
+        error = self.assertRaisesCode("E_TESTOUT_TOO_FAR", self.new, cid="trig_001", kind="testout",
+                                      quiz=choice_quiz("U", 8, 2))
+        self.assertIn("Teach, review or test out of %s first;" % CUR.meta("alg_002")["title"], error.fix)
+        self.assertNotIn(CAPSTONE, session.testout_offer(self.state, CUR, "trig_001", TODAY))
+        got = brief.build(self.state, CUR, "trig_001", "explain", TODAY)
+        self.assertEqual([item["clear_with"] for item in got["learner"]["blocked_by"]], ["a lesson"])
+        self.assertNotIn("testouts", got["route"])
+
+    def test_a_few_missing_topics_are_named_beside_the_subjects_test_out(self):
+        # One missing topic of algebra sent a learner far along to a test-out on all of algebra.
+        need = [cid for cid in CUR.ancestors("trig_001") if CUR.domain(cid) == "algebra"]
+        self.set_rows({cid: completed_row() for cid in need[1:]})
+        error = self.assertRaisesCode("E_TESTOUT_TOO_FAR", self.new, cid="trig_001", kind="testout",
+                                      quiz=choice_quiz("U", 8, 2))
+        self.assertIn("Teach, review or test out of %s first, or place Algebra with its capstone's test-out (quiz new %s"
+                      % (CUR.meta(need[0])["title"], CAPSTONE), error.fix)
 
     def test_a_question_may_name_only_a_concept_the_test_out_covers(self):
         quiz = choice_quiz("T", 10, 2)
@@ -1057,6 +1105,21 @@ class Mixed(SheetCase):
         self.assertEqual([item["mistakes"] for item in planned], [[shown]])
         self.assertEqual(self.row(weak)["mistakes"], [kept], "the row itself keeps the names")
 
+    def test_the_plan_shows_the_newest_mistake_that_is_not_settled(self):
+        # The newest mistake was handed over months after the quizzes that settled it, with nothing to say so.
+        weak = self.DUE[0]
+        def mistake(ago, pattern):
+            return {"date": day(-ago), "q": "An earlier question", "a": "5", "correct": "7",
+                    "pattern": pattern, "transfer": False}
+        def planned(*mistakes):
+            self.set_rows({weak: completed_row(due=day(0), mistakes=list(mistakes), recent=[
+                dict(recent_pass()[0], date=day(-2)), dict(recent_pass()[0], date=day(-9))])})
+            return [item["mistakes"] for item in self.plan("mixed")["concepts"] if item["id"] == weak][0]
+        self.assertEqual(planned(mistake(30, "sign_slip")), [])
+        self.assertEqual(planned(mistake(3, "sign_slip")), [mistake(3, "sign_slip")])
+        self.assertEqual(planned(mistake(3, "sign_slip"), mistake(30, "unit_slip")),
+                         [mistake(3, "sign_slip")])
+
     def test_too_few_reviews_for_a_sheet(self):
         self.set_rows({cid: {"due": day(5)} for cid in self.DUE[1:]})
         error = self.assertRaisesCode("E_NOT_ENOUGH_DUE", self.plan, "mixed")
@@ -1210,6 +1273,17 @@ class Mixed(SheetCase):
         self.assertIn("%s (%s) has been quizzed since" % (CUR.meta(planned[1])["title"], planned[1]),
                       error.message)
 
+    def test_a_corrected_sheet_says_everything_held_up_only_when_every_topic_did(self):
+        # The correction grades one topic again, and "Everything held up" was said of that one alone.
+        planned = self.planned()
+        _, _, reply = self.sit_sheet("mixed", planned, 3, wrong=("q1", "q2", "q4", "q5"))
+        said = self.amend(reply["quiz_id"], {"q1": KEY_ERROR})["say"]
+        self.assertIn("9 of 12 right on the mixed review. Held up: %s (one slip on %s)."
+                      % ((CUR.meta(planned[0])["title"],) * 2), said)
+        self.assertNotIn("Everything", said)
+        said = self.amend(reply["quiz_id"], {"q4": KEY_ERROR})["say"]
+        self.assertIn("10 of 12 right on the mixed review. Everything held up", said)
+
     def test_a_wrongly_keyed_question_is_left_out_of_its_concepts_share_of_a_sheet(self):
         # C037: on a sheet the question leaves the share of its own concept, and no other
         # concept is touched.
@@ -1245,11 +1319,11 @@ class Mixed(SheetCase):
         self.assertEqual(error.message, "q%d repeats a question word for word from the Real Number System "
                                         "quiz of 2026-12-21." % (first + 1))
 
-    def test_a_share_that_passes_but_falls_from_complete_is_named(self):
+    def test_a_share_that_passes_keeps_the_topic_complete(self):
         # 0.85 before; a share of three with its question in a new setting missed passes (one
-        # slip), but mastery falls to 0.79.
+        # slip), and the last 20 answers then give 0.79, which used to take the topic away.
         window = [1] * 13 + [3] * 5 + [2] * 2
-        self.set_rows({FIRST: {"window": window, "mastery": mastery.composite(window)}})
+        self.set_rows({FIRST: {"window": window, "mastery": mastery.composite(window), "completed_on": day(-90)}})
         planned = self.planned()
         quiz = sheet("S", planned, 3, transfer_first=True)
         slip = "q%d" % ([n for n, q in enumerate(quiz) if q["concept_id"] == FIRST][0] + 1)
@@ -1258,10 +1332,22 @@ class Mixed(SheetCase):
         reply = self.record(judgments_for(quiz))
         outcome = [item for item in reply["concepts"] if item["id"] == FIRST][0]
         self.assertIs(outcome["passed"], True)
-        self.assertEqual(outcome["mastery"]["after"], 0.79)
-        self.assertNotIn("Everything held up", reply["say"])
-        self.assertIn("Passed, but no longer complete: Real Number System (mastery 79%; back ", reply["say"])
-        self.assertIn("; it needs a right answer in a new setting)", reply["say"])
+        self.assertLess(mastery.composite(self.row()["window"]), C.GATE)
+        self.assertEqual((outcome["mastery"]["after"], outcome["gate"]["cleared"]), (C.GATE, True))
+        self.assertIn("Everything held up (one slip on Real Number System).", reply["say"])
+
+    def test_a_share_that_completed_a_topic_only_until_its_correction_is_named(self):
+        # Two of three pass and complete it; one of two, once a right answer is left out, do not.
+        window = [1] * 9 + [0] * 5 + [3] * 2
+        self.set_rows({FIRST: {"window": window, "mastery": mastery.composite(window)}})
+        planned = self.planned()
+        quiz = sheet("S", planned, 3)
+        mine = ["q%d" % (n + 1) for n, q in enumerate(quiz) if q["concept_id"] == FIRST]
+        _, quiz, reply = self.sit_sheet("mixed", planned, 3, wrong=mine[:1])
+        self.assertEqual(self.row()["mastery"], C.GATE)
+        said = self.amend(reply["quiz_id"], {mine[1]: {"basis": "invalid"}})["say"]
+        self.assertIn("Needs another look: Real Number System (1 of 2; no longer complete: mastery 75%, under "
+                      "the 80% it needs; back tomorrow).", said)
 
 # --- the milestone --------------------------------------------------------------------------
 

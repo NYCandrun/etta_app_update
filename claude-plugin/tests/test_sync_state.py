@@ -436,7 +436,7 @@ class BaseFile(FolderTest):
 
     def test_a_newer_or_damaged_head_is_refused(self):
         plan, _ = self.save()
-        newer = dict(plan["head"], etta=C.SYNC_FORMAT + 1)
+        newer = dict(plan["head"], etta=C.PACKED_HEAD_FORMAT + 1)
         newer["checksum"] = syncids.head_checksum(newer)
         with self.assertRaises(EttaError) as caught:
             syncstate.write_base(self.home, newer, 2, syncstate.HOW_LOADED)
@@ -1240,11 +1240,11 @@ class ChecksBeforeLoad(FolderTest):
                 syncstate.check_head(self.head, rec, created_at)
 
     def test_a_newer_format_is_refused(self):
-        newer = dict(self.head, etta=C.SYNC_FORMAT + 1, something_new={"x": 1})
+        newer = dict(self.head, etta=C.PACKED_HEAD_FORMAT + 1, something_new={"x": 1})
         newer["checksum"] = syncids.head_checksum(newer)
         error = self.refused(newer, "E_SYNC_NEWER_FORMAT")
         self.assertIn("update", error.fix.lower())
-        unreadable = {"etta": C.SYNC_FORMAT + 1, "layout": "different"}
+        unreadable = {"etta": C.PACKED_HEAD_FORMAT + 1, "layout": "different"}
         self.refused(unreadable, "E_SYNC_NEWER_FORMAT")
 
     def test_a_record_last_saved_in_an_older_data_format_is_refused_with_its_head(self):
@@ -1268,9 +1268,9 @@ class ChecksBeforeLoad(FolderTest):
 
     def test_a_newer_format_of_another_learner_says_another_learner_first(self):
         other = self.other_head()
-        newer = dict(other, etta=C.SYNC_FORMAT + 1)
+        newer = dict(other, etta=C.PACKED_HEAD_FORMAT + 1)
         self.refused(newer, "E_SYNC_WRONG_RECORD")
-        newer = {"etta": C.SYNC_FORMAT + 1, "rec": self.rec, "learner": {"created_at": "2025-01-01T00:00:00Z"}}
+        newer = {"etta": C.PACKED_HEAD_FORMAT + 1, "rec": self.rec, "learner": {"created_at": "2025-01-01T00:00:00Z"}}
         self.refused(newer, "E_SYNC_WRONG_RECORD")
 
     def test_a_damaged_head_is_named_as_damaged(self):

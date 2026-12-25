@@ -179,8 +179,8 @@ def read_json(path):
         raise _repeated_key_error(path, exc)
     except (ValueError, RecursionError) as exc:
         raise EttaError("E_BAD_FILE", "%s is not valid JSON: %s." % (path, exc),
-                        "Rewrite the file with a file-writing tool (not echo through the shell) "
-                        "and run the command again.")
+                        "Write the whole file again under a new name with a file-writing tool (not echo "
+                        "through the shell) and run the command again.")
     if found is not None:
         place, number = found
         if len(place) > PLACE_SHOWN:        # deep inside lists: the end of the way there says enough
@@ -523,7 +523,7 @@ def cmd_quiz_review(call):
 
 def cmd_project_list(call):
     from ettalib import projects
-    items = projects.listing(call.state, call.cur, call.today)
+    items = projects.listing(call.state, call.cur, call.today, call.home)
     if call.args.all:
         return {"projects": items}
     # Most projects are locked for most of the course: show the open ones and the nearest few.
@@ -581,17 +581,17 @@ def cmd_note(call):
 
 def cmd_next(call):
     """What the learner agreed to do next: `next <concept>` asks for its lesson (`--testout`:
-    a test-out on it), `next` alone lists what is asked for, `next --clear` empties the list."""
+    a test-out on it), `next` alone lists what is asked for, `next <concept> --clear` takes one concept off
+    the list and `next --clear` empties it."""
     from ettalib import requestlist
     args = call.args
     state, cur, today = call.state, call.cur, call.today
+    if args.testout and not args.concept:
+        raise usage_error("next --testout needs a concept", "next <concept> --testout")
     if args.clear:
-        if args.concept or args.testout:
-            raise usage_error("next --clear takes no concept")
-        return with_sync(call, requestlist.clear(call.home, state, call.now))
+        cid = call.concept(args.concept) if args.concept else None
+        return with_sync(call, requestlist.clear(call.home, state, cur, today, call.now, cid))
     if not args.concept:
-        if args.testout:
-            raise usage_error("next --testout needs a concept", "next <concept> --testout")
         return {"requests": requestlist.entries(state, cur, today)}
     kind = "testout" if args.testout else "lesson"
     out = requestlist.add(call.home, state, cur, call.concept(args.concept), kind, today, call.now)
@@ -1110,11 +1110,12 @@ def build_parser():
     # --home and --now are accepted before or after the command; SUPPRESS keeps a
     # value given before the command from being overwritten by the default after it.
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--home", default=argparse.SUPPRESS)
+    shared.add_argument("--home", type=os.path.expanduser, default=argparse.SUPPRESS)
     shared.add_argument("--now", default=argparse.SUPPRESS)
 
     parser = Parser(prog="etta.py", description="The Etta tutor engine.")
-    parser.add_argument("--home", help="the learner's Etta folder")
+    # A quoted "~/Etta", or one typed in PowerShell, arrives with its "~" (os.path.expanduser).
+    parser.add_argument("--home", type=os.path.expanduser, help="the learner's Etta folder")
     parser.add_argument("--now", help="pretend the time is this ISO date-time (tests)")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
@@ -1172,7 +1173,7 @@ def build_parser():
     sub = add(commands, "next", cmd_next, "what the learner agreed to do next")
     sub.add_argument("concept", nargs="*")
     sub.add_argument("--testout", action="store_true", help="a test-out on the concept, not its lesson")
-    sub.add_argument("--clear", action="store_true", help="empty the list")
+    sub.add_argument("--clear", action="store_true", help="take the concept off the list, or empty it")
     sub = add(commands, "mistakes", cmd_mistakes, "every kept mistake, newest first")
     sub.add_argument("--concept")
 

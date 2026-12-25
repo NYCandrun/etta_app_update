@@ -265,7 +265,8 @@ def _learner(state, cur, cid, row, info, band, today, last, purpose, records, te
                           "needed": _needed_said(testout["total"])}
     if purpose == "check" and row["seeded"]:
         out["placed_by"] = _placed_by(records, cur, row)
-    out["recent"] = [_dated(quiz) for quiz in (row.get("recent") or [])
+    out["recent"] = [_with_score(_dated(quiz), records.get(quiz.get("quiz_id")))
+                     for quiz in (row.get("recent") or [])
                      if isinstance(quiz, dict)][:C.RECENT_QUIZZES_KEPT]
     out["completed_on"] = row.get("completed_on")
     return out
@@ -275,6 +276,15 @@ def _dated(entry):
     out = {"date": entry.get("date"), "day": _day(entry.get("date"))}
     out.update((key, value) for key, value in entry.items() if key not in out)
     return out
+
+
+def _with_score(entry, record):
+    """A `recent` entry with its "score" in answers ("8 of 10"): a tutor given the percent alone makes up a
+    count. A sheet covering several concepts has no such count for one of them."""
+    score = record.get("score") if isinstance(record.get("score"), dict) else {}
+    if record.get("kind") not in MULTI_CONCEPT_KINDS and score.get("total"):
+        entry["score"] = "%s of %s" % (score.get("correct"), score["total"])
+    return entry
 
 
 def _placed_by(records, cur, row):
@@ -426,7 +436,7 @@ def _route(state, cur, cid, today, places):
         by_subject[_domain_name(cur, domain)] = sum(1 for each in wanted if cur.domain(each) == domain)
     testouts, covered = [], set()
     for domain in subjects:
-        capstone = cur.capstone(domain)
+        capstone = session.subject_testout(state, cur, domain)
         # A test-out on the concept's own subject would place the concept itself: it is listed only when
         # the concept is that capstone.
         if not capstone or (domain == cur.domain(cid) and capstone != cid):
@@ -445,7 +455,7 @@ def _capstone_places(state, cur, capstone, places):
     unless it rests on a later subject (then it is neither credited nor quizzed)."""
     if capstone not in places:
         found = set(placement.subject_credit_ids(state, cur, capstone))
-        if capstone not in placement.subject_left_out(cur, capstone)["ids"]:
+        if capstone not in placement.subject_left_out(cur, capstone, state)["ids"]:
             found.add(capstone)
         places[capstone] = found
     return set(places[capstone])
@@ -453,7 +463,7 @@ def _capstone_places(state, cur, capstone, places):
 
 def _clear_with(state, cur, cid, pid, places):
     domain = cur.domain(pid)
-    capstone = cur.capstone(domain)
+    capstone = session.subject_testout(state, cur, domain)
     if capstone and domain != cur.domain(cid) and pid in _capstone_places(state, cur, capstone, places):
         return curriculum.the("%s test-out" % cur.meta(capstone)["title"])
     return "a lesson"
@@ -515,7 +525,8 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
         recent_transfer = _recent_transfer(situation["records"], row, cid)
         plan["recent_transfer"] = recent_transfer
     if purpose in ("review", "retry") and attempted:
-        plan["outlook"] = mastery.outlook(row["window"], info["status"] == "completed")
+        plan["outlook"] = mastery.outlook(row["window"], info["status"] == "completed",
+                                          one_pass=session.one_pass_completes(row))
 
     if purpose == "retry":
         n_questions, mix = _retry_plan(row, info, mistakes, notes, bool(recent_transfer))
@@ -576,7 +587,7 @@ def _retry_plan(row, info, mistakes, notes, have_transfer):
     if not attempted:
         return RETRY_TARGET, dict(QUIZ_MIX["retry"])
     n = RETRY_TARGET
-    k = mastery.retry_transfer_needed(row["window"], n)
+    k = mastery.retry_transfer_needed(row["window"], n, session.one_pass_completes(row))
     if k is None:
         n = RETRY_LONGEST
         k = mastery.retry_transfer_needed(row["window"], n)
@@ -647,7 +658,7 @@ def _capstone_testout(state, cur, cid, plan, notes):
     n_questions = C.QUIZ_KINDS["testout"][2]
     transfer = QUIZ_MIX["testout"]["transfer"]
     mix = {"across_modules": n_questions - transfer, "transfer": transfer}
-    left = placement.subject_left_out(cur, cid)
+    left = placement.subject_left_out(cur, cid, state)
     plan["modules"] = _module_titles(cur, cur.domain(cid), skip=left["ids"])
     placed = placement.subject_credit_ids(state, cur, cid)
     notes.append("Sample across the modules listed, one question each where you can; "
@@ -659,7 +670,8 @@ def _capstone_testout(state, cur, cid, plan, notes):
                      "credit them, and they are taught once that is in place."
                      % ", ".join(_domain_name(cur, d) for d in left["waits_for"]))
     if placed:
-        notes.append(_credit_note(cur, cid, placed))
+        notes.append(_credit_note(cur, cid, placed)
+                     + " A topic it would place is left out if its question is missed: the plan teaches it.")
     if cid in left["ids"]:
         placed = list(placed)
     else:

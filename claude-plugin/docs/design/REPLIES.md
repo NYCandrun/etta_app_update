@@ -85,7 +85,7 @@ These names break the rule today (C338). Each holds a different kind of value in
 | Field | Kinds | Where |
 |---|---|---|
 | `available` | true or false, number | Whether a retry is offered (`quiz record`); a count of concepts (`progress`). |
-| `cleared` | true or false, number | Whether the gate is cleared (`quiz record`); how many requests were cleared (`next --clear`). |
+| `cleared` | true or false, number | Whether the gate is cleared (`quiz record`); how many requests were taken off (`next --clear`). |
 | `completed` | list, number | Titles completed today (`status`, in `done_today`); a count elsewhere. |
 | `concept` | object, text | `{id, title}` in most replies; a title in `mistakes`. |
 | `concepts` | list, number | The concepts themselves (`outline`, `progress`, `status`); how many the course has (`doctor`, `import`, `curriculum validate`). |

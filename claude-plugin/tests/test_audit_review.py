@@ -836,6 +836,12 @@ class WholeNumbersAtTheEdgeOfAFloat(CliCase):
                             ("100000000000001", "100000000000000"), ("8200000000000100", "8.2*10^15")):
             self.assertEqual(compare(answer, key), "incorrect", (answer, key))
 
+    def test_the_allowance_for_rounding_is_neither_nothing_nor_wide(self):
+        """A square root has no exact value here, so the floats decide. No test met the allowance: it
+        could be set to nothing, or a thousand times wider, and every test still passed."""
+        self.assertEqual(compare("sqrt(4)*4.1*10^15", "8200000000000000"), "correct")
+        self.assertEqual(compare("sqrt(4)*4100000000000004", "8200000000000000"), "incorrect")
+
     def test_through_the_command_line(self):
         self.placed()
         quiz = standard_quiz("WN")

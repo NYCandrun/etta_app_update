@@ -62,15 +62,21 @@ _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
 # A fill-in is compared by value, so "sqrt(50)" is accepted for 5*sqrt(2). A prompt that says what form
 # to give the answer in may be testing the form, which draws a warning, unless it asks for one number or
 # one part of the result (a coefficient, a real part).
-_FORM_WORDS = re.compile(r"\b(simplify|simplified form|simplest form|lowest terms|in scientific notation|"
-                         r"in standard form|in exact form|factori[sz]e|rationali[sz]e the denominator|"
-                         r"expand)\b", re.IGNORECASE)
+_FORM_WORDS = re.compile(r"\b(simplify|simplified (?:form|fraction)|simplest (?:\w+ )?(?:form|terms)|"
+                         r"lowest terms|reduced? (?:the )?(?:form|fraction)|"
+                         r"reduce \$?(?:\d+ ?/ ?\d+|\\[dt]?frac)|as a (?:single power|power of)|"
+                         r"in scientific notation|in standard form|in exact form|factori[sz]e|"
+                         r"rationali[sz]e the denominator|expand)\b", re.IGNORECASE)
 _ASKS_FOR_A_PART = re.compile(r"\b(coefficient|single number|real part|imaginary part|the value of|"
                               r"constant term)\b", re.IGNORECASE)
-# A prompt that names the precision of the answer: "to one decimal place", "to 3 significant figures".
-_PRECISION = re.compile(r"\b(\d+|one|two|three|four|five|six)\s+(decimal\s+places?|significant\s+figures?)\b",
-                        re.IGNORECASE)
+# A prompt that names the precision of the answer: "to one decimal place", "to 3 significant figures", "to
+# 3 sig figs", "to the nearest tenth". "The nearest ten" is not read.
+_PRECISION = re.compile(r"\b(\d+|one|two|three|four|five|six)\s+"
+                        r"(decimal\s+places?|significant\s+(?:figures?|digits?)|sig\.?\s*figs?)\b", re.IGNORECASE)
 _NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+_NEAREST_PLACES = {"tenth": 1, "hundredth": 2, "cent": 2, "thousandth": 3, "whole number": 0, "whole": 0,
+                   "integer": 0, "degree": 0, "dollar": 0}
+_NEAREST = re.compile(r"\bnearest\s+(%s)\b" % "|".join(_NEAREST_PLACES), re.IGNORECASE)
 _EXACT = re.compile(r"exact", re.IGNORECASE)
 # The numbers in a prompt, for the loose fingerprint. A sign is not a part of one, because the spacing
 # around a minus varies with the wording.
@@ -119,7 +125,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
         lines = ["The quiz has %d problem(s):" % len(problems)]
         lines.extend("- " + text for text in problems)
         raise EttaError("E_BAD_QUIZ", "\n".join(lines),
-                        "Rewrite the quiz file fixing these and call quiz new again.")
+                        "Fix these, write the whole quiz to a new file, and call quiz new again.")
     return questions, warnings
 
 
@@ -412,25 +418,39 @@ def _check_wording(shown, rubric, problems):
         problems.append("is not in American English; use: %s" % "; ".join(use))
 
 
-def _precision_warning(prompt, blanks, tolerance):
-    """A warning when the tolerance is wider than half a unit in the last place the prompt asks for,
-    so that it accepts wrong answers; else None."""
+def _asked_precision(prompt):
+    """The precision a prompt names, or None: its words, the number of digits, and whether those are
+    decimal places."""
+    found = _NEAREST.search(prompt)
+    if found:
+        place = found.group(1).lower()
+        return "the nearest " + place, _NEAREST_PLACES[place], True
     found = _PRECISION.search(prompt)
     if not found:
         return None
-    word = found.group(1).lower()
-    places = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+    number, unit = found.group(1).lower(), found.group(2).lower()
+    digits, decimal_places = _NUMBER_WORDS.get(number) or int(number), unit.startswith("decimal")
+    if digits < 1 and not decimal_places:
+        return None
+    return " ".join(found.group(0).split()), digits, decimal_places
+
+
+def _precision_warning(prompt, blanks, tolerance):
+    """A warning when the tolerance is wider than half a unit in the last place the prompt asks for,
+    so that it accepts wrong answers; else None."""
+    asked = _asked_precision(prompt)
+    if not asked:
+        return None
+    _words, places, decimal_places = asked
     values = [(blank, mathq.numeric_value(blank)) for blank in blanks]
     values = [(blank, value) for blank, value in values if value is not None and value != 0]
     if not values:
         return None
     blank, value = values[0]
     size = abs(value)
-    if found.group(2).lower().startswith("decimal"):
+    if decimal_places:
         unit = 10.0 ** -places
     else:
-        if places < 1:
-            return None
         unit = 10.0 ** (math.floor(math.log10(size)) - places + 1)
     limit = unit / 2.0 / size
     if tolerance <= limit:
@@ -451,11 +471,10 @@ def _precision_warning(prompt, blanks, tolerance):
 def _rounded_key_warning(prompt, blanks):
     """A warning when the first numeric blank, rounded to the precision the prompt asks for, would be
     marked wrong (1.414 for a key of sqrt(2) without a tolerance); else None."""
-    found = _PRECISION.search(prompt)
-    if not found:
+    asked = _asked_precision(prompt)
+    if not asked:
         return None
-    word = found.group(1).lower()
-    places = int(word) if word.isdigit() else _NUMBER_WORDS[word]
+    words, places, decimal_places = asked
     values = [(blank, mathq.numeric_value(blank)) for blank in blanks]
     values = [(blank, value) for blank, value in values if value is not None and value != 0]
     if not values:
@@ -465,12 +484,7 @@ def _rounded_key_warning(prompt, blanks):
     fraction = mathq.exact_value(blank)
     exact = (decimal.Decimal(repr(value)) if fraction is None
              else decimal.Decimal(fraction.numerator) / fraction.denominator)
-    if found.group(2).lower().startswith("decimal"):
-        last_place = -places
-    elif places < 1:
-        return None
-    else:
-        last_place = exact.adjusted() - places + 1
+    last_place = -places if decimal_places else exact.adjusted() - places + 1
     try:
         # A half goes up, as a learner rounds it by hand.
         rounded = exact.quantize(decimal.Decimal(1).scaleb(last_place), rounding=decimal.ROUND_HALF_UP)
@@ -481,7 +495,7 @@ def _rounded_key_warning(prompt, blanks):
     if mathq.compare(text, blanks) == "correct":
         return None
     return ('the prompt asks for %s, but %s would be marked wrong for "%s": add "%s" to blanks'
-            % (" ".join(found.group(0).split()), text, blank, text))
+            % (words, text, blank, text))
 
 
 def _measured(phase_of, concept_id):
@@ -593,9 +607,10 @@ def _repair_options(raw_options, problems, warnings, newer=None):
                             "picks it is marked wrong: change it, unless the question asks which form "
                             "is right" % (option["id"], text, right))
     for option in options:
-        if any(option["text"].lower() == other for other in ids if other != option["id"].lower()):
+        said = grading.bare_option_id(option["text"].replace("$", "")).lower()      # "$a$" and "(a)" too
+        if said in ids and said != option["id"].lower():
             warnings.append('option text "%s" is also another option\'s id; a typed "%s" will be '
-                            "read as the id" % (option["text"], option["text"]))
+                            "read as the id" % (option["text"], said))
     return options
 
 

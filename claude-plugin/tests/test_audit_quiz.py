@@ -109,7 +109,7 @@ class CapstoneLeftForLater(AuditCase):
     def setUp(self):
         super().setUp()
         self.capstone = self.cur.capstone("thermodynamics")
-        left = placement.subject_left_out(self.cur, self.capstone)
+        left = placement.subject_left_out(self.cur, self.capstone, {})
         self.assertIn(self.capstone, left["ids"], "this capstone is left for later")
 
     def test_the_engine_under_test_is_this_working_copy(self):
@@ -536,14 +536,15 @@ class SubjectPassAmendedIntoAFail(AuditCase):
                 for n in range(1, 11)]
         self.passed = self.sit(cid=CAPSTONE, kind="testout", quiz=quiz, wrong=("q9", "q10"))
         self.assertIs(self.passed["passed"], True)
-        self.assertEqual(self.passed["credited"], {"n": 12, "by_domain": {"algebra": 12}})
+        # Twelve topics, less the two whose questions were answered wrong.
+        self.assertEqual(self.passed["credited"], {"n": 10, "by_domain": {"algebra": 10}})
 
     def test_the_whole_subject_goes_back(self):
         tagged = [CUR.meta(self.topics[n % len(self.topics)])["id"] for n in (9, 10)]
         reply = self.amend(self.passed["quiz_id"], {"q3": REPEAT})
         self.assertIs(reply["passed"], False)
-        self.assertEqual(reply["taken_back"], {"n": 12, "kept": 0})
-        self.assertIn("goes back to where it was before the test-out, and the 12 concepts it had marked as "
+        self.assertEqual(reply["taken_back"], {"n": 10, "kept": 0})
+        self.assertIn("goes back to where it was before the test-out, and the 10 concepts it had marked as "
                       "placed are no longer placed.", reply["say"])
         placed = [cid for cid in self.state["concepts"] if self.row(cid)["seeded"]]
         self.assertEqual(placed, [])
@@ -563,6 +564,19 @@ class SubjectPassAmendedIntoAFail(AuditCase):
         self.assertEqual(sum(1 for info in statuses.values() if info["status"] == "completed"), 0)
         self.assertRefusedUnchanged("E_TESTOUT_LIMIT", self.new, CAPSTONE, "testout",
                                     choice_quiz("Capstone again 88", 10, 2), later(hours=1))
+        self.assertHealthy()
+
+    def test_a_miss_corrected_to_right_places_its_topic(self):
+        missed = [self.topics[n % len(self.topics)] for n in (9, 10)]
+        self.assertEqual([self.row(cid)["seeded"] for cid in missed], [False, False])
+        titles = tuple(CUR.meta(cid)["title"] for cid in sorted(missed, key=CUR.position))
+        self.assertIn("Answered wrong, so not placed: %s and %s. They come up as lessons in the usual order, "
+                      "or next if you ask. If a miss was only a slip, a short test-out on that topic settles "
+                      "it." % titles, self.passed["say"])
+        reply = self.amend(self.passed["quiz_id"], {"q9": KEY_ERROR})
+        self.assertEqual([self.row(cid)["seeded"] for cid in missed], [True, False])
+        self.assertEqual(reply["credited"], {"n": 1, "by_domain": {"algebra": 1}})
+        self.assertIn("Answered wrong, so not placed: %s." % CUR.meta(missed[1])["title"], reply["say"])
         self.assertHealthy()
 
     def test_one_placement_is_said_in_the_singular(self):
@@ -633,6 +647,26 @@ class ThroughTheCommandLine(cli_support.CliCase):
             self.assertNotIn("still needs grading", self.read(page), page)
         self.etta("quiz", "discard", now=cli_support.at(10))
         self.assertEqual(self.state()["concepts"]["alg_010"]["testouts"], {"date": "2026-12-21", "n": 1})
+
+
+class AnEarlierCopyOfARecordedQuiz(cli_support.CliCase):
+    """A synced folder brought back the file of a quiz in progress after the quiz was recorded. It was offered
+    to be finished, and once every question was answered again, `quiz record` refused it."""
+
+    def test_it_is_not_offered_again(self):
+        self.placed()
+        quiz = standard_quiz("L")
+        self.etta("quiz", "new", "--accept-warnings", cli_support.FIRST, "--kind", "standard",
+                  "--file", self.write("quiz.json", quiz))
+        earlier = self.read("pending/quiz.json")
+        self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz)), now=cli_support.at(5))
+        self.etta("quiz", "record", "--file", self.write("judgments.json", judgments_for(quiz)),
+                  now=cli_support.at(7))
+        with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
+            handle.write(earlier)
+        pending = self.etta("open", now=cli_support.at(9))["pending_quiz"]
+        self.assertIs(pending["already_recorded"], True)
+        self.assertIn("quiz discard", pending["next_step"])
 
 
 # --- replay on another device gives the same result -----------------------------------------

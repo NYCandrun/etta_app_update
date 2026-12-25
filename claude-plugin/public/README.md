@@ -23,7 +23,7 @@ One course, in order, from the number line to the cosmic microwave background.
 | **12** subjects in **143** sections | every subject ends in a capstone |
 | **1,650** learning objectives | three per concept: what the learner must be able to do |
 | **2,221** named mistakes | the slips each concept is known for, so a wrong answer can be diagnosed |
-| **1,214** prerequisite links | what must be held before a concept unlocks |
+| **1,222** prerequisite links | what must be held before a concept unlocks |
 | **43** projects | longer, open-ended work that uses a subject as a whole |
 
 ### The path
@@ -72,7 +72,7 @@ flowchart TD
 
 Unlocking is decided concept by concept, not subject by subject: a concept opens as soon as the particular concepts it rests on are held. A learner who already knows a subject can test out of it through its capstone.
 
-One exception to the order shown: the five quantum-statistics concepts of thermodynamics, and so its capstone, rest on quantum mechanics, which comes after it. They stay locked while the course moves on into quantum mechanics and open once what they rest on there is held, and a thermodynamics test-out covers the rest of the subject but never those.
+One exception to the order shown: the five quantum-statistics concepts of thermodynamics, and so its capstone, rest on quantum mechanics, which comes after it. They stay locked while the course moves on into quantum mechanics and open once what they rest on there is held; until then a thermodynamics test-out covers only the rest of the subject.
 
 ### The twelve subjects
 
@@ -496,6 +496,8 @@ The learner's record can live in either of two places, or both kept in step:
 - **A folder on their own device,** in plain files they can read, copy, back up or delete.
 - **A private page in their Claude account,** so the same record can be used from a phone, the web and a computer.
 
+With neither, as can happen in a cloud session or in a chat with no folder connected, progress ends with the session unless they save the export file Etta offers.
+
 ## Use it
 
 **The quickest way: open a Claude Code session in this repository and say hello.** The `CLAUDE.md` file starts the tutor; nothing needs installing.
@@ -532,9 +534,12 @@ Then say what you want ("teach me calculus", "quiz me", "what should I study tod
 - Study in one chat or on one device at a time, and finish a sitting before starting another. When two are open at once, the work of the one saved second is added on top of the other's, and a quiz from it may not carry over.
 - If you use Etta in more than one place, update it everywhere. An older version may be unable to open a record or an export file saved by a newer one.
 - Versions from 1.15 on read each other's records and export files. A record made before 1.15 cannot be opened: Etta says so, leaves it exactly as it is, and starts a new one.
+- Anthropic requires everyone who uses a Claude account to be 18 or older. A record in a folder on your computer stays yours if an account is closed; one kept only in the account may be deleted with it.
+- Claude writes the lessons and the questions and judges the written answers, and it can be wrong. If a fact or a quiz result looks wrong, say so right away: it is worked out again, and a wrong result is corrected.
+- Nobody has yet measured how much people learn with Etta.
 - To back up, copy the whole Etta folder, or ask Etta for an export. After an import that failed, start again in a new, empty folder.
 - The engine is tested on Linux, which is what Claude's own cloud sessions use. Running it directly on Windows or macOS, which only Claude Code on such a computer does, is not tested.
 
 ## License
 
-No license has been chosen yet. Until one is added, the usual copyright rules apply: you may read this repository, but it does not give you the right to copy, change or redistribute it.
+You may download, install and use Etta for your own study, free of charge. No license has been chosen yet, so nothing more is granted: the usual copyright rules apply to passing Etta on, changed or not.

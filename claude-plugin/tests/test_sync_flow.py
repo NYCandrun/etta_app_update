@@ -208,6 +208,29 @@ class Loading(FlowTest):
         self.assertIsNone(syncstate.apply_pending(phone.home))
         self.assertSameRecord(self.home, phone.home)
 
+    def test_an_interrupted_apply_that_lost_a_loaded_copy_starts_the_load_again(self):
+        # Before 1.20 the missing copy stopped every sync command with an internal error, and the
+        # half-applied mark went on refusing every save.
+        phone = self.phone()
+        phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.note_and_save(self.computer, "A new week.", self.at(75))
+        real = store.write_raw
+
+        def stops_at_once(*args, **kwargs):
+            if os.path.abspath(args[0]) == phone.home and not args[1].startswith(syncids.SYNC_DIR):
+                raise OSError("the session ended")
+            return real(*args, **kwargs)
+
+        phone.now = self.at(120)
+        with mock.patch.object(store, "write_raw", stops_at_once):
+            with self.assertRaises(OSError):
+                phone.start(slug=self.fake.slug, root=self.sandbox)
+        self.assertIsNotNone(syncstate.apply_pending(phone.home))
+        os.remove(os.path.join(syncload.record_dir(phone.home), "state.json"))
+        self.assertEqual(phone.start()["step"], "ready")
+        self.assertIsNone(syncstate.apply_pending(phone.home))
+        self.assertSameRecord(self.home, phone.home)
+
     def test_a_fresh_copy_interrupted_while_its_files_were_moved_in_is_finished(self):
         D.quiz(self.home, self.at(5))
         self.note_and_save(self.computer, "Before the chat.", self.at(10))

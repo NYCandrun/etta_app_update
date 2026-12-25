@@ -54,16 +54,19 @@ RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "im
               'since longer text is saved cut), and record again. Nothing was saved.'
               % (LIST_MAX_ITEMS, SUMMARY_MAX_CHARS, LINE_MAX_CHARS))
 PASS, REVISE = "pass", "revise"
+# A passed project handed in again, now under the passing score.
+STAYS = "the project stays passed, with %d as its best score"
 
 
 # --- what is open ------------------------------------------------------------------
 
-def listing(state, cur, today):
+def listing(state, cur, today, home=None):
     """Every project with its status for this learner, in curriculum order.
 
     status: "passed"    a recorded attempt reached the passing score (stays passed)
             "submitted" recorded, not passed yet
-            "available" every required concept is completed
+            "available" every required concept is completed, or its brief is in the folder `home`: a
+                        project handed out stays open when a concept slips before its first review
             "locked"    otherwise
     `missing` names the first few required concepts that are not completed; `n_missing` counts them all.
     `n_to_learn` counts those and every prerequisite under them that is not held yet, each once."""
@@ -80,7 +83,7 @@ def listing(state, cur, today):
         to_learn = _to_learn(state, cur, missing, held, today)
         record = records.get(pid)
         if record is None:
-            status = "locked" if missing else "available"
+            status = "locked" if missing and not _handed_out(home, pid) else "available"
         else:
             status = "passed" if record.get("status") == "passed" else "submitted"
         item = {"id": pid, "title": entry["t"], "domain": entry["d"], "status": status,
@@ -92,6 +95,10 @@ def listing(state, cur, today):
             item["attempts"] = record.get("attempts")
         out.append(item)
     return out
+
+
+def _handed_out(home, pid):
+    return home is not None and os.path.isfile(os.path.join(home, PROJECTS_DIR, pid, BRIEF_FILE))
 
 
 def _to_learn(state, cur, missing, held, today):
@@ -106,9 +113,10 @@ def _to_learn(state, cur, missing, held, today):
     return to_learn
 
 
-def available(state, cur, today):
-    return [item for item in listing(state, cur, today)
-            if item["status"] != "passed" and item["n_missing"] == 0]
+def available(state, cur, today, home=None):
+    """The open projects not passed yet."""
+    return [item for item in listing(state, cur, today, home)
+            if item["status"] in ("available", "submitted")]
 
 
 def available_ids(state, cur, today):
@@ -133,7 +141,7 @@ def brief(home, state, cur, pid, now):
     files the learner is working from."""
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
-    item = _listed(state, cur, pid, today)
+    item = next(item for item in listing(state, cur, today, home) if item["id"] == pid)
     _refuse_locked(cur, project, item)
 
     folder = "%s/%s" % (PROJECTS_DIR, pid)
@@ -192,14 +200,13 @@ def record(home, state, cur, pid, result, now):
     """Save the tutor's evaluation of a project submission: the feedback file, the evaluation file beside it,
     and one commit with the journal entry, XP, patterns, streak and badges.
 
-    Refuses E_UNKNOWN_PROJECT, E_PROJECT_LOCKED, E_BAD_RESULT (naming everything wrong with the result) and,
-    when another command has saved meanwhile, E_BUSY. A result already recorded is answered with that review
-    ("already_recorded")."""
+    Refuses E_UNKNOWN_PROJECT, E_BAD_RESULT (naming everything wrong with the result) and, when another
+    command has saved meanwhile, E_BUSY. A locked project is refused by `brief`, before the work, and not
+    here, after it. A result already recorded is answered with that review ("already_recorded")."""
     from . import gamify
 
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
-    _refuse_locked(cur, project, _listed(state, cur, pid, today))
     cut = _cut_to_fit(result)
     result = _checked_result(cur, result)
     date = today.isoformat()
@@ -212,6 +219,7 @@ def record(home, state, cur, pid, result, now):
     passed_now = result["score"] >= C.PROJECT_PASS_SCORE
     passed = passed_now or previous.get("status") == "passed"
     best = max(result["score"], int(previous.get("score") or 0))
+    stands = best if passed else None
 
     # Before the review's two files are written: files left by a refused save would take the date's name,
     # and the repeated review would be saved under another.
@@ -221,7 +229,7 @@ def record(home, state, cur, pid, result, now):
     evaluation_name = "evaluation-%s.json" % stem
     folder = "%s/%s" % (PROJECTS_DIR, pid)
     feedback_path = store.write_text(home, "%s/%s" % (folder, name),
-                                     _feedback_text(cur, project, result, date, attempts, passed_now))
+                                     _feedback_text(cur, project, result, date, attempts, passed_now, stands))
     try:
         evaluation_path = store.write_text(home, "%s/%s" % (folder, evaluation_name),
                                            _evaluation_text(pid, date, attempts, name, result))
@@ -271,9 +279,9 @@ def record(home, state, cur, pid, result, now):
            "status": state["projects"][pid]["status"], "attempts": attempts,
            "xp": xp, "feedback_path": feedback_path, "evaluation_path": evaluation_path,
            "patterns_recorded": len(result["patterns"]),
-           "say": _say(result["score"], passed_now, xp),
+           "say": _say(result["score"], passed_now, xp, stands),
            "dirty": [feedback_path, evaluation_path] + saved["dirty"]}
-    if level_after != level_before:
+    if level_after["level"] != level_before["level"]:
         out["level"] = level_after
     if badges:
         out["badges"] = badges
@@ -315,6 +323,7 @@ def _already_recorded(project, previous, result, feedback_name, cut):
     pid = project["id"]
     folder = "%s/%s" % (PROJECTS_DIR, pid)
     passed = result["score"] >= C.PROJECT_PASS_SCORE
+    stands = previous.get("score") if previous.get("status") == "passed" else None
     out = {"project": {"id": pid, "title": project["title"]},
            "score": result["score"], "passed": passed, "pass_score": C.PROJECT_PASS_SCORE,
            "status": previous.get("status"), "attempts": int(previous.get("attempts") or 0),
@@ -322,7 +331,7 @@ def _already_recorded(project, previous, result, feedback_name, cut):
            "evaluation_path": "%s/evaluation-%s.json" % (folder, feedback_name[len("feedback-"):-len(".md")]),
            "patterns_recorded": len(result["patterns"]),
            "say": "This review is already in the record, saved earlier: %s Nothing was recorded a second time."
-                  % _say(result["score"], passed, []),
+                  % _say(result["score"], passed, [], stands),
            "dirty": [], "already_recorded": True}
     if cut:
         out["warnings"] = [_cut_warning(cut)]
@@ -383,7 +392,11 @@ def _free_stem(home, pid, previous, date, attempt):
     return stem
 
 
-def _say(score, passed, xp):
+def _say(score, passed, xp, stands):
+    """`stands`: the project's best score when it is passed, by this review or an earlier one; else None."""
+    if not passed and stands is not None:
+        return ("%d out of 100 for this version (%d needed); %s."
+                % (score, C.PROJECT_PASS_SCORE, STAYS % stands))
     if not passed:
         return ("%d out of 100 - not a pass yet (%d needed). Revise with the feedback and resubmit "
                 "whenever you like; your concept progress is unchanged." % (score, C.PROJECT_PASS_SCORE))
@@ -393,8 +406,8 @@ def _say(score, passed, xp):
     return text
 
 
-def _feedback_text(cur, project, result, date, attempt, passed):
-    verdict = "Passed" if passed else "Not passed yet"
+def _feedback_text(cur, project, result, date, attempt, passed, stands):
+    verdict = "Passed" if passed else "Not passed yet" if stands is None else STAYS % stands
     lines = ["# Feedback: %s" % project["title"], "",
              "%s · attempt %d" % (date, attempt), "",
              "**Score: %d out of 100 - %s** (passing score %d)" % (result["score"], verdict, C.PROJECT_PASS_SCORE),
@@ -501,11 +514,16 @@ def _checked_result(cur, result):
     corrections = _checked_corrections(result.get("corrections"), problems)
     patterns = _checked_patterns(cur, result.get("patterns"), problems)
 
+    checked = {"score": score, "summary": summary, "strengths": strengths,
+               "improvements": improvements, "next_steps": next_steps, "corrections": corrections,
+               "patterns": patterns, "files": files}
+    # Not during a replay: a review saved by a newer Etta may say more than this one reads.
+    if store.replaying() is None:
+        problems.extend("unknown key %s: it would not be saved, so correct its name or put what it says in "
+                        "the summary" % json.dumps(key) for key in result if key not in checked)
     if problems:
         raise EttaError("E_BAD_RESULT", "The project result has problems: " + "; ".join(problems) + ".", RESULT_FIX)
-    return {"score": score, "summary": summary, "strengths": strengths,
-            "improvements": improvements, "next_steps": next_steps, "corrections": corrections,
-            "patterns": patterns, "files": files}
+    return checked
 
 
 def _checked_score(score, problems):
@@ -653,14 +671,6 @@ def _clip(text, limit):
 def _records(state):
     records = state.get("projects")
     return {pid: rec for pid, rec in records.items() if isinstance(rec, dict)} if isinstance(records, dict) else {}
-
-
-def _listed(state, cur, pid, today):
-    for item in listing(state, cur, today):
-        if item["id"] == pid:
-            return item
-    raise EttaError("E_UNKNOWN_PROJECT", "There is no project with id %r." % (pid,),
-                    "List the projects with: project list.")
 
 
 def _refuse_locked(cur, project, item):

@@ -347,7 +347,8 @@
             "thermo_002",
             "mvc_022",
             "mech_012",
-            "mvc_039"
+            "mvc_039",
+            "calc1_019"
           ],
           "learning_objectives": [
             "Derive the Maxwell-Boltzmann speed distribution from probability arguments",
@@ -426,7 +427,7 @@
             "confuses_microstates_with_macrostates",
             "forgets_logarithm_in_boltzmann_entropy_formula",
             "uses_log_base_10_instead_of_natural_log_in_entropy",
-            "miscounts_microstates_by_treating_identical_particles_as_distinguishable",
+            "counts_rearrangements_of_identical_energy_quanta_as_different_microstates",
             "writes_temperature_as_the_energy_derivative_of_entropy_instead_of_its_reciprocal"
           ],
           "difficulty_tier": 2
@@ -694,7 +695,7 @@
     {
       "id": "thermo_proj_01",
       "title": "Analyzing a Real Engine Cycle",
-      "description": "Model the Otto cycle (gasoline engine) and the Diesel cycle as sequences of thermodynamic processes. Compute efficiency as a function of compression ratio and compare to Carnot efficiency.",
+      "description": "Model the Otto cycle (gasoline engine: adiabatic compression, heating at constant volume, adiabatic expansion, cooling at constant volume) and the Diesel cycle (the same, but heating at constant pressure until the volume has grown by a chosen factor, the cutoff ratio) as sequences of thermodynamic processes. Compute efficiency as a function of compression ratio and compare to Carnot efficiency.",
       "required_concepts": [
         "thermo_005",
         "thermo_008",

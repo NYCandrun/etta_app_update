@@ -193,7 +193,7 @@ class MistakesFromBeforeTheQuiz(Case):
                                   quiz=choice_quiz("V 122", 5), now=later(days=1))
         self.amend(first["quiz_id"], {"q9": RELABEL}, now=later(days=1, hours=1))
         self.assertEqual(seen(self.row()["mistakes"]),
-                         [("corrected_error", 1), ("second_error", 1), ("third_error", 1)])
+                         [("second_error", 1), ("third_error", 1), ("corrected_error", 1)])
         self.first_id = first["quiz_id"]
         return review["quiz_id"]
 
@@ -258,7 +258,7 @@ class MistakesFromBeforeTheQuiz(Case):
                                   now=later(days=1))["quiz_id"]
         self.amend(first, {"q9": RELABEL}, now=later(days=1, hours=1))
         self.assertEqual(seen(self.row()["mistakes"]),
-                         [("corrected_error", 1), ("second_error", 1), ("first_error", 1)])
+                         [("second_error", 1), ("corrected_error", 1), ("first_error", 1)])
         shown = self.row()["mistakes"][2]
         self.assertEqual((shown["q"], shown["source"]), ("A apply 10", {"quiz": first, "q": "q10"}))
         self.amend(review, {"q1": KEY_ERROR}, now=later(days=1, hours=2))
@@ -785,7 +785,8 @@ class FailedSubjectTestOutAmendedIntoAPass(TwoFolders):
         # Failed before the fix: a second event, and a record without what the pass credited.
         expected = self.in_control(self.CHANGE)
         self.assertIs(expected["passed"], True)
-        self.assertGreater(expected["credited"]["n"], 10)
+        # Twelve topics, less the two whose questions are still wrong (q2 and q4).
+        self.assertEqual(expected["credited"]["n"], 10)
         self.fails(self.CHANGE, self.quiz_id + ".json")
         reply = self.again(self.CHANGE)
         self.assertEqual(len(self.events("quiz_amend")), 1)

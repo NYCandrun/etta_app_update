@@ -455,20 +455,20 @@ class WhatTheEngineWrites(WatchedQuizCase):
         self.assertFits()
         self.new(quiz=standard_quiz("B 2"), now=later(minutes=3))
         quizflow.save(self.home, self.state, {"q2": "b"}, later(minutes=4))
-        self.new(quiz=standard_quiz("C 3"), now=later(days=3))          # the one left for days expires
+        self.new(quiz=standard_quiz("C 3"), now=later(days=11))          # the one left for days expires
         self.assertFits()
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-torn')
-        self.new(quiz=standard_quiz("D 4"), now=later(days=3, minutes=1))   # replaces a file it cannot read
+        self.new(quiz=standard_quiz("D 4"), now=later(days=11, minutes=1))   # replaces a file it cannot read
         self.assertFits()
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-torn')
-        quizflow.discard(self.home, self.state, later(days=3, minutes=2))
+        quizflow.discard(self.home, self.state, later(days=11, minutes=2))
         self.assertFits()
         quiz = standard_quiz("E 5")
-        self.new(quiz=quiz, now=later(days=3, minutes=3))
-        self.submit(answers_for(quiz), later(days=3, minutes=4))
-        self.record(judgments_for(quiz), now=later(days=3, minutes=5))
+        self.new(quiz=quiz, now=later(days=11, minutes=3))
+        self.submit(answers_for(quiz), later(days=11, minutes=4))
+        self.record(judgments_for(quiz), now=later(days=11, minutes=5))
         self.assertFits()
         events = [event for event in store.iter_events(self.home) if event["type"] != "test_setup"]
         self.assertEqual([event["type"] for event in events],

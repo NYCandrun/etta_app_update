@@ -330,6 +330,13 @@ class UpdateMilestone(unittest.TestCase):
         self.assertEqual(fields, {"ease": 2.5 + C.MILESTONE_EASE_UP, "last_attempt": "2026-12-20",
                                   "last_correct": "2026-12-20"})
 
+    def test_all_right_on_a_review_already_due_moves_it_to_tomorrow(self):
+        # It used to stay due, so the plan asked about the concept again the same day.
+        for due in ("2026-12-20", "2026-12-01"):
+            fields, quality = sm2.update_milestone(row(ease=2.5, interval=30, due=due), True, TODAY, 0.9)
+            self.assertEqual((quality, fields["due"]), ("held", "2026-12-21"), due)
+            self.assertNotIn("interval", fields, "the review itself still grows from the 30 days held")
+
     def test_a_slip_halves_the_interval_and_never_pushes_the_review_out(self):
         fields, quality = sm2.update_milestone(row(ease=2.5, interval=30, due="2027-01-10"), False, TODAY, 0.85)
         self.assertEqual(quality, "slipped")

@@ -4,12 +4,14 @@ The tutor asks one question per probe concept (data/placement.json). The answers
 concepts marked as already known.
 
   ladder  probes in rising order. Each one passed, with every earlier one also passed, seeds
-          the modules listed for it, the probe and everything the probe depends on.
+          the modules listed for it, the probe and everything the probe depends on. A single
+          wrong rung with harder answers right above it does not end the ladder (_rung_reached).
   side    probes outside the ladder (trigonometry, precalculus). One answered correctly counts
           only when the learner reached its `min_rung` on the ladder.
 
 A step may list `except`: concepts inside its modules that its probe gives no evidence for. A concept no
-probe vouches for is never placed, whatever the score.
+probe vouches for is never placed, whatever the score, nor one whose own question was answered wrong, in a
+placement or in a subject's test-out.
 
 A seed is not a quiz result: the concept keeps attempts == 0, is never queued for review and does not fade
 until the learner really attempts it. The row's `seeded_by` says what placed it: "placement", or the quiz
@@ -28,10 +30,11 @@ import os
 
 from . import clock
 from . import constants as C
-from . import session, store
+from . import mastery, requestlist, session, store
 from .errors import EttaError
 
 PLACEMENT_FILE = "placement.json"
+SCHOOL_SUBJECTS = ("algebra", "trigonometry", "precalculus")    # placed whole by a later subject's test-out
 BY_PLACEMENT = "placement"          # `seeded_by` on a row the placement quiz placed
 BY_TESTOUT = "testout"              # credit_subject's default; the quiz flow passes the test-out's quiz id
 
@@ -107,6 +110,9 @@ def apply_result(home, state, cur, results, now):
         out["check"] = check
         out["say"] += (" First, a quick %d-question check of %s, which placement counted as known."
                        % (C.QUIZ_KINDS["check"][0], check["title"]))
+    if len(passed) >= len(probe_ids) - 1:
+        out["say"] += (" The placement check covers little beyond algebra: if you already know more, a "
+                       "test-out quiz can place a whole subject at once.")
     return out
 
 
@@ -122,22 +128,27 @@ def _answers(results):
 
 
 def _rung_reached(plan, answered):
-    rung = 0
-    for step in plan["ladder"]:
-        if not answered.get(step["probe"]):
-            break
-        rung += 1
-    return rung
+    """How many rungs count: the unbroken run of right answers from the bottom. The whole ladder when only one
+    rung was missed and the last rung and one more harder answer (a rung or a side probe) are right: that is a
+    slip or a single gap, not where the learner stands, and _seeds_earned leaves that one topic out."""
+    right = [bool(answered.get(step["probe"])) for step in plan["ladder"] + plan["side"]]
+    ladder = right[:len(plan["ladder"])]
+    rung = (ladder + [False]).index(False)
+    above = ladder[rung + 1:]
+    slip = above and all(above) and sum(right[rung + 1:]) >= 2
+    return len(ladder) if slip else rung
 
 
 def _seeds_earned(cur, plan, answered, rung):
+    """The concepts the check places. Never a probe answered wrong, whatever else vouches for it."""
     seeds = set()
     for step in plan["ladder"][:rung]:
         seeds.update(_seeds_for(cur, step))
     for step in plan["side"]:
         if answered.get(step["probe"]) and rung >= step["min_rung"]:
             seeds.update(_seeds_for(cur, step))
-    return seeds
+    return seeds.difference(step["probe"] for step in plan["ladder"] + plan["side"]
+                            if not answered.get(step["probe"]))
 
 
 def _first_step(state, cur, today):
@@ -181,8 +192,10 @@ def skip(home, state, cur, now):
 
 def credit_subject(state, cur, capstone_id, today, by=BY_TESTOUT):
     """Place a whole subject after a passed test-out on its capstone; `by` is the test-out's quiz id. Never the
-    capstone itself: its own quiz is the evidence. Changes `state` only; the caller commits."""
-    ids = subject_credit_ids(state, cur, capstone_id)
+    capstone itself: its own quiz is the evidence. Nor a concept whose own question was missed in it.
+    Changes `state` only; the caller commits."""
+    missed = missed_in(state, {by})
+    ids = [cid for cid in subject_credit_ids(state, cur, capstone_id) if cid not in missed]
     day = clock.parse_date(today if isinstance(today, str) else today.isoformat())
     by_domain = {}
     for cid in ids:
@@ -192,19 +205,37 @@ def credit_subject(state, cur, capstone_id, today, by=BY_TESTOUT):
     return {"n": len(ids), "by_domain": by_domain}
 
 
-def subject_credit_ids(state, cur, capstone_id):
-    """What credit_subject would place, in course order: the untouched concepts of the capstone's subject, and
-    every untouched concept those build on, in any subject.
+def missed_in(state, quiz_ids):
+    """The concepts whose kept mistakes include an answer given in one of these quizzes."""
+    return {cid for cid in state.get("concepts") or {} for mistake in store.row(state, cid)["mistakes"]
+            if any(source.get("quiz") in quiz_ids for source in store.mistake_sources(mistake))}
 
-    Never a concept of a later subject, nor one that rests on such a subject, nor anything only those concepts
-    build on: the test-out asked nothing about them."""
-    left = set(subject_left_out(cur, capstone_id)["ids"])
+
+def subject_credit_ids(state, cur, capstone_id):
+    """What credit_subject would place, in course order: the untouched concepts of the capstone's subject,
+    every untouched concept those build on, in any subject, and the earlier SCHOOL_SUBJECTS whole. Without the
+    last, whoever passed calculus would be sent back to the algebra that calculus happens not to use. A school
+    subject whose own capstone test-out was taken and not passed is not placed whole.
+
+    Never a concept of a later subject, nor one that rests on such a subject the learner does not hold, nor
+    anything only those concepts build on: the test-out asked nothing about them. Nor a concept missed on an
+    earlier test-out that passed: the learner was told that it stays to be taught."""
+    rank = cur.domain_rank(capstone_id)
+    left = set(subject_left_out(cur, capstone_id, state)["ids"])
     members = [cid for cid in cur.domain_concepts(cur.domain(capstone_id)) if cid not in left]
+    for domain in SCHOOL_SUBJECTS:
+        own = store.row(state, cur.capstone(domain))
+        if cur.domain_rank(domain) < rank and (own["attempts"] > 0 or not own.get("testouts")):
+            members += cur.domain_concepts(domain)
     reach = set(members)
     for cid in members:
         reach.update(cur.ancestors(cid))
     reach.discard(capstone_id)
-    rank = cur.domain_rank(capstone_id)
+    passed = set()
+    for cid in state.get("concepts") or {}:
+        row = store.row(state, cid)
+        passed.update([row.get("seeded_by")] + list(row.get("seeded_also") or []))
+    reach -= missed_in(state, passed)
     return [cid for cid in cur.ids() if cid in reach and cur.domain_rank(cid) <= rank
             and untouched(store.row(state, cid))]
 
@@ -216,14 +247,15 @@ def concept_credit_ids(state, cur, cid):
             if untouched(store.row(state, aid)) and cur.domain(aid) == cur.domain(cid)]
 
 
-def subject_left_out(cur, capstone_id):
-    """The concepts of a capstone's subject that rest on a LATER subject, the capstone among them when it does.
-    A test-out on the capstone credits none of them; they are taught once the subjects in "waits_for" are in
-    place."""
+def subject_left_out(cur, capstone_id, state):
+    """The concepts of a capstone's subject that rest on a LATER subject, the capstone among them when it
+    does, unless what they need of it is held already in `state`. A test-out on the capstone credits none of
+    them; they are taught once the subjects in "waits_for" are in place."""
     rank = cur.domain_rank(capstone_id)
     ids, waits = [], []
     for cid in cur.domain_concepts(cur.domain(capstone_id)):
-        later = [cur.domain(aid) for aid in cur.ancestors(cid) if cur.domain_rank(aid) > rank]
+        later = [cur.domain(aid) for aid in cur.ancestors(cid) if cur.domain_rank(aid) > rank
+                 and not mastery.at_gate(store.row(state, aid)["mastery"])]
         if later:
             ids.append(cid)
             waits.extend(domain for domain in later if domain not in waits)
@@ -285,7 +317,8 @@ def _seed(state, cur, seeds, today):
 
 def mark(state, ids, today, by):
     """Write the placement onto each row in `ids`. `by` is BY_PLACEMENT or a test-out's quiz id. Changes `state`
-    only. The only writer of the mark."""
+    only. The only writer of the mark. A lesson asked for earlier leaves the list of requests: the learner
+    has shown another way that they know it."""
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
     for cid in ids:
         row = store.row(state, cid)
@@ -295,6 +328,7 @@ def mark(state, ids, today, by):
         row["last_correct"] = today.isoformat()
         row["due"] = due
         store.set_row(state, cid, row)
+        requestlist.drop(state, cid, "lesson")
 
 
 def unplace(row):

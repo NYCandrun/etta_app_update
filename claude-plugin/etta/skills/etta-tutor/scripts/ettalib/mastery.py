@@ -40,7 +40,7 @@ def composite(window):
 
     # One transfer answer is too little to swing a quarter of the score.
     if len(transfer_rows) >= C.MIN_TRANSFER_ROWS:
-        transfer = _accuracy(transfer_rows)
+        transfer = share_right(transfer_rows)
     else:
         transfer = accuracy
     score = _clamp01(C.W_ACCURACY_ETTA2 * accuracy + C.W_TRANSFER_ETTA2 * transfer)
@@ -107,18 +107,19 @@ def _scaled(value, scale):
     return int(math.floor(round(value * scale, C.MASTERY_DECIMALS) + 0.5))
 
 
-def retry_transfer_needed(window, n):
+def retry_transfer_needed(window, n, one_pass=False):
     """The fewest transfer questions among n right answers that bring the window to the gate, or None when
     no number does. Searched from 0 upward, because more of them do not always help: under
-    MIN_TRANSFER_ROWS the transfer term is the plain accuracy."""
+    MIN_TRANSFER_ROWS the transfer term is the plain accuracy. With `one_pass` any passed quiz completes the
+    concept (session.one_pass_completes): one of them at most, where they are what falls short."""
     for k in range(0, n + 1):
         if at_gate(_after_right_answers(window, n, k)):
-            return k
-    return None
+            return min(k, PRACTICE_TRANSFER) if one_pass else k
+    return 0 if one_pass else None
 
 
 def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUIZ_KINDS["retry"][2],
-            review_n=C.QUIZ_KINDS["review"][0]):
+            review_n=C.QUIZ_KINDS["review"][0], one_pass=False):
     """What perfect answers could still do for a concept not complete yet; None once it is. Forgetting is
     left out: it lowers only a review that is overdue.
 
@@ -126,10 +127,17 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
     neither can, it is practice. "n_transfer" of its questions are transfer questions. "best" is the
     mastery that all right answers would give, "completes_with" the lowest score that reaches the gate (4
     or 5 of 5), and "perfect_quizzes_needed" the fewest perfect reviews that do, None beyond
-    PERFECT_QUIZZES_MAX."""
+    PERFECT_QUIZZES_MAX. With `one_pass` any passed quiz completes the concept."""
     if completed:
         return None
     window = list(window or [])
+    if one_pass:
+        k = retry_transfer_needed(window, retry_n, True)
+        return {"retry": {"n": retry_n, "n_transfer": k, "completes": True,
+                          "best": max(C.GATE, _after_right_answers(window, retry_n, k))},
+                "review": {"n": review_n, "completes_with": "%d of %d" % (review_n - 1, review_n),
+                           "best": max(C.GATE, _after_right_answers(window, review_n, REVIEW_TRANSFER))},
+                "perfect_quizzes_needed": 1}
 
     n, k = retry_n, retry_transfer_needed(window, retry_n)
     if k is None and retry_max > retry_n:
@@ -177,7 +185,7 @@ def _after_answers(window, answers):
     return composite(grown)
 
 
-def _accuracy(rows):
+def share_right(rows):
     return sum(1 for a in rows if a & CORRECT_BIT) / len(rows)
 
 

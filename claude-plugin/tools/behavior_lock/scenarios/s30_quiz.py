@@ -236,7 +236,7 @@ def answers_and_judgments_refused(t):
     good = quizkit.answers_for(quiz)["answers"]
     for code, content in (
             ("E_BAD_FILE", [1, 2, 3]),
-            ("E_UNKNOWN_QUESTION", {"answers": "all of them"}),
+            ("E_BAD_FILE", {"answers": "all of them"}),
             ("E_BAD_FILE", "{broken"),
             ("E_UNKNOWN_QUESTION", {"answers": dict(good, q11="b", extra="c")}),
             ("E_BAD_FILE", {"answers": dict(good, Q1="a")}),
@@ -270,7 +270,7 @@ def answers_and_judgments_refused(t):
             ("E_BAD_JUDGMENT", {"q3": {"set_aside": "repeat"}}),
             ("E_BAD_JUDGMENT", {"q5": {"set_aside": "repeat"}}),
             ("E_BAD_JUDGMENT", {"q9": {"not_transfer": "yes"}}),
-            ("E_BAD_JUDGMENT", {"q7": {"set_aside": "invalid"}}),
+            ("E_BAD_JUDGMENT", {"q7": {"set_aside": "repeat"}}),
             ("E_UNKNOWN_QUESTION", {"q12": {"score": 1}}),
             ("E_BAD_FILE", {"Q8": {"score": 1}}),
     ):
@@ -310,7 +310,7 @@ def expired_damaged_and_left_over(t):
     t.ok("lesson", "start", "alg_001")
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
-    t.wait(hours=47)
+    t.wait(hours=239)
     t.ok("quiz", "status")
     t.wait(hours=2)
     t.run("quiz", "status")
@@ -320,7 +320,7 @@ def expired_damaged_and_left_over(t):
     # After an expired quiz a new one may be sealed straight away (the old one is cleared).
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
-    t.wait(hours=50)
+    t.wait(hours=250)
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
 

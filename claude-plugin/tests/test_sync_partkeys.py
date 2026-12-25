@@ -623,6 +623,7 @@ class LinkedFolders(unittest.TestCase):
 class TheNumbersTheDesignFixes(unittest.TestCase):
     EXPECTED = {
         "SYNC_FORMAT": 1,
+        "PACKED_HEAD_FORMAT": 2,
         "SLICE_MAX_BYTES": 250000,
         "STORE_DOCUMENT_MAX_BYTES": 262144,
         "STORE_CALL_MAX_DOCUMENTS": 50,

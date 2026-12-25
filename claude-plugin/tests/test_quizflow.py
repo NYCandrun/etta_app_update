@@ -223,6 +223,20 @@ class FreshQuestions(QuizCase):
         self.assertIn("with new numbers", error.fix)
         self.assertNotIn("or a new setting", error.fix)
 
+    def test_a_derivation_asked_again_without_its_formulas_is_accepted(self):
+        # "Derive the quadratic formula" is the objective: it has no other numbers to be asked
+        # with, and the refusal asked only for new numbers.
+        prompt = "Derive $x = (-b + \\sqrt{b^2 - 4ac})/(2a)$ from $ax^2 + bx + c = 0$."
+        first = standard_quiz("A")
+        first[7] = dict(first[7], prompt=prompt)
+        self.sit(quiz=first)
+        again = standard_quiz("B 102")
+        again[7] = dict(again[7], prompt=prompt.replace("Derive", "Show how to get"))
+        error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=again, now=later(days=6))
+        self.assertIn("ask again for the same derivation in other words, with its formulas left out", error.fix)
+        again[7]["prompt"] = "Complete the square on the general quadratic equation to derive the quadratic formula."
+        self.assertEqual(self.new(quiz=again, now=later(days=6))["n"], 10)
+
     def test_a_quiz_whose_title_begins_with_the_is_named_with_one_article(self):
         # C440: "from the The Coordinate Plane quiz of ...". A title that brings its own
         # article gives it up after "the", in each of the three messages.
@@ -428,7 +442,18 @@ class PendingQuiz(QuizCase):
         self.new()
         self.assertRaisesCode("E_QUIZ_PENDING", self.new, quiz=[])
 
-    def test_a_quiz_expires_after_48_hours(self):
+    def test_a_quiz_left_unfinished_is_still_there_at_the_next_sitting(self):
+        # It ended after 48 hours: whoever studies every other evening, twice a week or once a
+        # week lost the answers they had saved.
+        first = self.new()
+        quizflow.save(self.home, self.state, {"answers": {"q1": "b", "q2": "a"}}, START)
+        for back in (later(days=2, minutes=20), later(days=4), later(days=7, hours=5)):
+            status = quizflow.status(self.home, self.state, back)
+            self.assertEqual((status["pending"], status["quiz_id"]), (True, first["quiz_id"]), back)
+        self.submit(answers_for(standard_quiz()), now=later(days=7, hours=5))
+        self.assertTrue(quizflow.status(self.home, self.state, later(days=19))["pending"])
+
+    def test_a_quiz_expires_when_its_time_is_over(self):
         first = self.new()
         almost = later(hours=C.PENDING_QUIZ_TTL_HOURS, minutes=-1)
         expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
@@ -441,7 +466,7 @@ class PendingQuiz(QuizCase):
         self.assertIn("quiz new", error.fix)
 
         second = self.new(quiz=standard_quiz("B"), now=expired)
-        self.assertEqual(second["quiz_id"], "q-20261223-150000-alg_001")
+        self.assertEqual(second["quiz_id"], "q-20261231-150000-alg_001")
         self.assertDirtyExists(second)
         kinds = [event["type"] for event in self.events()][-3:]
         self.assertEqual(kinds, ["quiz_new", "quiz_expired", "quiz_new"])
@@ -450,7 +475,7 @@ class PendingQuiz(QuizCase):
         self.assertEqual(quizflow.status(self.home, self.state, expired)["quiz_id"], second["quiz_id"])
 
     def test_an_expired_quiz_with_saved_answers_is_said_not_dropped_in_silence(self):
-        # C380: the 48 hours stand, and saving does not extend them. What was missing is the
+        # C380: a quiz expires, and saving does not extend that. What was missing is the
         # notice: status names the answers that were never graded, and so does the quiz or
         # the plan that replaces the expired one.
         first = self.new()
@@ -483,14 +508,14 @@ class PendingQuiz(QuizCase):
     def test_submitting_restarts_the_clock(self):
         quiz = standard_quiz()
         self.new(quiz=quiz)
-        self.submit(answers_for(quiz), now=later(hours=40))
-        # 50 hours after it was made, but only 10 after the learner handed it in.
-        reply = self.record(judgments_for(quiz), now=later(hours=50))
+        self.submit(answers_for(quiz), now=later(hours=C.PENDING_QUIZ_TTL_HOURS - 8))
+        # past its time since it was made, but only 10 hours after the learner handed it in
+        reply = self.record(judgments_for(quiz), now=later(hours=C.PENDING_QUIZ_TTL_HOURS + 2))
         self.assertEqual(reply["score"]["correct"], 10)
 
     def test_an_expired_bad_replacement_leaves_the_old_quiz_alone(self):
         self.new()
-        expired = later(hours=49)
+        expired = later(hours=C.PENDING_QUIZ_TTL_HOURS + 1)
         self.assertRaisesCode("E_BAD_QUIZ", self.new, quiz=[], now=expired)
         self.assertEqual(self.events("quiz_expired"), [])
 

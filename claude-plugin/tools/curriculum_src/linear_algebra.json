@@ -812,7 +812,7 @@
     {
       "id": "linalg_proj_02",
       "title": "Google PageRank as a Markov Chain",
-      "description": "Model a small web graph as a Markov chain, construct the Google matrix, and compute the PageRank vector using eigenvalue methods (power iteration) and direct computation.",
+      "description": "Model a small web graph as a Markov chain, construct the Google matrix (with probability 0.85 a reader follows a random link of the page, otherwise jumps to any page at random; from a page without links the reader always jumps), and compute the PageRank vector using eigenvalue methods (power iteration) and direct computation.",
       "required_concepts": [
         "linalg_018",
         "linalg_030"

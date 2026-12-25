@@ -327,6 +327,15 @@ class AFolderWrittenByVersion115(StoredCase):
         for cid, row in state["concepts"].items():
             self.assertEqual(loaded["concepts"][cid], row, cid)
 
+    def assertCourseChange(self, event):
+        """`event` is the line the first save under a newer course adds to the history, and nothing
+        else: the stored folder was last saved with course 5, which is no longer the newest."""
+        state = self.stored_state()
+        self.assertEqual((event["type"], event["seq"]), ("curriculum_upgrade", state["seq"] + 1))
+        self.assertEqual({key: event["payload"][key] for key in ("from", "to", "concepts_kept")},
+                         {"from": state["curriculum"], "concepts_kept": len(state["concepts"]),
+                          "to": {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}})
+
     def finish_the_quiz_in_progress(self, home=None):
         """Answer what the earlier engine left unanswered, hand the quiz in and record it.
         The answers it saved are not sent again. Returns the reply of quiz record."""
@@ -516,15 +525,16 @@ class AFolderWrittenByVersion115(StoredCase):
         set_aside = self.stored_record(self.fixture["set_aside_quiz"])["log"]
         self.assertEqual([entry["command"] for entry in set_aside], ["record", "amend"])
         self.assertEqual(set_aside[1]["changes"]["q2"]["basis"], "invalid")
-        # The present engine goes on in the same way: the next event takes the next number
-        # and an origin made from the same folder id.
+        # The present engine goes on in the same way: the change of course and then the note take
+        # the next numbers and an origin made from the same folder id.
         self.call("note", "--file", self.words("Asked for one more example."))
         newest = self.events()[-1]
         self.assertEqual(newest["type"], "note")
-        self.assertEqual(newest["seq"], state["seq"] + 1)
+        self.assertEqual(newest["seq"], state["seq"] + 2)
         self.assertEqual(newest["origin"], "%s-%d-%s" % (
             state["folder"], newest["seq"], newest["at"].replace("-", "").replace(":", "")))
-        self.assertEqual(self.events()[:-1], events)
+        self.assertCourseChange(self.events()[-2])
+        self.assertEqual(self.events()[:-2], events)
 
     def test_what_the_earlier_engine_wrote_fits_what_the_present_one_declares(self):
         # The present engine declares what a record holds (ettalib/shape.py: the state and
@@ -553,6 +563,8 @@ class AFolderWrittenByVersion115(StoredCase):
 
     def test_the_folder_opens_and_reading_it_writes_nothing(self):
         fixture, state = self.fixture, self.stored_state()
+        # The first open under a newer course adds one line to the history; no later one does.
+        self.assertIn("curriculum_upgrade", self.call("open", "--root", self.root, home=False))
         before = self.folder_files()
         opened = self.call("open", "--root", self.root, home=False)
         self.assertEqual(opened["found"], 1)
@@ -604,8 +616,8 @@ class AFolderWrittenByVersion115(StoredCase):
         doctor = self.call("doctor")
         self.assertIs(doctor["healthy"], True)
         self.assertEqual(doctor["home"]["state"], "ok")
-        self.assertEqual(doctor["home"]["seq"], state["seq"])
-        self.assertEqual(doctor["home"]["history_events"], len(self.stored_events()))
+        self.assertEqual(doctor["home"]["seq"], state["seq"] + 1)
+        self.assertEqual(doctor["home"]["history_events"], len(self.stored_events()) + 1)
         self.assertEqual(doctor["home"]["pending_quiz"]["quiz_id"], fixture["pending_quiz"])
         rebuilt = self.call("rebuild")
         self.assertIs(rebuilt["identical"], True)
@@ -614,8 +626,9 @@ class AFolderWrittenByVersion115(StoredCase):
         # None of those commands wrote, touched or removed a file.
         self.assertEqual(self.folder_files(), before, "a command that only reads changed the folder")
         # And what the engine loads is the stored record, whole.
-        self.assertSameRecord(self.loaded())
-        self.assertEqual(self.events(), self.stored_events())
+        self.assertSameRecord(self.loaded(), apart_from=("curriculum", "seq", "updated_at"))
+        self.assertCourseChange(self.events()[-1])
+        self.assertEqual(self.events()[:-1], self.stored_events())
         self.assertEqual(self.folder_files(), before)
 
     def test_only_the_progress_pages_and_an_export_are_written_by_the_commands_that_ask_for_them(self):
@@ -687,10 +700,11 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertEqual(self.read(name), text, name)
         events = self.events()
         self.assertEqual(events[:state["seq"] + 1], self.stored_events())
-        added = events[state["seq"] + 1:]
+        self.assertCourseChange(events[state["seq"] + 1])
+        added = events[state["seq"] + 2:]
         self.assertEqual([event["type"] for event in added],
                          ["quiz_save", "quiz_submit", "quiz_record", "lesson_start", "lesson_done", "quiz_amend"])
-        self.assertEqual([event["seq"] for event in added], list(range(state["seq"] + 1, state["seq"] + 7)))
+        self.assertEqual([event["seq"] for event in added], list(range(state["seq"] + 2, state["seq"] + 8)))
         for event in added:
             self.assertTrue(event["origin"].startswith(state["folder"] + "-%d-" % event["seq"]), event["origin"])
             self.assertEqual(event["engine"], constants.SKILL_VERSION)
@@ -704,10 +718,10 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertIs(self.call("doctor")["healthy"], True)
         self.assertIs(self.call("rebuild")["identical"], True)
 
-    def test_the_quiz_in_progress_expires_two_days_after_it_was_written(self):
+    def test_the_quiz_in_progress_expires_as_long_after_it_was_written_as_a_new_one(self):
         # The quiz in progress keeps the time the earlier engine wrote it, and the present
-        # engine counts its 48 hours from then: the saved answers were never graded.
-        self.clock += timedelta(days=2)
+        # engine counts the hours it allows from then: the saved answers were never graded.
+        self.clock += timedelta(hours=constants.PENDING_QUIZ_TTL_HOURS)
         status = self.call("status")
         self.assertIsNone(status["pending_quiz"])
         self.assertEqual(status["expired_quiz"]["quiz_id"], self.fixture["pending_quiz"])
@@ -745,11 +759,12 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(applied["carried"], dry["carried"])
         # The record is the stored one: every concept row, the XP, the streak, the projects,
         # the learner and the settings. The import adds its own line ("imports"), gives the
-        # new folder an id of its own, and is the newest event.
+        # new folder an id of its own, and is the newest event, after the change of course.
         loaded = self.loaded(laptop)
-        self.assertSameRecord(loaded, apart_from=("activity", "folder", "imports", "seq", "updated_at"))
+        self.assertSameRecord(loaded, apart_from=("activity", "curriculum", "folder", "imports", "seq",
+                                                  "updated_at"))
         self.assertEqual(loaded["activity"]["seconds"], state["activity"]["seconds"])
-        self.assertEqual(loaded["seq"], state["seq"] + 1)
+        self.assertEqual(loaded["seq"], state["seq"] + 2)
         self.assertNotEqual(loaded["folder"], state["folder"])
         self.assertEqual(len(loaded["imports"]), 1)
         # Its files are the stored ones, byte for byte: the history, the quizzes, the lesson
@@ -757,8 +772,9 @@ class AFolderWrittenByVersion115(StoredCase):
         for name, text in self.rest_of_the_record().items():
             self.assertEqual(self.read(name, laptop), text, name)
         events = self.events(laptop)
-        self.assertEqual(events[:-1], self.stored_events(), "every stored event is there, with its origin")
-        self.assertEqual((events[-1]["type"], events[-1]["seq"]), ("import", state["seq"] + 1))
+        self.assertEqual(events[:-2], self.stored_events(), "every stored event is there, with its origin")
+        self.assertCourseChange(events[-2])
+        self.assertEqual((events[-1]["type"], events[-1]["seq"]), ("import", state["seq"] + 2))
         self.assertTrue(events[-1]["origin"].startswith(loaded["folder"] + "-"))
         # The quiz in progress came with it, as it stood.
         here, there = self.call("quiz", "status"), self.call("quiz", "status", home=laptop)

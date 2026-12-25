@@ -93,7 +93,7 @@ beyond what this section states. Read counts from `index.json`.**
 - `index.json` domains gain `"prerequisites": [domain, ...]` (the subjects each subject builds on, from the
   source file) and `"capstone": "<id>"` (null when the subject has none).
 - ~~copies `TOOLS/additions/etta_v1_map.json` to `SKILL/data/import/etta_v1_map.json` when it exists.~~
-- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (~~4~~ 5).
+- `curriculum_id` = `constants.CURRICULUM_ID` ("etta-unified"), `version` = `CURRICULUM_VERSION` (~~4~~ ~~5~~ 6).
   (after the 1.14 audit) The number goes up by one in every release whose course differs from the one
   last published, and only then: the course was revised twice under the number 4, so no record got its
   `curriculum_upgrade` line. `TESTS/fixtures/curriculum_release.json` keeps one hash of the built course
@@ -148,6 +148,24 @@ Reference ladder the tests must assert (first standard quiz, two transfer questi
 1.0; 9 of 10 gives 0.925, or 0.8 if the miss was a transfer question; 8 of 10 gives 0.85, or 0.725 with
 one transfer miss; 7 of 10 gives 0.775. A perfect 4-question retry after that (with one fresh transfer
 question when a transfer question was missed) lifts 0.725 to about 0.81 and 0.775 to about 0.84.
+(version 1.20) Only a quiz that was not passed takes a completed concept away, and the next passed one gives
+it back; and the second passed quiz in a row completes a concept that was never complete. After such a pass
+mastery is at least `GATE` (`session.one_pass_completes`, used by `quizflow._update_concept` and by
+`mastery.outlook`). Before, the learner
+heard "a pass, but not complete yet" and the topics that build on the concept were locked: after a perfect
+quiz, because the window forgets the oldest answers, and at every sitting after one bad day, when only the
+question in a new setting was missed. The window itself is not changed, so a quiz that is not passed
+afterward is worked out from all its answers. Measured with 75 simulated learners (weak, middling and
+strong; three models of memory that do not read the engine's interval; 3 years each): a passed quiz took a
+completed concept away 41 times a year and now never does; after 3 years 216 concepts are complete instead
+of 202, with 6% fewer quizzes, and the chance of a right answer on them is 0.878 instead of 0.887. A softer
+rule (a pass keeps completion unless its question in a new setting was missed) still took one away 15 times
+a year. What it costs: a concept the learner gets right only 65% of the time, reviewed on mixed
+sheets, where 2 of 3 is a pass, stands complete on 78% of days instead of 66%; and with more concepts at
+exactly `GATE`, one slip of two on a monthly milestone takes one away about 4 times a year instead of 2.
+These figures are from before the rule for the second pass was added. That rule came from playing the first
+topic with the new-setting question missed each time: twelve passed reviews in twelve days, and still "not
+complete yet", with nothing else open. What it did to the pace is in 2.3.
 Sitting-level consistency is still visible to the tutor: each row keeps `recent`, the last
 `RECENT_QUIZZES_KEPT` quizzes as `{"date","kind","percent"}`, newest first.
 
@@ -244,11 +262,12 @@ Sitting-level consistency is still visible to the tutor: each row keeps `recent`
   again. Under the halving rule alone it stayed away for half its interval (15 days for a concept on a
   30-day interval) with those topics locked all that time. So the rule every other quiz follows applies
   here too, above the two milestone rules: while mastery is under the gate the concept comes back the
-  next day, with its interval at `INTERVAL_MIN` (the last step of `sm2.update_milestone`). It holds whatever the two answers were: rarely, two right answers push two
-  older right answers in a new setting out of the window and lower mastery. A concept that stays
-  complete after a slip keeps the halved interval, as before. `say` says the concept is no longer
+  next day, with its interval at `INTERVAL_MIN` (the last step of `sm2.update_milestone`). ~~It holds
+  whatever the two answers were: rarely, two right answers push two older right answers in a new setting
+  out of the window and lower mastery.~~ (version 1.20: two right answers are a pass, and keep it; 2.1) A
+  concept that stays complete after a slip keeps the halved interval, as before. `say` says the concept is no longer
   complete, with its mastery ("Needs another look: X (1 of 2; no longer complete: mastery 75%, under
-  the 80% it needs; back tomorrow)", or "Answered right, but no longer complete: X (...)"), and names
+  the 80% it needs; back tomorrow)"), and names
   the topics that wait again. Not measured with the probe learner above: the rule touches only a
   concept the milestone takes under the gate.
 
@@ -304,6 +323,11 @@ showed that property (d) does not always hold: at a 15-minute goal a plan that h
 to `REVIEW_MINUTES` longer than goal + `NEW_MINUTES`. Which rule gives way is not decided, and nothing
 was changed. `docs/design/PLAN.md` has the plan's rules as one table (it is `session.PLAN_RULES`), that
 contradiction (section 3) and what each simulated learner pins (section 4).
+(version 1.20) `session.SIMULATED_PACE` was read again on the finished engine, since a passed quiz no longer
+takes a completed concept away, and the second one in a row completes it (2.1): the 80%-right learner now
+completes 100, 58, 154, 87, 214, 126, 254 and 145 concepts in the order above. The table holds means over five
+seeds, rounded to 5. The range for learners who forget is no longer told: `pace()` says that people forget and
+complete fewer.
 
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in
@@ -336,15 +360,18 @@ due - sized by the rules above), `finished` (everything completed, nothing due).
 `struggling()`: flag when the window holds `STRUGGLE_MIN_ANSWERS` or more answers, mastery <
 `STRUGGLE_MAX_MASTERY` and streak == 0 ~~(exact profile: `STRUGGLE_MIN_ANSWERS_EXACT`)~~.
 (final, the 1.14 audit; the owner's decision: advice only) A second reason, a plateau, for the learner who
-stays between the bands on one concept: `PLATEAU_MIN_QUIZZES` quizzes or more on a concept never completed
-(`completed_on` unset) and still under the gate, with `PLATEAU_MIN_ANSWERS` answers or more in the window.
+stays between the bands on one concept: `PLATEAU_MIN_QUIZZES` quizzes or more on a concept under the gate
+and never completed (`completed_on` unset), with `PLATEAU_MIN_ANSWERS` answers or more in the window. Since 1.20
+a concept completed once counts too when its last quizzes (`recent`, milestones left out) hold misses on
+`PLATEAU_MISSED_DAYS` different days: days, because a review and its retry both missed are one bad day.
 The same `struggle` object then carries `"reason": "plateau"` and `"quizzes"`; `references/teaching.md`
 says what the tutor does. The plan does not change: the gate, the review and the weekly new-concept rule
 are as they were, and whether a plateaued concept's review should ever give way is left until real
 learners have been observed.
 `resume(state, cur, today, profile) -> dict|None`: the thing to pick up, in this order: a pending quiz;
 the most recent lesson started or done with no recorded quiz; the most recently quizzed concept that is
-not completed (reason says whether a retry is still available today). `{"id","title","reason"}`.
+not completed (reason says whether a retry is still available today, and when its due review is not in
+today's plan). `{"id","title","reason"}`.
 
 Curriculum upgrades: a concept ~~with attempts > 0~~ the learner has started (attempts > 0, or a lesson
 begun: any recorded activity, final) is never shown as locked ~~in either profile~~, whatever
@@ -418,6 +445,16 @@ keeps its slot anyway.
 or due minutes > goal + half)`. Time away alone is no backlog: a learner keeping a weekly rhythm with a
 review or two due gets an ordinary sitting. The simulation also covers two days a week and one, where
 for the always-right learner at goal 30 or more no sitting is catch-up and each offers a new concept.
+(final, version 1.20) `CATCHUP_AWAY_DAYS` is 10. At 7 whoever studies once a week was away at every sitting,
+so any week with more than half a goal of reviews was catch-up: 39 to 57% of the sittings of learners who
+forget, simulated over two years with a day early or late now and then; at 10 it is 7 to 15%, they know as
+many topics or 2 to 4 more, and no review waits longer than two sittings.
+
+(final, version 1.20) A time named for today (`session --minutes`) is all the time there is, where the daily
+goal is a usual size that a plan may pass: no plan for a named time runs more than `NAMED_TIME_SLACK` over
+it. New material that does not fit leaves its quiz for the next sitting, or waits, and when the plan holds
+nothing new the reviews go on while they fit. Before, `--minutes 10` could give 36 minutes. An item is never
+cut: when the first one alone is longer (`too_short`), the plan holds it.
 
 (final) Allowance for the next due review: when nothing new is on offer (no begun lesson and no new
 candidate) and the chosen reviews take at most `half`, the next due review is taken as well if the total
@@ -482,14 +519,15 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   last `MILESTONE_EVERY_DAYS` days (`E_MILESTONE_NOT_DUE`); picks at most `MILESTONE_MAX_CONCEPTS`:
   the oldest-reviewed concept of every subject touched, then the oldest-reviewed overall;
   `MILESTONE_QUESTIONS_PER_CONCEPT` each. Returns per concept `{"id","title","objectives","error_patterns",
-  "mistakes" (newest one)}` plus the question counts. The plan is stored in the pending file so `new`
+  "mistakes" (newest one not settled)}` plus the question counts. The plan is stored in the pending file so `new`
   can check the sheet against it.
 - `new` (no CONCEPT argument): every question's `concept_id` must be in the plan, each planned concept
   must have 2 to 4 questions (milestone: 1 to 3).
 - `record`, per concept in the sheet: push its answers to its window, recompute mastery, save mistakes.
   mixed: schedule with `update_etta2` on that concept's own n_correct/n_total; review XP rules apply.
-  milestone: all right raises the ease by `MILESTONE_EASE_UP` (capped) and leaves the due date alone;
-  anything wrong lowers the ease by `MILESTONE_EASE_DOWN` (floored) and (final) halves the interval
+  milestone: all right raises the ease by `MILESTONE_EASE_UP` (capped) and leaves the due date alone
+  ((version 1.20) a review already due moves to tomorrow, or the plan would ask about the concept again the
+  same day); anything wrong lowers the ease by `MILESTONE_EASE_DOWN` (floored) and (final) halves the interval
   (2.2); `attempts` unchanged; one award of
   `MILESTONE_XP`; `state["milestones"] = {"last": date, "count": n}`.
   (final) A mixed share passes with one slip on 3 or more questions, and a milestone slip halves the
@@ -510,14 +548,34 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
 - Placement may be taken later: `quiz new --kind placement` is allowed when placement was skipped or
   never taken (additive: it only seeds concepts with attempts == 0 that are not already seeded);
   `E_ALREADY_PLACED` only after a real placement was recorded.
+- (version 1.20) One missed rung does not end the ladder when the last rung and one more harder answer (a rung or a
+  side probe) are right: the whole ladder counts (`rung`), and the topic answered wrong is left out, so it is
+  the first lesson. Before, one slip on the first question threw all the right answers above it away and started
+  the learner at the first topic. The side probes need not both be right: someone who knows algebra and has
+  forgotten trigonometry slips as often as anyone. A probe answered wrong is never seeded, whatever covers it.
+- (version 1.20) Setup counts as finished once a lesson or a quiz is on record, with or without a placement or a
+  skip (`session.onboarded`): the plan, `first_run` and the dashboard follow that. Before, a learner taught
+  the first topic without either command got an empty plan for good, its reviews included.
 - Subject test-out: a test-out quiz on a subject's capstone, when passed, places the whole subject and
   everything beneath it (its ancestors) as unverified - the way in for a learner who starts above algebra.
+  (version 1.20) It also places the earlier of algebra, trigonometry and precalculus whole
+  (`placement.SCHOOL_SUBJECTS`): what calculus happens not to use of them (the law of sines, vectors) held up
+  every later subject and sent a learner who had passed calculus back to algebra. One whose own capstone
+  test-out was taken and not passed is not placed whole. The same is not done for
+  calculus and up, where a pass is no evidence for what its subject does not use. And it places no topic whose
+  own question was answered wrong, in this test-out or an earlier one that passed (`placement.missed_in`, from
+  the mistakes kept on the rows): the topic stays unplaced, the plan teaches it, and `say` names it. From then on
+  no reply offers that subject's test-out for it (`session.subject_testout`): it has been taken.
   The test-out brief for a capstone lists the subject's module titles and asks for questions that sample
   across them (use the kind's maximum length).
+- (version 1.20) A lesson request leaves the list when its concept is placed (`placement.mark`): the learner has
+  shown since that they know it.
 - `brief`: `profile.placement = {"rung","correct","total"}` when a placement was recorded; retry plan is
   `{"targeted":3,"transfer":1}` when the last quiz had a transfer miss, else `{"targeted":4}`; lesson plan
   for a `relearn` item sets `"relearn": true`; capstone lesson plan sets `"capstone": true` with the
-  module titles; `learner.recent` = the row's `recent`.
+  module titles; `learner.recent` = the row's `recent`,
+  each entry of a quiz on this concept alone with its `score` ("8 of 10"), when its record is found (version
+  1.20).
 - (final) Test-out daily limit: at most `TESTOUTS_PER_DAY` (1) test-outs per concept per local day
   (`E_TESTOUT_LIMIT`, fix: learn it with a lesson, or test out tomorrow with fresh questions).
   (final, the 1.14 audit; the owner's decisions) Two additions. A growing wait: after a test-out on a
@@ -552,7 +610,8 @@ New kinds in `QUIZ_KINDS`: `mixed` and `milestone`. Every question carries `conc
   subject's capstone test-out. `E_LOCKED` fixes and the brief offer a test-out only when one would be
   accepted (`session.testout_offer`).
 - (final) Capstone credit never reaches a later subject: a capstone test-out credits nothing of a later
-  subject in `DOMAIN_ORDER`, nor any concept of its own subject whose prerequisites reach one, nor what
+  subject in `DOMAIN_ORDER`, nor any concept of its own subject whose prerequisites reach one the learner
+  does not hold (version 1.20: before, one held already counted as missing too), nor what
   only those build on (`placement.subject_credit_ids`, `subject_left_out`). For thermodynamics the
   quantum-statistics concepts and the capstone itself wait for quantum mechanics: the test-out brief
   lists them under `plan.leave_out` ("Ask nothing about ..."), a pass records `left_for_later` on the
@@ -692,7 +751,8 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   `files` take at most `LIST_MAX_ITEMS` (12) entries each and a longer list is refused with
   `E_BAD_RESULT`, never cut; a text that is too long (the summary over `SUMMARY_MAX_CHARS`, 2,000, or
   any other entry over `LINE_MAX_CHARS`, 400) is saved cut, and the reply's `warnings` names each one so
-  that the tutor gives the rest in the chat; every review's files get a name no earlier review of the project has
+  that the tutor gives the rest in the chat; a key the engine does not know is refused too, since what it
+  says would be lost, except in a replay; every review's files get a name no earlier review of the project has
   (`feedback-<date>.md`, then `feedback-<date>-<n>.md`); and where a brief speaks of supplied or given
   data or formulas, the tutor generates, checks and saves them in the project folder (`GIVEN.md` and
   `given-<name>.csv`; `references/extras.md`), once: the `project brief` reply names the files of
@@ -727,7 +787,9 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   `quiz new` has sealed a quiz it deletes the file it was given and replies `"input_removed": true`
   (false for standard input; a file it cannot delete gives a warning instead). A file inside the
   learner's folder or the skill's folder is refused with `E_BAD_FILE` before anything is sealed, so the
-  engine never deletes anything there; a refused quiz leaves its file to be fixed. `quiz plan` takes no file.
+  engine never deletes anything there; a refused quiz leaves its file. `quiz plan` takes no file.
+  Since 1.20 the tutor starts the file with 12 empty lines and writes a corrected quiz whole to a new file:
+  Claude Code prints the first ten lines of a new file, and every change to an old one with the lines around it.
   After 1.14 a quiz whose questions draw a warning is refused too (`E_QUIZ_WARNINGS`, nothing sealed, the
   file kept) unless `quiz new` is given `--accept-warnings`, so that a warning is read while the file can
   still be corrected; a replay seals what was sealed.
