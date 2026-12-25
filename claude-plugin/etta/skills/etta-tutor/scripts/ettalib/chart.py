@@ -1502,20 +1502,6 @@ def _markdown_table(header, lines, total=None):
     return "\n".join(out)
 
 
-def _without_residue(fn, xs, width):
-    """The values of `fn` at `xs`, with 0 for what rounding leaves of a zero (0.2^2 - 0.04 is 6.9e-18): tiny
-    beside the other values, and no larger than what a change in the last digits of x does to it."""
-    values = [fn(x) for x in xs]
-    top = max([abs(v) for v in values if v is not None and math.isfinite(v)] or [0])
-    for i, value in enumerate(values):
-        if value and abs(value) < 1e-12 * top:
-            nudge = 1e-15 * max(abs(xs[i]), width)
-            near = [fn(xs[i] - nudge), fn(xs[i] + nudge)]
-            if None not in near and abs(near[1] - near[0]) >= abs(value):
-                values[i] = 0.0
-    return values
-
-
 def _function_table(spec, rows, hide_expressions):
     low, high = spec["domain"]
     # Round x values (-4, -2, 0, 2, 4) read better than evenly cut ones (-3.33).
@@ -1533,7 +1519,7 @@ def _function_table(spec, rows, hide_expressions):
         else:
             header.append("`%s`" % _md(func["expr"]))
     xs = [float("%.14g" % x) for x in xs[:max(1, rows)]]   # 0.6, not the 0.6000000000000001 of 3 * 0.2
-    columns = [_cells(xs)] + [_cells(_without_residue(f["fn"], xs, high - low)) for f in spec["funcs"]]
+    columns = [_cells(xs)] + [_cells([f["fn"](x) for x in xs]) for f in spec["funcs"]]
     return _markdown_table(header, [list(line) for line in zip(*columns)])
 
 

@@ -109,7 +109,7 @@ class FunctionsAndNumbersTests(unittest.TestCase):
     def test_javascript_rounding(self):
         self.assertEqual(at("round(x)", -2.5), -2)
         self.assertEqual(at("round(x)", -0.5), 0)
-        self.assertEqual(at("round(x)", 0.49999999999999994), 0)
+        self.assertEqual(at("round(x)", 0.49999999999999994), 1)    # what rounding leaves of a half
 
     def test_accepts_integer_x(self):
         self.assertEqual(at("x/2", 3), 1.5)
@@ -361,7 +361,9 @@ class StepsAtDecimals(unittest.TestCase):
     def test_floor_and_ceil_of_a_whole_number_that_rounding_missed(self):
         for text, x, expected in (("floor(x/0.2)", 0.6, 3), ("floor(x/0.1)", 0.6, 6), ("ceil(5*x)", 0.6, 3),
                                   ("ceil(x/0.1)", 0.7, 7), ("floor(x/0.2)", 0.599, 2), ("ceil(x/0.2)", 0.601, 4),
-                                  ("floor(x)", -0.5, -1)):
+                                  ("floor(x)", -0.5, -1), ("floor(x/0.2-3)", 0.6, 0), ("ceil(x)", 1e-19, 1),
+                                  ("round(x/0.4)", 0.6, 2), ("round(x/0.2)", 0.3, 2),
+                                  ("round(x)", 0.499, 0), ("round(x)", -2.5, -2)):
             self.assertEqual(at(text, x), expected, text)
 
 

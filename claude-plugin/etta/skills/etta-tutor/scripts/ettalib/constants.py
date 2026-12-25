@@ -8,7 +8,7 @@ agree with them.
 # The plugin's manifest (.claude-plugin/plugin.json) must say the same. A record names the version that created
 # it and each event the version that wrote it, for a person to read: nothing compares them (SCHEMA_VERSION
 # decides what can be opened).
-SKILL_VERSION = "1.20.0"
+SKILL_VERSION = "1.21.0"
 # The data format this engine writes: the state, the history and the quiz records. It goes up by one whenever
 # an engine that does not know a change would read a record wrongly or lose something by saving it (a field
 # that changes its meaning or its type, a field every record must now have, a file that moves). A field an

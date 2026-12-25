@@ -622,8 +622,12 @@ class PlanTests(LearnerWithHistory):
     def test_review_of_a_never_quizzed_concept_is_flagged(self):
         for purpose in ("review", "retry"):
             notes = self.build(purpose, cid="alg_006")["plan"]["notes"]
-            self.assertEqual(notes[0], "Never quizzed: quiz new refuses kind %s here. Use a standard quiz."
+            # placed: `quiz new` names the check too, and a standard quiz would be ten questions
+            self.assertEqual(notes[0], "Never quizzed: quiz new refuses kind %s here. Use a check (6 questions)."
                              % purpose)
+        store.set_row(self.state, "alg_006", dict(store.row(self.state, "alg_006"), seeded=False, mastery=0.0))
+        self.assertEqual(self.build("review", cid="alg_006")["plan"]["notes"][0],
+                         "Never quizzed: quiz new refuses kind review here. Use a standard quiz.")
 
     def test_difficulty_follows_the_mastery_band(self):
         cases = [(0.0, "low", [1, 2]), (0.29, "low", [1, 2]), (0.3, "mid", [2, 3]),

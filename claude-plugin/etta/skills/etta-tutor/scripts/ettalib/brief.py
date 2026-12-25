@@ -523,7 +523,8 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
             plan["for"] = target
         notes.extend(_check_notes(row, target))
     elif purpose in ("review", "retry") and not attempted:
-        notes.append("Never quizzed: quiz new refuses kind %s here. Use a standard quiz." % kind)
+        notes.append("Never quizzed: quiz new refuses kind %s here. Use a %s." % (
+            kind, "check (%d questions)" % C.QUIZ_KINDS["check"][0] if row["seeded"] else "standard quiz"))
 
     if purpose == "quiz" and not attempted and situation["warm_start"]:
         plan["warm_start"] = True

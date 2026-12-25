@@ -1017,6 +1017,14 @@ class ValueTableTests(unittest.TestCase):
         self.assertEqual(column("tan(pi*x/4)-1", [0, 1])[-1], "0")
         self.assertEqual(column("2*cos(pi*(x+1)/3)-1", [0, 1])[0], "0")
         self.assertEqual(column("floor(x/0.2)", [0, 1]), ["0", "1", "2", "3", "4", "5"])
+        self.assertEqual(column("1/(x^2-0.04)", [0, 1])[1], "undefined")
+        self.assertEqual(column("-5*x^2+6*x-1.8", [0, 1])[3], "0")          # a ball that just touches
+        self.assertEqual(column("x^2-2.3*x+0.6", [0, 4])[2], "0")
+        self.assertEqual(column("-4.9*x^2+8.33*x+2.94", [0, 4])[2], "0")
+        self.assertEqual(column("x/0.2-floor(x/0.2)", [0, 1]), ["0"] * 6)
+        # A start that is small beside the rest is no leftover.
+        self.assertEqual(column("floor(2^x)", [0, 40])[0], "1")
+        self.assertEqual(column("300+1e8*x", [0, 1e10])[0], "300")
         # What is small in itself stays.
         self.assertEqual(column("exp(-x^2)", [0, 8])[-1], "1.6e-28")
         self.assertEqual(column("1.6e-19*(x+1)", [0, 4])[0], "1.6e-19")

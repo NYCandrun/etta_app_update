@@ -37,8 +37,10 @@ FORECAST_IDS_SHOWN = 5
 PERCENT = 100
 DAYS_IN_WEEK = 7
 REVIEWS_LEFT_OUT_SHOWN = 3      # due reviews named in a plan's reviews_left_out
-REVIEWS_TAKE_THE_TIME = ("The reviews that are due take the time today, so nothing new fits. With more time, or if "
-                         "you would rather, a new topic can be started all the same.")
+REVIEWS_FIRST = ("Reviews come first today, and a new topic needs more time than is left. You can still start one "
+                 "if you would rather.")
+REVIEWS_BEFORE_THE_LESSON = ("Reviews come first today. %s, which you have begun, waits for a sitting with more "
+                             "time; you can still go on with it if you would rather.")
 HELD_BACK_TITLES = 3            # weak concepts named in a plan's held_back.settling
 TESTOUT_MINUTES = C.TESTOUT_MINUTES
 TESTOUT_KIND = "testout"        # the queue kind of a test-out the learner asked for (state["requests"])
@@ -470,10 +472,11 @@ def struggling(state, cur, cid, today=None):
             and row["mastery"] < C.STRUGGLE_MAX_MASTERY
             and row["streak"] == 0)
     # Days, not quizzes: a review and its retry both missed are one bad day.
-    missed_days = {str(quiz.get("date"))[:10] for quiz in row["recent"]
-                   if quiz.get("kind") != "milestone" and not quiz_passed(quiz)}
+    completed = str(row.get("completed_on") or "")[:10]
+    missed_days = {day for day in (str(quiz.get("date"))[:10] for quiz in row["recent"]
+                                   if quiz.get("kind") != "milestone" and not quiz_passed(quiz)) if day > completed}
     plateau = (not flag and answers >= C.PLATEAU_MIN_ANSWERS
-               and (len(missed_days) >= C.PLATEAU_MISSED_DAYS if row.get("completed_on")
+               and (len(missed_days) >= C.PLATEAU_MISSED_DAYS if completed
                     else row["attempts"] >= C.PLATEAU_MIN_QUIZZES)
                and not mastery_calc.at_gate(row["mastery"]))
     unverified, weak = [], []
@@ -1158,6 +1161,7 @@ class _PlanFacts:
         self.half = ceilings["half"]
         self.stretch = ceilings["stretch"]
         self.limit = ceilings["limit"]
+        self.named = named                          # whether the minutes were named for today
         self.new_per_session = new_per_session
         self.due = due                              # every due review, in the order served
         self.sizes = sizes                          # {id: (kind, minutes)} for each of them
@@ -1218,8 +1222,6 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None, named
     quiz_first = named and _quiz_comes_first(facts, offer, chosen)
     if quiz_first:
         chosen = _reviews_within(facts, facts.limit - offer.kept_minutes)
-    elif named and _review_minutes(chosen, sizes) > facts.limit:
-        chosen = _reviews_within(facts, facts.limit) or chosen
     picks = _new_with_checks(facts, offer, _review_minutes(chosen, sizes))
     if named:
         picks = _within_named_time(facts, picks, _review_minutes(chosen, sizes))
@@ -1260,8 +1262,7 @@ def _new_material(facts, domain, daily_half):
                  if not _lesson_begun(view, cid) and cid not in facts.testouts]
         candidates = [cid for cid in candidates if _lesson_begun(view, cid)]
         if kept is None and fresh:
-            weekly_new = _weekly_new(view, fresh[0], facts.due, facts.sizes, facts.limit,
-                                     facts.needs_check(fresh[0]) is not None, facts.allowed)
+            weekly_new = _weekly_new(facts, fresh[0])
         if weekly_new is not None:
             kept = weekly_new
             kept_minutes = (_new_item(view, kept)["est_minutes"]
@@ -1308,6 +1309,10 @@ def _reviews_within(facts, minutes):
         if _review_minutes(chosen + [cid], facts.sizes) <= minutes:
             chosen.append(cid)
     return chosen
+
+
+def _not_chosen(facts, chosen):
+    return [cid for cid in facts.due if cid not in chosen]
 
 
 def _new_with_checks(facts, offer, review_total):
@@ -1386,7 +1391,7 @@ def _reviews_again(facts, chosen, check_minutes):
     Only then: when nothing new was funded in the first place, giving the reviews that time bunches
     them, and a review in a later catch-up then waits three sittings. With a time the
     learner named, the reviews always get it: those minutes are all there are today."""
-    for cid in facts.due[len(chosen):]:
+    for cid in _not_chosen(facts, chosen):
         minutes = _review_minutes(chosen + [cid], facts.sizes) + check_minutes
         if facts.view.urgent(cid):
             if minutes > facts.limit:
@@ -1430,14 +1435,15 @@ def _plan_result(facts, offer, chosen, queue):
     out = {"queue": queue, "n_due_total": len(due), "catch_up": facts.catch_up}
     left = [cid for cid in due if cid not in chosen]
     if left:
-        out["reviews_left_out"] = [{"id": cid, "title": _title(view.cur, cid)}
+        out["reviews_left_out"] = [{"id": cid, "title": _title(view.cur, cid), "est_minutes": facts.sizes[cid][1]}
                                    for cid in left[:REVIEWS_LEFT_OUT_SHOWN]]
     if offer.consolidate:
         out["consolidate"] = True
         if not any(item["kind"] == "new" for item in queue):
             out["held_back"] = _held_back(view)
     elif (offer.kept or offer.others) and queue and all(item["kind"] in ("review", "relearn") for item in queue):
-        out["held_back"] = {"say": REVIEWS_TAKE_THE_TIME}
+        out["held_back"] = {"say": REVIEWS_BEFORE_THE_LESSON % _title(view.cur, offer.kept) if offer.kept
+                            else REVIEWS_FIRST}
     for item in queue:
         if item["id"] == offer.weekly_new and item["kind"] in NEW_KINDS:
             out["weekly_new"] = offer.weekly_new
@@ -1450,11 +1456,11 @@ def _plan_result(facts, offer, chosen, queue):
 def _one_more_review(facts, chosen, check_minutes):
     """With nothing new to offer and a short sitting, the next due review comes too (added to `chosen` in
     place)."""
-    due, sizes = facts.due, facts.sizes
-    if len(chosen) >= len(due) or _review_minutes(chosen, sizes) + check_minutes > facts.half:
+    left, sizes = _not_chosen(facts, chosen), facts.sizes
+    if not left or _review_minutes(chosen, sizes) + check_minutes > facts.half:
         return
-    if _review_minutes(chosen + [due[len(chosen)]], sizes) + check_minutes <= facts.stretch:
-        chosen.append(due[len(chosen)])
+    if _review_minutes(chosen + left[:1], sizes) + check_minutes <= facts.stretch:
+        chosen.append(left[0])
 
 
 def _held_back(view):
@@ -1569,18 +1575,19 @@ def _asked_why(view, when):
     return "you asked for this on " + _day_text(day, view.today)
 
 
-def _weekly_new(view, cid, due, sizes, limit, with_check, checks_allowed):
+def _weekly_new(facts, cid):
     """`cid` when the weekly new-concept rule offers it today, else None.
 
     A learner whose recent quizzes mostly pass is not failing to learn: the backlog is the schedule's, so
     one new concept comes in all the same. Never at the cost of an urgent review, and never without its
-    check."""
-    if with_check and checks_allowed <= 0:
+    check. In a time named for today with no review due its lesson alone is enough (_within_named_time)."""
+    view, with_check = facts.view, facts.needs_check(cid) is not None
+    if with_check and facts.allowed <= 0:
         return None
-    urgent = [each for each in due if view.urgent(each)]
-    minutes = (_review_minutes(urgent, sizes) + _new_item(view, cid)["est_minutes"]
-               + (C.REVIEW_MINUTES if with_check else 0))
-    if minutes > limit or view.new_lately() or not view.recent_quizzes_passing():
+    urgent = [each for each in facts.due if view.urgent(each)]
+    minutes = (_review_minutes(urgent, facts.sizes) + (C.REVIEW_MINUTES if with_check else 0)
+               + (LESSON_MINUTES if facts.named and not facts.due else _new_item(view, cid)["est_minutes"]))
+    if minutes > facts.limit or view.new_lately() or not view.recent_quizzes_passing():
         return None
     return cid
 

@@ -36,6 +36,7 @@ INF = float("inf")
 
 NAME_SHOWN_MAX = 24   # characters of a bad name or number quoted in an error
 TRIG_DUST = 2.0 ** -51   # sin, cos and tan: a value below this share of the argument is rounding, so 0
+SUM_DUST = 2.0 ** -48    # a sum or difference below this share of its larger part is rounding, so 0
 ODD_ROOTS = (3, 5)       # x^(1/3), x^(4/5): these roots have a value at negative x too
 
 _DIGITS = "0123456789"
@@ -84,7 +85,7 @@ def _sinh(v):
 
 def _whole(v):
     """The whole number that rounding just missed (0.6 / 0.2 is 2.9999999999999996), else v itself."""
-    return float(round(v)) if abs(v - round(v)) <= 1e-14 * max(1, abs(v)) else v
+    return float(round(v)) if abs(v - round(v)) <= 1e-14 * abs(v) else v
 
 
 def _floor(v):
@@ -99,8 +100,7 @@ def _round(v):
     """Round to the nearest whole number, halves up (2.5 -> 3, -2.5 -> -2), unlike Python's round()."""
     if not math.isfinite(v):
         return v
-    low = math.floor(v)
-    return float(low + 1 if v - low >= 0.5 else low)
+    return _floor(v + 0.5)
 
 
 def _div(a, b):
@@ -268,11 +268,13 @@ def _binary(op, left, right):
 
 
 def _add(a, b):
-    return a + b
+    """a + b, and 0 where only rounding keeps the two from canceling (0.2^2 - 0.04 is 6.9e-18)."""
+    total = a + b
+    return 0.0 if abs(total) < SUM_DUST * max(abs(a), abs(b)) else total
 
 
 def _sub(a, b):
-    return a - b
+    return _add(a, -b)
 
 
 def _mul(a, b):

@@ -1685,7 +1685,15 @@ class Requests(CliCase):
         self.sit("alg_012", "testout", choice_quiz("F", 8, 2), 0, wrong=("q1", "q2", "q3"))
         listed = self.etta("next", "alg_012", "--testout", now=at(20))["requests"]
         self.assertEqual([item["standing"] for item in listed], ["not in the plan"])
-        self.assertIn("closed until 2026-12-22", listed[0]["why"])
+        self.assertEqual(listed[0]["why"], "a test-out on it is closed until 2026-12-22")
+
+    def test_a_closed_test_out_is_closed_after_its_lesson_has_begun_too(self):
+        # `next` said that the test-out could still be taken, and `quiz new` refused it.
+        self.placed()
+        self.sit("alg_001", "testout", choice_quiz("F", 8, 2), 0, wrong=("q1", "q2", "q3"))
+        self.etta("next", "alg_001", "--testout", now=at(20))
+        self.etta("lesson", "start", "alg_001", now=at(21))
+        self.assertEqual(self.etta("next", now=at(22))["requests"][0]["why"], "a test-out on it is closed until 2026-12-22")
 
     def test_a_request_a_quiz_meets_leaves_in_the_quizs_own_save(self):
         # C300: a request a recorded quiz met another way left the list in a second save, made

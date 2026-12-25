@@ -5,6 +5,7 @@ RELEARN 15, NEW 20, QUIZ 10, a mixed sheet 4 a concept for 3 to 4 plain
 reviews); the curricula are small fakes built here, never the real one.
 """
 
+import itertools
 import copy
 import math
 from datetime import timedelta
@@ -1717,6 +1718,9 @@ class Struggling(unittest.TestCase):
         missed = (0, "review", False), (1, "review", False), (2, "review", False)
         self.assertFalse(struggle(*missed, mastery=C.GATE)["flag"])
         self.assertFalse(struggle(*missed, attempts=5, completed_on=None)["flag"])
+        # A first quiz that was missed came before the concept was complete, and is no slip.
+        self.assertFalse(struggle((0, "review", False), (5, "review", True), (6, "standard", False),
+                                  completed_on=days_ago(5))["flag"])
         # One completed by its first quiz is stuck on the second missed day, not after six quizzes.
         self.assertEqual(struggle(*missed[:2], attempts=3)["reason"], "plateau")
 
@@ -1992,8 +1996,8 @@ class ReviewsLeftOut(unittest.TestCase):
         cur, concepts = pool(5)
         plan = session.build(make_state(concepts, goal=30), cur, TODAY)
         self.assertEqual((plan["n_review"], plan["n_new"]), (3, 1))
-        self.assertEqual(plan["reviews_left_out"], [{"id": "alg_004", "title": "Title of alg_004"},
-                                                    {"id": "alg_005", "title": "Title of alg_005"}])
+        self.assertEqual(plan["reviews_left_out"], [{"id": cid, "title": "Title of " + cid, "est_minutes": 6}
+                                                    for cid in ("alg_004", "alg_005")])
 
     def test_nothing_left_out_means_no_list(self):
         cur, concepts = pool(3)
@@ -2379,22 +2383,55 @@ class ATimeNamedForToday(unittest.TestCase):
         self.assertEqual(sorted([item["id"] for item in plan["reviews_left_out"]] + [taken]),
                          ["alg_001", "alg_002", "alg_003"])
 
-    def test_a_review_that_fits_is_taken_when_the_first_one_does_not(self):
-        # Five minutes a day offered the same ten-minute review every day, and nothing was ever recorded.
+    def test_a_failed_topic_is_not_put_off_for_shorter_reviews(self):
+        # 1.20.0 served what fits a short day instead: a failed topic waited as long as any other review was
+        # due, and was only named as left out. It comes first, and the minutes of the others are given, so
+        # that the learner can choose a shorter one.
         cur = FakeCurriculum(flat(3)[1])
-        plan = self.plan(5, {"alg_001": done(due_in=-3, streak=0), "alg_002": solid()}, cur)
-        self.assertEqual(self.items(plan), [("alg_002", "review", C.REVIEW_MINUTES)])
-        self.assertNotIn("too_short", plan)
-        self.assertEqual([item["id"] for item in plan["reviews_left_out"]], ["alg_001"])
-        alone = self.plan(5, {"alg_001": done(due_in=-3, streak=0)}, cur)
-        self.assertEqual(([item["id"] for item in alone["queue"]], alone["too_short"]), (["alg_001"], True))
+        failed = done(mastery=0.2, due_in=-1, streak=0, attempts=1, last_correct=None)
+        for minutes in (5, 10):
+            plan = self.plan(minutes, {"alg_001": failed, "alg_002": solid()}, cur)
+            self.assertEqual(([item["id"] for item in plan["queue"]], plan["too_short"]), (["alg_001"], True))
+            self.assertEqual([(item["id"], item["est_minutes"]) for item in plan["reviews_left_out"]],
+                             [("alg_002", C.REVIEW_MINUTES)])
+
+    def test_no_named_time_puts_a_review_in_the_plan_twice(self):
+        # 1.20.0 listed the only review that fits twice when an earlier one was too long for the day.
+        cur = FakeCurriculum(flat(4)[1])
+        due = {"relearn": done(due_in=-3, streak=0), "review": solid(), "late": done(due_in=-9),
+               "failed": done(mastery=0.2, due_in=-1, streak=0, attempts=1, last_correct=None),
+               "finished": {"lesson_started": days_ago(1), "lesson_done": days_ago(1)}, "new": None}
+        for kinds in itertools.product(sorted(due), repeat=4):
+            rows = {"alg_%03d" % (n + 1): dict(due[kind]) for n, kind in enumerate(kinds) if due[kind]}
+            for minutes in (5, 6, 8, 10, 12, 15, 20, 30, None):
+                plan = self.plan(minutes, rows, cur)
+                ids = [item["id"] for item in plan["queue"]]
+                left = [item["id"] for item in plan.get("reviews_left_out", [])]
+                self.assertEqual(len(ids + left), len(set(ids + left)), (kinds, minutes, ids, left))
 
     def test_a_plan_of_reviews_alone_says_why_nothing_new_is_in_it(self):
         plan = self.plan(10, self.ONE_DUE)
         self.assertEqual([item["kind"] for item in plan["queue"]], ["review"])
-        self.assertIn("take the time today, so nothing new fits", plan["held_back"]["say"])
+        self.assertIn("a new topic needs more time than is left", plan["held_back"]["say"])
         for minutes in (None, 30):      # a new topic is in the plan
             self.assertNotIn("held_back", self.plan(minutes, self.ONE_DUE))
+
+    def test_a_lesson_begun_that_does_not_fit_is_named(self):
+        # The learner was pointed to a new topic, and the half-done lesson was not mentioned.
+        begun = dict(self.ONE_DUE, trig_001={"lesson_started": days_ago(1)})
+        self.assertEqual(self.plan(10, begun)["held_back"]["say"],
+                         "Reviews come first today. %s, which you have begun, waits for a sitting with more time; "
+                         "you can still go on with it if you would rather." % self.CUR.meta("trig_001")["title"])
+
+    def test_the_weekly_new_topic_can_be_its_lesson_alone(self):
+        # Ten minutes gave an empty plan, "all caught up", though the week without anything new was over.
+        passing = [{"date": days_ago(day), "kind": "review", "percent": 100, "passed": True} for day in (1, 2, 3)]
+        weak = done(mastery=0.7, interval=1, due_in=1, lesson_done=days_ago(9), recent=passing)
+        cur = FakeCurriculum(flat(5)[1])
+        rows = {"alg_%03d" % n: dict(weak) for n in (1, 2, 3)}
+        self.assertEqual(self.plan(None, rows, cur)["weekly_new"], "alg_004")
+        plan = self.plan(10, rows, cur)
+        self.assertEqual((plan["weekly_new"], self.items(plan)), ("alg_004", [("alg_004", "new", 10)]))
 
     def test_of_two_lessons_begun_the_finished_one_comes_first(self):
         rows = dict(self.ONE_DUE, trig_001={"lesson_started": days_ago(9)},
@@ -2445,9 +2482,20 @@ class ATimeNamedForToday(unittest.TestCase):
     def test_a_weekly_new_topic_that_does_not_fit_is_not_announced(self):
         state = WeeklyNewConcept().state()
         self.assertIn("weekly_new", session.build(state, WeeklyNewConcept.CUR, TODAY))
-        short = session.build(state, WeeklyNewConcept.CUR, TODAY, minutes=10)
+        short = session.build(state, WeeklyNewConcept.CUR, TODAY, minutes=5)
         self.assertEqual((short["n_new"], "weekly_new" in short), (0, False))
         self.assertIn("held_back", short)
+
+    def test_the_weekly_new_topic_takes_no_place_from_a_review(self):
+        # With 20 minutes and two reviews due, its lesson pushed the second review out.
+        passing = [{"date": days_ago(d), "kind": "review", "percent": 100, "passed": True} for d in (3, 4, 5)]
+        weak = done(mastery=0.7, interval=1, due_in=1, lesson_done=days_ago(9), recent=passing)
+        rows = {"alg_%03d" % n: dict(weak) for n in (1, 2, 3)}
+        rows["alg_004"] = done(due_in=-3, streak=0, recent=passing, lesson_done=days_ago(20))
+        rows["alg_005"] = solid(due_in=-1, recent=passing, lesson_done=days_ago(20))
+        plan = self.plan(20, rows, FakeCurriculum(flat(8)[1]), goal=15, last_active=days_ago(1))
+        self.assertEqual([item["id"] for item in plan["queue"]], ["alg_004", "alg_005"])
+        self.assertNotIn("weekly_new", plan)
 
     def test_a_milestone_is_counted_only_when_it_fits(self):
         rows = {"alg_%03d" % n: done(due_in=20) for n in range(1, 13)}

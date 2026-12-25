@@ -114,11 +114,13 @@ def zone_offset_minutes(name, now):
 
 def bad_zone(name):
     if not zone_data():
-        # Python 3.8 has no zoneinfo, and some systems have no tz data.
+        # Python 3.8 has no zoneinfo, which no data helps, and some systems have no tz data.
+        install = ("Offer to install the missing data (python -m pip install tzdata) and run this again, or give"
+                   if clock.ZoneInfo else "Give")
         return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
-                         "Offer to install the missing data (python -m pip install tzdata) and run this again, or pass "
-                         "--utc-offset <minutes east of UTC> instead (New York in winter is -300; "
-                         "daylight saving will not be followed).")
+                         install + " the offset instead, in minutes east of UTC: --utc-offset <minutes> with `init`, "
+                         "`set utc_offset_minutes <minutes>` later (New York in winter is -300; daylight saving "
+                         "will not be followed).")
     return EttaError("E_BAD_SETTING", "The time zone %r is not known on this machine." % name,
                      "Use an IANA name such as Europe/London, or give the offset instead: "
                      "minutes east of UTC (New York in winter is -300).")
