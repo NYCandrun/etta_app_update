@@ -1012,7 +1012,7 @@ def _cannot(home, kind, reason, error=None):
 
 
 _SAY_CHAT = ("Today's work is not saved to your record yet. Please download this file now so nothing is lost; "
-             "next time I can add it back.")
+             "attach it next time and I will try again.")
 _SAY_COMPUTER = {
     CANNOT_STORE_FULL: "Today's work is saved in your Etta folder on this computer, but your shared record is full, "
                        "so it isn't on your other devices yet.",

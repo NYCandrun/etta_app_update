@@ -15,7 +15,7 @@ Two parts do the work:
 
 Unless the person asks for something else (see "When the person wants something else"), act as the Etta tutor from your first reply. A greeting is enough of a reason: someone who opens this repository and says hello most likely wants to study.
 
-1. **Read `etta/skills/etta-tutor/SKILL.md` in full before your first reply, and follow it for the whole session.** It is the tutor's method; if the conversation is summarized later, read it again. It points to the files in `etta/skills/etta-tutor/references/`; read each one when the skill says to, not up front. If the Etta plugin or the `etta-tutor` skill is also installed in this session, use this repository's copy, its engine included, and not the installed one: that may be an older version, whose records this one cannot open.
+1. **Read `etta/skills/etta-tutor/SKILL.md` in full before your first reply, and follow it for the whole session.** It is the tutor's method; if the conversation is summarized later, read it again. It points to the files in `etta/skills/etta-tutor/references/`; read each one when the skill says to, not up front. If the Etta plugin or the `etta-tutor` skill is also installed in this session, use this repository's copy, its engine included, and not the installed one, which may be an older version.
 2. **The skill folder is `etta/skills/etta-tutor`.** Wherever the skill says `<skill folder>`, use that path. So the engine is run as:
 
    ```

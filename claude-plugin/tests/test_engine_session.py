@@ -1713,10 +1713,12 @@ class Struggling(unittest.TestCase):
         self.assertFalse(struggle((0, "review", False), (1, "review", True), (3, "milestone", False))["flag"])
         # Passing again after one slip is the ordinary way back to 80%, not a plateau.
         self.assertFalse(struggle((0, "review", True), (1, "review", True), (2, "review", True))["flag"])
-        # back at 80%, or too few quizzes: not one either
+        # back at 80%, or never complete and with few quizzes: not one either
         missed = (0, "review", False), (1, "review", False), (2, "review", False)
         self.assertFalse(struggle(*missed, mastery=C.GATE)["flag"])
-        self.assertFalse(struggle(*missed, attempts=5)["flag"])
+        self.assertFalse(struggle(*missed, attempts=5, completed_on=None)["flag"])
+        # One completed by its first quiz is stuck on the second missed day, not after six quizzes.
+        self.assertEqual(struggle(*missed[:2], attempts=3)["reason"], "plateau")
 
     def test_a_plateau_changes_nothing_in_the_plan(self):
         # C092: the same queue with and without the flag.
@@ -2376,6 +2378,23 @@ class ATimeNamedForToday(unittest.TestCase):
         self.assertNotEqual(taken, "alg_001")
         self.assertEqual(sorted([item["id"] for item in plan["reviews_left_out"]] + [taken]),
                          ["alg_001", "alg_002", "alg_003"])
+
+    def test_a_review_that_fits_is_taken_when_the_first_one_does_not(self):
+        # Five minutes a day offered the same ten-minute review every day, and nothing was ever recorded.
+        cur = FakeCurriculum(flat(3)[1])
+        plan = self.plan(5, {"alg_001": done(due_in=-3, streak=0), "alg_002": solid()}, cur)
+        self.assertEqual(self.items(plan), [("alg_002", "review", C.REVIEW_MINUTES)])
+        self.assertNotIn("too_short", plan)
+        self.assertEqual([item["id"] for item in plan["reviews_left_out"]], ["alg_001"])
+        alone = self.plan(5, {"alg_001": done(due_in=-3, streak=0)}, cur)
+        self.assertEqual(([item["id"] for item in alone["queue"]], alone["too_short"]), (["alg_001"], True))
+
+    def test_a_plan_of_reviews_alone_says_why_nothing_new_is_in_it(self):
+        plan = self.plan(10, self.ONE_DUE)
+        self.assertEqual([item["kind"] for item in plan["queue"]], ["review"])
+        self.assertIn("take the time today, so nothing new fits", plan["held_back"]["say"])
+        for minutes in (None, 30):      # a new topic is in the plan
+            self.assertNotIn("held_back", self.plan(minutes, self.ONE_DUE))
 
     def test_of_two_lessons_begun_the_finished_one_comes_first(self):
         rows = dict(self.ONE_DUE, trig_001={"lesson_started": days_ago(9)},

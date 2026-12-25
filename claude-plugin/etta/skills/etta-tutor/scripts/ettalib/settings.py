@@ -116,7 +116,8 @@ def bad_zone(name):
     if not zone_data():
         # Python 3.8 has no zoneinfo, and some systems have no tz data.
         return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
-                         "Pass --utc-offset <minutes east of UTC> instead (New York in winter is -300; "
+                         "Offer to install the missing data (python -m pip install tzdata) and run this again, or pass "
+                         "--utc-offset <minutes east of UTC> instead (New York in winter is -300; "
                          "daylight saving will not be followed).")
     return EttaError("E_BAD_SETTING", "The time zone %r is not known on this machine." % name,
                      "Use an IANA name such as Europe/London, or give the offset instead: "

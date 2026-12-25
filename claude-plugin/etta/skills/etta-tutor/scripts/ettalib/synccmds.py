@@ -1067,10 +1067,10 @@ def sitting_file(home, now=None):
     out = sync.sitting_file(home, now=now)
     if out["kind"] == KIND_SITTING:
         out["say"] = ("Today's work is not saved to your record yet. Please download this file now so nothing is "
-                      "lost; next time I can add it back.")
+                      "lost; attach it next time and I will try again.")
     else:
         out["say"] = ("Your record is not saved to your shared record yet. Please download this file now: it is a "
-                      "whole copy of your record, so nothing is lost, and I can add it back next time.")
+                      "whole copy of your record, so nothing is lost. Attach it next time and I will try again.")
     return out
 
 

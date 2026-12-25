@@ -362,7 +362,7 @@ due - sized by the rules above), `finished` (everything completed, nothing due).
 (final, the 1.14 audit; the owner's decision: advice only) A second reason, a plateau, for the learner who
 stays between the bands on one concept: `PLATEAU_MIN_QUIZZES` quizzes or more on a concept under the gate
 and never completed (`completed_on` unset), with `PLATEAU_MIN_ANSWERS` answers or more in the window. Since 1.20
-a concept completed once counts too when its last quizzes (`recent`, milestones left out) hold misses on
+a concept completed once counts too, however few quizzes it has had, when its last ones (`recent`, milestones left out) hold misses on
 `PLATEAU_MISSED_DAYS` different days: days, because a review and its retry both missed are one bad day.
 The same `struggle` object then carries `"reason": "plateau"` and `"quizzes"`; `references/teaching.md`
 says what the tutor does. The plan does not change: the gate, the review and the weekly new-concept rule

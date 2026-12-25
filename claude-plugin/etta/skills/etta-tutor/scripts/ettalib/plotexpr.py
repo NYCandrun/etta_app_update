@@ -82,12 +82,17 @@ def _sinh(v):
         return math.copysign(INF, v)
 
 
+def _whole(v):
+    """The whole number that rounding just missed (0.6 / 0.2 is 2.9999999999999996), else v itself."""
+    return float(round(v)) if abs(v - round(v)) <= 1e-14 * max(1, abs(v)) else v
+
+
 def _floor(v):
-    return float(math.floor(v)) if math.isfinite(v) else v
+    return float(math.floor(_whole(v))) if math.isfinite(v) else v
 
 
 def _ceil(v):
-    return float(math.ceil(v)) if math.isfinite(v) else v
+    return float(math.ceil(_whole(v))) if math.isfinite(v) else v
 
 
 def _round(v):

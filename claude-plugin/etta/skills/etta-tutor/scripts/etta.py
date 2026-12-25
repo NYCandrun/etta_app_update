@@ -1130,7 +1130,7 @@ def build_parser():
         return sub.add_subparsers(dest="action", metavar="<action>", required=True)
 
     sub = add(commands, "open", cmd_open, "find the learner's home and report its status")
-    sub.add_argument("--root", action="append")
+    sub.add_argument("--root", type=os.path.expanduser, action="append")
     sub = add(commands, "init", cmd_init, "create a new home")
     sub.add_argument("--goal-minutes", type=int, default=C.GOAL_DEFAULT)
     sub.add_argument("--tz")

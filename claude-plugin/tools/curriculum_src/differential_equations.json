@@ -179,7 +179,7 @@
           ],
           "learning_objectives": [
             "Model exponential growth and decay with dy/dt = ky",
-            "Model logistic growth and determine carrying capacity and inflection point",
+            "Model logistic growth and determine the carrying capacity and the size at which growth is fastest (the inflection point)",
             "Set up and solve mixing problems involving inflow and outflow rates"
           ],
           "error_patterns": [

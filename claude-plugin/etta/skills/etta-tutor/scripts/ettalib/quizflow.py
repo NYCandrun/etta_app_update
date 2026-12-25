@@ -493,7 +493,8 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
     if kind in ("review", "retry") and attempts == 0:
         raise EttaError("E_NOT_ATTEMPTED",
                         "A %s quiz follows an earlier quiz, and %s has none yet." % (kind, title),
-                        "Use --kind %s." % ("check" if row["seeded"] else "standard"))
+                        "Use --kind %s." % ("check (%d questions)" % C.QUIZ_KINDS["check"][0] if row["seeded"]
+                                            else "standard"))
     # There is no daily limit on quizzes, on purpose: every quiz needs fresh questions
     # (_refuse_stale), and a second one on the same day never pushes the review out
     # (sm2.update_etta2). Test-outs have a limit because a guessed pass would credit whole
@@ -2431,6 +2432,11 @@ def _say_not_placed(state, cur, quiz: typed.QuizRecord, credited, today):
         # A test-out is not open on a topic that rests on one of an earlier subject still to be learned.
         if not any(session.testout_outside(state, cur, cid, today) for cid in left):
             text += " If a miss was only a slip, a short test-out on that topic settles it."
+    known = [cid for cid in sorted(missed, key=cur.position) if store.row(state, cid)["seeded"]
+             and not store.row(state, cid)["attempts"]]
+    if known:
+        text += " Answered wrong, though already counted as known: %s. Ask for a lesson or a short check on %s to " \
+                "make sure." % (_names([cur.meta(cid)["title"] for cid in known]), "it" if len(known) == 1 else "each")
     return text
 
 

@@ -1843,7 +1843,8 @@ def _fix_another_file():
 def _fix_import_again():
     """For an import that stopped while the home's own record was still whole."""
     return ("Nothing of the learner's record was replaced: this folder still holds its own fresh record. "
-            "Check the folder is still connected and has room, then run the import again.")
+            "Where the message says what to do, do that first; else check the folder is still connected and has "
+            "room. Then run the import again.")
 
 
 def _fix_new_folder():

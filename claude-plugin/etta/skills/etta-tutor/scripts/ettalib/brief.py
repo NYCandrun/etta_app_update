@@ -238,7 +238,7 @@ def _learner(state, cur, cid, row, info, band, today, last, purpose, records, te
     attempted = row["attempts"] > 0
     blocked = info["blocked_by"]
     if purpose == "explain":
-        shown_blocked = [{"title": cur.meta(pid)["title"], "clear_with": _clear_with(state, cur, cid, pid, places)}
+        shown_blocked = [{"title": cur.meta(pid)["title"], "clear_with": _clear_with(state, cur, cid, pid, places, today)}
                          for pid in blocked[:SHAKY_SHOWN]]
     else:
         shown_blocked = [cur.meta(pid)["title"] for pid in blocked[:SHAKY_SHOWN]]
@@ -265,7 +265,7 @@ def _learner(state, cur, cid, row, info, band, today, last, purpose, records, te
                           "needed": _needed_said(testout["total"])}
     if purpose == "check" and row["seeded"]:
         out["placed_by"] = _placed_by(records, cur, row)
-    out["recent"] = [_with_score(_dated(quiz), records.get(quiz.get("quiz_id")))
+    out["recent"] = [_with_score(_dated(quiz), records.get(quiz.get("quiz_id")), cid)
                      for quiz in (row.get("recent") or [])
                      if isinstance(quiz, dict)][:C.RECENT_QUIZZES_KEPT]
     out["completed_on"] = row.get("completed_on")
@@ -278,13 +278,27 @@ def _dated(entry):
     return out
 
 
-def _with_score(entry, record):
+def _with_score(entry, record, cid):
     """A `recent` entry with its "score" in answers ("8 of 10"): a tutor given the percent alone makes up a
-    count. A sheet covering several concepts has no such count for one of them."""
+    count. Of a sheet covering several concepts it is this concept's share."""
     score = record.get("score") if isinstance(record.get("score"), dict) else {}
-    if record.get("kind") not in MULTI_CONCEPT_KINDS and score.get("total"):
-        entry["score"] = "%s of %s" % (score.get("correct"), score["total"])
+    right, total = score.get("correct"), score.get("total")
+    if record.get("kind") in MULTI_CONCEPT_KINDS:
+        right, total = _share(record, cid)
+    if total:
+        entry["score"] = "%s of %s" % (right, total)
     return entry
+
+
+def _share(record, cid):
+    """(right, counted) of this concept's questions on a sheet covering several; (0, 0) when they cannot be
+    read."""
+    results = {r.get("id"): r for r in record.get("results") or [] if isinstance(r, dict)}
+    mine = [q for q in record.get("questions") or [] if isinstance(q, dict) and q.get("concept_id") == cid]
+    if not all(q.get("id") in results for q in mine):
+        return 0, 0
+    counted = [results[q["id"]] for q in mine if not results[q["id"]].get("set_aside")]
+    return sum(1 for r in counted if r.get("verdict") == "correct"), len(counted)
 
 
 def _placed_by(records, cur, row):
@@ -315,13 +329,9 @@ def _last_quiz(records, row, cid):
     record = records.get(quiz_id)
     out = {"date": record.get("date") or _date_of(quiz_id)}
     if record.get("kind") in MULTI_CONCEPT_KINDS:
-        results = {r.get("id"): r for r in record.get("results") or [] if isinstance(r, dict)}
-        mine = [q for q in record.get("questions") or [] if isinstance(q, dict) and q.get("concept_id") == cid]
-        if mine and all(q.get("id") in results for q in mine):
-            mine = [q for q in mine if not results[q["id"]].get("set_aside")]
-            right = sum(1 for q in mine if results[q["id"]].get("verdict") == "correct")
-            if mine:
-                out["percent"] = int(math.floor(PERCENT * right / len(mine) + 0.5))
+        right, total = _share(record, cid)
+        if total:
+            out["percent"] = int(math.floor(PERCENT * right / total + 0.5))
     if "percent" not in out:
         score = record.get("score") if isinstance(record.get("score"), dict) else {}
         percent = score.get("percent", record.get("percent"))
@@ -436,7 +446,7 @@ def _route(state, cur, cid, today, places):
         by_subject[_domain_name(cur, domain)] = sum(1 for each in wanted if cur.domain(each) == domain)
     testouts, covered = [], set()
     for domain in subjects:
-        capstone = session.subject_testout(state, cur, domain)
+        capstone = _open_testout(state, cur, domain, today)
         # A test-out on the concept's own subject would place the concept itself: it is listed only when
         # the concept is that capstone.
         if not capstone or (domain == cur.domain(cid) and capstone != cid):
@@ -461,9 +471,15 @@ def _capstone_places(state, cur, capstone, places):
     return set(places[capstone])
 
 
-def _clear_with(state, cur, cid, pid, places):
-    domain = cur.domain(pid)
+def _open_testout(state, cur, domain, today):
+    """The capstone whose test-out can place this subject today, else None."""
     capstone = session.subject_testout(state, cur, domain)
+    return None if capstone and session.testout_waits(state, cur, capstone, today) else capstone
+
+
+def _clear_with(state, cur, cid, pid, places, today):
+    domain = cur.domain(pid)
+    capstone = _open_testout(state, cur, domain, today)
     if capstone and domain != cur.domain(cid) and pid in _capstone_places(state, cur, capstone, places):
         return curriculum.the("%s test-out" % cur.meta(capstone)["title"])
     return "a lesson"

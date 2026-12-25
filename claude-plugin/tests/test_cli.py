@@ -232,6 +232,7 @@ class Open(CliCase):
         home = os.path.join(self.user_home, "Etta")
         self.etta("init", home=home)
         self.assertEqual(self.etta("status", home="~/Etta", env={"USERPROFILE": self.user_home})["home"], home)
+        self.assertEqual(self.etta("open", "--root", "~", home=False, env={"USERPROFILE": self.user_home})["home"], home)
 
     def test_open_needs_a_real_folder(self):
         self.fails("E_NO_FOLDER", "open", "--root", os.path.join(self.tmp, "missing"), home=False)
@@ -1678,6 +1679,13 @@ class Requests(CliCase):
         self.assertEqual([item["id"] for item in self.state()["requests"]], ["alg_010", "alg_012"])
         self.sit("alg_010", "testout", choice_quiz("T", 8, 2), 10)
         self.assertEqual(self.state()["requests"], [{"id": "alg_012", "kind": "lesson", "date": "2026-12-21"}])
+
+    def test_a_request_for_a_test_out_that_is_closed_says_until_when(self):
+        self.placed()
+        self.sit("alg_012", "testout", choice_quiz("F", 8, 2), 0, wrong=("q1", "q2", "q3"))
+        listed = self.etta("next", "alg_012", "--testout", now=at(20))["requests"]
+        self.assertEqual([item["standing"] for item in listed], ["not in the plan"])
+        self.assertIn("closed until 2026-12-22", listed[0]["why"])
 
     def test_a_request_a_quiz_meets_leaves_in_the_quizs_own_save(self):
         # C300: a request a recorded quiz met another way left the list in a second save, made

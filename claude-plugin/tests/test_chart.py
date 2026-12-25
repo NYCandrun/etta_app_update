@@ -1012,6 +1012,14 @@ class ValueTableTests(unittest.TestCase):
         self.assertEqual(column("2+0.5*ceil(x/0.2)", [0, 1])[3], "3.5")
         self.assertEqual(column("1/(x-0.6)", [0, 1])[3], "undefined")
         self.assertEqual(column("sin(x)^2+cos(x)^2-1", [0, 4])[1], "0")
+        # A zero reached by subtraction, and steps written with a division by a decimal.
+        self.assertEqual(column("x^2-0.04", [0, 1])[1], "0")
+        self.assertEqual(column("tan(pi*x/4)-1", [0, 1])[-1], "0")
+        self.assertEqual(column("2*cos(pi*(x+1)/3)-1", [0, 1])[0], "0")
+        self.assertEqual(column("floor(x/0.2)", [0, 1]), ["0", "1", "2", "3", "4", "5"])
+        # What is small in itself stays.
+        self.assertEqual(column("exp(-x^2)", [0, 8])[-1], "1.6e-28")
+        self.assertEqual(column("1.6e-19*(x+1)", [0, 4])[0], "1.6e-19")
 
     def test_line_table_merges_series_on_x(self):
         spec = chart.parse_spec(ALL_KINDS["line"])

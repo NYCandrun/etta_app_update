@@ -53,6 +53,10 @@ def _standing(state, cur, request, today):
         return {"standing": standing, "checks": [cur.meta(pid)["title"] for pid in ids]}
     if standing == session.NOT_IN_PLAN:
         return {"standing": standing, "why": NOT_PLANNED["testout" if testout else "lesson"]}
+    opens = session.testout_waits(state, cur, request["id"], today) if testout else None
+    if opens:
+        return {"standing": session.NOT_IN_PLAN,
+                "why": "after one that was not passed it is closed until %s; the plan holds it from then on" % opens}
     return {"standing": standing}
 
 

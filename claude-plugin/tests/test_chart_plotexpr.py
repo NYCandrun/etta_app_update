@@ -355,5 +355,15 @@ class NoDynamicCodeTests(Rejects):
         self.assertEqual(imported, {"math"})
 
 
+class StepsAtDecimals(unittest.TestCase):
+    """0.6 / 0.2 is 2.9999999999999996 in binary: floor and ceil read it as the 3 it stands for."""
+
+    def test_floor_and_ceil_of_a_whole_number_that_rounding_missed(self):
+        for text, x, expected in (("floor(x/0.2)", 0.6, 3), ("floor(x/0.1)", 0.6, 6), ("ceil(5*x)", 0.6, 3),
+                                  ("ceil(x/0.1)", 0.7, 7), ("floor(x/0.2)", 0.599, 2), ("ceil(x/0.2)", 0.601, 4),
+                                  ("floor(x)", -0.5, -1)):
+            self.assertEqual(at(text, x), expected, text)
+
+
 if __name__ == "__main__":
     unittest.main()

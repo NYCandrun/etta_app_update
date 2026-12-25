@@ -659,13 +659,15 @@ class FaultsTheTeachingCheckFound(unittest.TestCase):
     (docs/design/teaching-runs/2026-12-22-baseline-1.14/findings.md), each with the rule
     that answers it, so a later edit cannot drop the rule."""
 
-    def test_a_command_the_host_refused_is_run_again_before_the_learner_hears_of_it(self):
+    def test_after_a_command_the_host_refused_the_learner_is_asked_once_in_plain_words(self):
+        # A tutor cannot tell a person's no from an app that refuses by itself, and in the live lessons
+        # of 1.14 to 1.20 it always asked, in computer terms, where it was told to try again unasked.
         wrong = skill_section("## When things go wrong")
         refusal = wrong.split("**A refusal from the host**")[1].split("**")[0]
-        self.assertIn("Run the same command once more", refusal)
-        self.assertIn("before you write to the learner", refusal)
-        self.assertIn("If it works, continue and say nothing of it", refusal)
-        self.assertIn("Only after a second refusal", refusal)
+        self.assertIn("Ask the learner once, in one plain sentence naming no commands, files", refusal)
+        self.assertIn("on a yes, run the same command again", refusal)
+        self.assertIn("If it works, say no more of it", refusal)
+        self.assertIn("Only after a no or a second refusal", refusal)
         self.assertIn("in one plain sentence, what is needed", refusal)
         self.assertIn("Never name permission modes", refusal)
         # What is needed is given in the learner's words: "Etta's Python script" was handed on as it stood.

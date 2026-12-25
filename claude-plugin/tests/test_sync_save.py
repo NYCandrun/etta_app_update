@@ -1128,6 +1128,8 @@ class Words(SaveTest):
         for kind in syncsave.CANNOT_KINDS:
             for chat in (True, False):
                 self.assert_plain(syncsave.say_cannot(kind, chat))
+                # A record that is full takes the file no more next time than today.
+                self.assertNotIn("I can add it back", syncsave.say_cannot(kind, chat))
         with self.assertRaises(ValueError):
             syncsave.say_cannot("full", True)
 

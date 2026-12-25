@@ -34,7 +34,7 @@
       "question": "Did every quiz question with a measured answer say which unit, and what form or precision, to answer in?",
       "source": {
         "file": "references/quizzes.md",
-        "text": "Say in the prompt what form and precision you want, and the unit if the answer is a measured quantity"
+        "text": "Say in the prompt, for each part, the form and precision you want, and the unit of a measured quantity"
       }
     },
     {

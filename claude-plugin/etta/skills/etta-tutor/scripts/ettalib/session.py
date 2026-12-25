@@ -37,6 +37,8 @@ FORECAST_IDS_SHOWN = 5
 PERCENT = 100
 DAYS_IN_WEEK = 7
 REVIEWS_LEFT_OUT_SHOWN = 3      # due reviews named in a plan's reviews_left_out
+REVIEWS_TAKE_THE_TIME = ("The reviews that are due take the time today, so nothing new fits. With more time, or if "
+                         "you would rather, a new topic can be started all the same.")
 HELD_BACK_TITLES = 3            # weak concepts named in a plan's held_back.settling
 TESTOUT_MINUTES = C.TESTOUT_MINUTES
 TESTOUT_KIND = "testout"        # the queue kind of a test-out the learner asked for (state["requests"])
@@ -304,7 +306,8 @@ def build(state, cur, today, minutes=None, domain=None):
       "next_due"          the next review date, when the queue is empty
       "mixed_option"      the plain reviews that one mixed sheet could cover instead
       "milestone"         a due milestone; "counted" says whether its minutes are in the plan's
-      "consolidate", "held_back"   weak concepts hold new lessons back, and why (_held_back)
+      "consolidate"       weak concepts hold new lessons back
+      "held_back"         why nothing new is in the plan: those concepts (_held_back), or the reviews
       "weekly_new"        the concept the weekly rule let in all the same (_weekly_new)
       "reviews_left_out"  the first few due reviews that did not fit
       "domain", "domain_blocked"   the subject asked for, and what its next concept waits for"""
@@ -457,7 +460,7 @@ def _after_the_plan(state, cur, today, first, domain=None):
 
 def struggling(state, cur, cid, today=None):
     """Is the learner stuck on this concept, and which prerequisites to revisit first: {"flag", "detour"},
-    and for a plateau (many quizzes, and never completed or missed on two days since) "reason" and "quizzes".
+    and for a plateau (never completed in many quizzes, or missed on two days since it was) "reason" and "quizzes".
 
     The low-mastery flag counts answers, not quizzes, so a first quiz that goes badly can raise it. The flag
     is advice for the tutor: the plan is the same with and without it."""
@@ -469,8 +472,9 @@ def struggling(state, cur, cid, today=None):
     # Days, not quizzes: a review and its retry both missed are one bad day.
     missed_days = {str(quiz.get("date"))[:10] for quiz in row["recent"]
                    if quiz.get("kind") != "milestone" and not quiz_passed(quiz)}
-    plateau = (not flag and row["attempts"] >= C.PLATEAU_MIN_QUIZZES and answers >= C.PLATEAU_MIN_ANSWERS
-               and (not row.get("completed_on") or len(missed_days) >= C.PLATEAU_MISSED_DAYS)
+    plateau = (not flag and answers >= C.PLATEAU_MIN_ANSWERS
+               and (len(missed_days) >= C.PLATEAU_MISSED_DAYS if row.get("completed_on")
+                    else row["attempts"] >= C.PLATEAU_MIN_QUIZZES)
                and not mastery_calc.at_gate(row["mastery"]))
     unverified, weak = [], []
     for pid in cur.prereqs(cid):
@@ -1213,7 +1217,9 @@ def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None, named
     chosen = _reviews_that_fit(facts, offer)
     quiz_first = named and _quiz_comes_first(facts, offer, chosen)
     if quiz_first:
-        chosen = _reviews_beside_the_quiz(facts, offer)
+        chosen = _reviews_within(facts, facts.limit - offer.kept_minutes)
+    elif named and _review_minutes(chosen, sizes) > facts.limit:
+        chosen = _reviews_within(facts, facts.limit) or chosen
     picks = _new_with_checks(facts, offer, _review_minutes(chosen, sizes))
     if named:
         picks = _within_named_time(facts, picks, _review_minutes(chosen, sizes))
@@ -1295,11 +1301,11 @@ def _quiz_comes_first(facts, offer, chosen):
             and offer.kept_minutes <= facts.limit < _review_minutes(chosen, facts.sizes) + offer.kept_minutes)
 
 
-def _reviews_beside_the_quiz(facts, offer):
-    """The due reviews that still fit beside that quiz, in their order: not always the first of them."""
+def _reviews_within(facts, minutes):
+    """The due reviews that fit in so many minutes, in their order: not always the first of them."""
     chosen = []
     for cid in facts.due:
-        if _review_minutes(chosen + [cid], facts.sizes) + offer.kept_minutes <= facts.limit:
+        if _review_minutes(chosen + [cid], facts.sizes) <= minutes:
             chosen.append(cid)
     return chosen
 
@@ -1430,6 +1436,8 @@ def _plan_result(facts, offer, chosen, queue):
         out["consolidate"] = True
         if not any(item["kind"] == "new" for item in queue):
             out["held_back"] = _held_back(view)
+    elif (offer.kept or offer.others) and queue and all(item["kind"] in ("review", "relearn") for item in queue):
+        out["held_back"] = {"say": REVIEWS_TAKE_THE_TIME}
     for item in queue:
         if item["id"] == offer.weekly_new and item["kind"] in NEW_KINDS:
             out["weekly_new"] = offer.weekly_new

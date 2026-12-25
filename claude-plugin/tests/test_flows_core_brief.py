@@ -241,8 +241,10 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
             concepts=[TARGET, TARGET, TARGET, "alg_007", "alg_007", "alg_007"])
         record["results"][2]["score"] = 0.5     # partial credit below the line: still a wrong answer
         store.save_quiz_record(self.home, record)
-        self.set_row(TARGET, last_quiz=quiz_id)
+        self.set_row(TARGET, last_quiz=quiz_id,
+                     recent=[{"date": "2026-12-20", "kind": "mixed", "percent": 67, "quiz_id": quiz_id}])
         got = self.build("retry")
+        self.assertEqual(got["learner"]["recent"][0]["score"], "2 of 3")
         # two of its three answers right (counting points would give 83)
         self.assertEqual(got["learner"]["last_quiz"], {"date": "2026-12-20", "percent": 67})
 
@@ -959,15 +961,15 @@ class LearnerSectionTests(LearnerWithHistory):
                            # Given the percent alone, a tutor told the learner "5 of 5" of a ten-question quiz.
                            "score": "2 of 5"}])
 
-    def test_a_sheet_and_a_quiz_whose_record_is_gone_have_no_score(self):
-        # The score of a sheet covers its other concepts too.
+    def test_a_sheet_gives_this_concepts_share_and_a_lost_record_gives_no_score(self):
+        # The score of the whole sheet covers its other concepts too.
         sheet = "q-20261220-100000-mixed"
         store.save_quiz_record(self.home, quiz_record(
             sheet, None, "mixed", "2026-12-20", ["correct", "incorrect"], concepts=[TARGET, "alg_007"]))
         self.set_row(TARGET, recent=[
             {"date": "2026-12-20", "kind": "mixed", "percent": 100, "passed": True, "quiz_id": quiz_id}
             for quiz_id in (sheet, "q-20261218-100000-alg_008")])
-        self.assertEqual([quiz.get("score") for quiz in self.build("review")["learner"]["recent"]], [None, None])
+        self.assertEqual([quiz.get("score") for quiz in self.build("review")["learner"]["recent"]], ["1 of 1", None])
 
     def test_an_older_blank_still_reads_as_a_mistake_to_cover(self):
         mistakes = copy.deepcopy(MISTAKES)
@@ -1457,6 +1459,17 @@ class ExplainRouteTests(HomeCase):
         self.assertGreaterEqual(testouts["Electromagnetism Capstone"],
                                 got["route"]["by_subject"]["Electromagnetism"])
         self.assertLess(len(compact(got)), 6 * 1024)
+
+    def test_a_test_out_that_is_closed_is_no_way_out(self):
+        capstone = self.cur.capstone("algebra")
+        self.assertEqual(self.explain("trig_001")["learner"]["blocked_by"][0]["clear_with"],
+                         "the Algebra Capstone test-out")
+        row = store.row(self.state, capstone)
+        row.update(quiz_ids=["q-1"], testouts={"date": TODAY.isoformat(), "n": 1})
+        store.set_row(self.state, capstone, row)
+        got = self.explain("trig_001")
+        self.assertEqual(got["learner"]["blocked_by"][0]["clear_with"], "a lesson")
+        self.assertNotIn("Algebra Capstone", [item["title"] for item in got["route"].get("testouts", [])])
 
     def test_to_learn_is_what_the_concept_rests_on_not_yet_held(self):
         self.credit("algebra")

@@ -426,7 +426,7 @@ class Check(QuizCase):
         # A refresher on a placed topic: the short check is its next quiz, not a review or a full quiz.
         error = self.assertRaisesCode("E_NOT_ATTEMPTED", self.new, cid="alg_003", kind="review",
                                       quiz=choice_quiz("R", 5, 1))
-        self.assertEqual(error.fix, "Use --kind check.")
+        self.assertEqual(error.fix, "Use --kind check (6 questions).")
         self.assertRaisesCode("E_NOT_PLACED", self.new, cid="alg_002", kind="check", quiz=choice_quiz("D", 6, 1))
 
     def test_a_check_asks_six_questions_and_at_most_one_transfer(self):
@@ -672,6 +672,17 @@ class CapstoneTestOut(QuizCase):
         again = self.sit(cid="alg_004", kind="testout", quiz=choice_quiz("Slip 300", 8, 2))
         self.assertIs(again["passed"], True)
         self.assertGreaterEqual(self.row("alg_004")["mastery"], C.GATE)
+
+    def test_a_miss_on_a_topic_placed_before_is_named_too(self):
+        # The starting check had placed it: the pass left it counted as known, and the reply said nothing.
+        row = dict(store.row(self.state, "alg_004"), seeded=True, seeded_by="placement", mastery=0.85)
+        store.set_row(self.state, "alg_004", row)
+        quiz = choice_quiz("T", 10, 2)
+        quiz[0] = dict(quiz[0], concept_id="alg_004")
+        reply = self.sit(cid=CAPSTONE, kind="testout", quiz=quiz, wrong=("q1",))
+        self.assertIn("Answered wrong, though already counted as known: %s. Ask for a lesson or a short check "
+                      "on it to make sure." % CUR.meta("alg_004")["title"], reply["say"])
+        self.assertNotIn("so not placed", reply["say"])
 
     def test_a_slip_is_offered_a_test_out_only_where_one_is_open(self):
         # The first topic of trigonometry rests on the topic of algebra missed beside it.
