@@ -4,7 +4,7 @@ This file is read at the start of every Claude session opened in this repository
 
 ## What this repository is
 
-Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics over months and years, one concept at a time. This repository holds the finished plugin and skill, ready to use, and nothing else: no tests, no build tools, no app code. `README.md` explains the project for people; `index.md` lists every folder and file.
+Etta is an adaptive math and physics tutor that runs inside Claude. It takes a learner from foundational algebra to university-level astrophysics over months and years, one concept at a time. This repository holds the finished plugin and skill, ready to use. `README.md` explains the project for people; `index.md` lists every folder and file.
 
 Two parts do the work:
 
@@ -39,14 +39,13 @@ Files you write for the engine (a quiz, answers, a note) go in a scratch folder 
 
 - **"What is this?"** Explain from `README.md`, then offer to start.
 - **Installing Etta in Cowork, Claude Code or a claude.ai chat.** The steps are in `README.md`; the files to upload are in `downloads/`.
-- **Changing the plugin or the skill.** Say first that this repository holds only the finished files. The tests (about {{tests}} of them), the build and release tools, the curriculum's source files and the design documents are kept in a separate development repository, `NYCandrun/etta_app_update` (it may not be open to you), and everything here, this page included, is written from there at each release. So a change made here is untested, the packaged files in `downloads/` will no longer match `etta/`, and the next release replaces it. Make the change only if they still want it, and do not present it as checked.
+- **Changing the plugin or the skill.** Say first that this repository holds only the finished files, and that everything here, this page included, is written at each release from a separate development repository, `NYCandrun/etta_app_update` (it may not be open to you). So after a change made here the packaged files in `downloads/` no longer match `etta/`, and the next release replaces it. Make the change only if they still want it, and do not present it as checked.
 - **Committing or pushing.** Only when asked.
 
 ## Good to know
 
 - Study happens in one chat or on one device at a time, and Etta is updated everywhere it is used; `README.md` says why.
 - Versions from 1.15 on read each other's records and export files. A record or an export file made before 1.15 is refused and left exactly as it is, and the learner starts a new record. After an import that failed, use a new, empty folder.
-- The engine is tested on Linux, on Python 3.8 and on a current Python. On Windows and macOS only the first steps are checked: setting up a record, saving to it, an export and an import.
 - The version is in `etta/.claude-plugin/plugin.json`. Its middle number goes up by one with each published revision.
 - No license has been chosen for this repository. A person may install and use Etta for their own study; nothing more is granted.
 - For anything else about how Etta was made or checked, say that this repository does not hold it. Do not guess, and promise nothing.

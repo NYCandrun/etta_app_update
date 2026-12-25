@@ -536,9 +536,7 @@ Then say what you want ("teach me calculus", "quiz me", "what should I study tod
 - Versions from 1.15 on read each other's records and export files. A record made before 1.15 cannot be opened: Etta says so, leaves it exactly as it is, and starts a new one.
 - Anthropic requires everyone who uses a Claude account to be 18 or older. A record in a folder on your computer stays yours if an account is closed; one kept only in the account may be deleted with it.
 - Claude writes the lessons and the questions and judges the written answers, and it can be wrong. If a fact or a quiz result looks wrong, say so right away: it is worked out again, and a wrong result is corrected.
-- Nobody has yet measured how much people learn with Etta.
 - To back up, copy the whole Etta folder, or ask Etta for an export. After an import that failed, start again in a new, empty folder.
-- The whole test suite runs on Linux, which is what Claude's own cloud sessions use. On Windows and macOS, where only Claude Code on such a computer runs the engine, only the first steps are checked: setting up a record, saving to it, an export and an import.
 
 ## License
 

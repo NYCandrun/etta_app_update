@@ -666,22 +666,26 @@ class PublicPageCounts(unittest.TestCase):
                          [(self.file_of(subject["domain"]), subject["concepts"], len(subject["projects"]))
                           for subject in self.subjects])
 
-    def test_the_version_and_the_number_of_tests_are_left_for_the_release_to_fill_in(self):
-        # The two figures that change with every release are written as {{version}} and
-        # {{tests}}; tools/release.py fills them in from the build and the test run. A page
-        # that stated either as a number would be wrong from the next release on.
+    def test_the_public_pages_say_nothing_of_testing(self):
+        # The owner's rule: tests, simulations, bug reports and remarks on what has or has not
+        # happened are for this repository. The public pages hold what helps a person use Etta.
+        said = re.compile(r"\{\{tests\}\}|\btest (suite|run)|\btests\b|\b(is|not|un) ?tested\b|\bsimulations\b|\baudit"
+                          r"|\bbugs?\b|\bmeasured\b|only the first steps", re.I)
+        for name in sorted(os.listdir(PUBLIC_DIR)):
+            with open(os.path.join(PUBLIC_DIR, name), encoding="utf-8") as handle:
+                self.assertEqual([line for line in handle if said.search(line)], [], name)
+
+    def test_the_version_is_left_for_the_release_to_fill_in(self):
+        # The figure that changes with every release is written as {{version}}, and tools/release.py
+        # fills it in. A page that stated it as a number would be wrong from the next release on.
         self.assertEqual(self.readme.count("This is version {{version}}."), 1)
         self.assertEqual(self.readme.count("{{version}}"), 1)
-        self.assertNotIn("{{tests}}", self.readme, "the README holds what helps a person use Etta")
-        with open(os.path.join(PUBLIC_DIR, "CLAUDE-page.md"), encoding="utf-8") as handle:
-            self.assertEqual(handle.read().count("The tests (about {{tests}} of them)"), 1)
         for name in sorted(os.listdir(PUBLIC_DIR)):
             with open(os.path.join(PUBLIC_DIR, name), encoding="utf-8") as handle:
                 text = handle.read()
             with self.subTest(page=name):
                 self.assertEqual(re.findall(r"\b\d+\.\d+\.\d+\b", text), [], "a full version number")
-                self.assertEqual(re.findall(r"\b[\d,]+ tests\b", text), [], "a number of tests")
-                self.assertEqual(sorted(set(re.findall(r"\{\{[^{}]*\}\}", text)) - {"{{version}}", "{{tests}}"}), [])
+                self.assertEqual(sorted(set(re.findall(r"\{\{[^{}]*\}\}", text)) - {"{{version}}"}), [])
         # The version the release fills in is the engine's own.
         with open(os.path.join(_paths.PLUGIN_DIR, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)["version"], constants.SKILL_VERSION)
