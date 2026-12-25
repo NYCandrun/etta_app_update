@@ -6,7 +6,7 @@ Every folder and file in this repository, and what each is for. Start with `READ
 
 | Path | What it is |
 |---|---|
-| `README.md` | The project explained: what Etta does, how it works, how to use or install it, where things stand |
+| `README.md` | The project explained: what Etta does, how it works, how to use or install it, what is good to know when using it |
 | `CLAUDE.md` | Read by Claude when a session opens here: what this repository is, how to start the tutor, where a learner's record may and may not go |
 | `index.md` | This file |
 | `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace called `etta-plugins`, so Claude Code can install the plugin from it |

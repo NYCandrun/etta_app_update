@@ -92,7 +92,8 @@ The tool commits, tags and pushes nothing. When it has finished:
 Two things in them are filled in by the release tool, so that no release has to remember them: `{{version}}` becomes the version of the build, and `{{tests}}` the number of tests the suite ran in that release, rounded down to a hundred and written with its comma (3,251 tests give "3,200", so write "about {{tests}} tests"). Any other `{{name}}` stops the release. Everything else is written by hand and has to be made true before a release:
 
 - the counts `README.md` and `index.md` quote (concepts, sections, learning objectives, named mistakes, prerequisite links, projects, and each subject's own), which come from the built curriculum;
-- the lines under "Where things stand" in `README.md` and "What is known to work, and what is not" in `CLAUDE-page.md`: what has been tried, on which systems the tests run, what the teaching check found and whether it has been run on this version, which earlier records this version reads;
+- the lines under "What is known to work, and what is not" in `CLAUDE-page.md`: what has been tried, on which systems the tests run, what the teaching check found and whether it has been run on this version, which earlier records this version reads;
+- the lines under "Good to know" in `README.md`: only what helps a person use Etta. The project's own history (what each version changed, how it was reviewed, who has used it) does not go there;
 - `index.md`, which lists every folder and file of the plugin: a new reference file, module, command or agent gets its line.
 
 Anyone can check a published release without these tools: in the public repository's `downloads/` folder, `sha256sum -c SHA256SUMS` checks the three files; and unzipping `etta.plugin` into an empty folder and running `diff -r` between that folder and `etta/` prints nothing when they match.
