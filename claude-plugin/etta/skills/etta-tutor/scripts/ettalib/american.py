@@ -1,8 +1,8 @@
 """What counts as British English, and where a piece of text has any.
 
 The engine uses this module to refuse a quiz the tutor wrote with British spelling, wording or
-day-first dates in it. HOUSE_STYLE and HOUSE_WORDING are for Etta's own files, checked during
-development; no command uses them.
+day-first dates in it. HOUSE_STYLE and HOUSE_WORDING are for Etta's own files; no command
+uses them.
 
 A rule belongs here only if it can never fire on correct American mathematics or physics, because
 the engine acts on it without reading the sentence. Wording that depends on its context is left to

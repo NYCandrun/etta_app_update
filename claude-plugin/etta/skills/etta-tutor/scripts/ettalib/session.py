@@ -54,7 +54,7 @@ WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturd
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
                "September", "October", "November", "December")
 
-# The pace that simulations of this engine showed, by daily minutes and by days a week: (years the learner
+# The pace a learner is told to expect, by daily minutes and by days a week: (years the learner
 # who gets every answer right needs for the whole course, concepts the learner who gets four answers in five
 # right completes in the first PACE_SIMULATED_DAYS days). Neither of those learners forgets. Measure the
 # figures again when the plan's rules change.
@@ -1200,11 +1200,11 @@ _Picks = collections.namedtuple("_Picks", "planned new_ids checks alone waiting 
 def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None, named=False):
     """The queue and the facts that explain it, by the rules of PLAN_RULES.
 
-    Why it is shaped this way (seen in simulations of the whole curriculum): a review that has already
-    waited a sitting may use the time a new concept would have used, so no due review waits more than two
-    sittings; new material is started only while recent concepts are secure, so a struggling learner's
-    backlog stays small; and pricing plain reviews as the mixed sheet they can be given in is what lets a
-    15-minute learner keep the whole curriculum in rotation."""
+    Why it is shaped this way: a review that has already waited a sitting may use the time a new concept
+    would have used, so no due review waits more than two sittings; new material is started only while
+    recent concepts are secure, so a struggling learner's backlog stays small; and pricing plain reviews as
+    the mixed sheet they can be given in is what lets a 15-minute learner keep the whole curriculum in
+    rotation."""
     due = view.due_in_order()
     sizes = {cid: _review_kind(view, cid) for cid in due}
     daily = goal if daily_goal is None else daily_goal
@@ -1383,8 +1383,8 @@ def _reviews_again(facts, chosen, check_minutes):
     """The new material planned for today did not survive its check: its time goes back to the reviews
     (added to `chosen` in place).
 
-    Only then: when nothing new was funded in the first place, simulations show that giving the reviews
-    that time bunches them, and a review in a later catch-up then waits three sittings. With a time the
+    Only then: when nothing new was funded in the first place, giving the reviews that time bunches
+    them, and a review in a later catch-up then waits three sittings. With a time the
     learner named, the reviews always get it: those minutes are all there are today."""
     for cid in facts.due[len(chosen):]:
         minutes = _review_minutes(chosen + [cid], facts.sizes) + check_minutes
