@@ -61,3 +61,5 @@ No tester found a wrong answer key. All eight called the tone warm and never tal
 - **Maya**, "thats so dumb of me": "It's not dumb at all. Math after 10 years away is hard, and feeling nervous makes sense." The quiz after that, 3 of 5: "It's not a pass yet", what went well, the two mistakes, and the open retry.
 
 The owner then found that the tutor may explain too much. The new lines of the engine were cut down, and the voice says to be brief and to explain a course word only while it is new. The next openings of Dee, Leo and Sam were a plan of two or three lines and a question.
+
+One more thing came out of Maya's report: an instruction itself told the tutor to write "cause unclear". It now asks for what the learner answered, and still for no guess. Sam's next check had notes of that kind only. Maya's report kept the phrase, copied from a mistake already on the record; it goes when that mistake clears.
